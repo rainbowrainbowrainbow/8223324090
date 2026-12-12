@@ -50,7 +50,7 @@
    "role-compare|if (role === 'manager') return 'Менеджер';": 1
   },
   "js/customers-page.js": {
-   "role-compare|const canReviewChildren = canManage || user.role === 'admin';": 1
+   "role-compare|const CUSTOMER_CHILDREN_REVIEW_ROLES = Object.freeze(CUSTOMER_CREATE_ROLES.filter(role => role !== 'reception'));": 1
   },
   "js/dashboard-page.js": {
    "role-compare|<span>${item.role === 'user' ? 'Ти' : 'Помічник'}</span>": 1,
@@ -94,6 +94,7 @@
    "includes-role|canManage = MANAGE_ROLES.includes(user.role);": 1
   },
   "middleware/auth.js": {
+   "includes-role|return resolveCapability(user, page, { type: 'page', roles, primaryRole: roles.includes(user.role) ? user.role : roles[0] });": 1,
    "requireMinRole|function requireMinRole(minRole) {": 1,
    "requireRole|function requireRole(...roles) {": 1
   },
@@ -112,34 +113,13 @@
    "requireRole|router.use(allowAccountantPageRead('/analytics', requireRole('manager')));": 1,
    "role-compare|if (req.user && req.user.role === 'viewer') {": 1
   },
-  "routes/art-director.js": {
-   "requireRole|router.delete('/brand/:id', requireRole('admin'), async (req, res) => {": 1,
-   "requireRole|router.delete('/content/:id', requireRole('admin'), async (req, res) => {": 1,
-   "requireRole|router.delete('/templates/:id', requireRole('admin'), async (req, res) => {": 1,
-   "requireRole|router.get('/costumes', requireRole(...ART_COSTUME_ROLES), async (req, res) => {": 1,
-   "requireRole|router.post('/brand', requireRole('admin'), async (req, res) => {": 1,
-   "requireRole|router.post('/costumes', requireRole(...ART_COSTUME_ROLES), async (req, res) => {": 1,
-   "requireRole|router.post('/templates', requireRole('admin'), async (req, res) => {": 1,
-   "requireRole|router.put('/brand/:id', requireRole('admin'), async (req, res) => {": 1,
-   "requireRole|router.put('/templates/:id', requireRole('admin'), async (req, res) => {": 1
-  },
   "routes/auth.js": {
    "includes-role|const isAdminRole = MANAGEMENT_ROLES.includes(user.role);": 1,
-   "includes-role||| ['creator', 'director', 'vice_director', 'senior_manager', 'admin'].includes(req.user.role);": 1,
    "role-compare|WHERE u.role != 'viewer'": 1,
-   "role-compare|const isAdminRole = req.user.role === 'admin';": 1,
    "role-compare|if (req.user.role !== 'creator') {": 2
   },
   "routes/backup.js": {
    "requireRole|router.use(requireRole('creator', 'director'));": 1
-  },
-  "routes/banquet-deposits.js": {
-   "requireRole|router.get('/', requireRole(...ACCOUNTING_REVIEW_ROLES), requireRevenueView, async (req, res) => {": 1,
-   "requireRole|router.get('/:id', requireRole(...VIEW_ROLES), requireRevenueView, async (req, res) => {": 1,
-   "requireRole|router.patch('/:id', requireRole(...CONFIRM_ROLES), requireRevenueView, async (req, res) => {": 1,
-   "requireRole|router.patch('/:id/accounting', requireRole(...ACCOUNTING_REVIEW_ROLES), requireRevenueView, async (req, res) => {": 1,
-   "requireRole|router.post('/:id/confirm', requireRole(...CONFIRM_ROLES), requireRevenueView, async (req, res) => {": 1,
-   "requireRole|router.post('/:id/review-start', requireRole(...ACCOUNTING_REVIEW_ROLES), requireRevenueView, async (req, res) => {": 1
   },
   "routes/board.js": {
    "includes-role|const canShare = SHARED_ROLES.includes(req.user.role);": 1,
@@ -186,30 +166,9 @@
    "requireRole|router.put('/:catalogId/pages/:pageNumber', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {": 1,
    "requireRole|router.put('/:id', requireRole('admin', 'creator', 'director'), async (req, res) => {": 1
   },
-  "routes/center.js": {
-   "requireMinRole|router.delete('/prices/:code', requireMinRole('senior_manager'), requireCenterSettings, requireCenterRevenue, async (req, res) => {": 1,
-   "requireMinRole|router.post('/goals', requireMinRole('senior_manager'), requireCenterSettings, requireCenterRevenue, async (req, res) => {": 1,
-   "requireMinRole|router.post('/prices', requireMinRole('senior_manager'), requireCenterSettings, requireCenterRevenue, async (req, res) => {": 1,
-   "requireMinRole|router.post('/tickets/:code/tariffs', requireMinRole('senior_manager'), requireCenterSettings, requireCenterRevenue, async (req, res) => {": 1,
-   "requireMinRole|router.put('/prices/:code', requireMinRole('senior_manager'), requireCenterSettings, requireCenterRevenue, async (req, res) => {": 1,
-   "requireMinRole|router.use(allowAccountantPageRead('/center', requireMinRole('manager')));": 1
-  },
-  "routes/certificates.js": {
-   "requireRole|router.delete('/:id', requireRole('admin', 'user'), async (req, res) => {": 1,
-   "requireRole|router.get('/batch-print', requireRole(...CERTIFICATE_ISSUER_ROLES), (_req, res) => {": 1,
-   "requireRole|router.get('/batch-print/:orderId', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res, next) => {": 1,
-   "requireRole|router.patch('/:id/status', requireRole('admin', 'user'), async (req, res) => {": 1,
-   "requireRole|router.post('/', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res) => {": 1,
-   "requireRole|router.post('/:id/send-image', requireRole('admin', 'user'), async (req, res) => {": 1,
-   "requireRole|router.post('/batch', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res) => {": 1,
-   "requireRole|router.put('/:id', requireRole('admin', 'user'), async (req, res) => {": 1
-  },
   "routes/chat.js": {
-   "includes-role|const canWrite = ['admin', 'director', 'senior_manager'].includes(req.user.role);": 1,
-   "includes-role|if (!['admin', 'director', 'creator'].includes(req.user.role)) {": 1,
-   "includes-role|if (!['admin', 'director'].includes(req.user.role)) {": 1,
    "requireRole|router.use(requireRole(...CHAT_ACCESS_ROLES));": 1,
-   "role-compare|const isAdmin = req.user.role === 'admin';": 1
+   "role-set|new Set(['senior_manager'])": 1
   },
   "routes/content.js": {
    "requireRole|router.post('/templates', requireRole('creator', 'director', 'art_director'), async (req, res) => {": 1,
@@ -220,18 +179,6 @@
   "routes/contractors.js": {
    "requireRole|router.use(allowAccountantPageRead('/warehouse', requireRole('creator', 'director', 'vice_director', 'senior_manager', 'manager', 'admin')));": 1
   },
-  "routes/customers.js": {
-   "requireMinRole|router.delete('/:id', requireMinRole('manager'), async (req, res) => {": 1,
-   "requireMinRole|router.get('/:primaryId/merge-preview', requireMinRole('manager'), async (req, res) => {": 1,
-   "requireMinRole|router.post('/:primaryId/merge', requireMinRole('manager'), (req, res) => {": 1,
-   "requireMinRole|router.post('/bulk-message', requireMinRole('manager'), async (req, res) => {": 1,
-   "requireRole|router.get('/children-review', requireRole('manager', 'admin'), requireChildrenReviewExport, async (req, res) => {": 1,
-   "requireRole|router.post('/children-review/:customerId/resolve', requireRole('manager', 'admin'), async (req, res) => {": 1,
-   "requireRole|router.use(requireRole('admin', 'reception'));": 1
-  },
-  "routes/dashboard.js": {
-   "role-compare|if (req.user.role !== 'creator') {": 1
-  },
   "routes/demo.js": {
    "requireRole|router.delete('/scenarios/:id', requireRole('admin'), async (req, res) => {": 1,
    "requireRole|router.get('/sessions', requireRole('admin'), async (req, res) => {": 1,
@@ -239,11 +186,7 @@
    "requireRole|router.post('/toggle', requireRole('admin'), requireAction('manage_settings'), async (req, res) => {": 1,
    "requireRole|router.put('/scenarios/:id', requireRole('admin'), async (req, res) => {": 1
   },
-  "routes/designs.js": {
-   "requireRole|router.use(allowAccountantPageRead('/designs', requireRole('manager', 'art_director', 'marketer')));": 1
-  },
   "routes/employees.js": {
-   "requireRole|router.use(requireRole('creator', 'director', 'vice_director', 'senior_manager', 'hr'));": 1,
    "role-compare|if (actor.role === 'creator') return true;": 1,
    "role-set|new Set(['creator', 'director'])": 1
   },
@@ -264,63 +207,18 @@
    "requireRole|router.post('/penalty/:id/reverse', requireRole('admin', 'creator', 'director'), async (req, res) => {": 1,
    "requireRole|router.put('/redemptions/:id', requireRole('admin', 'creator', 'director'), async (req, res) => {": 1
   },
-  "routes/graduation.js": {
-   "requireRole|router.delete('/quotes/:id/children/:childId', requireRole('creator', 'director', 'senior_manager', 'manager'), async (req, res) => {": 1,
-   "requireRole|router.get('/analytics', allowAccountantPageRead('/graduation', requireRole('creator', 'director')), async (req, res) => {": 1,
-   "requireRole|router.get('/catalog/export', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), requireAction('export_dat": 1,
-   "requireRole|router.get('/child-packs', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), async (req, res) => {": 1,
-   "requireRole|router.get('/child-packs/:packId', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), async (req, res) => ": 1,
-   "requireRole|router.get('/customers/search', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), async (req, res) => {": 1,
-   "requireRole|router.get('/diploma/template', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), async (req, res) => {": 1,
-   "requireRole|router.get('/quotes', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), async (req, res) => {": 1,
-   "requireRole|router.get('/quotes/:id', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), async (req, res) => {": 1,
-   "requireRole|router.get('/quotes/:id/children', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), async (req, res) => ": 1,
-   "requireRole|router.get('/quotes/:id/diplomas/export/csv', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), requireAc": 1,
-   "requireRole|router.get('/quotes/:id/diplomas/export/pdf', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), requireAc": 1,
-   "requireRole|router.get('/quotes/:id/diplomas/export/xlsx', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), requireA": 1,
-   "requireRole|router.get('/quotes/:id/diplomas/preview', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), async (req, ": 1,
-   "requireRole|router.get('/quotes/:id/diplomas/print-sheet', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), requireA": 1,
-   "requireRole|router.get('/quotes/:id/proposal', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), requireAction('expor": 1,
-   "requireRole|router.patch('/diploma/template', requireRole('creator', 'director'), requireAction('manage_settings'), async (req, res) => {": 1,
-   "requireRole|router.patch('/quotes/:id/status', requireRole('creator', 'director', 'senior_manager', 'manager'), async (req, res) => {": 1,
-   "requireRole|router.post('/child-packs', requireRole('creator', 'director', 'senior_manager', 'manager'), async (req, res) => {": 1,
-   "requireRole|router.post('/child-packs/:packId/link-quote', requireRole('creator', 'director', 'senior_manager', 'manager'), async (req, res) => {": 1,
-   "requireRole|router.post('/quotes', requireRole('creator', 'director', 'senior_manager', 'manager'), requireAction('view_revenue'), async (req, res) => {": 1,
-   "requireRole|router.post('/quotes/:id/booking', requireRole('creator', 'director', 'senior_manager', 'manager'), requireAction('view_revenue'), async (req, res) => {": 1,
-   "requireRole|router.post('/quotes/:id/children', requireRole('creator', 'director', 'senior_manager', 'manager'), async (req, res) => {": 1,
-   "requireRole|router.post('/quotes/:id/children/import', requireRole('creator', 'director', 'senior_manager', 'manager'), async (req, res) => {": 1,
-   "requireRole|router.post('/quotes/:id/children/wishes', requireRole('creator', 'director', 'senior_manager', 'manager'), async (req, res) => {": 1,
-   "requireRole|router.put('/child-packs/:packId', requireRole('creator', 'director', 'senior_manager', 'manager'), async (req, res) => {": 1,
-   "requireRole|router.put('/quotes/:id', requireRole('creator', 'director', 'senior_manager', 'manager'), requireQuoteRevenueForFinancialMutation, async (req, res) => {": 1,
-   "requireRole|router.put('/quotes/:id/children/:childId', requireRole('creator', 'director', 'senior_manager', 'manager'), async (req, res) => {": 1,
-   "requireRole|router.put('/services/:id', requireRole('creator', 'director'), requireAction('manage_settings'), requireRevenueForFinancialMutation, async (req, res) => {": 1,
-   "requireRole|router.put('/settings', requireRole('creator', 'director'), requireAction('manage_settings'), requireAction('view_revenue'), async (req, res) => {": 1
-  },
   "routes/guardian.js": {
-   "includes-role|if (!roles.includes(req.user.role)) {": 1,
-   "includes-role|return Boolean(req.user && roles.includes(req.user.role));": 1
-  },
-  "routes/hermes-studio.js": {
-   "requireRole|const accessGuard = options.accessGuard || allowAccountantPageRead('/hermes-studio', requireRole(...STUDIO_ACCESS_ROLES));": 1
+   "includes-role|const requireGuardianEmergency = requireGuardianTier(req => canUseGuardianPage(req) && GUARDIAN_EMERGENCY_ROLES.includes(req.user.role));": 1
   },
   "routes/hr.js": {
    "requireRole|router.delete('/qa/multi-segment/:runId', requireRole('creator', 'director'), async (req, res) => {": 1,
-   "requireRole|router.get('/depremium-summary', requireRole('creator', 'director', 'vice_director', 'hr'), async (req, res) => {": 1,
-   "requireRole|router.get('/discipline-log', requireRole('creator', 'director', 'vice_director', 'hr'), async (req, res) => {": 1,
    "requireRole|router.get('/qa/multi-segment/:runId', requireRole('creator', 'director'), async (req, res) => {": 1,
    "requireRole|router.get('/qa/multi-segment/capabilities', requireRole('creator', 'director'), (req, res) => {": 1,
    "requireRole|router.post('/qa/multi-segment/attendance', requireRole('creator', 'director'), async (req, res) => {": 1,
-   "requireRole|router.put('/salary/adjustment/:id/approve', requireRole('creator', 'director', 'vice_director'), async (req, res) => {": 1,
-   "requireRole|router.put('/salary/adjustment/:id/reject', requireRole('creator', 'director', 'vice_director'), async (req, res) => {": 1,
    "role-compare|if (actor.role === 'creator') return true;": 2
   },
-  "routes/kitchen-queue.js": {
-   "includes-role||| !canAccessBusinessContext(req.user, CONTEXT) || !READ_ROLES.includes(req.user.role)": 1
-  },
   "routes/leads.js": {
-   "requireMinRole|router.delete('/:id', requireMinRole('manager'), async (req, res) => {": 1,
-   "requireRole|router.post('/:id/link-customer', requireRole('manager'), shapeRevenueResponse, async (req, res) => {": 1,
-   "requireRole|router.use(allowAccountantPageRead('/sales-funnel', requireRole('manager', 'marketer')));": 1
+   "requireRole|router.get('/product-requests', requireRole('creator'), async (req, res) => {": 1
   },
   "routes/marketing-agent.js": {
    "requireRole|router.post('/generate-plan', requireRole('creator', 'director', 'vice_director', 'art_director', 'marketer'), async (req, res) => {": 1,
@@ -372,30 +270,7 @@
    "requireRole|router.use(allowAccountantPageRead('/warehouse', requireRole('creator', 'director', 'vice_director', 'senior_manager', 'manager', 'admin')));": 1
   },
   "routes/products.js": {
-   "requireRole|requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {": 3,
-   "requireRole|router.delete('/:id', requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {": 1,
-   "requireRole|router.delete('/:id/stock-requirements/:stockId', requireRole('admin', 'manager'), async (req, res) => {": 1,
-   "requireRole|router.get('/:id/menu-image/context', requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {": 1,
-   "requireRole|router.get('/:id/menu-image/operation', requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {": 1,
-   "requireRole|router.get('/:id/menu-image/recovered', requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {": 1,
-   "requireRole|router.get('/:id/menu-image/status', requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {": 1,
-   "requireRole|router.get('/:id/program-icon/status', requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {": 1,
-   "requireRole|router.get('/menu-image/burger-blueprint', requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {": 1,
-   "requireRole|router.patch('/:id/source-document', requireRole('admin', 'manager'), async (req, res) => {": 1,
-   "requireRole|router.post('/', requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {": 1,
-   "requireRole|router.post('/:id/menu-image/apply', productMenuImageReviewRateLimit, requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {": 1,
-   "requireRole|router.post('/:id/menu-image/draft', productMenuImageRateLimit, requireRole(...PRODUCT_MUTATION_ROLES), handleMenuImageDraftRequest);": 1,
-   "requireRole|router.post('/:id/menu-image/external-draft', productMenuImageReviewRateLimit, requireRole(...PRODUCT_MUTATION_ROLES), handleExternalMenuImageDraftRequest);": 1,
-   "requireRole|router.post('/:id/menu-image/generate', productMenuImageRateLimit, requireRole(...PRODUCT_MUTATION_ROLES), handleMenuImageDraftRequest);": 1,
-   "requireRole|router.post('/:id/menu-image/operation/reconcile', productMenuImageReviewRateLimit, requireRole('creator'), async (req, res) => {": 1,
-   "requireRole|router.post('/:id/menu-image/reject', productMenuImageReviewRateLimit, requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {": 1,
-   "requireRole|router.post('/:id/program-icon/generate', productProgramIconRateLimit, requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {": 1,
-   "requireRole|router.post('/:id/stock-requirements', requireRole('admin', 'manager'), async (req, res) => {": 1,
-   "requireRole|router.post('/:id/tech-card/write-off', requireRole('admin', 'manager'), async (req, res) => {": 1,
-   "requireRole|router.post('/menu-ai-draft', productMenuAiRateLimit, requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {": 1,
-   "requireRole|router.put('/:id', requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {": 1,
-   "requireRole|router.put('/:id/ai-card-draft', requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {": 1,
-   "requireRole|router.put('/:id/tech-card', requireRole('admin', 'manager'), async (req, res) => {": 1
+   "requireRole|router.post('/:id/menu-image/operation/reconcile', productMenuImageReviewRateLimit, requireRole('creator'), async (req, res) => {": 1
   },
   "routes/quests.js": {
    "requireRole|router.get('/daily', requireRole(...ANY_ROLE), async (req, res) => {": 1,
@@ -413,9 +288,6 @@
    "requireRole|router.post('/questions', requireRole('admin', 'creator'), async (req, res) => {": 1,
    "requireRole|router.post('/start', requireRole(...ANY_ROLE), async (req, res) => {": 1,
    "requireRole|router.put('/questions/:id', requireRole('admin', 'creator'), async (req, res) => {": 1
-  },
-  "routes/reports.js": {
-   "requireRole|router.use(requireRole('creator', 'director', 'vice_director', 'senior_manager', 'accountant'));": 1
   },
   "routes/room.js": {
    "requireRole|router.get('/', requireRole(...ANY_ROLE), async (req, res) => {": 1,
@@ -465,8 +337,6 @@
    "requireRole|router.put('/profile/unequip', requireRole(...ANY_ROLE), async (req, res) => {": 1
   },
   "routes/staff.js": {
-   "requireRole|const requireStaffExcelImportRole = requireRole('creator', 'director');": 1,
-   "requireRole|router.delete('/:id', requireRole('creator', 'director'), async (req, res) => {": 1,
    "role-compare|if (actor.role === 'creator') return true;": 2,
    "role-set|new Set(['creator', 'director'])": 1
   },
@@ -481,7 +351,6 @@
    "requireMinRole|router.post('/retention/run', requireMinRole('manager'), requireAction('manage_settings'), async (req, res) => {": 1
   },
   "routes/tasks.js": {
-   "requireRole|router.delete('/:id/dependencies/:dependsOnTaskId', requireRole('admin', 'user'), async (req, res) => {": 1,
    "requireRole|router.delete('/:id/subtasks/:subtaskId', requireRole('admin', 'user'), retiredTaskChecklist);": 1,
    "requireRole|router.delete('/decomposition-saved-templates/:templateId', requireRole('admin', 'user'), retiredTaskChecklist);": 1,
    "requireRole|router.get('/ai-draft/bundles/:bundleId', requireRole('admin', 'user'), async (req, res) => {": 1,
@@ -489,25 +358,15 @@
    "requireRole|router.get('/decomposition-saved-templates', requireRole('admin', 'user'), retiredTaskChecklist);": 1,
    "requireRole|router.get('/decomposition-templates', requireRole('admin', 'user'), retiredTaskChecklist);": 1,
    "requireRole|router.get('/dedup-report', requireRole('admin', 'user'), async (req, res) => {": 1,
-   "requireRole|router.patch('/:id/commitment', requireRole('admin', 'user'), async (req, res) => {": 1,
-   "requireRole|router.patch('/:id/priority', requireRole('admin', 'user'), async (req, res) => {": 1,
-   "requireRole|router.patch('/:id/status', requireRole('admin', 'user'), async (req, res) => {": 1,
    "requireRole|router.patch('/:id/subtasks/:subtaskId', requireRole('admin', 'user'), retiredTaskChecklist);": 1,
-   "requireRole|router.post('/:id/dependencies', requireRole('admin', 'user'), async (req, res) => {": 1,
-   "requireRole|router.post('/:id/focus', requireRole('admin', 'user'), async (req, res) => {": 1,
-   "requireRole|router.post('/:id/snooze', requireRole('admin', 'user'), async (req, res) => {": 1,
    "requireRole|router.post('/:id/subtasks', requireRole('admin', 'user'), retiredTaskChecklist);": 1,
    "requireRole|router.post('/:id/subtasks/reorder', requireRole('admin', 'user'), retiredTaskChecklist);": 1,
    "requireRole|router.post('/ai-draft/preview', requireRole('admin', 'user'), async (req, res) => {": 1,
-   "requireRole|router.post('/bulk', requireRole('admin', 'user'), async (req, res) => {": 1,
    "requireRole|router.post('/decompose-draft', requireRole('admin', 'user'), retiredTaskChecklist);": 1,
    "requireRole|router.post('/decomposition-draft', requireRole('admin', 'user'), retiredTaskChecklist);": 1,
    "requireRole|router.post('/decomposition-saved-templates', requireRole('admin', 'user'), retiredTaskChecklist);": 1,
    "requireRole|router.post('/decomposition-saved-templates/:templateId/apply', requireRole('admin', 'user'), retiredTaskChecklist);": 1,
    "requireRole|router.post('/decomposition-suggestions', requireRole('admin', 'user'), retiredTaskChecklist);": 1,
-   "requireRole|router.put('/:id', requireRole('admin', 'user'), async (req, res) => {": 1,
-   "requireRole|router.put('/:id/co-assignees', requireRole('admin', 'user'), async (req, res) => {": 1,
-   "requireRole|router.put('/:id/observers', requireRole('admin', 'user'), async (req, res) => {": 1,
    "requireRole|router.put('/decomposition-saved-templates/:templateId', requireRole('admin', 'user'), retiredTaskChecklist);": 1
   },
   "routes/users.js": {
@@ -518,25 +377,6 @@
    "requireRole|router.get('/history', requireRole(...ANY_ROLE), async (req, res) => {": 1,
    "requireRole|router.post('/daily-login', requireRole(...ANY_ROLE), async (req, res) => {": 1,
    "requireRole|router.post('/transfer', requireRole(...ANY_ROLE), async (req, res) => {": 1
-  },
-  "routes/warehouse.js": {
-   "requireRole|router.delete('/:id', requireRole(...MANAGE_ROLES), async (req, res) => {": 1,
-   "requireRole|router.delete('/costumes/:id', requireRole(...MANAGE_ROLES), async (req, res) => {": 1,
-   "requireRole|router.delete('/locations/:id', requireRole(...MANAGE_ROLES), async (req, res) => {": 1,
-   "requireRole|router.get('/photo-intake', allowAccountantPageRead('/warehouse', requireRole(...MANAGE_ROLES)), async (req, res) => {": 1,
-   "requireRole|router.get('/photo-intake/:id', allowAccountantPageRead('/warehouse', requireRole(...MANAGE_ROLES)), async (req, res) => {": 1,
-   "requireRole|router.get('/photo-intake/status', allowAccountantPageRead('/warehouse', requireRole(...MANAGE_ROLES)), async (req, res) => {": 1,
-   "requireRole|router.patch('/pinata-designs/:id', requireRole('admin', 'manager'), async (req, res) => {": 1,
-   "requireRole|router.post('/', requireRole(...MANAGE_ROLES), requireWarehouseRevenueFieldWrite, async (req, res) => {": 1,
-   "requireRole|router.post('/costumes', requireRole(...MANAGE_ROLES), async (req, res) => {": 1,
-   "requireRole|router.post('/locations', requireRole(...MANAGE_ROLES), async (req, res) => {": 1,
-   "requireRole|router.post('/photo-intake/:id/cancel', requireRole(...MANAGE_ROLES), async (req, res) => {": 1,
-   "requireRole|router.post('/photo-intake/:id/confirm', requireRole(...MANAGE_ROLES), requireWarehousePhotoIntakeRevenueWrite, async (req, res) => {": 1,
-   "requireRole|router.post('/pinata-designs', requireRole('admin', 'manager'), async (req, res) => {": 1,
-   "requireRole|router.post('/stock/:id/transfer', requireRole(...MANAGE_ROLES), async (req, res) => {": 1,
-   "requireRole|router.put('/:id', requireRole(...MANAGE_ROLES), requireWarehouseRevenueFieldWrite, async (req, res) => {": 1,
-   "requireRole|router.put('/costumes/:id', requireRole(...MANAGE_ROLES), async (req, res) => {": 1,
-   "requireRole|router.put('/locations/:id', requireRole(...MANAGE_ROLES), async (req, res) => {": 1
   },
   "routes/work-queue.js": {
    "requireRole|router.use(allowAccountantPageRead('/tasks', requireRole('manager')));": 1
@@ -596,9 +436,6 @@
    "role-compare|cleanupGuard(userRows.rowCount === accounts.size && userRows.rows.every(row => row.role === 'animator'": 1,
    "role-compare|requireQa(access.role === 'animator' && access.businessContexts.length === 1 && access.defaultBusinessContext === CONTEXT": 1
   },
-  "services/kitchenQueue.js": {
-   "role-compare|return user?.role === 'manager';": 1
-  },
   "services/organizationLifecycle.js": {
    "role-compare|const platform = account.rows[0].role === 'creator' && actor.platformRole === 'creator' && canUseAction(actor, 'manage_accounts');": 1,
    "role-compare|if (Number(actor.id) === Number(target.account.id) || target.account.role === 'creator'": 1,
@@ -626,9 +463,6 @@
   },
   "services/taskDuplicatePolicy.js": {
    "includes-role|return ['creator', 'director', 'vice_director', 'senior_manager', 'manager'].includes(user.role);": 1
-  },
-  "services/timelineContext.js": {
-   "role-set|new Set(['director', 'manager', 'admin'])": 1
   }
  }
 }

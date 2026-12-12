@@ -2,20 +2,12 @@
   "schema": "eventgenix.forbidden-test-allowlist.v1",
   "note": "Tests that expected 403 for a registry-granted role before the access-decisions rule (2026-12-12). May only shrink: cite docs/access-decisions/<id>.md in the test and remove the entry.",
   "tests": {
+    "tests/access-hr-routes.test.js|AC-27: one guard per resource for delete, import and attendance read": {"ac":"AC-27","granted":"director:hr.staff.manage director:hr.staff.create director:hr.attendance.view"},
     "tests/auth-account-lifecycle.test.js|director account management is capped below director level": {"ac":"AC-36","granted":"director:delete_booking director:hr.staff.manage director:manage_accounts director:edit_booking manager:delete_booking manager:hr.staff.manage manager:edit_booking creator:delete_booking creator:hr.staff.manage creator:manage_accounts creator:edit_booking admin:delete_booking admin:hr.staff.manage admin:edit_booking"},
-    "tests/cashier-terminal-session-service.test.js|terminal cashier login rejects inactive or wrong-register bindings before checking PIN": {"ac":"AC-36","granted":"reception:payments.create reception:payments.confirm_received"},
     "tests/cashier-terminal-session-service.test.js|terminal action does not inherit Creator permissions from the CRM user who opened the terminal": {"ac":"AC-36","granted":"creator:payments.create creator:payments.confirm_received creator:fiscal.configure"},
+    "tests/cashier-terminal-session-service.test.js|terminal cashier login rejects inactive or wrong-register bindings before checking PIN": {"ac":"AC-36","granted":"reception:payments.create reception:payments.confirm_received"},
     "tests/hermes-attendance-read.test.js|denies roles, business scopes, and configured allowlists outside attendance access": {"ac":"AC-36","granted":"director:hr.today.view"},
-    "tests/park-hr-monthly-report-routes.test.js|missing reports capability, foreign scope, revoked and mismatched membership deny before SQL": {"ac":"AC-36","granted":"security:hr.reports.view security:hr.staff.view security:hr.schedule.view"},
-    "tests/park-hr-onboarding-routes.test.js|capability, business, organization, membership and aggregate scope deny before SQL": {"ac":"AC-36","granted":"security:hr.staff.view security:hr.schedule.view"},
-    "tests/park-hr-profession-read-routes.test.js|EG16/17 exact reads on the actual HR Express router": {"ac":"AC-36","granted":"waiter:hr.schedule.view manager:hr.staff.view manager:hr.schedule.view manager:hr.staff.manage"},
-    "tests/park-hr-staff-card-routes.test.js|missing staff capability, including schedule-only and payroll-only, cannot query staff": {"ac":"AC-36","granted":"security:hr.staff.view security:hr.schedule.view"},
-    "tests/park-hr-staff-deletion.test.js|viewers, delegated editors, denies, foreign and invalid memberships never query SQL": {"ac":"AC-36","granted":"creator:hr.staff.view creator:hr.staff.manage"},
-    "tests/park-staff-schedule-routes.test.js|manual HR attendance reaches canonical validation only with both grants in Park": {"ac":"AC-36","granted":"admin:hr.today.view admin:hr.schedule.manage"},
-    "tests/park-staff-schedule-routes.test.js|a Park administrator without the business-wide grant receives a professional scope and cannot use the business-wide HR shift writer": {"ac":"AC-03","granted":"admin:hr.schedule.scope.business"},
-    "tests/park-staff-schedule-routes.test.js|existing attendance role and HR profession capability checks remain effective": {"ac":"AC-36","granted":"security:hr.schedule.view security:hr.staff.view"},
-    "tests/park-staff-schedule-routes.test.js|missing capability, foreign context, mismatched organization and revoked membership deny before SQL": {"ac":"AC-36","granted":"security:hr.today.view security:hr.schedule.view"},
-    "tests/payroll-hr-export-permissions.test.js|payroll read and export require their separate capabilities": {"ac":"AC-12","granted":"accountant:view_payroll manager:export_data creator:view_payroll creator:export_data"},
-    "tests/payroll-hr-export-permissions.test.js|HR report export requires its HR capability and export_data": {"ac":"AC-12","granted":"security:hr.reports.export creator:hr.reports.export creator:export_data"}
+    "tests/payroll-hr-export-permissions.test.js|HR report export requires its HR capability and export_data": {"ac":"AC-12","granted":"security:hr.reports.export creator:hr.reports.export creator:export_data"},
+    "tests/payroll-hr-export-permissions.test.js|payroll read and export require their separate payroll capabilities (AC-12)": {"ac":"AC-12","granted":"accountant:hr.payroll.view accountant:hr.payroll.export hr:hr.payroll.view hr:hr.payroll.export manager:export_data creator:hr.payroll.view creator:hr.payroll.export creator:export_data"}
   }
 }

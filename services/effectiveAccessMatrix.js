@@ -46,7 +46,13 @@ function createSyntheticProfileDb(profiles = [], { userId = 1 } = {}) {
                 return { rows: all.filter(row => professions.includes(row.role_type)
                     || (reception && row.role_type === 'reception')) };
             }
-            // Structure-node teammates (actor must resolve to exactly one active node).
+            // Staff in the actor's structure nodes and their sub-nodes (node ids in $1).
+            if (/company_structure_node_id\s*=\s*ANY\s*\(\s*\$1/i.test(text) && Array.isArray(params[0])) {
+                const nodes = new Set(params[0].map(String));
+                return { rows: all.filter(row => row.company_structure_node_id != null
+                    && nodes.has(String(row.company_structure_node_id))) };
+            }
+            // Older shape: structure-node teammates (actor must resolve to exactly one active node).
             if (/company_structure_node_id/i.test(text) && /\btarget\b/i.test(text)) {
                 if (actorRows.length !== 1) return { rows: [] };
                 if (/business_memberships/i.test(text)) {
@@ -76,8 +82,8 @@ function compatibilityUser(role, extra = {}) {
 function classifyScheduleScope(scope) {
     if (!scope || typeof scope !== 'object') return 'unknown';
     if (scope.scope === 'read' || scope.scope === 'business') return scope.scope;
-    const profession = scope.parkScheduleResponsibleProfession || scope.profession
-        || (Array.isArray(scope.professions) && scope.professions.length ? scope.professions.join('+') : null);
+    const listed = [scope.scheduleProfessions, scope.professions].find(list => Array.isArray(list) && list.length);
+    const profession = scope.parkScheduleResponsibleProfession || scope.profession || (listed ? listed.join('+') : null);
     if (scope.scope === 'profession' || profession) return `profession:${profession || 'unknown'}`;
     if (scope.scope === 'team') {
         return Array.isArray(scope.editableStaffIds) && scope.editableStaffIds.length ? 'team:structure_node' : 'team:none';

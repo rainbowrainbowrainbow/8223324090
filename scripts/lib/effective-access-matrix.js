@@ -476,7 +476,7 @@ function forbiddenTestFindings({ testsDir = path.join(ROOT, 'tests'), skip = ['a
         for (const block of testBlocks(text)) {
             if (!EXPECTS_403.test(block.body)) continue;
             // Explicit per-account denials make a 403 legitimate regardless of presets.
-            if (/denylist|_deny\b|explicit deny/i.test(block.body)) continue;
+            if (/denylist|_deny\b|explicit deny|\bdeny\s*[:=]\s*\[/i.test(block.body)) continue;
             const roles = [...new Set([...block.body.matchAll(/\brole\s*:\s*['"](\w+)['"]/g)].map(match => match[1])
                 .filter(role => ROLE_HIERARCHY.includes(role)))];
             const keys = [...new Set([...block.body.matchAll(/['"]([a-z_]+(?:\.[a-z_]+)*)['"]/g)].map(match => match[1])

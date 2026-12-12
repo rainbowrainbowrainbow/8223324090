@@ -117,8 +117,8 @@ test('comparison: new gap fails, fixed allowlisted gap warns, shrinking an allow
 
 test('role-gate scan runs the real requireRole legacy expansion', async () => {
     const gates = (await matrix()).roleGates;
-    const taskEdit = Object.entries(gates).find(([site]) => site.startsWith("routes/tasks.js|PUT /:id|requireRole('admin', 'user')"));
-    assert.ok(taskEdit, 'tasks PUT /:id gate is scanned');
+    const taskEdit = Object.entries(gates).find(([site]) => site.startsWith("routes/tasks.js|GET /dedup-report|requireRole('admin', 'user')"));
+    assert.ok(taskEdit, 'tasks GET /dedup-report gate is scanned');
     assert.ok(taskEdit[1].effective.includes('instructor'), "requireRole('user') expands to instructors");
     assert.ok(!taskEdit[1].effective.includes('head_chef'));
 });
@@ -126,7 +126,8 @@ test('role-gate scan runs the real requireRole legacy expansion', async () => {
 test('route guard chains are read from source, including constants bound to guards', () => {
     const finance = matrixLib.routeChain({ file: 'routes/finance.js', method: 'GET', path: '/export' });
     assert.equal(finance.found, true);
-    assert.ok(finance.gates.some(gate => gate.kind === 'action' && gate.key === 'export_data'));
+    assert.ok(finance.gates.some(gate => gate.kind === 'action' && gate.key === 'finance.export'),
+        'a const bound to requireAction(...) is resolved');
     assert.ok(finance.gates.some(gate => gate.kind === 'role'), 'router.use(requireRole(...)) applies');
     assert.deepEqual(matrixLib.resolveRoleList("'a', ...ANY_ROLE", 'routes/finance.js').includes('waiter'), true);
     assert.equal(matrixLib.resolveRoleList('...SOME_IMPORTED_LIST', 'routes/finance.js'), null);

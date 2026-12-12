@@ -532,16 +532,6 @@
           "after": false
         },
         {
-          "action": "view_payroll",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "approve_payroll_installment",
           "before": false,
           "after": false
@@ -563,6 +553,186 @@
         },
         {
           "action": "manage_payroll_rules",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations",
           "before": false,
           "after": false
         }
@@ -1126,16 +1296,6 @@
           "after": false
         },
         {
-          "action": "view_payroll",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "approve_payroll_installment",
           "before": false,
           "after": false
@@ -1157,6 +1317,186 @@
         },
         {
           "action": "manage_payroll_rules",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations",
           "before": false,
           "after": false
         }
@@ -1700,16 +2040,6 @@
           "after": false
         },
         {
-          "action": "view_payroll",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "approve_payroll_installment",
           "before": false,
           "after": false
@@ -1731,6 +2061,186 @@
         },
         {
           "action": "manage_payroll_rules",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations",
           "before": false,
           "after": false
         }
@@ -2274,16 +2784,6 @@
           "after": false
         },
         {
-          "action": "view_payroll",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "approve_payroll_installment",
           "before": false,
           "after": false
@@ -2305,6 +2805,186 @@
         },
         {
           "action": "manage_payroll_rules",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations",
           "before": false,
           "after": false
         }
@@ -2848,16 +3528,6 @@
           "after": false
         },
         {
-          "action": "view_payroll",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "approve_payroll_installment",
           "before": false,
           "after": false
@@ -2879,6 +3549,186 @@
         },
         {
           "action": "manage_payroll_rules",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations",
           "before": false,
           "after": false
         }
@@ -3422,16 +4272,6 @@
           "after": false
         },
         {
-          "action": "view_payroll",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "approve_payroll_installment",
           "before": false,
           "after": false
@@ -3453,6 +4293,186 @@
         },
         {
           "action": "manage_payroll_rules",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations",
           "before": false,
           "after": false
         }
@@ -3996,16 +5016,6 @@
           "after": false
         },
         {
-          "action": "view_payroll",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "approve_payroll_installment",
           "before": false,
           "after": false
@@ -4029,6 +5039,186 @@
           "action": "manage_payroll_rules",
           "before": false,
           "after": false
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -4044,6 +5234,11 @@
         },
         {
           "capability": "action:bookings.details.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:hr.staff.blacklist.view",
           "before": false,
           "after": true
         }
@@ -4580,16 +5775,6 @@
           "after": false
         },
         {
-          "action": "view_payroll",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "approve_payroll_installment",
           "before": false,
           "after": false
@@ -4613,6 +5798,186 @@
           "action": "manage_payroll_rules",
           "before": false,
           "after": false
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -4633,6 +5998,21 @@
         },
         {
           "capability": "action:bookings.contacts.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:timeline.resources.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.exceptions",
           "before": false,
           "after": true
         }
@@ -5169,16 +6549,6 @@
           "after": false
         },
         {
-          "action": "view_payroll",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "approve_payroll_installment",
           "before": false,
           "after": false
@@ -5202,6 +6572,186 @@
           "action": "manage_payroll_rules",
           "before": false,
           "after": false
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -5212,6 +6762,11 @@
         },
         {
           "capability": "action:bookings.details.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.bookings_today",
           "before": false,
           "after": true
         }
@@ -5748,16 +7303,6 @@
           "after": false
         },
         {
-          "action": "view_payroll",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "approve_payroll_installment",
           "before": false,
           "after": false
@@ -5779,6 +7324,186 @@
         },
         {
           "action": "manage_payroll_rules",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations",
           "before": false,
           "after": false
         }
@@ -5811,26 +7536,26 @@
           "effectiveByProfile": {
             "none|membership": "team:none",
             "none|compatibility": "team:none",
-            "admin|membership": "profession:admin",
-            "admin|compatibility": "team:none",
-            "senior_manager|membership": "profession:senior_manager",
-            "senior_manager|compatibility": "team:none",
+            "admin|membership": "team:structure_node",
+            "admin|compatibility": "team:structure_node",
+            "senior_manager|membership": "team:structure_node",
+            "senior_manager|compatibility": "team:structure_node",
             "manager|membership": "team:structure_node",
-            "manager|compatibility": "team:none",
+            "manager|compatibility": "team:structure_node",
             "hr|membership": "team:structure_node",
-            "hr|compatibility": "team:none",
-            "art_director|membership": "profession:art_director",
-            "art_director|compatibility": "team:none",
-            "senior_instructor|membership": "profession:senior_instructor",
-            "senior_instructor|compatibility": "team:none",
-            "head_chef|membership": "profession:head_chef",
-            "head_chef|compatibility": "team:none",
+            "hr|compatibility": "team:structure_node",
+            "art_director|membership": "team:structure_node",
+            "art_director|compatibility": "team:structure_node",
+            "senior_instructor|membership": "team:structure_node",
+            "senior_instructor|compatibility": "team:structure_node",
+            "head_chef|membership": "team:structure_node",
+            "head_chef|compatibility": "team:structure_node",
             "waiter|membership": "team:structure_node",
-            "waiter|compatibility": "team:none",
-            "admin+waiter|membership": "team:none",
-            "admin+waiter|compatibility": "team:none",
-            "art_director+animator|membership": "team:none",
-            "art_director+animator|compatibility": "team:none"
+            "waiter|compatibility": "team:structure_node",
+            "admin+waiter|membership": "team:structure_node",
+            "admin+waiter|compatibility": "team:structure_node",
+            "art_director+animator|membership": "team:structure_node",
+            "art_director+animator|compatibility": "team:structure_node"
           }
         },
         "scheduleExport": {
@@ -6322,16 +8047,6 @@
           "after": false
         },
         {
-          "action": "view_payroll",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "approve_payroll_installment",
           "before": false,
           "after": false
@@ -6355,6 +8070,186 @@
           "action": "manage_payroll_rules",
           "before": false,
           "after": false
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -6375,6 +8270,11 @@
         },
         {
           "capability": "action:tasks.create",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.bookings_today",
           "before": false,
           "after": true
         }
@@ -6911,16 +8811,6 @@
           "after": false
         },
         {
-          "action": "view_payroll",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "approve_payroll_installment",
           "before": false,
           "after": false
@@ -6942,6 +8832,186 @@
         },
         {
           "action": "manage_payroll_rules",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations",
           "before": false,
           "after": false
         }
@@ -6974,31 +9044,31 @@
         },
         "scheduleWrite": {
           "before": "none",
-          "declared": "team",
+          "declared": "profession",
           "after": "team:none",
           "effectiveByProfile": {
             "none|membership": "team:none",
             "none|compatibility": "team:none",
-            "admin|membership": "profession:admin",
-            "admin|compatibility": "team:none",
-            "senior_manager|membership": "profession:senior_manager",
-            "senior_manager|compatibility": "team:none",
+            "admin|membership": "profession:dishwasher+dishwash+cleaner+cleaning+waiter+barista+bartender+wardrobe+maintenance+technical_director+tech_director",
+            "admin|compatibility": "profession:dishwasher+dishwash+cleaner+cleaning+waiter+barista+bartender+wardrobe+maintenance+technical_director+tech_director",
+            "senior_manager|membership": "profession:manager+senior_manager",
+            "senior_manager|compatibility": "profession:manager+senior_manager",
             "manager|membership": "team:structure_node",
-            "manager|compatibility": "team:none",
+            "manager|compatibility": "team:structure_node",
             "hr|membership": "team:structure_node",
-            "hr|compatibility": "team:none",
-            "art_director|membership": "profession:art_director",
-            "art_director|compatibility": "team:none",
-            "senior_instructor|membership": "profession:senior_instructor",
-            "senior_instructor|compatibility": "team:none",
-            "head_chef|membership": "profession:head_chef",
-            "head_chef|compatibility": "team:none",
+            "hr|compatibility": "team:structure_node",
+            "art_director|membership": "profession:animator+host",
+            "art_director|compatibility": "profession:animator+host",
+            "senior_instructor|membership": "profession:trampoline_instructor+senior_instructor+instructor+senior_trampoline",
+            "senior_instructor|compatibility": "profession:trampoline_instructor+senior_instructor+instructor+senior_trampoline",
+            "head_chef|membership": "profession:cook+head_chef+head_cook+pizzaiolo",
+            "head_chef|compatibility": "profession:cook+head_chef+head_cook+pizzaiolo",
             "waiter|membership": "team:structure_node",
-            "waiter|compatibility": "team:none",
-            "admin+waiter|membership": "team:none",
-            "admin+waiter|compatibility": "team:none",
-            "art_director+animator|membership": "team:none",
-            "art_director+animator|compatibility": "team:none"
+            "waiter|compatibility": "team:structure_node",
+            "admin+waiter|membership": "profession:dishwasher+dishwash+cleaner+cleaning+waiter+barista+bartender+wardrobe+maintenance+technical_director+tech_director",
+            "admin+waiter|compatibility": "profession:dishwasher+dishwash+cleaner+cleaning+waiter+barista+bartender+wardrobe+maintenance+technical_director+tech_director",
+            "art_director+animator|membership": "profession:animator+host",
+            "art_director+animator|compatibility": "profession:animator+host"
           }
         },
         "scheduleExport": {
@@ -7490,16 +9560,6 @@
           "after": false
         },
         {
-          "action": "view_payroll",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "approve_payroll_installment",
           "before": false,
           "after": false
@@ -7521,6 +9581,186 @@
         },
         {
           "action": "manage_payroll_rules",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations",
           "before": false,
           "after": false
         }
@@ -7548,6 +9788,16 @@
         },
         {
           "capability": "action:tasks.create",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:hr.schedule.scope.profession",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.bookings_today",
           "before": false,
           "after": true
         }
@@ -8084,16 +10334,6 @@
           "after": false
         },
         {
-          "action": "view_payroll",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "approve_payroll_installment",
           "before": false,
           "after": false
@@ -8117,6 +10357,186 @@
           "action": "manage_payroll_rules",
           "before": false,
           "after": false
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -8132,6 +10552,11 @@
         },
         {
           "capability": "action:bookings.details.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.bookings_today",
           "before": false,
           "after": true
         }
@@ -8152,31 +10577,31 @@
         },
         "scheduleWrite": {
           "before": "none",
-          "declared": "team",
+          "declared": "profession",
           "after": "team:none",
           "effectiveByProfile": {
             "none|membership": "team:none",
             "none|compatibility": "team:none",
-            "admin|membership": "profession:admin",
-            "admin|compatibility": "team:none",
-            "senior_manager|membership": "profession:senior_manager",
-            "senior_manager|compatibility": "team:none",
+            "admin|membership": "profession:dishwasher+dishwash+cleaner+cleaning+waiter+barista+bartender+wardrobe+maintenance+technical_director+tech_director",
+            "admin|compatibility": "profession:dishwasher+dishwash+cleaner+cleaning+waiter+barista+bartender+wardrobe+maintenance+technical_director+tech_director",
+            "senior_manager|membership": "profession:manager+senior_manager",
+            "senior_manager|compatibility": "profession:manager+senior_manager",
             "manager|membership": "team:structure_node",
-            "manager|compatibility": "team:none",
+            "manager|compatibility": "team:structure_node",
             "hr|membership": "team:structure_node",
-            "hr|compatibility": "team:none",
-            "art_director|membership": "profession:art_director",
-            "art_director|compatibility": "team:none",
-            "senior_instructor|membership": "profession:senior_instructor",
-            "senior_instructor|compatibility": "team:none",
-            "head_chef|membership": "profession:head_chef",
-            "head_chef|compatibility": "team:none",
+            "hr|compatibility": "team:structure_node",
+            "art_director|membership": "profession:animator+host",
+            "art_director|compatibility": "profession:animator+host",
+            "senior_instructor|membership": "profession:trampoline_instructor+senior_instructor+instructor+senior_trampoline",
+            "senior_instructor|compatibility": "profession:trampoline_instructor+senior_instructor+instructor+senior_trampoline",
+            "head_chef|membership": "profession:cook+head_chef+head_cook+pizzaiolo",
+            "head_chef|compatibility": "profession:cook+head_chef+head_cook+pizzaiolo",
             "waiter|membership": "team:structure_node",
-            "waiter|compatibility": "team:none",
-            "admin+waiter|membership": "team:none",
-            "admin+waiter|compatibility": "team:none",
-            "art_director+animator|membership": "team:none",
-            "art_director+animator|compatibility": "team:none"
+            "waiter|compatibility": "team:structure_node",
+            "admin+waiter|membership": "profession:dishwasher+dishwash+cleaner+cleaning+waiter+barista+bartender+wardrobe+maintenance+technical_director+tech_director",
+            "admin+waiter|compatibility": "profession:dishwasher+dishwash+cleaner+cleaning+waiter+barista+bartender+wardrobe+maintenance+technical_director+tech_director",
+            "art_director+animator|membership": "profession:animator+host",
+            "art_director+animator|compatibility": "profession:animator+host"
           }
         },
         "scheduleExport": {
@@ -8668,16 +11093,6 @@
           "after": false
         },
         {
-          "action": "view_payroll",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "approve_payroll_installment",
           "before": false,
           "after": false
@@ -8699,6 +11114,186 @@
         },
         {
           "action": "manage_payroll_rules",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations",
           "before": false,
           "after": false
         }
@@ -8726,6 +11321,16 @@
         },
         {
           "capability": "action:hr.schedule.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:hr.schedule.scope.profession",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.bookings_today",
           "before": false,
           "after": true
         }
@@ -8775,7 +11380,7 @@
         },
         "scheduleExport": {
           "declared": "true",
-          "effective": "false"
+          "effective": "true"
         }
       },
       "pages": [
@@ -9069,12 +11674,12 @@
         {
           "action": "hr.staff.create",
           "before": false,
-          "after": false
+          "after": true
         },
         {
           "action": "hr.staff.profile.edit",
           "before": false,
-          "after": false
+          "after": true
         },
         {
           "action": "hr.staff.accounts.onboard",
@@ -9262,16 +11867,6 @@
           "after": true
         },
         {
-          "action": "view_payroll",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "approve_payroll_installment",
           "before": false,
           "after": false
@@ -9293,6 +11888,186 @@
         },
         {
           "action": "manage_payroll_rules",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations",
           "before": false,
           "after": false
         }
@@ -9327,6 +12102,66 @@
           "capability": "action:tasks.delete",
           "before": true,
           "after": false
+        },
+        {
+          "capability": "action:hr.schedule.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:audit.action_log.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.channels.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.messages.moderate",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:products.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:certificates.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:timeline.resources.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:customers.children.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:guardian.moderation.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.operations_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.exceptions",
+          "before": false,
+          "after": true
         }
       ]
     },
@@ -9374,7 +12209,7 @@
         },
         "scheduleExport": {
           "declared": "true",
-          "effective": "false"
+          "effective": "true"
         }
       },
       "pages": [
@@ -9668,12 +12503,12 @@
         {
           "action": "hr.staff.create",
           "before": false,
-          "after": false
+          "after": true
         },
         {
           "action": "hr.staff.profile.edit",
           "before": false,
-          "after": false
+          "after": true
         },
         {
           "action": "hr.staff.accounts.onboard",
@@ -9861,24 +12696,14 @@
           "after": true
         },
         {
-          "action": "view_payroll",
-          "before": true,
-          "after": true
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": true,
-          "after": true
-        },
-        {
           "action": "approve_payroll_installment",
           "before": true,
-          "after": false
+          "after": true
         },
         {
           "action": "confirm_payroll_payment",
           "before": true,
-          "after": false
+          "after": true
         },
         {
           "action": "reverse_payroll_payment",
@@ -9894,6 +12719,186 @@
           "action": "manage_payroll_rules",
           "before": true,
           "after": true
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -9938,14 +12943,49 @@
           "after": false
         },
         {
-          "capability": "action:approve_payroll_installment",
-          "before": true,
-          "after": false
+          "capability": "action:hr.payroll.export",
+          "before": false,
+          "after": true
         },
         {
-          "capability": "action:confirm_payroll_payment",
-          "before": true,
-          "after": false
+          "capability": "action:hr.schedule.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:hr.discipline.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:hr.staff.blacklist.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.operations_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.exceptions",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.team_online",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.staff_today",
+          "before": false,
+          "after": true
         }
       ]
     },
@@ -10480,16 +13520,6 @@
           "after": false
         },
         {
-          "action": "view_payroll",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "approve_payroll_installment",
           "before": false,
           "after": false
@@ -10511,6 +13541,186 @@
         },
         {
           "action": "manage_payroll_rules",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations",
           "before": false,
           "after": false
         }
@@ -10545,6 +13755,26 @@
           "capability": "action:tasks.delete",
           "before": true,
           "after": false
+        },
+        {
+          "capability": "action:dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.operations_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.exceptions",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.team_online",
+          "before": false,
+          "after": true
         }
       ]
     },
@@ -11079,16 +14309,6 @@
           "after": false
         },
         {
-          "action": "view_payroll",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "approve_payroll_installment",
           "before": false,
           "after": false
@@ -11110,6 +14330,186 @@
         },
         {
           "action": "manage_payroll_rules",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.operations",
           "before": false,
           "after": false
         }
@@ -11149,6 +14549,21 @@
           "capability": "action:tasks.delete",
           "before": true,
           "after": false
+        },
+        {
+          "capability": "action:dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.operations_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.exceptions",
+          "before": false,
+          "after": true
         }
       ]
     },
@@ -11167,31 +14582,31 @@
         },
         "scheduleWrite": {
           "before": "none",
-          "declared": "team",
+          "declared": "profession",
           "after": "team:none",
           "effectiveByProfile": {
             "none|membership": "team:none",
             "none|compatibility": "team:none",
-            "admin|membership": "profession:admin",
-            "admin|compatibility": "team:none",
-            "senior_manager|membership": "profession:senior_manager",
-            "senior_manager|compatibility": "team:none",
+            "admin|membership": "profession:dishwasher+dishwash+cleaner+cleaning+waiter+barista+bartender+wardrobe+maintenance+technical_director+tech_director",
+            "admin|compatibility": "profession:dishwasher+dishwash+cleaner+cleaning+waiter+barista+bartender+wardrobe+maintenance+technical_director+tech_director",
+            "senior_manager|membership": "profession:manager+senior_manager",
+            "senior_manager|compatibility": "profession:manager+senior_manager",
             "manager|membership": "team:structure_node",
-            "manager|compatibility": "team:none",
+            "manager|compatibility": "team:structure_node",
             "hr|membership": "team:structure_node",
-            "hr|compatibility": "team:none",
-            "art_director|membership": "profession:art_director",
-            "art_director|compatibility": "team:none",
-            "senior_instructor|membership": "profession:senior_instructor",
-            "senior_instructor|compatibility": "team:none",
-            "head_chef|membership": "profession:head_chef",
-            "head_chef|compatibility": "team:none",
+            "hr|compatibility": "team:structure_node",
+            "art_director|membership": "profession:animator+host",
+            "art_director|compatibility": "profession:animator+host",
+            "senior_instructor|membership": "profession:trampoline_instructor+senior_instructor+instructor+senior_trampoline",
+            "senior_instructor|compatibility": "profession:trampoline_instructor+senior_instructor+instructor+senior_trampoline",
+            "head_chef|membership": "profession:cook+head_chef+head_cook+pizzaiolo",
+            "head_chef|compatibility": "profession:cook+head_chef+head_cook+pizzaiolo",
             "waiter|membership": "team:structure_node",
-            "waiter|compatibility": "team:none",
-            "admin+waiter|membership": "team:none",
-            "admin+waiter|compatibility": "team:none",
-            "art_director+animator|membership": "team:none",
-            "art_director+animator|compatibility": "team:none"
+            "waiter|compatibility": "team:structure_node",
+            "admin+waiter|membership": "profession:dishwasher+dishwash+cleaner+cleaning+waiter+barista+bartender+wardrobe+maintenance+technical_director+tech_director",
+            "admin+waiter|compatibility": "profession:dishwasher+dishwash+cleaner+cleaning+waiter+barista+bartender+wardrobe+maintenance+technical_director+tech_director",
+            "art_director+animator|membership": "profession:animator+host",
+            "art_director+animator|compatibility": "profession:animator+host"
           }
         },
         "scheduleExport": {
@@ -11683,16 +15098,6 @@
           "after": false
         },
         {
-          "action": "view_payroll",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "approve_payroll_installment",
           "before": false,
           "after": false
@@ -11714,6 +15119,186 @@
         },
         {
           "action": "manage_payroll_rules",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.operations",
           "before": false,
           "after": false
         }
@@ -11763,6 +15348,36 @@
           "capability": "action:tasks.delete",
           "before": true,
           "after": false
+        },
+        {
+          "capability": "action:hr.schedule.scope.profession",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:products.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.operations_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.exceptions",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.content_pipeline",
+          "before": false,
+          "after": true
         }
       ]
     },
@@ -11772,8 +15387,8 @@
         "business": "active_membership",
         "tasks": {
           "before": "all",
-          "declared": "own",
-          "after": "own"
+          "declared": "all",
+          "after": "all"
         },
         "booking": {
           "before": "business",
@@ -11832,7 +15447,7 @@
         {
           "page": "/maysternya-doli",
           "before": true,
-          "after": false
+          "after": true
         },
         {
           "page": "/tasks",
@@ -11852,37 +15467,37 @@
         {
           "page": "/center",
           "before": true,
-          "after": false
+          "after": true
         },
         {
           "page": "/art",
           "before": true,
-          "after": false
+          "after": true
         },
         {
           "page": "/content",
           "before": true,
-          "after": false
+          "after": true
         },
         {
           "page": "/designer",
           "before": true,
-          "after": false
+          "after": true
         },
         {
           "page": "/designs",
           "before": true,
-          "after": false
+          "after": true
         },
         {
           "page": "/hermes-studio",
           "before": true,
-          "after": false
+          "after": true
         },
         {
           "page": "/graduation",
           "before": true,
-          "after": false
+          "after": true
         },
         {
           "page": "/customers",
@@ -11897,7 +15512,7 @@
         {
           "page": "/warehouse",
           "before": true,
-          "after": false
+          "after": true
         },
         {
           "page": "/training",
@@ -11917,12 +15532,12 @@
         {
           "page": "/demo",
           "before": true,
-          "after": false
+          "after": true
         },
         {
           "page": "/programs",
           "before": true,
-          "after": false
+          "after": true
         },
         {
           "page": "/hr",
@@ -11932,7 +15547,7 @@
         {
           "page": "/checkin",
           "before": true,
-          "after": false
+          "after": true
         },
         {
           "page": "/finance",
@@ -11962,12 +15577,12 @@
         {
           "page": "/omni",
           "before": true,
-          "after": false
+          "after": true
         },
         {
           "page": "/sound",
           "before": true,
-          "after": false
+          "after": true
         },
         {
           "page": "/afisha",
@@ -11997,12 +15612,12 @@
         {
           "page": "/sales-funnel",
           "before": true,
-          "after": false
+          "after": true
         },
         {
           "page": "/report-agent",
           "before": true,
-          "after": false
+          "after": true
         },
         {
           "page": "/reports",
@@ -12059,7 +15674,7 @@
         {
           "action": "tasks.scope.business",
           "before": false,
-          "after": false
+          "after": true
         },
         {
           "action": "tasks.scope.team",
@@ -12297,16 +15912,6 @@
           "after": false
         },
         {
-          "action": "view_payroll",
-          "before": true,
-          "after": true
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": true,
-          "after": true
-        },
-        {
           "action": "approve_payroll_installment",
           "before": true,
           "after": true
@@ -12330,91 +15935,196 @@
           "action": "manage_payroll_rules",
           "before": true,
           "after": true
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.operations",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
         {
-          "capability": "page:/maysternya-doli",
-          "before": true,
-          "after": false
-        },
-        {
-          "capability": "page:/center",
-          "before": true,
-          "after": false
-        },
-        {
-          "capability": "page:/art",
-          "before": true,
-          "after": false
-        },
-        {
-          "capability": "page:/content",
-          "before": true,
-          "after": false
-        },
-        {
-          "capability": "page:/designer",
-          "before": true,
-          "after": false
-        },
-        {
-          "capability": "page:/designs",
-          "before": true,
-          "after": false
-        },
-        {
-          "capability": "page:/hermes-studio",
-          "before": true,
-          "after": false
-        },
-        {
-          "capability": "page:/graduation",
-          "before": true,
-          "after": false
-        },
-        {
-          "capability": "page:/warehouse",
-          "before": true,
-          "after": false
-        },
-        {
-          "capability": "page:/demo",
-          "before": true,
-          "after": false
-        },
-        {
-          "capability": "page:/programs",
-          "before": true,
-          "after": false
-        },
-        {
-          "capability": "page:/checkin",
-          "before": true,
-          "after": false
-        },
-        {
-          "capability": "page:/omni",
-          "before": true,
-          "after": false
-        },
-        {
-          "capability": "page:/sound",
-          "before": true,
-          "after": false
-        },
-        {
-          "capability": "page:/sales-funnel",
-          "before": true,
-          "after": false
-        },
-        {
-          "capability": "page:/report-agent",
-          "before": true,
-          "after": false
-        },
-        {
           "capability": "action:hr.attendance.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.scope.business",
           "before": false,
           "after": true
         },
@@ -12442,6 +16152,56 @@
           "capability": "action:tasks.delete",
           "before": true,
           "after": false
+        },
+        {
+          "capability": "action:hr.payroll.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:finance.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:finance.deposits.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:finance.deposits.confirm",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.operations_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.exceptions",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.currency",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.finance_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.content_pipeline",
+          "before": false,
+          "after": true
         }
       ]
     },
@@ -12465,26 +16225,26 @@
           "effectiveByProfile": {
             "none|membership": "team:none",
             "none|compatibility": "team:none",
-            "admin|membership": "profession:admin",
-            "admin|compatibility": "team:none",
-            "senior_manager|membership": "profession:senior_manager",
-            "senior_manager|compatibility": "team:none",
+            "admin|membership": "team:structure_node",
+            "admin|compatibility": "team:structure_node",
+            "senior_manager|membership": "team:structure_node",
+            "senior_manager|compatibility": "team:structure_node",
             "manager|membership": "team:structure_node",
-            "manager|compatibility": "team:none",
+            "manager|compatibility": "team:structure_node",
             "hr|membership": "team:structure_node",
-            "hr|compatibility": "team:none",
-            "art_director|membership": "profession:art_director",
-            "art_director|compatibility": "team:none",
-            "senior_instructor|membership": "profession:senior_instructor",
-            "senior_instructor|compatibility": "team:none",
-            "head_chef|membership": "profession:head_chef",
-            "head_chef|compatibility": "team:none",
+            "hr|compatibility": "team:structure_node",
+            "art_director|membership": "team:structure_node",
+            "art_director|compatibility": "team:structure_node",
+            "senior_instructor|membership": "team:structure_node",
+            "senior_instructor|compatibility": "team:structure_node",
+            "head_chef|membership": "team:structure_node",
+            "head_chef|compatibility": "team:structure_node",
             "waiter|membership": "team:structure_node",
-            "waiter|compatibility": "team:none",
-            "admin+waiter|membership": "team:none",
-            "admin+waiter|compatibility": "team:none",
-            "art_director+animator|membership": "team:none",
-            "art_director+animator|compatibility": "team:none"
+            "waiter|compatibility": "team:structure_node",
+            "admin+waiter|membership": "team:structure_node",
+            "admin+waiter|compatibility": "team:structure_node",
+            "art_director+animator|membership": "team:structure_node",
+            "art_director+animator|compatibility": "team:structure_node"
           }
         },
         "scheduleExport": {
@@ -12783,12 +16543,12 @@
         {
           "action": "hr.staff.create",
           "before": false,
-          "after": false
+          "after": true
         },
         {
           "action": "hr.staff.profile.edit",
           "before": false,
-          "after": false
+          "after": true
         },
         {
           "action": "hr.staff.accounts.onboard",
@@ -12976,16 +16736,6 @@
           "after": true
         },
         {
-          "action": "view_payroll",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "approve_payroll_installment",
           "before": false,
           "after": false
@@ -13007,6 +16757,186 @@
         },
         {
           "action": "manage_payroll_rules",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.operations",
           "before": false,
           "after": false
         }
@@ -13041,6 +16971,86 @@
           "capability": "action:tasks.delete",
           "before": true,
           "after": false
+        },
+        {
+          "capability": "action:products.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:center.prices.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:certificates.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:timeline.resources.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:customers.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:customers.children.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:leads.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:kitchen.queue.reschedule",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.operations_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.exceptions",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.team_online",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.team_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.staff_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.currency",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.content_pipeline",
+          "before": false,
+          "after": true
         }
       ]
     },
@@ -13382,12 +17392,12 @@
         {
           "action": "hr.staff.create",
           "before": false,
-          "after": false
+          "after": true
         },
         {
           "action": "hr.staff.profile.edit",
           "before": false,
-          "after": false
+          "after": true
         },
         {
           "action": "hr.staff.accounts.onboard",
@@ -13575,16 +17585,6 @@
           "after": true
         },
         {
-          "action": "view_payroll",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "approve_payroll_installment",
           "before": false,
           "after": false
@@ -13606,6 +17606,186 @@
         },
         {
           "action": "manage_payroll_rules",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.operations",
           "before": false,
           "after": false
         }
@@ -13633,6 +17813,96 @@
         },
         {
           "capability": "action:bookings.contacts.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:hr.schedule.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:products.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:center.prices.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:certificates.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:timeline.resources.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:customers.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:customers.children.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:leads.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.operations_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.exceptions",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.team_online",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.team_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.staff_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.currency",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.finance_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.reports_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.content_pipeline",
           "before": false,
           "after": true
         }
@@ -13976,12 +18246,12 @@
         {
           "action": "hr.staff.create",
           "before": false,
-          "after": false
+          "after": true
         },
         {
           "action": "hr.staff.profile.edit",
           "before": false,
-          "after": false
+          "after": true
         },
         {
           "action": "hr.staff.accounts.onboard",
@@ -14169,24 +18439,14 @@
           "after": true
         },
         {
-          "action": "view_payroll",
-          "before": true,
-          "after": true
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": true,
-          "after": true
-        },
-        {
           "action": "approve_payroll_installment",
           "before": true,
-          "after": false
+          "after": true
         },
         {
           "action": "confirm_payroll_payment",
           "before": true,
-          "after": false
+          "after": true
         },
         {
           "action": "reverse_payroll_payment",
@@ -14202,6 +18462,186 @@
           "action": "manage_payroll_rules",
           "before": false,
           "after": false
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.operations",
+          "before": false,
+          "after": true
         }
       ],
       "changes": [
@@ -14236,14 +18676,119 @@
           "after": true
         },
         {
-          "capability": "action:approve_payroll_installment",
-          "before": true,
-          "after": false
+          "capability": "action:hr.payroll.export",
+          "before": false,
+          "after": true
         },
         {
-          "capability": "action:confirm_payroll_payment",
-          "before": true,
-          "after": false
+          "capability": "action:hr.schedule.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:payroll.adjustments.approve",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:hr.discipline.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:hr.staff.blacklist.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:products.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:center.prices.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:certificates.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:timeline.resources.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:customers.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:customers.children.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:leads.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.operations_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.exceptions",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.team_online",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.team_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.staff_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.currency",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.finance_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.reports_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.content_pipeline",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.operations",
+          "before": false,
+          "after": true
         }
       ]
     },
@@ -14585,12 +19130,12 @@
         {
           "action": "hr.staff.create",
           "before": false,
-          "after": false
+          "after": true
         },
         {
           "action": "hr.staff.profile.edit",
           "before": false,
-          "after": false
+          "after": true
         },
         {
           "action": "hr.staff.accounts.onboard",
@@ -14778,16 +19323,6 @@
           "after": true
         },
         {
-          "action": "view_payroll",
-          "before": true,
-          "after": true
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": true,
-          "after": true
-        },
-        {
           "action": "approve_payroll_installment",
           "before": true,
           "after": true
@@ -14810,6 +19345,186 @@
         {
           "action": "manage_payroll_rules",
           "before": true,
+          "after": true
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.operations",
+          "before": false,
           "after": true
         }
       ],
@@ -14841,6 +19556,166 @@
         },
         {
           "capability": "action:bookings.contacts.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:hr.payroll.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:finance.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:finance.deposits.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:finance.deposits.confirm",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:hr.schedule.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:payroll.adjustments.approve",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:hr.discipline.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:hr.staff.blacklist.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:audit.action_log.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.channels.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.messages.moderate",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:products.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:center.prices.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:certificates.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:timeline.resources.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:graduation.analytics.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:customers.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:customers.children.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:leads.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:guardian.moderation.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.operations_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.exceptions",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.team_online",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.team_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.staff_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.currency",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.finance_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.reports_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.director_pnl",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.content_pipeline",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.operations",
           "before": false,
           "after": true
         }
@@ -14912,7 +19787,7 @@
         {
           "page": "/maysternya-doli",
           "before": false,
-          "after": false
+          "after": true
         },
         {
           "page": "/tasks",
@@ -15184,12 +20059,12 @@
         {
           "action": "hr.staff.create",
           "before": false,
-          "after": false
+          "after": true
         },
         {
           "action": "hr.staff.profile.edit",
           "before": false,
-          "after": false
+          "after": true
         },
         {
           "action": "hr.staff.accounts.onboard",
@@ -15377,16 +20252,6 @@
           "after": true
         },
         {
-          "action": "view_payroll",
-          "before": true,
-          "after": true
-        },
-        {
-          "action": "manage_payroll_accrual",
-          "before": true,
-          "after": true
-        },
-        {
           "action": "approve_payroll_installment",
           "before": true,
           "after": true
@@ -15410,9 +20275,194 @@
           "action": "manage_payroll_rules",
           "before": true,
           "after": true
+        },
+        {
+          "action": "hr.payroll.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "finance.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "finance.deposits.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "finance.deposits.confirm",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "hr.schedule.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "hr.schedule.scope.profession",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "hr.discipline.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "hr.staff.blacklist.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "audit.action_log.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "hr.schedule.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.channels.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.messages.moderate",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "products.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "center.prices.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "certificates.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "timeline.resources.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "graduation.analytics.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "customers.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "customers.children.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "leads.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "guardian.moderation.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "dashboard.widget.personal_tasker",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.operations_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.exceptions",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.team_online",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.team_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.staff_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.currency",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.finance_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.reports_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.director_pnl",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.content_pipeline",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "dashboard.widget.operations",
+          "before": false,
+          "after": true
         }
       ],
       "changes": [
+        {
+          "capability": "page:/maysternya-doli",
+          "before": false,
+          "after": true
+        },
         {
           "capability": "action:hr.attendance.view",
           "before": false,
@@ -15440,6 +20490,171 @@
         },
         {
           "capability": "action:bookings.contacts.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:hr.payroll.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:finance.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:finance.deposits.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:finance.deposits.confirm",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:hr.schedule.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:payroll.adjustments.approve",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:hr.discipline.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:hr.staff.blacklist.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:audit.action_log.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.channels.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.messages.moderate",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:products.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:center.prices.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:certificates.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:timeline.resources.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:graduation.analytics.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:customers.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:customers.children.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:leads.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:guardian.moderation.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.personal_tasker",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.operations_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.exceptions",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.team_online",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.team_overview",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.staff_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.currency",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.finance_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.reports_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.director_pnl",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.content_pipeline",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:dashboard.widget.operations",
           "before": false,
           "after": true
         }

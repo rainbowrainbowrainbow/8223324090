@@ -7,6 +7,7 @@
         "business": "active_membership",
         "tasks": {
           "before": "own",
+          "declared": "own",
           "after": "own"
         },
         "booking": {
@@ -15,7 +16,36 @@
         },
         "scheduleWrite": {
           "before": "none",
-          "after": "none"
+          "declared": "read",
+          "after": "read",
+          "effectiveByProfile": {
+            "none|membership": "read",
+            "none|compatibility": "read",
+            "admin|membership": "read",
+            "admin|compatibility": "read",
+            "senior_manager|membership": "read",
+            "senior_manager|compatibility": "read",
+            "manager|membership": "read",
+            "manager|compatibility": "read",
+            "hr|membership": "read",
+            "hr|compatibility": "read",
+            "art_director|membership": "read",
+            "art_director|compatibility": "read",
+            "senior_instructor|membership": "read",
+            "senior_instructor|compatibility": "read",
+            "head_chef|membership": "read",
+            "head_chef|compatibility": "read",
+            "waiter|membership": "read",
+            "waiter|compatibility": "read",
+            "admin+waiter|membership": "read",
+            "admin+waiter|compatibility": "read",
+            "art_director+animator|membership": "read",
+            "art_director+animator|compatibility": "read"
+          }
+        },
+        "scheduleExport": {
+          "declared": "false",
+          "effective": "false"
         }
       },
       "pages": [
@@ -23,6 +53,11 @@
           "page": "/dashboard",
           "before": true,
           "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
+          "after": false
         },
         {
           "page": "/",
@@ -165,11 +200,6 @@
           "after": false
         },
         {
-          "page": "/copilot",
-          "before": false,
-          "after": false
-        },
-        {
           "page": "/sound",
           "before": false,
           "after": false
@@ -253,6 +283,11 @@
         },
         {
           "action": "hr.schedule.scope.business",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "decisions.manage",
           "before": false,
           "after": false
         },
@@ -566,6 +601,7 @@
         "business": "active_membership",
         "tasks": {
           "before": "own",
+          "declared": "own",
           "after": "own"
         },
         "booking": {
@@ -574,7 +610,36 @@
         },
         "scheduleWrite": {
           "before": "none",
-          "after": "none"
+          "declared": "read",
+          "after": "read",
+          "effectiveByProfile": {
+            "none|membership": "read",
+            "none|compatibility": "read",
+            "admin|membership": "read",
+            "admin|compatibility": "read",
+            "senior_manager|membership": "read",
+            "senior_manager|compatibility": "read",
+            "manager|membership": "read",
+            "manager|compatibility": "read",
+            "hr|membership": "read",
+            "hr|compatibility": "read",
+            "art_director|membership": "read",
+            "art_director|compatibility": "read",
+            "senior_instructor|membership": "read",
+            "senior_instructor|compatibility": "read",
+            "head_chef|membership": "read",
+            "head_chef|compatibility": "read",
+            "waiter|membership": "read",
+            "waiter|compatibility": "read",
+            "admin+waiter|membership": "read",
+            "admin+waiter|compatibility": "read",
+            "art_director+animator|membership": "read",
+            "art_director+animator|compatibility": "read"
+          }
+        },
+        "scheduleExport": {
+          "declared": "false",
+          "effective": "false"
         }
       },
       "pages": [
@@ -582,6 +647,11 @@
           "page": "/dashboard",
           "before": true,
           "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
+          "after": false
         },
         {
           "page": "/",
@@ -724,11 +794,6 @@
           "after": false
         },
         {
-          "page": "/copilot",
-          "before": false,
-          "after": false
-        },
-        {
           "page": "/sound",
           "before": false,
           "after": false
@@ -812,6 +877,11 @@
         },
         {
           "action": "hr.schedule.scope.business",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "decisions.manage",
           "before": false,
           "after": false
         },
@@ -1105,6 +1175,7 @@
         "business": "active_membership",
         "tasks": {
           "before": "own",
+          "declared": "own",
           "after": "own"
         },
         "booking": {
@@ -1113,7 +1184,36 @@
         },
         "scheduleWrite": {
           "before": "none",
-          "after": "none"
+          "declared": "read",
+          "after": "read",
+          "effectiveByProfile": {
+            "none|membership": "read",
+            "none|compatibility": "read",
+            "admin|membership": "read",
+            "admin|compatibility": "read",
+            "senior_manager|membership": "read",
+            "senior_manager|compatibility": "read",
+            "manager|membership": "read",
+            "manager|compatibility": "read",
+            "hr|membership": "read",
+            "hr|compatibility": "read",
+            "art_director|membership": "read",
+            "art_director|compatibility": "read",
+            "senior_instructor|membership": "read",
+            "senior_instructor|compatibility": "read",
+            "head_chef|membership": "read",
+            "head_chef|compatibility": "read",
+            "waiter|membership": "read",
+            "waiter|compatibility": "read",
+            "admin+waiter|membership": "read",
+            "admin+waiter|compatibility": "read",
+            "art_director+animator|membership": "read",
+            "art_director+animator|compatibility": "read"
+          }
+        },
+        "scheduleExport": {
+          "declared": "false",
+          "effective": "false"
         }
       },
       "pages": [
@@ -1121,6 +1221,11 @@
           "page": "/dashboard",
           "before": true,
           "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
+          "after": false
         },
         {
           "page": "/",
@@ -1263,11 +1368,6 @@
           "after": false
         },
         {
-          "page": "/copilot",
-          "before": false,
-          "after": false
-        },
-        {
           "page": "/sound",
           "before": false,
           "after": false
@@ -1351,6 +1451,11 @@
         },
         {
           "action": "hr.schedule.scope.business",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "decisions.manage",
           "before": false,
           "after": false
         },
@@ -1644,6 +1749,7 @@
         "business": "active_membership",
         "tasks": {
           "before": "own",
+          "declared": "own",
           "after": "own"
         },
         "booking": {
@@ -1652,7 +1758,36 @@
         },
         "scheduleWrite": {
           "before": "none",
-          "after": "none"
+          "declared": "read",
+          "after": "read",
+          "effectiveByProfile": {
+            "none|membership": "read",
+            "none|compatibility": "read",
+            "admin|membership": "read",
+            "admin|compatibility": "read",
+            "senior_manager|membership": "read",
+            "senior_manager|compatibility": "read",
+            "manager|membership": "read",
+            "manager|compatibility": "read",
+            "hr|membership": "read",
+            "hr|compatibility": "read",
+            "art_director|membership": "read",
+            "art_director|compatibility": "read",
+            "senior_instructor|membership": "read",
+            "senior_instructor|compatibility": "read",
+            "head_chef|membership": "read",
+            "head_chef|compatibility": "read",
+            "waiter|membership": "read",
+            "waiter|compatibility": "read",
+            "admin+waiter|membership": "read",
+            "admin+waiter|compatibility": "read",
+            "art_director+animator|membership": "read",
+            "art_director+animator|compatibility": "read"
+          }
+        },
+        "scheduleExport": {
+          "declared": "false",
+          "effective": "false"
         }
       },
       "pages": [
@@ -1660,6 +1795,11 @@
           "page": "/dashboard",
           "before": true,
           "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
+          "after": false
         },
         {
           "page": "/",
@@ -1802,11 +1942,6 @@
           "after": false
         },
         {
-          "page": "/copilot",
-          "before": false,
-          "after": false
-        },
-        {
           "page": "/sound",
           "before": false,
           "after": false
@@ -1890,6 +2025,11 @@
         },
         {
           "action": "hr.schedule.scope.business",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "decisions.manage",
           "before": false,
           "after": false
         },
@@ -2183,6 +2323,7 @@
         "business": "active_membership",
         "tasks": {
           "before": "own",
+          "declared": "own",
           "after": "own"
         },
         "booking": {
@@ -2191,7 +2332,36 @@
         },
         "scheduleWrite": {
           "before": "none",
-          "after": "none"
+          "declared": "read",
+          "after": "read",
+          "effectiveByProfile": {
+            "none|membership": "read",
+            "none|compatibility": "read",
+            "admin|membership": "read",
+            "admin|compatibility": "read",
+            "senior_manager|membership": "read",
+            "senior_manager|compatibility": "read",
+            "manager|membership": "read",
+            "manager|compatibility": "read",
+            "hr|membership": "read",
+            "hr|compatibility": "read",
+            "art_director|membership": "read",
+            "art_director|compatibility": "read",
+            "senior_instructor|membership": "read",
+            "senior_instructor|compatibility": "read",
+            "head_chef|membership": "read",
+            "head_chef|compatibility": "read",
+            "waiter|membership": "read",
+            "waiter|compatibility": "read",
+            "admin+waiter|membership": "read",
+            "admin+waiter|compatibility": "read",
+            "art_director+animator|membership": "read",
+            "art_director+animator|compatibility": "read"
+          }
+        },
+        "scheduleExport": {
+          "declared": "false",
+          "effective": "false"
         }
       },
       "pages": [
@@ -2199,6 +2369,11 @@
           "page": "/dashboard",
           "before": true,
           "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
+          "after": false
         },
         {
           "page": "/",
@@ -2341,11 +2516,6 @@
           "after": false
         },
         {
-          "page": "/copilot",
-          "before": false,
-          "after": false
-        },
-        {
           "page": "/sound",
           "before": false,
           "after": false
@@ -2429,6 +2599,11 @@
         },
         {
           "action": "hr.schedule.scope.business",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "decisions.manage",
           "before": false,
           "after": false
         },
@@ -2722,6 +2897,7 @@
         "business": "active_membership",
         "tasks": {
           "before": "own",
+          "declared": "own",
           "after": "own"
         },
         "booking": {
@@ -2730,7 +2906,36 @@
         },
         "scheduleWrite": {
           "before": "none",
-          "after": "none"
+          "declared": "read",
+          "after": "read",
+          "effectiveByProfile": {
+            "none|membership": "read",
+            "none|compatibility": "read",
+            "admin|membership": "read",
+            "admin|compatibility": "read",
+            "senior_manager|membership": "read",
+            "senior_manager|compatibility": "read",
+            "manager|membership": "read",
+            "manager|compatibility": "read",
+            "hr|membership": "read",
+            "hr|compatibility": "read",
+            "art_director|membership": "read",
+            "art_director|compatibility": "read",
+            "senior_instructor|membership": "read",
+            "senior_instructor|compatibility": "read",
+            "head_chef|membership": "read",
+            "head_chef|compatibility": "read",
+            "waiter|membership": "read",
+            "waiter|compatibility": "read",
+            "admin+waiter|membership": "read",
+            "admin+waiter|compatibility": "read",
+            "art_director+animator|membership": "read",
+            "art_director+animator|compatibility": "read"
+          }
+        },
+        "scheduleExport": {
+          "declared": "false",
+          "effective": "false"
         }
       },
       "pages": [
@@ -2738,6 +2943,11 @@
           "page": "/dashboard",
           "before": true,
           "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
+          "after": false
         },
         {
           "page": "/",
@@ -2880,11 +3090,6 @@
           "after": false
         },
         {
-          "page": "/copilot",
-          "before": false,
-          "after": false
-        },
-        {
           "page": "/sound",
           "before": false,
           "after": false
@@ -2968,6 +3173,11 @@
         },
         {
           "action": "hr.schedule.scope.business",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "decisions.manage",
           "before": false,
           "after": false
         },
@@ -3261,6 +3471,7 @@
         "business": "active_membership",
         "tasks": {
           "before": "own",
+          "declared": "own",
           "after": "own"
         },
         "booking": {
@@ -3269,7 +3480,36 @@
         },
         "scheduleWrite": {
           "before": "none",
-          "after": "none"
+          "declared": "read",
+          "after": "read",
+          "effectiveByProfile": {
+            "none|membership": "read",
+            "none|compatibility": "read",
+            "admin|membership": "read",
+            "admin|compatibility": "read",
+            "senior_manager|membership": "read",
+            "senior_manager|compatibility": "read",
+            "manager|membership": "read",
+            "manager|compatibility": "read",
+            "hr|membership": "read",
+            "hr|compatibility": "read",
+            "art_director|membership": "read",
+            "art_director|compatibility": "read",
+            "senior_instructor|membership": "read",
+            "senior_instructor|compatibility": "read",
+            "head_chef|membership": "read",
+            "head_chef|compatibility": "read",
+            "waiter|membership": "read",
+            "waiter|compatibility": "read",
+            "admin+waiter|membership": "read",
+            "admin+waiter|compatibility": "read",
+            "art_director+animator|membership": "read",
+            "art_director+animator|compatibility": "read"
+          }
+        },
+        "scheduleExport": {
+          "declared": "false",
+          "effective": "false"
         }
       },
       "pages": [
@@ -3277,6 +3517,11 @@
           "page": "/dashboard",
           "before": true,
           "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
+          "after": false
         },
         {
           "page": "/",
@@ -3419,11 +3664,6 @@
           "after": false
         },
         {
-          "page": "/copilot",
-          "before": false,
-          "after": false
-        },
-        {
           "page": "/sound",
           "before": false,
           "after": false
@@ -3507,6 +3747,11 @@
         },
         {
           "action": "hr.schedule.scope.business",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "decisions.manage",
           "before": false,
           "after": false
         },
@@ -3810,6 +4055,7 @@
         "business": "active_membership",
         "tasks": {
           "before": "own",
+          "declared": "own",
           "after": "own"
         },
         "booking": {
@@ -3818,7 +4064,36 @@
         },
         "scheduleWrite": {
           "before": "none",
-          "after": "none"
+          "declared": "read",
+          "after": "read",
+          "effectiveByProfile": {
+            "none|membership": "read",
+            "none|compatibility": "read",
+            "admin|membership": "read",
+            "admin|compatibility": "read",
+            "senior_manager|membership": "read",
+            "senior_manager|compatibility": "read",
+            "manager|membership": "read",
+            "manager|compatibility": "read",
+            "hr|membership": "read",
+            "hr|compatibility": "read",
+            "art_director|membership": "read",
+            "art_director|compatibility": "read",
+            "senior_instructor|membership": "read",
+            "senior_instructor|compatibility": "read",
+            "head_chef|membership": "read",
+            "head_chef|compatibility": "read",
+            "waiter|membership": "read",
+            "waiter|compatibility": "read",
+            "admin+waiter|membership": "read",
+            "admin+waiter|compatibility": "read",
+            "art_director+animator|membership": "read",
+            "art_director+animator|compatibility": "read"
+          }
+        },
+        "scheduleExport": {
+          "declared": "false",
+          "effective": "false"
         }
       },
       "pages": [
@@ -3826,6 +4101,11 @@
           "page": "/dashboard",
           "before": true,
           "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
+          "after": false
         },
         {
           "page": "/",
@@ -3968,11 +4248,6 @@
           "after": false
         },
         {
-          "page": "/copilot",
-          "before": false,
-          "after": false
-        },
-        {
           "page": "/sound",
           "before": false,
           "after": false
@@ -4056,6 +4331,11 @@
         },
         {
           "action": "hr.schedule.scope.business",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "decisions.manage",
           "before": false,
           "after": false
         },
@@ -4364,6 +4644,7 @@
         "business": "active_membership",
         "tasks": {
           "before": "own",
+          "declared": "own",
           "after": "own"
         },
         "booking": {
@@ -4372,7 +4653,36 @@
         },
         "scheduleWrite": {
           "before": "none",
-          "after": "none"
+          "declared": "read",
+          "after": "read",
+          "effectiveByProfile": {
+            "none|membership": "read",
+            "none|compatibility": "read",
+            "admin|membership": "read",
+            "admin|compatibility": "read",
+            "senior_manager|membership": "read",
+            "senior_manager|compatibility": "read",
+            "manager|membership": "read",
+            "manager|compatibility": "read",
+            "hr|membership": "read",
+            "hr|compatibility": "read",
+            "art_director|membership": "read",
+            "art_director|compatibility": "read",
+            "senior_instructor|membership": "read",
+            "senior_instructor|compatibility": "read",
+            "head_chef|membership": "read",
+            "head_chef|compatibility": "read",
+            "waiter|membership": "read",
+            "waiter|compatibility": "read",
+            "admin+waiter|membership": "read",
+            "admin+waiter|compatibility": "read",
+            "art_director+animator|membership": "read",
+            "art_director+animator|compatibility": "read"
+          }
+        },
+        "scheduleExport": {
+          "declared": "false",
+          "effective": "false"
         }
       },
       "pages": [
@@ -4380,6 +4690,11 @@
           "page": "/dashboard",
           "before": true,
           "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
+          "after": false
         },
         {
           "page": "/",
@@ -4522,11 +4837,6 @@
           "after": false
         },
         {
-          "page": "/copilot",
-          "before": false,
-          "after": false
-        },
-        {
           "page": "/sound",
           "before": false,
           "after": false
@@ -4610,6 +4920,11 @@
         },
         {
           "action": "hr.schedule.scope.business",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "decisions.manage",
           "before": false,
           "after": false
         },
@@ -4908,6 +5223,7 @@
         "business": "active_membership",
         "tasks": {
           "before": "own",
+          "declared": "own",
           "after": "own"
         },
         "booking": {
@@ -4916,7 +5232,36 @@
         },
         "scheduleWrite": {
           "before": "none",
-          "after": "none"
+          "declared": "read",
+          "after": "read",
+          "effectiveByProfile": {
+            "none|membership": "read",
+            "none|compatibility": "read",
+            "admin|membership": "read",
+            "admin|compatibility": "read",
+            "senior_manager|membership": "read",
+            "senior_manager|compatibility": "read",
+            "manager|membership": "read",
+            "manager|compatibility": "read",
+            "hr|membership": "read",
+            "hr|compatibility": "read",
+            "art_director|membership": "read",
+            "art_director|compatibility": "read",
+            "senior_instructor|membership": "read",
+            "senior_instructor|compatibility": "read",
+            "head_chef|membership": "read",
+            "head_chef|compatibility": "read",
+            "waiter|membership": "read",
+            "waiter|compatibility": "read",
+            "admin+waiter|membership": "read",
+            "admin+waiter|compatibility": "read",
+            "art_director+animator|membership": "read",
+            "art_director+animator|compatibility": "read"
+          }
+        },
+        "scheduleExport": {
+          "declared": "false",
+          "effective": "false"
         }
       },
       "pages": [
@@ -4924,6 +5269,11 @@
           "page": "/dashboard",
           "before": true,
           "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
+          "after": false
         },
         {
           "page": "/",
@@ -5066,11 +5416,6 @@
           "after": false
         },
         {
-          "page": "/copilot",
-          "before": false,
-          "after": false
-        },
-        {
           "page": "/sound",
           "before": false,
           "after": false
@@ -5154,6 +5499,11 @@
         },
         {
           "action": "hr.schedule.scope.business",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "decisions.manage",
           "before": false,
           "after": false
         },
@@ -5447,7 +5797,8 @@
         "business": "active_membership",
         "tasks": {
           "before": "department_label",
-          "after": "staff_structure_node"
+          "declared": "team",
+          "after": "team"
         },
         "booking": {
           "before": "assignment_or_legacy_match",
@@ -5455,7 +5806,36 @@
         },
         "scheduleWrite": {
           "before": "none",
-          "after": "staff_structure_node"
+          "declared": "team",
+          "after": "team:none",
+          "effectiveByProfile": {
+            "none|membership": "team:none",
+            "none|compatibility": "team:none",
+            "admin|membership": "profession:admin",
+            "admin|compatibility": "team:none",
+            "senior_manager|membership": "profession:senior_manager",
+            "senior_manager|compatibility": "team:none",
+            "manager|membership": "team:structure_node",
+            "manager|compatibility": "team:none",
+            "hr|membership": "team:structure_node",
+            "hr|compatibility": "team:none",
+            "art_director|membership": "profession:art_director",
+            "art_director|compatibility": "team:none",
+            "senior_instructor|membership": "profession:senior_instructor",
+            "senior_instructor|compatibility": "team:none",
+            "head_chef|membership": "profession:head_chef",
+            "head_chef|compatibility": "team:none",
+            "waiter|membership": "team:structure_node",
+            "waiter|compatibility": "team:none",
+            "admin+waiter|membership": "team:none",
+            "admin+waiter|compatibility": "team:none",
+            "art_director+animator|membership": "team:none",
+            "art_director+animator|compatibility": "team:none"
+          }
+        },
+        "scheduleExport": {
+          "declared": "false",
+          "effective": "false"
         }
       },
       "pages": [
@@ -5463,6 +5843,11 @@
           "page": "/dashboard",
           "before": true,
           "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
+          "after": false
         },
         {
           "page": "/",
@@ -5605,11 +5990,6 @@
           "after": false
         },
         {
-          "page": "/copilot",
-          "before": false,
-          "after": false
-        },
-        {
           "page": "/sound",
           "before": false,
           "after": false
@@ -5693,6 +6073,11 @@
         },
         {
           "action": "hr.schedule.scope.business",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "decisions.manage",
           "before": false,
           "after": false
         },
@@ -6001,6 +6386,7 @@
         "business": "active_membership",
         "tasks": {
           "before": "own",
+          "declared": "own",
           "after": "own"
         },
         "booking": {
@@ -6009,13 +6395,47 @@
         },
         "scheduleWrite": {
           "before": "none",
-          "after": "none"
+          "declared": "read",
+          "after": "read",
+          "effectiveByProfile": {
+            "none|membership": "read",
+            "none|compatibility": "read",
+            "admin|membership": "read",
+            "admin|compatibility": "read",
+            "senior_manager|membership": "read",
+            "senior_manager|compatibility": "read",
+            "manager|membership": "read",
+            "manager|compatibility": "read",
+            "hr|membership": "read",
+            "hr|compatibility": "read",
+            "art_director|membership": "read",
+            "art_director|compatibility": "read",
+            "senior_instructor|membership": "read",
+            "senior_instructor|compatibility": "read",
+            "head_chef|membership": "read",
+            "head_chef|compatibility": "read",
+            "waiter|membership": "read",
+            "waiter|compatibility": "read",
+            "admin+waiter|membership": "read",
+            "admin+waiter|compatibility": "read",
+            "art_director+animator|membership": "read",
+            "art_director+animator|compatibility": "read"
+          }
+        },
+        "scheduleExport": {
+          "declared": "false",
+          "effective": "false"
         }
       },
       "pages": [
         {
           "page": "/dashboard",
           "before": true,
+          "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
           "after": true
         },
         {
@@ -6159,11 +6579,6 @@
           "after": false
         },
         {
-          "page": "/copilot",
-          "before": false,
-          "after": false
-        },
-        {
           "page": "/sound",
           "before": false,
           "after": false
@@ -6247,6 +6662,11 @@
         },
         {
           "action": "hr.schedule.scope.business",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "decisions.manage",
           "before": false,
           "after": false
         },
@@ -6527,6 +6947,11 @@
         }
       ],
       "changes": [
+        {
+          "capability": "page:/kitchen-queue",
+          "before": false,
+          "after": true
+        },
         {
           "capability": "page:/training",
           "before": false,
@@ -6540,7 +6965,8 @@
         "business": "active_membership",
         "tasks": {
           "before": "department_label",
-          "after": "staff_structure_node"
+          "declared": "team",
+          "after": "team"
         },
         "booking": {
           "before": "assignment_or_legacy_match",
@@ -6548,13 +6974,47 @@
         },
         "scheduleWrite": {
           "before": "none",
-          "after": "staff_structure_node"
+          "declared": "team",
+          "after": "team:none",
+          "effectiveByProfile": {
+            "none|membership": "team:none",
+            "none|compatibility": "team:none",
+            "admin|membership": "profession:admin",
+            "admin|compatibility": "team:none",
+            "senior_manager|membership": "profession:senior_manager",
+            "senior_manager|compatibility": "team:none",
+            "manager|membership": "team:structure_node",
+            "manager|compatibility": "team:none",
+            "hr|membership": "team:structure_node",
+            "hr|compatibility": "team:none",
+            "art_director|membership": "profession:art_director",
+            "art_director|compatibility": "team:none",
+            "senior_instructor|membership": "profession:senior_instructor",
+            "senior_instructor|compatibility": "team:none",
+            "head_chef|membership": "profession:head_chef",
+            "head_chef|compatibility": "team:none",
+            "waiter|membership": "team:structure_node",
+            "waiter|compatibility": "team:none",
+            "admin+waiter|membership": "team:none",
+            "admin+waiter|compatibility": "team:none",
+            "art_director+animator|membership": "team:none",
+            "art_director+animator|compatibility": "team:none"
+          }
+        },
+        "scheduleExport": {
+          "declared": "false",
+          "effective": "false"
         }
       },
       "pages": [
         {
           "page": "/dashboard",
           "before": true,
+          "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
           "after": true
         },
         {
@@ -6698,11 +7158,6 @@
           "after": false
         },
         {
-          "page": "/copilot",
-          "before": false,
-          "after": false
-        },
-        {
           "page": "/sound",
           "before": false,
           "after": false
@@ -6786,6 +7241,11 @@
         },
         {
           "action": "hr.schedule.scope.business",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "decisions.manage",
           "before": false,
           "after": false
         },
@@ -7066,6 +7526,11 @@
         }
       ],
       "changes": [
+        {
+          "capability": "page:/kitchen-queue",
+          "before": false,
+          "after": true
+        },
         {
           "capability": "page:/training",
           "before": false,
@@ -7094,6 +7559,7 @@
         "business": "active_membership",
         "tasks": {
           "before": "own",
+          "declared": "own",
           "after": "own"
         },
         "booking": {
@@ -7102,7 +7568,36 @@
         },
         "scheduleWrite": {
           "before": "none",
-          "after": "none"
+          "declared": "read",
+          "after": "read",
+          "effectiveByProfile": {
+            "none|membership": "read",
+            "none|compatibility": "read",
+            "admin|membership": "read",
+            "admin|compatibility": "read",
+            "senior_manager|membership": "read",
+            "senior_manager|compatibility": "read",
+            "manager|membership": "read",
+            "manager|compatibility": "read",
+            "hr|membership": "read",
+            "hr|compatibility": "read",
+            "art_director|membership": "read",
+            "art_director|compatibility": "read",
+            "senior_instructor|membership": "read",
+            "senior_instructor|compatibility": "read",
+            "head_chef|membership": "read",
+            "head_chef|compatibility": "read",
+            "waiter|membership": "read",
+            "waiter|compatibility": "read",
+            "admin+waiter|membership": "read",
+            "admin+waiter|compatibility": "read",
+            "art_director+animator|membership": "read",
+            "art_director+animator|compatibility": "read"
+          }
+        },
+        "scheduleExport": {
+          "declared": "false",
+          "effective": "false"
         }
       },
       "pages": [
@@ -7110,6 +7605,11 @@
           "page": "/dashboard",
           "before": true,
           "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
+          "after": false
         },
         {
           "page": "/",
@@ -7252,11 +7752,6 @@
           "after": false
         },
         {
-          "page": "/copilot",
-          "before": false,
-          "after": false
-        },
-        {
           "page": "/sound",
           "before": false,
           "after": false
@@ -7340,6 +7835,11 @@
         },
         {
           "action": "hr.schedule.scope.business",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "decisions.manage",
           "before": false,
           "after": false
         },
@@ -7643,7 +8143,8 @@
         "business": "active_membership",
         "tasks": {
           "before": "own",
-          "after": "staff_structure_node"
+          "declared": "team",
+          "after": "team"
         },
         "booking": {
           "before": "assignment_or_legacy_match",
@@ -7651,7 +8152,36 @@
         },
         "scheduleWrite": {
           "before": "none",
-          "after": "staff_structure_node"
+          "declared": "team",
+          "after": "team:none",
+          "effectiveByProfile": {
+            "none|membership": "team:none",
+            "none|compatibility": "team:none",
+            "admin|membership": "profession:admin",
+            "admin|compatibility": "team:none",
+            "senior_manager|membership": "profession:senior_manager",
+            "senior_manager|compatibility": "team:none",
+            "manager|membership": "team:structure_node",
+            "manager|compatibility": "team:none",
+            "hr|membership": "team:structure_node",
+            "hr|compatibility": "team:none",
+            "art_director|membership": "profession:art_director",
+            "art_director|compatibility": "team:none",
+            "senior_instructor|membership": "profession:senior_instructor",
+            "senior_instructor|compatibility": "team:none",
+            "head_chef|membership": "profession:head_chef",
+            "head_chef|compatibility": "team:none",
+            "waiter|membership": "team:structure_node",
+            "waiter|compatibility": "team:none",
+            "admin+waiter|membership": "team:none",
+            "admin+waiter|compatibility": "team:none",
+            "art_director+animator|membership": "team:none",
+            "art_director+animator|compatibility": "team:none"
+          }
+        },
+        "scheduleExport": {
+          "declared": "false",
+          "effective": "false"
         }
       },
       "pages": [
@@ -7659,6 +8189,11 @@
           "page": "/dashboard",
           "before": true,
           "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
+          "after": false
         },
         {
           "page": "/",
@@ -7801,11 +8336,6 @@
           "after": false
         },
         {
-          "page": "/copilot",
-          "before": false,
-          "after": false
-        },
-        {
           "page": "/sound",
           "before": false,
           "after": false
@@ -7889,6 +8419,11 @@
         },
         {
           "action": "hr.schedule.scope.business",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "decisions.manage",
           "before": false,
           "after": false
         },
@@ -8202,6 +8737,7 @@
         "business": "active_membership",
         "tasks": {
           "before": "own",
+          "declared": "own",
           "after": "own"
         },
         "booking": {
@@ -8210,7 +8746,36 @@
         },
         "scheduleWrite": {
           "before": "business",
-          "after": "business"
+          "declared": "business",
+          "after": "business",
+          "effectiveByProfile": {
+            "none|membership": "business",
+            "none|compatibility": "business",
+            "admin|membership": "business",
+            "admin|compatibility": "business",
+            "senior_manager|membership": "business",
+            "senior_manager|compatibility": "business",
+            "manager|membership": "business",
+            "manager|compatibility": "business",
+            "hr|membership": "business",
+            "hr|compatibility": "business",
+            "art_director|membership": "business",
+            "art_director|compatibility": "business",
+            "senior_instructor|membership": "business",
+            "senior_instructor|compatibility": "business",
+            "head_chef|membership": "business",
+            "head_chef|compatibility": "business",
+            "waiter|membership": "business",
+            "waiter|compatibility": "business",
+            "admin+waiter|membership": "business",
+            "admin+waiter|compatibility": "business",
+            "art_director+animator|membership": "business",
+            "art_director+animator|compatibility": "business"
+          }
+        },
+        "scheduleExport": {
+          "declared": "true",
+          "effective": "false"
         }
       },
       "pages": [
@@ -8218,6 +8783,11 @@
           "page": "/dashboard",
           "before": true,
           "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
+          "after": false
         },
         {
           "page": "/",
@@ -8360,11 +8930,6 @@
           "after": false
         },
         {
-          "page": "/copilot",
-          "before": false,
-          "after": false
-        },
-        {
           "page": "/sound",
           "before": false,
           "after": false
@@ -8450,6 +9015,11 @@
           "action": "hr.schedule.scope.business",
           "before": false,
           "after": true
+        },
+        {
+          "action": "decisions.manage",
+          "before": false,
+          "after": false
         },
         {
           "action": "tasks.scope.business",
@@ -8766,7 +9336,8 @@
         "business": "active_membership",
         "tasks": {
           "before": "department_label",
-          "after": "staff_structure_node"
+          "declared": "team",
+          "after": "team"
         },
         "booking": {
           "before": "business",
@@ -8774,7 +9345,36 @@
         },
         "scheduleWrite": {
           "before": "business",
-          "after": "business"
+          "declared": "business",
+          "after": "business",
+          "effectiveByProfile": {
+            "none|membership": "business",
+            "none|compatibility": "business",
+            "admin|membership": "business",
+            "admin|compatibility": "business",
+            "senior_manager|membership": "business",
+            "senior_manager|compatibility": "business",
+            "manager|membership": "business",
+            "manager|compatibility": "business",
+            "hr|membership": "business",
+            "hr|compatibility": "business",
+            "art_director|membership": "business",
+            "art_director|compatibility": "business",
+            "senior_instructor|membership": "business",
+            "senior_instructor|compatibility": "business",
+            "head_chef|membership": "business",
+            "head_chef|compatibility": "business",
+            "waiter|membership": "business",
+            "waiter|compatibility": "business",
+            "admin+waiter|membership": "business",
+            "admin+waiter|compatibility": "business",
+            "art_director+animator|membership": "business",
+            "art_director+animator|compatibility": "business"
+          }
+        },
+        "scheduleExport": {
+          "declared": "true",
+          "effective": "false"
         }
       },
       "pages": [
@@ -8782,6 +9382,11 @@
           "page": "/dashboard",
           "before": true,
           "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
+          "after": false
         },
         {
           "page": "/",
@@ -8924,11 +9529,6 @@
           "after": false
         },
         {
-          "page": "/copilot",
-          "before": false,
-          "after": false
-        },
-        {
           "page": "/sound",
           "before": false,
           "after": false
@@ -9014,6 +9614,11 @@
           "action": "hr.schedule.scope.business",
           "before": false,
           "after": true
+        },
+        {
+          "action": "decisions.manage",
+          "before": false,
+          "after": false
         },
         {
           "action": "tasks.scope.business",
@@ -9350,6 +9955,7 @@
         "business": "active_membership",
         "tasks": {
           "before": "all",
+          "declared": "own",
           "after": "own"
         },
         "booking": {
@@ -9358,7 +9964,36 @@
         },
         "scheduleWrite": {
           "before": "none",
-          "after": "none"
+          "declared": "read",
+          "after": "read",
+          "effectiveByProfile": {
+            "none|membership": "read",
+            "none|compatibility": "read",
+            "admin|membership": "read",
+            "admin|compatibility": "read",
+            "senior_manager|membership": "read",
+            "senior_manager|compatibility": "read",
+            "manager|membership": "read",
+            "manager|compatibility": "read",
+            "hr|membership": "read",
+            "hr|compatibility": "read",
+            "art_director|membership": "read",
+            "art_director|compatibility": "read",
+            "senior_instructor|membership": "read",
+            "senior_instructor|compatibility": "read",
+            "head_chef|membership": "read",
+            "head_chef|compatibility": "read",
+            "waiter|membership": "read",
+            "waiter|compatibility": "read",
+            "admin+waiter|membership": "read",
+            "admin+waiter|compatibility": "read",
+            "art_director+animator|membership": "read",
+            "art_director+animator|compatibility": "read"
+          }
+        },
+        "scheduleExport": {
+          "declared": "false",
+          "effective": "false"
         }
       },
       "pages": [
@@ -9366,6 +10001,11 @@
           "page": "/dashboard",
           "before": true,
           "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
+          "after": false
         },
         {
           "page": "/",
@@ -9508,11 +10148,6 @@
           "after": false
         },
         {
-          "page": "/copilot",
-          "before": false,
-          "after": false
-        },
-        {
           "page": "/sound",
           "before": false,
           "after": false
@@ -9596,6 +10231,11 @@
         },
         {
           "action": "hr.schedule.scope.business",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "decisions.manage",
           "before": false,
           "after": false
         },
@@ -9914,6 +10554,7 @@
         "business": "active_membership",
         "tasks": {
           "before": "department_label",
+          "declared": "own",
           "after": "own"
         },
         "booking": {
@@ -9922,7 +10563,36 @@
         },
         "scheduleWrite": {
           "before": "none",
-          "after": "none"
+          "declared": "read",
+          "after": "read",
+          "effectiveByProfile": {
+            "none|membership": "read",
+            "none|compatibility": "read",
+            "admin|membership": "read",
+            "admin|compatibility": "read",
+            "senior_manager|membership": "read",
+            "senior_manager|compatibility": "read",
+            "manager|membership": "read",
+            "manager|compatibility": "read",
+            "hr|membership": "read",
+            "hr|compatibility": "read",
+            "art_director|membership": "read",
+            "art_director|compatibility": "read",
+            "senior_instructor|membership": "read",
+            "senior_instructor|compatibility": "read",
+            "head_chef|membership": "read",
+            "head_chef|compatibility": "read",
+            "waiter|membership": "read",
+            "waiter|compatibility": "read",
+            "admin+waiter|membership": "read",
+            "admin+waiter|compatibility": "read",
+            "art_director+animator|membership": "read",
+            "art_director+animator|compatibility": "read"
+          }
+        },
+        "scheduleExport": {
+          "declared": "false",
+          "effective": "false"
         }
       },
       "pages": [
@@ -9930,6 +10600,11 @@
           "page": "/dashboard",
           "before": true,
           "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
+          "after": false
         },
         {
           "page": "/",
@@ -10072,11 +10747,6 @@
           "after": false
         },
         {
-          "page": "/copilot",
-          "before": false,
-          "after": false
-        },
-        {
           "page": "/sound",
           "before": false,
           "after": false
@@ -10160,6 +10830,11 @@
         },
         {
           "action": "hr.schedule.scope.business",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "decisions.manage",
           "before": false,
           "after": false
         },
@@ -10483,7 +11158,8 @@
         "business": "active_membership",
         "tasks": {
           "before": "department_label",
-          "after": "staff_structure_node"
+          "declared": "team",
+          "after": "team"
         },
         "booking": {
           "before": "business",
@@ -10491,7 +11167,36 @@
         },
         "scheduleWrite": {
           "before": "none",
-          "after": "staff_structure_node"
+          "declared": "team",
+          "after": "team:none",
+          "effectiveByProfile": {
+            "none|membership": "team:none",
+            "none|compatibility": "team:none",
+            "admin|membership": "profession:admin",
+            "admin|compatibility": "team:none",
+            "senior_manager|membership": "profession:senior_manager",
+            "senior_manager|compatibility": "team:none",
+            "manager|membership": "team:structure_node",
+            "manager|compatibility": "team:none",
+            "hr|membership": "team:structure_node",
+            "hr|compatibility": "team:none",
+            "art_director|membership": "profession:art_director",
+            "art_director|compatibility": "team:none",
+            "senior_instructor|membership": "profession:senior_instructor",
+            "senior_instructor|compatibility": "team:none",
+            "head_chef|membership": "profession:head_chef",
+            "head_chef|compatibility": "team:none",
+            "waiter|membership": "team:structure_node",
+            "waiter|compatibility": "team:none",
+            "admin+waiter|membership": "team:none",
+            "admin+waiter|compatibility": "team:none",
+            "art_director+animator|membership": "team:none",
+            "art_director+animator|compatibility": "team:none"
+          }
+        },
+        "scheduleExport": {
+          "declared": "false",
+          "effective": "false"
         }
       },
       "pages": [
@@ -10499,6 +11204,11 @@
           "page": "/dashboard",
           "before": true,
           "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
+          "after": false
         },
         {
           "page": "/",
@@ -10641,11 +11351,6 @@
           "after": false
         },
         {
-          "page": "/copilot",
-          "before": false,
-          "after": false
-        },
-        {
           "page": "/sound",
           "before": true,
           "after": true
@@ -10729,6 +11434,11 @@
         },
         {
           "action": "hr.schedule.scope.business",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "decisions.manage",
           "before": false,
           "after": false
         },
@@ -11062,6 +11772,7 @@
         "business": "active_membership",
         "tasks": {
           "before": "all",
+          "declared": "own",
           "after": "own"
         },
         "booking": {
@@ -11070,7 +11781,36 @@
         },
         "scheduleWrite": {
           "before": "none",
-          "after": "none"
+          "declared": "read",
+          "after": "read",
+          "effectiveByProfile": {
+            "none|membership": "read",
+            "none|compatibility": "read",
+            "admin|membership": "read",
+            "admin|compatibility": "read",
+            "senior_manager|membership": "read",
+            "senior_manager|compatibility": "read",
+            "manager|membership": "read",
+            "manager|compatibility": "read",
+            "hr|membership": "read",
+            "hr|compatibility": "read",
+            "art_director|membership": "read",
+            "art_director|compatibility": "read",
+            "senior_instructor|membership": "read",
+            "senior_instructor|compatibility": "read",
+            "head_chef|membership": "read",
+            "head_chef|compatibility": "read",
+            "waiter|membership": "read",
+            "waiter|compatibility": "read",
+            "admin+waiter|membership": "read",
+            "admin+waiter|compatibility": "read",
+            "art_director+animator|membership": "read",
+            "art_director+animator|compatibility": "read"
+          }
+        },
+        "scheduleExport": {
+          "declared": "false",
+          "effective": "false"
         }
       },
       "pages": [
@@ -11078,6 +11818,11 @@
           "page": "/dashboard",
           "before": true,
           "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
+          "after": false
         },
         {
           "page": "/",
@@ -11220,11 +11965,6 @@
           "after": false
         },
         {
-          "page": "/copilot",
-          "before": true,
-          "after": false
-        },
-        {
           "page": "/sound",
           "before": true,
           "after": false
@@ -11308,6 +12048,11 @@
         },
         {
           "action": "hr.schedule.scope.business",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "decisions.manage",
           "before": false,
           "after": false
         },
@@ -11654,11 +12399,6 @@
           "after": false
         },
         {
-          "capability": "page:/copilot",
-          "before": true,
-          "after": false
-        },
-        {
           "capability": "page:/sound",
           "before": true,
           "after": false
@@ -11711,7 +12451,8 @@
         "business": "active_membership",
         "tasks": {
           "before": "department_label",
-          "after": "staff_structure_node"
+          "declared": "team",
+          "after": "team"
         },
         "booking": {
           "before": "business",
@@ -11719,13 +12460,47 @@
         },
         "scheduleWrite": {
           "before": "business",
-          "after": "staff_structure_node"
+          "declared": "team",
+          "after": "team:none",
+          "effectiveByProfile": {
+            "none|membership": "team:none",
+            "none|compatibility": "team:none",
+            "admin|membership": "profession:admin",
+            "admin|compatibility": "team:none",
+            "senior_manager|membership": "profession:senior_manager",
+            "senior_manager|compatibility": "team:none",
+            "manager|membership": "team:structure_node",
+            "manager|compatibility": "team:none",
+            "hr|membership": "team:structure_node",
+            "hr|compatibility": "team:none",
+            "art_director|membership": "profession:art_director",
+            "art_director|compatibility": "team:none",
+            "senior_instructor|membership": "profession:senior_instructor",
+            "senior_instructor|compatibility": "team:none",
+            "head_chef|membership": "profession:head_chef",
+            "head_chef|compatibility": "team:none",
+            "waiter|membership": "team:structure_node",
+            "waiter|compatibility": "team:none",
+            "admin+waiter|membership": "team:none",
+            "admin+waiter|compatibility": "team:none",
+            "art_director+animator|membership": "team:none",
+            "art_director+animator|compatibility": "team:none"
+          }
+        },
+        "scheduleExport": {
+          "declared": "false",
+          "effective": "false"
         }
       },
       "pages": [
         {
           "page": "/dashboard",
           "before": true,
+          "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
           "after": true
         },
         {
@@ -11869,11 +12644,6 @@
           "after": true
         },
         {
-          "page": "/copilot",
-          "before": true,
-          "after": true
-        },
-        {
           "page": "/sound",
           "before": true,
           "after": true
@@ -11957,6 +12727,11 @@
         },
         {
           "action": "hr.schedule.scope.business",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "decisions.manage",
           "before": false,
           "after": false
         },
@@ -12238,6 +13013,11 @@
       ],
       "changes": [
         {
+          "capability": "page:/kitchen-queue",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:hr.attendance.view",
           "before": false,
           "after": true
@@ -12270,6 +13050,7 @@
         "business": "active_membership",
         "tasks": {
           "before": "all",
+          "declared": "all",
           "after": "all"
         },
         "booking": {
@@ -12278,7 +13059,36 @@
         },
         "scheduleWrite": {
           "before": "business",
-          "after": "business"
+          "declared": "business",
+          "after": "business",
+          "effectiveByProfile": {
+            "none|membership": "business",
+            "none|compatibility": "business",
+            "admin|membership": "business",
+            "admin|compatibility": "business",
+            "senior_manager|membership": "business",
+            "senior_manager|compatibility": "business",
+            "manager|membership": "business",
+            "manager|compatibility": "business",
+            "hr|membership": "business",
+            "hr|compatibility": "business",
+            "art_director|membership": "business",
+            "art_director|compatibility": "business",
+            "senior_instructor|membership": "business",
+            "senior_instructor|compatibility": "business",
+            "head_chef|membership": "business",
+            "head_chef|compatibility": "business",
+            "waiter|membership": "business",
+            "waiter|compatibility": "business",
+            "admin+waiter|membership": "business",
+            "admin+waiter|compatibility": "business",
+            "art_director+animator|membership": "business",
+            "art_director+animator|compatibility": "business"
+          }
+        },
+        "scheduleExport": {
+          "declared": "true",
+          "effective": "true"
         }
       },
       "pages": [
@@ -12286,6 +13096,11 @@
           "page": "/dashboard",
           "before": true,
           "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
+          "after": false
         },
         {
           "page": "/",
@@ -12428,11 +13243,6 @@
           "after": true
         },
         {
-          "page": "/copilot",
-          "before": true,
-          "after": true
-        },
-        {
           "page": "/sound",
           "before": true,
           "after": true
@@ -12518,6 +13328,11 @@
           "action": "hr.schedule.scope.business",
           "before": false,
           "after": true
+        },
+        {
+          "action": "decisions.manage",
+          "before": false,
+          "after": false
         },
         {
           "action": "tasks.scope.business",
@@ -12829,6 +13644,7 @@
         "business": "active_membership",
         "tasks": {
           "before": "all",
+          "declared": "all",
           "after": "all"
         },
         "booking": {
@@ -12837,7 +13653,36 @@
         },
         "scheduleWrite": {
           "before": "business",
-          "after": "business"
+          "declared": "business",
+          "after": "business",
+          "effectiveByProfile": {
+            "none|membership": "business",
+            "none|compatibility": "business",
+            "admin|membership": "business",
+            "admin|compatibility": "business",
+            "senior_manager|membership": "business",
+            "senior_manager|compatibility": "business",
+            "manager|membership": "business",
+            "manager|compatibility": "business",
+            "hr|membership": "business",
+            "hr|compatibility": "business",
+            "art_director|membership": "business",
+            "art_director|compatibility": "business",
+            "senior_instructor|membership": "business",
+            "senior_instructor|compatibility": "business",
+            "head_chef|membership": "business",
+            "head_chef|compatibility": "business",
+            "waiter|membership": "business",
+            "waiter|compatibility": "business",
+            "admin+waiter|membership": "business",
+            "admin+waiter|compatibility": "business",
+            "art_director+animator|membership": "business",
+            "art_director+animator|compatibility": "business"
+          }
+        },
+        "scheduleExport": {
+          "declared": "true",
+          "effective": "true"
         }
       },
       "pages": [
@@ -12845,6 +13690,11 @@
           "page": "/dashboard",
           "before": true,
           "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
+          "after": false
         },
         {
           "page": "/",
@@ -12987,11 +13837,6 @@
           "after": true
         },
         {
-          "page": "/copilot",
-          "before": true,
-          "after": true
-        },
-        {
           "page": "/sound",
           "before": true,
           "after": true
@@ -13075,6 +13920,11 @@
         },
         {
           "action": "hr.schedule.scope.business",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "decisions.manage",
           "before": false,
           "after": true
         },
@@ -13362,6 +14212,11 @@
         },
         {
           "capability": "action:hr.schedule.scope.business",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:decisions.manage",
           "before": false,
           "after": true
         },
@@ -13398,6 +14253,7 @@
         "business": "active_membership",
         "tasks": {
           "before": "all",
+          "declared": "all",
           "after": "all"
         },
         "booking": {
@@ -13406,7 +14262,36 @@
         },
         "scheduleWrite": {
           "before": "business",
-          "after": "business"
+          "declared": "business",
+          "after": "business",
+          "effectiveByProfile": {
+            "none|membership": "business",
+            "none|compatibility": "business",
+            "admin|membership": "business",
+            "admin|compatibility": "business",
+            "senior_manager|membership": "business",
+            "senior_manager|compatibility": "business",
+            "manager|membership": "business",
+            "manager|compatibility": "business",
+            "hr|membership": "business",
+            "hr|compatibility": "business",
+            "art_director|membership": "business",
+            "art_director|compatibility": "business",
+            "senior_instructor|membership": "business",
+            "senior_instructor|compatibility": "business",
+            "head_chef|membership": "business",
+            "head_chef|compatibility": "business",
+            "waiter|membership": "business",
+            "waiter|compatibility": "business",
+            "admin+waiter|membership": "business",
+            "admin+waiter|compatibility": "business",
+            "art_director+animator|membership": "business",
+            "art_director+animator|compatibility": "business"
+          }
+        },
+        "scheduleExport": {
+          "declared": "true",
+          "effective": "true"
         }
       },
       "pages": [
@@ -13414,6 +14299,11 @@
           "page": "/dashboard",
           "before": true,
           "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
+          "after": false
         },
         {
           "page": "/",
@@ -13556,11 +14446,6 @@
           "after": true
         },
         {
-          "page": "/copilot",
-          "before": true,
-          "after": true
-        },
-        {
           "page": "/sound",
           "before": true,
           "after": true
@@ -13644,6 +14529,11 @@
         },
         {
           "action": "hr.schedule.scope.business",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "decisions.manage",
           "before": false,
           "after": true
         },
@@ -13931,6 +14821,11 @@
         },
         {
           "capability": "action:hr.schedule.scope.business",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:decisions.manage",
           "before": false,
           "after": true
         },
@@ -13957,6 +14852,7 @@
         "business": "active_membership",
         "tasks": {
           "before": "all",
+          "declared": "all",
           "after": "all"
         },
         "booking": {
@@ -13965,7 +14861,36 @@
         },
         "scheduleWrite": {
           "before": "business",
-          "after": "business"
+          "declared": "business",
+          "after": "business",
+          "effectiveByProfile": {
+            "none|membership": "business",
+            "none|compatibility": "business",
+            "admin|membership": "business",
+            "admin|compatibility": "business",
+            "senior_manager|membership": "business",
+            "senior_manager|compatibility": "business",
+            "manager|membership": "business",
+            "manager|compatibility": "business",
+            "hr|membership": "business",
+            "hr|compatibility": "business",
+            "art_director|membership": "business",
+            "art_director|compatibility": "business",
+            "senior_instructor|membership": "business",
+            "senior_instructor|compatibility": "business",
+            "head_chef|membership": "business",
+            "head_chef|compatibility": "business",
+            "waiter|membership": "business",
+            "waiter|compatibility": "business",
+            "admin+waiter|membership": "business",
+            "admin+waiter|compatibility": "business",
+            "art_director+animator|membership": "business",
+            "art_director+animator|compatibility": "business"
+          }
+        },
+        "scheduleExport": {
+          "declared": "true",
+          "effective": "true"
         }
       },
       "pages": [
@@ -13973,6 +14898,11 @@
           "page": "/dashboard",
           "before": true,
           "after": true
+        },
+        {
+          "page": "/kitchen-queue",
+          "before": false,
+          "after": false
         },
         {
           "page": "/",
@@ -14115,11 +15045,6 @@
           "after": true
         },
         {
-          "page": "/copilot",
-          "before": true,
-          "after": true
-        },
-        {
           "page": "/sound",
           "before": true,
           "after": true
@@ -14203,6 +15128,11 @@
         },
         {
           "action": "hr.schedule.scope.business",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "decisions.manage",
           "before": false,
           "after": true
         },
@@ -14490,6 +15420,11 @@
         },
         {
           "capability": "action:hr.schedule.scope.business",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:decisions.manage",
           "before": false,
           "after": true
         },

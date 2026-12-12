@@ -44,6 +44,17 @@ jobs:
       - name: Run anonymized HR attendance PDF visual audit
         run: npm run audit:hr-attendance-documents:visual:ci
 
+      - name: Access guardrails (effective-access matrix and hardcoded-role ratchet)
+        run: npm run check:access-guardrails
+
+      - name: Access changes against production (PR summary)
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: |
+          git fetch --no-tags --depth=1 origin codex/eventgenix-production || true
+          node scripts/version-access-changes.js --base FETCH_HEAD >> "$GITHUB_STEP_SUMMARY" || true
+
       - name: Run fast verification baseline
         run: npm test
 

@@ -53,6 +53,7 @@ function mapChannelRow(row) {
         linkedEntityId: row.linked_entity_id || null,
         hasLinkedBooking: Boolean(row.linked_booking_id),
         isDefault: row.is_default,
+        createdBy: row.created_by == null ? null : Number(row.created_by),
         unreadCount: parseInt(row.unread_count || '0', 10),
         lastMessageAt: row.last_message_at || null,
         lastMessageContent: row.last_message_content || null,
@@ -761,11 +762,11 @@ async function editMessage(messageId, userId, newContent) {
 }
 
 /**
- * Soft-delete a message (only owner or admin).
+ * Soft-delete a message (only its author, or a holder of chat.messages.moderate).
  */
-async function deleteMessage(messageId, userId, isAdmin) {
+async function deleteMessage(messageId, userId, canModerate) {
     let result;
-    if (isAdmin) {
+    if (canModerate === true) {
         result = await pool.query(
             'UPDATE chat_messages SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL RETURNING *',
             [messageId]

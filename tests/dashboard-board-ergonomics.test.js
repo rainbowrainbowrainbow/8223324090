@@ -185,8 +185,11 @@ test('retired widgets are gone from the client registry and role defaults come o
     assert.equal(registry.defaultSize('quick_stats'), 'full');
     assert.equal(registry.title('my_focus'), 'Мій фокус');
     assert.equal(internals.canUseWidgetForRole('hr_overview', 'creator'), false, 'server availability is authoritative');
-    assert.equal(internals.canUseWidgetForRole('quick_stats', 'animator'), false, 'a previewed role narrows to its server defaults');
-    assert.equal(internals.canUseWidgetForRole('my_focus', 'animator'), true);
+    // AC-24: during a role preview the widget's registry capability is resolved for the previewed role.
+    dom.window.RolePreview = { getPreviewRole: () => 'animator' };
+    dom.window.resolveCapability = (_user, _key, options) => ({ allowed: !options?.previewRole });
+    assert.equal(internals.canUseWidgetForRole('quick_stats', 'animator'), false, 'the previewed role lacks the widget right');
+    assert.equal(internals.canUseWidgetForRole('my_focus', 'animator'), true, 'personal widgets stay open');
     assert.deepEqual(plain(internals.normalizeDashboardConfig({ widgets: ['catalogs', 'my_focus'] }).widgets), ['my_focus']);
     dom.window.close();
 });
@@ -284,6 +287,8 @@ test('dashboard revenue widgets require real capability and quick stats keep onl
     };
     dom.window.resolveCapability = (_user, action, context = {}) => {
         decisions.push({ action, context: { ...context } });
+        // Widget rights (AC-24) are granted here; the test is about the revenue right.
+        if (action !== 'view_revenue') return { allowed: true };
         return { allowed: context.previewRole ? previewAllowed : realAllowed };
     };
     dom.window.fetch = async () => {

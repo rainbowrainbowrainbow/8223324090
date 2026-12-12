@@ -127,7 +127,6 @@ test('rendered package total matches the rendered constructor at unchanged input
             services = ${JSON.stringify(fixtures)};
             packages = [{name:'Fixture',slug:'best-dj',services:[{serviceId:1},{serviceId:2}]}];
             selectedServiceIds = new Set([1,2]);
-            userRole = 'creator';
             window.renderPackagesFixture = () => renderPackages(document.getElementById('gradContent'));
             window.renderConstructorFixture = () => renderConstructor(document.getElementById('gradContent'));
             // Public API`));

@@ -73,8 +73,36 @@ test('registry reads titles, sizes, availability and role defaults from the serv
     assert.equal(registry.isAvailable('alerts'), true);
     assert.deepEqual(JSON.parse(JSON.stringify(registry.roleDefaults('manager'))), ['quick_stats', 'alerts', 'weather']);
     assert.deepEqual(JSON.parse(JSON.stringify(registry.defaults())), ['alerts', 'quick_stats']);
-    assert.equal(registry.isAvailable('quick_stats', 'animator'), false, 'a previewed role narrows to its defaults');
-    assert.equal(registry.isAvailable('alerts', 'animator'), true);
+});
+
+test('registry follows server widget rights and resolves capabilities during a role preview (AC-24)', () => {
+    const win = createWindow();
+    evalDashboardWidgetScripts(win);
+    const { registry } = win.DashboardWidgets;
+    assert.equal(registry.isAvailable('quick_stats'), true, 'without a client capability map the server decides');
+    // The dashboard page registers its DASHBOARD_WIDGET_CAPABILITIES mirror of services/dashboardWidgetAccess.js.
+    const { DASHBOARD_WIDGET_CAPABILITIES } = require('../services/dashboardWidgetAccess');
+    registry.setCapabilities(DASHBOARD_WIDGET_CAPABILITIES);
+    assert.equal(registry.capability('quick_stats'), 'dashboard.widget.operations_overview');
+    assert.equal(registry.capability('alerts'), null);
+    assert.equal(registry.capability('not_a_widget'), undefined);
+
+    registry.setWidgetAccess(['alerts', 'tasks']);
+    assert.equal(registry.isAvailable('alerts'), true);
+    assert.equal(registry.isAvailable('quick_stats'), false, 'the server answer removes widgets without the right');
+    registry.setWidgetAccess(null);
+    assert.equal(registry.isAvailable('quick_stats'), true);
+
+    registry.setCatalog(CATALOG);
+    const asked = [];
+    win.RolePreview = { getPreviewRole: () => 'animator' };
+    win.resolveCapability = (_user, key, options) => {
+        asked.push([key, options.type, options.previewRole]);
+        return { allowed: !options.previewRole };
+    };
+    assert.equal(registry.isAvailable('quick_stats'), false, 'the previewed role lacks the capability');
+    assert.equal(registry.isAvailable('alerts'), true, 'public widgets stay open');
+    assert.deepEqual(JSON.parse(JSON.stringify(asked.at(-1))), ['dashboard.widget.operations_overview', 'action', 'animator']);
 });
 
 test('render applies the density contract and the actions prefix', () => {

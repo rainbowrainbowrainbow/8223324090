@@ -35,6 +35,21 @@ function parkScheduleResponsibility(profession) {
         : null;
 }
 
+// Several active profiles give the union of their responsibilities (AC-02).
+// The map says only which professions; whether the account may edit them comes from the registry.
+function combineParkScheduleResponsibilities(professions = []) {
+    const owners = [...new Set(professions.map(value => String(value || '')))]
+        .filter(value => parkScheduleResponsibility(value)).sort();
+    if (!owners.length) return null;
+    const entries = owners.map(parkScheduleResponsibility);
+    return {
+        owners,
+        label: entries.map(entry => entry.label).join('; '),
+        professions: [...new Set(entries.flatMap(entry => entry.professions))],
+        receptionPosition: entries.find(entry => entry.receptionPosition)?.receptionPosition || null
+    };
+}
+
 function isStaffInParkScheduleResponsibility(staff, responsibility) {
     return staffProfessionKeys(staff).some(profession => responsibility.professions.includes(profession))
         || isMiddleCashier(staff, responsibility);
@@ -45,5 +60,5 @@ function isMiddleCashier(staff, responsibility) {
         && String(staff.position || '').trim().toLowerCase() === responsibility.receptionPosition;
 }
 
-module.exports = { PARK_SCHEDULE_RESPONSIBILITIES, parkScheduleResponsibility,
+module.exports = { PARK_SCHEDULE_RESPONSIBILITIES, parkScheduleResponsibility, combineParkScheduleResponsibilities,
     isStaffInParkScheduleResponsibility, isMiddleCashier };

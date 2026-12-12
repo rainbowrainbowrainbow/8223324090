@@ -50,6 +50,27 @@ let currentLocationId = '';
 let lowStockFilter = false;
 let searchQuery = '';
 let canManage = false;
+
+// Mirrors routes/warehouse.js requirePageCapability('/warehouse', { readOnlyRoles }) (AC-23/AC-26):
+// the /warehouse page right allows writes, except when it comes only from a read-only role preset.
+const WAREHOUSE_READ_ONLY_ROLE_PRESETS = Object.freeze(['accountant']);
+
+function canWriteWarehousePage(user = AppState.currentUser) {
+    if (typeof resolveCapability !== 'function') return typeof canAccessPage === 'function' && canAccessPage('/warehouse') === true;
+    const decision = resolveCapability(user, '/warehouse', { type: 'page' });
+    if (!decision?.allowed) return false;
+    if (decision.source !== 'role_preset' || !WAREHOUSE_READ_ONLY_ROLE_PRESETS.includes(decision.sourceRole)) return true;
+    const otherRoles = [...new Set([
+        user?.role,
+        ...(Array.isArray(user?.roles) ? user.roles : []),
+        ...(Array.isArray(user?.extraRoles) ? user.extraRoles : []),
+        ...(Array.isArray(user?.extra_roles) ? user.extra_roles : [])
+    ].filter(Boolean).map(String))].filter(value => !WAREHOUSE_READ_ONLY_ROLE_PRESETS.includes(value));
+    if (!otherRoles.length) return false;
+    return resolveCapability(user, '/warehouse', {
+        type: 'page', ignoreServer: true, roles: otherRoles, primaryRole: otherRoles[0]
+    }).allowed === true;
+}
 let warehouseLocations = [];
 let warehouseContractors = [];
 let warehousePhotoIntakes = [];
@@ -135,8 +156,7 @@ async function initPage() {
     if (typeof showAuthenticatedPageShell === 'function') showAuthenticatedPageShell();
     else if (typeof Sidebar !== 'undefined' && Sidebar.initUserCard) Sidebar.initUserCard();
 
-    const MANAGE_ROLES = ['creator', 'director', 'vice_director', 'senior_manager', 'manager', 'admin'];
-    canManage = MANAGE_ROLES.includes(user.role);
+    canManage = canWriteWarehousePage(user);
     syncWarehouseLegacyActions();
     const addBtn = document.getElementById('addItemBtn');
     if (addBtn) addBtn.style.display = canManage ? '' : 'none';

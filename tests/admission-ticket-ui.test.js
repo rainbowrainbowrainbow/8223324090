@@ -70,7 +70,7 @@ function createBookingTicketsHarness({
     };
 }
 
-test('Center ticket tab uses exact senior-manager mutation gate and append-only API', () => {
+test('Center ticket tab uses the center.prices.manage mutation gate and append-only API', () => {
     const html = read('center.html');
     const page = read('js/center-page.js');
     const api = read('js/api.js');
@@ -78,7 +78,7 @@ test('Center ticket tab uses exact senior-manager mutation gate and append-only 
     const css = read('css/pages-center-operations.css');
     assert.match(html, /data-tab="tickets"/);
     assert.match(html, /id="ticketCatalogMatrix"/);
-    assert.match(page, /hasMinRole\('senior_manager'\)/);
+    assert.match(page, /canAccess\('center\.prices\.manage'\)/);
     assert.match(page, /apiCreateAdmissionTicketTariffRevision/);
     assert.match(page, /expectedRevision/);
     assert.match(page, /result\?\.status === 409/);

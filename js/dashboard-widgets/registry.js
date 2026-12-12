@@ -121,14 +121,14 @@
         return shellRole || global.AppState?.currentUser?.role || 'manager';
     }
 
-    function canUseAction(action) {
+    function canUseAction(action, type = 'action') {
         const resolver = global.resolveCapability;
         const user = global.AppState?.currentUser;
         if (typeof resolver !== 'function' || !user) return false;
 
         try {
             const realDecision = resolver(user, action, {
-                type: 'action',
+                type,
                 previewRole: ''
             });
             if (realDecision?.allowed !== true) return false;
@@ -136,7 +136,7 @@
             const previewRole = String(global.RolePreview?.getPreviewRole?.() || '').trim();
             if (!previewRole) return true;
             return resolver(user, action, {
-                type: 'action',
+                type,
                 previewRole,
                 ignoreServer: true
             })?.allowed === true;

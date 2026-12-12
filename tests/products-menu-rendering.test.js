@@ -21,7 +21,9 @@ function harness(products = [menu(), menu('burger-2', 'Салати')], role = '
     w.scrollTo = () => {};
     w.AppState = { currentUser: { role } };
     w.getUserRole = () => role;
-    w.canAccess = () => true;
+    // products.manage follows the registry preset of the harness role (AC-22).
+    w.canAccess = key => key !== 'products.manage'
+        || require('../services/accountAccessPolicy').resolveCapability({ role }, key).allowed;
     w.resolveCapability = () => ({ allowed: true });
     w.CrmBusinessContext = { normalize: value => value || 'event_genix', current: () => 'event_genix',
         scope: () => ({ mode: 'single', activeContext: 'event_genix' }), isReadOnly: () => false };

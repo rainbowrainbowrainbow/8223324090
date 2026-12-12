@@ -7414,7 +7414,8 @@ test('Customers create deep link uses canonical modal and customer handoff contr
     assert.ok(customersJs.indexOf('await refreshData();') < customersJs.indexOf('if (!maybeOpenCustomerCreateFromUrl()) openCustomerDeepLink();'));
     assert.ok(customersJs.includes("handoffApi.sendCreated(request, 'customer.created', { customerId: normalizedCustomerId })"));
     assert.ok(customersJs.includes('completeCustomerCreateHandoff(result.id)'));
-    assert.ok(customersJs.includes("'reception'"));
+    // Reception creates customers through the /customers page right (AC-26), not a role list.
+    assert.ok(customersJs.includes("return customerCapability(user, '/customers', 'page');"));
     assert.ok(customersJs.includes("document.getElementById('exportCsvBtn').style.display = canManage && canExportCustomerData(true) ? '' : 'none';"));
     assert.ok(customersJs.includes("document.getElementById('exportVcfBtn').style.display = canManage && canExportCustomerData() ? '' : 'none';"));
 });

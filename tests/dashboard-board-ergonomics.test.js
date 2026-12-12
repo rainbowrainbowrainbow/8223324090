@@ -49,6 +49,8 @@ function loadDashboardHarness() {
     dom.window.AppState = { currentUser: { id: 1, role: 'creator', name: 'Creator' } };
     dom.window.getUserRole = () => 'creator';
     dom.window.hasMinRole = () => true;
+    // Creator: every registry capability resolves (AC-24 widget rights).
+    dom.window.resolveCapability = () => ({ allowed: true });
     dom.window.fetch = async () => ({ ok: true, json: async () => ({}) });
     dom.window.setTimeout = () => 0;
     dom.window.clearTimeout = () => {};
@@ -284,6 +286,8 @@ test('dashboard revenue widgets require real capability and quick stats keep onl
     };
     dom.window.resolveCapability = (_user, action, context = {}) => {
         decisions.push({ action, context: { ...context } });
+        // Widget rights (AC-24) are granted here; the test is about the revenue right.
+        if (action !== 'view_revenue') return { allowed: true };
         return { allowed: context.previewRole ? previewAllowed : realAllowed };
     };
     dom.window.fetch = async () => {

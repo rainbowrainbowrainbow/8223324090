@@ -4,7 +4,7 @@
 // Read-only by construction. No application bootstrap, migrations or writes.
 const { Client } = require('pg');
 const { loadMembershipAccess } = require('../services/businessMembership');
-const { auditAccount } = require('../services/baselineAccessAudit');
+const { auditAccountEffective } = require('../services/baselineAccessAudit');
 
 async function main() {
     const connectionString = process.env.ACCESS_AUDIT_DATABASE_URL;
@@ -26,7 +26,9 @@ async function main() {
         const reports = [];
         for (const user of users.rows) {
             const access = await loadMembershipAccess(db, user, 'event_genix');
-            reports.push(auditAccount({ user, access, profiles: profiles.rows.filter(row => row.user_id === user.id) }));
+            // Effective scopes run the real resolvers against this read-only transaction.
+            reports.push(await auditAccountEffective({ user, access, db,
+                profiles: profiles.rows.filter(row => row.user_id === user.id) }));
         }
         await db.query('ROLLBACK');
         process.stdout.write(JSON.stringify({ readOnly: true, baselineSha: '571a57acb80118cc6cc0e5a923c5a5bba9c09d86',

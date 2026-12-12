@@ -111,7 +111,7 @@ test('blocks accidental dismissal and traps/restores focus', async ({ page }) =>
 
 test('keeps dirty draft and preserves page deny after failed save', async ({ page }) => {
     await openEditor(page, { failFirst: true });
-    await page.locator('[data-tab="modules"]').click();
+    await page.locator('[data-tab="access"]').click();
     const reportsCard = page.locator('[data-capability="/reports"]');
     await reportsCard.locator('[data-mode="deny"]').click();
     await expect(reportsCard.locator('[data-mode="deny"]')).toHaveAttribute('aria-pressed', 'true');
@@ -123,12 +123,16 @@ test('keeps dirty draft and preserves page deny after failed save', async ({ pag
     await expect(page.locator('[data-capability="/reports"] [data-mode="deny"]')).toHaveAttribute('aria-pressed', 'true');
 
     await page.locator('[data-action="save"]').click();
+    await expect(page.locator('.aae-review')).toBeVisible();
+    await expect(page.locator('.aae-review')).toContainText('сесії');
+    await page.locator('[data-action="confirm-save"]').click();
     await expect(page.getByText('Deterministic save failure')).toBeVisible();
     await expect(page.locator('[role="dialog"]')).toHaveCount(1);
-    await page.locator('[data-tab="modules"]').click();
+    await page.locator('[data-tab="access"]').click();
     await expect(page.locator('[data-capability="/reports"] [data-mode="deny"]')).toHaveAttribute('aria-pressed', 'true');
 
     await page.locator('[data-action="save"]').click();
+    await page.locator('[data-action="confirm-save"]').click();
     await expect(page.locator('#accountAccessEditorRoot')).toHaveCount(0);
     expect(await page.evaluate(() => document.activeElement?.id)).toBe('open-editor');
     expect(await page.evaluate(() => window.__editorResult?.saved)).toBe(true);
@@ -138,7 +142,7 @@ test('keeps dirty draft and preserves page deny after failed save', async ({ pag
 
 test('supports page inherited to deny, deny to allow, allow to reset and previews group deny', async ({ page }) => {
     await openEditor(page);
-    await page.locator('[data-tab="modules"]').click();
+    await page.locator('[data-tab="access"]').click();
     const reportsCard = page.locator('[data-capability="/reports"]');
     const customersCard = page.locator('[data-capability="/customers"]');
 
@@ -154,7 +158,7 @@ test('supports page inherited to deny, deny to allow, allow to reset and preview
 
     await page.locator('[data-group="Sales"] [data-group-mode="deny"]').click();
     await expect(page.locator('[data-group-preview]')).toBeVisible();
-    await expect(page.locator('[data-group-preview]')).toContainText('effective');
+    await expect(page.locator('[data-group-preview]')).toContainText('фактичний результат');
     await expect(reportsCard.locator('[data-mode="inherited"]')).toHaveAttribute('aria-pressed', 'true');
 
     await page.locator('[data-action="apply-group-action"]').click();
@@ -163,8 +167,8 @@ test('supports page inherited to deny, deny to allow, allow to reset and preview
 
     await page.locator('[data-tab="overview"]').click();
     await expect(page.locator('[data-effective-diff]')).toBeVisible();
-    await expect(page.locator('[data-effective-diff]')).toContainText('Stored:');
-    await expect(page.locator('[data-effective-diff]')).toContainText('Effective:');
+    await expect(page.locator('[data-effective-diff]')).toContainText('Налаштування:');
+    await expect(page.locator('[data-effective-diff]')).toContainText('Результат:');
     const effectiveDiffText = await page.locator('[data-effective-diff]').innerText();
     assert.ok(effectiveDiffText.includes(String.fromCodePoint(0x423, 0x441, 0x43f, 0x430, 0x434, 0x43a, 0x43e, 0x432, 0x430, 0x43d, 0x43e)));
     assert.equal(effectiveDiffText.includes(String.fromCodePoint(0x420, 0x408, 0x421)), false);
@@ -203,12 +207,13 @@ test('canonicalizes conflicting aliases and persists page deny across test-backe
         useTestBackend: true,
         initial: { ...editorInitial(), pageAllowlist: ['/reports.html'], pageDenylist: [] }
     });
-    await page.locator('[data-tab="modules"]').click();
+    await page.locator('[data-tab="access"]').click();
     const reportsCard = page.locator('[data-capability="/reports"]');
     await expect(reportsCard.locator('[data-mode="allow"]')).toHaveAttribute('aria-pressed', 'true');
     await reportsCard.locator('[data-mode="deny"]').click();
     await expect(reportsCard.locator('[data-mode="deny"]')).toHaveAttribute('aria-pressed', 'true');
     await page.locator('[data-action="save"]').click();
+    await page.locator('[data-action="confirm-save"]').click();
     await expect(page.locator('#accountAccessEditorRoot')).toHaveCount(0);
 
     const relogin = await page.evaluate(async () => {
@@ -227,4 +232,36 @@ test('uses a fullscreen workspace on mobile', async ({ page }) => {
     await openEditor(page);
     const box = await page.locator('.aae-sheet').boundingBox();
     assert.ok(box && box.width >= 388 && box.height >= 842, 'mobile sheet must fill viewport');
+
+    await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+    // AC-35: every tab is visible without horizontal scrolling and controls keep 44px targets.
+    const tabs = await page.locator('[role="tab"]').evaluateAll(elements => elements.map(element => {
+        const rect = element.getBoundingClientRect();
+        return { left: rect.left, right: rect.right, height: rect.height };
+    }));
+    assert.equal(tabs.length, 5);
+    for (const tab of tabs) {
+        assert.ok(tab.left >= 0 && tab.right <= 390, `tab must fit the 390px viewport: ${JSON.stringify(tabs)}`);
+        assert.ok(tab.height >= 44, 'tab must be a 44px touch target');
+    }
+    await page.locator('[data-tab="access"]').click();
+    const controls = await page.locator('.aae-segmented button, .aae-group-actions button, [data-search], [data-filter]').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height));
+    assert.ok(controls.length > 0);
+    for (const height of controls) assert.ok(height >= 43.5, 'access controls must be 44px touch targets');
+    const fontSize = await page.locator('[data-search]').evaluate(element => parseFloat(getComputedStyle(element).fontSize));
+    assert.ok(fontSize >= 16, 'mobile inputs must be at least 16px');
+    const overflow = await page.locator('.aae-content').evaluate(element => element.scrollWidth - element.clientWidth);
+    assert.ok(overflow <= 1, 'content must not scroll horizontally');
+    const contentBox = await page.locator('.aae-content').boundingBox();
+    assert.ok(contentBox && contentBox.height >= 420, `mobile content area must stay usable (got ${contentBox?.height}px)`);
+
+    // AC-33: the save review is a full-screen sheet that never overflows the 390px viewport.
+    await page.locator('[data-capability="/reports"] [data-mode="deny"]').click();
+    await page.locator('[data-action="save"]').click();
+    await expect(page.locator('.aae-review')).toBeVisible();
+    await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+    const review = await page.locator('.aae-review').boundingBox();
+    assert.ok(review && review.x >= 0 && review.x + review.width <= 390.5, `review must fit the viewport: ${JSON.stringify(review)}`);
+    await page.locator('[data-action="cancel-review"]').click();
+    await expect(page.locator('.aae-review')).toHaveCount(0);
 });

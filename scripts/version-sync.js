@@ -387,6 +387,18 @@ function syncCheckboxImplementationStatus(version, releaseLabel) {
     if (FIX) write(file, expected);
 }
 
+// AC-37: every bump prints the «Зміни доступу» release-notes section from the
+// effective-access snapshot diff. Informational here; it never blocks the bump.
+function printAccessChanges() {
+    const { spawnSync } = require('node:child_process');
+    const result = spawnSync(process.execPath, [path.join(__dirname, 'version-access-changes.js')], {
+        cwd: ROOT, encoding: 'utf8', windowsHide: true, timeout: 120000
+    });
+    console.log(`\n${BOLD}Release notes — access changes${RESET} (npm run version:access-changes -- --json <release-notes.json> to add it)`);
+    if (result.status === 0) console.log(result.stdout.trim());
+    else console.log(`${RED}Access changes unavailable:${RESET} ${String(result.stderr || result.error || '').trim().split('\n').pop()}`);
+}
+
 function main() {
     let pkg = readJson('package.json');
     let version = pkg.version;

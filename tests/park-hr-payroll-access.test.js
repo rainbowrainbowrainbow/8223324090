@@ -165,7 +165,7 @@ test('existing salary and export denies apply before data queries', async () => 
         ['hr','PUT','/staff/1/payroll-day-exception','hr.payroll.manage'],
         ['hr','PUT','/staff/1/payroll-day-exception','manage_payroll_rules'],
         ['hr','POST','/clock-in','hr.schedule.manage'],
-        ['payroll','GET','/export','export_data'], ['payroll','GET','/preview','view_payroll']
+        ['payroll','GET','/export','export_data'], ['payroll','GET','/export','hr.payroll.export'], ['payroll','GET','/preview','view_payroll']
     ]) {
         const result = await invoke(request(path, method, { deny: [deny] }), { routerId });
         assert.equal(result.passed, false, deny); assert.equal(result.status, 403); assert.equal(result.calls, 0);

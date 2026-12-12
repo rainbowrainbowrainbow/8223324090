@@ -3754,7 +3754,12 @@ function showMainApp() {
     const canRequestParkAnimator = timelineContext?.key === 'event_genix'
         && timelinePresentation?.mode === 'park'
         && !window.TimelineView?.isRooms?.();
-    setTimelinePermissionHidden('addLineBtn', !canAccess('create_booking') && !canRequestParkAnimator);
+    // AC-22: in resource modes the "+" adds a timeline resource, so it needs the same right as
+    // POST /api/timeline-resources/resources (timeline settings, or create + timeline.resources.manage).
+    const timelineResourceMode = Boolean(timelinePresentation?.mode && timelinePresentation.mode !== 'park');
+    setTimelinePermissionHidden('addLineBtn', timelineResourceMode
+        ? window.TimelineBusinessContext?.canManageResources?.(AppState.currentUser) !== true
+        : !canAccess('create_booking') && !canRequestParkAnimator);
     // Timeline print and image export are available to every authenticated user.
     setTimelinePermissionHidden('exportTimelineBtn', false);
     setTimelinePermissionHidden('exportPdfBtn', false);

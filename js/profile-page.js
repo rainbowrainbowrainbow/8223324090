@@ -5923,13 +5923,14 @@ function focusMyDayTaskDate(due) {
     }
 }
 
+// AC-22: same registry rights as routes/banquet-deposits.js (reads: view_revenue;
+// confirm: view_revenue + finance.deposits.confirm). Extra roles count, as on the server.
 function canViewMyDayTaskDeposit() {
-    return getPermissionLifecycle()?.status === 'ready' && canAccess('view_revenue') === true
-        && getAvailableWorkingRoles().some(role => ['creator', 'director', 'vice_director', 'senior_manager', 'manager', 'accountant'].includes(role));
+    return getPermissionLifecycle()?.status === 'ready' && canAccess('view_revenue') === true;
 }
 
 function canConfirmMyDayTaskDeposit() {
-    return canViewMyDayTaskDeposit() && getAvailableWorkingRoles().some(role => ['creator', 'director', 'accountant'].includes(role));
+    return canViewMyDayTaskDeposit() && canAccess('finance.deposits.confirm') === true;
 }
 
 function myDayTaskDetailActions(taskId) {

@@ -76,9 +76,12 @@ function renderSidebar(t, role, options = {}) {
 
 test('Park admins can see every team bucket while other business presets stay scoped', t => {
     const park = renderSidebar(t, 'admin');
-    for (const bucket of ['workers', 'interns', 'reserve', 'blacklist', 'dismissed']) {
+    for (const bucket of ['workers', 'interns', 'reserve', 'dismissed']) {
         assert.equal(park.window.HrTeamBucketAccess.canSeeBucket(bucket, park.user), true, bucket);
     }
+    // AC-25: the blacklist bucket follows hr.staff.blacklist.view (the server filters those rows).
+    assert.equal(park.window.HrTeamBucketAccess.canSeeBucket('blacklist', park.user),
+        resolveCapability(park.user, 'hr.staff.blacklist.view').allowed);
     const foreign = renderSidebar(t, 'admin', { context: 'dar' });
     assert.equal(foreign.window.HrTeamBucketAccess.canSeeBucket('reserve', foreign.user), false);
     assert.equal(foreign.window.HrTeamBucketAccess.canSeeBucket('blacklist', foreign.user), false);

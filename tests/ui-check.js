@@ -4964,7 +4964,7 @@ const hrTeamListCss = fileText('css/hr-team/list.css');
 check('Customers page supports canonical create deep link handoff without broadening manage actions',
     customersCode.includes("const CUSTOMER_CREATE_ACTION_PARAM = 'action'")
     && customersCode.includes("const CUSTOMER_CREATE_HANDOFF_PARAM = 'handoff'")
-    && customersCode.includes("'reception'")
+    && customersCode.includes("return customerCapability(user, '/customers', 'page');")
     && customersCode.includes('function canCreateCustomer')
     && customersCode.includes('function canManageCustomerActions')
     && customersCode.includes('const canCreate = canCreateCustomer(user);')
@@ -4980,8 +4980,9 @@ check('Customers page supports canonical create deep link handoff without broade
     && customersCode.includes('activeCustomerCreateHandoffRequest = null')
     && !customersCode.includes("params.get('pipeline_stage') || params.get('createStage')"));
 check('Reception create permission does not expose customer edit delete import or export UI',
-    customersCode.includes('CUSTOMER_MANAGE_ROLES = Object.freeze')
-    && customersCode.includes('CUSTOMER_CREATE_ROLES = Object.freeze')
+    customersCode.includes("return customerCapability(user, 'customers.manage');")
+    && customersCode.includes("return customerCapability(user, '/customers', 'page');")
+    && !customersCode.includes('CUSTOMER_MANAGE_ROLES')
     && customersCode.includes('if (isEditing && !canManageCustomerActions())')
     && customersCode.includes('window.editCustomer = async function(id)')
     && customersCode.includes('if (!canManageCustomerActions())')

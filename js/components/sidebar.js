@@ -127,7 +127,6 @@ const Sidebar = (() => {
         '/reports',
         '#settings'
     ]);
-    const MAYSTERNYA_ACCESS_OVERRIDES = new Set(['maysternya_doli', 'customers', 'leads', 'omni']);
     const SIDEBAR_TIMELINE_MODES = Object.freeze([
         Object.freeze({ key: 'animators', label: 'Свята' }),
         Object.freeze({ key: 'rooms', label: 'Кімнати' })
@@ -196,12 +195,12 @@ const Sidebar = (() => {
         { href: '/accounting-deposits', icon: 'finance', label: 'Перевірка завдатків', access: 'accounting_deposits', group: 'sales' },
 
         { type: 'group', key: 'team', label: 'HR', icon: '🤝', priority: 3, defaultOpen: false },
-        { href: '/hr',           icon: '🤝', label: 'Пульс компанії', access: 'hr_page',        group: 'team', description: 'сьогодні, графік, звіти', activeHashes: ['today', 'schedule', 'reports'] },
-        { href: '/hr#team',      icon: '👥', label: 'Команда',       access: 'hr_page',        group: 'team', pageAccess: '/hr', description: 'робітники, стажери, резерв, чорний список, звільнені', activeHashes: ['team', 'workers', 'interns', 'reserve', 'blacklist', 'dismissed'] },
-        { href: '/hr#structure', icon: 'center', label: 'Структура', access: 'hr_page',        group: 'team', pageAccess: '/hr', description: 'структура, професії, чек-листи, акаунти', activeHashes: ['structure', 'professions', 'checklists', 'accounts'] },
-        { href: '/hr#payroll',   icon: '📊', label: 'ЗП та KPI',     access: 'hr_page',        group: 'team', pageAccess: '/hr', description: 'зарплата, ЗРС, KPI', activeHashes: ['payroll', 'salary', 'zrs', 'kpi', 'profiles'] },
+        { href: '/hr',           icon: '🤝', label: 'Пульс компанії', access: 'hr_page',        group: 'team', capabilityActions: ['hr.today.view', 'hr.schedule.view', 'hr.reports.view'], description: 'сьогодні, графік, звіти', activeHashes: ['today', 'schedule', 'reports'] },
+        { href: '/hr#team',      icon: '👥', label: 'Команда',       access: 'hr_page',        group: 'team', pageAccess: '/hr', capabilityActions: ['hr.staff.view'], description: 'робітники, стажери, резерв, чорний список, звільнені', activeHashes: ['team', 'workers', 'interns', 'reserve', 'blacklist', 'dismissed'] },
+        { href: '/hr#structure', icon: 'center', label: 'Структура', access: 'hr_page',        group: 'team', pageAccess: '/hr', capabilityActions: ['hr.staff.view', 'manage_accounts'], description: 'структура, професії, чек-листи, акаунти', activeHashes: ['structure', 'professions', 'checklists', 'accounts'] },
+        { href: '/hr#payroll',   icon: '📊', label: 'ЗП та KPI',     access: 'hr_page',        group: 'team', pageAccess: '/hr', capabilityActions: ['hr.payroll.view'], description: 'зарплата, ЗРС, KPI', activeHashes: ['payroll', 'salary', 'zrs', 'kpi', 'profiles'] },
         { href: '/checkin',      icon: '📸', label: 'Check-in',      access: 'hr_page',        group: 'team' },
-        { href: '/hr#other',     icon: '🧭', label: 'Вакансії',     access: 'hr_page',        group: 'team', pageAccess: '/hr', description: 'вакансії, відгуки, співбесіди, шаблони', activeHashes: ['other', 'vacancies'] },
+        { href: '/hr#other',     icon: '🧭', label: 'Вакансії',     access: 'hr_page',        group: 'team', pageAccess: '/hr', capabilityActions: ['hr.staff.view'], description: 'вакансії, відгуки, співбесіди, шаблони', activeHashes: ['other', 'vacancies'] },
         { href: '/training',     icon: '🎓', label: 'Навчання',      access: 'training',       group: 'team', description: 'матеріали, тести, онбординг', activeHashes: ['materials', 'tests', 'progress', 'leaderboard', 'onboarding'] },
 
         { type: 'group', key: 'product', label: 'Продукт', icon: '🎨', priority: 4, defaultOpen: false },
@@ -269,7 +268,6 @@ const Sidebar = (() => {
         senior_manager: ['workers', 'interns', 'reserve', 'dismissed'],
         manager: ['workers', 'interns', 'reserve', 'dismissed'],
         hr: HR_TEAM_BUCKET_IDS,
-        hr_manager: HR_TEAM_BUCKET_IDS,
         admin: ['workers', 'interns', 'dismissed'],
         security: ['workers', 'blacklist'],
         it_specialist: ['workers', 'interns'],
@@ -314,6 +312,8 @@ const Sidebar = (() => {
 
     function _canSeeHrTeamBucket(bucketId, user = _getCurrentSidebarUser(), role = _getSidebarActiveRole(user)) {
         if (!HR_TEAM_BUCKET_IDS.includes(bucketId)) return false;
+        // AC-25: the blacklist bucket follows the registry right the server filters by.
+        if (bucketId === 'blacklist' && !_sidebarCapabilityAllowed(user, 'hr.staff.blacklist.view')) return false;
         const roles = _hrTeamBucketRoles(user, role);
         if (!roles.length) return _hrVisibleBucketsForRole('default').has(bucketId);
         if (roles.some(value => value === 'creator')) return true;
@@ -1456,10 +1456,19 @@ const Sidebar = (() => {
     // ═══ ACCESS CHECK ══════════════════════════════════════════════
     function _sidebarPageCapability(item = {}) {
         if (item.pageAccess) return item.pageAccess;
-        if (String(item.href || '').startsWith('#')) {
-            return item.access === 'settings' ? '/settings' : null;
-        }
+        if (String(item.href || '').startsWith('#')) return null;
         return item.href || null;
+    }
+
+    function _sidebarCapabilityAllowed(user, key, type = 'action') {
+        if (typeof window.resolveCapability === 'function') {
+            // Role preview shows the previewed role's links, never the real user's extra rights.
+            const previewRole = window.RolePreview?.getPreviewRole?.();
+            const subject = previewRole ? { role: previewRole, roles: [previewRole] } : user;
+            return window.resolveCapability(subject, key, { type }).allowed === true;
+        }
+        if (type === 'page') return window.canAccessPage?.(key) === true;
+        return window.canAccess?.(key) === true;
     }
 
     function _certificateSidebarLanding() {
@@ -1473,21 +1482,27 @@ const Sidebar = (() => {
     }
 
     function hasAccess(item, role) {
+        // AC-26: every link is decided by the server capability snapshot (page, then the
+        // registry action of the tab it opens). No business or role override.
         const user = _getCurrentSidebarUser();
-        if (MAYSTERNYA_ACCESS_OVERRIDES.has(item?.access)
-            && !window.RolePreview?.getPreviewRole?.()
-            && _isMaysternyaSidebarContext(user)) return true;
-        if (item?.href === '#settings' && window.canOpenOrganizationSettings?.(user)) return true;
+        if (item?.href === '#settings') {
+            return window.canOpenOrganizationSettings?.(user) === true
+                || _sidebarCapabilityAllowed(user, 'manage_settings');
+        }
         if (item?.href === '/certificates') return Boolean(_certificateSidebarLanding());
         const capability = _sidebarPageCapability(item);
         if (!capability) return false;
+        let pageAllowed;
         if (typeof window.canAccessPage === 'function') {
-            return window.canAccessPage(capability);
+            pageAllowed = window.canAccessPage(capability);
+        } else if (typeof canAccessPage === 'function') {
+            pageAllowed = canAccessPage(capability);
+        } else {
+            return item.access === 'all' && Boolean(role);
         }
-        if (typeof canAccessPage === 'function') {
-            return canAccessPage(capability);
-        }
-        return item.access === 'all' && Boolean(role);
+        if (!pageAllowed) return false;
+        const actions = Array.isArray(item?.capabilityActions) ? item.capabilityActions : [];
+        return !actions.length || actions.some(action => _sidebarCapabilityAllowed(user, action));
     }
 
     const BUSINESS_MODULE_ACCESS_MAP = Object.freeze({

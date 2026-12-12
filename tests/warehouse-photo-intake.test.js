@@ -299,7 +299,8 @@ describe('warehouse Telegram photo intake contract', () => {
         assert.match(frontend, /openLocationForm\(locationId = null\)/);
         assert.match(frontend, /event\.stopPropagation\(\); openLocationForm/);
         assert.match(frontend, /Редагувати картку/);
-        assert.match(frontend, /const MANAGE_ROLES = \['creator', 'director', 'vice_director', 'senior_manager', 'manager', 'admin'\]/);
+        assert.match(frontend, /canManage = canWriteWarehousePage\(user\);/);
+        assert.doesNotMatch(frontend, /MANAGE_ROLES/);
         assert.match(frontend, /itemMatchesSearch/);
         assert.match(frontend, /locationSaveInFlight/);
         assert.match(frontend, /itemSaveInFlight/);

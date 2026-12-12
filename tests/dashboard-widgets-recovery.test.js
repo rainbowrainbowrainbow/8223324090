@@ -4,6 +4,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
+const { accessibleDashboardWidgets } = require('../services/dashboardWidgetAccess');
+
+// GET /api/dashboard/config carries the server widget rights (AC-24).
+const CREATOR_WIDGET_ACCESS = accessibleDashboardWidgets({ role: 'creator' });
 
 const ROOT = path.join(__dirname, '..');
 
@@ -130,7 +134,7 @@ async function openWidgetWorkspace(options = {}) {
                 const response = await options.load();
                 if (response) return response;
             }
-            return { ok: true, json: async () => ({ success: true, config: structuredClone(storedConfig) }) };
+            return { ok: true, json: async () => ({ success: true, config: structuredClone(storedConfig), widgetAccess: CREATOR_WIDGET_ACCESS }) };
         }
         assert.match(String(url), /^\/api\/dashboard\/widgets\//);
         return { ok: true, json: async () => ({ success: true, data: {} }) };

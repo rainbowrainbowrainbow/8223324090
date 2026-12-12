@@ -35,8 +35,9 @@ function guardProductWrite(actionLabel = 'редагувати продукти'
 }
 
 function canManageProducts() {
-    const roles = ['creator', 'director', 'vice_director', 'senior_manager', 'manager'];
-    return !isProductBusinessReadOnly() && !AppState.embedded && AppState.currentUser && roles.includes(AppState.currentUser.role);
+    // AC-22: same registry right as routes/products.js (requireAction('products.manage')).
+    return !isProductBusinessReadOnly() && !AppState.embedded && Boolean(AppState.currentUser)
+        && typeof canAccess === 'function' && canAccess('products.manage') === true;
 }
 
 function canManageProgramIconSettings() {

@@ -69,8 +69,11 @@ test('Center mixed operational views remove financial fragments without fake zer
     assert.match(route, /canViewRevenue \? `Борг \$\{booking\.debtAmount\} грн` : 'Є непогашений залишок'/);
 });
 
-test('Admission tariff editing requires both settings and revenue capability', () => {
-    assert.match(page, /canEditAdmissionTicketTariffs = canViewCenterRevenue\s*&& canManageCenterSettings/);
+test('Admission tariff and price editing require center.prices.manage and revenue capability', () => {
+    // AC-22: same rights as routes/center.js requireCenterPrices + requireCenterRevenue.
+    assert.match(page, /isAdminUser = canViewCenterRevenue && typeof canAccess === 'function' && canAccess\('center\.prices\.manage'\);/);
+    assert.match(page, /canEditAdmissionTicketTariffs = isAdminUser;/);
+    assert.doesNotMatch(page, /ADMIN_ROLES|hasMinRole\('senior_manager'\)/);
     const scrubStart = page.indexOf('function scrubCenterFinancialFragments');
     const scrubEnd = page.indexOf('const centerSectionState', scrubStart);
     assert.doesNotMatch(page.slice(scrubStart, scrubEnd), /ticket-tariff-cell > strong/);

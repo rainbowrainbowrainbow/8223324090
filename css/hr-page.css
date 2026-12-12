@@ -5311,7 +5311,9 @@ body.dark-mode :is(#hrTodayClockError, #hrTodayBreakError) { color: #fecaca; }
 #tab-reports > .hr-report-scope-details { margin: 0 0 12px; }
 
 /* R-6: five columns, «Що звірити» flags, people without shifts hidden on request. */
-#tab-reports > .hr-report-table-wrap > .hr-report-table { min-width: 760px; }
+@media screen and (min-width: 769px) {
+    #tab-reports > .hr-report-table-wrap > .hr-report-table { min-width: 760px; }
+}
 #tab-reports .hr-report-shown-row {
     display: flex;
     flex-wrap: wrap;

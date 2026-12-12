@@ -9079,10 +9079,8 @@ function updateReportHeaderMetrics(metrics = {}) {
     const unclosed = reportMetricNumber(metrics.totalUnclosed);
     const excused = reportMetricNumber(metrics.totalExcused);
     setReportHeaderMetricText('reportHeroAttendance', scheduled);
-    setReportHeaderMetricText('reportHeroAttendanceMeta', [
-        scheduled ? `до сьогодні · у ${reportPeopleCount(reportMetricNumber(metrics.staffWithShifts))}` : 'Немає змін до сьогодні',
-        ahead ? `ще ${ahead} попереду` : ''
-    ].filter(Boolean).join(' · '));
+    setReportHeaderMetricText('reportHeroAttendanceMeta', scheduled || ahead
+        ? `до сьогодні${ahead ? ` · ще ${ahead} попереду` : ''}` : 'Немає змін у періоді');
     setReportHeaderMetricText('reportHeroWorked', plannedWorked);
     setReportHeaderMetricText('reportHeroWorkedMeta', due
         ? `${plannedWorked} з ${due} за графіком (${Math.round(plannedWorked / due * 100)}%)`
@@ -9098,7 +9096,7 @@ function updateReportHeaderMetrics(metrics = {}) {
     ].filter(Boolean).join(' · '));
     setReportHeaderMetricText('reportHeroReview', unclosed);
     setReportHeaderMetricText('reportHeroReviewMeta', unclosed
-        ? `у ${reportPeopleCount(reportMetricNumber(metrics.staffUnclosed))} · години невідомі`
+        ? `години невідомі · у ${reportPeopleCount(reportMetricNumber(metrics.staffUnclosed))}`
         : 'Усі зміни закрито');
     setReportHeaderMetricText('reportHeroExcused', excused);
     const excusedParts = [

@@ -8,6 +8,7 @@
 
 .main-app {
     min-height: 100vh;
+    min-height: 100dvh;
     display: flex;
     flex-direction: column;
 }
@@ -320,7 +321,7 @@ html.embed-mode #mainApp,
 body.embed-mode .app-container,
 body.embed-mode #mainApp {
     display: block !important;
-    min-height: 100vh !important;
+    min-height: 100dvh !important;
 }
 
 /* ==========================================

@@ -15,7 +15,7 @@ test('customer and lead cards use the shared entity workspace shell', () => {
     assert.match(leadsHtml, /css\/entity-card\.css\?v=/);
     assert.match(customersHtml, /modal-content modal-medium entity-card-modal/);
     assert.match(leadsHtml, /lead-workspace entity-card-shell entity-card-lead-workspace/);
-    assert.match(leadsHtml, /lead-modal entity-card-shell entity-card-shell-edit entity-card-lead-customer/);
+    assert.doesNotMatch(leadsHtml, /entity-card-lead-customer/, 'legacy lead customer-card modal is removed (L-15)');
     assert.match(entityCss, /\.entity-card-header/);
     assert.match(entityCss, /\.entity-card-actions/);
     assert.match(entityCss, /\.entity-card-shell \.detail-section/);
@@ -86,12 +86,12 @@ test('customer card layout browser smoke guards computed layout at required widt
     assert.match(smoke, /blockedMutations/);
 });
 
-test('lead customer-card modal keeps explicit close controls and dirty guard path', () => {
+test('legacy lead customer-card modal is removed; the lead editor keeps its dirty guard path (L-15)', () => {
     const leadsHtml = read('leads.html');
     const leadsJs = read('js', 'leads-page.js');
 
-    assert.match(leadsHtml, /entity-card-icon-close/);
-    assert.match(leadsHtml, /closeCustomerCardModal\(false\)/);
-    assert.match(leadsJs, /function isCustomerCardDirty/);
+    assert.doesNotMatch(leadsHtml, /id="customerCardModal"/);
+    assert.doesNotMatch(leadsHtml, /closeCustomerCardModal/);
+    assert.doesNotMatch(leadsJs, /function isCustomerCardDirty|function showCustomerCardModal|function saveCustomerCard/);
     assert.match(leadsJs, /UnsafeDismissGuard\.attemptCloseEditableSurface\(overlay/);
 });

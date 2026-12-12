@@ -267,6 +267,7 @@
     inset: 0;
     width: 100vw;
     height: 100vh;
+    height: 100dvh;
 }
 
 .crm-assistant-click-guide-path,
@@ -459,6 +460,7 @@ html[data-theme="light"] .crm-assistant-click-guide-callout small {
 .crm-assistant-panel {
     width: min(430px, 100%);
     max-height: calc(100vh - 110px);
+    max-height: calc(100dvh - 110px);
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -707,6 +709,7 @@ body.dark-mode .crm-assistant-history-item.user p {
 
     .crm-assistant-panel {
         max-height: calc(100vh - 82px);
+        max-height: calc(100dvh - 82px);
     }
 
     .crm-assistant-quick-prompts {

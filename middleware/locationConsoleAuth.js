@@ -3,6 +3,7 @@
 const express = require('express');
 const { createLocationConsoleAuditPilot } = require('../services/locationConsoleAuditPilot');
 const { createLocationConsoleAudioControlRouter } = require('../services/locationConsoleAudioControlRouter');
+const { createLocationConsoleAudioWebRouter } = require('../services/locationConsoleAudioWebRouter');
 const { createLocalOfflinePermitPilot } = require('../services/locationConsoleOfflinePermitPilot');
 const { createHash, randomBytes, timingSafeEqual } = require('node:crypto');
 const printOrders = require('../services/certificatePrintOrders');
@@ -68,7 +69,7 @@ function fail(res, status, error) {
 
 function useLocationConsoleAuth(app, {
     env = process.env, authenticateToken, canReadCertificates, isCrmSessionActive, businessContext, onLogin, now = Date.now,
-    audioControl, certificatePrintDb, loginStateDb, parkRozvagPilot
+    audioControl, certificatePrintDb, loginStateDb, parkRozvagPilot, isAudioAnnouncer, isAudioLibraryManager, audioWebAudit
 }) {
     const config = parkRozvagPilot?.login ?? readPilotConfig(env);
     if (!config) return;
@@ -99,6 +100,9 @@ function useLocationConsoleAuth(app, {
         app.locals.locationConsoleTelegramWebhook = createLocationConsoleTelegramWebhook({
             env, parkRozvagPilot, pool: loginStateDb, location: config, stagingAudio,
             telegramRequest: require('../services/telegram').telegramRequest, clock: now,
+            sendTelegramAudio: require('../services/telegram').sendTelegramAudio,
+            // Same role decision as the web pult: only library managers generate and clear.
+            isLibraryManager: user => typeof isAudioLibraryManager === 'function' && isAudioLibraryManager(user) === true,
         });
     }
     const canUseOfflineAudio = operatorId => !stagingAudio || stagingAudio.canPlay({ id: operatorId }, config.locationId);
@@ -291,6 +295,31 @@ function useLocationConsoleAuth(app, {
                 }
             },
         );
+        // CRM web pult on a normal CRM session. PC switching and music stay with the pilot
+        // operator and their location grants; announcements are also open to CRM announcers.
+        async function resolveWebAudioRights(req) {
+            const user = req.user;
+            if (!user?.sessionTokenId || user.imp || user.impBy || user.isDemo || user.qaCreatorLeaseId
+                || !(user.exp * 1000 > now())) return null;
+            if (!await isCrmSessionActive(user.id, user.sessionTokenId)) return 'inactive';
+            if (stagingAudio) await stagingAudio.initialize();
+            const pilotOperator = config.operatorIds.has(String(user.id));
+            const grants = pilotOperator ? await operatorAudio.resolvePermissions(user, {
+                locationId: config.locationId, deviceId: config.deviceId,
+            }) : null;
+            const canSelect = grants?.canSelect === true;
+            const canMusic = grants?.canPlay === true;
+            const canAnnounce = canMusic || (typeof isAudioAnnouncer === 'function' && isAudioAnnouncer(user) === true);
+            // Pinning the location's announcement library is a role decision, not a pilot grant.
+            const canManageLibrary = typeof isAudioLibraryManager === 'function' && isAudioLibraryManager(user) === true;
+            return { canSelect, canMusic, canAnnounce, canManageLibrary };
+        }
+        pilot.use('/web-audio', applyBusinessContext, authenticateToken, createLocationConsoleAudioWebRouter({
+            routing: operatorAudio.routing, library: operatorAudio.announcementLibrary,
+            generator: operatorAudio.announcementGenerator, importer: operatorAudio.announcementImporter,
+            scopeId: config.locationId, locationName: config.locationName,
+            resolveRights: resolveWebAudioRights, audit: audioWebAudit, clock: now, silent: Boolean(parkRozvagPilot),
+        }));
         pilot.use('/audio', createLocationConsoleAudioControlRouter({
             routing: operatorAudio.routing, authenticateOperator: authenticateAudioOperator,
             clock: now, managePermissions: parkRozvagPilot ? undefined : operatorAudio.managePermissions,

@@ -53,7 +53,7 @@ test('source catalog: one list per business, Maysternya sources only in Maystern
 });
 
 test('source catalog labels are Ukrainian (brand names aside) and without emoji', () => {
-    const brands = new Set(['Instagram', 'Telegram', 'Facebook', 'Viber', 'TikTok', 'Google', 'Turbo', 'BnD']);
+    const brands = new Set(['Instagram', 'Telegram', 'Facebook', 'Viber', 'TikTok', 'Google', 'Turbo']);
     for (const entry of SOURCE_CATALOG) {
         assert.doesNotMatch(entry.label, /\p{Extended_Pictographic}/u, entry.key);
         if (!brands.has(entry.label)) assert.match(entry.label, /^[А-ЯҐЄІЇа-яґєії ʼ'-]+$/u, entry.key);

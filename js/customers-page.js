@@ -85,7 +85,7 @@ const SOURCE_LABELS = {
     viber:          'Viber',
     tiktok:         'TikTok',
     turbo:          'Turbo',
-    bnderoga:       'BnD',
+    bnderoga:       'Бендерога',
     google:         'Google',
     recommendation: 'За рекомендацією',
     repeat:         'Повторне звернення',
@@ -143,11 +143,20 @@ const SOURCE_BY_ALIAS = Object.entries(SOURCE_ALIASES).reduce((map, [source, ali
 
 function normalizeCustomerSource(value) {
     const key = String(value ?? '').trim().toLowerCase();
-    return SOURCE_BY_ALIAS.get(key) || (SOURCE_LABELS[key] ? key : 'other');
+    if (SOURCE_BY_ALIAS.has(key)) return SOURCE_BY_ALIAS.get(key);
+    // Catalog keys such as site, phone, walk-in, booking, landing and universal (L-13).
+    if (SOURCE_LABELS[key] || customerLeadDictionary()?.SOURCE_LABELS?.[key]) return key;
+    return 'other';
+}
+
+// Labels come from the shared lead dictionary (L-13) when it is loaded.
+function customerLeadDictionary() {
+    return (typeof window !== 'undefined' && window.LeadDictionary) || null;
 }
 
 function getCustomerSourceLabel(value) {
-    return SOURCE_LABELS[normalizeCustomerSource(value)] || SOURCE_LABELS.other;
+    const key = normalizeCustomerSource(value);
+    return customerLeadDictionary()?.SOURCE_LABELS?.[key] || SOURCE_LABELS[key] || SOURCE_LABELS.other;
 }
 
 function getCustomerSourceBadgeKey(value) {
@@ -1010,16 +1019,17 @@ function leadCrmLinkForCustomer(leadId) {
     return customerCrmContextHref('/sales-funnel', { lead: leadId, businessContext: customerBusinessContext() }, customerBusinessContext());
 }
 
+// Badge classes per stage; the stage names come from js/lead-dictionary.js (L-13).
 const CUSTOMER_PIPELINE_STAGE_MAP = {
-    new: { label: 'Новий лід', cls: 'new' },
-    contacted: { label: 'Контакт', cls: 'contacted' },
-    info_sent: { label: 'Надання інфо', cls: 'info-sent' },
-    deal: { label: 'Угода', cls: 'deal' },
-    deposit_received: { label: 'Завдаток', cls: 'deposit' },
-    waiting: { label: 'В очікуванні', cls: 'waiting' },
-    completed: { label: 'Проведено', cls: 'completed' },
-    closed: { label: 'Закрито', cls: 'closed' },
-    lost: { label: 'Провалено', cls: 'lost' }
+    new: { cls: 'new' },
+    contacted: { cls: 'contacted' },
+    info_sent: { cls: 'info-sent' },
+    deal: { cls: 'deal' },
+    deposit_received: { cls: 'deposit' },
+    waiting: { cls: 'waiting' },
+    completed: { cls: 'completed' },
+    closed: { cls: 'closed' },
+    lost: { cls: 'lost' }
 };
 
 function customerPipelineStageMeta(customer = {}) {
@@ -1027,11 +1037,10 @@ function customerPipelineStageMeta(customer = {}) {
     const key = String(rawStage || '').trim();
     if (!key && customer.leadId) return { label: 'Лід без етапу', cls: 'unknown', key: '' };
     if (!key) return { label: 'Без привʼязаного ліда', cls: 'none', key: '' };
-    const meta = CUSTOMER_PIPELINE_STAGE_MAP[key] || {
-        label: 'Інший етап',
-        cls: 'unknown'
-    };
-    return { ...meta, key };
+    const stageClass = CUSTOMER_PIPELINE_STAGE_MAP[key];
+    const label = customerLeadDictionary()?.stageLabel(key) || 'Інший етап';
+    if (!stageClass) return { label: 'Інший етап', cls: 'unknown', key };
+    return { label, cls: stageClass.cls, key };
 }
 
 function customerInitials(name) {
@@ -1582,6 +1591,30 @@ function applyCustomerSourceCatalog(options = []) {
     return true;
 }
 
+// The list filter offers every source a record of this business can carry
+// (system-only ones included); the static options stay if the catalogue fails.
+function applyCustomerSourceFilterCatalog(filterOptions = []) {
+    const select = document.getElementById('sourceFilter');
+    if (!select || !Array.isArray(filterOptions) || !filterOptions.length) return false;
+    const current = select.value || String(CrmState?.filters?.source || '');
+    const seen = new Set();
+    const rows = filterOptions
+        .map(option => ({ key: String(option?.key || '').trim(), label: String(option?.label || '').trim() }))
+        .filter(option => option.key && option.label && !seen.has(option.key) && seen.add(option.key));
+    if (!rows.length) return false;
+    if (current && !seen.has(current)) rows.push({ key: current, label: getCustomerSourceLabel(current) });
+    select.innerHTML = '<option value="">Усі джерела</option>'
+        + rows.map(option => `<option value="${escapeHtml(option.key)}">${escapeHtml(option.label)}</option>`).join('');
+    select.value = current;
+    return true;
+}
+
+function customerSourceFilterLabel(value) {
+    const select = document.getElementById('sourceFilter');
+    const option = select ? [...select.options].find(item => item.value === value) : null;
+    return option?.textContent?.trim() || getCustomerSourceLabel(value);
+}
+
 async function refreshCustomerSourceCatalog() {
     try {
         const context = customerBusinessContext();
@@ -1592,30 +1625,19 @@ async function refreshCustomerSourceCatalog() {
             });
             if (!res.ok) return false;
             const payload = await res.json();
-            customerSourceCatalogCache.set(context, Array.isArray(payload?.options) ? payload.options : []);
+            customerSourceCatalogCache.set(context, {
+                options: Array.isArray(payload?.options) ? payload.options : [],
+                filterOptions: Array.isArray(payload?.filterOptions) ? payload.filterOptions : []
+            });
         }
-        return applyCustomerSourceCatalog(customerSourceCatalogCache.get(context));
+        const catalog = customerSourceCatalogCache.get(context);
+        if (applyCustomerSourceFilterCatalog(catalog.filterOptions) && typeof renderCustomerFilterControls === 'function') {
+            renderCustomerFilterControls();
+        }
+        return applyCustomerSourceCatalog(catalog.options);
     } catch {
         return false;
     }
-}
-
-function renderSocialIdentities(identities = [], instagram = '') {
-    const items = [...parseJsonArray(identities)];
-    if (instagram) items.push({ channel: 'instagram', handle: instagram });
-    if (!items.length) return '-';
-    const labels = { telegram: 'Telegram', whatsapp: 'WhatsApp', instagram: 'Instagram', facebook: 'Facebook', viber: 'Viber', phone: 'Телефон', email: 'Email', site: 'Сайт', tiktok: 'TikTok' };
-    const seen = new Set();
-    return items.filter(item => item && typeof item === 'object').map(item => {
-        const channel = String(item.channel || item.type || 'other').toLowerCase();
-        let value = String(item.handle || item.username || item.value || item.externalId || item.url || '');
-        if (!value) return '';
-        if (channel === 'instagram') value = '@' + value.replace(/^@+/, '');
-        const key = channel + ':' + value.toLowerCase();
-        if (seen.has(key)) return '';
-        seen.add(key);
-        return escapeHtml([labels[channel] || channel, value].join(': '));
-    }).filter(Boolean).join('<br>') || '-';
 }
 
 function customerBookingProgramText(booking = {}) {
@@ -1989,12 +2011,13 @@ function highlightCustomerRow(customerId) {
     row.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
+// The card owns ?open=: every way of opening it goes through here.
 function openCustomerCard(customerId) {
     const id = Number.parseInt(customerId, 10);
-    if (!Number.isInteger(id) || id <= 0) return;
+    if (!Number.isInteger(id) || id <= 0) return Promise.resolve();
     CrmState.openCustomerId = id;
     syncCustomerUrl();
-    showCustomerDetail(id);
+    return renderCustomerDetail(id);
 }
 
 function openCustomerDeepLink() {
@@ -2174,7 +2197,7 @@ function getCustomerActiveFilterChips() {
     if (f.search) chips.push({ key: 'search', label: 'Пошук', value: f.search });
     if (f.birthdayMonth) chips.push({ key: 'birthdayMonth', label: 'Іменинники', value: BIRTHDAY_MONTH_TITLES[f.birthdayMonth - 1] || '' });
     if (f.tag) chips.push({ key: 'tag', label: 'Тег', value: f.tag });
-    if (f.source) chips.push({ key: 'source', label: 'Джерело', value: getCustomerSourceLabel(f.source) });
+    if (f.source) chips.push({ key: 'source', label: 'Джерело', value: customerSourceFilterLabel(f.source) });
     if (f.dateFrom) chips.push({ key: 'dateFrom', label: 'Останнє свято від', value: formatDateOnly(f.dateFrom) });
     if (f.dateTo) chips.push({ key: 'dateTo', label: 'Останнє свято до', value: formatDateOnly(f.dateTo) });
     return chips;
@@ -2280,7 +2303,7 @@ function getCustomerTagCatalog({ includeBirthdaySystemTags = false } = {}) {
         .sort((a, b) => a.tag.localeCompare(b.tag, 'uk'));
 }
 
-function renderCustomerTagOptions(selectedValue = '', emptyLabel = 'Всі теги', options = {}) {
+function renderCustomerTagOptions(selectedValue = '', emptyLabel = 'Усі теги', options = {}) {
     const selected = String(selectedValue || '').trim();
     // Birthday months have their own filter; this list holds only manual tags.
     const catalog = getCustomerTagCatalog({ includeBirthdaySystemTags: Boolean(options.includeBirthdaySystemTags) });
@@ -2828,10 +2851,16 @@ function renderCustomerTable() {
         const nextBooking = c.nextBookingDate ? formatDateOnly(c.nextBookingDate) : '';
         const visits = Number.isFinite(Number(c.totalBookings)) ? Number(c.totalBookings) : 0;
         const rowLabel = `Відкрити картку: ${c.name || 'без імені'}`;
+        // X-04: funnel stage of the latest linked lead (GET /api/customers → leadPipelineStage).
+        const leadStage = c.leadId ? customerPipelineStageMeta(c) : null;
+        const leadStageHtml = leadStage
+            ? `<div class="customer-list-lead-stage">Лід: <span class="customer-lead-stage ${escapeHtml(leadStage.cls)}">${escapeHtml(leadStage.label)}</span></div>`
+            : '';
         return `<tr class="customer-list-row" data-id="${id}" tabindex="0" aria-label="${escapeHtml(rowLabel)}">
             <td class="customer-list-cell customer-list-cell--identity" data-label="Клієнт">
                 <div class="customer-name">${escapeHtml(c.name || 'Без імені')}</div>
                 ${childrenHtml}
+                ${leadStageHtml}
                 ${tagsHtml ? `<div class="crm-tags-row">${tagsHtml}</div>` : ''}
             </td>
             <td class="customer-list-cell customer-list-cell--phone" data-label="Телефон">${renderCustomerPhoneLink(c.phone, { name: c.name })}</td>
@@ -3030,6 +3059,10 @@ function customerBookingHistoryHtml(customer, canViewRevenue) {
 }
 
 async function showCustomerDetail(id) {
+    return openCustomerCard(id);
+}
+
+async function renderCustomerDetail(id) {
     const modal = document.getElementById('customerDetailModal');
     const content = document.getElementById('customerDetailContent');
     const requestSeq = ++customerDetailRequestSeq;
@@ -4437,6 +4470,7 @@ async function initPage() {
 
     bindRepeatSalesTools();
     bindCustomerDetailUrlSync();
+    refreshCustomerSourceCatalog();
 
     // Filters with debounce
     document.getElementById('customerSearchInput')?.addEventListener('input', (e) => {

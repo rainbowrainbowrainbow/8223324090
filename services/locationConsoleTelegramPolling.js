@@ -2,7 +2,8 @@
 
 const { setTimeout: sleep } = require('node:timers/promises');
 
-const METHODS = new Set(['getMe', 'getUpdates', 'sendMessage', 'answerCallbackQuery', 'getWebhookInfo', 'getChat']);
+const METHODS = new Set(['getMe', 'getUpdates', 'sendMessage', 'answerCallbackQuery', 'getWebhookInfo', 'getChat',
+    'editMessageText', 'editMessageReplyMarkup']);
 
 class LocationConsoleBotError extends Error {
     constructor(statusCode, retryAfter) {

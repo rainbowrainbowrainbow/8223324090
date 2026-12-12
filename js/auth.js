@@ -2811,7 +2811,7 @@ const ROLE_NAMES = {
     it_specialist: 'IT-спеціаліст', hr: 'HR',
     admin: 'Адміністратор',
     senior_instructor: 'Адміністратор ігрових зон', instructor: 'Інструктор батутів', trampoline_instructor: 'Інструктор батутів',
-    head_chef: 'Кухар', head_cook: 'Кухар', cook: 'Кухар', head_pastry: 'Шеф-кондитер', pastry_chef: 'Кондитер',
+    head_chef: 'Кухар', head_cook: 'Кухар', cook: 'Кухар', head_pastry: 'Шеф-кондитер', pastry_chef: 'Шеф-кондитер', confectioner: 'Кондитер',
     animator: 'Аніматор', reception: 'Рецепція', barista: 'Бариста', bartender: 'Бариста', security: 'Охорона',
     wardrobe: 'Гардеробник', cleaning: 'Прибиральник', cleaner: 'Прибиральник', maintenance: 'Технічний директор', technician: 'Технічний директор',
     dishwasher: 'Посудомийник', waiter: 'Офіціант'

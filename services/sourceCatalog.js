@@ -31,7 +31,7 @@ const SOURCE_CATALOG = Object.freeze([
     { key: 'other', label: 'Інше', aliases: ['інше', 'інший', 'інше джерело'] },
     // Shown for existing records only.
     { key: 'turbo', label: 'Turbo', aliases: ['турбо'], selectable: false },
-    { key: 'bnderoga', label: 'BnD', aliases: ['bnd', 'бендерога'], selectable: false },
+    { key: 'bnderoga', label: 'Бендерога', aliases: ['bnd', 'бендерога'], selectable: false },
     { key: 'manual', label: 'Ручне внесення', aliases: ['operator', 'ручний', 'ручне внесення', 'вручну'], selectable: false },
     { key: 'lead', label: 'З ліда', aliases: ['лід', 'з ліда'], selectable: false },
     { key: 'booking', label: 'З бронювання', aliases: ['бронювання', 'з бронювання'], selectable: false },
@@ -98,9 +98,23 @@ function listSelectableSources(businessContext) {
 /**
  * Public read model for the catalog endpoint.
  */
+/**
+ * Options for a source filter: «Не вказано» plus every source a record of
+ * this business can carry, including system-only ones.
+ */
+function listFilterSources(businessContext) {
+    return [
+        { key: UNKNOWN_SOURCE.key, label: UNKNOWN_SOURCE.label },
+        ...SOURCE_CATALOG
+            .filter(entry => isSourceAvailableForBusiness(entry, businessContext))
+            .map(({ key, label }) => ({ key, label }))
+    ];
+}
+
 function sourceCatalogForBusiness(businessContext) {
     return {
         options: listSelectableSources(businessContext),
+        filterOptions: listFilterSources(businessContext),
         labels: Object.fromEntries([
             [UNKNOWN_SOURCE.key, UNKNOWN_SOURCE.label],
             ...SOURCE_CATALOG.map(entry => [entry.key, entry.label])
@@ -132,6 +146,7 @@ module.exports = {
     UNKNOWN_SOURCE,
     UNKNOWN_ALIASES,
     isSourceAvailableForBusiness,
+    listFilterSources,
     listSelectableSources,
     resolveSourceKey,
     sourceCatalogForBusiness,

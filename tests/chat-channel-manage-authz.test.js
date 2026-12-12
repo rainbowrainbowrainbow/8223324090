@@ -1,0 +1,230 @@
+'use strict';
+
+// AC-19 (access audit 2026-12-11): channel membership and settings need
+// chat.channels.manage or channel ownership. Plain membership only allows
+// leaving the channel and inviting the guardian moderation bot.
+const { describe, it, before, after, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const express = require('express');
+const jwt = require('jsonwebtoken');
+
+const TEST_JWT_SECRET = 'chat-channel-manage-authz-secret';
+const originalJwtSecret = process.env.JWT_SECRET;
+
+let server;
+let baseUrl;
+let state;
+
+const CHANNELS = {
+    1: { id: 1, slug: 'general', name: '#general', is_default: true, created_by: null },
+    2: { id: 2, slug: 'team', name: '#team', is_default: false, created_by: 20 },
+    3: { id: 3, slug: 'dm-20-21', name: 'DM', is_dm: true, type: 'dm', dm_user_ids: [20, 21], created_by: 20 }
+};
+
+const PARTICIPANTS = {
+    20: { username: 'owner-user', role: 'animator' },
+    21: { username: 'member-user', role: 'animator' },
+    22: { username: 'outsider-user', role: 'animator' },
+    30: { username: 'admin-user', role: 'admin' },
+    31: { username: 'director-user', role: 'director' },
+    32: { username: 'creator-user', role: 'creator' },
+    40: { username: 'guardian', role: 'animator' }
+};
+
+function installMock(modulePath, exports) {
+    const id = require.resolve(modulePath);
+    require.cache[id] = { id, filename: id, loaded: true, exports };
+}
+
+function clearModules() {
+    ['../db', '../middleware/auth', '../routes/chat', '../services/chatService', '../services/websocket',
+        '../services/chat-bot', '../services/guardian', '../services/linkPreview', '../services/gamification']
+        .forEach(modulePath => {
+            try { delete require.cache[require.resolve(modulePath)]; } catch {}
+        });
+}
+
+function membershipRow(userId) {
+    return {
+        organization_id: 1, business_id: 2, context_key: 'event_genix', business_status: 'active',
+        organization_status: 'active', access_mode: 'membership', role: PARTICIPANTS[userId]?.role || 'animator',
+        extra_roles: [], page_allowlist: [], page_denylist: [], action_allowlist: [], action_denylist: [],
+        business_modules: ['chat', 'timeline', 'tasks', 'warehouse'], is_default: true
+    };
+}
+
+function isMember(channelId, userId) {
+    return state.memberships.has(`${channelId}:${userId}`);
+}
+
+function fakePool() {
+    return {
+        query: async (sql, params = []) => {
+            const text = String(sql).replace(/\s+/g, ' ').trim();
+            let rows = null;
+            if (text.includes('FROM users u JOIN business_memberships bm')) {
+                // Recipient roster for loadParkWorkParticipants.
+                const ids = params[1] || Object.keys(PARTICIPANTS).map(Number);
+                rows = ids.filter(id => PARTICIPANTS[id]).map(id => ({
+                    user_id: id, username: PARTICIPANTS[id].username, platform_role: PARTICIPANTS[id].role,
+                    staff_ids: [], ...membershipRow(id)
+                }));
+            } else if (text.includes('FROM organization_memberships om')) rows = [membershipRow(state.actorId)];
+            else if (text.includes('FROM businesses b JOIN organizations')) rows = [membershipRow(state.actorId)];
+            else if (text.startsWith('SELECT c.id FROM chat_channels c')) {
+                rows = Object.values(CHANNELS).filter(c => isMember(c.id, Number(params[0]))).map(c => ({ id: c.id }));
+            } else if (text.includes('FROM chat_channels c JOIN chat_channel_members member')) {
+                const channelId = Number(params[0]);
+                rows = isMember(channelId, Number(params[1])) && CHANNELS[channelId] ? [CHANNELS[channelId]] : [];
+            } else if (/SELECT id FROM users WHERE username = \$1/i.test(text)) {
+                const id = Object.keys(PARTICIPANTS).find(key => PARTICIPANTS[key].username === params[0]);
+                rows = id ? [{ id: Number(id) }] : [];
+            } else if (/UPDATE employee_profiles SET last_activity_at|UPDATE users SET last_seen_at/i.test(text)) {
+                rows = [];
+            }
+            if (!rows) throw new Error(`Unexpected chat channel manage test query: ${text}`);
+            return { rows, rowCount: rows.length };
+        },
+        connect: async () => { throw new Error('Unexpected transaction'); }
+    };
+}
+
+function fakeChatService() {
+    return {
+        isMember: async (channelId, userId) => isMember(channelId, userId),
+        getChannelById: async channelId => CHANNELS[channelId] || null,
+        ensureDefaultMemberships: async () => {},
+        getChannels: async userId => Object.values(CHANNELS)
+            .filter(channel => isMember(channel.id, userId))
+            .map(channel => ({ id: channel.id, name: channel.name, isDm: channel.is_dm === true, type: channel.type || null,
+                createdBy: channel.created_by })),
+        addMember: async (...args) => state.calls.push(['addMember', ...args]),
+        removeMember: async (...args) => state.calls.push(['removeMember', ...args]),
+        archiveChannel: async channelId => state.calls.push(['archiveChannel', channelId]),
+        updateChannel: async channelId => { state.calls.push(['updateChannel', channelId]); return { id: channelId }; },
+        updateActivityStats: async () => {},
+        mapMessageRow: row => row
+    };
+}
+
+async function request(actorId, method, path, body) {
+    state.actorId = actorId;
+    const role = PARTICIPANTS[actorId].role;
+    const token = jwt.sign({ id: actorId, userId: actorId, username: PARTICIPANTS[actorId].username, role },
+        TEST_JWT_SECRET, { expiresIn: '1h' });
+    const headers = { Authorization: `Bearer ${token}` };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const res = await fetch(`${baseUrl}${path}`, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+    return { status: res.status, data };
+}
+
+describe('AC-19 chat channel management authorization', () => {
+    before(async () => {
+        process.env.JWT_SECRET = TEST_JWT_SECRET;
+        clearModules();
+        const pool = fakePool();
+        installMock('../db', { pool, query: pool.query.bind(pool) });
+        installMock('../services/chatService', fakeChatService());
+        installMock('../services/websocket', {
+            broadcastToChannel: () => {}, sendToUser: () => {}, getOnlineUserIds: () => [], getLastSeen: () => null
+        });
+        installMock('../services/chat-bot', { processMessage: async () => null });
+        installMock('../services/guardian', { preCheckMessage: async () => ({ blocked: false }) });
+        installMock('../services/linkPreview', { fetchPreview: async () => null });
+        installMock('../services/gamification', { spendCoins: async () => true });
+        const app = express();
+        app.use(express.json());
+        app.use('/api/chat', require('../routes/chat'));
+        await new Promise(resolve => {
+            server = app.listen(0, '127.0.0.1', () => {
+                baseUrl = `http://127.0.0.1:${server.address().port}`;
+                resolve();
+            });
+        });
+    });
+
+    beforeEach(() => {
+        state = {
+            actorId: null,
+            calls: [],
+            memberships: new Set(['1:20', '1:21', '1:30', '1:31', '1:32', '2:20', '2:21', '2:30', '2:31', '2:32', '3:20', '3:21'])
+        };
+    });
+
+    after(async () => {
+        if (server) await new Promise(resolve => server.close(resolve));
+        if (originalJwtSecret === undefined) delete process.env.JWT_SECRET;
+        else process.env.JWT_SECRET = originalJwtSecret;
+        clearModules();
+    });
+
+    it('a plain member cannot add or remove other people', async () => {
+        const add = await request(21, 'POST', '/api/chat/channels/2/members', { userId: 22 });
+        const addByName = await request(21, 'POST', '/api/chat/channels/2/members', { username: 'outsider-user' });
+        const remove = await request(21, 'DELETE', '/api/chat/channels/2/members/20');
+        const removeDefault = await request(21, 'DELETE', '/api/chat/channels/1/members/30');
+        for (const res of [add, addByName, remove, removeDefault]) {
+            assert.equal(res.status, 403);
+            assert.equal(res.data.error, 'channel_manage_required');
+        }
+        assert.deepEqual(state.calls, []);
+    });
+
+    it('a plain member cannot rename, archive or delete the channel', async () => {
+        const rename = await request(21, 'PATCH', '/api/chat/channels/2', { name: '#x' });
+        const archive = await request(21, 'PATCH', '/api/chat/channels/2', { isArchived: true });
+        const del = await request(21, 'DELETE', '/api/chat/channels/2');
+        for (const res of [rename, archive, del]) assert.equal(res.status, 403);
+        assert.deepEqual(state.calls, []);
+    });
+
+    it('a member may always leave a channel', async () => {
+        const res = await request(21, 'DELETE', '/api/chat/channels/2/members/21');
+        assert.equal(res.status, 200);
+        assert.deepEqual(state.calls, [['removeMember', 2, 21]]);
+    });
+
+    it('a member may leave a DM but nobody can change DM membership', async () => {
+        assert.equal((await request(21, 'DELETE', '/api/chat/channels/3/members/21')).status, 200);
+        assert.equal((await request(20, 'DELETE', '/api/chat/channels/3/members/21')).status, 403);
+        assert.equal((await request(20, 'POST', '/api/chat/channels/3/members', { userId: 22 })).status, 403);
+    });
+
+    it('any member may invite the guardian moderation bot by username', async () => {
+        const res = await request(21, 'POST', '/api/chat/channels/2/members', { username: 'guardian' });
+        assert.equal(res.status, 200);
+        assert.deepEqual(state.calls, [['addMember', 2, 40]]);
+    });
+
+    it('the channel creator manages their own channel without the registry right', async () => {
+        assert.equal((await request(20, 'POST', '/api/chat/channels/2/members', { userId: 22 })).status, 200);
+        assert.equal((await request(20, 'DELETE', '/api/chat/channels/2/members/21')).status, 200);
+        assert.equal((await request(20, 'PATCH', '/api/chat/channels/2', { name: '#renamed' })).status, 200);
+        assert.deepEqual(state.calls, [['addMember', 2, 22], ['removeMember', 2, 21], ['updateChannel', 2]]);
+        // ...but not someone else's channel.
+        assert.equal((await request(20, 'POST', '/api/chat/channels/1/members', { userId: 22 })).status, 403);
+    });
+
+    it('creator, director and admin manage any channel they belong to through chat.channels.manage', async () => {
+        for (const actorId of [30, 31, 32]) {
+            state.calls = [];
+            assert.equal((await request(actorId, 'POST', '/api/chat/channels/2/members', { userId: 22 })).status, 200, `actor ${actorId}`);
+            assert.equal((await request(actorId, 'DELETE', '/api/chat/channels/1/members/21')).status, 200, `actor ${actorId}`);
+            assert.equal((await request(actorId, 'DELETE', '/api/chat/channels/2')).status, 200, `actor ${actorId}`);
+            assert.deepEqual(state.calls, [['addMember', 2, 22], ['removeMember', 1, 21], ['archiveChannel', 2]]);
+        }
+    });
+
+    it('the channel list tells the UI which channels the user manages', async () => {
+        const member = await request(21, 'GET', '/api/chat/channels');
+        assert.equal(member.status, 200);
+        assert.deepEqual(member.data.map(c => [c.id, c.canManage]), [[1, false], [2, false], [3, false]]);
+        const owner = await request(20, 'GET', '/api/chat/channels');
+        assert.deepEqual(owner.data.map(c => [c.id, c.canManage]), [[1, false], [2, true], [3, false]]);
+        const admin = await request(30, 'GET', '/api/chat/channels');
+        assert.deepEqual(admin.data.map(c => [c.id, c.canManage]), [[1, true], [2, true]]);
+    });
+});

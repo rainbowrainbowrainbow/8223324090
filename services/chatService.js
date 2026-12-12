@@ -53,6 +53,7 @@ function mapChannelRow(row) {
         linkedEntityId: row.linked_entity_id || null,
         hasLinkedBooking: Boolean(row.linked_booking_id),
         isDefault: row.is_default,
+        createdBy: row.created_by == null ? null : Number(row.created_by),
         unreadCount: parseInt(row.unread_count || '0', 10),
         lastMessageAt: row.last_message_at || null,
         lastMessageContent: row.last_message_content || null,

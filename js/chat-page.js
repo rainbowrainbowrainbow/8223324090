@@ -2855,11 +2855,9 @@
         if (!body || !_currentChannel) return;
         body.innerHTML = '<div style="padding:16px;text-align:center;color:var(--gray-400);font-size:13px">Завантаження...</div>';
 
-        // Get current user role from localStorage
-        var savedUser = localStorage.getItem('pzp_current_user');
-        var myRole = '';
-        try { myRole = JSON.parse(savedUser).role || ''; } catch(e) {}
-        var isAdmin = myRole === 'admin' || myRole === 'creator' || myRole === 'director';
+        // AC-19: the server decides who manages a channel (chat.channels.manage
+        // or channel creator) and sends it as channel.canManage.
+        var isAdmin = _currentChannel.canManage === true;
         var isDm = _currentChannel.isDm;
 
         try {
@@ -2898,7 +2896,7 @@
         var count = _channelMembers.length;
         html += '<div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px 8px">' +
             '<div class="chat-info-section-label" style="padding:0;font-weight:600">' + count + ' ' + _pluralize(count, 'учасник', 'учасники', 'учасників') + '</div>' +
-            '<button class="chat-sidebar-action-btn" id="chatAddMemberBtn" title="Додати учасника"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>' +
+            (isAdmin ? '<button class="chat-sidebar-action-btn" id="chatAddMemberBtn" title="Додати учасника"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>' : '') +
             '</div>';
         var hasGuardian = _channelMembers.some(function (u) { return u.username === 'guardian'; });
         _channelMembers.forEach(function (u) {

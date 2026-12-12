@@ -121,7 +121,8 @@ test('legacy page aliases canonicalize for reads and writes', () => {
     assert.equal(specialPageGrant.reason, 'explicit_allow_disabled');
     assert.equal(resolveCapability({ role: 'director' }, '/maysternya-doli').allowed, true);
     assert.equal(resolveCapability({ role: 'manager' }, '/maysternya-doli').allowed, true);
-    assert.equal(resolveCapability({ role: 'creator' }, '/maysternya-doli').allowed, false);
+    // AC-30 (S7): the MD timeline uses this page capability in both modes; creator keeps the MD access it has today.
+    assert.equal(resolveCapability({ role: 'creator' }, '/maysternya-doli').allowed, true);
 });
 
 test('canonical allow and deny conflicts are rejected', () => {

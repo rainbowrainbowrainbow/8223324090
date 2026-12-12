@@ -36,11 +36,30 @@ test('customer search query includes normalized phone digit search only when use
     });
 
     assert.ok(query);
-    assert.match(query.sql, /regexp_replace\(COALESCE\(c\.phone, ''\), '\\D', '', 'g'\) ILIKE \$2/);
+    assert.match(query.sql, /regexp_replace\(COALESCE\(c\.phone, ''\), '\\D', '', 'g'\)/);
+    assert.match(query.sql, /WHEN [^\n]+ ~ '\^0\[0-9\]\{9\}\$' THEN '38' \|\|/);
+    assert.match(query.sql, /END\) LIKE \$2/);
     assert.match(query.sql, /CASE WHEN c\.phone LIKE \$3/);
     assert.doesNotMatch(query.sql, /social_identities/);
     assert.equal(query.params[1], '%38097426%');
-    assert.equal(query.params[2], '%3%8%0%9%7%4%2%6%');
+    // The cheap prefilter uses only the national part, so stored `0…` rows pass it too.
+    assert.equal(query.params[2], '%0%9%7%4%2%6%');
+});
+
+test('customer phone search lifts 0… and spaced queries to canonical 380 digits (X-01)', () => {
+    const build = query => buildCustomerSearchQuery({ query, businessContext: 'event_genix', user: { role: 'reception' }, includeSocialIdentities: false });
+    for (const q of ['0671234567', '+380 67 123 45 67', '(067) 123-45-67', '380671234567']) {
+        const query = build(q);
+        assert.equal(query.params[1], '%380671234567%', q);
+        assert.equal(query.params[2], '%0%6%7%1%2%3%4%5%6%7%', q);
+        // Both stored formats pass the raw prefilter.
+        const prefilter = new RegExp('^' + query.params[2].split('%').filter(Boolean).map(d => '.*' + d).join('') + '.*$');
+        assert.ok(prefilter.test('0671234567'), `${q} vs 0…`);
+        assert.ok(prefilter.test('+380 (67) 123-45-67'), `${q} vs +380…`);
+    }
+    const tail = build('45 67');
+    assert.equal(tail.params[1], '%4567%');
+    assert.doesNotMatch(build('Оля').sql, /END\) LIKE/);
 });
 
 test('customer search query returns null for route-level short searches', () => {

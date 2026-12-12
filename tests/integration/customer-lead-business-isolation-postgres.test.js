@@ -415,6 +415,33 @@ test('customer and lead domains enforce business membership and related-record o
             assert.equal((await request('GET', '/api/leads/102/workspace')).status, 404);
         });
 
+        await t.test('X-04/X-05 customer list and card expose only same-business linked leads', async () => {
+            const links = await pool.query(`
+                INSERT INTO lead_customer_links(business_context, lead_id, customer_id, link_type, source) VALUES
+                    ('dar', 101, 10, 'customer_card', 'fixture'),
+                    ('event_genix', 102, 10, 'customer_card', 'fixture')
+                RETURNING id`);
+            const preference = await pool.query(
+                "INSERT INTO lead_event_preferences(lead_id, business_context, preferred_date) VALUES (101, 'dar', '2099-03-04') RETURNING id");
+            await pool.query("UPDATE leads SET pipeline_stage='booked' WHERE id=101");
+            try {
+                const list = await request('GET', '/api/customers');
+                assert.equal(list.status, 200, JSON.stringify(list.body));
+                const row = list.body.customers.find(customer => Number(customer.id) === 10);
+                assert.equal(Number(row.leadId), 101);
+                assert.equal(row.leadPipelineStage, 'booked');
+                const detail = await request('GET', '/api/customers/10');
+                assert.equal(detail.status, 200, JSON.stringify(detail.body));
+                assert.deepEqual(detail.body.leadLinks.map(lead => Number(lead.id)), [101]);
+                assert.equal(String(detail.body.leadLinks[0].eventDate).slice(0, 10), '2099-03-04');
+                assert.equal(detail.body.leadPipelineStage, 'booked');
+            } finally {
+                await pool.query('DELETE FROM lead_customer_links WHERE id = ANY($1::int[])', [links.rows.map(item => item.id)]);
+                await pool.query('DELETE FROM lead_event_preferences WHERE id=$1', [preference.rows[0].id]);
+                await pool.query("UPDATE leads SET pipeline_stage='new' WHERE id=101");
+            }
+        });
+
         await t.test('aggregate reads stay in one organization and aggregate writes cannot mutate records', async () => {
             const aggregate = await request('GET', '/api/leads?businessScope=all');
             assert.equal(aggregate.status, 200, JSON.stringify(aggregate.body));

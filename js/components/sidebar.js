@@ -32,7 +32,11 @@ const Sidebar = (() => {
         timelineSummaryCurrent: null,
         timelineSummaryRequestSeq: 0,
         timelineScopeRefreshQueued: false,
-        timelineSummaryPromises: new Map()
+        timelineSummaryPromises: new Map(),
+        taskEntry: null,
+        taskEntryPromise: null,
+        taskWidgetSeq: 0,
+        taskWidgetLoaded: false
     };
     const GROUP_STATE_VERSION = 'ai-cockpit-v2';
     const EXTRA_MENU_HREFS = ['/', '/staff', '/chat', '/certificates'];
@@ -59,9 +63,9 @@ const Sidebar = (() => {
     const REQUIRED_WORK_HREFS = new Set(['/tasks', '/staff', '/chat', '/afisha', '/training']);
     const PRODUCTIVITY_QUICK_ITEMS = Object.freeze([
         { href: MY_DAY_FAVORITE_HREF, icon: 'task', label: 'Мій день', description: 'сьогодні' },
-        { href: '/tasks?view=my', icon: 'task', label: 'Мої задачі', description: 'повний список', access: 'tasks', businessModule: 'tasks' },
-        { href: '/tasks?view=today', icon: 'calendar', label: 'Сьогодні', description: 'план на день', access: 'tasks', businessModule: 'tasks' },
-        { href: '/tasks?view=waiting', icon: 'alert', label: 'Очікування', description: 'завислі задачі', access: 'tasks', businessModule: 'tasks' }
+        { href: '/tasks?view=my', icon: 'task', label: 'Мої задачі', description: 'повний список', access: 'tasks', businessModule: 'tasks', visible: _isTaskCenterEntryVisible },
+        { href: '/tasks?view=today', icon: 'calendar', label: 'Сьогодні', description: 'план на день', access: 'tasks', businessModule: 'tasks', visible: _isTaskCenterEntryVisible },
+        { href: '/tasks?view=waiting', icon: 'alert', label: 'Очікування', description: 'завислі задачі', access: 'tasks', businessModule: 'tasks', visible: _isTaskCenterEntryVisible }
     ]);
     const UTILITY_RAIL_PRIMARY_HREFS = ['/dashboard', '/', '/tasks', '/chat', '/finance'];
     const UTILITY_RAIL_CONTEXT_GROUPS = ['sales', 'product', 'team', 'system'];
@@ -179,7 +183,7 @@ const Sidebar = (() => {
         { href: '/',             icon: '📅', label: 'Таймлайн', access: 'timeline',       group: 'today' },
         { href: '/?educationSchedule=today', icon: '🎓', label: 'Заняття', access: 'timeline', group: 'today', educationWorkspace: true, pageAccess: '/' },
         { href: '/maysternya-doli', icon: '◇', label: 'Таймлайн МД', access: 'maysternya_doli', group: 'today' },
-        { href: '/tasks',        icon: '✅', label: 'Центр задач', access: 'tasks',          group: 'today', statusKey: 'tasks' },
+        { href: '/tasks',        icon: '✅', label: 'Центр задач', access: 'tasks',          group: 'today', statusKey: 'tasks', visible: _isTaskCenterEntryVisible },
         { href: '/chat',         icon: '💬', label: 'Чат',           access: 'chat',           group: 'today', statusKey: 'chat' },
         { href: '/staff',        icon: '🗓️', label: 'Графік',        access: 'schedule_daily', group: 'today' },
 
@@ -327,6 +331,107 @@ const Sidebar = (() => {
 
     function _canManageHrTeamBucketVisibility(user = _getCurrentSidebarUser(), role = _getSidebarActiveRole(user)) {
         return _hrTeamBucketRoles(user, role).some(value => HR_TEAM_BUCKET_VISIBILITY_MANAGERS.includes(value));
+    }
+
+    // Task Center entry targets. Server access to /tasks is unchanged: this only decides
+    // where sidebar links lead. Managers use the same signal as the «Мій день» composer
+    // (GET /api/tasks/permissions: canAssignAnyone or all/department visibility).
+    const TASK_ENTRY_SCOPE_STORAGE_KEY = 'eg_task_entry_scope_v1';
+
+    function _isTaskManagerPermissions(permissions) {
+        return Boolean(permissions
+            && (permissions.canAssignAnyone === true || ['all', 'department'].includes(permissions.taskVisibility)));
+    }
+
+    function _taskEntryKey(user = _getCurrentSidebarUser()) {
+        return `${user?.id ?? user?.userId ?? user?.username ?? ''}:${_getSidebarActiveRole(user)}`;
+    }
+
+    // Returns 'manager', 'member' or 'unknown' (permissions not loaded yet).
+    function _taskEntryScope(user = _getCurrentSidebarUser()) {
+        const key = _taskEntryKey(user);
+        if (_state.taskEntry?.key === key) return _state.taskEntry.scope;
+        try {
+            const cached = JSON.parse(sessionStorage.getItem(TASK_ENTRY_SCOPE_STORAGE_KEY) || 'null');
+            if (cached?.key === key && (cached.scope === 'manager' || cached.scope === 'member')) {
+                _state.taskEntry = { key, scope: cached.scope };
+                return cached.scope;
+            }
+        } catch {}
+        return 'unknown';
+    }
+
+    function _isTaskCenterEntryVisible(user = _getCurrentSidebarUser()) {
+        return _taskEntryScope(user) !== 'member';
+    }
+
+    function _taskEntryHref(href, user = _getCurrentSidebarUser()) {
+        const value = String(href || '');
+        if (!/^\/tasks(?:\.html)?(?:[?#]|$)/.test(value)) return value;
+        if (_taskEntryScope(user) !== 'member') return value;
+        // A concrete task link keeps its target: «Мій день» opens the task by id.
+        try {
+            const url = new URL(value, 'https://crm.invalid');
+            const raw = ['open', 'highlight', 'taskId', 'task'].map(name => url.searchParams.get(name)).find(Boolean);
+            if (/^[1-9]\d*$/.test(raw || '')) {
+                const query = new URLSearchParams({ tab: 'myday', open: raw });
+                const context = url.searchParams.get('businessContext');
+                if (/^[a-z][a-z0-9_]{0,63}$/.test(context || '')) query.set('businessContext', context);
+                return `/profile?${query}`;
+            }
+        } catch {}
+        return MY_DAY_FAVORITE_HREF;
+    }
+
+    if (typeof window !== 'undefined') {
+        // Shared by pages that link to the Task Center (see docs/audits/mobile-2026-12-12/LINKS_HANDOFF.md).
+        window.CrmTaskEntry = {
+            href: _taskEntryHref,
+            scope: _taskEntryScope,
+            isManagerPermissions: _isTaskManagerPermissions
+        };
+    }
+
+    function _syncTaskEntryAnchors() {
+        document.querySelectorAll('a[data-task-entry]').forEach(link => {
+            const original = link.getAttribute('data-task-entry') || link.getAttribute('href') || '';
+            link.setAttribute('data-task-entry', original);
+            const next = _taskEntryHref(original);
+            if (link.getAttribute('href') !== next) link.setAttribute('href', next);
+        });
+    }
+
+    function _applyTaskEntryScope() {
+        const widget = document.getElementById('focusChipTasks');
+        if (widget) widget.setAttribute('href', _taskEntryHref('/tasks?view=my'));
+        const container = document.querySelector('#sidebarLinks') || document.querySelector('#sidebarNav .sidebar-links');
+        if (container?.id) render('#' + container.id, { refreshOperational: false, refreshTimelineSummary: false });
+        _syncTaskEntryAnchors();
+        _refreshTaskMiniWidget({ force: false });
+    }
+
+    async function _ensureTaskEntryScope() {
+        const token = localStorage.getItem('pzp_token');
+        if (!token) return;
+        const user = _getCurrentSidebarUser();
+        const key = _taskEntryKey(user);
+        if (_taskEntryScope(user) !== 'unknown') return;
+        if (_state.taskEntryPromise?.key === key) return _state.taskEntryPromise.promise;
+        const promise = fetch('/api/tasks/permissions', { headers: _sidebarAuthHeaders(token) })
+            .then(response => response.ok ? response.json() : null)
+            .then(payload => {
+                if (!payload?.permissions || key !== _taskEntryKey()) return;
+                const scope = _isTaskManagerPermissions(payload.permissions) ? 'manager' : 'member';
+                _state.taskEntry = { key, scope };
+                try { sessionStorage.setItem(TASK_ENTRY_SCOPE_STORAGE_KEY, JSON.stringify({ key, scope })); } catch {}
+                if (scope === 'member') _applyTaskEntryScope();
+            })
+            .catch(() => {})
+            .finally(() => {
+                if (_state.taskEntryPromise?.key === key) _state.taskEntryPromise = null;
+            });
+        _state.taskEntryPromise = { key, promise };
+        return promise;
     }
 
     function _isNavItemVisible(item, user = _getCurrentSidebarUser(), role = _getSidebarActiveRole(user)) {
@@ -1757,7 +1862,7 @@ const Sidebar = (() => {
         }
         const timelineCard = _sidebarTimelineCardModel(item, user);
         if (timelineCard) return timelineCard.href;
-        return _sidebarHrefForBusinessItem(item, user);
+        return _taskEntryHref(_sidebarHrefForBusinessItem(item, user), user);
     }
 
     function _sidebarNormalizeTimelineMode(value) {
@@ -2060,7 +2165,10 @@ const Sidebar = (() => {
             if (!entry?.promise && entry?.expiresAt <= now) _state.requestCache.delete(entryKey);
         });
         const cached = _state.requestCache.get(key);
-        if (cached?.promise) return cached.promise;
+        // A forced read never joins an older in-flight request; the older one cannot
+        // overwrite the newer cache entry (guarded by the identity check below).
+        // Concurrent forced reads from one refresh burst (<250ms) may share a forced request.
+        if (cached?.promise && (options.force !== true || (cached.forced && now - cached.startedAt < 250))) return cached.promise;
         if (options.force !== true && cached?.expiresAt > now) {
             return Promise.resolve(cached.value);
         }
@@ -2083,7 +2191,7 @@ const Sidebar = (() => {
                 if (_state.requestCache.get(key)?.promise === request) _state.requestCache.delete(key);
                 return null;
             });
-        _state.requestCache.set(key, { promise: request, expiresAt: 0, value: null });
+        _state.requestCache.set(key, { promise: request, expiresAt: 0, value: null, forced: options.force === true, startedAt: now });
         return request;
     }
 
@@ -3129,7 +3237,7 @@ const Sidebar = (() => {
                 </div>
 
                 <div class="sidebar-focus-deck" id="sidebarFocusDeck" aria-label="Операційний фокус">
-                    <a href="/tasks?view=my" class="focus-chip focus-chip--tasks" id="focusChipTasks" data-metric-kind="tasks" aria-label="Мої задачі">
+                    <a href="${_escAttr(_taskEntryHref('/tasks?view=my'))}" class="focus-chip focus-chip--tasks" id="focusChipTasks" data-metric-kind="tasks" aria-label="Мої задачі">
                         <span class="focus-chip-icon">${_renderStatusIcon('tasks')}</span>
                         <span class="focus-chip-task-split" aria-hidden="true">
                             <span class="focus-chip-task-part focus-chip-task-part--done">
@@ -3154,7 +3262,7 @@ const Sidebar = (() => {
                     <a href="/sales-funnel" class="focus-chip focus-chip--funnel" id="focusChipFunnel" data-metric-kind="leads" aria-label="Ліди">
                         <span class="focus-chip-icon">${_renderStatusIcon('funnel')}</span>
                         <span class="focus-chip-value" id="focusChipFunnelValue">0</span>
-                        <span class="focus-chip-label">Ліди</span>
+                        <span class="focus-chip-label" id="focusChipFunnelLabel">Ліди</span>
                         <span class="focus-chip-meta" id="focusChipFunnelMeta">без нових</span>
                     </a>
                 </div>`;
@@ -4093,12 +4201,23 @@ const Sidebar = (() => {
         widget.hidden = false;
         const token = localStorage.getItem('pzp_token');
         if (!token) return;
+        void _ensureTaskEntryScope();
+        _syncTaskEntryAnchors();
+        const entryHref = _taskEntryHref('/tasks?view=my');
+        if (widget.getAttribute('href') !== entryHref) widget.setAttribute('href', entryHref);
+        const myDayTarget = _taskEntryScope() === 'member';
         if (window.location?.pathname === '/profile' || window.location?.pathname === '/profile.html') {
-            _scheduleOperationalPoll(_refreshTaskMiniWidget);
-            return;
+            // «Мій день» loads the same data itself: poll only until the first read,
+            // afterwards refresh on crm:tasks-updated (force) to keep the load low.
+            if (options.force !== true && _state.taskWidgetLoaded) {
+                _scheduleOperationalPoll(_refreshTaskMiniWidget);
+                return;
+            }
         }
         const requestScope = _sidebarRequestScopeKey('task-widget');
+        const readSeq = ++_state.taskWidgetSeq;
         const isCurrentRead = () => requestScope === _sidebarRequestScopeKey('task-widget')
+            && readSeq === _state.taskWidgetSeq
             && !document.body?.classList.contains('page-exiting');
         try {
             const authHeaders = typeof getAuthHeaders === 'function'
@@ -4148,9 +4267,11 @@ const Sidebar = (() => {
                 if (overdueCount > 0) parts.push(`${overdueCount} простр.`);
                 metaEl.textContent = parts.join(' · ');
             }
+            const openHint = myDayTarget ? 'відкрити «Мій день»' : 'відкрити всі задачі';
             const taskTitle = overdueCount > 0
-                ? `Задачі: ${completedCount} виконано сьогодні, ${activeCount} відкритих задач у поточному бізнес-контексті, ${overdueCount} прострочені. Натисніть, щоб відкрити всі задачі.`
-                : `Задачі: ${completedCount} виконано сьогодні, ${activeCount} відкритих задач у поточному бізнес-контексті. Натисніть, щоб відкрити всі задачі.`;
+                ? `Задачі: ${completedCount} виконано сьогодні, ${activeCount} відкритих задач у поточному бізнес-контексті, ${overdueCount} прострочені. Натисніть, щоб ${openHint}.`
+                : `Задачі: ${completedCount} виконано сьогодні, ${activeCount} відкритих задач у поточному бізнес-контексті. Натисніть, щоб ${openHint}.`;
+            _state.taskWidgetLoaded = true;
             _commandState.tasksActive = activeCount;
             _commandState.tasksCompleted = completedCount;
             _commandState.tasksOverdue = overdueCount;
@@ -4159,6 +4280,28 @@ const Sidebar = (() => {
             _setFocusChipOperationalState(widget, activeCount, { kind: 'tasks', critical: overdueCount > 0 });
         } catch {}
         if (isCurrentRead()) _scheduleOperationalPoll(_refreshTaskMiniWidget);
+    }
+
+    function _sidebarLeadNoun(count, capitalized = false) {
+        const safe = Math.max(0, Math.floor(Number(count) || 0));
+        const mod10 = safe % 10;
+        const mod100 = safe % 100;
+        let noun = 'лідів';
+        if (mod10 === 1 && mod100 !== 11) noun = 'лід';
+        else if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) noun = 'ліди';
+        return capitalized ? noun.charAt(0).toUpperCase() + noun.slice(1) : noun;
+    }
+
+    function _renderFunnelWidgetUnavailable(widget) {
+        const countEl = document.getElementById('focusChipFunnelValue');
+        const metaEl = document.getElementById('focusChipFunnelMeta');
+        const labelEl = document.getElementById('focusChipFunnelLabel');
+        if (countEl) countEl.textContent = '—';
+        if (labelEl) labelEl.textContent = 'Ліди';
+        if (metaEl) metaEl.textContent = 'немає даних';
+        _setCommandDescription(widget, 'Воронка: не вдалося оновити лічильник лідів. Натисніть, щоб відкрити повну воронку.');
+        widget.classList.remove('has-action', 'has-new');
+        widget.href = '/sales-funnel';
     }
 
     async function _refreshFunnelWidget(options = {}) {
@@ -4177,6 +4320,11 @@ const Sidebar = (() => {
         if (!token) return;
         try {
             const liveCounters = await _fetchBusinessLiveCounters(_sidebarAuthHeaders(token), options);
+            if (!liveCounters) {
+                _renderFunnelWidgetUnavailable(widget);
+                _scheduleOperationalPoll(_refreshFunnelWidget);
+                return;
+            }
             const scope = _businessLiveCounterScope(liveCounters || {});
             const scopeLabel = _businessScopeCounterLabel(scope);
             const leadCounters = _businessLiveCounterBucket(liveCounters).leads || {};
@@ -4185,8 +4333,10 @@ const Sidebar = (() => {
             const displayCount = actionCount > 0 ? actionCount : newCount;
             const countEl = document.getElementById('focusChipFunnelValue');
             const metaEl = document.getElementById('focusChipFunnelMeta');
+            const labelEl = document.getElementById('focusChipFunnelLabel');
 
             if (countEl) countEl.textContent = displayCount > 99 ? '99+' : String(displayCount);
+            if (labelEl) labelEl.textContent = _sidebarLeadNoun(displayCount, true);
             if (metaEl) {
                 if (actionCount > 0) {
                     metaEl.textContent = newCount > 0
@@ -4199,8 +4349,8 @@ const Sidebar = (() => {
                 }
             }
             const funnelTitle = actionCount > 0
-                ? `Воронка: ${actionCount} лідів чекає дії, ${newCount} нових. Натисніть, щоб відкрити повну воронку.`
-                : `Воронка: ${newCount} нових лідів. Натисніть, щоб відкрити повну воронку.`;
+                ? `Воронка: чекають дії — ${actionCount}, нових — ${newCount}. Натисніть, щоб відкрити повну воронку.`
+                : `Воронка: нових лідів — ${newCount}. Натисніть, щоб відкрити повну воронку.`;
             _commandState.hotLeads = actionCount;
             _commandState.newLeads = newCount;
             _setCommandDescription(widget, `${funnelTitle} ${scopeLabel}.`);
@@ -5044,6 +5194,9 @@ const Sidebar = (() => {
         HR_TEAM_BUCKET_VISIBILITY,
         HR_TEAM_BUCKET_VISIBILITY_MANAGERS,
         hasAccess,
+        taskEntryHref: _taskEntryHref,
+        taskEntryScope: _taskEntryScope,
+        isTaskManagerPermissions: _isTaskManagerPermissions,
         allowsBusinessNavigation: _businessAllowsSidebarItem,
         canSeeHrTeamBucket: _canSeeHrTeamBucket,
         canManageHrTeamBucketVisibility: _canManageHrTeamBucketVisibility,

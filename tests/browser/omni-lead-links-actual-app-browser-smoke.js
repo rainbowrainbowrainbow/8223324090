@@ -454,6 +454,8 @@ async function checkSharedCreateForm(page, pool, fixture, expectedApiFailures) {
     const name = `Created isolated lead ${RUN_ID}`;
     await page.locator('#leadName').fill(name);
     await page.locator('#leadPhone').fill('+380000000003');
+    // L-10: a hand-made lead needs a source.
+    await page.locator('#leadSource').selectOption('phone');
     await page.locator('#leadEventDate').fill('2099-06-15');
     await page.locator('#leadChildrenCount').fill('2');
     await page.locator('#leadAdultsCount').fill('5');

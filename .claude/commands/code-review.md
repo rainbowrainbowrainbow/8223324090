@@ -36,7 +36,7 @@ To do this, follow these steps precisely:
    Agent 4: Opus bug agent
    Look for problems in introduced code — security issues, incorrect logic, etc.
 
-   **CRITICAL: We only want HIGH SIGNAL issues.** Flag issues where:
+   Report only high-signal issues, so the review stays worth reading. Flag issues where:
    - Code will fail to compile or parse
    - Code will definitely produce wrong results
    - Clear CLAUDE.md violations where you can quote the exact rule

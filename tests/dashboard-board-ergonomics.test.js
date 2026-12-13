@@ -303,7 +303,7 @@ test('dashboard revenue widgets require real capability and quick stats keep onl
 
     const quickStats = dom.window.document.createElement('div');
     internals.renderQuickStats({ bookingsToday: 7, activeTasks: 3, revenueToday: 987654 }, quickStats);
-    assert.deepEqual([...quickStats.querySelectorAll('.stat-value')].map(node => node.textContent), ['7', '3']);
+    assert.deepEqual([...quickStats.querySelectorAll('.dw-stat__value')].map(node => node.textContent), ['7', '3']);
     assert.doesNotMatch(quickStats.textContent, /987654|Виручка/);
 
     const deniedContainer = dom.window.document.createElement('div');

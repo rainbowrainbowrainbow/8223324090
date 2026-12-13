@@ -1,36 +1,83 @@
 /**
- * js/dashboard-widgets/people.js — people and time widget renderers: «Мій графік» (my_schedule),
- * «Команда онлайн» (team_online), «Хто на зміні» (staff_today), «HR дайджест» (hr_overview).
+ * js/dashboard-widgets/people.js — people and time widget renderers: «Мій тиждень» (my_schedule, D-08),
+ * «Команда онлайн» (team_online, D-02/D-03), «Хто на зміні» (staff_today, D-09), «HR дайджест» (hr_overview).
+ * Department and role labels come from the server (`professionLabel`, `departmentLabel`, `label`).
  */
 (function initDashboardPeopleWidgets(global) {
     'use strict';
 
     const DW = global.DashboardWidgets = global.DashboardWidgets || {};
-    const { escapeHtml } = DW.util;
+    const { escapeHtml, icon } = DW.util;
+    const ui = DW.ui;
+    const STAFF_GROUP_ROW_LIMIT = 5;
+    const SCHEDULE_STATUS_LABELS = Object.freeze({ working: 'На зміні', dayoff: 'Вихідний', day_off: 'Вихідний', vacation: 'Відпустка', sick: 'Лікарняний', remote: 'Віддалено' });
 
+    function segmentText(segment = {}) {
+        const time = [segment.start, segment.end].filter(Boolean).join('–');
+        const label = segment.professionLabel || segment.professionTitle || '';
+        return [time, label].filter(Boolean).join(' · ');
+    }
+
+    function shiftText(shift) {
+        if (!shift) return '';
+        const segments = Array.isArray(shift.segments) ? shift.segments : [];
+        if (segments.length) return segments.map(segmentText).filter(Boolean).join(', ');
+        const start = String(shift.start_time || '').slice(0, 5);
+        const end = String(shift.end_time || '').slice(0, 5);
+        return start && end ? `${start}–${end}` : '';
+    }
+
+    function dayNumber(date) {
+        const match = String(date || '').match(/^\d{4}-(\d{2})-(\d{2})/);
+        return match ? `${Number(match[2])}.${match[1]}` : '';
+    }
+
+    // D-08: my week Mon–Sun (Kyiv) with my shifts and who of my department works that day.
     function renderSchedule(container, data) {
-        if (!data.shifts || data.shifts.length === 0) {
-            container.innerHTML = '<div class="widget-empty">Немає запланованих змін</div>';
+        const days = Array.isArray(data.days) ? data.days : [];
+        if (!days.length) {
+            renderLegacyShifts(container, data);
             return;
         }
+        const rows = days.map(day => {
+            const mine = day.mine || null;
+            const status = mine ? (mine.statusLabel || SCHEDULE_STATUS_LABELS[mine.status] || mine.status || '') : '';
+            const working = mine && (mine.status === 'working' || shiftText(mine));
+            const title = working ? (shiftText(mine) || status || 'Зміна') : (status || 'Немає зміни');
+            const colleagues = (Array.isArray(day.department) ? day.department : [])
+                .filter(person => person.status === 'working' || person.start);
+            const meta = [];
+            if (working && status && status !== title) meta.push(status);
+            if (colleagues.length) meta.push(`Відділ: ${colleagues.length} на зміні`);
+            return ui.row({
+                href: day.href || data.href || '/staff',
+                fallbackHref: '/staff',
+                className: `dw-day${day.isToday ? ' is-today' : ''}${day.isPast ? ' is-past' : ''}`,
+                leadingHtml: `<span class="dw-day__date"><span class="dw-day__weekday">${escapeHtml(day.weekday || '')}</span><span class="dw-day__num">${escapeHtml(dayNumber(day.date))}</span></span>`,
+                title,
+                muted: !working,
+                meta,
+                attrs: { 'aria-current': day.isToday ? 'date' : null },
+                label: `${day.weekday || ''} ${dayNumber(day.date)}: ${title}${colleagues.length ? `, відділ: ${colleagues.length} на зміні` : ''}`
+            });
+        });
+        const department = data.department?.label ? `<div class="dw-summary"><span>Мій відділ: <strong>${escapeHtml(data.department.label)}</strong></span></div>` : '';
+        container.innerHTML = department + ui.list(rows, { label: 'Мій тиждень' }) + ui.footer({ href: data.href || '/staff', label: 'Графік →' });
+    }
 
-        const statusMap = { working: 'На зміні', dayoff: 'Вихідний', day_off: 'Вихідний', vacation: 'Відпустка', sick: 'Лікарняний', remote: 'Віддалено' };
-        const items = data.shifts.map(s => {
-            const date = new Date(s.date).toLocaleDateString('uk-UA', { weekday: 'short', day: 'numeric', month: 'short' });
-            const statusLabel = statusMap[s.status] || s.status;
-            const statusCls = s.status === 'working' ? 'working' : 'dayoff';
-            const segments = Array.isArray(s.segments) ? s.segments : [];
-            const timeStr = segments.length
-                ? segments.map(segment => `${escapeHtml(segment.start || '')}–${escapeHtml(segment.end || '')}${segment.professionKey ? ` · ${escapeHtml(segment.professionKey)}` : ''}`).join('<br>')
-                : (s.start_time && s.end_time ? `${s.start_time.substring(0,5)}–${s.end_time.substring(0,5)}` : '');
-            return `<div class="schedule-item">
-                <div class="schedule-date">${date}</div>
-                <div class="schedule-status ${statusCls}">${statusLabel}</div>
-                ${timeStr ? `<div style="font-size:12px;color:var(--gray-500)">${timeStr}</div>` : ''}
-            </div>`;
-        }).join('');
-
-        container.innerHTML = items;
+    // Older servers send only `shifts` (my next rows).
+    function renderLegacyShifts(container, data) {
+        const shifts = Array.isArray(data.shifts) ? data.shifts : [];
+        if (!shifts.length) {
+            container.innerHTML = ui.empty('Змін на цей тиждень не заплановано.', { icon: 'calendar' });
+            return;
+        }
+        const rows = shifts.map(shift => {
+            const date = new Date(shift.date).toLocaleDateString('uk-UA', { weekday: 'short', day: 'numeric', month: 'short' });
+            const status = SCHEDULE_STATUS_LABELS[shift.status] || shift.status || '';
+            return ui.row({ icon: 'calendar', title: date, meta: [status, shiftText(shift)], muted: shift.status !== 'working' });
+        });
+        container.innerHTML = ui.list(rows, { label: 'Мій графік' }) + ui.footer({ href: '/staff', label: 'Графік →' });
     }
 
     function formatTeamLastSeen(value, isOnline) {
@@ -58,113 +105,139 @@
         const users = Array.isArray(data.users) ? data.users : (Array.isArray(data.online) ? data.online : []);
         const historyEnabled = DW.data.isTeamOnlineHistoryEnabled();
         const meta = data.meta || {};
+        // D-02: online = a real action in the CRM during the last 5 minutes (no live connection).
+        const sourceHint = meta.onlineSource === 'presence_interactions' ? 'Онлайн — була дія в CRM за останні 5 хвилин.' : '';
         const summary = `
-            <div class="team-presence-toolbar">
-                <div class="team-presence-summary">${escapeHtml(`Онлайн: ${meta.onlineCount || 0}${historyEnabled ? '; історія: ' + (meta.returned || 0) : ''}`)}</div>
-                <label class="team-presence-history-toggle" title="Показати останню активність людей, які не онлайн зараз">
+            <div class="dw-summary">
+                <span${sourceHint ? ` title="${escapeHtml(sourceHint)}"` : ''}>Онлайн: <strong>${Number(meta.onlineCount || 0)}</strong>${historyEnabled ? ` · історія: ${Number(meta.returned || 0)}` : ''}</span>
+                <label class="dw-toggle" title="Показати останню активність людей, які не онлайн зараз">
                     <input type="checkbox" ${historyEnabled ? 'checked' : ''} onchange="${actions}.setTeamOnlineHistory(this.checked)">
                     <span>історія</span>
                 </label>
             </div>
         `;
         if (users.length === 0) {
-            container.innerHTML = `${summary}<div class="widget-empty">Зараз нікого онлайн. Увімкни «історію», щоб побачити останню активність.</div>`;
+            container.innerHTML = summary + ui.empty('Увімкни «історію», щоб побачити останню активність.', { icon: 'users', title: 'Зараз нікого онлайн.' });
             return;
         }
 
-        const items = users.map(m => {
-            const name = m.name || m.username || 'User';
-            const initial = name.charAt(0).toUpperCase();
+        const rows = users.map(m => {
+            const name = m.name || m.username || 'Користувач';
             const isOnline = m.isOnline === true || m.is_online === true || m.status === 'online';
-            const isRecent = !isOnline && (m.recentlyActive === true || m.status === 'recently_active');
             const lastSeen = m.lastSeenAt || m.lastSeen || m.last_seen || null;
             const statusText = formatTeamLastSeen(lastSeen, isOnline);
-            const profileUserId = Number(m.id || m.user_id || m.userId || 0);
-            const profileArg = String(profileUserId);
-            const profileLink = profileUserId > 0 ? ` onclick="openStaffProfile(${profileArg})" style="cursor:pointer" title="Профіль: ${escapeHtml(m.username || name)}"` : '';
-            return `<div class="team-member team-presence-member ${isOnline ? 'is-online' : isRecent ? 'is-recent' : 'is-offline'}"${profileLink}>
-                <div class="team-avatar">${escapeHtml(initial)}</div>
-                <div class="team-presence-copy">
-                    <div class="team-presence-name">${escapeHtml(name)}</div>
-                    <div class="team-presence-last-seen">${escapeHtml(statusText)}</div>
-                </div>
-                ${m.username ? `<span class="staff-crm-badge staff-crm-badge--profile has-account" style="margin-left:2px;padding:0 4px;font-size:9px">${typeof global.staffAccountBadgeIconSvg === 'function' ? global.staffAccountBadgeIconSvg() : ''}</span>` : ''}
-                <div class="team-online-dot" aria-label="${isOnline ? 'онлайн зараз' : isRecent ? 'був нещодавно' : 'офлайн'}"></div>
-            </div>`;
-        }).join('');
-
-        container.innerHTML = `${summary}<div class="team-grid team-presence-grid">${items}</div>`;
+            const profileArg = Number(m.id || m.user_id || m.userId || 0);
+            const content = {
+                avatar: ui.initials(name),
+                titleHtml: `<span class="dw-row__title">${escapeHtml(name)}</span>`,
+                metaHtml: `<span class="dw-row__meta">${escapeHtml(statusText)}</span>`,
+                asideHtml: `<span class="dw-dot${isOnline ? ' is-online' : ''}" role="img" aria-label="${isOnline ? 'онлайн зараз' : 'офлайн'}"></span>`
+            };
+            return profileArg > 0 && typeof global.openStaffProfile === 'function'
+                ? ui.row({ ...content, onclick: `openStaffProfile(${profileArg})`, label: `Профіль: ${name}, ${statusText}` })
+                : ui.row(content);
+        });
+        container.innerHTML = summary + ui.list(rows, { label: 'Команда онлайн' });
     }
 
-    // v39.10: Staff on shift today
+    function personRow(person, state) {
+        const time = [person.shift_start, person.shift_end].filter(Boolean).join('–');
+        const later = state === 'later';
+        return ui.row({
+            href: person.scheduleHref || null,
+            fallbackHref: '/staff',
+            avatar: ui.initials(person.name),
+            title: person.name || 'Без імені',
+            muted: later,
+            meta: [person.professionLabel || person.position, later && person.shift_start ? `з ${person.shift_start}` : time],
+            asideHtml: person.is_online ? '<span class="dw-dot is-online" role="img" aria-label="онлайн зараз"></span>' : ''
+        });
+    }
+
+    // D-09: on shift now and later today, grouped by department (staff.department).
     function renderStaffToday(container, data) {
-        if (!data.onShift?.length && !data.absent?.length) {
-            container.innerHTML = '<div class="widget-empty">Немає даних про зміни</div>';
+        const groups = Array.isArray(data.groups) ? data.groups : null;
+        const absent = Array.isArray(data.absent) ? data.absent : [];
+        const counts = data.counts || {};
+        const nowCount = Number(counts.now ?? data.onShift?.length ?? 0);
+        const laterCount = Number(counts.later ?? data.laterToday?.length ?? 0);
+        if (!nowCount && !laterCount && !absent.length) {
+            container.innerHTML = ui.empty('Сьогодні в графіку нікого немає.', { icon: 'calendar' }) + ui.footer({ href: data.href || '/staff', label: 'Графік →' });
             return;
         }
-        const deptGroups = {};
-        (data.onShift || []).forEach(s => {
-            const dept = s.department || 'інше';
-            if (!deptGroups[dept]) deptGroups[dept] = [];
-            deptGroups[dept].push(s);
+        const summary = `<div class="dw-summary">
+                <span>Зараз: <strong>${nowCount}</strong></span>
+                <span>Пізніше сьогодні: <strong>${laterCount}</strong></span>
+                ${absent.length ? `<span>Відсутні: <strong>${absent.length}</strong></span>` : ''}
+            </div>`;
+        const sourceGroups = groups || legacyStaffGroups(data.onShift || []);
+        let hidden = 0;
+        const groupHtml = sourceGroups.map(group => {
+            const people = [...(group.now || []).map(person => [person, 'now']), ...(group.later || []).map(person => [person, 'later'])];
+            const shown = people.slice(0, STAFF_GROUP_ROW_LIMIT);
+            hidden += people.length - shown.length;
+            const label = group.label || group.department || 'Інше';
+            return `<section class="dw-group"><h4 class="dw-group__title"><span>${escapeHtml(label)}</span><span>${(group.now || []).length} зараз</span></h4>${ui.list(shown.map(([person, state]) => personRow(person, state)), { label })}</section>`;
+        }).join('');
+        const absentHtml = absent.length ? `<section class="dw-group"><h4 class="dw-group__title"><span>Відсутні</span><span>${absent.length}</span></h4>${ui.list(absent.map(person => ui.row({
+            icon: person.status === 'sick' ? 'medical' : 'vacation',
+            tone: 'warning',
+            title: person.name || 'Без імені',
+            meta: [ABSENCE_LABELS[person.status] || person.status]
+        })), { label: 'Відсутні' })}</section>` : '';
+        container.innerHTML = summary + groupHtml + absentHtml + ui.footer({ moreCount: hidden, href: data.href || '/staff', label: 'Графік →' });
+    }
+
+    const ABSENCE_LABELS = Object.freeze({ sick: 'Лікарняний', vacation: 'Відпустка', day_off: 'Вихідний', dayoff: 'Вихідний' });
+
+    // Older servers send a flat `onShift` list.
+    function legacyStaffGroups(onShift) {
+        const groups = new Map();
+        onShift.forEach(person => {
+            const key = person.department || '';
+            if (!groups.has(key)) groups.set(key, { department: key, label: person.departmentLabel || key || 'Інше', now: [], later: [] });
+            groups.get(key).now.push(person);
         });
-        const DEPT_LABELS = { animators: '🎭 Аніматори', admin: '📋 Адмін', cafe: '☕ Кафе', cleaning: '🧹 Господарчі', security: '🔒 Охорона', trampoline: '🤸 Батути' };
-        let html = `<div style="font-size:12px;color:var(--gray-500);margin-bottom:8px">На зміні: <b>${data.onShift?.length || 0}</b></div>`;
-        for (const [dept, staff] of Object.entries(deptGroups)) {
-            html += `<div style="font-size:11px;font-weight:700;color:var(--gray-400);margin:6px 0 2px">${DEPT_LABELS[dept] || dept}</div>`;
-            staff.slice(0, 5).forEach(s => {
-                const initials = (s.name || '?').split(' ').map(w => w[0]).join('').slice(0, 2);
-                html += `<div style="display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12px">
-                    <div style="width:24px;height:24px;border-radius:50%;background:${s.color || '#6366f1'}30;color:${s.color || '#6366f1'};display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;flex-shrink:0">${initials}</div>
-                    <span style="flex:1;${s.is_online ? 'font-weight:600' : ''}">${escapeHtml(s.name)}</span>
-                    <span style="color:var(--gray-400);font-size:11px">${s.shift_start || ''}–${s.shift_end || ''}</span>
-                    ${s.is_online ? '<span style="width:6px;height:6px;border-radius:50%;background:#22c55e;flex-shrink:0" title="Онлайн"></span>' : ''}
-                </div>`;
-            });
-        }
-        if (data.absent?.length) {
-            html += `<div style="font-size:11px;font-weight:700;color:#ef4444;margin:8px 0 2px">🏥 Відсутні (${data.absent.length})</div>`;
-            data.absent.forEach(s => {
-                const labels = { sick: '🏥 Лікарняний', vacation: '🌴 Відпустка' };
-                html += `<div style="font-size:12px;color:var(--gray-500);padding:2px 0">${escapeHtml(s.name)} — ${labels[s.status] || s.status}</div>`;
-            });
-        }
-        html += `<div style="text-align:center;margin-top:8px"><a href="/staff" style="font-size:12px;color:var(--primary);font-weight:700;text-decoration:none">Графік →</a></div>`;
-        container.innerHTML = html;
+        return [...groups.values()];
     }
 
-    // v39.10: HR overview
+    const LEAVE_TYPE_LABELS = Object.freeze({ vacation: 'відпустка', sick: 'лікарняний', day_off: 'вихідний', dayoff: 'вихідний', unpaid: 'за свій рахунок' });
+
+    function shortDate(value) {
+        const match = String(value || '').match(/^\d{4}-(\d{2})-(\d{2})/);
+        return match ? `${match[2]}.${match[1]}` : '';
+    }
+
     function renderHrOverview(container, data) {
-        let html = '';
-        if (data.absent?.length) {
-            html += `<div style="margin-bottom:8px"><div style="font-size:11px;font-weight:700;color:#ef4444;margin-bottom:4px">🏥 Відсутні сьогодні (${data.absent.length})</div>`;
-            data.absent.forEach(s => {
-                const label = s.status === 'sick' ? '🏥' : '🌴';
-                html += `<div style="font-size:12px;padding:2px 0">${label} ${escapeHtml(s.name)}</div>`;
-            });
-            html += '</div>';
+        const sections = [];
+        const absent = Array.isArray(data.absent) ? data.absent : [];
+        const leaves = Array.isArray(data.pendingLeaves) ? data.pendingLeaves : [];
+        const birthdays = Array.isArray(data.birthdays) ? data.birthdays : [];
+        if (absent.length) {
+            sections.push(`<section class="dw-group"><h4 class="dw-group__title"><span>Відсутні сьогодні</span><span>${absent.length}</span></h4>${ui.list(absent.map(person => ui.row({
+                icon: person.status === 'sick' ? 'medical' : 'vacation', tone: 'warning',
+                title: person.name || 'Без імені', meta: [ABSENCE_LABELS[person.status] || person.status]
+            })), { label: 'Відсутні сьогодні' })}</section>`);
         }
-        if (data.pendingLeaves?.length) {
-            html += `<div style="margin-bottom:8px"><div style="font-size:11px;font-weight:700;color:#f59e0b;margin-bottom:4px">📋 Заявки на затвердження (${data.pendingLeaves.length})</div>`;
-            data.pendingLeaves.forEach(l => {
-                html += `<div style="font-size:12px;padding:2px 0">${escapeHtml(l.name)} — ${l.type} (${l.date_from?.slice(5)} → ${l.date_to?.slice(5)})</div>`;
-            });
-            html += '</div>';
+        if (leaves.length) {
+            sections.push(`<section class="dw-group"><h4 class="dw-group__title"><span>Заявки на затвердження</span><span>${leaves.length}</span></h4>${ui.list(leaves.map(leave => ui.row({
+                icon: 'doc', tone: 'info',
+                title: leave.name || 'Без імені',
+                meta: [LEAVE_TYPE_LABELS[leave.type] || leave.type, [shortDate(leave.date_from), shortDate(leave.date_to)].filter(Boolean).join(' → ')]
+            })), { label: 'Заявки на затвердження' })}</section>`);
         }
-        if (data.birthdays?.length) {
-            html += `<div style="margin-bottom:8px"><div style="font-size:11px;font-weight:700;color:var(--primary);margin-bottom:4px">🎂 Дні народження цього тижня</div>`;
-            data.birthdays.forEach(b => {
-                const day = b.birth_date ? new Date(b.birth_date).toLocaleDateString('uk-UA', { day: 'numeric', month: 'short' }) : '';
-                html += `<div style="font-size:12px;padding:2px 0">🎂 ${escapeHtml(b.name)} ${day}</div>`;
-            });
-            html += '</div>';
+        if (birthdays.length) {
+            sections.push(`<section class="dw-group"><h4 class="dw-group__title"><span>Дні народження цього тижня</span><span>${birthdays.length}</span></h4>${ui.list(birthdays.map(person => ui.row({
+                icon: 'cake', tone: 'ok',
+                title: person.name || 'Без імені',
+                aside: person.birth_date ? new Date(person.birth_date).toLocaleDateString('uk-UA', { day: 'numeric', month: 'short' }) : ''
+            })), { label: 'Дні народження' })}</section>`);
         }
-        if (!html) html = '<div class="widget-empty">Немає доступних заявок та кадрових подій</div>';
-        html += `<div style="text-align:center;margin-top:8px"><a href="/hr" style="font-size:12px;color:var(--primary);font-weight:700;text-decoration:none">HR →</a></div>`;
-        container.innerHTML = html;
+        container.innerHTML = (sections.join('') || ui.empty('Немає доступних заявок та кадрових подій.'))
+            + ui.footer({ href: '/hr', label: 'HR →' });
     }
 
-    DW.registry.register('my_schedule', renderSchedule, { family: 'people', title: 'Мій графік' });
+    DW.registry.register('my_schedule', renderSchedule, { family: 'people', title: 'Мій тиждень' });
     DW.registry.register('team_online', renderTeamOnline, { family: 'people', title: 'Команда онлайн' });
     DW.registry.register('staff_today', renderStaffToday, { family: 'people', title: 'Хто на зміні' });
     DW.registry.register('hr_overview', renderHrOverview, { family: 'people', title: 'HR дайджест' });

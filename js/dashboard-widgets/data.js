@@ -8,7 +8,7 @@
  * - `loadWidget(type, { force })` loads data without touching the DOM (for headless consumers).
  * - `renderData(type, container, data, options)` draws a payload with the shared state handling
  *   (unavailable sources, stale banner, refresh time) through `DashboardWidgets.registry.render`.
- * - `stateMarkup(type, state, options)` draws loading / error / denied / stale states.
+ * - `stateMarkup(type, state, options)` draws loading / error / denied / unavailable / stale states.
  */
 (function initDashboardWidgetData(global) {
     'use strict';
@@ -209,21 +209,29 @@
         container.insertAdjacentHTML('beforeend', `<div class="widget-refresh-meta">Оновлено ${util().escapeHtml(time)}${staleText}</div>`);
     }
 
+    // Retry helps only when the next request can succeed: not for missing rights or a source
+    // that this business does not have (D-04). States are polite status messages, not alerts (D-25).
+    const RETRYABLE_STATES = new Set(['error', 'stale']);
+
     function stateMarkup(type, state, options = {}) {
-        const { escapeHtml, escapeJsString } = util();
+        const { escapeHtml, escapeJsString, icon } = util();
         const safeType = escapeJsString(type);
         const actions = options.actions || 'DashboardPage';
         const labels = {
-            loading: ['Завантаження…', 'Отримую актуальні дані.'],
-            error: ['Не вдалося оновити', 'Повторіть оновлення, щоб отримати актуальні показники.'],
-            denied: ['Недоступно для ролі', 'Цей віджет не відкривається з поточними правами.'],
-            stale: ['Дані можуть бути застарілими', 'Показано останній успішний результат.']
+            loading: ['Завантаження…', 'Отримую актуальні дані.', 'clock'],
+            error: ['Не вдалося оновити', 'Повторіть оновлення, щоб отримати актуальні показники.', 'alert'],
+            denied: ['Недоступно для ролі', 'Цей віджет не відкривається з поточними правами.', 'info'],
+            unavailable: ['Недоступно в цьому бізнесі', 'Цей бізнес ще не веде ці дані в CRM.', 'info'],
+            stale: ['Дані можуть бути застарілими', 'Показано останній успішний результат.', 'clock']
         };
-        const [title, fallback] = labels[state] || labels.error;
-        const retry = state === 'loading' ? '' : `<button type="button" class="dashboard-btn widget-retry-btn" onclick="${actions}.refreshWidget('${safeType}')">Спробувати ще</button>`;
+        const [title, fallback, iconName] = labels[state] || labels.error;
+        const retry = RETRYABLE_STATES.has(state) || (!labels[state] && state !== 'loading')
+            ? `<button type="button" class="dashboard-btn widget-retry-btn" onclick="${actions}.refreshWidget('${safeType}')">Спробувати ще</button>`
+            : '';
         const compactClass = options.compact ? ' is-compact' : '';
         return `
-            <div class="widget-state widget-state-${escapeHtml(state)}${compactClass}" role="${state === 'loading' ? 'status' : 'alert'}">
+            <div class="widget-state widget-state-${escapeHtml(state)}${compactClass}" role="status">
+                <span class="widget-state-icon">${icon(iconName)}</span>
                 <strong>${escapeHtml(options.title || title)}</strong>
                 <span>${escapeHtml(options.message || fallback)}</span>
                 ${retry}
@@ -231,12 +239,34 @@
         `;
     }
 
-    function renderData(type, payload, container, options = {}) {
+    // Source states: 'ready'/'ok' = loaded, 'not_in_business' = this business has no such data (neutral),
+    // anything else = the source failed.
+    function sourceAvailability(payload) {
         const sourceStates = payload?.meta?.sourceStates || {};
-        const unavailable = Object.entries(sourceStates).filter(([, state]) => state !== 'ready' && state !== 'ok');
-        const knownPartialEvent = type === 'nearest_event' && payload?.event && sourceStates.bookings === 'ready';
+        const entries = Object.entries(sourceStates);
+        const failed = entries.filter(([, state]) => !['ready', 'ok', 'not_in_business'].includes(state));
+        const notInBusiness = entries.filter(([, state]) => state === 'not_in_business');
+        const availability = String(payload?.meta?.availability || '');
+        const wholeNotInBusiness = availability === 'not_in_business'
+            || (entries.length > 0 && notInBusiness.length === entries.length);
+        return {
+            failed,
+            notInBusiness,
+            wholeNotInBusiness,
+            partialNotInBusiness: !wholeNotInBusiness && (availability === 'partial_not_in_business' || notInBusiness.length > 0)
+        };
+    }
+
+    function renderData(type, payload, container, options = {}) {
+        const sources = sourceAvailability(payload);
+        const knownPartialEvent = type === 'nearest_event' && payload?.event && payload?.meta?.sourceStates?.bookings === 'ready';
         const stateOptions = { actions: options.actions };
-        if (unavailable.length && !knownPartialEvent && !['funnel', 'finance_today', 'director_pnl'].includes(type)) {
+        if (sources.wholeNotInBusiness) {
+            container.classList?.add('dw');
+            container.innerHTML = stateMarkup(type, 'unavailable', stateOptions);
+            return;
+        }
+        if (sources.failed.length && !knownPartialEvent && !['funnel', 'finance_today', 'director_pnl'].includes(type)) {
             container.innerHTML = stateMarkup(type, 'error', {
                 ...stateOptions,
                 message: 'Частина джерел недоступна. Показники не можна підтвердити — повторіть оновлення.',
@@ -245,19 +275,17 @@
             return;
         }
         DW.registry.render(type, container, payload || {}, { density: options.density, actions: options.actions });
-        // Legacy widget renderers use inline styles; keep their text on the scoped theme scale.
-        container.querySelectorAll('[style]').forEach(element => {
-            if (element.style.fontSize && Number.parseFloat(element.style.fontSize) < 12) element.style.fontSize = '12px';
-            if (element.style.color === 'rgb(245, 158, 11)') element.style.color = 'var(--dash-warning)';
-            if (element.style.color === 'rgb(239, 68, 68)') element.style.color = 'var(--dash-danger)';
-        });
-        container.querySelectorAll('.stat-value, .personal-tasker-metric strong, .finance-stat-value').forEach(value => {
-            if (/^0(?:[.,]0+)?(?:\s*₴)?$/.test(value.textContent.trim())) value.style.color = 'var(--dash-text)';
-        });
-        if (unavailable.length) {
+        if (sources.failed.length) {
             container.insertAdjacentHTML('afterbegin', stateMarkup(type, 'error', {
                 ...stateOptions,
                 message: 'Показано доступну частину даних. Деякі джерела недоступні.',
+                compact: true
+            }));
+        } else if (sources.partialNotInBusiness) {
+            container.insertAdjacentHTML('afterbegin', stateMarkup(type, 'unavailable', {
+                ...stateOptions,
+                title: 'Частина даних недоступна в цьому бізнесі',
+                message: 'Показано лише те, що цей бізнес веде в CRM.',
                 compact: true
             }));
         }
@@ -294,6 +322,7 @@
         get: type => data[type],
         getMeta: type => meta[type],
         stateMarkup,
+        sourceAvailability,
         renderData
     });
 })(typeof window !== 'undefined' ? window : globalThis);

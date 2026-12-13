@@ -197,6 +197,8 @@
         if (!container) return;
         const renderer = renderers.get(type);
         const opts = normalizeOptions(options);
+        // `dw` scopes the widget design tokens (css/dashboard-widgets.css) on any surface.
+        container.classList?.add('dw');
         if (opts.density === 'compact') container.classList?.add('live-compact');
         if (!renderer) {
             container.innerHTML = '<div class="widget-empty">Невідомий віджет</div>';
@@ -207,10 +209,14 @@
 
     // ── Shared helpers ─────────────────────────────────────────────────────
 
+    // Safe in text and in quoted attribute values (D-27): quotes are escaped too.
     function escapeHtml(str) {
-        const div = global.document.createElement('div');
-        div.textContent = str;
-        return div.innerHTML;
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     }
 
     function escapeJsString(str) {
@@ -310,6 +316,122 @@
         }
     }
 
+    // D-27: only same-origin relative paths ("/x", not "//host", no backslashes or control characters).
+    function safeHref(href, fallback = '/') {
+        const raw = String(href ?? '').trim();
+        if (/^\/(?![\/\\])/.test(raw) && !/[\\\u0000-\u001f\u007f]/.test(raw)) return raw;
+        return fallback;
+    }
+
+    // One small stroke icon set for widget rows and states (D-24: no emoji in renderers).
+    const ICON_PATHS = Object.freeze({
+        alert: '<path d="m12 3 10 18H2z"/><path d="M12 10v4m0 3v.5"/>',
+        info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-9v.5"/>',
+        check: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+        clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+        calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4m8-4v4M3 10h18"/>',
+        task: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="m9 12 2 2 4-4"/>',
+        user: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/>',
+        users: '<circle cx="9" cy="8" r="3"/><path d="M3 21v-2a6 6 0 0 1 12 0v2m1-16a3 3 0 0 1 0 6m5 10v-2a6 6 0 0 0-3-5"/>',
+        box: '<path d="m3 7 9-4 9 4v10l-9 4-9-4z"/><path d="m3 7 9 4 9-4M12 11v10"/>',
+        cash: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/>',
+        funnel: '<path d="M3 4h18l-7 8v7l-4 2v-9z"/>',
+        doc: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7m-7 4h5"/>',
+        cake: '<path d="M4 21h16v-8H4z"/><path d="M4 16c2 1 4 1 6 0s4-1 6 0 3 1 4 0M12 13V9m0-3v.5"/>',
+        medical: '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/>',
+        vacation: '<path d="M12 3a9 9 0 0 1 9 9H3a9 9 0 0 1 9-9z"/><path d="M12 12v7a2 2 0 0 0 4 0"/>',
+        message: '<path d="M21 12a8 8 0 0 1-12 7l-5 2 2-5a8 8 0 1 1 15-4z"/>',
+        camera: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17 7v.5"/>',
+        globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18"/>',
+        phone: '<path d="M5 4h4l2 5-3 2a11 11 0 0 0 5 5l2-3 5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
+        broom: '<path d="m14 4-4 10M6 14h8l2 6H4z"/>',
+        frown: '<circle cx="12" cy="12" r="9"/><path d="M8 16c2-2 6-2 8 0M9 10h.01M15 10h.01"/>',
+        play: '<circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/>',
+        leaf: '<path d="M5 19c0-8 6-14 15-14 0 9-6 15-14 15H5z"/><path d="m5 19 7-7"/>',
+        chevron: '<path d="m9 6 6 6-6 6"/>',
+        sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
+        cloud: '<path d="M6 18a4 4 0 1 1 1-8 6 6 0 0 1 11 1 4 4 0 0 1 0 7H6z"/>',
+        rain: '<path d="M6 15a4 4 0 1 1 1-8 6 6 0 0 1 11 1 4 4 0 0 1 0 7H6z"/><path d="M8 18v3m4-3v3m4-3v3"/>',
+        snow: '<path d="M6 15a4 4 0 1 1 1-8 6 6 0 0 1 11 1 4 4 0 0 1 0 7H6z"/><path d="M8 19h.01M12 21h.01M16 19h.01"/>',
+        storm: '<path d="M6 15a4 4 0 1 1 1-8 6 6 0 0 1 11 1 4 4 0 0 1 0 7H6z"/><path d="m13 16-2 3h3l-2 3"/>',
+        fog: '<path d="M4 9h16M4 13h16M6 17h12"/>',
+        wind: '<path d="M3 8h10a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h7"/>',
+        megaphone: '<path d="m3 9 15-5v16L3 15z"/><path d="m6 16 2 6m13-12v4"/>'
+    });
+
+    function icon(name, options = {}) {
+        const size = Number(options.size) || 16;
+        const label = options.label ? ` role="img" aria-label="${escapeHtml(options.label)}"` : ' aria-hidden="true"';
+        return `<svg class="dw-icon" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"${label}>${ICON_PATHS[name] || ICON_PATHS.info}</svg>`;
+    }
+
+    // ── Shared markup primitives (D-24) ────────────────────────────────────
+    // Every text argument is escaped here; *Html arguments are trusted markup built by renderers.
+
+    function attrs(map = {}) {
+        return Object.entries(map)
+            .filter(([, value]) => value !== undefined && value !== null && value !== false)
+            .map(([key, value]) => (value === true ? ` ${key}` : ` ${key}="${escapeHtml(String(value))}"`))
+            .join('');
+    }
+
+    function tone(value) {
+        return ['danger', 'warning', 'info', 'ok'].includes(value) ? value : '';
+    }
+
+    function uiRow(options = {}) {
+        const leading = options.avatar
+            ? `<span class="dw-avatar" aria-hidden="true">${escapeHtml(options.avatar)}</span>`
+            : (options.icon ? `<span class="dw-row__icon">${icon(options.icon)}</span>` : (options.leadingHtml || ''));
+        const titleHtml = options.titleHtml || `<span class="dw-row__title">${escapeHtml(options.title || '')}</span>`;
+        const meta = Array.isArray(options.meta) ? options.meta.filter(Boolean) : [];
+        const metaHtml = options.metaHtml || (meta.length ? `<span class="dw-row__meta">${meta.map(item => `<span>${escapeHtml(item)}</span>`).join('')}</span>` : '');
+        const asideHtml = options.asideHtml || (options.aside ? `<span class="dw-row__aside">${escapeHtml(options.aside)}</span>` : '');
+        const className = ['dw-row', options.className || '', options.muted ? 'is-muted' : ''].filter(Boolean).join(' ');
+        const common = { class: className, 'data-tone': tone(options.tone) || null, ...(options.attrs || {}) };
+        const inner = `${leading}<span class="dw-row__main">${titleHtml}${metaHtml}${options.extraHtml || ''}</span>${asideHtml}`;
+        if (options.href) {
+            return `<li><a${attrs({ ...common, href: safeHref(options.href, options.fallbackHref || '/'), 'aria-label': options.label || null })}>${inner}<span class="dw-row__chevron">${icon('chevron')}</span></a></li>`;
+        }
+        if (options.onclick) {
+            return `<li><button type="button"${attrs({ ...common, onclick: options.onclick, 'aria-label': options.label || null })}>${inner}</button></li>`;
+        }
+        return `<li><div${attrs(common)}>${inner}</div></li>`;
+    }
+
+    function uiList(rows = [], options = {}) {
+        return `<ul${attrs({ class: ['dw-list', options.className || ''].filter(Boolean).join(' '), 'aria-label': options.label || null })}>${rows.join('')}</ul>`;
+    }
+
+    function uiStat(options = {}) {
+        const inner = `<span class="dw-stat__value">${options.valueHtml || escapeHtml(String(options.value ?? '—'))}</span><span class="dw-stat__label">${escapeHtml(options.label || '')}</span>`;
+        const common = { class: ['dw-stat', options.className || ''].filter(Boolean).join(' '), 'data-tone': tone(options.tone) || null, title: options.title || null };
+        return options.href
+            ? `<a${attrs({ ...common, href: safeHref(options.href) })}>${inner}</a>`
+            : `<div${attrs(common)}>${inner}</div>`;
+    }
+
+    function uiBadge(text, toneName = '') {
+        return `<span${attrs({ class: 'dw-badge', 'data-tone': tone(toneName) || null })}>${escapeHtml(text)}</span>`;
+    }
+
+    function uiFooter(options = {}) {
+        const more = Number(options.moreCount || 0);
+        const label = more > 0 ? `Ще ${more} →` : (options.label || 'Відкрити →');
+        const link = options.href ? `<a class="dw-link dw-link--more" href="${escapeHtml(safeHref(options.href))}">${escapeHtml(label)}</a>` : '';
+        const note = options.noteHtml || (options.note ? `<span>${escapeHtml(options.note)}</span>` : '');
+        return note || link ? `<div class="dw-footer">${note}${link}</div>` : '';
+    }
+
+    function uiEmpty(text, options = {}) {
+        const title = options.title ? `<strong>${escapeHtml(options.title)}</strong>` : '';
+        return `<div class="dw-empty widget-empty">${icon(options.icon || 'check')}<span>${title}${escapeHtml(text || '')}</span></div>`;
+    }
+
+    function initials(name) {
+        return String(name || '?').trim().split(/\s+/).map(part => part[0] || '').join('').slice(0, 2) || '?';
+    }
+
     function iconSvg(key) {
         const paths = {
             my_focus: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M17 7l4-4M17 3v4h4"/>',
@@ -353,6 +475,18 @@
         canReadSchedule
     });
 
+    DW.ui = Object.freeze({
+        attrs,
+        tone,
+        row: uiRow,
+        list: uiList,
+        stat: uiStat,
+        badge: uiBadge,
+        footer: uiFooter,
+        empty: uiEmpty,
+        initials
+    });
+
     DW.util = Object.freeze({
         escapeHtml,
         escapeJsString,
@@ -364,6 +498,9 @@
         businessScopeKey,
         formatBusinessScopeLabel,
         formatPeriodLabel,
-        iconSvg
+        iconSvg,
+        icon,
+        ICON_NAMES: Object.freeze(Object.keys(ICON_PATHS)),
+        safeHref
     });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -323,7 +323,7 @@ test('bulk close route saves every row through the normal clock-out with the pay
     const order = [/normalizeBulkCloseItems\(req\.body\)/, /await client\.query\('BEGIN'\)/, /assertBulkCloseTarget\(/,
         /lockPayrollPeriodMutation\(month, client\)/, /assertPayrollPeriodOpen\(month, client\)/,
         /lockAttendanceWriteTarget\(client/, /assertAttendanceStaffScope\(client, req/,
-        /recordAttendanceClockOut\(client/, /settlementMode: 'scheduled_shift'/, /auditLog\('attendance_bulk_close'/,
+        /recordAttendanceClockOut\(client/, /settlementMode: 'actual_time'/, /auditLog\('attendance_bulk_close'/,
         /await client\.query\('COMMIT'\)/, /client\.query\('ROLLBACK'\)/];
     let cursor = 0;
     for (const pattern of order) {

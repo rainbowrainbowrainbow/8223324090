@@ -109,6 +109,7 @@
                         <div class="dashboard-context" id="dashboardContext"></div>
                     </div>
                     <div class="dashboard-actions">
+                        <ul class="dashboard-ambient-chips" id="dashboardAmbientChips" aria-label="Погода і курс" hidden></ul>
                         <div class="dashboard-role-preview" id="dashboardRolePreview" hidden>
                             <button type="button" class="dashboard-role-preview-btn" id="dashboardRolePreviewButton" aria-haspopup="menu" aria-expanded="false" onclick="DashboardPage.toggleRolePreviewMenu(event)">
                                 <span>Перегляд як</span>
@@ -116,10 +117,13 @@
                             </button>
                             <div class="dashboard-role-preview-menu hidden" id="dashboardRolePreviewMenu" role="menu" onclick="DashboardPage.handleRolePreviewMenuClick(event)"></div>
                         </div>
-                        <button type="button" class="dashboard-btn dashboard-add-widget-btn" id="dashboardAddWidgetButton" onclick="DashboardPage.openWidgetManager()" hidden>Додати віджет</button>
-                        <button type="button" class="dashboard-btn" id="dashboardCustomizeButton" aria-pressed="false" onclick="DashboardPage.toggleLayoutEditing()">Налаштувати</button>
+                        <button type="button" class="dashboard-btn" id="dashboardRefreshButton" onclick="DashboardPage.refreshDashboard()" aria-label="Оновити всі дані дашборду">Оновити</button>
+                        <button type="button" class="dashboard-btn" id="dashboardCustomizeButton" aria-haspopup="dialog" onclick="DashboardPage.openWidgetManager()">Налаштувати</button>
                     </div>
-                    <section class="dashboard-day-orientation" id="dashboardDayOrientation" role="status" aria-live="polite" data-tone="loading">
+                </div>
+
+                <section class="dashboard-tier dashboard-tier-orient" aria-label="Орієнтир дня і ключові числа">
+                    <section class="dashboard-day-orientation" id="dashboardDayOrientation" data-tone="loading">
                         <span class="dashboard-day-orientation-badge" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5Z"/></svg></span>
                         <div class="dashboard-day-orientation-main">
                             <span class="dashboard-day-orientation-kicker">Орієнтир дня</span>
@@ -127,14 +131,14 @@
                             <span>Наступний крок з’явиться після оновлення даних.</span>
                         </div>
                     </section>
-                </div>
+                    <ul class="dashboard-kpi-strip" id="dashboardKpiStrip" aria-label="Ключові числа дня" hidden></ul>
+                    <p class="dashboard-sr-only" id="dashboardOrientationAnnouncer" role="status" aria-live="polite"></p>
+                </section>
 
-                <div class="dashboard-layout-help">
-                    <p id="dashboardWidgetHint">Перетягуйте віджети за ⠿ або користуйтеся клавішами зі стрілками. Порядок зберігається автоматично.</p>
-                    <span id="dashboardLayoutStatus" role="status" aria-live="polite"></span>
-                </div>
+                <div class="dashboard-page-alert" id="dashboardPageAlert" role="alert" hidden></div>
+                <span class="dashboard-sr-only" id="dashboardLayoutStatus" role="status" aria-live="polite"></span>
 
-                <div class="dashboard-grid dashboard-widget-grid" id="dashboardGrid" aria-label="Віджети дашборду">
+                <div class="dashboard-tiers" id="dashboardGrid" aria-label="Віджети дашборду">
                     <div class="widget-loading">Завантаження...</div>
                 </div>
             </div>

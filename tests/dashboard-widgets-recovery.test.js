@@ -157,8 +157,13 @@ async function settleWidgetRequests() {
     for (let attempt = 0; attempt < 5; attempt += 1) await new Promise(resolve => setImmediate(resolve));
 }
 
+// Cards in page order: «Зараз» tier first, then the role tier (D-22). Weather/currency are header chips.
 function widgetOrder(document) {
-    return [...document.querySelectorAll('#dashboardGrid > .widget-card[data-widget]')].map(card => card.dataset.widget);
+    return [...document.querySelectorAll('#dashboardGrid .widget-card[data-widget]')].map(card => card.dataset.widget);
+}
+
+function ambientChips(document) {
+    return [...document.querySelectorAll('#dashboardAmbientChips [data-ambient]')].map(chip => chip.dataset.ambient);
 }
 
 test('widget workspace opens saved dashboards without drawing tools, board writes, or forbidden revenue widgets', async t => {
@@ -169,85 +174,77 @@ test('widget workspace opens saved dashboards without drawing tools, board write
 
     assert.equal(grid.classList.contains('hidden'), false);
     assert.notEqual(grid.getAttribute('aria-hidden'), 'true');
-    assert.deepEqual(widgetOrder(doc), ['funnel', 'tasks', 'weather']);
+    assert.deepEqual(widgetOrder(doc), ['tasks', 'funnel']);
+    assert.deepEqual(ambientChips(doc), ['weather']);
+    assert.equal(doc.querySelector('[data-tier="now"] [data-widget="tasks"]') !== null, true);
+    assert.equal(doc.querySelector('[data-tier="role"] [data-widget="funnel"]') !== null, true);
     assert.equal(doc.querySelector('#dashboardBoardCanvas, [data-board-tool], .board-drawing-layer'), null);
     assert.equal(requests.some(request => request.method !== 'GET'), false, 'opening legacy saved board content must not trigger a write');
     assert.equal(requests.some(request => request.url.includes('/director_pnl')), false, 'denied revenue data must not be fetched');
-    assert.equal(grid.querySelectorAll('.widget-drag-handle').length, 3);
+    // D-28: no inline edit controls or per-card refresh; the «Налаштувати» panel and one page refresh own that.
+    assert.equal(grid.querySelectorAll('.widget-drag-handle, .widget-layout-controls, .widget-action-btn').length, 0);
 });
 
-test('pointer drag reorders live widgets, preserves their DOM, and survives config reload without changing board data', async t => {
+test('«Налаштувати» panel reorders with ↑ ↓ and sizes cards, then saves once without touching board data (D-28)', async t => {
     const harness = await openWidgetWorkspace();
     const { dom, requests, workspace } = harness;
     t.after(() => dom.window.close());
     const doc = dom.window.document;
-    const grid = doc.getElementById('dashboardGrid');
-    const taskCard = grid.querySelector('[data-widget="tasks"]');
-    const weatherCard = grid.querySelector('[data-widget="weather"]');
-    const taskBody = taskCard.querySelector('.widget-body');
     const originalBoard = harness.savedConfig().layout.boardState;
-    dom.window.DashboardPage.toggleLayoutEditing();
-    assert.equal(grid.classList.contains('is-layout-editing'), true);
-    [...grid.querySelectorAll('.widget-card')].forEach((card, index) => {
-        card.getBoundingClientRect = () => ({ left: index * 300, right: index * 300 + 280, top: 100, bottom: 380 });
-    });
-    const pointer = (type, x) => new dom.window.MouseEvent(type, {
-        bubbles: true, cancelable: true, button: 0, clientX: x, clientY: 200
-    });
 
-    taskCard.querySelector('.widget-drag-handle').dispatchEvent(pointer('pointerdown', 350));
-    dom.window.dispatchEvent(pointer('pointermove', 660));
-    assert.ok(weatherCard.classList.contains('is-drop-target'));
-    dom.window.dispatchEvent(pointer('pointerup', 660));
+    dom.window.DashboardPage.openWidgetManager();
+    const overlay = doc.getElementById('settingsOverlay');
+    assert.ok(overlay);
+    const item = key => overlay.querySelector(`.settings-widget-item[data-widget="${key}"]`);
+    const order = () => [...overlay.querySelectorAll('.settings-widget-item.active')].map(entry => entry.dataset.widget);
+    assert.deepEqual(order(), ['funnel', 'tasks', 'weather']);
+    assert.ok(item('weather').querySelector('[data-settings-size]') === null, 'chips have no card size');
+
+    const down = item('funnel').querySelector('[aria-label^="Нижче"]');
+    // jsdom runs no inline handlers here, so call what the button's onclick calls.
+    down.focus();
+    dom.window.DashboardPage.moveSettingsWidget(down, 1);
+    assert.deepEqual(order(), ['tasks', 'funnel', 'weather']);
+    assert.equal(doc.activeElement, down, 'focus stays on the move button');
+    assert.match(doc.getElementById('settingsWidgetMoveStatus').textContent, /позиція 2/);
+    const size = item('funnel').querySelector('[data-settings-size]');
+    size.value = 'full';
+    dom.window.DashboardPage.resizeSettingsWidget(size);
+    assert.equal(requests.some(request => request.method === 'PUT'), false, 'nothing saves before «Зберегти»');
+
+    await dom.window.DashboardPage.saveSettings();
     await settleWidgetRequests();
-
-    assert.deepEqual(widgetOrder(doc), ['funnel', 'weather', 'tasks']);
-    assert.equal(grid.querySelector('[data-widget="tasks"]'), taskCard);
-    assert.equal(taskCard.querySelector('.widget-body'), taskBody);
-    assert.equal(taskCard.style.transform, '');
     const saves = requests.filter(request => request.method === 'PUT');
     assert.equal(saves.length, 1);
-    assert.deepEqual(saves[0].payload.widgets, ['funnel', 'weather', 'director_pnl', 'tasks'], 'hidden widgets retain their configured slots');
+    assert.deepEqual(saves[0].payload.widgets, ['tasks', 'funnel', 'weather', 'director_pnl'], 'role-hidden widgets stay in the config');
+    assert.equal(saves[0].payload.layout.widgetSizes.funnel, 'full');
+    assert.deepEqual(saves[0].payload.layout.mobileOrder, ['tasks', 'funnel', 'weather', 'director_pnl'], 'a deliberate reorder applies to phones too');
     assert.equal('boardState' in saves[0].payload, false);
     assert.equal('boardState' in saves[0].payload.layout, false);
     assert.equal(saves[0].payload.layout.widgetGridVersion, 1);
     assert.deepEqual(harness.savedConfig().layout.boardState, originalBoard);
+    assert.equal(doc.querySelector('[data-widget="funnel"]').dataset.widgetSize, 'full');
 
     await workspace.loadConfig();
-    assert.deepEqual(widgetOrder(doc), ['funnel', 'weather', 'tasks']);
+    assert.deepEqual(widgetOrder(doc), ['tasks', 'funnel']);
 });
 
-test('keyboard reorder serializes saves and restores the previous order when persistence fails', async t => {
-    let completeSave;
+test('a failed panel save keeps the panel open and the current dashboard', async t => {
     const { dom, requests, issues } = await openWidgetWorkspace({
-        save: () => new Promise(resolve => { completeSave = resolve; })
+        save: async () => ({ ok: false, status: 503, json: async () => ({ error: 'Test save unavailable' }) })
     });
     t.after(() => dom.window.close());
     const doc = dom.window.document;
-    const grid = doc.getElementById('dashboardGrid');
-    const handle = grid.querySelector('[data-widget="tasks"] .widget-drag-handle');
-    const key = value => new dom.window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: value });
 
-    handle.dispatchEvent(key('ArrowRight'));
-    assert.equal(requests.filter(request => request.method === 'PUT').length, 0, 'view mode cannot reorder');
-    dom.window.DashboardPage.toggleLayoutEditing();
+    dom.window.DashboardPage.openWidgetManager();
+    const overlay = doc.getElementById('settingsOverlay');
+    dom.window.DashboardPage.moveSettingsWidget(overlay.querySelector('.settings-widget-item[data-widget="tasks"] [aria-label^="Вище"]'), -1);
+    await dom.window.DashboardPage.saveSettings();
 
-    handle.dispatchEvent(key('ArrowRight'));
-    assert.equal(grid.getAttribute('aria-busy'), 'true');
-    assert.deepEqual(widgetOrder(doc), ['funnel', 'weather', 'tasks']);
-    handle.dispatchEvent(key('ArrowLeft'));
-    assert.deepEqual(widgetOrder(doc), ['funnel', 'weather', 'tasks']);
-    await settleWidgetRequests();
     assert.equal(requests.filter(request => request.method === 'PUT').length, 1);
-
-    completeSave({ ok: false, status: 503, json: async () => ({ error: 'Test save unavailable' }) });
-    await settleWidgetRequests();
-
-    assert.deepEqual(widgetOrder(doc), ['funnel', 'tasks', 'weather']);
-    assert.equal(grid.hasAttribute('aria-busy'), false);
-    assert.equal(doc.getElementById('dashboardLayoutStatus').dataset.state, 'error');
+    assert.ok(doc.getElementById('settingsOverlay'), 'panel stays open so nothing is lost');
+    assert.deepEqual(widgetOrder(doc), ['tasks', 'funnel']);
     assert.ok(issues.some(message => message.includes('Test save unavailable')));
-    assert.equal(doc.activeElement, handle, 'keyboard focus stays on the moved widget after recovery');
 });
 
 test('widget manager can save an empty selection without restoring defaults or changing the old board', async t => {
@@ -292,15 +289,18 @@ test('recommended dashboard layout previews changes before replacing the persona
     assert.match(preview.textContent, /Що зміниться/);
     assert.match(preview.textContent, /Мій фокус/);
     assert.equal(requests.some(request => request.method === 'PUT'), false, 'preview must not save');
-    assert.deepEqual(widgetOrder(doc), ['funnel', 'tasks', 'weather']);
+    assert.deepEqual(widgetOrder(doc), ['tasks', 'funnel']);
 
     dom.window.DashboardPage.applyRecommendedDashboardLayout();
     const selectedBeforeSave = [...doc.querySelectorAll('.settings-widget-item')]
         .filter(item => item.querySelector('input').checked)
         .map(item => item.dataset.widget);
     // Server role defaults (config/roles.js via /config), minus retired and revenue/schedule widgets this harness denies.
+    // Out of the box the page keeps at most 8 cards (D-22); the KPI source and chips do not count.
+    let cards = 0;
     const expected = CREATOR_CATALOG.roleDefaults.creator
-        .filter(key => !CREATOR_CATALOG.retired.includes(key) && !['director_pnl', 'staff_today'].includes(key));
+        .filter(key => !CREATOR_CATALOG.retired.includes(key) && !['director_pnl', 'staff_today'].includes(key))
+        .filter(key => ['quick_stats', 'weather', 'currency'].includes(key) || (cards += 1) <= 8);
     assert.ok(expected.length >= 5);
     assert.deepEqual(selectedBeforeSave.slice(0, expected.length), expected);
     assert.equal(requests.some(request => request.method === 'PUT'), false, 'apply in the modal still waits for Save');
@@ -339,7 +339,7 @@ test('widget manager cannot overwrite a failed config load and recovers after re
         .filter(item => item.querySelector('input').checked)
         .map(item => item.dataset.widget);
     assert.deepEqual(selected, ['funnel', 'tasks', 'weather']);
-    assert.deepEqual(widgetOrder(doc), ['funnel', 'tasks', 'weather']);
+    assert.deepEqual(widgetOrder(doc), ['tasks', 'funnel']);
     assert.equal(requests.some(request => request.method === 'PUT'), false);
 });
 

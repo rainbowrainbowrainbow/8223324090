@@ -1,6 +1,7 @@
 /**
- * js/dashboard-page.js — Dashboard page logic (v0.50.11)
- * Personalized widget dashboard: day orientation banner + flat 12-column widget grid.
+ * js/dashboard-page.js — Dashboard page logic.
+ * Tiered dashboard (D-22): «Орієнтир дня» + KPI strip, «Зараз» cards, role cards (capped, collapsible),
+ * weather/currency as header chips; one «Налаштувати» panel (D-28).
  * Widget renderers, the widget registry and the data layer are shared modules in js/dashboard-widgets/*
  * (loaded before this file); this file owns the page: config, layout, orientation, settings, task actions.
  * Legacy layout fields (layout.boardState etc.) are passed through untouched for saved layouts.
@@ -140,7 +141,7 @@ const DashboardPage = (() => {
 
     // Role defaults are server data (widgetCatalog.roleDefaults); the client keeps no copy.
     function getRecommendedDashboardWidgets(role = getEffectiveDashboardRole()) {
-        return normalizeDashboardWidgets(WidgetRegistry.roleDefaults(role)).filter(key => canUseWidgetForRole(key, role));
+        return capDefaultDashboardWidgets(normalizeDashboardWidgets(WidgetRegistry.roleDefaults(role)).filter(key => canUseWidgetForRole(key, role)));
     }
 
     function getWidgetPresentationSize(widgetKey) {
@@ -487,9 +488,11 @@ const DashboardPage = (() => {
         initDashboardViewportHeight();
         revealDashboardShell();
 
-        // Decision Screen — before dashboard loads
+        // Decision Screen runs next to the widgets; it no longer blocks them (D-30).
         if (typeof DecisionScreen !== 'undefined') {
-            try { await DecisionScreen.init(); } catch(e) { console.error('[Dashboard] DecisionScreen.init failed:', e); }
+            Promise.resolve()
+                .then(() => DecisionScreen.init())
+                .catch(e => console.error('[Dashboard] DecisionScreen.init failed:', e));
         }
 
         // Load config
@@ -535,7 +538,6 @@ const DashboardPage = (() => {
     }
 
     function renderDashboardOpenFallback(error, source = 'render') {
-        clearDeferredWeather();
         if (_dashboardConfigWritable === false) {
             renderDashboardConfigLoadError(_dashboardConfigLoadError || error || new Error('Dashboard config не завантажився'));
             return;
@@ -543,13 +545,15 @@ const DashboardPage = (() => {
         revealDashboardShell();
         const grid = document.getElementById('dashboardGrid');
         if (grid) {
-            grid.className = 'dashboard-grid dashboard-widget-grid' + (_layoutEditing ? ' is-layout-editing' : '');
+            grid.className = 'dashboard-tiers';
             grid.removeAttribute('aria-hidden');
             grid.innerHTML = `
-                <div class="widget-empty" role="alert" data-dashboard-open-fallback="${escapeHtml(source)}">
-                    <strong>Не вдалося відкрити віджети</strong>
-                    <p>Спробуйте завантажити дашборд ще раз.</p>
-                    <button type="button" class="dashboard-btn" onclick="DashboardPage.retryDashboard()">Повторити</button>
+                <div class="dashboard-grid dashboard-widget-grid">
+                    <div class="widget-empty" role="alert" data-dashboard-open-fallback="${escapeHtml(source)}">
+                        <strong>Не вдалося відкрити віджети</strong>
+                        <p>Спробуйте завантажити дашборд ще раз.</p>
+                        <button type="button" class="dashboard-btn" onclick="DashboardPage.retryDashboard()">Повторити</button>
+                    </div>
                 </div>
             `;
             return;
@@ -576,15 +580,14 @@ const DashboardPage = (() => {
     }
 
     function renderDashboardConfigLoadError(error) {
-        clearDeferredWeather();
         const grid = document.getElementById('dashboardGrid');
         if (grid) {
+            grid.className = 'dashboard-tiers';
             grid.innerHTML = `
                 <section class="widget-card dashboard-config-retry" role="alert" data-dashboard-open-fallback="config">
                     <div class="widget-header">
                         <div class="widget-title">
-                            <span class="widget-title-icon">⚠️</span>
-                            Dashboard config не завантажився
+                            Налаштування дашборду не завантажились
                         </div>
                     </div>
                     <p>Не записую default-стан поверх ваших налаштувань. Повторіть завантаження, коли API відповість.</p>
@@ -702,30 +705,73 @@ const DashboardPage = (() => {
         return (typeof ROLE_NAMES !== 'undefined' && ROLE_NAMES[role]) || labels[role] || role;
     }
 
-    function renderSceneWidgetCard(widgetKey, tone = 'default') {
+    // ── Page layout (D-22) ─────────────────────────────────────────────────
+    // Tier 1: «Орієнтир дня» + KPI strip (quick_stats feeds the strip, it is never a card).
+    // Tier 2: act-now cards («Зараз»). Tier 3: role cards, capped with «Ще N →» and collapsible.
+    // Tier 4: weather/currency as header chips. One «Налаштувати» panel edits all of it (D-28).
+    const KPI_WIDGET_TYPES = new Set(['quick_stats']);
+    const AMBIENT_WIDGET_TYPES = new Set(['weather', 'currency']);
+    const ACT_NOW_WIDGET_TYPES = new Set(['my_focus', 'tasks', 'alerts', 'exceptions', 'event_risk_summary', 'day', 'nearest_event', 'afisha']);
+    // Phone order: Орієнтир → KPI → Мої задачі → День → Увага → the rest (FINDINGS §4).
+    const MOBILE_NOW_PRIORITY = ['my_focus', 'tasks', 'day', 'alerts', 'exceptions', 'event_risk_summary', 'nearest_event', 'afisha'];
+    const DEFAULT_CARD_LIMIT = 8;
+    const ROLE_TIER_CAP = { desktop: 6, mobile: 0 };
+    const MOBILE_LAYOUT_QUERY = '(max-width: 767px)';
+    const TIER_LABELS = {
+        kpi: 'Смуга ключових чисел',
+        ambient: 'Чип у шапці',
+        now: 'Блок «Зараз»',
+        role: 'Блок «Для вашої ролі»'
+    };
+
+    let _widgetLayoutSaving = false;
+    let _settingsRecommendedPending = false;
+    let _settingsOrderTouched = false;
+    let _dashboardContextFingerprint = '';
+    let _widgetLayoutStatusTimer = null;
+    let _lastAnnouncedOrientation = '';
+    let _pageAlertShown = false;
+    let _dashboardRefreshing = false;
+    let _lastLayoutViewport = '';
+
+    function dashboardWidgetTier(widgetKey) {
+        if (KPI_WIDGET_TYPES.has(widgetKey)) return 'kpi';
+        if (AMBIENT_WIDGET_TYPES.has(widgetKey)) return 'ambient';
+        if (ACT_NOW_WIDGET_TYPES.has(widgetKey)) return 'now';
+        return 'role';
+    }
+
+    function isCardWidget(widgetKey) {
+        const tier = dashboardWidgetTier(widgetKey);
+        return tier === 'now' || tier === 'role';
+    }
+
+    // Out-of-the-box sets stay short: at most DEFAULT_CARD_LIMIT cards (strip and chips do not count).
+    function capDefaultDashboardWidgets(widgets) {
+        let cards = 0;
+        return widgets.filter(key => {
+            if (!isCardWidget(key)) return true;
+            cards += 1;
+            return cards <= DEFAULT_CARD_LIMIT;
+        });
+    }
+
+    function isMobileDashboardViewport() {
+        return Boolean(window.matchMedia?.(MOBILE_LAYOUT_QUERY).matches);
+    }
+
+    function renderSceneWidgetCard(widgetKey) {
         if (!WidgetRegistry.isKnown(widgetKey)) return '';
-        const def = { title: WidgetRegistry.title(widgetKey) };
+        const title = WidgetRegistry.title(widgetKey);
         const safeKey = escapeHtml(widgetKey);
         const size = getWidgetPresentationSize(widgetKey);
         return `
-            <section class="widget-card scene-tone-${escapeHtml(tone)}" data-widget="${safeKey}" data-widget-size="${escapeHtml(size)}">
+            <section class="widget-card" data-widget="${safeKey}" data-widget-size="${escapeHtml(size)}" data-widget-tier="${escapeHtml(dashboardWidgetTier(widgetKey))}" aria-labelledby="widget-title-${safeKey}">
                 <div class="widget-header">
-                    <button type="button" class="widget-drag-handle" title="Перетягніть віджет або змініть порядок клавішами зі стрілками" aria-label="Перемістити: ${escapeHtml(def.title)}" aria-describedby="dashboardWidgetHint">⠿</button>
-                    <h2 class="widget-title" tabindex="-1">
-                        <span class="widget-title-icon">${dashboardWidgetIcon(widgetKey)}</span>
-                        ${escapeHtml(def.title)}
-                    </h2>
-                    <div class="widget-actions">
-                        <button class="widget-action-btn" onclick="DashboardPage.refreshWidget('${escapeJsString(widgetKey)}')" title="Оновити" aria-label="Оновити">↻</button>
-                    </div>
-                </div>
-                <div class="widget-layout-controls">
-                    <button type="button" onclick="DashboardPage.moveLayoutWidget('${safeKey}', -1)" aria-label="Вище: ${escapeHtml(def.title)}">Вище</button>
-                    <button type="button" onclick="DashboardPage.moveLayoutWidget('${safeKey}', 1)" aria-label="Нижче: ${escapeHtml(def.title)}">Нижче</button>
-                    <label class="widget-layout-size">Розмір <select aria-label="Розмір: ${escapeHtml(def.title)}" onchange="DashboardPage.resizeLayoutWidget('${safeKey}', this.value)">
-                        ${[['standard', 'Звичайний'], ['wide', 'Широкий'], ['full', 'На всю ширину']].map(([value, label]) => '<option value="' + value + '"' + (size === value ? ' selected' : '') + '>' + label + '</option>').join('')}
-                    </select></label>
-                    <button type="button" onclick="DashboardPage.hideLayoutWidget('${safeKey}')">Приховати</button>
+                    <h3 class="widget-title" id="widget-title-${safeKey}" tabindex="-1">
+                        <span class="widget-title-icon" aria-hidden="true">${dashboardWidgetIcon(widgetKey)}</span>
+                        ${escapeHtml(title)}
+                    </h3>
                 </div>
                 <div class="widget-body" id="widget-${safeKey}">
                     <div class="widget-loading">Завантаження...</div>
@@ -734,147 +780,236 @@ const DashboardPage = (() => {
         `;
     }
 
-
     function recommendedLayoutMetadata(widgets) {
-        const priority = ['my_focus', 'nearest_event', 'quick_stats'];
         return {
             widgetSizes: Object.fromEntries(widgets.map(key => [key, WidgetRegistry.defaultSize(key)])),
-            mobileOrder: [...priority.filter(key => widgets.includes(key)), ...widgets.filter(key => !priority.includes(key))]
+            mobileOrder: [...MOBILE_NOW_PRIORITY.filter(key => widgets.includes(key)), ...widgets.filter(key => !MOBILE_NOW_PRIORITY.includes(key))]
         };
     }
 
-    function isRecommendedMobileLayout() {
-        return window.matchMedia?.('(max-width: 767px)').matches && Array.isArray(_config?.layout?.mobileOrder);
+    // Saved phone order (layout.mobileOrder) applies only on phones; desktop keeps the widget order.
+    function dashboardDisplayOrder(widgets) {
+        const mobileOrder = Array.isArray(_config?.layout?.mobileOrder) ? _config.layout.mobileOrder : null;
+        if (!mobileOrder || !isMobileDashboardViewport()) return widgets;
+        return [...mobileOrder.filter(key => widgets.includes(key)), ...widgets.filter(key => !mobileOrder.includes(key))];
     }
 
-    function syncDashboardMobileOrder(grid = document.getElementById('dashboardGrid')) {
-        if (!grid || !_config || _widgetLayoutSaving) return;
-        const widgets = normalizeDashboardWidgets(_config.widgets || []);
-        const order = isRecommendedMobileLayout()
-            ? [..._config.layout.mobileOrder.filter(key => widgets.includes(key)), ...widgets.filter(key => !_config.layout.mobileOrder.includes(key))]
-            : widgets;
-        restoreWidgetOrder(grid, order);
+    function roleTierStorageKey() {
+        return `${_dashboardSessionKey}:role-tier-expanded`;
     }
 
-    function toggleLayoutEditing() {
-        if (!isWidgetConfigReady()) return;
-        _layoutEditing = !_layoutEditing;
-        syncDashboardLayoutModeControls();
-        setWidgetLayoutStatus(_layoutEditing ? 'Перетягніть віджети або використайте «Вище / Нижче». Зміни зберігаються автоматично.' : '');
-    }
-
-    function syncDashboardLayoutModeControls() {
-        document.getElementById('dashboardGrid')?.classList.toggle('is-layout-editing', _layoutEditing);
-        const customizeButton = document.getElementById('dashboardCustomizeButton');
-        if (customizeButton) {
-            customizeButton.textContent = _layoutEditing ? 'Готово' : 'Налаштувати';
-            customizeButton.setAttribute('aria-pressed', String(_layoutEditing));
-            customizeButton.setAttribute('aria-label', _layoutEditing ? 'Завершити налаштування дашборду' : 'Відкрити налаштування дашборду');
-        }
-        const addButton = document.getElementById('dashboardAddWidgetButton');
-        if (addButton) addButton.hidden = !_layoutEditing;
-        const hint = document.getElementById('dashboardWidgetHint');
-        if (hint) hint.hidden = !_layoutEditing;
-    }
-
-    function moveLayoutWidget(key, offset) {
-        if (!_layoutEditing || _widgetLayoutSaving) return;
-        const grid = document.getElementById('dashboardGrid');
-        const cards = Array.from(grid?.querySelectorAll('.widget-card[data-widget]') || []);
-        const index = cards.findIndex(card => card.dataset.widget === key);
-        const target = cards[index + offset];
-        if (index < 0 || !target) return;
-        grid.insertBefore(cards[index], offset > 0 ? target.nextSibling : target);
-        persistWidgetGridOrder(grid);
-    }
-
-    async function saveLayoutChange(patch, restoreFocusKey) {
-        if (_widgetLayoutSaving || !isWidgetConfigReady()) return;
-        const previous = deepClone(_config);
-        const owner = dashboardConfigOwnerKey();
-        _widgetLayoutSaving = true;
-        setWidgetLayoutStatus('Зберігаємо вигляд…', 'saving');
+    function isRoleTierExpanded() {
         try {
-            const result = await saveDashboardConfig({ widgets: _config.widgets, ...patch, widgetsOnly: true });
-            if (owner !== dashboardConfigOwnerKey()) return;
-            if (!result?.success || result.staleLocalChanges) throw new Error(result?.error || 'Не вдалося зберегти вигляд');
-            renderWidgets();
-            setWidgetLayoutStatus('Вигляд збережено');
-        } catch (err) {
-            if (owner !== dashboardConfigOwnerKey()) return;
-            applyDashboardConfig(previous);
-            renderWidgets();
-            setWidgetLayoutStatus('Не збережено. Попередній вигляд відновлено — спробуйте ще раз.', 'error');
-        } finally {
-            _widgetLayoutSaving = false;
-            syncDashboardMobileOrder();
-            const card = Array.from(document.querySelectorAll('.widget-card[data-widget]')).find(item => item.dataset.widget === restoreFocusKey);
-            (card?.querySelector('.widget-layout-controls button') || document.getElementById('dashboardCustomizeButton'))?.focus({ preventScroll: true });
+            return localStorage.getItem(roleTierStorageKey()) === '1';
+        } catch {
+            return false;
         }
     }
 
-    function resizeLayoutWidget(key, value) {
-        if (!_layoutEditing || !canUseWidget(key) || !['standard', 'wide', 'full'].includes(value)) return;
-        return saveLayoutChange({ layout: { widgetSizes: { ...(_config.layout.widgetSizes || {}), [key]: value } } }, key);
+    function setRoleTierExpanded(expanded) {
+        try {
+            if (expanded) localStorage.setItem(roleTierStorageKey(), '1');
+            else localStorage.removeItem(roleTierStorageKey());
+        } catch { /* Private mode: the choice lasts until reload. */ }
     }
 
-    function hideLayoutWidget(key) {
-        if (!_layoutEditing || !canUseWidget(key)) return;
-        return saveLayoutChange({ widgets: _config.widgets.filter(item => item !== key) }, key);
+    function toggleRoleTier() {
+        const expanded = !isRoleTierExpanded();
+        const before = new Set(Array.from(document.querySelectorAll('#dashboardGrid [data-tier-grid="role"] > .widget-card[data-widget]')).map(card => card.dataset.widget));
+        setRoleTierExpanded(expanded);
+        renderWidgets();
+        if (expanded) {
+            const firstNew = Array.from(document.querySelectorAll('#dashboardGrid [data-tier-grid="role"] > .widget-card[data-widget]'))
+                .find(card => !before.has(card.dataset.widget));
+            (firstNew?.querySelector('.widget-title') || document.getElementById('dashboardRoleTierToggle'))?.focus({ preventScroll: false });
+        } else {
+            document.getElementById('dashboardRoleTierToggle')?.focus({ preventScroll: true });
+        }
     }
 
-    window.matchMedia?.('(max-width: 767px)').addEventListener?.('change', () => syncDashboardMobileOrder());
-
-    function clearDeferredWeather() {
-        _deferredWeather?.observer.disconnect();
-        _deferredWeather = null;
+    function renderTierSection(tier, cards, options = {}) {
+        const titles = { now: 'Зараз', role: 'Для вашої ролі' };
+        const titleId = `dashboardTier${tier === 'now' ? 'Now' : 'Role'}Title`;
+        const gridId = `dashboardTier${tier === 'now' ? 'Now' : 'Role'}Grid`;
+        const toggle = tier === 'role' && options.toggleLabel
+            ? `<button type="button" class="dashboard-tier-more" id="dashboardRoleTierToggle" aria-expanded="${options.expanded ? 'true' : 'false'}" aria-controls="${gridId}" onclick="DashboardPage.toggleRoleTier()">${escapeHtml(options.toggleLabel)}</button>`
+            : '';
+        return `
+            <section class="dashboard-tier dashboard-tier-${tier}" data-tier="${tier}" aria-labelledby="${titleId}">
+                <div class="dashboard-tier-head">
+                    <h2 class="dashboard-tier-title" id="${titleId}">${titles[tier]}</h2>
+                    ${options.count ? `<span class="dashboard-tier-count">${escapeHtml(formatUkrainianCount(options.count, ['віджет', 'віджети', 'віджетів']))}</span>` : ''}
+                </div>
+                <div class="dashboard-grid dashboard-widget-grid" id="${gridId}" data-tier-grid="${tier}"${cards.length ? '' : ' hidden'}>
+                    ${cards.map(key => renderSceneWidgetCard(key)).join('')}
+                </div>
+                ${toggle}
+            </section>
+        `;
     }
 
-    function renderFlatWidgetGrid(grid, options = {}) {
-        clearDeferredWeather();
-        grid.className = 'dashboard-grid dashboard-widget-grid' + (_layoutEditing ? ' is-layout-editing' : '');
-        syncDashboardLayoutModeControls();
-        const widgets = Array.isArray(options.widgetKeys)
+    function renderTieredWidgets(root, options = {}) {
+        root.className = 'dashboard-tiers';
+        _lastLayoutViewport = isMobileDashboardViewport() ? 'mobile' : 'desktop';
+        const widgets = (Array.isArray(options.widgetKeys)
             ? normalizeDashboardWidgets(options.widgetKeys)
-            : normalizeDashboardWidgets(_config.widgets || []);
-        grid.innerHTML = '';
-        let renderedCount = 0;
+            : normalizeDashboardWidgets(_config.widgets || [])).filter(key => canUseWidget(key));
+        const ordered = dashboardDisplayOrder(widgets);
+        const nowCards = ordered.filter(key => dashboardWidgetTier(key) === 'now');
+        const roleCards = ordered.filter(key => dashboardWidgetTier(key) === 'role');
+        const hydrate = options.hydrateData !== false;
 
-        for (const widgetKey of widgets) {
-            if (!canUseWidget(widgetKey)) continue;
-            grid.insertAdjacentHTML('beforeend', renderSceneWidgetCard(widgetKey, 'default'));
-            renderedCount += 1;
-            if (options.hydrateData === false) continue;
-            if (widgetKey === 'weather' && typeof IntersectionObserver === 'function') {
-                const card = grid.lastElementChild;
-                const container = card.querySelector('.widget-body');
-                const observer = new IntersectionObserver(entries => {
-                    if (!entries.some(entry => entry.isIntersecting)) return;
-                    if (_deferredWeather?.observer !== observer) return;
-                    clearDeferredWeather();
-                    if (container.isConnected) loadWidgetData(widgetKey, container);
-                }, { rootMargin: '160px 0px' });
-                _deferredWeather = { observer, container };
-                observer.observe(card);
-            } else {
-                loadWidgetData(widgetKey);
-            }
+        renderAmbientChips(widgets.filter(key => dashboardWidgetTier(key) === 'ambient'), { hydrate });
+        if (hydrate) headlessDashboardWidgetTypes().forEach(type => loadHeadlessWidget(type));
+
+        if (!nowCards.length && !roleCards.length) {
+            root.innerHTML = `
+                <div class="dashboard-grid dashboard-widget-grid">
+                    <div class="widget-empty">Оберіть потрібні віджети для свого робочого дня.<br><button type="button" class="dashboard-btn primary" onclick="DashboardPage.openWidgetManager()">Налаштувати</button></div>
+                </div>`;
+            return;
         }
 
-        if (renderedCount === 0) {
-            grid.innerHTML = '<div class="widget-empty">Оберіть потрібні віджети для свого робочого дня.<br><button type="button" class="dashboard-btn primary" onclick="DashboardPage.openWidgetManager()">Додати віджет</button></div>';
-        }
-        syncDashboardMobileOrder(grid);
-        initWidgetGridDragging(grid);
+        const expanded = isRoleTierExpanded();
+        const cap = ROLE_TIER_CAP[_lastLayoutViewport];
+        const visibleRole = expanded ? roleCards : roleCards.slice(0, cap);
+        const hiddenCount = roleCards.length - visibleRole.length;
+        let toggleLabel = '';
+        if (hiddenCount > 0) toggleLabel = `Ще ${formatUkrainianCount(hiddenCount, ['віджет', 'віджети', 'віджетів'])} →`;
+        else if (expanded && roleCards.length > cap) toggleLabel = 'Згорнути';
+
+        root.innerHTML = [
+            nowCards.length ? renderTierSection('now', nowCards) : '',
+            roleCards.length ? renderTierSection('role', visibleRole, { count: roleCards.length, expanded, toggleLabel }) : ''
+        ].join('');
+
+        if (!hydrate) return;
+        [...nowCards, ...visibleRole].forEach(widgetKey => loadWidgetData(widgetKey));
     }
 
-    let _widgetLayoutSaving = false;
-    let _layoutEditing = false;
-    let _settingsRecommendedPending = false;
-    let _dashboardContextFingerprint = '';
-    let _widgetLayoutStatusTimer = null;
-    let _widgetDragCleanup = null;
-    let _deferredWeather = null;
+    function onDashboardViewportChange() {
+        const viewport = isMobileDashboardViewport() ? 'mobile' : 'desktop';
+        if (viewport === _lastLayoutViewport || _widgetLayoutSaving || _dashboardConfigState !== 'ready') return;
+        renderWidgets();
+    }
+
+    window.matchMedia?.(MOBILE_LAYOUT_QUERY).addEventListener?.('change', onDashboardViewportChange);
+
+    // ── Headless widgets: KPI strip source and header chips ───────────────
+    function headlessDashboardWidgetTypes() {
+        const widgets = normalizeDashboardWidgets(_config?.widgets || []);
+        return widgets.filter(key => !isCardWidget(key) && canUseWidget(key));
+    }
+
+    function isHeadlessDashboardWidget(type) {
+        return headlessDashboardWidgetTypes().includes(type);
+    }
+
+    async function loadHeadlessWidget(type, options = {}) {
+        if (!isHeadlessDashboardWidget(type)) return { skipped: true };
+        const pending = WidgetData.loadWidget(type, { force: options.force === true });
+        if (dashboardWidgetTier(type) === 'ambient') renderAmbientChips();
+        const result = await pending;
+        if (dashboardWidgetTier(type) === 'ambient') renderAmbientChips();
+        else renderKpiStrip();
+        return result;
+    }
+
+    function ambientChipMarkup(type) {
+        const data = _widgetData[type];
+        const meta = _widgetDataMeta[type] || {};
+        const icon = `<span class="dashboard-ambient-icon" aria-hidden="true">${dashboardWidgetIcon(type)}</span>`;
+        if (!data || data.error) {
+            const failed = Boolean(meta.error || data?.error);
+            const label = type === 'weather' ? 'Погода' : 'Курс';
+            return `<li class="dashboard-ambient-chip" data-ambient="${escapeHtml(type)}" data-state="${failed ? 'error' : 'loading'}" title="${escapeHtml(failed ? `${label}: дані недоступні` : `${label}: завантаження`)}">${icon}<span>${escapeHtml(label)} ${failed ? '—' : '…'}</span></li>`;
+        }
+        if (type === 'weather') {
+            const temp = Number.isFinite(Number(data.temperature)) ? `${Math.round(Number(data.temperature))}°` : '—';
+            const details = `${data.city || 'Київ'} · вітер ${Number(data.windSpeed || 0)} км/г`;
+            return `<li class="dashboard-ambient-chip" data-ambient="weather" title="${escapeHtml(`Погода: ${details}`)}">${icon}<span><strong>${escapeHtml(temp)}</strong> <span class="dashboard-ambient-detail">${escapeHtml(data.city || 'Київ')}</span></span></li>`;
+        }
+        const rate = value => (Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value).toFixed(2) : '—');
+        return `<li class="dashboard-ambient-chip" data-ambient="currency" title="Курс НБУ, ₴">${icon}<span>USD <strong>${escapeHtml(rate(data.usd))}</strong> · EUR <strong>${escapeHtml(rate(data.eur))}</strong></span></li>`;
+    }
+
+    function renderAmbientChips(types = null) {
+        const list = document.getElementById('dashboardAmbientChips');
+        if (!list) return;
+        const ambient = Array.isArray(types) ? types : headlessDashboardWidgetTypes().filter(key => dashboardWidgetTier(key) === 'ambient');
+        list.hidden = ambient.length === 0;
+        list.innerHTML = ambient.map(ambientChipMarkup).join('');
+    }
+
+    function kpiFunnelInsights() {
+        const funnel = _widgetData.funnel || {};
+        return funnel.funnelInsights || funnel.meta?.funnelInsights || null;
+    }
+
+    function dashboardKpiItems() {
+        const items = [];
+        const businessContext = dashboardBusinessScopeKey().activeContext;
+        const quick = isHeadlessDashboardWidget('quick_stats') ? { data: _widgetData.quick_stats, enabled: true } : { enabled: false };
+        const focus = canUseWidget('my_focus') ? _widgetData.my_focus : undefined;
+        const add = (key, label, value, href, tone = '') => items.push({ key, label, value, href, tone });
+        const number = value => (Number.isFinite(Number(value)) && value !== null && value !== '' ? Number(value) : null);
+        if (quick.enabled) {
+            const stats = quick.data || {};
+            const links = stats.links || {};
+            add('bookings', 'Події сьогодні', number(stats.bookingsToday), links.bookingsToday || '/');
+            const unconfirmed = number(stats.unconfirmedBookings);
+            add('unconfirmed', 'Непідтверджені', unconfirmed, links.unconfirmedBookings || '/', unconfirmed > 0 ? 'warning' : '');
+        }
+        if (canUseWidget('my_focus')) {
+            add('my_tasks', 'Мої задачі', number(focus?.actionableCount), '/profile#myday');
+            const overdue = number(focus?.overdueCount);
+            add('overdue', 'Прострочені', overdue, dashboardHrefWithParams('/tasks', { dashboardFilter: 'my-overdue', businessContext }), overdue > 0 ? 'danger' : '');
+        }
+        if (canUseWidget('funnel')) {
+            const insights = kpiFunnelInsights();
+            add('leads_waiting', 'Ліди чекають дії', number(insights?.waitingAction), insights?.href || '/sales-funnel');
+        } else if (quick.enabled) {
+            const stats = quick.data || {};
+            add('cold_leads', 'Без контакту 48 год', number(stats.coldLeads), stats.links?.coldLeads || '/sales-funnel');
+        }
+        return items;
+    }
+
+    function renderKpiStrip() {
+        const strip = document.getElementById('dashboardKpiStrip');
+        if (!strip) return;
+        const items = dashboardKpiItems();
+        strip.hidden = items.length === 0;
+        strip.innerHTML = items.map(item => {
+            const value = item.value === null ? '—' : String(item.value);
+            const label = `${item.label}: ${item.value === null ? 'немає даних' : value}`;
+            return `<li><a class="dashboard-kpi" href="${escapeHtml(item.href)}" data-kpi="${escapeHtml(item.key)}"${item.tone ? ` data-tone="${escapeHtml(item.tone)}"` : ''} aria-label="${escapeHtml(label)}"><strong>${escapeHtml(value)}</strong><span>${escapeHtml(item.label)}</span></a></li>`;
+        }).join('');
+    }
+
+    // ── Page-level status (D-25) ──────────────────────────────────────────
+    function updateDashboardPageAlert() {
+        const alert = document.getElementById('dashboardPageAlert');
+        if (!alert) return;
+        const bodies = Array.from(document.querySelectorAll('#dashboardGrid .widget-card[data-widget] > .widget-body'));
+        const failed = bodies.filter(body => body.querySelector(':scope > .widget-state-error'));
+        const totalFailure = bodies.length > 0 && failed.length === bodies.length;
+        if (totalFailure && !_pageAlertShown) {
+            alert.innerHTML = 'Не вдалося оновити жоден віджет. Перевірте з’єднання і натисніть <button type="button" class="dashboard-btn" onclick="DashboardPage.refreshDashboard()">Оновити</button>';
+        }
+        if (!totalFailure) alert.textContent = '';
+        alert.hidden = !totalFailure;
+        _pageAlertShown = totalFailure;
+    }
+
+    function announceDayOrientation(orientation = {}) {
+        const announcer = document.getElementById('dashboardOrientationAnnouncer');
+        if (!announcer || orientation.tone === 'loading') return;
+        const text = String(orientation.title || '').trim();
+        if (!text || text === _lastAnnouncedOrientation) return;
+        _lastAnnouncedOrientation = text;
+        announcer.textContent = `Орієнтир дня: ${text}`;
+    }
 
     function setWidgetLayoutStatus(message, state = 'saved') {
         const status = document.getElementById('dashboardLayoutStatus');
@@ -892,133 +1027,6 @@ const DashboardPage = (() => {
                 _widgetLayoutStatusTimer = null;
             }, 1800) || null;
         }
-    }
-
-    function restoreWidgetOrder(grid, order) {
-        const focused = document.activeElement;
-        const cards = new Map(Array.from(grid.querySelectorAll('.widget-card[data-widget]'))
-            .map(card => [card.dataset.widget, card]));
-        order.forEach(key => { if (cards.has(key)) grid.appendChild(cards.get(key)); });
-        if (focused && grid.contains(focused)) focused.focus({ preventScroll: true });
-    }
-
-    async function persistWidgetGridOrder(grid) {
-        if (_widgetLayoutSaving) return;
-        const owner = dashboardConfigOwnerKey();
-        const mobile = isRecommendedMobileLayout();
-        const previous = [...(mobile ? _config.layout.mobileOrder : _config.widgets)];
-        const visible = Array.from(grid.querySelectorAll('.widget-card[data-widget]')).map(card => card.dataset.widget);
-        const visibleKeys = new Set(visible);
-        let position = 0;
-        // Keep widgets hidden by role preview in their original slots.
-        const next = previous.map(key => visibleKeys.has(key) ? visible[position++] : key);
-        if (next.every((key, index) => key === previous[index])) return;
-        _widgetLayoutSaving = true;
-        grid.setAttribute('aria-busy', 'true');
-        setWidgetLayoutStatus('Зберігаємо порядок…', 'saving');
-        try {
-            const result = await saveDashboardConfig({ widgets: mobile ? _config.widgets : next, layout: mobile ? { mobileOrder: next } : {}, widgetsOnly: true });
-            if (owner !== dashboardConfigOwnerKey()) return;
-            if (!result?.success) throw new Error(result?.error || 'Не вдалося зберегти порядок');
-            if (mobile) _config.layout.mobileOrder = next;
-            else _config.widgets = next;
-            setWidgetLayoutStatus('Порядок збережено');
-        } catch (err) {
-            if (owner !== dashboardConfigOwnerKey()) return;
-            if (mobile) _config.layout.mobileOrder = previous;
-            else _config.widgets = previous;
-            restoreWidgetOrder(grid, previous);
-            setWidgetLayoutStatus('Не збережено. Попередній порядок відновлено — спробуйте ще раз.', 'error');
-            notifyDashboardIssue(err.message || 'Не вдалося зберегти порядок віджетів');
-        } finally {
-            _widgetLayoutSaving = false;
-            grid.removeAttribute('aria-busy');
-        }
-    }
-
-    function initWidgetGridDragging(grid) {
-        grid.querySelectorAll('.widget-drag-handle').forEach(handle => {
-            handle.addEventListener('keydown', event => {
-                const offsets = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
-                if (!(event.key in offsets)) return;
-                event.preventDefault();
-                if (_widgetLayoutSaving || !_layoutEditing) return;
-                const card = handle.closest('.widget-card');
-                const cards = Array.from(grid.querySelectorAll('.widget-card[data-widget]'));
-                const index = cards.indexOf(card);
-                const target = cards[index + offsets[event.key]];
-                if (!target) return;
-                grid.insertBefore(card, offsets[event.key] > 0 ? target.nextSibling : target);
-                handle.focus({ preventScroll: true });
-                persistWidgetGridOrder(grid);
-            });
-            handle.addEventListener('pointerdown', event => {
-                if (event.button !== 0 || event.isPrimary === false || _widgetLayoutSaving || !_layoutEditing) return;
-                event.preventDefault();
-                _widgetDragCleanup?.();
-                const card = handle.closest('.widget-card');
-                const startX = event.clientX;
-                const startY = event.clientY;
-                const startScroll = window.scrollY;
-                let target = null;
-                let moved = false;
-                handle.focus({ preventScroll: true });
-                captureBoardPointerSafely(handle, event);
-                const move = current => {
-                    if (current.pointerId !== event.pointerId) return;
-                    const dx = current.clientX - startX;
-                    const dy = current.clientY - startY;
-                    if (!moved && Math.hypot(dx, dy) < 6) return;
-                    moved = true;
-                    card.classList.add('is-dragging');
-                    card.style.transform = `translate(${dx}px, ${dy + window.scrollY - startScroll}px)`;
-                    target?.classList.remove('is-drop-target');
-                    target = Array.from(grid.querySelectorAll('.widget-card[data-widget]')).find(other => {
-                        if (other === card) return false;
-                        const rect = other.getBoundingClientRect();
-                        return current.clientX >= rect.left && current.clientX <= rect.right
-                            && current.clientY >= rect.top && current.clientY <= rect.bottom;
-                    }) || null;
-                    target?.classList.add('is-drop-target');
-                    if (current.clientY > window.innerHeight - 60) window.scrollBy(0, 18);
-                    else if (current.clientY < 80) window.scrollBy(0, -18);
-                };
-                const cleanup = () => {
-                    card.classList.remove('is-dragging');
-                    card.style.removeProperty('transform');
-                    target?.classList.remove('is-drop-target');
-                    window.removeEventListener('pointermove', move);
-                    window.removeEventListener('pointerup', finish);
-                    window.removeEventListener('pointercancel', cancel);
-                    window.removeEventListener('keydown', escape);
-                    window.removeEventListener('blur', cleanup);
-                    handle.removeEventListener('lostpointercapture', cleanup);
-                    try {
-                        if (handle.hasPointerCapture?.(event.pointerId)) handle.releasePointerCapture(event.pointerId);
-                    } catch { /* The browser may already have released a cancelled pointer. */ }
-                    _widgetDragCleanup = null;
-                };
-                const finish = current => {
-                    if (current.pointerId !== event.pointerId) return;
-                    cleanup();
-                    if (!moved || !target) return;
-                    const cards = Array.from(grid.querySelectorAll('.widget-card[data-widget]'));
-                    const after = cards.indexOf(card) < cards.indexOf(target);
-                    grid.insertBefore(card, after ? target.nextSibling : target);
-                    handle.focus({ preventScroll: true });
-                    persistWidgetGridOrder(grid);
-                };
-                const cancel = current => { if (current.pointerId === event.pointerId) cleanup(); };
-                const escape = current => { if (current.key === 'Escape') cleanup(); };
-                _widgetDragCleanup = cleanup;
-                window.addEventListener('pointermove', move);
-                window.addEventListener('pointerup', finish);
-                window.addEventListener('pointercancel', cancel);
-                window.addEventListener('keydown', escape);
-                window.addEventListener('blur', cleanup);
-                handle.addEventListener('lostpointercapture', cleanup);
-            });
-        });
     }
 
     function getDashboardRolePreviewState() {
@@ -1166,21 +1174,11 @@ const DashboardPage = (() => {
         const grid = document.getElementById('dashboardGrid');
         if (!grid || !_config) return;
         _config = normalizeDashboardConfig(_config);
-        _widgetDragCleanup?.();
         updateDashboardRolePreviewControl();
-        renderFlatWidgetGrid(grid);
+        renderTieredWidgets(grid);
         renderDayOrientation();
         loadDayOrientationSources({ missingOnly: true });
         grid.removeAttribute('aria-hidden');
-    }
-
-    function captureBoardPointerSafely(target, event) {
-        if (!target || typeof target.setPointerCapture !== 'function' || event?.pointerId == null) return;
-        try {
-            target.setPointerCapture(event.pointerId);
-        } catch (err) {
-            console.warn('[dashboard:board] pointer capture skipped:', err);
-        }
     }
 
     function setDashboardRolePreview(role) {
@@ -1382,9 +1380,6 @@ const DashboardPage = (() => {
         }
     }
 
-
-
-
     function isDayOrientationSourceReady(type) {
         if (!canUseWidget(type) || !isWidgetDataFresh(type)) return false;
         const data = _widgetData[type];
@@ -1403,12 +1398,6 @@ const DashboardPage = (() => {
         if (!issues.length) return '';
         return `Не вдалося оновити: ${issues.join(', ')}.`;
     }
-
-
-
-
-
-
 
     function isBookingConfirmationActionable(status, label) {
         const value = String(status || label || '').trim().toLowerCase();
@@ -1600,7 +1589,8 @@ const DashboardPage = (() => {
         const action = orientation.action === 'refresh'
             ? `<button type="button" class="dashboard-day-orientation-action" onclick="DashboardPage.refreshDayOrientation(event)" ${_dashboardDayOrientationLoading ? 'disabled aria-busy="true"' : ''}>${_dashboardDayOrientationLoading ? 'Оновлюю…' : escapeHtml(orientation.cta || 'Оновити')}</button>`
             : `<a class="dashboard-day-orientation-action" href="${escapeHtml(orientation.href || '/dashboard')}">${escapeHtml(orientation.cta || 'Відкрити')}</a>`;
-        const note = orientation.note ? `<span class="dashboard-day-orientation-note">${escapeHtml(orientation.note)}</span>` : '';
+        // Source disclaimers sit behind an info tooltip instead of a permanent line (D-26).
+        const note = orientation.note ? `<span class="dashboard-info-tip"><button type="button" class="dashboard-info-tip-btn" aria-label="Чому так" aria-describedby="dashboardOrientationNote">i</button><span class="dashboard-info-tip-text" role="tooltip" id="dashboardOrientationNote">${escapeHtml(orientation.note)}</span></span>` : '';
         container.innerHTML = `
             <div class="dashboard-day-orientation-badge" aria-hidden="true">${escapeHtml(dashboardOrientationIcon(orientation))}</div>
             <div class="dashboard-day-orientation-main">
@@ -1609,11 +1599,13 @@ const DashboardPage = (() => {
                     <span class="dashboard-day-orientation-status" data-tone="${escapeHtml(orientation.tone || 'neutral')}">${escapeHtml(dashboardOrientationStatusLabel(orientation))}</span>
                 </div>
                 <strong>${escapeHtml(orientation.title || '')}</strong>
-                <span>${escapeHtml(orientation.reason || '')}</span>
-                ${note}
+                <span>${escapeHtml(orientation.reason || '')}${note}</span>
             </div>
             ${action}
         `;
+        announceDayOrientation(orientation);
+        renderKpiStrip();
+        updateDashboardPageAlert();
     }
 
     function checkDashboardDayBoundary(now = new Date()) {
@@ -1642,46 +1634,14 @@ const DashboardPage = (() => {
         _dashboardDayOrientationClock = clock || true;
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     function getSettingsOverlayState() {
         const widgets = Array.from(document.querySelectorAll('#settingsWidgetList .settings-widget-item.active'))
             .map(el => el.dataset.widget || '')
             .join('|');
-        return widgets;
+        const sizes = Array.from(document.querySelectorAll('#settingsWidgetList [data-settings-size]'))
+            .map(select => `${select.closest('.settings-widget-item')?.dataset.widget || ''}=${select.value}`)
+            .join('|');
+        return `${widgets}#${sizes}`;
     }
 
     function isSettingsOverlayDirty() {
@@ -1697,6 +1657,7 @@ const DashboardPage = (() => {
             overlay.remove();
             _settingsOverlayInitialState = '';
             _settingsRecommendedPending = false;
+            _settingsOrderTouched = false;
         };
 
         if (window.UnsafeDismissGuard) {
@@ -1758,16 +1719,26 @@ const DashboardPage = (() => {
         const widgetItems = sortedWidgets.map(([key, def]) => {
             const isActive = activeWidgets.includes(key);
             const order = isActive ? activeWidgets.indexOf(key) + 1 : '';
-            // Availability is decided by the server catalog (D-18); the client has no role thresholds.
-            const accessLabel = 'Доступно для вашої ролі';
-            return `<div class="settings-widget-item ${isActive ? 'active' : ''}" data-widget="${escapeHtml(key)}" data-widget-state="${isActive ? 'active' : 'inactive'}" data-widget-title="${escapeHtml(String(def.title || key).toLowerCase())}" data-widget-access="${escapeHtml(accessLabel)}" draggable="true">
-                <span class="settings-drag-handle" title="Перетягнути">⠿</span>
-                <span class="settings-widget-icon">${dashboardWidgetIcon(key)}</span>
+            // Availability is decided by the server catalog (D-18); the panel shows where the widget lands.
+            const placeLabel = TIER_LABELS[dashboardWidgetTier(key)];
+            const title = escapeHtml(def.title || key);
+            const size = getWidgetPresentationSize(key);
+            const sizeControl = isCardWidget(key)
+                ? `<label class="settings-widget-size"><span class="dashboard-sr-only">Розмір: ${title}</span><select data-settings-size onchange="DashboardPage.resizeSettingsWidget(this)">${[['standard', 'Звичайний'], ['wide', 'Широкий'], ['full', 'На всю ширину']].map(([value, label]) => `<option value="${value}"${size === value ? ' selected' : ''}>${label}</option>`).join('')}</select></label>`
+                : '';
+            return `<div class="settings-widget-item ${isActive ? 'active' : ''}" data-widget="${escapeHtml(key)}" data-widget-state="${isActive ? 'active' : 'inactive'}" data-widget-title="${escapeHtml(String(def.title || key).toLowerCase())}" data-widget-access="${escapeHtml(placeLabel)}" draggable="true">
+                <span class="settings-drag-handle" aria-hidden="true" title="Перетягнути">⠿</span>
+                <span class="settings-widget-icon" aria-hidden="true">${dashboardWidgetIcon(key)}</span>
                 <span class="settings-widget-main">
-                    <span class="settings-widget-name">${escapeHtml(def.title || key)}</span>
-                    <span class="settings-widget-meta">${isActive ? 'Показується на дашборді' : 'Приховано'} · ${escapeHtml(accessLabel)}</span>
+                    <span class="settings-widget-name">${title}</span>
+                    <span class="settings-widget-meta">${isActive ? 'Показується на дашборді' : 'Приховано'} · ${escapeHtml(placeLabel)}</span>
                 </span>
                 <span class="settings-widget-order" ${order ? '' : 'hidden'}>${order}</span>
+                <span class="settings-widget-move">
+                    <button type="button" class="settings-move-btn" onclick="DashboardPage.moveSettingsWidget(this, -1)" aria-label="Вище: ${title}">↑</button>
+                    <button type="button" class="settings-move-btn" onclick="DashboardPage.moveSettingsWidget(this, 1)" aria-label="Нижче: ${title}">↓</button>
+                </span>
+                ${sizeControl}
                 <label class="settings-toggle">
                     <input type="checkbox" aria-label="Показувати: ${escapeHtml(def.title || key)}" ${isActive ? 'checked' : ''} onchange="DashboardPage.toggleSettingsWidget(this)">
                     <span class="settings-toggle-slider"></span>
@@ -1787,8 +1758,8 @@ const DashboardPage = (() => {
         overlay.innerHTML = `
             <div class="settings-modal">
                 <div class="settings-modal-header">
-                    <h2>Налаштування дашборду</h2>
-                    <p>Оберіть потрібні віджети та їхній порядок на робочому екрані.</p>
+                    <h2>Налаштувати дашборд</h2>
+                    <p>Оберіть віджети, їхній порядок і розмір.</p>
                 </div>
                 <div class="settings-widget-list" id="settingsWidgetList">${widgetItems}</div>
                 <div class="settings-modal-footer">
@@ -1828,9 +1799,9 @@ const DashboardPage = (() => {
         if (header) {
             header.innerHTML = `
                 <div class="settings-modal-title">
-                    <span>Конструктор дашборду</span>
-                    <h2 id="settingsModalTitle">Налаштування дашборду</h2>
-                    <p>Увімкніть потрібні віджети. Порядок можна змінити тут або перетягуванням карток на дашборді.</p>
+                    <span>Мій дашборд</span>
+                    <h2 id="settingsModalTitle">Налаштувати дашборд</h2>
+                    <p>Увімкніть потрібні віджети, змініть порядок кнопками ↑ ↓ або перетягуванням і оберіть розмір картки. Порядок діє в межах блоку.</p>
                 </div>
                 <button type="button" class="settings-modal-close" onclick="DashboardPage.closeSettingsOverlay(false)" aria-label="Закрити">×</button>
             `;
@@ -1875,12 +1846,13 @@ const DashboardPage = (() => {
                 <div>
                     <span>Рекомендований вигляд</span>
                     <strong>Сьогодні для ролі «${escapeHtml(roleDisplayName(getEffectiveDashboardRole()))}»</strong>
-                    <p>Покаже орієнтир, фокус, найближчу подію, продажі та роботу команди з уже доступних віджетів.</p>
+                    <p>Набір вашої ролі з коробки: до ${DEFAULT_CARD_LIMIT} карток, ключові числа і чипи в шапці.</p>
                 </div>
                 <button type="button" class="dashboard-btn" onclick="DashboardPage.previewRecommendedDashboardLayout()">Показати зміни</button>
             </div>
             <div class="settings-recommend-preview" id="settingsRecommendedLayoutPreview" hidden></div>
             <div class="settings-widget-empty-state" id="settingsWidgetEmptyState" hidden>Нічого не знайдено</div>
+            <p class="dashboard-sr-only" id="settingsWidgetMoveStatus" role="status" aria-live="polite"></p>
         `;
         widgetPanel.insertBefore(widgetList, widgetPanel.querySelector('#settingsWidgetEmptyState'));
 
@@ -1992,6 +1964,28 @@ const DashboardPage = (() => {
         list.querySelector('.settings-widget-item.active')?.focus?.({ preventScroll: true });
     }
 
+    function moveSettingsWidget(button, offset) {
+        const item = button?.closest?.('.settings-widget-item');
+        const list = item?.parentElement;
+        if (!item || !list) return;
+        const items = Array.from(list.querySelectorAll('.settings-widget-item'));
+        const target = items[items.indexOf(item) + (offset < 0 ? -1 : 1)];
+        if (!target) return;
+        list.insertBefore(item, offset < 0 ? target : target.nextSibling);
+        _settingsOrderTouched = true;
+        updateSettingsWidgetSummary();
+        button.focus({ preventScroll: true });
+        const name = item.querySelector('.settings-widget-name')?.textContent || '';
+        const position = Array.from(list.querySelectorAll('.settings-widget-item')).indexOf(item) + 1;
+        const status = document.getElementById('settingsWidgetMoveStatus');
+        if (status) status.textContent = `${name}: позиція ${position}`;
+    }
+
+    function resizeSettingsWidget(select) {
+        if (!select || !['standard', 'wide', 'full'].includes(select.value)) return;
+        updateSettingsWidgetSummary();
+    }
+
     function filterSettingsWidgets() {
         const overlay = document.getElementById('settingsOverlay');
         const list = document.getElementById('settingsWidgetList');
@@ -2094,8 +2088,24 @@ const DashboardPage = (() => {
 
         list.addEventListener('drop', (e) => {
             e.preventDefault();
+            _settingsOrderTouched = true;
             updateSettingsWidgetSummary();
         });
+    }
+
+    function settingsLayoutPatch(list, widgets) {
+        if (_settingsRecommendedPending) return recommendedLayoutMetadata(widgets);
+        const widgetSizes = { ...safeObject(_config?.layout?.widgetSizes, {}) };
+        list.querySelectorAll('[data-settings-size]').forEach(select => {
+            const key = select.closest('.settings-widget-item')?.dataset.widget;
+            if (key && ['standard', 'wide', 'full'].includes(select.value)) widgetSizes[key] = select.value;
+        });
+        const patch = { widgetSizes };
+        const mobileOrder = Array.isArray(_config?.layout?.mobileOrder) ? _config.layout.mobileOrder : null;
+        // A deliberate reorder in the panel applies to phones too; a plain toggle keeps the phone order.
+        if (_settingsOrderTouched || !mobileOrder) patch.mobileOrder = [...widgets];
+        else patch.mobileOrder = [...mobileOrder.filter(key => widgets.includes(key)), ...widgets.filter(key => !mobileOrder.includes(key))];
+        return patch;
     }
 
     async function saveSettings() {
@@ -2116,7 +2126,8 @@ const DashboardPage = (() => {
         const selectedKeys = new Set(selected);
         const hiddenWidgets = (_config?.widgets || []).filter(key => !canUseWidget(key));
         const widgets = [...selectedKeys, ...hiddenWidgets.filter(key => !selectedKeys.has(key))];
-        const result = await saveDashboardConfig({ widgets, layout: _settingsRecommendedPending ? recommendedLayoutMetadata(widgets) : {}, widgetsOnly: true });
+        const layoutPatch = settingsLayoutPatch(list, widgets);
+        const result = await saveDashboardConfig({ widgets, layout: layoutPatch, widgetsOnly: true });
         _widgetLayoutSaving = false;
         if (!result?.success) {
             notifyDashboardIssue(result?.error || 'Не вдалося зберегти налаштування dashboard');
@@ -2128,7 +2139,9 @@ const DashboardPage = (() => {
         await closeSettingsOverlay(true);
 
         _config.widgets = widgets;
+        if (!result.appliedConfig) _config.layout = { ...safeObject(_config.layout, {}), ...layoutPatch };
         _settingsRecommendedPending = false;
+        _settingsOrderTouched = false;
         renderWidgets();
         setWidgetLayoutStatus('Віджети збережено');
     }
@@ -2455,6 +2468,10 @@ const DashboardPage = (() => {
 
     function refreshWidget(type, options = {}) {
         if (!type || !WidgetRegistry.isKnown(type)) return Promise.resolve([]);
+        if (isHeadlessDashboardWidget(type)) {
+            if (options.invalidate === false) return loadHeadlessWidget(type).then(result => [result]);
+            return loadHeadlessWidget(type, { force: true }).then(result => [result]);
+        }
         if (options.invalidate !== false) bumpWidgetInvalidation(type);
         const containers = dashboardWidgetContainers(type);
         if (!containers.length) return Promise.resolve([]);
@@ -2490,11 +2507,50 @@ const DashboardPage = (() => {
         if (document.hidden) return Promise.resolve([]);
         const staleTypes = visibleDashboardWidgetTypes()
             .filter(type => !isWidgetDataFresh(type, dashboardWidgetRequestContext(type).key));
-        return Promise.allSettled(staleTypes.map(type => {
-            const container = dashboardWidgetContainers(type)[0];
-            if (container === _deferredWeather?.container) return Promise.resolve();
-            return container ? loadWidgetData(type, container) : Promise.resolve();
-        }));
+        const staleHeadless = headlessDashboardWidgetTypes()
+            .filter(type => !isWidgetDataFresh(type, dashboardWidgetRequestContext(type).key));
+        return Promise.allSettled([
+            ...staleTypes.map(type => {
+                const container = dashboardWidgetContainers(type)[0];
+                return container ? loadWidgetData(type, container) : Promise.resolve();
+            }),
+            ...staleHeadless.map(type => loadHeadlessWidget(type))
+        ]);
+    }
+
+    // One page-level refresh instead of a ↻ on every card (D-26).
+    async function refreshDashboard() {
+        if (_dashboardRefreshing || _dashboardConfigState !== 'ready') return;
+        const button = document.getElementById('dashboardRefreshButton');
+        _dashboardRefreshing = true;
+        if (button) {
+            // aria-disabled keeps keyboard focus on the button (disabled would drop it).
+            button.setAttribute('aria-disabled', 'true');
+            button.setAttribute('aria-busy', 'true');
+            button.textContent = 'Оновлюю…';
+        }
+        try {
+            const orientationSources = document.getElementById('dashboardDayOrientation')
+                ? DAY_ORIENTATION_SOURCE_TYPES.filter(type => canUseWidget(type))
+                : [];
+            orientationSources.forEach(type => bumpWidgetInvalidation(type));
+            const orientationSourceSet = new Set(orientationSources);
+            const cardTypes = visibleDashboardWidgetTypes().filter(type => !isHeadlessDashboardWidget(type));
+            await Promise.allSettled([
+                ...cardTypes.map(type => refreshWidget(type, { invalidate: !orientationSourceSet.has(type) })),
+                ...headlessDashboardWidgetTypes().map(type => loadHeadlessWidget(type, { force: true })),
+                orientationSources.length ? loadDayOrientationSources({ missingOnly: false, force: false }) : Promise.resolve()
+            ]);
+            setWidgetLayoutStatus('Дані оновлено');
+        } finally {
+            _dashboardRefreshing = false;
+            if (button) {
+                button.removeAttribute('aria-disabled');
+                button.removeAttribute('aria-busy');
+                button.textContent = 'Оновити';
+            }
+            renderDayOrientation();
+        }
     }
 
     function dashboardConfigOwnerKey() {
@@ -2522,7 +2578,6 @@ const DashboardPage = (() => {
         invalidateWidgetData('all');
         renderGreeting();
         if (previousOwner && previousOwner !== dashboardConfigOwnerKey()) {
-            _widgetDragCleanup?.();
             return loadConfig();
         }
         // The shared user setter also fires during bootstrap, before permissions/config hydrate.
@@ -2538,9 +2593,6 @@ const DashboardPage = (() => {
         invalidateDashboardTaskDetails();
         return handleDashboardContextChanged();
     }
-
-
-
 
     window.addEventListener('rolePreviewChanged', () => {
         handleDashboardLegacyContextChanged();
@@ -2589,7 +2641,10 @@ const DashboardPage = (() => {
 
     return {
         init,
-        toggleLayoutEditing, moveLayoutWidget, resizeLayoutWidget, hideLayoutWidget,
+        refreshDashboard,
+        toggleRoleTier,
+        moveSettingsWidget,
+        resizeSettingsWidget,
         completeFocusTask,
         focusDashboardTask,
         snoozeDashboardTask,

@@ -28,6 +28,12 @@ function instrumentDashboardSource() {
         refreshDayOrientation,
         buildDayOrientation,
         checkDashboardDayBoundary,
+        refreshDashboard,
+        toggleRoleTier,
+        openSettings,
+        saveSettings,
+        moveSettingsWidget,
+        getConfig() { return JSON.parse(JSON.stringify(_config)); },
         getConfigWidgets() { return [...(_config?.widgets || [])]; },
         getWidgetData(type) { return _widgetData[type]; },
         getWidgetMeta(type) { return _widgetDataMeta[type]; },
@@ -93,6 +99,12 @@ function widgetItem(id, widgetType, x = 20) {
 
 function loadDashboardHarness(options = {}) {
     const dom = new JSDOM(`<!doctype html><html><body>
+        <button type="button" id="dashboardRefreshButton">Оновити</button>
+        <ul id="dashboardAmbientChips" hidden></ul>
+        <ul id="dashboardKpiStrip" hidden></ul>
+        <p id="dashboardOrientationAnnouncer" role="status" aria-live="polite"></p>
+        <div id="dashboardPageAlert" role="alert" hidden></div>
+        <span id="dashboardLayoutStatus" role="status" aria-live="polite"></span>
         <div id="dashboardGrid"></div>
     </body></html>`, {
         url: 'http://localhost/dashboard',
@@ -131,6 +143,7 @@ function loadDashboardHarness(options = {}) {
         scope: () => ({ mode: 'single', activeContext: business, selectedContexts: [business] }),
         apiUrl: url => `${url}${url.includes('?') ? '&' : '?'}businessContext=${business}`
     };
+    dom.window.matchMedia = () => ({ matches: options.mobile === true, addEventListener() {}, removeEventListener() {} });
     dom.window.localStorage.setItem('pzp_token', 'test-token');
     dom.window.localStorage.setItem('pzp_auth_session_generation', sessionGeneration);
     dom.window.setTimeout = () => 0;
@@ -561,9 +574,19 @@ test('default dashboard composition comes from the server catalog and gives key 
     harness.api.renderWidgets();
     await flushHydration();
 
-    const cards = [...harness.dom.window.document.querySelectorAll('#dashboardGrid > .widget-card[data-widget]')];
-    assert.deepEqual(cards.map(card => card.dataset.widget), catalog.defaults, 'no client-side default set');
+    // The server defaults decide the set; the page only caps cards at 8 and places them in tiers (D-22).
+    const nowTier = new Set(['my_focus', 'tasks', 'alerts', 'exceptions', 'event_risk_summary', 'day', 'nearest_event', 'afisha']);
+    const headless = new Set(['quick_stats', 'weather', 'currency']);
+    const cardDefaults = catalog.defaults.filter(type => !headless.has(type));
+    assert.ok(cardDefaults.length <= 8, 'admin defaults stay within the card cap');
+    const cards = [...harness.dom.window.document.querySelectorAll('#dashboardGrid .widget-card[data-widget]')];
+    assert.deepEqual(cards.map(card => card.dataset.widget), [
+        ...cardDefaults.filter(type => nowTier.has(type)),
+        ...cardDefaults.filter(type => !nowTier.has(type)).slice(0, 6)
+    ], 'no client-side default set');
     assert.deepEqual(JSON.parse(JSON.stringify(harness.api.getConfigWidgets())), catalog.defaults);
+    const chips = [...harness.dom.window.document.querySelectorAll('#dashboardAmbientChips [data-ambient]')].map(chip => chip.dataset.ambient);
+    assert.deepEqual(chips, catalog.defaults.filter(type => type === 'weather' || type === 'currency'));
     for (const card of cards) {
         const entry = catalog.registry.find(item => item.type === card.dataset.widget);
         assert.equal(card.dataset.widgetSize, entry.defaultSize, card.dataset.widget);
@@ -618,7 +641,9 @@ test('saved legacy board data renders one visible widget-grid container and repe
     const counts = widgetRequestCounts(harness.requests);
     assert.equal(counts['/api/dashboard/widgets/weather?businessContext=event_genix'], 1);
     assert.equal(counts['/api/dashboard/widgets/funnel?businessContext=event_genix'] || 0, 0);
-    assert.equal(harness.dom.window.document.querySelectorAll('#dashboardGrid [data-widget="weather"]').length, 1);
+    // Weather is an ambient header chip (D-22 tier 4), not a card.
+    assert.equal(harness.dom.window.document.querySelectorAll('#dashboardGrid [data-widget="weather"]').length, 0);
+    assert.equal(harness.dom.window.document.querySelectorAll('#dashboardAmbientChips [data-ambient="weather"]').length, 1);
     assert.equal(harness.dom.window.document.querySelectorAll('[data-widget-type="weather"] .board-widget-live').length, 0);
     harness.dom.window.close();
 });
@@ -643,11 +668,9 @@ test('explicit refresh updates visible widget-grid container through one fresh r
 
     const weatherRequests = harness.requests.filter(url => url.includes('/widgets/weather'));
     assert.equal(weatherRequests.length, 2, 'initial hydration plus one explicit refresh');
-    const containers = [
-        harness.dom.window.document.getElementById('widget-weather')
-    ].filter(Boolean);
-    assert.equal(containers.length, 1);
-    containers.forEach(container => assert.match(container.textContent, /22°/));
+    const chip = harness.dom.window.document.querySelector('#dashboardAmbientChips [data-ambient="weather"]');
+    assert.ok(chip);
+    assert.match(chip.textContent, /22°/);
     harness.dom.window.close();
 });
 
@@ -1206,4 +1229,202 @@ test('day orientation refreshes from hidden source widgets after completing a fo
     assert.ok(counts['/api/dashboard/widgets/funnel?businessContext=event_genix'] >= 2);
     assert.equal(JSON.stringify(harness.api.getConfigWidgets()), '[]');
     harness.dom.window.close();
+});
+
+// ── Layout stream (D-22, D-25, D-26, D-28, D-30) ─────────────────────────
+
+function cardsIn(harness, selector = '#dashboardGrid') {
+    return [...harness.dom.window.document.querySelectorAll(`${selector} .widget-card[data-widget]`)].map(card => card.dataset.widget);
+}
+
+test('cards sit in «Зараз» and role tiers; the role tier caps at 6 with «Ще N →» and loads hidden cards only on demand (D-22)', async () => {
+    const harness = loadDashboardHarness();
+    harness.dom.window.resolveCapability = () => ({ allowed: true, source: 'role' });
+    const roleWidgets = ['team_tasks', 'my_schedule', 'leads_new', 'funnel', 'team_online', 'staff_today', 'reports_today', 'announcements'];
+    harness.api.setConfig({ widgets: ['my_focus', ...roleWidgets, 'alerts'], layout: {} });
+    harness.api.renderWidgets();
+    await flushHydration();
+
+    assert.deepEqual(cardsIn(harness, '[data-tier="now"]'), ['my_focus', 'alerts']);
+    assert.deepEqual(cardsIn(harness, '[data-tier="role"]'), roleWidgets.slice(0, 6));
+    const toggle = harness.dom.window.document.getElementById('dashboardRoleTierToggle');
+    assert.equal(toggle.textContent, 'Ще 2 віджети →');
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    let counts = widgetRequestCounts(harness.requests);
+    assert.equal(counts['/api/dashboard/widgets/reports_today?businessContext=event_genix'] || 0, 0, 'hidden cards make no request');
+    assert.equal(counts['/api/dashboard/widgets/announcements?businessContext=event_genix'] || 0, 0);
+
+    harness.api.toggleRoleTier();
+    await flushHydration();
+    assert.deepEqual(cardsIn(harness, '[data-tier="role"]'), roleWidgets);
+    assert.equal(harness.dom.window.document.getElementById('dashboardRoleTierToggle').textContent, 'Згорнути');
+    counts = widgetRequestCounts(harness.requests);
+    assert.equal(counts['/api/dashboard/widgets/reports_today?businessContext=event_genix'], 1);
+    assert.equal(counts['/api/dashboard/widgets/my_focus?businessContext=event_genix'], 1, 'expanding reuses fresh data of visible cards');
+    harness.dom.window.close();
+});
+
+test('on phones the role tier starts collapsed and «Зараз» follows the phone priority (D-22)', async () => {
+    const harness = loadDashboardHarness({ mobile: true });
+    harness.dom.window.resolveCapability = () => ({ allowed: true, source: 'role' });
+    harness.api.setConfig({ widgets: ['nearest_event', 'alerts', 'team_tasks', 'my_focus', 'my_schedule'], layout: {} });
+    harness.api.renderWidgets();
+    await flushHydration();
+
+    assert.deepEqual(cardsIn(harness, '[data-tier="now"]'), ['nearest_event', 'alerts', 'my_focus'], 'without a saved phone order the user order stays');
+    assert.deepEqual(cardsIn(harness, '[data-tier="role"]'), []);
+    assert.equal(harness.dom.window.document.getElementById('dashboardTierRoleGrid').hidden, true);
+    assert.equal(harness.dom.window.document.getElementById('dashboardRoleTierToggle').textContent, 'Ще 2 віджети →');
+    harness.dom.window.close();
+
+    const recommended = loadDashboardHarness({ mobile: true });
+    recommended.api.setConfig({ widgets: ['nearest_event', 'alerts', 'my_focus'], layout: { mobileOrder: ['my_focus', 'alerts', 'nearest_event'] } });
+    recommended.api.renderWidgets();
+    await flushHydration();
+    assert.deepEqual(cardsIn(recommended, '[data-tier="now"]'), ['my_focus', 'alerts', 'nearest_event']);
+    recommended.dom.window.close();
+});
+
+test('default sets keep at most 8 cards; the KPI source and chips do not count (D-22)', async () => {
+    const many = ['quick_stats', 'weather', 'currency', 'my_focus', 'alerts', 'exceptions', 'nearest_event', 'team_tasks', 'funnel', 'leads_new', 'my_schedule', 'team_online', 'staff_today'];
+    const source = fs.readFileSync(path.join(ROOT, 'js', 'dashboard-page.js'), 'utf8');
+    assert.match(source, /const DEFAULT_CARD_LIMIT = 8;/);
+    assert.match(source, /return capDefaultDashboardWidgets\(normalizeDashboardWidgets\(WidgetRegistry\.roleDefaults\(role\)\)/);
+    const sandbox = { result: null };
+    const capSource = source.slice(source.indexOf('    function dashboardWidgetTier('), source.indexOf('    function isMobileDashboardViewport('));
+    vm.runInNewContext(`
+        const KPI_WIDGET_TYPES = new Set(['quick_stats']);
+        const AMBIENT_WIDGET_TYPES = new Set(['weather', 'currency']);
+        const ACT_NOW_WIDGET_TYPES = new Set(['my_focus', 'tasks', 'alerts', 'exceptions', 'event_risk_summary', 'day', 'nearest_event', 'afisha']);
+        const DEFAULT_CARD_LIMIT = 8;
+        ${capSource}
+        result = capDefaultDashboardWidgets(${JSON.stringify(many)});
+    `, sandbox);
+    assert.deepEqual(JSON.parse(JSON.stringify(sandbox.result)), many.slice(0, 11), 'quick_stats, weather, currency + the first 8 cards');
+});
+
+test('KPI strip reuses quick_stats and orientation data: each number is a link, no quick_stats card, one request (D-22)', async () => {
+    const harness = loadDashboardHarness();
+    addDayOrientationContainer(harness);
+    harness.dom.window.DashboardWidgets.registry.setCatalog({
+        registry: ['quick_stats', 'my_focus', 'funnel', 'team_tasks'].map(type => ({ type, title: type, defaultSize: 'standard', sizes: ['standard'], available: true })),
+        roleDefaults: {}, defaults: [], retired: []
+    });
+    harness.setFetchImplementation(async url => {
+        if (url.includes('/widgets/quick_stats')) return response({
+            bookingsToday: 5, unconfirmedBookings: 2, coldLeads: 3,
+            links: { bookingsToday: '/?date=2026-12-13', unconfirmedBookings: '/?date=2026-12-13&highlight=9' }
+        });
+        if (url.includes('/widgets/my_focus')) return response({ tasks: [], overdueCount: 1, waitingCount: 0, actionableCount: 4 });
+        if (url.includes('/widgets/funnel')) return response({ funnelInsights: { waitingAction: 7, href: '/sales-funnel?attention=1' }, meta: { funnelInsights: { waitingAction: 7 } } });
+        return response({ tasks: [] });
+    });
+    harness.api.setConfig({ widgets: ['quick_stats', 'team_tasks'], layout: {} });
+    harness.api.renderWidgets();
+    await flushHydration();
+    await flushHydration();
+
+    assert.equal(harness.dom.window.document.querySelector('#dashboardGrid [data-widget="quick_stats"]'), null);
+    const kpis = [...harness.dom.window.document.querySelectorAll('#dashboardKpiStrip a.dashboard-kpi')];
+    assert.deepEqual(kpis.map(link => [link.dataset.kpi, link.querySelector('strong').textContent, link.getAttribute('href')]), [
+        ['bookings', '5', '/?date=2026-12-13'],
+        ['unconfirmed', '2', '/?date=2026-12-13&highlight=9'],
+        ['my_tasks', '4', '/profile#myday'],
+        ['overdue', '1', '/tasks?dashboardFilter=my-overdue&businessContext=event_genix'],
+        ['leads_waiting', '7', '/sales-funnel?attention=1']
+    ]);
+    assert.equal(harness.dom.window.document.getElementById('dashboardKpiStrip').hidden, false);
+    const counts = widgetRequestCounts(harness.requests);
+    assert.equal(counts['/api/dashboard/widgets/quick_stats?businessContext=event_genix'], 1);
+    assert.equal(counts['/api/dashboard/widgets/my_focus?businessContext=event_genix'], 1);
+    harness.dom.window.close();
+});
+
+test('one page refresh reloads each visible widget, chip and orientation source exactly once (D-26)', async () => {
+    const harness = loadDashboardHarness();
+    addDayOrientationContainer(harness);
+    harness.api.setConfig({ widgets: ['my_focus', 'team_tasks', 'weather', 'quick_stats'], layout: {} });
+    harness.api.renderWidgets();
+    await flushHydration();
+    const before = harness.requests.length;
+
+    await harness.api.refreshDashboard();
+    await flushHydration();
+
+    const refreshed = widgetRequestCounts(harness.requests.slice(before));
+    for (const [key, count] of Object.entries(refreshed)) assert.equal(count, 1, `${key} refreshed once`);
+    for (const type of ['my_focus', 'team_tasks', 'weather', 'quick_stats']) {
+        assert.equal(refreshed[`/api/dashboard/widgets/${type}?businessContext=event_genix`], 1, type);
+    }
+    assert.equal(harness.dom.window.document.querySelectorAll('#dashboardGrid .widget-action-btn').length, 0, 'no ↻ on cards');
+    assert.equal(harness.dom.window.document.getElementById('dashboardRefreshButton').hasAttribute('aria-disabled'), false);
+    harness.dom.window.close();
+});
+
+test('freshness shows only for stale data and widget errors are not live alerts (D-25, D-26)', async () => {
+    const harness = loadDashboardHarness();
+    const doc = harness.dom.window.document;
+    const box = doc.createElement('div');
+    doc.body.appendChild(box);
+    const data = harness.dom.window.DashboardWidgets.data;
+    data.renderData('team_tasks', { tasks: [] }, box, { fetchedAt: Date.now() });
+    assert.equal(box.querySelector('.widget-refresh-meta'), null);
+    data.renderData('team_tasks', { tasks: [] }, box, { fetchedAt: Date.now(), stale: true });
+    assert.match(box.querySelector('.widget-refresh-meta').textContent, /Оновлено/);
+    assert.doesNotMatch(data.stateMarkup('team_tasks', 'error'), /role="alert"/);
+    assert.doesNotMatch(data.stateMarkup('team_tasks', 'denied'), /role="alert"/);
+    assert.match(data.stateMarkup('team_tasks', 'loading'), /aria-busy="true"/);
+    harness.dom.window.close();
+});
+
+test('one page-level alert appears only when every visible widget failed (D-25)', async () => {
+    const harness = loadDashboardHarness();
+    addDayOrientationContainer(harness);
+    harness.setFetchImplementation(async () => response({}, { ok: false, status: 503 }));
+    harness.api.setConfig({ widgets: ['team_tasks', 'my_schedule'], layout: {} });
+    harness.api.renderWidgets();
+    await flushHydration();
+    await flushHydration();
+
+    const alert = harness.dom.window.document.getElementById('dashboardPageAlert');
+    assert.equal(alert.hidden, false);
+    assert.match(alert.textContent, /Не вдалося оновити жоден віджет/);
+    assert.equal(harness.dom.window.document.querySelectorAll('#dashboardGrid [role="alert"]').length, 0);
+
+    harness.setFetchImplementation(async () => response({ tasks: [], shifts: [] }));
+    await harness.api.refreshWidget('team_tasks');
+    await flushHydration();
+    assert.equal(alert.hidden, true, 'a partial failure is not a page alert');
+    harness.dom.window.close();
+});
+
+test('orientation announces only when its title changes, and the source note is an info tooltip (D-25, D-26)', async () => {
+    const harness = loadDashboardHarness();
+    const section = addDayOrientationContainer(harness);
+    section.removeAttribute('role');
+    const announcer = harness.dom.window.document.getElementById('dashboardOrientationAnnouncer');
+    harness.api.setConfig({ widgets: [], layout: {} });
+
+    harness.api.renderDayOrientation();
+    const first = announcer.textContent;
+    assert.match(first, /^Орієнтир дня: /);
+    announcer.textContent = '';
+    harness.api.renderDayOrientation();
+    assert.equal(announcer.textContent, '', 'same title is not announced again');
+    assert.equal(section.hasAttribute('aria-live'), false);
+
+    const tip = section.querySelector('.dashboard-info-tip [role="tooltip"]');
+    if (tip) {
+        assert.equal(section.querySelector('.dashboard-info-tip-btn').getAttribute('aria-describedby'), tip.id);
+        assert.equal(section.querySelector('.dashboard-day-orientation-note'), null);
+    }
+    harness.dom.window.close();
+});
+
+test('DecisionScreen no longer blocks the widget bootstrap (D-30)', () => {
+    const source = fs.readFileSync(path.join(ROOT, 'js', 'dashboard-page.js'), 'utf8');
+    const init = source.slice(source.indexOf('    async function runDashboardInit()'), source.indexOf('    function revealDashboardShell()'));
+    assert.doesNotMatch(init, /await DecisionScreen\.init\(\)/);
+    assert.match(init, /\.then\(\(\) => DecisionScreen\.init\(\)\)/);
+    assert.ok(init.indexOf('DecisionScreen.init') < init.indexOf('await loadConfig()'), 'decisions start in parallel with the config');
 });

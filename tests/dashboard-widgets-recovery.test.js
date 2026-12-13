@@ -7,15 +7,14 @@ const { JSDOM } = require('jsdom');
 const { runDashboardWidgetScripts, dashboardWidgetSourceText } = require('./helpers/dashboard-widget-scripts');
 const { buildDashboardWidgetCatalog } = require('../services/dashboardSignals');
 const { DEFAULT_WIDGETS, getDefaultWidgets } = require('../config/roles');
+const { accessibleDashboardWidgets, canAccessDashboardWidget } = require('../services/dashboardWidgetAccess');
 
-// The real /api/dashboard/config widget catalog for a creator account (D-18).
-const CREATOR_CATALOG = JSON.parse(JSON.stringify(buildDashboardWidgetCatalog({
-    role: 'creator', defaultWidgetsByRole: DEFAULT_WIDGETS, getDefaultWidgets, canAccess: () => true
-})));
-const { accessibleDashboardWidgets } = require('../services/dashboardWidgetAccess');
-
-// GET /api/dashboard/config carries the server widget rights (AC-24).
+// GET /api/dashboard/config carries the server widget rights (AC-24) and the widget catalog (D-18).
 const CREATOR_WIDGET_ACCESS = accessibleDashboardWidgets({ role: 'creator' });
+const CREATOR_CATALOG = JSON.parse(JSON.stringify(buildDashboardWidgetCatalog({
+    role: 'creator', defaultWidgetsByRole: DEFAULT_WIDGETS, getDefaultWidgets,
+    canAccess: type => canAccessDashboardWidget({ role: 'creator' }, type)
+})));
 
 const ROOT = path.join(__dirname, '..');
 
@@ -74,6 +73,7 @@ test('dashboard keeps the widget manager and live registry; retired widgets are 
     // personal_tasker is retired on the server (П-9): accepted type, retired state, no SQL.
     assert.match(read('services/dashboardSignals.js'), /'personal_tasker'/);
     assert.match(routes, /isRetiredDashboardWidget\(type\)/);
+    assert.match(routes, /canAccessDashboardWidget\(req\.user, type\)/);
 
     assert.doesNotMatch(pageJs, /function renderPersonalTasker|function openPersonalTaskerFullscreen/);
     assert.match(css, /\.widget-card/);
@@ -142,7 +142,7 @@ async function openWidgetWorkspace(options = {}) {
                 const response = await options.load();
                 if (response) return response;
             }
-            return { ok: true, json: async () => ({ success: true, config: structuredClone(storedConfig), widgetCatalog: structuredClone(CREATOR_CATALOG), widgetAccess: CREATOR_WIDGET_ACCESS }) };
+            return { ok: true, json: async () => ({ success: true, config: structuredClone(storedConfig), widgetAccess: CREATOR_WIDGET_ACCESS, widgetCatalog: structuredClone(CREATOR_CATALOG) }) };
         }
         assert.match(String(url), /^\/api\/dashboard\/widgets\//);
         return { ok: true, json: async () => ({ success: true, data: {} }) };

@@ -152,11 +152,13 @@ test('dashboard widget gating mirrors services/dashboardWidgetAccess.js', () => 
     const literal = sliceBetween(source, 'const DASHBOARD_WIDGET_CAPABILITIES = Object.freeze(', ');\n');
     const clientMap = vm.runInNewContext(`(${literal.replace('const DASHBOARD_WIDGET_CAPABILITIES = Object.freeze(', '')})`);
     assert.deepEqual({ ...clientMap }, { ...DASHBOARD_WIDGET_CAPABILITIES });
-    // D-18: widget titles and sizes come from the server catalog; every catalog widget has a server right.
-    const { DASHBOARD_WIDGET_REGISTRY } = require('../services/dashboardSignals');
-    assert.doesNotMatch(source, /minRole/);
-    for (const entry of DASHBOARD_WIDGET_REGISTRY) {
-        assert.ok(Object.prototype.hasOwnProperty.call(DASHBOARD_WIDGET_CAPABILITIES, entry.type), `${entry.type} must have a server right`);
+    // D-36/D-18: widget renderers register in js/dashboard-widgets/ and titles come from the server
+    // catalog, so every registered widget type must have a server right.
+    const widgetSources = fs.readdirSync(path.join(ROOT, 'js/dashboard-widgets'))
+        .map(file => read(`js/dashboard-widgets/${file}`)).join('\n');
+    assert.doesNotMatch(widgetSources, /minRole/);
+    for (const key of widgetSources.matchAll(/DW\.registry\.register\('([a-z_]+)'/g)) {
+        assert.ok(Object.prototype.hasOwnProperty.call(DASHBOARD_WIDGET_CAPABILITIES, key[1]), `${key[1]} must have a server right`);
     }
     assert.doesNotMatch(source, /roleMeetsMinRole|ROLE_LEVEL\[/);
     assert.match(source, /setDashboardWidgetAccess\(data\.widgetAccess\);/);

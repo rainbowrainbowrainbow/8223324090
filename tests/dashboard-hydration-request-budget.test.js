@@ -563,7 +563,10 @@ test('default dashboard composition comes from the server catalog and gives key 
     const { buildDashboardWidgetCatalog } = require('../services/dashboardSignals');
     const { DEFAULT_WIDGETS, getDefaultWidgets } = require('../config/roles');
     const { canAccessDashboardWidget } = require('../services/dashboardWidgetAccess');
-    const catalog = buildDashboardWidgetCatalog({ role: 'admin', defaultWidgetsByRole: DEFAULT_WIDGETS, getDefaultWidgets, canAccess: type => canAccessDashboardWidget({ role: 'admin' }, type) });
+    const catalog = buildDashboardWidgetCatalog({
+        role: 'admin', defaultWidgetsByRole: DEFAULT_WIDGETS, getDefaultWidgets,
+        canAccess: type => canAccessDashboardWidget({ role: 'admin' }, type)
+    });
     harness.dom.window.DashboardWidgets.registry.setCatalog(JSON.parse(JSON.stringify(catalog)));
     harness.api.setConfig({ layout: {} });
 

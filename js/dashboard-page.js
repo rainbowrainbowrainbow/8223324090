@@ -180,26 +180,21 @@ const DashboardPage = (() => {
         funnel: '/sales-funnel',
         hr_overview: 'hr.staff.view'
     });
+    // The shared widget registry gates every surface with the same map (retired types have no renderer).
+    WidgetRegistry.setCapabilities(DASHBOARD_WIDGET_CAPABILITIES);
+
     // Server answer from GET /api/dashboard/config (widgetAccess); null until it is loaded.
-    let _dashboardWidgetAccess = null;
-
     function setDashboardWidgetAccess(list) {
-        _dashboardWidgetAccess = Array.isArray(list) ? new Set(list.map(String)) : null;
+        WidgetRegistry.setWidgetAccess(list);
     }
 
+    // Server rights first (widgetAccess, widgetCatalog.available), then the widget's registry
+    // capability on the client when there is no server answer or a role preview is active.
     function canAccessDashboardWidget(widgetKey) {
-        if (!Object.prototype.hasOwnProperty.call(DASHBOARD_WIDGET_CAPABILITIES, widgetKey)) return false;
-        const previewRole = String(window.RolePreview?.getPreviewRole?.() || '').trim();
-        if (_dashboardWidgetAccess && !_dashboardWidgetAccess.has(widgetKey)) return false;
-        const capability = DASHBOARD_WIDGET_CAPABILITIES[widgetKey];
-        if (!capability) return true;
-        if (_dashboardWidgetAccess && !previewRole) return true;
-        return canUseDashboardAction(capability, capability.startsWith('/') ? 'page' : 'action');
+        return WidgetRegistry.isAvailable(widgetKey);
     }
 
-    // Catalog (D-18: titles, retired, role preview) and registry capability (AC-24) both apply.
     function canUseWidgetForRole(widgetKey, role) {
-        if (!WidgetRegistry.isAvailable(widgetKey, role)) return false;
         return canAccessDashboardWidget(widgetKey);
     }
 
@@ -1810,8 +1805,7 @@ const DashboardPage = (() => {
         const widgetItems = sortedWidgets.map(([key, def]) => {
             const isActive = activeWidgets.includes(key);
             const order = isActive ? activeWidgets.indexOf(key) + 1 : '';
-            // Availability is decided by the server catalog (D-18); the client has no role thresholds.
-            const accessLabel = 'Доступно для вашої ролі';
+            const accessLabel = DASHBOARD_WIDGET_CAPABILITIES[key] ? 'Доступ за правом' : 'Доступно всім ролям';
             return `<div class="settings-widget-item ${isActive ? 'active' : ''}" data-widget="${escapeHtml(key)}" data-widget-state="${isActive ? 'active' : 'inactive'}" data-widget-title="${escapeHtml(String(def.title || key).toLowerCase())}" data-widget-access="${escapeHtml(accessLabel)}" draggable="true">
                 <span class="settings-drag-handle" title="Перетягнути">⠿</span>
                 <span class="settings-widget-icon">${dashboardWidgetIcon(key)}</span>

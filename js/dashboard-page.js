@@ -124,29 +124,10 @@ const DashboardPage = (() => {
         return canUseWidgetForRole(widgetKey, getEffectiveDashboardRole());
     }
 
+    // Capability resolution lives in DW.access; this name stays the page's enforcing consumer
+    // listed in config/permissionRegistry.js.
     function canUseDashboardAction(action, type = 'action') {
-        const resolver = window.resolveCapability;
-        const user = AppState.currentUser;
-        if (typeof resolver !== 'function' || !user) return false;
-
-        try {
-            const realDecision = resolver(user, action, {
-                type,
-                previewRole: ''
-            });
-            if (realDecision?.allowed !== true) return false;
-
-            const previewRole = String(window.RolePreview?.getPreviewRole?.() || '').trim();
-            if (!previewRole) return true;
-            return resolver(user, action, {
-                type,
-                previewRole,
-                ignoreServer: true
-            })?.allowed === true;
-        } catch (err) {
-            console.warn(`[dashboard] Capability resolution failed for ${action}:`, err);
-            return false;
-        }
+        return DW.access.canUseAction(action, type);
     }
 
     function canViewDashboardRevenue() {
@@ -201,27 +182,21 @@ const DashboardPage = (() => {
         day_timeline: '/',
         afisha_today: '/afisha'
     });
+    // The shared widget registry gates every surface with the same map (retired types have no renderer).
+    WidgetRegistry.setCapabilities(DASHBOARD_WIDGET_CAPABILITIES);
+
     // Server answer from GET /api/dashboard/config (widgetAccess); null until it is loaded.
-    let _dashboardWidgetAccess = null;
-
     function setDashboardWidgetAccess(list) {
-        _dashboardWidgetAccess = Array.isArray(list) ? new Set(list.map(String)) : null;
+        WidgetRegistry.setWidgetAccess(list);
     }
 
+    // Server rights first (widgetAccess, widgetCatalog.available), then the widget's registry
+    // capability on the client when there is no server answer or a role preview is active.
     function canAccessDashboardWidget(widgetKey) {
-        if (!Object.prototype.hasOwnProperty.call(DASHBOARD_WIDGET_CAPABILITIES, widgetKey)) return false;
-        const previewRole = String(window.RolePreview?.getPreviewRole?.() || '').trim();
-        if (_dashboardWidgetAccess && !_dashboardWidgetAccess.has(widgetKey)) return false;
-        const capability = DASHBOARD_WIDGET_CAPABILITIES[widgetKey];
-        if (!capability) return true;
-        if (_dashboardWidgetAccess && !previewRole) return true;
-        return canUseDashboardAction(capability, capability.startsWith('/') ? 'page' : 'action');
+        return WidgetRegistry.isAvailable(widgetKey);
     }
 
-    // The server catalog (D-18) decides which widgets exist and their schedule/revenue gates;
-    // the registry right (AC-24) decides whether this account and preview role may use them.
     function canUseWidgetForRole(widgetKey, role) {
-        if (!WidgetRegistry.isAvailable(widgetKey, role)) return false;
         return canAccessDashboardWidget(widgetKey);
     }
 

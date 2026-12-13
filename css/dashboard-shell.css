@@ -50,7 +50,6 @@ body[data-crm-page="dashboard"] main .dashboard-page {
     padding: 16px;
     min-height: calc(100vh - 86px);
     min-height: calc(100dvh - 86px);
-    min-height: calc(100dvh - 86px);
     min-height: calc(var(--eg-viewport-height, 100dvh) - 86px);
     border-radius: 20px;
     background: var(--dash-canvas);
@@ -629,6 +628,7 @@ body.dark-mode .dashboard-btn.danger {
     .dashboard-page {
         padding: 10px;
         min-height: calc(100vh - 66px);
+        min-height: calc(100dvh - 66px);
         min-height: calc(var(--eg-viewport-height, 100dvh) - 66px);
         border-radius: 18px;
     }

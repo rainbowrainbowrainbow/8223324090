@@ -7,6 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
 const { runDashboardWidgetScripts, dashboardPageSourceWithWidgets } = require('./helpers/dashboard-widget-scripts');
+const { accessibleDashboardWidgets } = require('../services/dashboardWidgetAccess');
 
 const ROOT = path.resolve(__dirname, '..');
 const DASHBOARD_SOURCE = fs.readFileSync(path.join(ROOT, 'js', 'dashboard-page.js'), 'utf8');
@@ -16,6 +17,8 @@ function instrumentDashboardSource() {
     assert.match(DASHBOARD_SOURCE, injection, 'dashboard test injection point must exist');
     return DASHBOARD_SOURCE.replace(injection, `
     window.__dashboardHydrationTest = {
+        // GET /api/dashboard/config returns widgetAccess (AC-24); the harness feeds the server answer.
+        setWidgetAccess(list) { setDashboardWidgetAccess(list); },
         setConfig(config) { _config = normalizeDashboardConfig(config); _dashboardConfigState = 'ready'; },
         renderWidgets,
         refreshWidget,
@@ -160,12 +163,17 @@ function loadDashboardHarness(options = {}) {
         filename: 'js/dashboard-page.js'
     });
 
+    dom.window.__dashboardHydrationTest.setWidgetAccess(accessibleDashboardWidgets({ role }));
+
     return {
         dom,
         api: dom.window.__dashboardHydrationTest,
         requests,
         notifications,
-        setRole(value) { role = value; },
+        setRole(value) {
+            role = value;
+            dom.window.__dashboardHydrationTest.setWidgetAccess(accessibleDashboardWidgets({ role }));
+        },
         setBusiness(value) { business = value; },
         setSessionGeneration(value) {
             sessionGeneration = value;
@@ -554,7 +562,11 @@ test('default dashboard composition comes from the server catalog and gives key 
     // The real /api/dashboard/config catalog for an admin account.
     const { buildDashboardWidgetCatalog } = require('../services/dashboardSignals');
     const { DEFAULT_WIDGETS, getDefaultWidgets } = require('../config/roles');
-    const catalog = buildDashboardWidgetCatalog({ role: 'admin', defaultWidgetsByRole: DEFAULT_WIDGETS, getDefaultWidgets, canAccess: () => true });
+    const { canAccessDashboardWidget } = require('../services/dashboardWidgetAccess');
+    const catalog = buildDashboardWidgetCatalog({
+        role: 'admin', defaultWidgetsByRole: DEFAULT_WIDGETS, getDefaultWidgets,
+        canAccess: type => canAccessDashboardWidget({ role: 'admin' }, type)
+    });
     harness.dom.window.DashboardWidgets.registry.setCatalog(JSON.parse(JSON.stringify(catalog)));
     harness.api.setConfig({ layout: {} });
 

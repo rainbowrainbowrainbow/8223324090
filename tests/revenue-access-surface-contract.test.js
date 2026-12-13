@@ -665,7 +665,6 @@ test('dashboard financial widgets fail before business scope and SQL for explici
 });
 
 test('retired dashboard catalog widget answers without SQL or revenue data', async () => {
-    const actualRoles = require('../config/roles');
     const { buildMembershipAccess, applyMembershipAccess } = require('../services/businessMembership');
     const account = { id: 71, role: 'creator', username: 'catalog-user', action_denylist: ['view_revenue'],
         business_contexts: ['event_genix'], default_business_context: 'event_genix' };

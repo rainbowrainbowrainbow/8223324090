@@ -152,14 +152,17 @@ test('dashboard widget gating mirrors services/dashboardWidgetAccess.js', () => 
     const literal = sliceBetween(source, 'const DASHBOARD_WIDGET_CAPABILITIES = Object.freeze(', ');\n');
     const clientMap = vm.runInNewContext(`(${literal.replace('const DASHBOARD_WIDGET_CAPABILITIES = Object.freeze(', '')})`);
     assert.deepEqual({ ...clientMap }, { ...DASHBOARD_WIDGET_CAPABILITIES });
-    const defsBlock = sliceBetween(source, 'const WIDGET_DEFS = {', 'const DASHBOARD_REVENUE_WIDGETS');
-    assert.doesNotMatch(defsBlock, /minRole/);
-    for (const key of defsBlock.matchAll(/^\s+([a-z_]+):\s*\{/gm)) {
+    // D-36/D-18: widget renderers register in js/dashboard-widgets/ and titles come from the server
+    // catalog, so every registered widget type must have a server right.
+    const widgetSources = fs.readdirSync(path.join(ROOT, 'js/dashboard-widgets'))
+        .map(file => read(`js/dashboard-widgets/${file}`)).join('\n');
+    assert.doesNotMatch(widgetSources, /minRole/);
+    for (const key of widgetSources.matchAll(/DW\.registry\.register\('([a-z_]+)'/g)) {
         assert.ok(Object.prototype.hasOwnProperty.call(DASHBOARD_WIDGET_CAPABILITIES, key[1]), `${key[1]} must have a server right`);
     }
     assert.doesNotMatch(source, /roleMeetsMinRole|ROLE_LEVEL\[/);
     assert.match(source, /setDashboardWidgetAccess\(data\.widgetAccess\);/);
-    assert.match(sliceBetween(source, 'function canUseWidgetForRole', 'function normalizeBoardItem'), /return canAccessDashboardWidget\(widgetKey\);/);
+    assert.match(sliceBetween(source, 'function canUseWidgetForRole', 'function normalizeDashboardServerRevision'), /return canAccessDashboardWidget\(widgetKey\);/);
 });
 
 test('sidebar decides every link from page capability and the HR tab registry action', () => {

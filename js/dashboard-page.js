@@ -127,8 +127,8 @@ const DashboardPage = (() => {
 
     // Capability resolution lives in DW.access; this name stays the page's enforcing consumer
     // listed in config/permissionRegistry.js.
-    function canUseDashboardAction(action) {
-        return DW.access.canUseAction(action);
+    function canUseDashboardAction(action, type = 'action') {
+        return DW.access.canUseAction(action, type);
     }
 
     function canViewDashboardRevenue() {
@@ -149,8 +149,54 @@ const DashboardPage = (() => {
         return ['standard', 'wide', 'full'].includes(value) ? value : 'standard';
     }
 
+    // AC-24/AC-26: mirrors services/dashboardWidgetAccess.js. Each gated widget maps to one
+    // registry capability; null means a personal/public widget open to every dashboard user.
+    const DASHBOARD_WIDGET_CAPABILITIES = Object.freeze({
+        tasks: null,
+        my_focus: null,
+        nearest_event: null,
+        my_schedule: null,
+        alerts: null,
+        announcements: null,
+        weather: null,
+        personal_tasker: 'dashboard.widget.personal_tasker',
+        bookings_today: 'dashboard.widget.bookings_today',
+        quick_stats: 'dashboard.widget.operations_overview',
+        event_risk_summary: 'dashboard.widget.operations_overview',
+        catalogs: 'dashboard.widget.operations_overview',
+        week_bookings: 'dashboard.widget.operations_overview',
+        exceptions: 'dashboard.widget.exceptions',
+        team_online: 'dashboard.widget.team_online',
+        team_tasks: 'dashboard.widget.team_overview',
+        task_health: 'dashboard.widget.team_overview',
+        account_stats: 'dashboard.widget.team_overview',
+        staff_today: 'dashboard.widget.staff_today',
+        currency: 'dashboard.widget.currency',
+        finance_today: 'dashboard.widget.finance_today',
+        reports_today: 'dashboard.widget.reports_today',
+        director_pnl: 'dashboard.widget.director_pnl',
+        content_pipeline: 'dashboard.widget.content_pipeline',
+        operations: 'dashboard.widget.operations',
+        leads_new: '/sales-funnel',
+        funnel: '/sales-funnel',
+        hr_overview: 'hr.staff.view'
+    });
+    // The shared widget registry gates every surface with the same map (retired types have no renderer).
+    WidgetRegistry.setCapabilities(DASHBOARD_WIDGET_CAPABILITIES);
+
+    // Server answer from GET /api/dashboard/config (widgetAccess); null until it is loaded.
+    function setDashboardWidgetAccess(list) {
+        WidgetRegistry.setWidgetAccess(list);
+    }
+
+    // Server rights first (widgetAccess, widgetCatalog.available), then the widget's registry
+    // capability on the client when there is no server answer or a role preview is active.
+    function canAccessDashboardWidget(widgetKey) {
+        return WidgetRegistry.isAvailable(widgetKey);
+    }
+
     function canUseWidgetForRole(widgetKey, role) {
-        return WidgetRegistry.isAvailable(widgetKey, role);
+        return canAccessDashboardWidget(widgetKey);
     }
 
     function normalizeDashboardServerRevision(value) {
@@ -624,6 +670,7 @@ const DashboardPage = (() => {
                 throw new Error(data.error || 'Не вдалося завантажити налаштування');
             }
 
+            setDashboardWidgetAccess(data.widgetAccess);
             _dashboardConfigWritable = true;
             _dashboardConfigState = 'ready';
             _dashboardConfigLoadError = null;

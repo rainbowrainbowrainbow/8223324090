@@ -121,14 +121,14 @@
         return shellRole || global.AppState?.currentUser?.role || 'manager';
     }
 
-    function canUseAction(action) {
+    function canUseAction(action, type = 'action') {
         const resolver = global.resolveCapability;
         const user = global.AppState?.currentUser;
         if (typeof resolver !== 'function' || !user) return false;
 
         try {
             const realDecision = resolver(user, action, {
-                type: 'action',
+                type,
                 previewRole: ''
             });
             if (realDecision?.allowed !== true) return false;
@@ -136,7 +136,7 @@
             const previewRole = String(global.RolePreview?.getPreviewRole?.() || '').trim();
             if (!previewRole) return true;
             return resolver(user, action, {
-                type: 'action',
+                type,
                 previewRole,
                 ignoreServer: true
             })?.allowed === true;
@@ -158,24 +158,47 @@
             && resolver(user, '/staff', { type: 'page' }).source !== 'explicit_deny';
     }
 
+    // Widget -> registry capability (AC-24/AC-26), mirroring services/dashboardWidgetAccess.js.
+    // The dashboard page registers its DASHBOARD_WIDGET_CAPABILITIES map; null means open to everyone.
+    let capabilities = null;
+
+    function setCapabilities(map) {
+        capabilities = map && typeof map === 'object' ? map : null;
+    }
+
+    // Server answer from GET /api/dashboard/config (`widgetAccess`); null until it is loaded.
+    let widgetAccess = null;
+
+    function setWidgetAccess(list) {
+        widgetAccess = Array.isArray(list) ? new Set(list.map(String)) : null;
+    }
+
+    // The registry capability for a widget: a string, null (open to everyone) or undefined (unknown).
+    function capability(type) {
+        return capabilities && Object.prototype.hasOwnProperty.call(capabilities, type) ? capabilities[type] : undefined;
+    }
+
     /**
-     * Whether the widget may be shown for `role` (default: the effective role).
-     * The server decides availability for the account (`widgetCatalog.registry[].available`);
-     * a previewed or working role different from the account role narrows the set to that role's defaults.
-     * Capabilities (schedule read, revenue) are checked on top. Without a catalog the server
-     * stays authoritative: a forbidden widget answers 403 and renders the «denied» state.
+     * Whether the widget may be shown. The server decides for the account: `widgetAccess` and
+     * `widgetCatalog.registry[].available` both come from services/dashboardWidgetAccess.js.
+     * Without a server answer, or while a role preview is active, the widget's registry capability
+     * is resolved on the client. Schedule read and revenue capabilities are checked on top.
+     * `role` is kept for callers; access follows rights, not role names.
      */
     function isAvailable(type, role = effectiveRole()) {
         if (!isKnown(type)) return false;
         if (SCHEDULE_TYPES.includes(type) && !canReadSchedule()) return false;
         if (REVENUE_TYPES.includes(type) && !canViewRevenue()) return false;
-        if (!catalog) return true;
         const entry = catalogEntry(type);
         if (entry && entry.available === false) return false;
-        if (role && role !== realRole() && catalog.roleDefaults[role] !== undefined) {
-            return catalog.roleDefaults[role].includes(type);
-        }
-        return true;
+        if (widgetAccess && !widgetAccess.has(type)) return false;
+        const required = capability(type);
+        // Without a client capability map the server answer (or its 403) decides.
+        if (required === undefined) return !capabilities;
+        if (!required) return true;
+        const previewRole = String(global.RolePreview?.getPreviewRole?.() || '').trim();
+        if ((widgetAccess || catalog) && !previewRole) return true;
+        return canUseAction(required, required.startsWith('/') ? 'page' : 'action');
     }
 
     // ── Renderers ──────────────────────────────────────────────────────────
@@ -335,6 +358,9 @@
         hasCatalog,
         isKnown,
         isAvailable,
+        setWidgetAccess,
+        setCapabilities,
+        capability,
         types,
         title,
         defaultSize,

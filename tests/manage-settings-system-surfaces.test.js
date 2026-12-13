@@ -31,7 +31,7 @@ test('print and graduation settings mutations require manage_settings', () => {
 
     assert.match(
         graduation,
-        /router\.patch\('\/diploma\/template', requireRole\('creator', 'director'\), requireAction\('manage_settings'\), async/
+        /router\.patch\('\/diploma\/template', requireAction\('manage_settings'\), async/
     );
 });
 

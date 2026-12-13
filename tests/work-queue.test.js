@@ -1554,7 +1554,7 @@ describe('work queue endpoint', () => {
         dom.window.fetch = async (url, options = {}) => {
             const value = String(url);
             if (value.startsWith('/api/dashboard/config')) {
-                return { ok: true, status: 200, json: async () => ({ success: true, config: { widgets: ['funnel'], layout: {}, theme: 'default' } }) };
+                return { ok: true, status: 200, json: async () => ({ success: true, config: { widgets: ['funnel'], layout: {}, theme: 'default' }, widgetAccess: ['funnel'] }) };
             }
             if (value.startsWith('/api/dashboard/widgets/funnel')) {
                 return {

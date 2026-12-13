@@ -5,10 +5,9 @@
 const router = require('express').Router();
 const { randomUUID } = require('crypto');
 const { pool, generateCertCode } = require('../db');
-const { requireRole, authenticateToken, userHasAnyRole } = require('../middleware/auth');
+const { authenticateToken, canUseAction, requireAction } = require('../middleware/auth');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
 const { resolveCapability } = require('../services/accountAccessPolicy');
-const { PAGE_PERMISSION_BY_KEY } = require('../config/permissionRegistry');
 const {
     mapCertificateRow,
     calculateValidUntil,
@@ -39,10 +38,12 @@ const printOrders = require('../services/certificatePrintOrders');
 const log = createLogger('Certificates');
 const BATCH_CERTIFICATE_TYPE_TEXT = ONE_TIME_TYPE_TEXT;
 const DUPLICATE_RECIPIENT_CODE = 'CERTIFICATE_RECIPIENT_NOT_UNIQUE';
-const CERTIFICATE_ISSUER_ROLES = ['admin', 'user', 'animator'];
+// AC-21/AC-22: issuing is guarded by the /certificates/new and /certificates/batch pages
+// (router guard below); status changes, edits, deletes and image sends by one registry right.
+const requireCertificateManage = requireAction('certificates.manage');
 
 function canManageCertificateRegistry(user) {
-    return userHasAnyRole(user, PAGE_PERMISSION_BY_KEY['/certificates/new'].defaultRoles);
+    return canUseAction(user, 'certificates.manage');
 }
 
 function requireCertificateCheckAccess(req, res, next) {
@@ -232,11 +233,11 @@ router.get('/validate/:code', async (req, res) => {
 });
 
 // GET /api/certificates/:id — Single certificate
-router.get('/batch-print', requireRole(...CERTIFICATE_ISSUER_ROLES), (_req, res) => {
+router.get('/batch-print', (_req, res) => {
     res.set('Cache-Control', 'no-store').json({ enabled: Boolean(printOrders.getPrintTarget()) });
 });
 
-router.get('/batch-print/:orderId', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res, next) => {
+router.get('/batch-print/:orderId', async (req, res, next) => {
     if (!printOrders.getPrintTarget() || !printOrders.UUID.test(req.params.orderId))
         return res.status(404).json({ error: 'Замовлення не знайдено' });
     try {
@@ -260,7 +261,7 @@ router.get('/:id', async (req, res) => {
 });
 
 // POST /api/certificates — Create new certificate
-router.post('/', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res) => {
+router.post('/', async (req, res) => {
     const client = await pool.connect();
     try {
         const { displayMode, displayValue, typeText, typeCode, validUntil, notes, season } = req.body;
@@ -359,7 +360,7 @@ router.post('/', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res) => {
 });
 
 // POST /api/certificates/batch — Generate placeholder one-time certificates without recipient identity
-router.post('/batch', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res) => {
+router.post('/batch', async (req, res) => {
     const client = await pool.connect();
     try {
         const quantity = parseInt(req.body.quantity);
@@ -511,7 +512,7 @@ router.post('/:id/redeem', requireCertificateCheckAccess, async (req, res) => {
 });
 
 // PATCH /api/certificates/:id/status — Change status
-router.patch('/:id/status', requireRole('admin', 'user'), async (req, res) => {
+router.patch('/:id/status', requireCertificateManage, async (req, res) => {
     const client = await pool.connect();
     try {
         const { id } = req.params;
@@ -627,7 +628,7 @@ router.patch('/:id/status', requireRole('admin', 'user'), async (req, res) => {
 });
 
 // PUT /api/certificates/:id — Update certificate details
-router.put('/:id', requireRole('admin', 'user'), async (req, res) => {
+router.put('/:id', requireCertificateManage, async (req, res) => {
     const client = await pool.connect();
     try {
         const { id } = req.params;
@@ -699,7 +700,7 @@ router.put('/:id', requireRole('admin', 'user'), async (req, res) => {
 });
 
 // DELETE /api/certificates/:id — Delete certificate
-router.delete('/:id', requireRole('admin', 'user'), async (req, res) => {
+router.delete('/:id', requireCertificateManage, async (req, res) => {
     const client = await pool.connect();
     try {
         const { id } = req.params;
@@ -740,7 +741,7 @@ router.delete('/:id', requireRole('admin', 'user'), async (req, res) => {
 });
 
 // POST /api/certificates/:id/send-image — Send certificate image to Telegram
-router.post('/:id/send-image', requireRole('admin', 'user'), async (req, res) => {
+router.post('/:id/send-image', requireCertificateManage, async (req, res) => {
     try {
         const { id } = req.params;
         const { imageBase64 } = req.body;

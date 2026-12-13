@@ -258,12 +258,13 @@ function explicitListsFor(user, type) {
     };
 }
 
-function decision(normalized, allowed, source, sourceRole, reason) {
+function decision(normalized, allowed, source, sourceRole, reason, extra = null) {
     return Object.freeze({
         allowed,
         source,
         sourceRole: sourceRole || null,
         reason,
+        ...(extra || {}),
         capability: normalized.id,
         type: normalized.type,
         key: normalized.key,
@@ -272,6 +273,10 @@ function decision(normalized, allowed, source, sourceRole, reason) {
 }
 
 function resolveCapability(user, capability, context = {}) {
+    return resolveCapabilityWithImplications(user, capability, context, new Set());
+}
+
+function resolveCapabilityWithImplications(user, capability, context, visiting) {
     const normalized = normalizeCapability(capability, context);
     if (!user) {
         return decision(normalized, false, 'default_deny', null, 'user_missing');
@@ -323,6 +328,19 @@ function resolveCapability(user, capability, context = {}) {
         return decision(normalized, true, 'role_preset', sourceRole, 'granted_by_role_preset');
     }
 
+    // AC-27: an action declared impliedBy another is granted by that action.
+    // The explicit deny of this key was already checked above and still wins.
+    if (normalized.type === CAPABILITY_TYPES.ACTION && !actionNonDelegable
+        && normalized.definition.impliedBy?.length && !visiting.has(normalized.key)) {
+        visiting.add(normalized.key);
+        for (const impliedByKey of normalized.definition.impliedBy) {
+            const implied = resolveCapabilityWithImplications(user, impliedByKey, { ...context, type: CAPABILITY_TYPES.ACTION }, visiting);
+            if (implied.allowed) {
+                return decision(normalized, true, 'implied', implied.sourceRole, 'implied_by_action', { impliedBy: implied.key });
+            }
+        }
+    }
+
     if (!explicitAllowSupported && overrideKeys.some(key => lists.allow.includes(key))) {
         const reason = actionNonDelegable ? 'non_delegable_explicit_allow_ignored' : 'explicit_allow_disabled';
         return decision(normalized, false, 'default_deny', null, reason);
@@ -338,6 +356,9 @@ function buildCapabilityCatalog() {
         actionAliases: ACTION_ALIAS_TO_CANONICAL,
         actionLegacyKeys: Object.freeze(Object.fromEntries(ACTIVE_ACTION_PERMISSION_ENTRIES.map(entry => [entry.key, entry.legacyKeys || []]))),
         actionLegacyDenyKeys: Object.freeze(Object.fromEntries(ACTIVE_ACTION_PERMISSION_ENTRIES.map(entry => [entry.key, entry.legacyDenyKeys || []]))),
+        actionImpliedBy: Object.freeze(Object.fromEntries(ACTIVE_ACTION_PERMISSION_ENTRIES.map(entry => [entry.key, entry.impliedBy || []]))),
+        actionDependsOn: Object.freeze(Object.fromEntries(ACTIVE_ACTION_PERMISSION_ENTRIES.map(entry => [entry.key, entry.dependsOn || []]))),
+        actionNarrowedBy: Object.freeze(Object.fromEntries(ACTIVE_ACTION_PERMISSION_ENTRIES.map(entry => [entry.key, entry.narrowedBy || []]))),
         explicitAllowDisabledPages: Object.freeze(PAGE_PERMISSIONS.filter(entry => entry.explicitAllow === false).map(entry => entry.key)),
         explicitAllowDisabledActions: Object.freeze(ACTIVE_ACTION_PERMISSION_ENTRIES.filter(entry => entry.explicitAllow === false).map(entry => entry.key)),
         nonDelegableActions: Object.freeze(Array.from(NON_DELEGABLE_ACTIONS))

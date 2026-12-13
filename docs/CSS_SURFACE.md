@@ -49,6 +49,8 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/dashboard-settings.css` | dashboard | `page-scoped-large` | active-large | Dashboard settings modal, widget manager, task widget rows, and dark-mode settings styles imported by `dashboard.css`. |
 | `css/dashboard-shell.css` | dashboard | `page-scoped-large` | active-large | Dashboard page shell, role preview, action buttons, legacy rail styles, and event-risk cards imported by `dashboard.css`. |
 | `css/dashboard-widgets.css` | dashboard | `page-scoped-large` | active-large | Dashboard widget grid, cards, task previews, booking, team, weather, currency, and widget dark-mode styles imported by `dashboard.css`. |
+| `css/dashboard-widgets-primitives.css` | dashboard | `feature-shared` | active | Widget design language (D-24): `.dw` tokens and primitives shared by `dashboard.css` and the «Мій день» drawer. |
+| `css/crm-day-panel.css` | dashboard | `shell` | active | «Мій день» drawer on every CRM page (D-37): edge tab, overlay drawer, phone bottom sheet; loaded by `js/crm-day-panel.js`. |
 | `css/decision-screen.css` | dashboard | `feature-shared` | active | Decision overlay styles mounted from the dashboard page. |
 | `css/designs.css` | designs | `page-scoped` | active | Design catalog workspace styles. |
 | `css/designer-guidebook.css` | designer | `page-scoped` | active | Design Board guidebook presentation, local theme states, tabs, examples, and downloadable template cards. |

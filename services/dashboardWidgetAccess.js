@@ -41,7 +41,10 @@ const DASHBOARD_WIDGET_CAPABILITIES = Object.freeze({
     leads_new: '/sales-funnel',
     funnel: '/sales-funnel',
     // AC-24: sick leave, vacations, birthdays and leave requests are HR personal data.
-    hr_overview: 'hr.staff.view'
+    hr_overview: 'hr.staff.view',
+    // D-38 / D-39: same rights as the pages and APIs they read (timeline page, afisha page).
+    day_timeline: '/',
+    afisha_today: '/afisha'
 });
 
 function asUser(userOrRole) {

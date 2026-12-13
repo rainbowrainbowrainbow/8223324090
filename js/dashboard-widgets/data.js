@@ -36,6 +36,8 @@
     }
 
     function buildUrl(type) {
+        const source = DW.registry.source?.(type);
+        if (source) return util().scopedApiUrl(String(source.path() || ''));
         const url = new URL(`/api/dashboard/widgets/${type}`, global.location.origin);
         if (type === 'team_online') {
             url.searchParams.set('scope', isTeamOnlineHistoryEnabled() ? 'history' : 'online');
@@ -82,12 +84,19 @@
         const transport = type === 'funnel'
             ? global.fetch(util().scopedApiUrl('/api/dashboard/widgets/funnel'), { headers })
             : global.fetch(context.url, { headers });
-        const pendingRequest = transport.then(async response => ({
-            ok: response.ok,
-            status: response.status,
-            result: response.ok ? await response.json().catch(() => ({ success: false, error: 'Invalid JSON' })) : null,
-            requestKey: context.key
-        })).finally(() => {
+        const source = DW.registry.source?.(type);
+        const pendingRequest = transport.then(async response => {
+            let result = response.ok ? await response.json().catch(() => ({ success: false, error: 'Invalid JSON' })) : null;
+            // Source widgets read another API as is; wrap its answer in the widget envelope.
+            if (source && result && result.success !== false) {
+                try {
+                    result = { success: true, data: source.parse(result) || {} };
+                } catch (err) {
+                    result = { success: false, error: err?.message || 'Невідомий формат відповіді' };
+                }
+            }
+            return { ok: response.ok, status: response.status, result, requestKey: context.key };
+        }).finally(() => {
             if (requests.get(context.key) === pendingRequest) {
                 requests.delete(context.key);
             }

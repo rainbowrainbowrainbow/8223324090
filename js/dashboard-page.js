@@ -197,7 +197,9 @@ const DashboardPage = (() => {
         operations: 'dashboard.widget.operations',
         leads_new: '/sales-funnel',
         funnel: '/sales-funnel',
-        hr_overview: 'hr.staff.view'
+        hr_overview: 'hr.staff.view',
+        day_timeline: '/',
+        afisha_today: '/afisha'
     });
     // Server answer from GET /api/dashboard/config (widgetAccess); null until it is loaded.
     let _dashboardWidgetAccess = null;

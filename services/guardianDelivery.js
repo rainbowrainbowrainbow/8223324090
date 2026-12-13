@@ -1,6 +1,8 @@
 const crypto = require('node:crypto');
 const { pool: defaultPool } = require('../db');
 const { createLogger } = require('../utils/logger');
+const { DEFAULT_BUSINESS_CONTEXT: GUARDIAN_BUSINESS_CONTEXT } = require('./businessContext');
+const { businessRecipientSql } = require('./businessUserAccess');
 const { broadcastToChannel: defaultBroadcastToChannel } = require('./websocket');
 const { provisionGuardianDirectorDm: defaultProvisionGuardianDirectorDm } = require('./guardianDmProvisioning');
 
@@ -91,10 +93,19 @@ function withStableActionTokens(actions, deliveryKey) {
     }));
 }
 
+// AC-30: Guardian watches the Park; its alert recipient is a Park admin.
+function guardianRecipientQuery() {
+    const params = [];
+    const access = businessRecipientSql(GUARDIAN_BUSINESS_CONTEXT, params, 'users');
+    return {
+        text: `SELECT id FROM users WHERE ${access.roleSql} = 'admin' AND is_active = true ${access.condition} ORDER BY id LIMIT 1`,
+        params
+    };
+}
+
 async function getDirectorUserId(dbPool) {
-    const result = await dbPool.query(
-        "SELECT id FROM users WHERE role = 'admin' AND is_active = true ORDER BY id LIMIT 1"
-    );
+    const recipient = guardianRecipientQuery();
+    const result = await dbPool.query(recipient.text, recipient.params);
     return result.rows[0]?.id || null;
 }
 
@@ -304,5 +315,6 @@ module.exports = {
     GUARDIAN_TELEGRAM_ALERT_REQUESTED,
     buildGuardianDeliveryIdempotencyKey,
     classifyGuardianDeliveryError,
+    guardianRecipientQuery,
     processGuardianDeliveryEvent
 };

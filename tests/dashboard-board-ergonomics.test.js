@@ -264,6 +264,8 @@ test('dashboard revenue widgets require real capability and quick stats keep onl
     };
     dom.window.resolveCapability = (_user, action, context = {}) => {
         decisions.push({ action, context: { ...context } });
+        // Widget rights (AC-24) are granted here; the test is about the revenue right.
+        if (action !== 'view_revenue') return { allowed: true };
         return { allowed: context.previewRole ? previewAllowed : realAllowed };
     };
     dom.window.fetch = async () => {

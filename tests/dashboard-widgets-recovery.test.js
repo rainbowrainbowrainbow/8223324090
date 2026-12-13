@@ -4,6 +4,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
+const { accessibleDashboardWidgets } = require('../services/dashboardWidgetAccess');
+
+// GET /api/dashboard/config carries the server widget rights (AC-24).
+const CREATOR_WIDGET_ACCESS = accessibleDashboardWidgets({ role: 'creator' });
 
 const ROOT = path.join(__dirname, '..');
 
@@ -53,12 +57,13 @@ test('dashboard keeps the widget manager and live registry; retired widgets are 
     assert.match(dashboardHtml, /DashboardPage\.openWidgetManager\(\)/);
     assert.match(pageJs, /function openWidgetManager\(\)/);
 
-    assert.match(roles, /personal_tasker: 'creator'/);
-    assert.match(roles, /nearest_event: null/);
+    const widgetAccess = read('services/dashboardWidgetAccess.js');
+    assert.match(widgetAccess, /personal_tasker: 'dashboard\.widget\.personal_tasker'/);
+    assert.match(widgetAccess, /nearest_event: null/);
     assert.match(roles, /creator:\s*\[\s*'personal_tasker'/);
     assert.match(routes, /case 'nearest_event'/);
     assert.match(routes, /case 'personal_tasker'/);
-    assert.match(routes, /req\.user\.role !== 'creator'/);
+    assert.match(routes, /canAccessDashboardWidget\(req\.user, type\)/);
     assert.match(routes, /buildPersonalTaskerPayload/);
 
     assert.doesNotMatch(pageJs, /function renderPersonalTasker|function openPersonalTaskerFullscreen/);
@@ -128,7 +133,7 @@ async function openWidgetWorkspace(options = {}) {
                 const response = await options.load();
                 if (response) return response;
             }
-            return { ok: true, json: async () => ({ success: true, config: structuredClone(storedConfig) }) };
+            return { ok: true, json: async () => ({ success: true, config: structuredClone(storedConfig), widgetAccess: CREATOR_WIDGET_ACCESS }) };
         }
         assert.match(String(url), /^\/api\/dashboard\/widgets\//);
         return { ok: true, json: async () => ({ success: true, data: {} }) };

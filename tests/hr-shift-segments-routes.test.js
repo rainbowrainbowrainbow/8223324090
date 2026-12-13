@@ -261,7 +261,9 @@ test('replacement and direct HR mutation routes reject stale owner snapshots', (
     assert.match(staffRoute, /function lockAuthorizedScheduleTargets\([^]*?lockScheduleStaffRows\(client, staffIds\)[^]*?loadLockedTeamScheduleScope\(client, req\.user, staffIds\)/);
     assert.match(staffRoute, /router\.post\('\/schedule\/:id\/replace'[^]*?lockAuthorizedScheduleTargets[^]*?const freshScheduleResult = await client\.query[^]*?loadHrShiftDayPlan\(client[^]*?FOR UPDATE/);
     assert.match(staffRoute, /router\.post\('\/schedule\/:id\/replacement-clear'[^]*?lockAuthorizedScheduleTargets[^]*?const freshScheduleResult = await client\.query[^]*?currentPlan\.shift\.original_staff_id[^]*?FOR UPDATE/);
-    assert.match(hrRoute, /async function requireHrCapabilityContract[^]*?legacyScheduleWrite[^]*?await loadStaffScheduleScope\(pool, req\.user\)[^]*?HR_BUSINESS_SCHEDULE_SCOPE_REQUIRED/);
+    // AC-05: legacy shift/leave writes resolve the shared schedule scope and check each target staff.
+    assert.match(hrRoute, /async function canWriteHrScheduleRequest[^]*?await loadStaffScheduleScope\(pool, req\.user\)[^]*?canWriteScheduleTargets\(scope, ids\)/);
+    assert.match(hrRoute, /async function requireHrCapabilityContract[^]*?legacyScheduleWrite[^]*?canWriteHrScheduleRequest\(req, routePath\)[^]*?HR_SCHEDULE_SCOPE_DENIED/);
     assert.match(hrRoute, /router\.put\('\/shifts\/:id'[^]*?validateShiftWriteStaff[^]*?loadHrShiftDayPlan\(client, \{ hrShiftId: req\.params\.id \}, \{ forUpdate: true \}\)[^]*?lockedCurrent\.shift\.staff_id[^]*?observedShift\.staff_id/);
     assert.match(hrRoute, /router\.delete\('\/shifts\/:id'[^]*?lockScheduleStaffRows[^]*?FOR UPDATE[^]*?existing\.rows\[0\]\.staff_id[^]*?observed\.rows\[0\]\.staff_id/);
 });

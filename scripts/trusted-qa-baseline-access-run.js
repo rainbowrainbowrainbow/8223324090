@@ -73,7 +73,10 @@ async function exerciseIdentityApis(origin, actors, { saveProfession = true } = 
             && readiness.readiness.checks.data.results.every(read => read.passed && read.probe === 'authenticated_api'),
         'BASELINE_QA_WORK_READS_INCOMPLETE');
         if (actor.role === 'admin' && saveProfession) {
-            const result = await jsonRequest(origin, `/api/hr/staff/${actor.staffId}/role-assignments`, { method: 'PUT', token: login.token,
+            // AC-10: nobody edits the professions of their own card, so the admin saves another run actor's card.
+            const target = actors.find(other => other !== actor && other.staffId);
+            fail(Boolean(target), 'BASELINE_QA_PROFESSION_TARGET_MISSING');
+            const result = await jsonRequest(origin, `/api/hr/staff/${target.staffId}/role-assignments`, { method: 'PUT', token: login.token,
                 body: { primary_role: 'host', assignments: [
                     { profession_key: 'host', is_primary: true, status: 'active', admission_status: 'approved', internship_status: 'completed' },
                     { profession_key: 'reception', is_primary: false, status: 'active', admission_status: 'pending', internship_status: 'none' }

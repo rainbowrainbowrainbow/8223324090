@@ -50,6 +50,8 @@ async function query(sql, params = []) {
     }
     if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(normalized)
         || normalized.startsWith('INSERT INTO organization_memberships')
+        || normalized.startsWith('UPDATE users SET session_revoked_at')
+        || normalized.startsWith('UPDATE refresh_tokens SET revoked_at')
         || normalized.startsWith('SELECT pg_advisory_xact_lock')) return { rows: [] };
     throw new Error(`Unexpected organization guard test query: ${normalized}`);
 }
@@ -242,8 +244,11 @@ test('an active organization owner can assign ordinary business roles and retain
     assert.deepEqual(insert.params.slice(0, 5), [72, 7, 52, 'animator', ['reception']]);
     assert.deepEqual(insert.params[6], ['/finance']);
     assert.deepEqual(insert.params[8], ['create_booking']);
-    assert.equal(state.queries.some(item => item.sql.startsWith('UPDATE users SET session_revoked_at')), false);
+    // AC-29: a new or changed membership revokes the member's sessions.
+    assert.equal(state.queries.some(item => item.sql.startsWith('UPDATE users SET session_revoked_at')), true);
+    assert.equal(state.queries.some(item => item.sql.startsWith('UPDATE refresh_tokens SET revoked_at')), true);
     assert.equal(state.events[0].eventType, 'business_membership_updated');
+    assert.equal(state.events[0].details.sessionsRevoked, true);
     assert.equal(state.releases, 1);
 });
 

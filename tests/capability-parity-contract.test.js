@@ -306,15 +306,18 @@ test('Task 4-8 critical capabilities keep their independent grants and explicit 
     assert.equal(assertParity(manager, 'manage_settings', { type: 'action' }).allowed, false);
 });
 
-test('accountant opens related operational and finance pages without unrelated specialist pages', () => {
+test('accountant opens the expanded operational and finance pages restored by AC-17 B', () => {
     const user = { role: 'accountant' };
-    const allowed = new Set(['/dashboard', '/', '/tasks', '/chat', '/customers', '/staff', '/training',
-        '/booking-summary.html', '/hr', '/finance', '/cashier-payments', '/accounting-deposits',
-        '/afisha', '/reports', '/certificates', '/game', '/profile', '/quiz', '/room', '/shop']);
+    // Owner decision AC-17 B (2026-12-12): the accountant preset released in 19d5cdc54.
+    const allowed = new Set(['/dashboard', '/', '/maysternya-doli', '/tasks', '/chat', '/center', '/art', '/content',
+        '/designer', '/designs', '/hermes-studio', '/graduation', '/customers', '/staff', '/warehouse', '/training',
+        '/booking-summary.html', '/demo', '/programs', '/hr', '/checkin', '/finance', '/cashier-payments',
+        '/accounting-deposits', '/omni', '/sound', '/afisha', '/certificates', '/sales-funnel', '/report-agent',
+        '/reports', '/game', '/profile', '/quiz', '/room', '/shop']);
     for (const page of registry.PAGE_PERMISSIONS.filter(entry => !entry.deprecated)) {
         assert.equal(assertParity(user, page.key, { type: 'page' }).allowed, allowed.has(page.key), page.key);
     }
-    for (const action of ['hr.today.view', 'hr.staff.view', 'hr.reports.view', 'tasks.create']) {
+    for (const action of ['hr.today.view', 'hr.staff.view', 'hr.reports.view', 'tasks.create', 'tasks.scope.business']) {
         assert.equal(assertParity(user, action, { type: 'action' }).allowed, true, action);
     }
     for (const action of ['manage_accounts', 'manage_settings', 'fiscal.configure', 'fiscal.incident.manage', 'hr.reports.export']) {

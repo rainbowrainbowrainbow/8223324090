@@ -29,6 +29,7 @@ const { withHermesIdempotency } = require('../services/hermesIdempotency');
 const { sendTelegramMessage, getConfiguredChatId } = require('../services/telegram');
 const { broadcast, broadcastLineEvent } = require('../services/websocket');
 const { createLogger } = require('../utils/logger');
+const { canWriteScheduleTargets, loadLockedStaffScheduleScope } = require('../services/staffScheduleScope');
 
 const log = createLogger('HermesSchedule');
 const MAX_STAFF_LIMIT = 50;
@@ -781,6 +782,27 @@ function broadcastHermesAttendanceChanges(changes = [], actorUserId = null, opti
     }, actorUserId, dates[0] || null);
 }
 
+// Hermes attendance writes follow the shared schedule scope (access audit AC-09). Hermes is not developed
+// further, so this is only a guard: the selected preview rows must be inside the actor's scope.
+async function assertHermesAttendanceScope(client, user, body = {}, businessContext = HERMES_SCHEDULE_BUSINESS_CONTEXT) {
+    const previewId = body.previewId ?? body.preview_id;
+    const selected = body.selectedRowIds ?? body.selected_row_ids;
+    if (typeof previewId !== 'string' || !Array.isArray(selected)) return; // the import validates the body itself
+    const loaded = await client.query(
+        'SELECT preview_rows FROM hermes_attendance_imports WHERE public_id = $1 AND business_context = $2 LIMIT 1',
+        [previewId, businessContext]
+    );
+    const rows = Array.isArray(loaded.rows[0]?.preview_rows) ? loaded.rows[0].preview_rows : [];
+    const wanted = new Set(selected.map(String));
+    const staffIds = [...new Set(rows.filter(row => wanted.has(String(row.previewRowId)))
+        .map(row => Number(row.writePlan?.staffId ?? row.matchedStaff?.staffId)).filter(id => Number.isSafeInteger(id) && id > 0))];
+    if (!staffIds.length) return;
+    const scope = await loadLockedStaffScheduleScope(client, user, staffIds);
+    if (canWriteScheduleTargets(scope, staffIds)) return;
+    throw Object.assign(new Error('Hermes actor schedule scope does not cover the selected staff'),
+        { statusCode: 403, code: 'schedule_team_scope_required', details: { staffIds } });
+}
+
 function createHermesScheduleRouter(options = {}) {
     const router = express.Router();
     const db = options.pool;
@@ -795,6 +817,7 @@ function createHermesScheduleRouter(options = {}) {
     const applyScheduleImport = options.applyScheduleImport || applyHermesScheduleImport;
     const previewAttendanceImport = options.previewAttendanceImport || previewHermesAttendanceImport;
     const applyAttendanceImport = options.applyAttendanceImport || applyHermesAttendanceImport;
+    const assertAttendanceScope = options.assertAttendanceScope || assertHermesAttendanceScope;
     const notifyScheduleBatch = options.notifyScheduleBatch || notifyHermesScheduleApplySummary;
     const broadcastRosterDates = options.broadcastRosterDates || broadcastHermesRosterDates;
     const broadcastAttendanceChanges = options.broadcastAttendanceChanges || broadcastHermesAttendanceChanges;
@@ -1196,6 +1219,7 @@ function createHermesScheduleRouter(options = {}) {
             }
             try {
                 return await runWithIdempotency(req, res, async context => {
+                    await assertAttendanceScope(context.pool, req.user, req.body || {});
                     const applied = await applyAttendanceImport(context.pool, req.body || {}, {
                         actor: { user: req.user, ip: req.ip },
                         actorUserId: req.integration?.actorUserId || req.user?.id,
@@ -1344,3 +1368,4 @@ module.exports.broadcastHermesAttendanceChanges = broadcastHermesAttendanceChang
 module.exports.notifyHermesScheduleApplySummary = notifyHermesScheduleApplySummary;
 module.exports.parseScheduleDateRange = parseScheduleDateRange;
 module.exports.parseStaffIds = parseStaffIds;
+module.exports.assertHermesAttendanceScope = assertHermesAttendanceScope;

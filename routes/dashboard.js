@@ -7,8 +7,9 @@ const express = require('express');
 const router = express.Router();
 const { BOOKING_OUTCOME_REVIEW_REASONS } = require('../services/taskDetailContract');
 const { pool } = require('../db');
-const { authenticateToken, canUseAction, ROLE_LEVEL } = require('../middleware/auth');
-const { getDefaultWidgets, canAccessDashboardWidget } = require('../config/roles');
+const { authenticateToken, canUseAction } = require('../middleware/auth');
+const { getDefaultWidgets } = require('../config/roles');
+const { canAccessDashboardWidget, accessibleDashboardWidgets } = require('../services/dashboardWidgetAccess');
 const { canReadStaffSchedule } = require('../services/parkStaffScheduleAccess');
 const { createLogger } = require('../utils/logger');
 const { getKyivDateStr } = require('../services/booking');
@@ -707,7 +708,7 @@ function requestedDashboardConfigBaseRevision(body = {}) {
     );
 }
 
-function dashboardConfigConflictPayload(currentRaw, role, reason = 'stale_revision') {
+function dashboardConfigConflictPayload(currentRaw, viewer, reason = 'stale_revision') {
     const currentRevision = normalizeDashboardConfigRevision(currentRaw?.server_revision || currentRaw?.serverRevision || currentRaw?.updated_at);
     return {
         success: false,
@@ -715,7 +716,7 @@ function dashboardConfigConflictPayload(currentRaw, role, reason = 'stale_revisi
         conflictType: 'dashboard_config_revision',
         reason,
         currentRevision,
-        currentConfig: currentRaw ? normalizeDashboardConfig(currentRaw, role) : null,
+        currentConfig: currentRaw ? normalizeDashboardConfig(currentRaw, viewer) : null,
         error: 'Dashboard config was changed in another tab. Reload or restore your local draft before saving.'
     };
 }
@@ -911,7 +912,7 @@ function defaultBoardState(overrides = {}) {
     };
 }
 
-function sanitizeBoardItem(item, role) {
+function sanitizeBoardItem(item, viewer) {
     if (!item || typeof item !== 'object') return null;
     const rawType = String(item.type || item.kind || '').trim();
     const inferredType = rawType || (item.noteText || item.content || item.body || item.label ? 'note' : '');
@@ -933,7 +934,7 @@ function sanitizeBoardItem(item, role) {
 
     if (type === 'widget') {
         const widgetType = String(item.widgetType || item.widget || '').trim();
-        if (!widgetType || canAccessDashboardWidget(role, widgetType, ROLE_LEVEL) === false) return null;
+        if (!widgetType || canAccessDashboardWidget(viewer, widgetType) === false) return null;
         safe.widgetType = widgetType;
         safe.depth = normalizeBoardWidgetDepth(item.depth);
         safe.title = String(item.title || '').slice(0, 120);
@@ -958,12 +959,12 @@ function sanitizeBoardItem(item, role) {
     return safe;
 }
 
-function sanitizeBoardState(input, role) {
+function sanitizeBoardState(input, viewer) {
     const source = parseJsonObject(input, {});
     const viewportSource = parseJsonObject(source.viewport, {});
     const preferencesSource = parseJsonObject(source.preferences, {});
     const items = Array.isArray(source.items)
-        ? source.items.slice(0, BOARD_MAX_ITEMS).map(item => sanitizeBoardItem(item, role)).filter(Boolean)
+        ? source.items.slice(0, BOARD_MAX_ITEMS).map(item => sanitizeBoardItem(item, viewer)).filter(Boolean)
         : [];
     const drawings = Array.isArray(source.drawings)
         ? source.drawings.slice(0, BOARD_MAX_DRAWINGS).map(sanitizeBoardStroke).filter(Boolean)
@@ -1022,11 +1023,11 @@ function normalizeDashboardLayoutPreferences(input) {
     return layout;
 }
 
-function normalizeDashboardConfig(raw, role) {
+function normalizeDashboardConfig(raw, viewer) {
     const layout = normalizeDashboardLayoutPreferences(raw?.layout);
     const mode = normalizeDashboardMode(raw?.mode || layout.mode);
     const boardMeta = defaultBoardMeta(parseJsonObject(raw?.boardMeta || layout.boardMeta, {}));
-    const boardState = sanitizeBoardState(raw?.boardState || layout.boardState, role);
+    const boardState = sanitizeBoardState(raw?.boardState || layout.boardState, viewer);
     const serverRevision = normalizeDashboardConfigRevision(raw?.server_revision || raw?.serverRevision || raw?.updated_at || raw?.updatedAt);
     return {
         layout: {
@@ -1036,7 +1037,7 @@ function normalizeDashboardConfig(raw, role) {
             boardState
         },
         widgets: Array.isArray(raw?.widgets)
-            ? raw.widgets.filter(type => canAccessDashboardWidget(role, type, ROLE_LEVEL) !== false)
+            ? raw.widgets.filter(type => canAccessDashboardWidget(viewer, type) !== false)
             : [],
         theme: raw?.theme || 'default',
         mode,
@@ -1046,8 +1047,8 @@ function normalizeDashboardConfig(raw, role) {
     };
 }
 
-function buildPersistedDashboardConfig(existingRaw, body, role) {
-    const existing = normalizeDashboardConfig(existingRaw || {}, role);
+function buildPersistedDashboardConfig(existingRaw, body, viewer) {
+    const existing = normalizeDashboardConfig(existingRaw || {}, viewer);
     const incomingLayout = body && Object.prototype.hasOwnProperty.call(body, 'layout')
         ? parseJsonObject(body.layout, {})
         : {};
@@ -1059,10 +1060,10 @@ function buildPersistedDashboardConfig(existingRaw, body, role) {
         lastSavedAt: body?.boardMeta?.lastSavedAt || incomingLayout.boardMeta?.lastSavedAt || new Date().toISOString()
     });
     const boardState = body && (Object.prototype.hasOwnProperty.call(body, 'boardState') || incomingLayout.boardState)
-        ? sanitizeBoardState(body.boardState || incomingLayout.boardState, role)
+        ? sanitizeBoardState(body.boardState || incomingLayout.boardState, viewer)
         : existing.boardState;
     const widgets = Array.isArray(body?.widgets)
-        ? body.widgets.filter(type => canAccessDashboardWidget(role, type, ROLE_LEVEL) !== false)
+        ? body.widgets.filter(type => canAccessDashboardWidget(viewer, type) !== false)
         : existing.widgets;
     const layout = normalizeDashboardLayoutPreferences({
         ...existing.layout,
@@ -1198,7 +1199,7 @@ router.get('/config', async (req, res) => {
         );
 
         if (result.rows.length > 0) {
-            return res.json({ success: true, config: normalizeDashboardConfig(result.rows[0], req.user.role) });
+            return res.json({ success: true, config: normalizeDashboardConfig(result.rows[0], req.user), widgetAccess: accessibleDashboardWidgets(req.user) });
         }
 
         // Return defaults based on role
@@ -1208,10 +1209,11 @@ router.get('/config', async (req, res) => {
             widgets: defaultWidgets,
             theme: 'default',
             mode: DASHBOARD_WORKSPACE_MODE
-        }, req.user.role);
+        }, req.user);
         res.json({
             success: true,
             config: defaultConfig,
+            widgetAccess: accessibleDashboardWidgets(req.user),
             isDefault: true
         });
     } catch (err) {
@@ -1232,27 +1234,27 @@ router.put('/config', async (req, res) => {
         if (existingRaw) {
             const currentRevision = normalizeDashboardConfigRevision(existingRaw.server_revision || existingRaw.updated_at);
             if (!baseRevision || baseRevision !== currentRevision) {
-                return res.status(409).json(dashboardConfigConflictPayload(existingRaw, req.user.role, baseRevision ? 'stale_revision' : 'missing_revision'));
+                return res.status(409).json(dashboardConfigConflictPayload(existingRaw, req.user, baseRevision ? 'stale_revision' : 'missing_revision'));
             }
         } else if (baseRevision) {
-            return res.status(409).json(dashboardConfigConflictPayload(null, req.user.role, 'missing_server_config'));
+            return res.status(409).json(dashboardConfigConflictPayload(null, req.user, 'missing_server_config'));
         }
         const sourceRaw = existingRaw || {
             layout: {},
             widgets: getDefaultWidgets(req.user.role),
             theme: 'default'
         };
-        const nextConfig = buildPersistedDashboardConfig(sourceRaw, req.body || {}, req.user.role);
+        const nextConfig = buildPersistedDashboardConfig(sourceRaw, req.body || {}, req.user);
         const params = [req.user.id, JSON.stringify(nextConfig.layout), JSON.stringify(nextConfig.widgets), nextConfig.theme || 'default'];
         const saveResult = existingRaw
             ? await pool.query(DASHBOARD_CONFIG_UPSERT_SQL, [...params, baseRevision])
             : await pool.query(DASHBOARD_CONFIG_INSERT_SQL, params);
         if (saveResult.rows.length < 1) {
             const currentResult = await pool.query(DASHBOARD_CONFIG_SELECT_SQL, [req.user.id]);
-            return res.status(409).json(dashboardConfigConflictPayload(currentResult.rows[0] || null, req.user.role, 'concurrent_write'));
+            return res.status(409).json(dashboardConfigConflictPayload(currentResult.rows[0] || null, req.user, 'concurrent_write'));
         }
 
-        res.json({ success: true, config: normalizeDashboardConfig(saveResult.rows[0], req.user.role) });
+        res.json({ success: true, config: normalizeDashboardConfig(saveResult.rows[0], req.user) });
     } catch (err) {
         log.error('Failed to save dashboard config', err);
         res.status(500).json({ error: 'Failed to save dashboard config' });
@@ -1263,7 +1265,7 @@ router.put('/config', async (req, res) => {
 router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublicCatalogResponse, shapeDashboardRevenue, async (req, res) => {
     try {
         const { type } = req.params;
-        const widgetAccess = canAccessDashboardWidget(req.user.role, type, ROLE_LEVEL);
+        const widgetAccess = canAccessDashboardWidget(req.user, type);
         if (widgetAccess === false) {
             return res.status(403).json({ error: 'Insufficient widget permissions' });
         }
@@ -1305,9 +1307,7 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
             }
 
             case 'personal_tasker': {
-                if (req.user.role !== 'creator') {
-                    return res.status(403).json({ error: 'Creator tasker is available only for creator role' });
-                }
+                // Access: dashboard.widget.personal_tasker (checked above via canAccessDashboardWidget).
                 const params = [];
                 const visibility = buildTaskVisibilityScope(req.user, params, 't');
                 const taskBusinessCondition = appendDashboardBusinessScope(params, businessScope, 't');

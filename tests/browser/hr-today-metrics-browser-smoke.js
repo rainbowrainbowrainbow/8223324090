@@ -851,7 +851,7 @@ async function assertAttendanceTransitions(page) {
     assert.deepEqual(await page.evaluate(() => {
         const { time, settlement_mode, clock_in } = attendanceFixture.writeBodies.at(-1);
         return [time, settlement_mode, clock_in];
-    }), ['14:15', 'scheduled_shift', '2026-07-20T06:12:00.000Z']);
+    }), ['14:15', 'actual_time', '2026-07-20T06:12:00.000Z']);
     assert.equal(await scheduled.locator('.hr-today-pick-time').count(), 0);
 
     await page.setViewportSize({ width: 320, height: 740 });
@@ -951,7 +951,7 @@ async function assertBulkClose(page) {
     const firstRun = await page.evaluate(() => bulkFixture.writes);
     assert.deepEqual(firstRun.map(write => write.id), [701, 702]);
     assert.deepEqual(firstRun[0].body, { clock_out_time: '17:40', notes: 'Закрито за планом: масове закриття незакритих змін',
-        record_version: 'v701', settlement_mode: 'scheduled_shift' });
+        record_version: 'v701', settlement_mode: 'actual_time' });
     assert.equal(await dialog.locator('[data-record-id]').count(), 1, 'saved rows leave the list, failed rows stay');
     assert.equal(await dialog.getByLabel('Вихід: Synthetic Bulk Two').getAttribute('aria-invalid'), 'true');
     await page.evaluate(() => bulkFixture.setFailRecord(0));
@@ -1133,7 +1133,7 @@ async function run() {
         await departure.locator('button[type="submit"]').click();
         await departure.waitFor({ state: 'hidden' });
         assert.deepEqual(await page.evaluate(() => window.__hrTodayBrowserSmoke.requests().find(call => call.path === '/clock-out')?.body),
-            { staff_id: 17, date: '2026-07-16', time: '01:30', settlement_mode: 'scheduled_shift',
+            { staff_id: 17, date: '2026-07-16', time: '01:30', settlement_mode: 'actual_time',
                 clock_in: '2026-07-15T19:00:00.000Z', record_version: 'review-v1', record_id: 17 });
         console.log('HR Today board browser smoke passed');
     } catch (err) {

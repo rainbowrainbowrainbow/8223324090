@@ -218,19 +218,29 @@ async function drawNextEvent(pool, createTask) {
     });
 }
 
+function santaPublicOrigin(env = process.env) {
+    const base = env.PUBLIC_BASE_URL || env.CRM_PUBLIC_URL || env.APP_URL ||
+        (env.RAILWAY_PUBLIC_DOMAIN && 'https://' + env.RAILWAY_PUBLIC_DOMAIN);
+    if (!base || !URL.canParse(base)) return null;
+    const url = new URL(base);
+    if (url.hostname === '8223324090-production.up.railway.app' || url.hostname === 'eventgenix.app') {
+        return 'https://eventgenix.app';
+    }
+    return url.protocol === 'https:' ? url.origin : null;
+}
+
 async function checkSecretSantaDraws() {
     const { pool } = require('../db');
     const { createTask } = require('./taskEngine');
     for (let count = 0; count < 10; count += 1) {
         if (!await drawNextEvent(pool, createTask)) break;
     }
-    const base = process.env.PUBLIC_BASE_URL || process.env.CRM_PUBLIC_URL || process.env.APP_URL ||
-        (process.env.RAILWAY_PUBLIC_DOMAIN && 'https://' + process.env.RAILWAY_PUBLIC_DOMAIN);
+    const base = santaPublicOrigin();
     await require('./secretSantaTelegram').deliverRegistrationNotices(pool, require('./telegram').telegramRequest);
     await require('./secretSantaTelegram').deliverPending(pool, require('./telegram').telegramRequest, base);
 }
 
 module.exports = {
     EVENT_FIELDS, KYIV_TODAY, MIN_PARTICIPANTS, checkSecretSantaDraws, circleDraw, drawNextEvent,
-    envelopeDetails, error, eventInput, groupNames, participantGroup, guestKeyHash, guestProfile, newInvite, requireGuestInvitation, reserveSlot, reveal, textField, transaction
+    envelopeDetails, error, eventInput, groupNames, participantGroup, guestKeyHash, guestProfile, newInvite, requireGuestInvitation, reserveSlot, reveal, santaPublicOrigin, textField, transaction
 };

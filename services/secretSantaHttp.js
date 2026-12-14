@@ -1,5 +1,7 @@
 'use strict';
 
+const { santaPublicOrigin } = require('./secretSanta');
+
 function handler(action) {
     return async (req, res, next) => {
         try {
@@ -37,6 +39,7 @@ async function organizerDetails(client, event, mine = null) {
     return { ...publicDetails(event), id: event.id, mine, organizing: true, roster,
         registration_open: event.registration_open,
         guestRegistration: event.guest_registration,
+        publicOrigin: santaPublicOrigin(),
         invite: event.invite_token };
 }
 

@@ -7339,7 +7339,7 @@ router.post('/attendance/close-by-plan', requireHrManage, async (req, res) => {
                 actualTime: time.actualTime,
                 expectedClockIn: item.clockIn,
                 expectedVersion: item.recordVersion,
-                settlementMode: 'scheduled_shift',
+                settlementMode: 'actual_time', // RED-SCHEDULE-CLOCKOUT-ACTUAL: hours from actual arrival to the closing time
                 performedBy: req.user?.username || 'manual',
                 method: 'manual',
                 source: 'hr_today',

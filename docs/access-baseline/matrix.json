@@ -745,6 +745,11 @@
           "action": "dashboard.widget.operations",
           "before": false,
           "after": false
+        },
+        {
+          "action": "team.announcements.publish",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -1519,6 +1524,11 @@
           "action": "dashboard.widget.operations",
           "before": false,
           "after": false
+        },
+        {
+          "action": "team.announcements.publish",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -2271,6 +2281,11 @@
         },
         {
           "action": "dashboard.widget.operations",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "team.announcements.publish",
           "before": false,
           "after": false
         }
@@ -3027,6 +3042,11 @@
           "action": "dashboard.widget.operations",
           "before": false,
           "after": false
+        },
+        {
+          "action": "team.announcements.publish",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -3779,6 +3799,11 @@
         },
         {
           "action": "dashboard.widget.operations",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "team.announcements.publish",
           "before": false,
           "after": false
         }
@@ -4535,6 +4560,11 @@
           "action": "dashboard.widget.operations",
           "before": false,
           "after": false
+        },
+        {
+          "action": "team.announcements.publish",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -5287,6 +5317,11 @@
         },
         {
           "action": "dashboard.widget.operations",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "team.announcements.publish",
           "before": false,
           "after": false
         }
@@ -6056,6 +6091,11 @@
         },
         {
           "action": "dashboard.widget.operations",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "team.announcements.publish",
           "before": false,
           "after": false
         }
@@ -6842,6 +6882,11 @@
           "action": "dashboard.widget.operations",
           "before": false,
           "after": false
+        },
+        {
+          "action": "team.announcements.publish",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -7606,6 +7651,11 @@
           "action": "dashboard.widget.operations",
           "before": false,
           "after": false
+        },
+        {
+          "action": "team.announcements.publish",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -8358,6 +8408,11 @@
         },
         {
           "action": "dashboard.widget.operations",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "team.announcements.publish",
           "before": false,
           "after": false
         }
@@ -9134,6 +9189,11 @@
           "action": "dashboard.widget.operations",
           "before": false,
           "after": false
+        },
+        {
+          "action": "team.announcements.publish",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -9891,6 +9951,11 @@
         },
         {
           "action": "dashboard.widget.operations",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "team.announcements.publish",
           "before": false,
           "after": false
         }
@@ -10677,6 +10742,11 @@
           "action": "dashboard.widget.operations",
           "before": false,
           "after": false
+        },
+        {
+          "action": "team.announcements.publish",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -11444,6 +11514,11 @@
         },
         {
           "action": "dashboard.widget.operations",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "team.announcements.publish",
           "before": false,
           "after": false
         }
@@ -12228,6 +12303,11 @@
         },
         {
           "action": "dashboard.widget.operations",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "team.announcements.publish",
           "before": false,
           "after": false
         }
@@ -13079,6 +13159,11 @@
           "action": "dashboard.widget.operations",
           "before": false,
           "after": false
+        },
+        {
+          "action": "team.announcements.publish",
+          "before": false,
+          "after": true
         }
       ],
       "changes": [
@@ -13164,6 +13249,11 @@
         },
         {
           "capability": "action:dashboard.widget.staff_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:team.announcements.publish",
           "before": false,
           "after": true
         }
@@ -13911,6 +14001,11 @@
         },
         {
           "action": "dashboard.widget.operations",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "team.announcements.publish",
           "before": false,
           "after": false
         }
@@ -14712,6 +14807,11 @@
           "action": "dashboard.widget.operations",
           "before": false,
           "after": false
+        },
+        {
+          "action": "team.announcements.publish",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -15509,6 +15609,11 @@
         },
         {
           "action": "dashboard.widget.operations",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "team.announcements.publish",
           "before": false,
           "after": false
         }
@@ -16333,6 +16438,11 @@
         },
         {
           "action": "dashboard.widget.operations",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "team.announcements.publish",
           "before": false,
           "after": false
         }
@@ -17167,6 +17277,11 @@
         },
         {
           "action": "dashboard.widget.operations",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "team.announcements.publish",
           "before": false,
           "after": false
         }
@@ -18026,6 +18141,11 @@
         },
         {
           "action": "dashboard.widget.operations",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "team.announcements.publish",
           "before": false,
           "after": false
         }
@@ -18897,6 +19017,11 @@
           "action": "dashboard.widget.operations",
           "before": false,
           "after": true
+        },
+        {
+          "action": "team.announcements.publish",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -19791,6 +19916,11 @@
           "action": "dashboard.widget.operations",
           "before": false,
           "after": true
+        },
+        {
+          "action": "team.announcements.publish",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -20735,6 +20865,11 @@
           "action": "dashboard.widget.operations",
           "before": false,
           "after": true
+        },
+        {
+          "action": "team.announcements.publish",
+          "before": false,
+          "after": true
         }
       ],
       "changes": [
@@ -20945,6 +21080,11 @@
         },
         {
           "capability": "action:dashboard.widget.operations",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:team.announcements.publish",
           "before": false,
           "after": true
         }

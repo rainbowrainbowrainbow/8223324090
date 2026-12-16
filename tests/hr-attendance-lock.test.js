@@ -257,7 +257,9 @@ test('HR auto-close closes overdue shifts by plan through the canonical clock-ou
         /await client\.query\('COMMIT'\)/
     ], 'services/hr.js plan close');
     const due = service.slice(service.indexOf('const DUE_FOR_PLAN_CLOSE_SQL'), service.indexOf('async function closeOverdueShiftsByPlan'));
-    assert.match(due, /::date - 1/, 'only days before today (Kyiv)');
+    assert.match(due, /DAY_CUTOFF_AT_SQL\} <= \$1::timestamptz/, 'only after 23:50 Kyiv of the shift day');
+    assert.match(service, /const PLAN_CLOSE_LOCAL_TIME = '23:50';/);
+    assert.match(service, /const PLAN_CLOSE_AT_SQL = `LEAST\(\$\{PLAN_END_AT_SQL\}, \$\{DAY_CUTOFF_AT_SQL\}\)`;/);
     assert.match(due, /planned_start IS NOT NULL AND tr\.planned_end IS NOT NULL/, 'no plan → review path');
     assert.match(due, /> tr\.clock_in/, 'arrival before the planned end');
     assert.match(due, /endedAt' IS NULL/, 'open break → review path');

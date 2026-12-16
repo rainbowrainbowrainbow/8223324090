@@ -560,24 +560,29 @@ describe('HR scheduler jobs on isolated PostgreSQL', { skip: !enabled, concurren
         const kyivInstant = async time => (await pool.query(
             "SELECT (('2099-10-25'::date + $1::time) AT TIME ZONE 'Europe/Kyiv') AS instant", [time]
         )).rows[0].instant;
-        assert.equal((await checkHrAutoClose({ db: pool, now: await kyivInstant('05:29') })).closed, 1);
-        assert.equal((await checkHrAutoClose({ db: pool, now: await kyivInstant('05:30') })).closed, 1);
+        // Plan close (catch-up of the 23:50 run) closes the overnight shift; the review queue takes the one without a plan.
+        assert.equal((await checkHrAutoClose({ db: pool, now: await kyivInstant('05:29') })).closed, 2);
+        assert.equal((await checkHrAutoClose({ db: pool, now: await kyivInstant('05:30') })).closed, 0);
         const rows = (await pool.query('SELECT staff_id, auto_closed, clock_out FROM hr_time_records WHERE staff_id = ANY($1::int[])',
             [[night, noPlan, tooOld]])).rows;
         assert.equal(rows.find(row => row.staff_id === tooOld).auto_closed, false);
         for (const id of [night, noPlan]) assert.equal(rows.find(row => row.staff_id === id).auto_closed, true);
-        // Owner 2026-12-16: the overnight shift with a plan is closed at its planned end; no plan → review only.
-        assert.equal(rows.find(row => row.staff_id === night).clock_out.toISOString(), (await kyivInstant('05:00')).toISOString());
+        // Owner 2026-12-16: the overnight shift ends after 23:50, so it is closed at 23:50 of its day; no plan → review only.
+        const dayCutoff = (await pool.query(
+            "SELECT (('2099-10-24'::date + '23:50'::time) AT TIME ZONE 'Europe/Kyiv') AS instant"
+        )).rows[0].instant;
+        assert.equal(rows.find(row => row.staff_id === night).clock_out.toISOString(), dayCutoff.toISOString());
         assert.equal(rows.find(row => row.staff_id === noPlan).clock_out, null);
         const audit = (await pool.query("SELECT staff_id, details FROM hr_audit_log WHERE action = 'auto_close' AND staff_id = ANY($1::int[])",
             [[night, noPlan]])).rows;
         assert.equal(audit.find(row => row.staff_id === night).details.estimated_end_local, '2099-10-25 05:00:00');
         assert.equal(audit.find(row => row.staff_id === night).details.closed_by_plan, true);
+        assert.equal(audit.find(row => row.staff_id === night).details.cut_at_day_end, true);
         assert.equal(audit.find(row => row.staff_id === noPlan).details.estimated_end_local, null);
     });
 
     // Owner decision 2026-12-16: after Kyiv midnight a forgotten shift closes at its planned end.
-    test('checkHrAutoClose closes yesterday\'s open shift at the planned end, once, with pay by actual time', async () => {
+    test('checkHrAutoClose closes the day\'s open shift at 23:50 at its planned end, once, with pay by actual time', async () => {
         const date = '2099-11-10';
         const staffId = await createStaff(pool, 'plan-close');
         await createShift(pool, staffId, date, '09:00', '18:00');
@@ -599,9 +604,9 @@ describe('HR scheduler jobs on isolated PostgreSQL', { skip: !enabled, concurren
         const queued = (await pool.query('SELECT auto_closed, clock_out FROM hr_time_records WHERE id = $1', [recordId])).rows[0];
         assert.deepEqual(queued, { auto_closed: true, clock_out: null });
 
-        const nextDay = '2099-11-11';
-        const first = await checkHrAutoClose({ db: pool, now: nextDay + 'T00:05:00+02:00' });
-        const second = await checkHrAutoClose({ db: pool, now: nextDay + 'T00:10:00+02:00' });
+        assert.equal((await checkHrAutoClose({ db: pool, now: date + 'T23:49:00+02:00' })).closed, 0, 'not before 23:50');
+        const first = await checkHrAutoClose({ db: pool, now: date + 'T23:50:00+02:00' });
+        const second = await checkHrAutoClose({ db: pool, now: '2099-11-11T00:10:00+02:00' });
         assert.equal(first.closed, 1);
         assert.equal(second.closed, 0);
         const stored = (await pool.query(
@@ -624,6 +629,24 @@ describe('HR scheduler jobs on isolated PostgreSQL', { skip: !enabled, concurren
         assert.equal(autoAudit.length, 2, 'review queue entry, then the plan close');
         assert.equal(autoAudit[1].closed_by_plan, true);
         assert.equal(autoAudit[1].was_queued_for_review, true);
+    });
+
+    test('a plan that ends after 23:50 closes at 23:50 of the shift day', async () => {
+        const date = '2099-11-15';
+        const staffId = await createStaff(pool, 'plan-close-overnight');
+        const { rows: [row] } = await pool.query(`INSERT INTO hr_time_records
+            (business_context, staff_id, record_date, clock_in, planned_start, planned_end, status)
+            VALUES ('event_genix', $1, $2::date, '2099-11-15T18:00:00Z', '20:00', '02:00', 'present') RETURNING id`,
+        [staffId, date]);
+        assert.equal((await checkHrAutoClose({ db: pool, now: date + 'T23:50:30+02:00' })).closed, 1);
+        const stored = (await pool.query('SELECT clock_out, auto_closed FROM hr_time_records WHERE id = $1', [row.id])).rows[0];
+        assert.equal(stored.clock_out.toISOString(), '2099-11-15T21:50:00.000Z');
+        assert.equal(stored.auto_closed, true);
+        const audit = (await pool.query(
+            "SELECT details FROM hr_audit_log WHERE action = 'auto_close' AND staff_id = $1", [staffId]
+        )).rows[0].details;
+        assert.equal(audit.cut_at_day_end, true);
+        assert.equal(audit.closed_at_local, '2099-11-15 23:50:00');
     });
 
     test('plan close skips late arrivals, open breaks and closed payroll months', async () => {

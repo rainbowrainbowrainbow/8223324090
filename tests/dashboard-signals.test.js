@@ -163,7 +163,7 @@ test('exceptions are bounded to today/upcoming with per-category windows and a 6
         assert.equal(first.meta.cacheTtlSeconds, 60);
 
         const prepQuery = queries.find(query => /JOIN bookings b ON t\.source_type = 'booking'/.test(query.text));
-        assert.match(prepQuery.text, /BETWEEN \$1 AND \$2/, 'overdue prep is no longer unbounded');
+        assert.match(prepQuery.text, /BETWEEN \$1::text AND \$2::text/, 'overdue prep is no longer unbounded');
         const cleaningQuery = queries.find(query => /cleaning_tasks/.test(query.text));
         assert.match(cleaningQuery.text, /LEFT\(COALESCE\(b\.date::text, ''\), 10\) BETWEEN \$1 AND \$2/);
 

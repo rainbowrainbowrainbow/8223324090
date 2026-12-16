@@ -11,8 +11,22 @@ function assertAttendanceBreakBounds(intervals, clockIn, clockOut) {
     }
 }
 
-function resolveBreakMutation({ record, action, version, endedAt, reason, now }) {
-    if (!['start', 'finish', 'confirm'].includes(action)) {
+// №18 S-3 (owner 2026-12-16): «Виправити час» may delete a break recorded by mistake. The break is found
+// by its start time, needs a reason and the current record version; worked minutes follow the usual rules.
+function removeBreakInterval({ record, startedAt, reason }) {
+    if (typeof reason !== 'string' || !reason.trim() || reason.length > 500) {
+        throw breakError('ATTENDANCE_BREAK_REASON_REQUIRED', 'Вкажіть причину (до 500 символів).', 400);
+    }
+    const intervals = record.break_intervals || [];
+    const target = typeof startedAt === 'string' ? new Date(startedAt).getTime() : NaN;
+    const index = Number.isFinite(target)
+        ? intervals.findIndex(interval => new Date(interval.startedAt).getTime() === target) : -1;
+    if (index < 0) throw breakError('ATTENDANCE_BREAK_NOT_FOUND', 'Цієї перерви вже немає. Оновіть дані.');
+    return { intervals: intervals.filter((_, position) => position !== index), removed: intervals[index] };
+}
+
+function resolveBreakMutation({ record, action, version, endedAt, reason, now, startedAt }) {
+    if (!['start', 'finish', 'confirm', 'delete'].includes(action)) {
         throw breakError('ATTENDANCE_BREAK_INVALID_ACTION', 'Невідома дія з перервою.', 400);
     }
     if (!record?.clock_in || record.status === 'arrival_cancelled') {
@@ -21,6 +35,7 @@ function resolveBreakMutation({ record, action, version, endedAt, reason, now })
     if (version !== record.record_version) {
         throw breakError('ATTENDANCE_BREAK_STALE', 'Запис змінився. Оновіть дані.');
     }
+    if (action === 'delete') return removeBreakInterval({ record, startedAt, reason }).intervals;
     const intervals = record.break_intervals || [];
     const last = intervals.at(-1);
     const open = last && !last.endedAt;
@@ -78,7 +93,7 @@ async function recalculateClosedFreelanceBreak(db, record, intervals, staffId, r
 }
 
 async function recordAttendanceBreak(db, { recordId, staffId, recordDate, businessContext,
-    action, version, endedAt, reason, performedBy, ip }) {
+    action, version, endedAt, reason, performedBy, ip, startedAt }) {
     const { rows: [record] } = await db.query(
         `SELECT *, updated_at::text AS record_version, clock_timestamp() AS mutation_time
          FROM hr_time_records
@@ -90,7 +105,9 @@ async function recordAttendanceBreak(db, { recordId, staffId, recordDate, busine
     if (!record) throw breakError('ATTENDANCE_BREAK_RECORD_NOT_FOUND', 'Запис зміни не знайдено.', 404);
     const { assertFreelanceAttendanceEditable } = require('./hrFreelanceWork');
     await assertFreelanceAttendanceEditable(db, record.id);
-    const intervals = resolveBreakMutation({ record, action, version, endedAt, reason, now: record.mutation_time });
+    const intervals = resolveBreakMutation({ record, action, version, endedAt, reason, now: record.mutation_time, startedAt });
+    const removed = action === 'delete'
+        ? (record.break_intervals || []).find(interval => !intervals.includes(interval)) || null : null;
     const recalculated = await recalculateClosedFreelanceBreak(db, record, intervals, staffId, recordDate);
     const { rows: [updated] } = await db.query(
         `UPDATE hr_time_records SET break_intervals = $2::jsonb,
@@ -106,9 +123,11 @@ async function recordAttendanceBreak(db, { recordId, staffId, recordDate, busine
          VALUES ('attendance_break', $1, $2, $3, $4)`,
         [staffId, performedBy, JSON.stringify({
             action, recordId, recordDate, businessContext,
-            before: record.break_intervals?.at(-1) || null, after: intervals.at(-1),
+            ...(action === 'delete'
+                ? { removed, breaksBefore: record.break_intervals?.length || 0, breaksAfter: intervals.length }
+                : { before: record.break_intervals?.at(-1) || null, after: intervals.at(-1) }),
             ...(recalculated && { previousWorkedMinutes: record.total_worked_minutes, workedMinutes: recalculated.minutes }),
-            ...(action === 'confirm' ? { reason: reason.trim() } : {})
+            ...(['confirm', 'delete'].includes(action) ? { reason: reason.trim() } : {})
         }), ip || null]
     );
     return updated;
@@ -149,6 +168,7 @@ function cancelArrivalBlockedReason(record = {}, { canCancel = false, historical
 
 module.exports = {
     assertAttendanceBreakBounds,
+    resolveBreakMutation,
     recordAttendanceBreak,
     isZeroMinuteBreak,
     visibleBreakIntervals,

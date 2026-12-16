@@ -2740,6 +2740,22 @@ function initCrmPresenceBeacon() {
     document.body.appendChild(script);
 }
 
+// Dashboard D-37: «Мій день» drawer on every CRM page. Lazy: no API request until it is opened.
+function initCrmDayPanel() {
+    if (window.CrmDayPanel && typeof window.CrmDayPanel.init === 'function') {
+        window.CrmDayPanel.init();
+        return;
+    }
+    if (document.querySelector('script[data-crm-day-panel-js]')) return;
+    const version = getCurrentAssetVersion();
+    const script = document.createElement('script');
+    script.src = `/js/crm-day-panel.js${version ? `?v=${encodeURIComponent(version)}` : ''}`;
+    script.defer = true;
+    script.setAttribute('data-crm-day-panel-js', 'true');
+    script.onload = () => window.CrmDayPanel?.init?.();
+    document.body.appendChild(script);
+}
+
 function showAuthenticatedPageShell(options = {}) {
     const activateRuntime = options.markRuntimeReady !== false;
     if (activateRuntime) markAuthenticatedRuntimeReady();
@@ -2775,6 +2791,7 @@ function showAuthenticatedPageShell(options = {}) {
     }
     initCrmAssistantRail();
     initCrmPresenceBeacon();
+    initCrmDayPanel();
 }
 
 function renderStandaloneFatalError(options = {}) {

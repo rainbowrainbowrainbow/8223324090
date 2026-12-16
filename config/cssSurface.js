@@ -242,6 +242,20 @@ const CSS_SURFACE = [
         reason: 'Dashboard widget grid, cards, task previews, booking, team, weather, currency, and widget dark-mode styles imported by dashboard.css.'
     },
     {
+        file: 'css/dashboard-widgets-primitives.css',
+        owner: 'dashboard',
+        category: 'feature-shared',
+        status: 'active',
+        reason: 'Widget design language (D-24): .dw tokens and primitives shared by dashboard.css and the «Мій день» drawer.'
+    },
+    {
+        file: 'css/crm-day-panel.css',
+        owner: 'dashboard',
+        category: 'shell',
+        status: 'active',
+        reason: '«Мій день» drawer on every CRM page (D-37): edge tab, overlay drawer, phone bottom sheet; loaded by js/crm-day-panel.js.'
+    },
+    {
         file: 'css/entity-card.css',
         owner: 'leads-customers',
         category: 'feature-shared',

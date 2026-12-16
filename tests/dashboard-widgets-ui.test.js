@@ -72,7 +72,7 @@ test('D-24: renderers carry no inline styles, colour literals or emoji, and data
         assert.doesNotMatch(source, emoji, `${file} has an emoji`);
     }
     assert.doesNotMatch(read('js/dashboard-widgets/data.js'), /querySelectorAll\('\[style\]'\)|element\.style\.|value\.style\./);
-    const css = read('css/dashboard-widgets.css');
+    const css = read('css/dashboard-widgets-primitives.css');
     for (const primitive of ['.dw {', '.dw .dw-row {', '.dw .dw-stat {', '.dw .dw-badge {', '.dw .dw-footer {', ':is(.dark-mode, [data-theme="dark"]) .dw {']) {
         assert.ok(css.includes(primitive), `${primitive} primitive is defined`);
     }

@@ -2,6 +2,7 @@
 
 @import url("./dashboard-shell.css");
 @import url("./dashboard-widgets.css");
+@import url("./dashboard-widgets-primitives.css");
 @import url("./dashboard-day.css");
 @import url("./dashboard-settings.css");
 @import url("./dashboard-legacy.css");

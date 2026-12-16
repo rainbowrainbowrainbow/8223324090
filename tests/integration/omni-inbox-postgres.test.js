@@ -20,7 +20,7 @@ test('Omni PostgreSQL concurrency, idempotency, read boundaries and provider iso
     url.pathname = '/' + database;
     const pool = new Pool({ connectionString: url.href, max: 25, connectionTimeoutMillis: 5000 });
     t.after(() => pool.end());
-    await pool.query(`CREATE TABLE customers (id serial PRIMARY KEY);
+    await pool.query(`CREATE TABLE customers (id serial PRIMARY KEY, archived_at TIMESTAMPTZ, archived_by INTEGER);
       CREATE TABLE users (id serial PRIMARY KEY, username text, name text, role text, is_active boolean DEFAULT true,
         page_allowlist jsonb, page_denylist jsonb, business_contexts jsonb, forced_business_context text)`);
     for (const file of ['052_omnichannel.sql', '168_durable_communication_truth_schema.sql', '169_provider_lifecycle_v1.sql',

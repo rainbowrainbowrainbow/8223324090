@@ -2732,6 +2732,7 @@ async function getLeadAssistantAnalytics(options = {}) {
     `SELECT COUNT(*)::int AS total
        FROM leads
       WHERE COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
+        AND archived_at IS NULL
         AND raw_payload->>'source' = 'omni_lead_assistant'`,
     [businessContext]
   );
@@ -2746,6 +2747,7 @@ async function getLeadAssistantAnalytics(options = {}) {
             COALESCE(l.raw_payload #> '{analysis,recommendedMaterials}', '[]'::jsonb)
        ) AS material
       WHERE COALESCE(l.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
+        AND l.archived_at IS NULL
         AND l.raw_payload->>'source' = 'omni_lead_assistant'
       GROUP BY title
       ORDER BY count DESC, title ASC

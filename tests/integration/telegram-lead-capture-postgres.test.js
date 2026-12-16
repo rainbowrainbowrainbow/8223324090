@@ -78,7 +78,7 @@ test('Telegram lead capture creates leads after migration 207 and dedups repeat 
             status VARCHAR(30) DEFAULT 'new',
             created_at TIMESTAMPTZ DEFAULT NOW(),
             last_contact_at TIMESTAMPTZ
-        );
+        , archived_at TIMESTAMPTZ, archived_by INTEGER);
     `);
     await pool.query(fs.readFileSync(path.join(migrationsDir, '053_lead_capture.sql'), 'utf8'));
     for (const statement of migration207LeadStatements()) await pool.query(statement);

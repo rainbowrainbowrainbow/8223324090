@@ -36,6 +36,7 @@ function routeHarness(rows = [], children = [], failure = null) {
     let handler;
     const context = vm.createContext({
         ...business, ...sources, ...birthdays, ...metrics, ...childModule.exports,
+        ...require('../services/recordArchive'),
         scopedBookingAggregateSql: metrics.buildScopedBookingAggregateSql,
         router: { post(route, role, fn) { assert.equal(route, '/bulk-message'); handler = fn; } },
         requireAction: action => { assert.equal(action, 'customers.manage'); return null; },

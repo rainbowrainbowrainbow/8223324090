@@ -221,6 +221,10 @@ async function runStartup({ flagValue, omniMode = 'owner-false' } = {}) {
                 return makeModule(moduleName, {
                     checkSecretSantaDraws: record('checkSecretSantaDraws'),
                 }, calls);
+            case './services/leadBookingStageSync':
+                return makeModule(moduleName, {
+                    checkLeadBookingStageSync: record('checkLeadBookingStageSync'),
+                }, calls);
             case './services/omni-health':
                 return makeModule(moduleName, {
                     recheckActiveOmniConnections: record('recheckActiveOmniConnections'),

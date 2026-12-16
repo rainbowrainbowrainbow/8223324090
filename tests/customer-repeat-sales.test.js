@@ -78,6 +78,7 @@ function routeHarness({ omniFails = false } = {}) {
         scopedBookingAggregateSql: (user, params, alias, ctx) => metrics.buildScopedBookingAggregateSql(user, params, alias, ctx, { asOf: '2026-12-11' }),
         ensureBusinessContext: req => req.query.businessContext || 'event_genix',
         customerContextCondition: (params, ctx, alias) => businessContext.pushBusinessContextCondition(params, ctx, alias),
+        activeCustomerContextCondition: (params, ctx, alias) => `(${businessContext.pushBusinessContextCondition(params, ctx, alias)} AND ${alias}.archived_at IS NULL)`,
         getCustomerOmniSummaries: async rows => {
             if (omniFails) throw new Error('Omni unavailable');
             return new Map(rows.map(row => [Number(row.id), { conversations: [], links: { omniExact: `/omni?conversation=c-${row.id}` } }]));

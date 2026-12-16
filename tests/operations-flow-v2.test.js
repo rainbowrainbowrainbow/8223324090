@@ -38,8 +38,10 @@ describe('operations flow v2 comprehensive contracts', () => {
         assert.match(tasksRoute, /canonicalOwnerField: 'tasks\.owner_user_id'/);
         assert.match(tasksRoute, /supportedChatSources: \['chat_message', 'chat_channel', 'chat_command'\]/);
         assert.match(tasksRoute, /notificationTrigger: 'services\/taskEngine\.notifyTaskAssigned'/);
-        assert.match(tasksRoute, /IS DISTINCT FROM/);
-        assert.match(tasksRoute, /COALESCE\(t\.assigned_to, ''\) IS DISTINCT FROM COALESCE/);
+        // Bulk assignment SQL lives in services/taskBulk.js.
+        const bulkService = readRepoFile('services', 'taskBulk.js');
+        assert.match(bulkService, /IS DISTINCT FROM/);
+        assert.match(bulkService, /COALESCE\(t\.assigned_to, ''\) IS DISTINCT FROM COALESCE/);
         assert.doesNotMatch(tasksRoute, /TaskEngineV2|taskRoutingV2|autoRouteChatTask/i);
     });
 

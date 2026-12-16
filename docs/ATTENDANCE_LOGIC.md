@@ -213,3 +213,54 @@ The owner chose «всюди за фактом»: every clock-out that HR client
 - `calculateHrClockOutPayroll` keeps supporting `scheduled_shift` for API callers and for
   corrections of older records (`routes/hr.js` reuses the record's audited mode); pay formulas in
   `services/payroll.js` are unchanged. Records closed before this release are not recalculated.
+
+## «Не прийде…» and break removal — owner decision №17 / №18, 2026-12-16
+
+- `POST /api/hr/mark-absent` accepts `no_show` («Без поважної причини») next to `sick`, `vacation`, `day_off`,
+  and an optional `date` (today or one of the last 31 days, Kyiv). The payroll month of that date must be open.
+  `no_show` was already a terminal status: the one absence rule counts it as `absent_marked`, and payroll handles it
+  like the other leave statuses. Pay formulas are unchanged.
+- The response carries `undo_available` (true only when this call created the row). The toast «Скасувати» calls
+  `POST /api/hr/records/:id/cancel-absence { staff_id }`. That route deletes the row only when all of these hold:
+  - a `mark_absent` audit entry with `created: true` exists for it;
+  - the status is unchanged;
+  - it has no times or minutes and no leave-request snapshot;
+  - the month is open.
+
+  It writes `mark_absent_cancelled` with the deleted values.
+- On a past day in «Сьогодні», a planned person without a record gets «Не прийшов…» (no «Знайти заміну»).
+- `/api/hr/today` lists the client switches in `capabilities` (`markAbsentUnexcused`, `markAbsentCancel`,
+  `markAbsentPastDays`, `breakDelete`).
+- «Виправити час» lists closed breaks with «×». It sends `PUT /api/hr/records/:id/correct { break_action: 'delete',
+  break_started_at, record_version, notes }` with the reason from the form. The break service finds the break by its
+  start, checks the version and audits `attendance_break` with the removed interval. Worked minutes change only for
+  freelance plans on a closed shift (the same recalculation as other break edits). Staff pay uses the planned break
+  minutes, not recorded breaks.
+
+## Night close of forgotten shifts — owner decision, 2026-12-16
+
+`services/hr.js` `checkHrAutoClose` runs every minute and has two passes:
+
+1. **Plan close** runs first. From **23:50 Kyiv** it takes each shift of that day that is still open (arrival, no
+   departure) and closes it through `recordAttendanceClockOut`:
+   - The departure is the planned end, or 23:50 when the plan ends later (an overnight shift is cut at 23:50).
+   - It uses the same locks as «Закрити всі за планом» (payroll month lock, open-month check, attendance write lock).
+   - It uses `settlement_mode: actual_time`, so paid minutes run from the real arrival to that time.
+   - The row keeps `auto_closed = TRUE`, and «Сьогодні» shows «Закрито автоматично за планом — перевірте час
+     виходу». HR fixes the exit in «Виправити час», which clears the flag.
+   - Audit: `clock_out` (source `hr_auto_close_plan`, performed by `system`) and `auto_close` with
+     `closed_by_plan`, `closed_at_local` and `cut_at_day_end`.
+   - If the server was down at 23:50, the next runs catch up the last 3 days with the same close time.
+
+   A shift is left for review instead when any of these is true:
+   - it has no plan;
+   - the arrival is not before the close time;
+   - a break is open or ends after the close time;
+   - it was reopened in the last 30 minutes;
+   - its payroll month is closed.
+2. **Review queue** (unchanged): after the planned end plus 30 minutes, or for a shift that cannot be closed by
+   plan, `auto_closed = TRUE`, `status = manual_review` and no departure. Payroll keeps blocking such rows until HR
+   sets the time.
+
+A second run changes nothing. On the first runs after the release, open shifts of the last 3 days that fit these
+rules are closed too.

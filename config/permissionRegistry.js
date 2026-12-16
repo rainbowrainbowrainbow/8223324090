@@ -1075,6 +1075,16 @@ const ACTION_PERMISSIONS = Object.freeze([
         notes: 'Canonical owner for the existing task create surface. Default roles intentionally mirror the former requireRole(admin,user) expansion.'
     }),
     action({
+        key: 'tasks.bulk', label: 'Масові дії із задачами', group: 'tasks',
+        // Owner decision TASK-BULK-01: exactly these roles; object checks still limit which tasks each may change.
+        defaultRoles: ['creator', 'admin', 'manager'], explicitAllow: false, risk: 'high',
+        backendConsumers: [source('services/taskPolicy.js', "'tasks.bulk'", { enforces: true })],
+        frontendConsumers: [source('js/tasks-page.js', 'canBulkManageTasks', { enforces: true })],
+        apiConsumers: [
+            api('routes/tasks.js', 'POST /api/tasks/bulk with more than one id', null, 'Enforced by taskPolicy.canBulkManageTasks; a single-id request needs no capability.')
+        ]
+    }),
+    action({
         key: 'tasks.delete', label: 'Видаляти задачі', group: 'tasks',
         defaultRoles: MANAGEMENT_UP, risk: 'critical',
         backendConsumers: [
@@ -1342,9 +1352,9 @@ const ACTION_PERMISSIONS = Object.freeze([
         apiConsumers: [api('routes/graduation.js', 'GET /api/graduation/analytics', 'graduation.analytics.view')]
     }),
     action({
-        key: 'customers.manage', accessFixStream: 'S6a', label: 'Обʼєднувати, розсилати і видаляти клієнтів', group: 'sales',
+        key: 'customers.manage', accessFixStream: 'S6a', label: 'Обʼєднувати, розсилати, архівувати й відновлювати клієнтів', group: 'sales',
         defaultRoles: MANAGER_UP, risk: 'high',
-        apiConsumers: [api('routes/customers.js', '/api/customers merge, bulk message, delete', 'customers.manage')]
+        apiConsumers: [api('routes/customers.js', '/api/customers merge, bulk message, archive (DELETE) and restore', 'customers.manage')]
     }),
     action({
         key: 'customers.children.review', accessFixStream: 'S6a', label: 'Перевірка даних дітей клієнтів', group: 'sales',
@@ -1352,9 +1362,9 @@ const ACTION_PERMISSIONS = Object.freeze([
         apiConsumers: [api('routes/customers.js', '/api/customers/children-review', 'customers.children.review')]
     }),
     action({
-        key: 'leads.manage', accessFixStream: 'S6a', label: 'Видаляти ліди і звʼязувати їх з клієнтом', group: 'sales',
+        key: 'leads.manage', accessFixStream: 'S6a', label: 'Архівувати й відновлювати ліди, звʼязувати їх з клієнтом', group: 'sales',
         defaultRoles: MANAGER_UP, risk: 'high',
-        apiConsumers: [api('routes/leads.js', '/api/leads delete and link-customer', 'leads.manage')]
+        apiConsumers: [api('routes/leads.js', '/api/leads archive (DELETE), restore and link-customer', 'leads.manage')]
     }),
     action({
         key: 'guardian.moderation.manage', accessFixStream: 'S6a', label: 'Модерація Guardian: правила, дії, аналітика', group: 'system',

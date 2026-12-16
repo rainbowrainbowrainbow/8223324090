@@ -1925,6 +1925,7 @@ function setBookingClientMode(mode = 'search', options = {}) {
     }
     if (options.focusSearch) customerSearch?.focus();
     if (options.focusNew) customerName?.focus();
+    if (typeof renderBookingLeadLinkChoice === 'function') renderBookingLeadLinkChoice();
 }function bookingCustomerCleanText(value) {
     if (value === undefined || value === null) return '';
     return String(value).trim();
@@ -8255,6 +8256,7 @@ async function openBookingPanel(time, lineId, options = {}) {
     }
     BookingDrawerState.leadHandoffContext = null;
     BookingDrawerState.leadGuestContext = null;
+    if (typeof resetBookingLeadLinkChoice === 'function') resetBookingLeadLinkChoice();
     nextBookingTimeChangeToken();
     clearBookingTimePreflightState({ updateSubmit: false });
     setBookingTimeContextIssue('', { updateSubmit: false });
@@ -8456,7 +8458,11 @@ function normalizeBookingLeadContext(value = null) {
             ? parsedChildrenCount
             : null,
         eventDate: rawEventDate ? String(rawEventDate).split('T')[0] : null,
-        source: value.source ? String(value.source).trim() : null
+        source: value.source ? String(value.source).trim() : null,
+        pipelineStage: value.pipelineStage || value.pipeline_stage
+            ? String(value.pipelineStage || value.pipeline_stage).trim()
+            : null,
+        bookingId: value.bookingId || value.booking_id ? String(value.bookingId || value.booking_id).trim() : null
     };
 }
 
@@ -8481,6 +8487,95 @@ function applyBookingCustomerLeadContext(customer = {}) {
         : null;
     return BookingDrawerState.leadHandoffContext;
 }
+
+// X-03: a new booking offers to link the customer's open lead or to create a
+// lead, so the sales funnel sees bookings made straight from the timeline.
+// Maysternya creates leads automatically; lead conversion already carries leadId.
+const BOOKING_LEAD_LINKABLE_STAGES = Object.freeze(['new', 'contacted', 'info_sent', 'deal', 'waiting']);
+
+function bookingLeadLinkChoiceModel() {
+    if (typeof AppState !== 'undefined' && AppState.editingBookingId) return null;
+    if (typeof isMaysternyaBookingContext === 'function' && isMaysternyaBookingContext()) return null;
+    if (typeof bookingHasExplicitLeadContext !== 'function' || bookingHasExplicitLeadContext()) return null;
+    if (typeof canOpenBookingLeadCreateWorkflow !== 'function' || !canOpenBookingLeadCreateWorkflow()) return null;
+    if (typeof bookingPositiveIntegerId !== 'function') return null;
+    const customerId = bookingPositiveIntegerId(document.getElementById('selectedCustomerId')?.value);
+    const newCustomerName = BookingDrawerState.clientMode === 'new'
+        ? String(document.getElementById('customerName')?.value || '').trim()
+        : '';
+    if (!customerId && !newCustomerName) return null;
+    const ctx = customerId ? BookingDrawerState.leadHandoffContext : null;
+    const linkable = ctx
+        && ctx.explicit !== true
+        && bookingPositiveIntegerId(ctx.customerId) === customerId
+        && bookingPositiveIntegerId(ctx.leadId)
+        && !ctx.bookingId
+        && BOOKING_LEAD_LINKABLE_STAGES.includes(String(ctx.pipelineStage || 'new'));
+    return linkable
+        ? { mode: 'link', leadId: bookingPositiveIntegerId(ctx.leadId), stage: String(ctx.pipelineStage || 'new') }
+        : { mode: 'create' };
+}
+
+function bookingLeadLinkStageLabel(stage) {
+    const label = typeof window !== 'undefined' && window.LeadDictionary?.stageLabel
+        ? window.LeadDictionary.stageLabel(stage, '')
+        : '';
+    return label ? ` · «${label}»` : '';
+}
+
+function renderBookingLeadLinkChoice() {
+    const host = document.getElementById('bookingLeadLinkChoice');
+    if (!host) return null;
+    const model = bookingLeadLinkChoiceModel();
+    if (!model) {
+        host.hidden = true;
+        host.classList.add('hidden');
+        host.innerHTML = '';
+        return null;
+    }
+    const checked = BookingDrawerState.leadLinkOptOut !== true;
+    const title = model.mode === 'link'
+        ? `Прив’язати до ліда #${model.leadId}${bookingLeadLinkStageLabel(model.stage)}`
+        : 'Створити лід для клієнта';
+    const hint = model.mode === 'link'
+        ? 'Лід рухатиметься за бронюванням: «Завдаток», після свята — «Проведено».'
+        : 'Якщо в клієнта є відкритий лід без бронювання, бронювання прив’яжеться до нього. Лід рухатиметься за бронюванням.';
+    host.innerHTML = `
+        <label class="booking-lead-link-choice__toggle">
+            <input type="checkbox" id="bookingLeadLinkToggle" data-lead-link-mode="${escapeHtml(model.mode)}"${checked ? ' checked' : ''} aria-describedby="bookingLeadLinkHint">
+            <span>${escapeHtml(title)}</span>
+        </label>
+        <small id="bookingLeadLinkHint" class="form-hint">${escapeHtml(hint)}</small>
+    `;
+    host.hidden = false;
+    host.classList.remove('hidden');
+    return model;
+}
+
+function bookingLeadLinkPayload() {
+    if (BookingDrawerState.leadLinkOptOut === true) return null;
+    const model = bookingLeadLinkChoiceModel();
+    if (!model) return null;
+    return model.mode === 'link' ? { leadId: model.leadId } : { leadAction: 'create' };
+}
+
+function initBookingLeadLinkChoice() {
+    const host = document.getElementById('bookingLeadLinkChoice');
+    if (!host || host.dataset.bound === 'true') return;
+    host.dataset.bound = 'true';
+    host.addEventListener('change', event => {
+        if (event.target?.id !== 'bookingLeadLinkToggle') return;
+        BookingDrawerState.leadLinkOptOut = event.target.checked !== true;
+        if (window.BookingForm) BookingForm._dirty = true;
+    });
+    document.getElementById('customerName')?.addEventListener('input', () => renderBookingLeadLinkChoice());
+}
+
+function resetBookingLeadLinkChoice() {
+    BookingDrawerState.leadLinkOptOut = false;
+    if (typeof renderBookingLeadLinkChoice === 'function') renderBookingLeadLinkChoice();
+}
+
 function normalizeBookingCustomerSelection(customer = {}, fallback = {}) {
     const source = customer && typeof customer === 'object' ? customer : {};
     const base = fallback && typeof fallback === 'object' ? fallback : {};
@@ -8562,6 +8657,7 @@ function applySelectedCustomerToBookingForm(customer = {}, options = {}) {
         preselectGroupId: preselectBanquetGroupId,
         preserveSelection: true
     });
+    if (typeof renderBookingLeadLinkChoice === 'function') renderBookingLeadLinkChoice();
     if (options.markDirty !== false && window.BookingForm) BookingForm._dirty = true;
     return normalized;
 }
@@ -9039,6 +9135,8 @@ function clearSelectedCustomerLink() {
     }
     setBookingClientMode('search');
     resetBookingBanquetGroupSelector();
+    BookingDrawerState.leadLinkOptOut = false;
+    if (typeof renderBookingLeadLinkChoice === 'function') renderBookingLeadLinkChoice();
     if (hadAutoRoomContext) {
         BookingDrawerState.activeBanquetIntent = 'add_to_existing';
         BookingDrawerState.standaloneBookingOverride = false;
@@ -9557,6 +9655,7 @@ function initCustomerCRM() {
         openBookingLeadCreateWorkflow();
     });
     syncBookingLeadCreateButtonAccess();
+    initBookingLeadLinkChoice();
     window.addEventListener?.('workingRoleChanged', syncBookingLeadCreateButtonAccess);
     window.addEventListener?.('rolePreviewChanged', syncBookingLeadCreateButtonAccess);
     document.getElementById('bookingChangeCustomerBtn')?.addEventListener('click', () => {
@@ -9899,6 +9998,7 @@ async function closeBookingPanel(force = false) {
     }
     clearBookingLeadGuestContext();
     BookingDrawerState.leadHandoffContext = null;
+    if (typeof resetBookingLeadLinkChoice === 'function') resetBookingLeadLinkChoice();
     if (window.BookingForm?.markClean) BookingForm.markClean();
     if (window.UnsafeDismissGuard && panel) window.UnsafeDismissGuard.markClean(panel);
     BookingDrawerState.roomBookingAnimationBridge = null;
@@ -13768,6 +13868,11 @@ function buildBookingObject(formData, program) {
 
     if (!AppState.editingBookingId && AppState.leadConversionContext?.leadId) {
         obj.leadId = AppState.leadConversionContext.leadId;
+    } else if (!AppState.editingBookingId) {
+        // X-03: the drawer's lead choice (link the open lead or create one).
+        const leadLink = bookingLeadLinkPayload();
+        if (leadLink?.leadId) obj.leadId = leadLink.leadId;
+        else if (leadLink?.leadAction) obj.leadAction = leadLink.leadAction;
     }
 
     // v33.8.0: Certificate code

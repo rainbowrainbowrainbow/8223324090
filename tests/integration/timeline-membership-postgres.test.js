@@ -70,7 +70,7 @@ test('actual booking and timeline HTTP routes preserve membership context with P
             CREATE TABLE hr_shift_segment_roles (segment_id INT, profession_key TEXT);
             CREATE TABLE afisha (id SERIAL PRIMARY KEY, date TEXT, line_id TEXT);
             CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
-            CREATE TABLE customers (id INT PRIMARY KEY, business_context TEXT, name TEXT);
+            CREATE TABLE customers (id INT PRIMARY KEY, business_context TEXT, name TEXT, archived_at TIMESTAMPTZ, archived_by INTEGER);
             CREATE TABLE banquet_groups (id INT PRIMARY KEY, business_context TEXT, primary_booking_id TEXT, customer_id INT, status TEXT);
             CREATE TABLE banquet_group_bookings (booking_id TEXT, business_context TEXT, group_id INT, role TEXT);
             CREATE TABLE bookings (

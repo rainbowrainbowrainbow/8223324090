@@ -45,6 +45,7 @@ const CrmState = {
         dateTo: '',
         tag: '',
         birthdayMonth: '',
+        archived: '',
         minVisits: null,
         maxVisits: null
     }
@@ -59,6 +60,7 @@ function defaultCustomerFilters() {
         dateTo: '',
         tag: '',
         birthdayMonth: '',
+        archived: '',
         minVisits: null,
         maxVisits: null
     };
@@ -1196,6 +1198,81 @@ function customerOmniWaitingNote(communicationContext = null) {
     return `<span class="customer-card-waiting" role="status">Чекає на відповідь${escapeHtml(since)}${overdue}</span>`;
 }
 
+// X-11 / C-10: actions match the server. Editing follows the /customers page
+// right (same as create, PUT /api/customers/:id); archive and restore need
+// customers.manage. Archive sits in the "⋯" menu, an archived card offers restore.
+function renderCustomerHeroActions(customer) {
+    const id = Number(customer.id);
+    const canManage = canManageCustomerActions();
+    if (customer.archivedAt) {
+        const since = formatDate(customer.archivedAt);
+        return `<p class="customer-archived-note" role="status">В архіві${since && since !== '—' ? ` з ${escapeHtml(since)}` : ''}. Бронювання й історія збережені.</p>
+            ${canManage ? `<div class="customer-hero-action-group">
+                <button type="button" class="btn-page-secondary entity-card-action" onclick="restoreCustomerFromArchive(${id})">Відновити з архіву</button>
+            </div>` : ''}`;
+    }
+    const edit = canCreateCustomer() ? `<div class="customer-hero-action-group">
+                <button type="button" class="btn-page-secondary entity-card-action" onclick="editCustomer(${id})">Редагувати</button>
+            </div>` : '';
+    const more = canManage ? `<div class="customer-actions-menu customer-hero-more" data-customer-hero-menu>
+                <button type="button" class="btn-page-secondary entity-card-action customer-hero-more-toggle" data-customer-hero-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-controls="customerHeroMenu${id}" aria-label="Інші дії з клієнтом" title="Інші дії">⋯</button>
+                <div class="customer-actions-menu-list" id="customerHeroMenu${id}" role="menu" aria-label="Інші дії з клієнтом">
+                    <button type="button" class="customer-actions-menu-item customer-actions-menu-item--danger" role="menuitem" onclick="confirmDeleteCustomer(${id})">Перенести в архів</button>
+                </div>
+            </div>` : '';
+    return edit + more;
+}
+
+function closeCustomerHeroMenus(except = null) {
+    document.querySelectorAll('[data-customer-hero-menu].is-open').forEach(menu => {
+        if (menu === except) return;
+        menu.classList.remove('is-open');
+        menu.querySelector('[data-customer-hero-menu-toggle]')?.setAttribute('aria-expanded', 'false');
+    });
+}
+
+function bindCustomerHeroMenu() {
+    if (bindCustomerHeroMenu.bound) return;
+    bindCustomerHeroMenu.bound = true;
+    const items = menu => [...menu.querySelectorAll('[role="menuitem"]')];
+    document.addEventListener('click', (event) => {
+        const toggle = event.target.closest?.('[data-customer-hero-menu-toggle]');
+        const menu = event.target.closest?.('[data-customer-hero-menu]');
+        if (toggle && menu) {
+            const open = !menu.classList.contains('is-open');
+            closeCustomerHeroMenus(menu);
+            menu.classList.toggle('is-open', open);
+            toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+            if (open) items(menu)[0]?.focus();
+            return;
+        }
+        if (!menu || event.target.closest?.('[role="menuitem"]')) closeCustomerHeroMenus();
+    });
+    document.getElementById('customerDetailModal')?.addEventListener('keydown', (event) => {
+        const menu = event.target.closest?.('[data-customer-hero-menu]');
+        if (!menu) return;
+        const toggle = menu.querySelector('[data-customer-hero-menu-toggle]');
+        const list = items(menu);
+        const index = list.indexOf(document.activeElement);
+        if (event.key === 'Escape' && menu.classList.contains('is-open')) {
+            event.preventDefault();
+            event.stopPropagation();
+            closeCustomerHeroMenus();
+            toggle?.focus();
+        } else if (event.key === 'ArrowDown' && event.target === toggle) {
+            event.preventDefault();
+            closeCustomerHeroMenus(menu);
+            menu.classList.add('is-open');
+            toggle.setAttribute('aria-expanded', 'true');
+            list[0]?.focus();
+        } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && index >= 0) {
+            event.preventDefault();
+            const step = event.key === 'ArrowDown' ? 1 : -1;
+            list[(index + step + list.length) % list.length]?.focus();
+        }
+    });
+}
+
 // Block 1 of the customer card: who it is and how to reach them.
 function renderCustomerDetailHero(customer, communicationContext = null, maysternyaMode = false, options = {}) {
     const canViewRevenue = Boolean(options.canViewRevenue);
@@ -1231,12 +1308,7 @@ function renderCustomerDetailHero(customer, communicationContext = null, mayster
             <button type="button" class="crm-tag-add-btn" onclick="showAddTagDropdown(${Number(customer.id)})">+ Тег</button>
         </div>
         <div class="entity-card-actions customer-hero-actions" aria-label="Дії з клієнтом">
-            ${canManageCustomerActions() ? `<div class="customer-hero-action-group">
-                <button type="button" class="btn-page-secondary entity-card-action" onclick="editCustomer(${Number(customer.id)})">Редагувати</button>
-            </div>
-            <div class="customer-hero-action-group customer-hero-danger-group">
-                <button type="button" class="btn-page-secondary entity-card-action danger" onclick="confirmDeleteCustomer(${Number(customer.id)})">Видалити</button>
-            </div>` : ''}
+            ${renderCustomerHeroActions(customer)}
         </div>
     </div>`;
 }
@@ -1890,7 +1962,8 @@ const CUSTOMER_URL_FILTER_PARAMS = Object.freeze({
     source: 'source',
     sortBy: 'sort',
     dateFrom: 'from',
-    dateTo: 'to'
+    dateTo: 'to',
+    archived: 'archived'
 });
 const CUSTOMER_URL_OWNED_PARAMS = Object.freeze([
     ...Object.values(CUSTOMER_URL_FILTER_PARAMS),
@@ -1900,6 +1973,11 @@ const CUSTOMER_URL_OWNED_PARAMS = Object.freeze([
 function normalizeCustomerTab(tab) {
     const value = CUSTOMER_TAB_ALIASES[tab] || tab;
     return CUSTOMER_TABS.includes(value) ? value : '';
+}
+
+// X-11: '' = active customers (default), 'only' = the archive.
+function normalizeCustomerArchivedFilter(value) {
+    return String(value || '').trim() === 'only' ? 'only' : '';
 }
 
 function normalizeCustomerBirthdayMonth(value) {
@@ -1950,6 +2028,7 @@ function readCustomerFiltersFromUrl(params = new URLSearchParams(window.location
     const tagMonth = customerBirthdayMonthFromTag(tag);
     filters.birthdayMonth = normalizeCustomerBirthdayMonth(params.get('month')) || tagMonth || '';
     filters.tag = tagMonth || tag === 'Іменинник' ? '' : tag;
+    filters.archived = normalizeCustomerArchivedFilter(params.get('archived'));
     return filters;
 }
 
@@ -2143,7 +2222,8 @@ const CUSTOMER_FILTER_INPUT_IDS = Object.freeze({
     dateFrom: 'dateFromFilter',
     dateTo: 'dateToFilter',
     tag: 'tagFilter',
-    birthdayMonth: 'birthdayMonthFilter'
+    birthdayMonth: 'birthdayMonthFilter',
+    archived: 'archiveFilter'
 });
 
 function setCustomerFilterInputsFromState() {
@@ -2180,6 +2260,7 @@ function getCustomerActiveFilterChips() {
     if (f.source) chips.push({ key: 'source', label: 'Джерело', value: customerSourceFilterLabel(f.source) });
     if (f.dateFrom) chips.push({ key: 'dateFrom', label: 'Останнє свято від', value: formatDateOnly(f.dateFrom) });
     if (f.dateTo) chips.push({ key: 'dateTo', label: 'Останнє свято до', value: formatDateOnly(f.dateTo) });
+    if (f.archived === 'only') chips.push({ key: 'archived', label: 'Показано', value: 'Архів' });
     return chips;
 }
 
@@ -2459,6 +2540,12 @@ function bindCustomerEditTagTools() {
 
 function customerEmptyHtml() {
     const filters = getCustomerFilterSummary();
+    if (filters.length === 1 && filters[0].key === 'archived') {
+        const archiveTitle = 'В архіві нікого немає';
+        return window.Explainability
+            ? Explainability.renderEmptyState({ title: archiveTitle, message: '', clearAction: 'customers', clearLabel: 'Показати активних' })
+            : archiveTitle;
+    }
     if (window.Explainability) {
         return Explainability.renderEmptyState({
             title: filters.length ? 'За цими фільтрами нікого немає' : 'Клієнтів ще немає',
@@ -2492,6 +2579,7 @@ async function fetchCustomers() {
     if (tag) params.set('tag', tag);
     if (hasVisitBound(CrmState.filters.minVisits)) params.set('minVisits', CrmState.filters.minVisits);
     if (hasVisitBound(CrmState.filters.maxVisits)) params.set('maxVisits', CrmState.filters.maxVisits);
+    if (CrmState.filters.archived === 'only') params.set('archived', 'only');
 
     const tableBody = document.getElementById('customerTableBody');
     const columnCount = tableBody?.closest('table')?.querySelectorAll('thead th').length || 6;
@@ -2674,16 +2762,38 @@ async function saveCustomer(data) {
     return payload;
 }
 
-async function deleteCustomer(id) {
-    if (!guardCustomerWrite('видаляти клієнтів')) {
-        throw new Error(customerReadOnlyMessage('видаляти клієнтів'));
+// X-11: DELETE /api/customers/:id archives; POST /:id/restore brings the customer back.
+// A non-2xx answer throws, so the page never reports success on 403/500.
+function customerArchiveErrorMessage(res, payload, fallback) {
+    if (res.status === 403) return 'Немає прав на цю дію з клієнтом.';
+    if (res.status === 404) return 'Клієнта не знайдено. Оновіть список.';
+    return (payload && typeof payload.error === 'string' && /[а-яіїєґ]/i.test(payload.error)) ? payload.error : fallback;
+}
+
+async function requestCustomerArchiveChange(id, { restore = false } = {}) {
+    const actionLabel = restore ? 'відновлювати клієнтів' : 'архівувати клієнтів';
+    if (!guardCustomerWrite(actionLabel)) {
+        throw new Error(customerReadOnlyMessage(actionLabel));
     }
     const token = localStorage.getItem('pzp_token');
-    const res = await fetch(customerApiUrl(`/api/customers/${id}`), {
-        method: 'DELETE',
+    const url = restore ? `/api/customers/${Number(id)}/restore` : `/api/customers/${Number(id)}`;
+    const res = await fetch(customerApiUrl(url), {
+        method: restore ? 'POST' : 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` }
     });
-    return await res.json();
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok || payload?.success !== true) {
+        throw new Error(customerArchiveErrorMessage(res, payload, restore ? 'Не вдалося відновити клієнта' : 'Не вдалося перенести клієнта в архів'));
+    }
+    return payload;
+}
+
+function deleteCustomer(id) {
+    return requestCustomerArchiveChange(id);
+}
+
+function restoreCustomer(id) {
+    return requestCustomerArchiveChange(id, { restore: true });
 }
 
 // ==========================================
@@ -3281,7 +3391,7 @@ async function closeEditModal(force = false) {
 
 async function handleSave() {
     const isEditing = Boolean(CrmState.editingId);
-    if (isEditing && !canManageCustomerActions()) {
+    if (isEditing && !canCreateCustomer()) {
         showNotification('Немає прав редагувати клієнтів.', 'error');
         return;
     }
@@ -3373,7 +3483,7 @@ async function handleSave() {
 
 // Global function called from detail modal
 window.editCustomer = async function(id) {
-    if (!canManageCustomerActions()) {
+    if (!canCreateCustomer()) {
         showNotification('Немає прав редагувати клієнтів.', 'error');
         return;
     }
@@ -3393,20 +3503,48 @@ window.editCustomer = async function(id) {
 
 window.confirmDeleteCustomer = async function(id) {
     if (!canManageCustomerActions()) {
-        showNotification('Немає прав видаляти клієнтів.', 'error');
+        showNotification('Немає прав архівувати клієнтів.', 'error');
         return;
     }
-    if (!guardCustomerWrite('видаляти клієнтів')) return;
-    if (!await confirmModal('Видалити клієнта? Бронювання будуть відв\'язані.', { type: 'danger', okText: 'Видалити' })) return;
+    if (!guardCustomerWrite('архівувати клієнтів')) return;
+    const name = customerNameForConfirm(id);
+    const question = name
+        ? `Перенести клієнта «${name}» в архів?`
+        : 'Перенести клієнта в архів?';
+    if (!await confirmModal(`${question} Бронювання, сертифікати й історія залишаться. Клієнта можна відновити з фільтра «Архів».`, { type: 'danger', okText: 'Перенести в архів' })) return;
     try {
         await deleteCustomer(id);
         closeCustomerDetailModal();
-        showNotification('Клієнта видалено');
+        showNotification(name ? `Клієнта «${name}» перенесено в архів` : 'Клієнта перенесено в архів', 'success');
         await refreshData();
     } catch (err) {
-        showNotification('Помилка видалення', 'error');
+        showNotification(err.message || 'Не вдалося перенести клієнта в архів', 'error');
     }
 };
+
+window.restoreCustomerFromArchive = async function(id) {
+    if (!canManageCustomerActions()) {
+        showNotification('Немає прав відновлювати клієнтів.', 'error');
+        return;
+    }
+    if (!guardCustomerWrite('відновлювати клієнтів')) return;
+    const name = customerNameForConfirm(id);
+    try {
+        await restoreCustomer(id);
+        closeCustomerDetailModal();
+        showNotification(name ? `Клієнта «${name}» відновлено` : 'Клієнта відновлено', 'success');
+        await refreshData();
+    } catch (err) {
+        showNotification(err.message || 'Не вдалося відновити клієнта', 'error');
+    }
+};
+
+function customerNameForConfirm(id) {
+    const numericId = Number(id);
+    const fromList = (CrmState.customers || []).find(item => Number(item?.id) === numericId);
+    const title = document.getElementById('customerDetailTitle')?.textContent;
+    return String(fromList?.name || title || '').trim().slice(0, 120);
+}
 
 // ==========================================
 // v30.4: TAG MANAGEMENT
@@ -4440,6 +4578,7 @@ async function initPage() {
 
     if (typeof bindLogoutButton === 'function') bindLogoutButton();
     bindCustomerActionsMenu();
+    bindCustomerHeroMenu();
     bindCustomerFilterControls();
     bindCustomerTableActions();
     renderCustomerFilterControls();
@@ -4461,7 +4600,7 @@ async function initPage() {
         }, 300);
     });
 
-    [['sourceFilter', 'source'], ['sortFilter', 'sortBy'], ['dateFromFilter', 'dateFrom'], ['dateToFilter', 'dateTo']]
+    [['sourceFilter', 'source'], ['sortFilter', 'sortBy'], ['dateFromFilter', 'dateFrom'], ['dateToFilter', 'dateTo'], ['archiveFilter', 'archived']]
         .forEach(([id, key]) => {
             document.getElementById(id)?.addEventListener('change', async (e) => {
                 await applyCustomerFilterChange(key, e.target.value);

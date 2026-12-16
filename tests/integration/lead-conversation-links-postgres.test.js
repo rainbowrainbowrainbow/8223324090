@@ -67,7 +67,7 @@ test('lead conversation links preserve cardinality, concurrency, and business is
             source_channel TEXT,
             external_id TEXT,
             raw_payload JSONB NOT NULL DEFAULT '{}'::jsonb
-        );
+        , archived_at TIMESTAMPTZ, archived_by INTEGER);
         CREATE TABLE conversations (
             id SERIAL PRIMARY KEY,
             business_context VARCHAR(64) NOT NULL,
@@ -360,7 +360,7 @@ test('lead conversation links preserve cardinality, concurrency, and business is
     await t.test('customer summaries read all scoped confirmed links without adopting lead primary flags or reassigning conversations', async () => {
         await pool.query(`
             CREATE TABLE customers (id INTEGER PRIMARY KEY, business_context TEXT, lead_id INTEGER,
-                name TEXT, phone TEXT, instagram TEXT);
+                name TEXT, phone TEXT, instagram TEXT, archived_at TIMESTAMPTZ, archived_by INTEGER);
             CREATE TABLE lead_customer_links (business_context TEXT, lead_id INTEGER, customer_id INTEGER);
             ALTER TABLE conversations ADD COLUMN customer_id INTEGER, ADD COLUMN updated_at TIMESTAMPTZ DEFAULT NOW();
             INSERT INTO leads (id, business_context, client_name) VALUES

@@ -140,6 +140,12 @@ function makeDb(initialRows) {
             return { rows: [], rowCount: 1 };
         }
         if (/SELECT name FROM lines_by_date/i.test(sql)) return { rows: [{ name: 'Line One' }] };
+        // X-07 lead stage sync after confirm: no lead is linked in these fixtures.
+        if (/^(SAVEPOINT|RELEASE SAVEPOINT|ROLLBACK TO SAVEPOINT) booking_lead_stage_sync$/.test(sql)) {
+            state.leadStageSync = (state.leadStageSync || 0) + 1;
+            return { rows: [], rowCount: 0 };
+        }
+        if (/^SELECT id, pipeline_stage FROM leads WHERE booking_id = \$1/i.test(sql)) return { rows: [], rowCount: 0 };
         throw new Error(`Unexpected booking confirmation query: ${sql}`);
     }
 

@@ -6747,7 +6747,10 @@ router.get('/today', async (req, res) => {
             displayGroups: listStaffDisplayGroups(),
             summary,
             attendance_rule: describeHrAttendanceRule(kyivClock),
-            unclosed
+            unclosed,
+            // №17/№18: what the «Сьогодні» dialogs may offer (client hides an option until it is listed here).
+            capabilities: { markAbsentUnexcused: true, markAbsentCancel: true, markAbsentPastDays: HR_MARK_ABSENT_PAST_DAYS,
+                breakDelete: true }
         });
     } catch (err) {
         log.error('GET /hr/today error', err);
@@ -7373,26 +7376,59 @@ router.post('/attendance/close-by-plan', requireHrManage, async (req, res) => {
     });
 });
 
-// POST /api/hr/mark-absent — mark sick/vacation/day_off
+// POST /api/hr/mark-absent — mark sick/vacation/day_off or «без поважної причини» (no_show).
+// №17 S-2 (owner 2026-12-16): no_show, other days (past 31 days, open payroll month) and undo.
+const HR_MARK_ABSENT_STATUSES = Object.freeze(['sick', 'vacation', 'day_off', 'no_show']);
+const HR_MARK_ABSENT_PAST_DAYS = 31;
+
+function resolveHrMarkAbsentDate(value, today) {
+    if (value === undefined || value === null || value === '') return { date: today };
+    const date = String(value);
+    const parsed = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00Z`) : null;
+    if (!parsed || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
+        return { error: 'Некоректна дата' };
+    }
+    const earliest = new Date(`${today}T00:00:00Z`);
+    earliest.setUTCDate(earliest.getUTCDate() - HR_MARK_ABSENT_PAST_DAYS);
+    if (date > today || parsed < earliest) {
+        return { error: `Позначити можна сьогодні або один з останніх ${HR_MARK_ABSENT_PAST_DAYS} днів.` };
+    }
+    return { date };
+}
+
+async function lockHrAbsenceMonth(client, date) {
+    const month = date.slice(0, 7);
+    await lockPayrollPeriodMutation(month, client);
+    await acquirePayrollPeriodMutationLock(client, month);
+    await assertPayrollPeriodOpen(month, client);
+}
+
 router.post('/mark-absent', requireHrManage, async (req, res) => {
     const staffId = Number(req.body?.staff_id);
     const { status, notes } = req.body || {};
     if (!Number.isSafeInteger(staffId) || staffId <= 0 || staffId > 2147483647 || !status) {
         return res.status(400).json({ success: false, error: 'Потрібні staff_id та status' });
     }
-    const validStatuses = ['sick', 'vacation', 'day_off'];
-    if (!validStatuses.includes(status)) {
+    if (!HR_MARK_ABSENT_STATUSES.includes(status)) {
         return res.status(400).json({ success: false, error: 'Невалідний статус' });
     }
+    const today = todayKyiv();
+    const target = resolveHrMarkAbsentDate(req.body?.date, today);
+    if (target.error) return res.status(400).json({ success: false, error: target.error });
+    const recordDate = target.date;
     const client = await pool.connect();
     try {
-        const today = todayKyiv();
         await client.query('BEGIN');
-        await lockAttendanceWriteTarget(client, { staffId, date: today });
+        await lockHrAbsenceMonth(client, recordDate);
+        await lockAttendanceWriteTarget(client, { staffId, date: recordDate });
         await assertAttendanceStaffScope(client, req, staffId, hrBusinessContextFromRequest(req));
+        const existing = await client.query(
+            'SELECT id FROM hr_time_records WHERE staff_id = $1 AND record_date = $2',
+            [staffId, recordDate]
+        );
         const result = await recordAttendanceStatus(client, {
             staffId,
-            recordDate: today,
+            recordDate,
             status,
             notes,
             businessContext: businessContextFromRequest(req),
@@ -7400,10 +7436,14 @@ router.post('/mark-absent', requireHrManage, async (req, res) => {
             source: 'hr_mark_absent',
             ip: req.ip
         });
+        const created = existing.rows.length === 0;
 
-        await auditLog('mark_absent', staffId, req.user?.username, { status, notes }, req.ip, client);
+        await auditLog('mark_absent', staffId, req.user?.username, {
+            status, notes, record_id: result.record?.id ?? null, record_date: recordDate, created
+        }, req.ip, client);
         await client.query('COMMIT');
-        res.json({ success: true, data: result.record });
+        // Undo only removes a record this call created; an updated older row is never deleted.
+        res.json({ success: true, data: result.record ? { ...result.record, undo_available: created } : result.record });
     } catch (err) {
         await client.query('ROLLBACK').catch(() => {});
         if (sendAttendanceScopeFailure(res, err)) return;
@@ -7411,6 +7451,71 @@ router.post('/mark-absent', requireHrManage, async (req, res) => {
         if (err?.code === 'ATTENDANCE_STATUS_CONFLICT') {
             return res.status(err.statusCode || 409).json({ success: false, code: err.code, error: err.message });
         }
+        if (err?.statusCode === 423) return res.status(423).json({ success: false, error: err.message });
+        if (sendHrMutationFailure(res, err)) return;
+        res.status(500).json({ success: false, error: 'Помилка сервера' });
+    } finally {
+        client.release();
+    }
+});
+
+// POST /api/hr/records/:id/cancel-absence — undo of «Не прийде…»: deletes only a record that
+// /mark-absent created, still unchanged (same status, no times, no minutes, no leave request), in an open month.
+router.post('/records/:id/cancel-absence', requireHrManage, async (req, res) => {
+    const recordId = parsePositiveSafeInteger(req.params.id);
+    const staffId = parsePositiveSafeInteger(req.body?.staff_id);
+    if (!recordId || !staffId) {
+        return res.status(400).json({ success: false, error: 'Потрібні запис і працівник' });
+    }
+    const context = hrBusinessContextFromRequest(req);
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const target = await client.query(
+            `SELECT staff_id, record_date::text AS record_date FROM hr_time_records
+              WHERE id = $1 AND staff_id = $2 AND COALESCE(business_context, 'event_genix') = $3`,
+            [recordId, staffId, context]
+        );
+        if (!target.rows.length) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ success: false, error: 'Позначку не знайдено' });
+        }
+        const recordDate = target.rows[0].record_date;
+        await lockHrAbsenceMonth(client, recordDate);
+        await lockAttendanceWriteTarget(client, { staffId, date: recordDate });
+        await assertAttendanceStaffScope(client, req, staffId, context);
+        const { rows: [record] } = await client.query(
+            'SELECT * FROM hr_time_records WHERE id = $1 AND staff_id = $2 FOR UPDATE',
+            [recordId, staffId]
+        );
+        const marked = await client.query(
+            `SELECT details->>'status' AS status FROM hr_audit_log
+              WHERE action = 'mark_absent' AND staff_id = $1 AND details->>'record_id' = $2
+                AND details->>'created' = 'true'
+              ORDER BY id DESC LIMIT 1`,
+            [staffId, String(recordId)]
+        );
+        const snapshot = record?.compensation_snapshot || {};
+        const undoable = record && marked.rows.length
+            && HR_MARK_ABSENT_STATUSES.includes(record.status) && record.status === marked.rows[0].status
+            && !record.clock_in && !record.clock_out && !(Number(record.total_worked_minutes) > 0)
+            && !snapshot.leavePolicySnapshot;
+        if (!undoable) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({ success: false, code: 'ATTENDANCE_ABSENCE_NOT_UNDOABLE',
+                error: 'Цю позначку вже змінено — виправте її в графіку.' });
+        }
+        await client.query('DELETE FROM hr_time_records WHERE id = $1', [recordId]);
+        await auditLog('mark_absent_cancelled', staffId, req.user?.username, {
+            record_id: recordId, record_date: recordDate, status: record.status, notes: record.notes || null
+        }, req.ip, client);
+        await client.query('COMMIT');
+        res.json({ success: true, data: { id: recordId, staff_id: staffId, record_date: recordDate } });
+    } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        if (sendAttendanceScopeFailure(res, err)) return;
+        log.error('POST /hr/records/:id/cancel-absence error', err);
+        if (err?.statusCode === 423) return res.status(423).json({ success: false, error: err.message });
         if (sendHrMutationFailure(res, err)) return;
         res.status(500).json({ success: false, error: 'Помилка сервера' });
     } finally {
@@ -7437,6 +7542,7 @@ router.put('/records/:id/correct', requireHrManage, async (req, res) => {
             break_ended_at,
             break_ended_at_local,
             break_offset,
+            break_started_at,
             notes
         } = req.body;
         const correctionReason = String(notes || '').trim();
@@ -7507,6 +7613,7 @@ router.put('/records/:id/correct', requireHrManage, async (req, res) => {
                 version: record_version,
                 endedAt,
                 reason: notes,
+                startedAt: break_started_at,
                 performedBy: req.user?.username || 'manual',
                 ip: req.ip
             });

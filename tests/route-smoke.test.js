@@ -1706,7 +1706,7 @@ function createFakePool() {
                 );
                 return { rows: rows.map(row => ({ ...row })), rowCount: rows.length };
             }
-            if (/SELECT id FROM customers WHERE phone = \$1 AND COALESCE\(business_context, 'event_genix'\) = \$2 LIMIT 1/i.test(text)) {
+            if (/SELECT id FROM customers WHERE phone = \$1 AND COALESCE\(business_context, 'event_genix'\) = \$2 AND archived_at IS NULL LIMIT 1/i.test(text)) {
                 const row = hrState.customers.find(customer =>
                     customer.phone === params[0] && customer.business_context === params[1]
                 );
@@ -3461,7 +3461,7 @@ function createFakePool() {
                 }
                 return { rows: [], rowCount: 1 };
             }
-            if (/^UPDATE leads SET booking_id = COALESCE\(booking_id, \$1\)/i.test(text)
+            if (/^UPDATE leads SET booking_id = CASE WHEN \(leads\.booking_id IS NULL OR EXISTS/i.test(text)
                 && /WHERE id = \$16 AND COALESCE\(business_context, 'event_genix'\) = \$17$/i.test(text)) {
                 const row = hrState.bookingLeads.get(Number(params[15]));
                 if (!row || row.business_context !== params[16]) return { rows: [], rowCount: 0 };
@@ -5240,7 +5240,7 @@ describe('route-level API safety smoke', () => {
         assert.equal(res.data.leadId, 602);
         assert.equal(res.data.lead?.attached, true);
         assert.ok(!queries.some(q => /INSERT INTO bookings\s+\(id, business_context, date, time, line_id/i.test(q.text)));
-        assert.ok(queries.some(q => /^UPDATE leads SET booking_id = COALESCE/i.test(q.text) && /raw_payload/i.test(q.text)));
+        assert.ok(queries.some(q => /^UPDATE leads SET booking_id = CASE WHEN \(leads\.booking_id IS NULL/i.test(q.text) && /raw_payload/i.test(q.text)));
         assert.ok(!queries.some(q => /INSERT INTO leads/i.test(q.text)), 'replay must reuse the persisted scoped lead');
     });
 

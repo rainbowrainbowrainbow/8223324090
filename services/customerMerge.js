@@ -3,7 +3,23 @@
 const { DEFAULT_BUSINESS_CONTEXT, normalizeBusinessContext } = require('./businessContext');
 const { normalizePhone } = require('./phone');
 
-// Financial and untyped references are inspected, never reassigned by this MVP.
+/**
+ * C-15 (Red block CUSTOMER-MERGE).
+ *
+ * `previewCustomerMerge` is a read-only review in a READ ONLY transaction.
+ * `mergeCustomers` performs the merge in one transaction: transfer-mode
+ * references move to the primary card, «Це не дубль» marks are re-keyed, the
+ * primary profile is completed from the duplicate (never overwritten) and the
+ * duplicate card is archived (S8), not deleted.
+ *
+ * The apply path stays switched off: POST /api/customers/:id/merge answers
+ * 409 CUSTOMER_MERGE_DISABLED and the UI button stays unavailable until the
+ * owner approves the CUSTOMER-MERGE block and this flag is turned on in a
+ * release.
+ */
+const CUSTOMER_MERGE_APPLY_ENABLED = false;
+
+// Financial and untyped references are inspected, never reassigned.
 const CUSTOMER_MERGE_RELATIONS = Object.freeze([
     { table: 'bookings', label: 'Бронювання', mode: 'transfer' },
     { table: 'conversations', label: 'Діалоги', mode: 'transfer' },
@@ -14,6 +30,9 @@ const CUSTOMER_MERGE_RELATIONS = Object.freeze([
     { table: 'customer_tags', label: 'Теги', mode: 'transfer' },
     { table: 'support_tickets', label: 'Звернення підтримки', mode: 'transfer' },
     { table: 'banquet_groups', label: 'Банкетні групи', mode: 'transfer' },
+    // S1 «Це не дубль» marks reference customers through a low/high id pair.
+    { table: 'customer_duplicate_dismissals', label: 'Позначки «Це не дубль»', mode: 'rekey',
+        columns: Object.freeze(['customer_id_low', 'customer_id_high']) },
     { table: 'certificates', label: 'Захищені записи', mode: 'protected' },
     { table: 'discount_usage', label: 'Захищені записи', mode: 'protected' },
     { table: 'banquet_deposits', label: 'Захищені записи', mode: 'protected' },
@@ -24,10 +43,15 @@ const CUSTOMER_MERGE_RELATIONS = Object.freeze([
     { table: 'trusted_qa_runs', label: 'Захищені QA-записи', mode: 'protected', column: 'required_customer_id', text: true }
 ]);
 const RELATION_BY_TABLE = new Map(CUSTOMER_MERGE_RELATIONS.map(relation => [relation.table, relation]));
+// Every customers column the merge knows how to combine. Columns added later
+// block the merge (CUSTOMER_MERGE_PROFILE_FIELD_UNSUPPORTED) until handled here.
+// loyalty_tier_id / birthday_discount_used (migration 017) and archived_at /
+// archived_by (migration 470) were the unsupported fields on production pairs.
 const KNOWN_CUSTOMER_FIELDS = new Set([
     'id', 'name', 'phone', 'instagram', 'child_name', 'child_birthday', 'source', 'notes',
     'social_identities', 'lead_id', 'business_context', 'total_bookings', 'total_spent',
-    'first_visit', 'last_visit', 'average_rating', 'created_at', 'updated_at'
+    'first_visit', 'last_visit', 'average_rating', 'created_at', 'updated_at',
+    'loyalty_tier_id', 'birthday_discount_used', 'archived_at', 'archived_by'
 ]);
 
 class CustomerMergeError extends Error {
@@ -108,6 +132,8 @@ function customerProfileConflicts(primary, duplicate) {
     }
     try { mergeIdentities(primary.social_identities, duplicate.social_identities); }
     catch (error) { add(error.code, error.message); }
+    // The duplicate may already be archived; the card that stays must be active.
+    if (primary.archived_at) add('CUSTOMER_MERGE_PRIMARY_ARCHIVED', 'Основна картка в архіві. Спочатку поверніть її з архіву.');
     return conflicts;
 }
 
@@ -131,8 +157,10 @@ async function readMergeSchema(client) {
     const customerForeignKeys = new Set();
     const unknown = [];
     for (const row of foreignKeys.rows) {
-        if (row.schema_name !== 'public' || !RELATION_BY_TABLE.has(row.table_name)
-            || row.columns.length !== 1 || row.columns[0] !== 'customer_id'
+        const relation = RELATION_BY_TABLE.get(row.table_name);
+        const allowedColumns = relation?.mode === 'rekey' ? relation.columns : ['customer_id'];
+        if (row.schema_name !== 'public' || !relation
+            || row.columns.length !== 1 || !allowedColumns.includes(row.columns[0])
             || row.referenced_columns.length !== 1 || row.referenced_columns[0] !== 'id') {
             unknown.push(row.table_name);
         } else customerForeignKeys.add(row.table_name);
@@ -154,6 +182,21 @@ async function readMergeReferences(client, input, schema) {
     for (const relation of CUSTOMER_MERGE_RELATIONS) {
         const columns = schema.tables.get(relation.table);
         if (!columns) continue;
+        if (relation.mode === 'rekey') {
+            if ([...relation.columns, 'business_context'].some(column => !columns.has(column))) {
+                throw new CustomerMergeError('CUSTOMER_MERGE_SCHEMA_UNSUPPORTED', 'Модель пов’язаних даних змінилася. Об’єднання потребує перевірки.');
+            }
+            const [low, high] = relation.columns;
+            const result = await client.query(`SELECT
+                    COUNT(*) FILTER (WHERE r.${low} = $1 OR r.${high} = $1)::int AS primary_count,
+                    COUNT(*) FILTER (WHERE r.${low} = $2 OR r.${high} = $2)::int AS duplicate_count,
+                    COUNT(*) FILTER (WHERE COALESCE(r.business_context, '${DEFAULT_BUSINESS_CONTEXT}') <> $3)::int AS foreign_business_count
+                FROM public.${relation.table} r
+                WHERE r.${low} IN ($1, $2) OR r.${high} IN ($1, $2)`,
+            [input.primaryId, input.duplicateId, input.businessContext]);
+            references.push({ ...relation, ...result.rows[0], hasForeignKey: schema.customerForeignKeys.has(relation.table) });
+            continue;
+        }
         const required = relation.typed ? ['id', 'source_entity_type', 'source_entity_id'] : ['id', relation.column || 'customer_id'];
         if (required.some(column => !columns.has(column))) {
             throw new CustomerMergeError('CUSTOMER_MERGE_SCHEMA_UNSUPPORTED', 'Модель пов’язаних даних змінилася. Об’єднання потребує перевірки.');
@@ -183,6 +226,7 @@ async function readMergeConflicts(client, input, schema, primary, duplicate, ref
     for (const reference of references) {
         if (reference.foreign_business_count) add('CUSTOMER_MERGE_FOREIGN_REFERENCE', 'Пов’язані записи належать різним бізнесам. Потрібна ручна перевірка.');
         if (!reference.duplicate_count) continue;
+        if (reference.mode === 'rekey') continue;
         if (reference.mode === 'protected') add('CUSTOMER_MERGE_PROTECTED_HISTORY', 'Друга картка має захищені історичні записи. Їх автоматичне перенесення не входить у цей етап.');
         else if (reference.mode === 'review' || !reference.hasForeignKey) add('CUSTOMER_MERGE_UNTYPED_REFERENCE', 'Є посилання без перевіреного зовнішнього ключа. Спочатку потрібне узгодження цих зв’язків.');
     }
@@ -253,8 +297,11 @@ function publicCustomerMergePlan(plan) {
     const profile = customer => ({ id: customer.id, name: customer.name, phone: customer.phone, instagram: customer.instagram });
     return {
         primary: profile(plan.primary), duplicate: profile(plan.duplicate), businessContext: plan.input.businessContext,
-        canMerge: false, reviewPassed: plan.blockers.length === 0, blockers: plan.blockers,
-        message: 'Це перевірка зв’язків без змін даних. Об’єднання залишається недоступним.',
+        canMerge: CUSTOMER_MERGE_APPLY_ENABLED && plan.blockers.length === 0,
+        reviewPassed: plan.blockers.length === 0, blockers: plan.blockers,
+        message: CUSTOMER_MERGE_APPLY_ENABLED
+            ? 'Це перевірка зв’язків без змін даних.'
+            : 'Це перевірка зв’язків без змін даних. Об’єднання залишається недоступним.',
         records: plan.references.filter(reference=>reference.mode !== 'protected')
             .map(reference=>({ key: reference.table, label: reference.label, count: Number(reference.duplicate_count) })),
         fields: ['Лічильники стосуються другої картки в цій парі.',
@@ -280,5 +327,173 @@ async function previewCustomerMerge(pool, primaryId, duplicateId, businessContex
     } finally { client.release(); }
 }
 
-module.exports = { CustomerMergeError, validateMergeInput, mergeIdentities,
-    customerProfileConflicts, readMergeSchema, publicCustomerMergePlan, previewCustomerMerge };
+function blankText(value) {
+    return value === null || value === undefined || String(value).trim() === '';
+}
+
+/**
+ * Pure: the primary card after the merge. The primary keeps every value it
+ * has; an empty primary field takes the duplicate's value. Notes are appended,
+ * never replaced. Only columns present in `columns` are returned.
+ */
+function mergedPrimaryProfile(primary, duplicate, columns) {
+    const updates = {};
+    const fill = field => {
+        if (columns.has(field) && blankText(primary[field]) && !blankText(duplicate[field])) updates[field] = duplicate[field];
+    };
+    // Legacy child fields are not copied: children move as customer_children rows.
+    for (const field of ['phone', 'instagram', 'source', 'lead_id', 'loyalty_tier_id']) fill(field);
+    if (columns.has('notes') && !blankText(duplicate.notes)) {
+        const primaryNotes = String(primary.notes || '');
+        const duplicateNotes = String(duplicate.notes).trim();
+        if (!primaryNotes.includes(duplicateNotes)) {
+            updates.notes = primaryNotes.trim() ? `${primaryNotes.trim()}\n\n${duplicateNotes}` : duplicateNotes;
+        }
+    }
+    if (columns.has('social_identities')) {
+        const identities = mergeIdentities(primary.social_identities, duplicate.social_identities);
+        if (JSON.stringify(identities) !== JSON.stringify(primary.social_identities || [])) updates.social_identities = identities;
+    }
+    const dateKey = value => (value instanceof Date ? value.toISOString().slice(0, 10) : (value ? String(value).slice(0, 10) : ''));
+    // A birthday discount used on either card counts as used: keep the later date.
+    if (columns.has('birthday_discount_used') && duplicate.birthday_discount_used
+        && (!primary.birthday_discount_used || dateKey(duplicate.birthday_discount_used) > dateKey(primary.birthday_discount_used))) {
+        updates.birthday_discount_used = duplicate.birthday_discount_used;
+    }
+    if (columns.has('first_visit') && duplicate.first_visit
+        && (!primary.first_visit || dateKey(duplicate.first_visit) < dateKey(primary.first_visit))) {
+        updates.first_visit = duplicate.first_visit;
+    }
+    return updates;
+}
+
+function expectedCountsMismatch(references, expected) {
+    if (!expected || typeof expected !== 'object') return false;
+    for (const reference of references) {
+        if (reference.mode === 'protected') continue;
+        if (!Object.prototype.hasOwnProperty.call(expected, reference.table)) continue;
+        if (Number(expected[reference.table]) !== Number(reference.duplicate_count)) return true;
+    }
+    return false;
+}
+
+async function rekeyDuplicateDismissals(client, input) {
+    const { primaryId, duplicateId } = input;
+    // The pair itself is gone after the merge.
+    await client.query(`DELETE FROM customer_duplicate_dismissals
+        WHERE customer_id_low = LEAST($1::int, $2::int) AND customer_id_high = GREATEST($1::int, $2::int)`,
+    [primaryId, duplicateId]);
+    await client.query(`INSERT INTO customer_duplicate_dismissals
+            (business_context, customer_id_low, customer_id_high, dismissed_by, dismissed_at)
+        SELECT business_context, LEAST($1::int, other_id), GREATEST($1::int, other_id), dismissed_by, dismissed_at
+        FROM (
+            SELECT business_context, dismissed_by, dismissed_at,
+                   CASE WHEN customer_id_low = $2 THEN customer_id_high ELSE customer_id_low END AS other_id
+            FROM customer_duplicate_dismissals
+            WHERE customer_id_low = $2 OR customer_id_high = $2
+        ) moved
+        WHERE other_id <> $1
+        ON CONFLICT DO NOTHING`, [primaryId, duplicateId]);
+    const removed = await client.query(`DELETE FROM customer_duplicate_dismissals
+        WHERE customer_id_low = $1 OR customer_id_high = $1`, [duplicateId]);
+    return removed.rowCount || 0;
+}
+
+/**
+ * Merges `duplicateId` into `primaryId` in one transaction. Throws
+ * CUSTOMER_MERGE_BLOCKED (with `blockers`) when the fresh review is not clean
+ * and CUSTOMER_MERGE_PREVIEW_STALE when `expectedCounts` (table -> duplicate
+ * count from the preview the user saw) no longer match.
+ */
+async function mergeCustomers(pool, primaryId, duplicateId, businessContext, { userId = null, expectedCounts = null } = {}) {
+    const input = validateMergeInput(primaryId, duplicateId, businessContext);
+    const actorId = Number.isSafeInteger(Number(userId)) && Number(userId) > 0 ? Number(userId) : null;
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        await client.query("SET LOCAL statement_timeout = '30s'");
+        await client.query("SET LOCAL lock_timeout = '5s'");
+        await client.query(`SELECT id FROM customers
+            WHERE id = ANY($1::int[]) AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
+            ORDER BY id FOR UPDATE`, [[input.primaryId, input.duplicateId], input.businessContext]);
+        const plan = await buildCustomerMergePlan(client, input);
+        if (plan.blockers.length) {
+            const error = new CustomerMergeError('CUSTOMER_MERGE_BLOCKED', 'Об’єднання зупинено: перевірка знайшла конфлікти.');
+            error.blockers = plan.blockers;
+            throw error;
+        }
+        if (expectedCountsMismatch(plan.references, expectedCounts)) {
+            throw new CustomerMergeError('CUSTOMER_MERGE_PREVIEW_STALE', 'Дані змінилися після перевірки. Відкрийте перевірку ще раз.');
+        }
+
+        const moved = {};
+        for (const reference of plan.references) {
+            if (!Number(reference.duplicate_count)) continue;
+            if (reference.mode === 'transfer') {
+                const result = await client.query(`UPDATE public.${reference.table} SET customer_id = $1 WHERE customer_id = $2`,
+                    [input.primaryId, input.duplicateId]);
+                moved[reference.table] = result.rowCount || 0;
+            } else if (reference.mode === 'rekey') {
+                moved[reference.table] = await rekeyDuplicateDismissals(client, input);
+            }
+        }
+
+        const customerColumns = plan.schema.tables.get('customers') || new Set();
+        const updates = mergedPrimaryProfile(plan.primary, plan.duplicate, customerColumns);
+        if (customerColumns.has('average_rating') && moved.event_reviews && plan.schema.tables.get('event_reviews')?.has('rating')) {
+            const rating = await client.query(`SELECT ROUND(AVG(rating)::numeric, 2) AS average_rating
+                FROM event_reviews WHERE customer_id = $1 AND rating IS NOT NULL`, [input.primaryId]);
+            updates.average_rating = rating.rows[0]?.average_rating ?? null;
+        }
+        const fields = Object.keys(updates);
+        if (fields.length || customerColumns.has('updated_at')) {
+            const assignments = fields.map((field, index) => field === 'social_identities'
+                ? `${field} = $${index + 3}::jsonb` : `${field} = $${index + 3}`);
+            if (customerColumns.has('updated_at')) assignments.push('updated_at = NOW()');
+            const values = fields.map(field => field === 'social_identities' ? JSON.stringify(updates[field]) : updates[field]);
+            await client.query(`UPDATE customers SET ${assignments.join(', ')}
+                WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
+            [input.primaryId, input.businessContext, ...values]);
+        }
+
+        // The duplicate is archived (S8), not deleted: it keeps its own phone and
+        // name for a manual restore, but no longer owns links or identities.
+        if (!customerColumns.has('archived_at')) {
+            throw new CustomerMergeError('CUSTOMER_MERGE_SCHEMA_UNSUPPORTED', 'Архів клієнтів недоступний. Об’єднання потребує перевірки.');
+        }
+        const duplicateParams = [input.duplicateId, input.businessContext];
+        const param = value => { duplicateParams.push(value); return '$' + duplicateParams.length; };
+        const duplicateSets = ['archived_at = COALESCE(archived_at, NOW())'];
+        if (customerColumns.has('archived_by')) duplicateSets.push(`archived_by = COALESCE(archived_by, ${param(actorId)}::int)`);
+        if (customerColumns.has('lead_id')) duplicateSets.push('lead_id = NULL');
+        if (customerColumns.has('social_identities')) duplicateSets.push("social_identities = '[]'::jsonb");
+        if (customerColumns.has('notes')) {
+            duplicateSets.push(`notes = CONCAT_WS(E'\\n\\n', NULLIF(BTRIM(notes), ''), ${param(`Об’єднано з карткою клієнта #${input.primaryId}.`)}::text)`);
+        }
+        if (customerColumns.has('updated_at')) duplicateSets.push('updated_at = NOW()');
+        await client.query(`UPDATE customers SET ${duplicateSets.join(', ')}
+            WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`, duplicateParams);
+
+        await client.query('COMMIT');
+        return {
+            merged: true,
+            primaryId: input.primaryId,
+            duplicateId: input.duplicateId,
+            businessContext: input.businessContext,
+            moved,
+            profileFields: fields.filter(field => field !== 'average_rating'),
+            duplicateArchived: true
+        };
+    } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw error;
+    } finally { client.release(); }
+}
+
+function isCustomerMergeApplyEnabled() {
+    return CUSTOMER_MERGE_APPLY_ENABLED;
+}
+
+module.exports = { CUSTOMER_MERGE_APPLY_ENABLED, CUSTOMER_MERGE_RELATIONS, CustomerMergeError, validateMergeInput, mergeIdentities,
+    customerProfileConflicts, readMergeSchema, publicCustomerMergePlan, previewCustomerMerge,
+    mergedPrimaryProfile, mergeCustomers, isCustomerMergeApplyEnabled };

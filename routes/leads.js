@@ -274,7 +274,6 @@ const MAYSTERNYA_WEBHOOK_SOURCES = new Set([
 ]);
 
 const UNIVERSAL_WEBHOOK_TOKEN = process.env.UNIVERSAL_WEBHOOK_TOKEN || '';
-const FB_VERIFY_TOKEN         = process.env.FB_VERIFY_TOKEN         || '';
 
 function ensureBusinessContext(req, res) {
     const scope = resolveBusinessScope(req);
@@ -2612,9 +2611,6 @@ function mapWorkspaceTask(row, leadId = null, exactBookingIds = []) {
     };
 }
 
-const FB_PAGE_ACCESS_TOKEN    = process.env.FB_PAGE_ACCESS_TOKEN    || '';
-const VIBER_AUTH_TOKEN        = process.env.VIBER_AUTH_TOKEN        || '';
-
 const LANDING_NAME_MAX_LENGTH = 80;
 const LANDING_PHONE_PATTERN = /^[+\d ()-]{5,20}$/;
 const LANDING_PHONE_MIN_DIGITS = 5;
@@ -2782,9 +2778,6 @@ router.get('/webhook/status', (req, res) => {
         success: true,
         webhooks: {
             telegram:  { configured: true, note: 'Built into /api/telegram/webhook (private chats)' },
-            facebook:  { configured: !!FB_PAGE_ACCESS_TOKEN, endpoint: '/api/leads/webhook/facebook'  },
-            instagram: { configured: !!FB_PAGE_ACCESS_TOKEN, endpoint: '/api/leads/webhook/instagram' },
-            viber:     { configured: !!VIBER_AUTH_TOKEN,     endpoint: '/api/leads/webhook/viber'     },
             universal: {
                 configured: !!UNIVERSAL_WEBHOOK_TOKEN,
                 endpoint:   '/api/leads/webhook/universal?source=<name>',
@@ -4712,178 +4705,6 @@ router.get('/product-requests', requireAction('leads.product_requests.view'), as
     } catch (err) {
         log.error('GET /leads/product-requests error', err);
         res.status(500).json({ success: false, error: 'Не вдалося завантажити запити на продукт' });
-    }
-});
-
-// ============================================================
-// v23.4.0: Lead Capture Webhooks
-// ============================================================
-
-/** Compat helper for legacy channel webhooks; canonical dedup/upsert lives in upsertUniversalWebhookLead. */
-async function createLeadFromWebhook({ client_name, phone, telegram_id, instagram,
-                                       notes, source_channel, external_id, raw_payload,
-                                       businessContext = DEFAULT_BUSINESS_CONTEXT }) {
-    businessContext = normalizeBusinessContext(businessContext);
-    const sourceChannel = normalizeWebhookSource(source_channel || 'legacy');
-    const isTestMode = process.env.TEST_MODE === 'true';
-    if (isTestMode && client_name) client_name = `[TEST] ${client_name}`;
-    const payload = {
-        client_name: client_name || null,
-        phone: phone || null,
-        telegram_id: telegram_id || null,
-        instagram: stripAt(instagram),
-        source_channel: sourceChannel,
-        external_id: external_id || null,
-        event_date: null,
-        session_type: null,
-        quality_category: null,
-        contact_channels: [],
-        raw_payload: raw_payload || {}
-    };
-    const result = await upsertUniversalWebhookLead(payload, businessContext, sourceChannel, notes || '');
-    return result.created ? result.lead : null;
-}
-
-// GET /api/leads/webhook/facebook — Meta verification
-router.get('/webhook/facebook', (req, res) => {
-    if (req.query['hub.mode'] === 'subscribe' &&
-        req.query['hub.verify_token'] === FB_VERIFY_TOKEN) {
-        log.info('Facebook webhook verified');
-        return res.status(200).send(req.query['hub.challenge']);
-    }
-    res.sendStatus(403);
-});
-
-// POST /api/leads/webhook/facebook — Facebook Lead Ads
-router.post('/webhook/facebook', async (req, res) => {
-    res.sendStatus(200); // Meta expects fast response
-    try {
-        if (req.body.object !== 'page') return;
-
-        for (const entry of (req.body.entry || [])) {
-            for (const change of (entry.changes || [])) {
-                if (change.field !== 'leadgen') continue;
-                const leadgenId = change.value?.leadgen_id;
-                if (!leadgenId || !FB_PAGE_ACCESS_TOKEN) continue;
-
-                // Fetch lead data via Graph API
-                const https = require('https');
-                const fbData = await new Promise((resolve, reject) => {
-                    const url = `https://graph.facebook.com/v21.0/${leadgenId}`;
-                    const options = {
-                        headers: { 'Authorization': `Bearer ${FB_PAGE_ACCESS_TOKEN}` }
-                    };
-                    https.get(url, options, (resp) => {
-                        let data = '';
-                        resp.on('data', c => data += c);
-                        resp.on('end', () => { try { resolve(JSON.parse(data)); } catch(e) { reject(e); } });
-                    }).on('error', reject);
-                });
-
-                const fields = Object.fromEntries(
-                    (fbData.field_data || []).map(f => [f.name, f.values?.[0] || ''])
-                );
-
-                const lead = await createLeadFromWebhook({
-                    client_name:    fields.full_name || fields.first_name || null,
-                    phone:          fields.phone_number || null,
-                    instagram:      fields.instagram || null,
-                    notes:          `Facebook Lead Ad | ${fbData.ad_name || leadgenId}`,
-                    source_channel: 'facebook',
-                    businessContext: DEFAULT_BUSINESS_CONTEXT,
-                    external_id:    `fb_${leadgenId}`,
-                    raw_payload:    fbData,
-                });
-
-                if (lead) {
-                    notifyNewLead(lead).catch(() => {});
-                    log.info(`New lead #${lead.id} via facebook`);
-                }
-            }
-        }
-    } catch (err) {
-        log.error('Facebook webhook processing error', err);
-    }
-});
-
-// GET /api/leads/webhook/instagram — Meta verification (same token as FB)
-router.get('/webhook/instagram', (req, res) => {
-    if (req.query['hub.mode'] === 'subscribe' &&
-        req.query['hub.verify_token'] === FB_VERIFY_TOKEN) {
-        log.info('Instagram webhook verified');
-        return res.status(200).send(req.query['hub.challenge']);
-    }
-    res.sendStatus(403);
-});
-
-// POST /api/leads/webhook/instagram — Instagram DM / Lead Ads
-router.post('/webhook/instagram', async (req, res) => {
-    res.sendStatus(200);
-    try {
-        for (const entry of (req.body.entry || [])) {
-            for (const messaging of (entry.messaging || [])) {
-                const senderId = messaging.sender?.id;
-                const text     = messaging.message?.text;
-                if (!senderId || !text) continue;
-
-                const lead = await createLeadFromWebhook({
-                    client_name:    `IG_${senderId}`,
-                    notes:          text.slice(0, 500),
-                    source_channel: 'instagram',
-                    businessContext: DEFAULT_BUSINESS_CONTEXT,
-                    external_id:    `ig_${senderId}`,
-                    raw_payload:    messaging,
-                });
-
-                if (lead) {
-                    notifyNewLead(lead).catch(() => {});
-                    log.info(`New lead #${lead.id} via instagram`);
-                }
-            }
-        }
-    } catch (err) {
-        log.error('Instagram webhook error', err);
-    }
-});
-
-// POST /api/leads/webhook/viber — Viber Business Messages
-router.post('/webhook/viber', async (req, res) => {
-    try {
-        // Signature verification
-        if (VIBER_AUTH_TOKEN) {
-            const sig = req.headers['x-viber-content-signature'] || '';
-            const bodyStr = JSON.stringify(req.body);
-            const expected = crypto
-                .createHmac('sha256', VIBER_AUTH_TOKEN)
-                .update(bodyStr)
-                .digest('hex');
-            const sigBuf = Buffer.from(sig, 'hex');
-            const expBuf = Buffer.from(expected, 'hex');
-            if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-                return res.status(401).json({ error: 'Invalid signature' });
-            }
-        }
-
-        res.sendStatus(200);
-
-        const { event, sender, message } = req.body;
-        if (!['message', 'conversation_started'].includes(event)) return;
-
-        const lead = await createLeadFromWebhook({
-            client_name:    sender?.name || `Viber_${sender?.id}`,
-            notes:          message?.text?.slice(0, 500) || 'Нове звернення через Viber',
-            source_channel: 'viber',
-            businessContext: DEFAULT_BUSINESS_CONTEXT,
-            external_id:    `viber_${sender?.id}`,
-            raw_payload:    req.body,
-        });
-
-        if (lead) {
-            notifyNewLead(lead).catch(() => {});
-            log.info(`New lead #${lead.id} via viber`);
-        }
-    } catch (err) {
-        log.error('Viber webhook error', err);
     }
 });
 

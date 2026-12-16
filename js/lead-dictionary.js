@@ -75,6 +75,7 @@
         { key: 'booking', label: 'З бронювання' },
         { key: 'landing', label: 'Форма на сайті' },
         { key: 'universal', label: 'Інтеграція' },
+        { key: 'import', label: 'Імпорт' },
         { key: 'unknown', label: 'Не вказано' }
     ]);
 

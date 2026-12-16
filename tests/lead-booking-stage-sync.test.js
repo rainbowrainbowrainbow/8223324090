@@ -482,6 +482,8 @@ describe('archived leads stay out of booking automation (X-11 + X-03/X-07)', () 
         const customers = read('routes/customers.js');
         assert.match(customers, /FROM durable_lead_ids dli[\s\S]*?AND l\.archived_at IS NULL\s+ORDER BY l\.updated_at DESC NULLS LAST, l\.id DESC\s+LIMIT 2/);
         const script = read('scripts/lead-stage-sync.js');
-        assert.equal((script.match(/AND l\.archived_at IS NULL/g) || []).length, 2);
+        // booking_id rule: dry-run + apply; customer-link rule: dry-run + apply.
+        assert.equal((script.match(/AND l\.archived_at IS NULL/g) || []).length, 4);
+        assert.match(script, /AND c\.archived_at IS NULL/);
     });
 });

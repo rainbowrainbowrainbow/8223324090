@@ -81,6 +81,7 @@ const SOURCE_LABELS = {
     maysternya_bot: 'Бот Майстерні',
     manual:         'Ручне внесення',
     lead:           'Лід',
+    import:         'Імпорт',
     other:          'Інше',
     unknown:        'Не вказано'
 };
@@ -101,6 +102,7 @@ const SOURCE_ALIASES = {
     maysternya_bot: ['maysternya_bot', 'maysternya bot', 'бот майстерні', 'майстерня бот'],
     manual: ['manual', 'operator', 'ручний', 'ручне внесення', 'вручну'],
     lead: ['lead', 'лід', 'з ліда'],
+    import: ['import', 'імпорт', 'vcard', 'vcf'],
     other: ['other', 'інше', 'інший', 'інше джерело']
 };
 let customersRequestController = null;
@@ -4248,24 +4250,95 @@ function exportVcf() {
     });
 }
 
-async function importVcf(file) {
-    if (!guardCustomerWrite('імпортувати клієнтів')) return;
+// C-03: vCard import with a «створити / пропустити» preview. The menu item stays
+// hidden until the owner approves Red block VCF-IMPORT; then this flag and the
+// server flag (services/customerVcfImport.js) are turned on in one release.
+const CUSTOMER_VCF_IMPORT_UI_ENABLED = false;
+const VCF_PREVIEW_STATUS_LABELS = Object.freeze({
+    create: 'Створити',
+    skip_existing: 'Вже є',
+    invalid: 'Не імпортується'
+});
+const VCF_PREVIEW_REASON_LABELS = Object.freeze({
+    phone: 'той самий телефон',
+    instagram: 'той самий Instagram',
+    duplicate_in_file: 'повтор у файлі',
+    no_name: 'немає імені',
+    invalid_phone: 'некоректний телефон',
+    no_contact: 'немає телефону й Instagram'
+});
+
+async function postVcfFile(path, file, extra = {}) {
     const token = localStorage.getItem('pzp_token');
     const formData = new FormData();
     formData.append('vcf', file);
+    for (const [key, value] of Object.entries(extra)) formData.append(key, value);
+    const res = await fetch(customerApiUrl(path), {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}` },
+        body: formData
+    });
+    return res.json();
+}
+
+function renderVcfPreviewDialog(preview) {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'customer-vcf-dialog';
+    dialog.setAttribute('aria-labelledby', 'customerVcfDialogTitle');
+    const rows = preview.items.map(item => {
+        const reason = item.reason ? ` · ${VCF_PREVIEW_REASON_LABELS[item.reason] || item.reason}` : '';
+        const checkbox = item.status === 'create'
+            ? `<input type="checkbox" data-vcf-index="${item.index}" checked aria-label="Створити ${escapeHtml(item.name || '')}">`
+            : '<input type="checkbox" disabled aria-hidden="true">';
+        return `<li class="customer-vcf-row customer-vcf-row--${item.status}"><label>${checkbox}
+            <span>${escapeHtml(item.name || 'Без імені')}</span>
+            <span class="customer-vcf-meta">${escapeHtml(item.phone || item.instagram || '')}</span>
+            <span class="customer-vcf-status">${VCF_PREVIEW_STATUS_LABELS[item.status] || item.status}${escapeHtml(reason)}</span></label></li>`;
+    }).join('');
+    dialog.innerHTML = `<form method="dialog">
+        <h2 id="customerVcfDialogTitle">Імпорт vCard: перевірка</h2>
+        <p>Створити: ${preview.counts.create} · Вже є: ${preview.counts.skip_existing} · Не імпортується: ${preview.counts.invalid}</p>
+        <p>Наявні клієнти не змінюються. Позначте контакти, які треба створити.</p>
+        <ul class="customer-vcf-list">${rows}</ul>
+        <div class="customer-vcf-actions">
+            <button type="submit" value="cancel" class="btn btn-secondary">Скасувати</button>
+            <button type="submit" value="import" class="btn btn-primary" ${preview.counts.create ? '' : 'disabled'}>Імпортувати позначені</button>
+        </div>
+    </form>`;
+    return dialog;
+}
+
+async function importVcf(file) {
+    if (!CUSTOMER_VCF_IMPORT_UI_ENABLED) return;
+    if (!guardCustomerWrite('імпортувати клієнтів')) return;
     try {
-        const res = await fetch(customerApiUrl('/api/customers/import-vcf'), {
-            method: 'POST',
-            headers: { 'Authorization': `Bearer ${token}` },
-            body: formData
-        });
-        const data = await res.json();
-        if (data.success) {
-            showNotification(`Імпортовано: ${data.imported || 0}, оновлено: ${data.updated || 0}`);
-            await refreshData();
-        } else {
-            showNotification(data.error || 'Помилка імпорту', 'error');
+        const preview = await postVcfFile('/api/customers/import-vcf/preview', file);
+        if (!preview.success) {
+            showNotification(preview.error || 'Помилка імпорту', 'error');
+            return;
         }
+        const dialog = renderVcfPreviewDialog(preview);
+        document.body.appendChild(dialog);
+        dialog.addEventListener('close', async () => {
+            const selected = [...dialog.querySelectorAll('input[data-vcf-index]:checked')]
+                .map(input => Number(input.dataset.vcfIndex));
+            const confirmed = dialog.returnValue === 'import';
+            dialog.remove();
+            if (!confirmed || !selected.length) return;
+            try {
+                const data = await postVcfFile('/api/customers/import-vcf', file, {
+                    selected: JSON.stringify(selected),
+                    fileHash: preview.fileHash
+                });
+                if (data.success) {
+                    showNotification(`Створено: ${data.created || 0}, пропущено: ${data.skipped || 0}`);
+                    await refreshData();
+                } else {
+                    showNotification(data.error || 'Помилка імпорту', 'error');
+                }
+            } catch { showNotification('Помилка імпорту vCard', 'error'); }
+        }, { once: true });
+        dialog.showModal();
     } catch { showNotification('Помилка імпорту vCard', 'error'); }
 }
 
@@ -4555,6 +4628,7 @@ async function initPage() {
     document.getElementById('exportVcfBtn').style.display = canManage && canExportCustomerData() ? '' : 'none';
     // C-03: vCard import stays hidden until it returns with a preview (Red VCF-IMPORT).
     document.getElementById('importVcfBtn').style.display = 'none';
+    if (CUSTOMER_VCF_IMPORT_UI_ENABLED && canManage) document.getElementById('importVcfBtn').style.display = '';
     syncCustomerActionsMenu();
     const childrenReviewTab = document.querySelector('.crm-tab[data-tab="children-review"]');
     if (childrenReviewTab) childrenReviewTab.style.display = canReviewChildren ? '' : 'none';

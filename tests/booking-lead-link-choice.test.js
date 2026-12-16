@@ -181,6 +181,9 @@ describe('leads page booking action (L-07)', () => {
     it('table, kanban and workspace use the same action and the list knows the booking status', () => {
         const leads = read('js/leads-page.js');
         assert.match(leads, /const bookingAction = leadBookingActionState\(l\);/);
+        // The row owns data-lead-id; the table/workspace trigger uses its own attribute.
+        assert.match(leads, /class="btn-convert" data-lead-booking-convert data-booking-lead-id=/);
+        assert.match(leads, /Number\(trigger\.dataset\.bookingLeadId \|\| trigger\.dataset\.leadId \|\| 0\)/);
         assert.doesNotMatch(leads, /const canConvert = \['new', 'contact', 'proposal'\]\.includes\(l\.status\)/);
         const strip = sliceSource(leads, 'function renderManagerActionStrip(', 'function leadConversationTags(');
         assert.match(strip, /const bookingAction = leadBookingActionState\(lead, exactBooking \|\| null\);/);

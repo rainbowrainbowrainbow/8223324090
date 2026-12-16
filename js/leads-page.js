@@ -1858,7 +1858,7 @@ function renderTable() {
 
         const bookingAction = leadBookingActionState(l);
         const convertBtn = !bookingAction.canBook ? '' : (bookingAction.needsModeChoice
-            ? `<button type="button" class="btn-convert" data-lead-booking-convert data-lead-id="${Number(l.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="${escapeHtml(`${leadConversionActionLabel()}: ${name}`)}">${leadConversionActionLabel()}</button>`
+            ? `<button type="button" class="btn-convert" data-lead-booking-convert data-booking-lead-id="${Number(l.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="${escapeHtml(`${leadConversionActionLabel()}: ${name}`)}">${leadConversionActionLabel()}</button>`
             : `<button type="button" class="btn-convert" onclick="convertLead(${Number(l.id)})">${leadConversionActionLabel()}</button>`);
 
         return `<tr class="${idleClass}${selected ? ' is-selected' : ''}${leadIsTest(l) ? ' is-test-lead' : ''}" data-lead-id="${l.id}">
@@ -3508,7 +3508,7 @@ function workspaceAction(action) {
     }
     if (action.bookingConvertLeadId && !action.disabled) {
         // Same trigger contract as the kanban/table booking menu (L-07).
-        return `<button type="button" class="${cls}" data-lead-booking-convert data-lead-id="${Number(action.bookingConvertLeadId)}" aria-haspopup="menu" aria-expanded="false"${title}>${label}</button>`;
+        return `<button type="button" class="${cls}" data-lead-booking-convert data-booking-lead-id="${Number(action.bookingConvertLeadId)}" aria-haspopup="menu" aria-expanded="false"${title}>${label}</button>`;
     }
     if (action.onClick && !action.disabled) {
         return `<button type="button" class="${cls}" onclick="${jsCallAttr(action.onClick)}"${title}>${label}</button>`;
@@ -5024,7 +5024,7 @@ function handleKanbanBookingConversionTriggerEvent(event) {
     event.stopPropagation();
     if (trigger.disabled || event.repeat) return;
 
-    const leadId = Number(trigger.dataset.leadId || 0);
+    const leadId = Number(trigger.dataset.bookingLeadId || trigger.dataset.leadId || 0);
     if (!leadId) return;
     const keyboard = event.type === 'keydown' || (event.type === 'click' && event.detail === 0);
     if (!keyboard) {

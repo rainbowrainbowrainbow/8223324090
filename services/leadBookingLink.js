@@ -58,6 +58,7 @@ async function attachLeadBookingLink(client, { leadId, bookingId, customerId, bu
       bookingId: resolvedBookingId,
       allowedFromStages,
       preserveActiveBooking: true,
+      skipArchived: true,
       source: 'leadBookingLink.attach'
     });
   } catch (err) {
@@ -65,6 +66,9 @@ async function attachLeadBookingLink(client, { leadId, bookingId, customerId, bu
       return { attached: false, reason: 'lead_not_found', leadId: parsedLeadId };
     }
     throw err;
+  }
+  if (transition.skipReason === 'lead_archived') {
+    return { attached: false, reason: 'lead_archived', leadId: parsedLeadId };
   }
   const updatedLead = transition.updatedLead;
 
@@ -488,10 +492,12 @@ async function ensureLeadForBooking(client, { booking: bookingInput, customerId,
   });
   const rawPayloadJson = rawPayload ? JSON.stringify(rawPayload) : null;
 
+  // X-11: an archived lead is never reused for a booking.
   const lookup = await client.query(
     `SELECT id
      FROM leads
      WHERE COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
+       AND archived_at IS NULL
        AND (
             booking_id = $2
             OR (

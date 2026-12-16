@@ -2487,6 +2487,7 @@ router.get('/:id', async (req, res) => {
         customer.leadContextAmbiguous = false;
 
         try {
+            // X-11: the booking drawer never offers an archived lead.
             const bookingLeadContextResult = await pool.query(
                 `WITH durable_lead_ids AS (
                     SELECT lcl.lead_id
@@ -2512,6 +2513,7 @@ router.get('/:id', async (req, res) => {
                    ON lep.lead_id = l.id
                   AND COALESCE(lep.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
                  WHERE COALESCE(l.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
+                   AND l.archived_at IS NULL
                  ORDER BY l.updated_at DESC NULLS LAST, l.id DESC
                  LIMIT 2`,
                 [numId, businessContext]

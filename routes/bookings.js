@@ -781,6 +781,11 @@ async function syncBookingLeadHandoff(client, booking, customerId, businessConte
                 businessContext,
                 bookingStatus: booking.status
             });
+            if (attached?.attached === false && attached.reason === 'lead_archived') {
+                // X-11: an archived lead is not reused; the booking is saved without the link.
+                log.warn('Booking lead handoff skipped: lead is archived', { leadId: attached.leadId });
+                return attached;
+            }
             if (attached?.attached === false) {
                 const err = new Error('Lead handoff reference is unavailable in this business');
                 err.statusCode = attached.reason === 'missing_context' ? 400 : 404;

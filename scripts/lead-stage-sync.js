@@ -122,6 +122,7 @@ function formatLeadStageSyncPlan(plan) {
     return lines.join('\n');
 }
 
+// X-11: archived leads are left as they are.
 async function readLeadBookingRows(db, { businessContext, limit }) {
     const params = [businessContext, SYNCABLE_STAGES];
     let limitSql = '';
@@ -143,6 +144,7 @@ async function readLeadBookingRows(db, { businessContext, limit }) {
          WHERE COALESCE(l.business_context, 'event_genix') = $1
            AND NULLIF(l.booking_id, '') IS NOT NULL
            AND COALESCE(NULLIF(l.pipeline_stage, ''), 'new') = ANY($2::text[])
+           AND l.archived_at IS NULL
          ORDER BY l.id
          ${limitSql}`,
         params
@@ -165,6 +167,7 @@ async function applyLeadStageSyncPlan(db, plan, { today }) {
                   AND COALESCE(b.business_context, 'event_genix') = COALESCE(l.business_context, 'event_genix')
                  WHERE l.id = $1
                    AND COALESCE(l.business_context, 'event_genix') = $2
+                   AND l.archived_at IS NULL
                  FOR UPDATE OF l`,
                 [item.leadId, plan.businessContext]
             );

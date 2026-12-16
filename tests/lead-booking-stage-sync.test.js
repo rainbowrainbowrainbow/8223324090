@@ -261,8 +261,9 @@ describe('checkLeadBookingStageSync sweep', () => {
         assert.match(candidate.text, /b\.updated_at >= NOW\(\) - make_interval\(days => \$4::int\)/);
         assert.deepEqual(candidate.params.slice(1), ['2026-12-13', TODAY, 3, 500]);
         assert.deepEqual(clientQueries, ['BEGIN',
-            "SELECT id, pipeline_stage FROM leads WHERE booking_id = $1 AND COALESCE(business_context, 'event_genix') = $2 AND COALESCE(NULLIF(pipeline_stage, ''), 'new') = ANY($3::text[]) ORDER BY id FOR UPDATE",
+            "SELECT id, pipeline_stage FROM leads WHERE booking_id = $1 AND COALESCE(business_context, 'event_genix') = $2 AND COALESCE(NULLIF(pipeline_stage, ''), 'new') = ANY($3::text[]) AND archived_at IS NULL ORDER BY id FOR UPDATE",
             'COMMIT', 'RELEASE']);
+        assert.match(candidate.text, /AND l\.archived_at IS NULL/);
     });
 
     it('is registered as a guarded hourly scheduler job', () => {
@@ -429,5 +430,58 @@ describe('booking routes wire the lead rules (X-03, X-07)', () => {
         assert.match(ensure, /FROM lead_customer_links lcl\s+WHERE lcl\.lead_id = leads\.id\s+AND lcl\.customer_id = \$9::int/);
         assert.match(ensure, /positiveRecordId\(customerId\) \|\| null\]/);
         assert.match(source, /async function bookingWithCustomerContacts\(/);
+    });
+});
+
+describe('archived leads stay out of booking automation (X-11 + X-03/X-07)', () => {
+    it('stage sync skips a lead archived after it was listed', async () => {
+        const client = stageSyncClient({
+            leads: [{ id: 51, pipeline_stage: 'deposit_received' }],
+            booking: { id: 'BK-2026-0051', status: 'cancelled', date: '2026-12-20', business_context: 'event_genix' },
+            leadRows: { 51: { id: 51, booking_id: 'BK-2026-0051', pipeline_stage: 'deposit_received', status: 'booked', archived_at: '2026-12-15T10:00:00Z' } }
+        });
+        const result = await syncLeadStagesForBooking(client, { bookingId: 'BK-2026-0051', today: TODAY });
+        assert.deepEqual(result.moved, []);
+        const leadSelect = client.queries.find(q => q.text.startsWith('SELECT id, pipeline_stage FROM leads'));
+        assert.match(leadSelect.text, /AND archived_at IS NULL/);
+        assert.ok(!client.queries.some(q => q.text.startsWith('UPDATE leads')));
+        assert.ok(!client.queries.some(q => q.text.startsWith('INSERT INTO lead_interactions')));
+    });
+
+    it('attach refuses an archived lead without changing it', async () => {
+        const { attachLeadBookingLink } = require('../services/leadBookingLink');
+        const queries = [];
+        const client = {
+            query: async (sql, params = []) => {
+                const text = compact(sql);
+                queries.push({ text, params });
+                if (/^(SAVEPOINT|RELEASE SAVEPOINT|ROLLBACK TO SAVEPOINT) /.test(text)) return { rows: [] };
+                if (/^SELECT \* FROM leads WHERE id = \$1/.test(text)) {
+                    return { rows: [{ id: 61, booking_id: null, pipeline_stage: 'deal', status: 'proposal', archived_at: '2026-12-15T10:00:00Z' }], rowCount: 1 };
+                }
+                throw new Error(`Unexpected query: ${text}`);
+            }
+        };
+        const result = await attachLeadBookingLink(client, {
+            leadId: 61, bookingId: 'BK-2026-0061', customerId: 9, businessContext: 'event_genix', bookingStatus: 'confirmed'
+        });
+        assert.deepEqual(result, { attached: false, reason: 'lead_archived', leadId: 61 });
+        assert.ok(!queries.some(q => /^(UPDATE|INSERT)/.test(q.text)));
+    });
+
+    it('the booking route saves the booking without the link when the lead is archived', () => {
+        const source = read('routes/bookings.js');
+        const handoff = sliceSource(source, 'async function syncBookingLeadHandoff(', 'async function syncBookingLeadStagesAfterChange(');
+        assert.match(handoff, /attached\.reason === 'lead_archived'[\s\S]*?return attached;/);
+    });
+
+    it('ensureLeadForBooking, the drawer lead context and the dry-run script skip archived leads', () => {
+        const link = read('services/leadBookingLink.js');
+        const ensure = sliceSource(link, 'async function ensureLeadForBooking(', 'module.exports');
+        assert.match(ensure, /SELECT id\s+FROM leads\s+WHERE COALESCE\(business_context, '\$\{DEFAULT_BUSINESS_CONTEXT\}'\) = \$1\s+AND archived_at IS NULL/);
+        const customers = read('routes/customers.js');
+        assert.match(customers, /FROM durable_lead_ids dli[\s\S]*?AND l\.archived_at IS NULL\s+ORDER BY l\.updated_at DESC NULLS LAST, l\.id DESC\s+LIMIT 2/);
+        const script = read('scripts/lead-stage-sync.js');
+        assert.equal((script.match(/AND l\.archived_at IS NULL/g) || []).length, 2);
     });
 });

@@ -389,8 +389,10 @@ function leadBookingActionState(lead = {}, linkedBooking) {
         ? (linkedBooking ? String(linkedBooking.status || 'confirmed').trim().toLowerCase() : '')
         : String(lead?.linked_booking_status || lead?.linkedBookingStatus || '').trim().toLowerCase();
     const hasLiveBooking = Boolean(bookingId && status && status !== 'cancelled');
+    // X-11: an archived lead is read-only until it is restored.
+    const archived = Boolean(lead?.archived_at || lead?.archivedAt);
     return {
-        canBook: !hasLiveBooking && LEAD_BOOKABLE_STAGES.includes(stage),
+        canBook: !hasLiveBooking && !archived && LEAD_BOOKABLE_STAGES.includes(stage),
         hasLiveBooking,
         // Maysternya books one online consultation: the Park booking types do not apply.
         needsModeChoice: !isMaysternyaLeadContext()
@@ -5139,7 +5141,7 @@ function showKanbanBookingConversionMenu(leadId, event) {
     }
 
     const trigger = leadBookingConversionTriggerFromEvent(event)
-        || document.querySelector(`[data-lead-booking-convert][data-lead-id="${Number(leadId)}"]`);
+        || document.querySelector(`[data-lead-booking-convert][data-booking-lead-id="${Number(leadId)}"], [data-lead-booking-convert][data-lead-id="${Number(leadId)}"]`);
     if (!trigger) return;
     if (!guardLeadWrite('створювати бронювання з ліда')) return;
 

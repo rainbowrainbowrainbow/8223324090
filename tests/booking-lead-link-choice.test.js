@@ -159,6 +159,8 @@ describe('leads page booking action (L-07)', () => {
         assert.equal(ctx.leadBookingActionState({ pipeline_stage: 'deal', booking_id: 'BK-1', linked_booking_status: 'cancelled' }).canBook, true);
         assert.equal(ctx.leadBookingActionState({ pipeline_stage: 'completed' }).canBook, false);
         assert.equal(ctx.leadBookingActionState({ pipeline_stage: 'lost' }).canBook, false);
+        // X-11: an archived lead is read-only until it is restored.
+        assert.equal(ctx.leadBookingActionState({ pipeline_stage: 'deal', archived_at: '2026-12-15T10:00:00Z' }).canBook, false);
         // Workspace shape: camelCase lead + the exact linked booking.
         assert.equal(ctx.leadBookingActionState({ pipelineStage: 'deal', bookingId: 'BK-2' }, { status: 'preliminary' }).hasLiveBooking, true);
         assert.equal(ctx.leadBookingActionState({ pipelineStage: 'deal', bookingId: 'BK-2' }, null).canBook, true);
@@ -183,6 +185,14 @@ describe('leads page booking action (L-07)', () => {
         assert.match(leads, /const bookingAction = leadBookingActionState\(l\);/);
         // The row owns data-lead-id; the table/workspace trigger uses its own attribute.
         assert.match(leads, /class="btn-convert" data-lead-booking-convert data-booking-lead-id=/);
+        // S7+S8 pack: the "⋯" archive menu and the booking button share the row; only the <tr> carries data-lead-id.
+        const table = sliceSource(leads, 'function renderTable(', 'function leadActiveFilterCount(');
+        const rowStart = table.indexOf('const convertBtn');
+        const row = table.slice(rowStart, table.indexOf('</tr>`', rowStart));
+        assert.equal((row.match(/data-lead-id=/g) || []).length, 1);
+        assert.match(row, /\$\{convertBtn\}\s*\$\{leadRowMoreMenuHtml\(l, name\)\}/);
+        const moreMenu = sliceSource(leads, 'function leadRowMoreMenuHtml(', 'function setLeadViewButtons(');
+        assert.doesNotMatch(moreMenu, /data-lead-id=|data-booking-lead-id=/);
         assert.match(leads, /Number\(trigger\.dataset\.bookingLeadId \|\| trigger\.dataset\.leadId \|\| 0\)/);
         assert.doesNotMatch(leads, /const canConvert = \['new', 'contact', 'proposal'\]\.includes\(l\.status\)/);
         const strip = sliceSource(leads, 'function renderManagerActionStrip(', 'function leadConversationTags(');

@@ -154,6 +154,7 @@ async function applyLeadStagePlan(client, {
         targetStage: plan.targetStage,
         allowedFromStages: [cleanStage(fromStage)],
         clearBooking: plan.clearBooking === true,
+        skipArchived: true,
         userId,
         source,
         transitionDetails: { rule: plan.rule, bookingId: bookingId ? String(bookingId) : null }
@@ -196,12 +197,14 @@ async function syncLeadStagesForBooking(client, {
     const id = String(bookingId ?? '').trim();
     if (!id) return { checked: 0, moved: [] };
     const context = linkBusinessContext(businessContext);
+    // X-11: archived leads are not moved by booking events.
     const leads = await client.query(
         `SELECT id, pipeline_stage
          FROM leads
          WHERE booking_id = $1
            AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
            AND COALESCE(NULLIF(pipeline_stage, ''), 'new') = ANY($3::text[])
+           AND archived_at IS NULL
          ORDER BY id
          FOR UPDATE`,
         [id, context, SYNCABLE_STAGES]
@@ -258,6 +261,7 @@ async function checkLeadBookingStageSync(options = {}) {
            ON b.id = l.booking_id
           AND COALESCE(b.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = COALESCE(l.business_context, '${DEFAULT_BUSINESS_CONTEXT}')
          WHERE COALESCE(NULLIF(l.pipeline_stage, ''), 'new') = ANY($1::text[])
+           AND l.archived_at IS NULL
            AND (
              (b.date >= $2 AND b.date < $3)
              OR (

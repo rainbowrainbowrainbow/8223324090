@@ -154,6 +154,8 @@ async function transitionLeadStage(queryable, options = {}) {
   const preserveActiveBooking = options.preserveActiveBooking === true;
   // Only for a booking row that no longer exists: the dangling link is cleared.
   const clearBooking = options.clearBooking === true && !bookingId;
+  // X-11: booking-driven moves leave an archived lead alone (it is read-only until restored).
+  const skipArchived = options.skipArchived === true;
   const transitionDetails = options.transitionDetails && typeof options.transitionDetails === 'object'
     ? options.transitionDetails
     : null;
@@ -189,6 +191,23 @@ async function transitionLeadStage(queryable, options = {}) {
       statusCode: 404,
       code: 'lead_not_found'
     });
+  }
+
+  if (skipArchived && previousLead.archived_at) {
+    const oldStage = previousLead.pipeline_stage || 'new';
+    const oldStatus = previousLead.status || leadStatusForStage(oldStage) || 'new';
+    return {
+      previousLead,
+      updatedLead: previousLead,
+      oldStage,
+      newStage: oldStage,
+      oldStatus,
+      newStatus: oldStatus,
+      changed: false,
+      enteredDepositStage: false,
+      skipped: true,
+      skipReason: 'lead_archived'
+    };
   }
 
   if (bookingId || (previousLead.booking_id && !clearBooking)) {

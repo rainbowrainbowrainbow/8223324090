@@ -1,12 +1,14 @@
 'use strict';
 
 // Bulk task actions for POST /api/tasks/bulk.
-// Policy (owner decision 2026-12-12): a request with more than one distinct id is for
-// managers only (task visibility scope "all" or "department"). Everyone else works on
-// one task at a time. Managers get a per-task result list instead of all-or-nothing.
+// Policy (owner decision 2026-12-16): a request with more than one distinct id is allowed
+// only to the roles in taskPolicy.TASK_BULK_ROLES (creator, admin, manager). Everyone else
+// works on one task at a time. Bulk actors get a per-task result list, not all-or-nothing.
+
+const { canBulkManageTasks } = require('./taskPolicy');
 
 const MANAGER_ONLY_CODE = 'TASK_BULK_MANAGER_ONLY';
-const MANAGER_ONLY_MESSAGE = 'Масові дії із задачами доступні лише керівникам. Виконуйте задачі по одній.';
+const MANAGER_ONLY_MESSAGE = 'Масові дії із задачами доступні лише ролям «Творець», «Адміністратор» і «Менеджер». Виконуйте задачі по одній.';
 const BANQUET_DEPOSIT_CODE = 'TASK_BANQUET_DEPOSIT_REQUIRED';
 const FINISHED = ['done', 'cancelled', 'archived'];
 
@@ -21,11 +23,6 @@ const MESSAGES = {
     TASK_CHECKLIST_INCOMPLETE: 'Не заповнено обов’язковий чекліст задачі',
     [BANQUET_DEPOSIT_CODE]: 'Завдаток банкету закривається лише через підтвердження оплати в самій задачі'
 };
-
-function isBulkManager(user, getPermissions) {
-    const visibility = getPermissions(user)?.taskVisibility;
-    return visibility === 'all' || visibility === 'department';
-}
 
 function parseJson(value) {
     if (value && typeof value === 'object') return value;
@@ -103,7 +100,7 @@ async function runBulkTaskAction(input, deps) {
     if (action === 'priority' && !deps.VALID_PRIORITIES.includes(priority)) {
         return { status: 400, body: { error: 'Invalid priority' } };
     }
-    if (requestedIds.length > 1 && !isBulkManager(user, deps.getPermissions)) {
+    if (requestedIds.length > 1 && !canBulkManageTasks(user)) {
         return { status: 403, body: { success: false, error: MANAGER_ONLY_MESSAGE, code: MANAGER_ONLY_CODE } };
     }
     return action === 'done'
@@ -298,7 +295,6 @@ async function runBulkMutation(requestedIds, action, extra, user, scope, deps) {
 module.exports = {
     MANAGER_ONLY_CODE,
     BANQUET_DEPOSIT_CODE,
-    isBulkManager,
     isBanquetDepositTask,
     runBulkTaskAction
 };

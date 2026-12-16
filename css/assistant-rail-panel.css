@@ -365,8 +365,8 @@ body:not(.dark-mode) .crm-assistant-rail .assistant-rail-btn:focus-visible {
 
 .crm-assistant-panel {
     width: min(980px, calc(100vw - 36px)) !important;
-    max-height: min(820px, calc(100vh - 36px)) !important;
-    min-height: min(680px, calc(100vh - 36px)) !important;
+    max-height: min(820px, calc(100dvh - 36px)) !important;
+    min-height: min(680px, calc(100dvh - 36px)) !important;
     display: grid !important;
     grid-template-columns: minmax(0, 1fr) minmax(330px, 0.86fr) !important;
     grid-template-areas:
@@ -789,7 +789,7 @@ body:not(.dark-mode) .crm-assistant-action-card small {
     .crm-assistant-panel {
         width: min(720px, calc(100vw - 24px)) !important;
         min-height: 0 !important;
-        max-height: calc(100vh - 24px) !important;
+        max-height: calc(100dvh - 24px) !important;
         grid-template-columns: 1fr !important;
         grid-template-areas:
             "header"
@@ -842,7 +842,7 @@ body:not(.dark-mode) .crm-assistant-action-card small {
 
     .crm-assistant-panel {
         width: 100% !important;
-        max-height: calc(100vh - 16px) !important;
+        max-height: calc(100dvh - 16px) !important;
         border-radius: 18px !important;
         padding: 12px !important;
     }
@@ -975,8 +975,8 @@ body:not(.dark-mode) .crm-assistant-teaching-card.is-active {
    Keep cards, history, quick prompts, and the composer in separate slots so the bottom never overlaps. */
 .crm-assistant-panel {
     width: min(1120px, calc(100vw - 48px)) !important;
-    max-height: min(840px, calc(100vh - 36px)) !important;
-    min-height: min(700px, calc(100vh - 36px)) !important;
+    max-height: min(840px, calc(100dvh - 36px)) !important;
+    min-height: min(700px, calc(100dvh - 36px)) !important;
     display: grid !important;
     grid-template-columns: 1fr !important;
     grid-template-areas:
@@ -1107,7 +1107,7 @@ body:not(.dark-mode) .crm-assistant-form {
     .crm-assistant-panel {
         width: min(720px, calc(100vw - 24px)) !important;
         min-height: 0 !important;
-        max-height: calc(100vh - 24px) !important;
+        max-height: calc(100dvh - 24px) !important;
         grid-template-columns: 1fr !important;
         grid-template-areas:
             "header"
@@ -1144,7 +1144,7 @@ body:not(.dark-mode) .crm-assistant-form {
 @media (max-width: 560px) {
     .crm-assistant-panel {
         width: 100% !important;
-        max-height: calc(100vh - 16px) !important;
+        max-height: calc(100dvh - 16px) !important;
     }
 
     .crm-assistant-form {

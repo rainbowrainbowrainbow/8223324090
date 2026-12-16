@@ -147,12 +147,67 @@
                     </div>
                 </div>
                 <div class="sound-card-actions">
+                    ${locationLibraryActions(s)}
                     ${playable ? `<button class="sound-play-btn" onclick="event.stopPropagation();_playSound('${_esc(s.file_path)}',this)" title="Відтворити">▶</button>` : ''}
                     ${date ? `<span class="sound-card-date">${date}</span>` : ''}
                 </div>
             </div>`;
         }
         container.innerHTML = html;
+    }
+
+    // ── Location PC announcement library (served by js/sound-location-status.js) ──
+    let _locationLibrary = null;
+    let _locationLibrarySignature = '';
+
+    function locationLibraryActions(s) {
+        const lib = _locationLibrary;
+        const api = window.SoundLocationLibrary;
+        if (!lib || !api) return '';
+        const pinned = lib.items.filter(item => item.soundId === s.id);
+        let html = '';
+        if (pinned.length) {
+            html += `<span class="sound-loc-pinned">📌 ПК · слот ${pinned.map(item => _esc(item.slot)).join(', ')}</span>`;
+            if (lib.canAnnounce) {
+                const item = pinned[0];
+                const ready = lib.isOnPc(item);
+                html += `<button type="button" class="sound-loc-btn" data-loc-announce="${_esc(item.itemId)}" data-loc-name="${_esc(item.name)}"${ready ? '' : ' aria-disabled="true" title="Файл ще не завантажено на ПК, що грає"'}>▶ На ПК локації</button>`;
+            }
+        }
+        if (lib.canManageLibrary) {
+            const reason = api.pinnableReason(s);
+            html += `<button type="button" class="sound-loc-btn" data-loc-pin="${_esc(s.id)}"${reason ? ` aria-disabled="true" title="Не можна закріпити: ${_esc(reason)}" data-loc-reason="${_esc(reason)}"` : ''}>Закріпити на ПК…</button>`;
+        }
+        return html;
+    }
+
+    function initLocationLibrary() {
+        const container = document.getElementById('libraryContainer');
+        if (container) {
+            container.addEventListener('click', event => {
+                const button = event.target.closest('.sound-loc-btn');
+                if (!button || !window.SoundLocationLibrary) return;
+                event.stopPropagation();
+                const notify = (message, type) => { if (typeof showNotification === 'function') showNotification(message, type); };
+                if (button.dataset.locPin) {
+                    if (button.dataset.locReason) return notify(`Не можна закріпити: ${button.dataset.locReason}`, 'warning');
+                    const sound = _allSounds.find(item => String(item.id) === button.dataset.locPin);
+                    if (sound) window.SoundLocationLibrary.pin(sound);
+                } else if (button.dataset.locAnnounce) {
+                    if (button.getAttribute('aria-disabled') === 'true') return notify('Файл ще не завантажено на ПК, що грає', 'warning');
+                    window.SoundLocationLibrary.announce(button.dataset.locAnnounce, button.dataset.locName);
+                }
+            });
+        }
+        document.addEventListener('sound-location-library', event => {
+            const lib = event.detail;
+            const signature = lib ? JSON.stringify([lib.revision, lib.canManageLibrary, lib.canAnnounce,
+                lib.items.map(item => [item.soundId, item.slot, item.itemId, lib.isOnPc(item)])]) : '';
+            if (signature === _locationLibrarySignature) return;
+            _locationLibrarySignature = signature;
+            _locationLibrary = lib;
+            if (_loadedTabs.library) renderLibrary();
+        });
     }
 
     function initLibraryFilters() {
@@ -604,6 +659,7 @@
     // ==========================================
     function init() {
         initLibraryFilters();
+        initLocationLibrary();
         initAnnouncementModal();
         initProjectModal();
         initHashNav();

@@ -6,6 +6,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
+const { runDashboardWidgetScripts, dashboardPageSourceWithWidgets } = require('./helpers/dashboard-widget-scripts');
+const { accessibleDashboardWidgets } = require('../services/dashboardWidgetAccess');
 
 const ROOT = path.resolve(__dirname, '..');
 const DASHBOARD_SOURCE = fs.readFileSync(path.join(ROOT, 'js', 'dashboard-page.js'), 'utf8');
@@ -15,9 +17,10 @@ function instrumentDashboardSource() {
     assert.match(DASHBOARD_SOURCE, injection, 'dashboard test injection point must exist');
     return DASHBOARD_SOURCE.replace(injection, `
     window.__dashboardHydrationTest = {
+        // GET /api/dashboard/config returns widgetAccess (AC-24); the harness feeds the server answer.
+        setWidgetAccess(list) { setDashboardWidgetAccess(list); },
         setConfig(config) { _config = normalizeDashboardConfig(config); _dashboardConfigState = 'ready'; },
         renderWidgets,
-        renderBoard,
         refreshWidget,
         loadWidgetData,
         completeFocusTask,
@@ -94,15 +97,6 @@ function widgetItem(id, widgetType, x = 20) {
 function loadDashboardHarness(options = {}) {
     const dom = new JSDOM(`<!doctype html><html><body>
         <div id="dashboardGrid"></div>
-        <section id="dashboardBoardShell"><div id="dashboardBoardCanvas"></div></section>
-        <div id="dashboardBoardToolbar"></div>
-        <div id="boardEditControls"></div>
-        <div id="boardToolOptions"></div>
-        <button id="dashboardBoardModeBtn"></button>
-        <span id="boardUnifiedModeLabel"></span>
-        <button id="boardUndoBtn"></button>
-        <button id="boardRedoBtn"></button>
-        <span id="boardSaveStatus"></span>
     </body></html>`, {
         url: 'http://localhost/dashboard',
         runScripts: 'outside-only',
@@ -164,16 +158,22 @@ function loadDashboardHarness(options = {}) {
     };
 
     dom.window.TaskLinks = require('../js/task-links');
+    runDashboardWidgetScripts(dom.getInternalVMContext());
     vm.runInContext(instrumentDashboardSource(), dom.getInternalVMContext(), {
         filename: 'js/dashboard-page.js'
     });
+
+    dom.window.__dashboardHydrationTest.setWidgetAccess(accessibleDashboardWidgets({ role }));
 
     return {
         dom,
         api: dom.window.__dashboardHydrationTest,
         requests,
         notifications,
-        setRole(value) { role = value; },
+        setRole(value) {
+            role = value;
+            dom.window.__dashboardHydrationTest.setWidgetAccess(accessibleDashboardWidgets({ role }));
+        },
         setBusiness(value) { business = value; },
         setSessionGeneration(value) {
             sessionGeneration = value;
@@ -556,27 +556,30 @@ test('cold widget-grid hydration requests every enabled visible widget endpoint 
     harness.dom.window.close();
 });
 
-test('default dashboard composition is today-first and gives key widgets supported sizes', async () => {
+test('default dashboard composition comes from the server catalog and gives key widgets its sizes (D-18)', async () => {
     const harness = loadDashboardHarness({ role: 'admin' });
     harness.dom.window.resolveCapability = (_user, key) => ({ allowed: key === 'hr.schedule.view' });
+    // The real /api/dashboard/config catalog for an admin account.
+    const { buildDashboardWidgetCatalog } = require('../services/dashboardSignals');
+    const { DEFAULT_WIDGETS, getDefaultWidgets } = require('../config/roles');
+    const { canAccessDashboardWidget } = require('../services/dashboardWidgetAccess');
+    const catalog = buildDashboardWidgetCatalog({
+        role: 'admin', defaultWidgetsByRole: DEFAULT_WIDGETS, getDefaultWidgets,
+        canAccess: type => canAccessDashboardWidget({ role: 'admin' }, type)
+    });
+    harness.dom.window.DashboardWidgets.registry.setCatalog(JSON.parse(JSON.stringify(catalog)));
     harness.api.setConfig({ layout: {} });
 
     harness.api.renderWidgets();
     await flushHydration();
 
     const cards = [...harness.dom.window.document.querySelectorAll('#dashboardGrid > .widget-card[data-widget]')];
-    assert.deepEqual(cards.slice(0, 6).map(card => card.dataset.widget), [
-        'quick_stats',
-        'my_focus',
-        'nearest_event',
-        'bookings_today',
-        'staff_today',
-        'event_risk_summary'
-    ]);
-    assert.equal(cards[0].dataset.widgetSize, 'full');
-    assert.equal(cards[1].dataset.widgetSize, 'wide');
-    assert.equal(cards[2].dataset.widgetSize, 'standard');
-    assert.equal(harness.api.getConfigWidgets()[0], 'quick_stats');
+    assert.deepEqual(cards.map(card => card.dataset.widget), catalog.defaults, 'no client-side default set');
+    assert.deepEqual(JSON.parse(JSON.stringify(harness.api.getConfigWidgets())), catalog.defaults);
+    for (const card of cards) {
+        const entry = catalog.registry.find(item => item.type === card.dataset.widget);
+        assert.equal(card.dataset.widgetSize, entry.defaultSize, card.dataset.widget);
+    }
     harness.dom.window.close();
 });
 
@@ -732,8 +735,6 @@ test('task and alert CRM events refresh existing visible widgets through current
     harness.dom.window.document.getElementById('dashboardGrid').innerHTML = `
         <section data-widget="tasks"><div id="widget-tasks"></div></section>
         <section data-widget="alerts"><div id="widget-alerts"></div></section>
-        <section data-widget-type="tasks"><div class="board-widget-live"></div></section>
-        <section data-widget-type="tasks"><div class="board-widget-live"></div></section>
     `;
     await Promise.all([
         harness.api.loadWidgetData('tasks'),
@@ -748,11 +749,7 @@ test('task and alert CRM events refresh existing visible widgets through current
     await flushHydration();
     await flushHydration();
 
-    const taskContainers = [
-        harness.dom.window.document.getElementById('widget-tasks'),
-        ...harness.dom.window.document.querySelectorAll('[data-widget-type="tasks"] .board-widget-live')
-    ];
-    taskContainers.forEach(container => assert.match(container.textContent, /New task/));
+    assert.match(harness.dom.window.document.getElementById('widget-tasks').textContent, /New task/);
     assert.match(harness.dom.window.document.getElementById('widget-alerts').textContent, /New alert/);
     const counts = widgetRequestCounts(harness.requests);
     assert.equal(counts['/api/dashboard/widgets/tasks?businessContext=event_genix'], 2);
@@ -936,17 +933,18 @@ test('rank zero allows selection, selected focus hides it, and snooze uses canon
 });
 
 test('my focus completion action is isolated from opening task details or dragging cards', () => {
-    const source = DASHBOARD_SOURCE;
-    assert.match(source, /onclick="DashboardPage\.completeFocusTask\(\$\{id\}, this, event\)"/);
-    assert.match(source, /onclick="DashboardPage\.focusDashboardTask\(\$\{id\}, this, event\)"/);
-    assert.match(source, /onclick="DashboardPage\.snoozeDashboardTask\(\$\{id\}, this, event\)"/);
+    const source = dashboardPageSourceWithWidgets();
+    assert.match(source, /onclick="\$\{actions\}\.completeFocusTask\(\$\{id\}, this, event\)"/);
+    assert.match(source, /onclick="\$\{actions\}\.focusDashboardTask\(\$\{id\}, this, event\)"/);
+    assert.match(source, /onclick="\$\{actions\}\.snoozeDashboardTask\(\$\{id\}, this, event\)"/);
     assert.match(source, /onpointerdown="event\.stopPropagation\(\)"/);
     assert.match(source, /onmousedown="event\.stopPropagation\(\)"/);
     assert.match(source, /event\?\.preventDefault\?\.\(\);/);
     assert.match(source, /event\?\.stopPropagation\?\.\(\);/);
     assert.match(source, /class="widget-task-title focus-task-detail-link" href=/);
-    assert.match(source, /href: TaskLinks\.taskUrl\(task\.id, \{ businessContext: task\.business_context \}\)/);
-    const focusRenderer = source.slice(source.indexOf('    function renderMyFocus('), source.indexOf('    function taskerStatusLabel('));
+    assert.match(source, /href: global\.TaskLinks\.taskUrl\(task\.id, \{ businessContext: task\.business_context \}\)/);
+    const focusRenderer = source.slice(source.indexOf('    function renderMyFocus('), source.indexOf('    // v39.10: Team tasks'));
+    assert.ok(focusRenderer.length > 200, 'my focus renderer was found');
     assert.doesNotMatch(focusRenderer, /class="widget-task-item" onclick=/, 'details use a keyboard accessible link separate from completion');
 });
 

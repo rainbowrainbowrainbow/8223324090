@@ -221,16 +221,15 @@ describe('customer communication hub context', () => {
         assert.match(context.live.primaryConversation.channelNote, /вхідних звернень/i);
     });
 
-    it('wires customer hub UI for explicit waiting reply only', () => {
+    it('wires the customer card header for explicit waiting reply only', () => {
         const repoRoot = path.resolve(__dirname, '..');
         const customersJs = fs.readFileSync(path.join(repoRoot, 'js/customers-page.js'), 'utf8');
-        const customersHtml = fs.readFileSync(path.join(repoRoot, 'customers.html'), 'utf8');
+        const customersCss = fs.readFileSync(path.join(repoRoot, 'css/pages-customers.css'), 'utf8');
 
-        assert.match(customersJs, /conversation\.waitingReply/);
-        assert.match(customersJs, /customerHubWaitingReply/);
-        assert.match(customersJs, /replySlaState/);
-        assert.match(customersHtml, /customer-hub-waiting-line/);
-        assert.match(customersHtml, /customer-hub-pill\.waiting/);
+        assert.match(customersJs, /conversation\?\.waitingReply/);
+        assert.match(customersJs, /function customerOmniWaitingNote/);
+        assert.match(customersJs, /replySlaState === 'overdue'/);
+        assert.match(customersCss, /\.customer-card-waiting/);
     });
 
     it('renders a truthful action from exact or search links and a chooser for multiple conversations', () => {

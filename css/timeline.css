@@ -2278,6 +2278,7 @@ html[data-theme="dark"] .timeline-room-service-marker--service {
     flex-direction: column;
     width: min(392px, calc(100vw - 32px));
     max-height: calc(100vh - 94px);
+    max-height: calc(100dvh - 94px);
     border: 1px solid rgba(20, 184, 166, 0.38);
     border-radius: 12px;
     background: linear-gradient(180deg, rgba(15, 23, 42, 0.98) 0%, rgba(30, 41, 59, 0.98) 100%);
@@ -4970,6 +4971,7 @@ body.timeline-constructor-active .timeline-constructor-selected {
     width: min(780px, calc(100vw - var(--eg-claude-sidebar-w, 224px) - 34px));
     min-width: min(720px, calc(100vw - var(--eg-claude-sidebar-w, 224px) - 34px));
     max-height: calc(100vh - 110px);
+    max-height: calc(100dvh - 110px);
     display: flex;
     flex-direction: column;
     border: 1px solid rgba(148, 163, 184, 0.28);
@@ -5417,6 +5419,7 @@ body.timeline-constructor-active::after {
         width: calc(100vw - 20px);
         min-width: 0;
         max-height: calc(100vh - 20px);
+        max-height: calc(100dvh - 20px);
     }
 
     .timeline-visual-settings-grid {

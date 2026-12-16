@@ -405,7 +405,7 @@ liveDescribe('Customers', () => {
         assert.equal(res.status, 200);
         assert.ok(typeof res.data.total === 'number', 'Should return total');
         assert.ok(Array.isArray(res.data.bySource), 'Should return bySource');
-        assert.ok(Array.isArray(res.data.topBySpent), 'Should return topBySpent');
+        assert.equal(res.data.topBySpent, undefined, 'Stats no longer list customer names');
     });
 
     // ==========================================

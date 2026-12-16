@@ -2172,9 +2172,10 @@
         var editItem = _contextMenu.querySelector('[data-action="edit"]');
         if (editItem) editItem.style.display = isOwn ? 'flex' : 'none';
 
-        // Delete: own messages, or any message for admins (the server allows role admin).
+        // Delete: own messages, or any message for holders of chat.messages.moderate (AC-20).
+        var canModerate = typeof canAccess === 'function' && canAccess('chat.messages.moderate');
         var deleteItem = _contextMenu.querySelector('[data-action="delete"]');
-        if (deleteItem) deleteItem.style.display = (isOwn || window._chatUserRole === 'admin') ? 'flex' : 'none';
+        if (deleteItem) deleteItem.style.display = (isOwn || canModerate) ? 'flex' : 'none';
 
         // Show/hide profile and DM (only for other users' messages)
         var profileItem = _contextMenu.querySelector('[data-action="profile"]');
@@ -2182,12 +2183,9 @@
         var dmItem = _contextMenu.querySelector('[data-action="dm"]');
         if (dmItem) dmItem.style.display = isOwn ? 'none' : 'flex';
 
-        // v33.7.0: Show mark-important only for admin/director
+        // Mark-important is a moderation action (chat.messages.moderate, AC-20).
         var impItem = _contextMenu.querySelector('[data-action="mark-important"]');
-        if (impItem) {
-            var userRole = window._chatUserRole || '';
-            impItem.style.display = (userRole === 'admin' || userRole === 'director') ? 'flex' : 'none';
-        }
+        if (impItem) impItem.style.display = canModerate ? 'flex' : 'none';
 
         _setContextPinActionState(msgId);
         _positionChatContextMenu(e, msgEl);
@@ -2855,11 +2853,9 @@
         if (!body || !_currentChannel) return;
         body.innerHTML = '<div style="padding:16px;text-align:center;color:var(--gray-400);font-size:13px">Завантаження...</div>';
 
-        // Get current user role from localStorage
-        var savedUser = localStorage.getItem('pzp_current_user');
-        var myRole = '';
-        try { myRole = JSON.parse(savedUser).role || ''; } catch(e) {}
-        var isAdmin = myRole === 'admin' || myRole === 'creator' || myRole === 'director';
+        // AC-19: the server decides who manages a channel (chat.channels.manage
+        // or channel creator) and sends it as channel.canManage.
+        var isAdmin = _currentChannel.canManage === true;
         var isDm = _currentChannel.isDm;
 
         try {
@@ -2898,7 +2894,7 @@
         var count = _channelMembers.length;
         html += '<div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px 8px">' +
             '<div class="chat-info-section-label" style="padding:0;font-weight:600">' + count + ' ' + _pluralize(count, 'учасник', 'учасники', 'учасників') + '</div>' +
-            '<button class="chat-sidebar-action-btn" id="chatAddMemberBtn" title="Додати учасника"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>' +
+            (isAdmin ? '<button class="chat-sidebar-action-btn" id="chatAddMemberBtn" title="Додати учасника"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>' : '') +
             '</div>';
         var hasGuardian = _channelMembers.some(function (u) { return u.username === 'guardian'; });
         _channelMembers.forEach(function (u) {

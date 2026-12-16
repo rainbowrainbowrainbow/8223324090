@@ -88,7 +88,8 @@ async function installRoutes(context, baseUrl, user, taskVisibility, state) {
         }
         if (url.pathname === '/api/tasks/permissions') {
             return json(route, { success: true, role: user.role,
-                permissions: { canCreateTasks: false, canDeleteTasks: false, canAssignAnyone: false, taskVisibility },
+                permissions: { canCreateTasks: false, canDeleteTasks: false, canAssignAnyone: false, taskVisibility,
+                    canBulkManageTasks: taskVisibility !== 'own' },
                 capabilities: { create: { allowed: false }, delete: { allowed: false }, review: { allowed: false } } });
         }
         if (url.pathname === '/api/tasks/owners') return json(route, { success: true, users: [] });

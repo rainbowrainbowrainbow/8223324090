@@ -16,6 +16,7 @@ const frontline = require('./frontline-pilot-first-release');
 const {
     ProductionBlockError,
     SANTA_SCHEDULE_MIGRATION,
+    ACCESS_AUDIT_BUNDLE,
     MAX_VALIDITY_MS,
     TASK_KPI_CI_BASE,
     SCHEDULE_CI_RECOVERY,
@@ -689,7 +690,7 @@ function passwordRulesRecoveryFacts(head, liveBase) {
 }
 
 function usesStandardProtectedReleaseFlow(kind) {
-    return [PROTECTED_WORKFLOWS.PASSWORD_RULES_RELEASE, PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY, PROTECTED_WORKFLOWS.AUDIT_RED_2B, PROTECTED_WORKFLOWS.PROFILE_EMPLOYEE_RELEASE, PROTECTED_WORKFLOWS.MY_DAY_PROFILE_RELEASE,
+    return [PROTECTED_WORKFLOWS.PASSWORD_RULES_RELEASE, PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY, PROTECTED_WORKFLOWS.AUDIT_RED_2B, PROTECTED_WORKFLOWS.ACCESS_AUDIT_BUNDLE, PROTECTED_WORKFLOWS.KLESHNYA_TABLES_DROP, PROTECTED_WORKFLOWS.PROFILE_EMPLOYEE_RELEASE, PROTECTED_WORKFLOWS.MY_DAY_PROFILE_RELEASE,
         PROTECTED_WORKFLOWS.FREELANCE_CANCEL_424, PROTECTED_WORKFLOWS.PAYROLL_425_426,
         PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE, frontline.WORKFLOW].includes(kind)
         || Boolean(freelanceScheduleReleaseFor(kind) || eventGenixRemediationFor(kind) || taskKpiReleaseFor(kind));
@@ -1625,9 +1626,21 @@ async function assertExecuteDrift(manifest, runtime) {
         fail(drift.migrationHashes?.[SANTA_SCHEDULE_MIGRATION.file] === SANTA_SCHEDULE_MIGRATION.sqlHash,
             'Secret Santa schedule migration differs from reviewed SQL', 'PRODUCTION_BLOCK_MIGRATION_HASH_DRIFT');
     }
+    if (manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.KLESHNYA_TABLES_DROP) {
+        fail(drift.head === manifest.initialHeadSha && stableJson(drift.changedPaths.slice().sort()) === stableJson(manifest.changedPaths),
+            'Kleshnya tables drop requires the exact approved candidate', 'PRODUCTION_BLOCK_RELEASE_SHA_DRIFT');
+    }
     if (manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.AUDIT_RED_2B) {
         fail(drift.head === manifest.initialHeadSha && stableJson(drift.changedPaths.slice().sort()) === stableJson(manifest.changedPaths),
             'Audit 2b release requires the exact approved candidate', 'PRODUCTION_BLOCK_RELEASE_SHA_DRIFT');
+    }
+    if (manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.ACCESS_AUDIT_BUNDLE) {
+        fail(drift.head === manifest.initialHeadSha && stableJson(drift.changedPaths.slice().sort()) === stableJson(manifest.changedPaths),
+            'Access audit bundle release requires the exact approved candidate', 'PRODUCTION_BLOCK_RELEASE_SHA_DRIFT');
+        for (const reviewed of ACCESS_AUDIT_BUNDLE.migrations) {
+            fail(drift.migrationHashes?.[reviewed.file] === reviewed.sqlHash,
+                'Access audit bundle migration differs from reviewed SQL', 'PRODUCTION_BLOCK_MIGRATION_HASH_DRIFT');
+        }
     }
     if (manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY) {
         fail(drift.head === manifest.initialHeadSha && stableJson(drift.changedPaths.slice().sort()) === stableJson(manifest.changedPaths),
@@ -1691,7 +1704,7 @@ async function assertExecuteDrift(manifest, runtime) {
             'Staff deletion CI workflow differs from the reviewed content', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_DRIFT');
     }
     if (taskKpiRelease || [PROTECTED_WORKFLOWS.FINANCE_MANUAL_QA, PROTECTED_WORKFLOWS.FREELANCE_SHIFT_BLOCKS,
-        PROTECTED_WORKFLOWS.FREELANCE_CANCEL_424, PROTECTED_WORKFLOWS.PAYROLL_425_426]
+        PROTECTED_WORKFLOWS.FREELANCE_CANCEL_424, PROTECTED_WORKFLOWS.PAYROLL_425_426, PROTECTED_WORKFLOWS.KLESHNYA_TABLES_DROP]
         .includes(manifest.allowedProtectedWorkflow?.kind)) {
         const expectedHashes = Object.fromEntries(manifest.migrationClassifications.map(item => [item.file, item.sqlHash]));
         fail(stableJson(drift.migrationHashes || {}) === stableJson(expectedHashes),

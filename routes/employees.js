@@ -9,11 +9,13 @@ const { linkUserToStaffProfile, unlinkStaffAccount } = require('../services/acco
 const { isProtectedSystemAccount } = require('../services/accountOnboarding');
 const { requireParkStaffAccounts } = require('../services/legacyBusinessSurface');
 
-const { requireAction, requireRole, canUseAction, ROLE_LEVEL } = require('../middleware/auth');
+const { requireAction, canUseAction, ROLE_LEVEL } = require('../middleware/auth');
+const { isOwnAccount, SELF_SCOPE_ERROR } = require('../services/staffOperationAccess');
 const log = createLogger('Employees');
 
-// RBAC: Employee management — management + HR only
-router.use(requireRole('creator', 'director', 'vice_director', 'senior_manager', 'hr'));
+// AC-27: employee profiles are HR staff data (hr.staff.manage); account link changes
+// additionally need manage_accounts (ensureManageAccounts below).
+router.use(requireAction('hr.staff.manage'));
 router.use(requireParkStaffAccounts);
 
 const ACCOUNT_MANAGER_PRIMARY_ROLES = new Set(['creator', 'director']);
@@ -71,6 +73,8 @@ async function getAccountForManagement(client, userId) {
 async function ensureActorCanManageAccountId(client, actor, userId) {
     if (!hasAccountLinkValue(userId)) return null;
     ensureManageAccounts(actor);
+    // AC-10: nobody links or unlinks their own account (it defines their own scope).
+    if (isOwnAccount(actor, userId)) throw accountManagementError(SELF_SCOPE_ERROR);
     const account = await getAccountForManagement(client, userId);
     if (isProtectedSystemAccount(account)) {
         throw accountManagementError('Protected system account cannot be linked or unlinked');

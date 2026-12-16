@@ -1,6 +1,7 @@
 'use strict';
 
 const { pool } = require('../db');
+const { businessRecipientSql } = require('./businessUserAccess');
 const { broadcastBusinessEvent } = require('./websocket');
 const { sendTelegramMessage } = require('./telegram');
 const { createLogger } = require('../utils/logger');
@@ -651,15 +652,19 @@ async function findSuggestedLead(conversation, businessContext = DEFAULT_BUSINES
   return mapContextLead(result.rows[0]);
 }
 
-function buildCaseLinks(exact, suggestions) {
+// X-15: one link format for leads and customers, always with the business.
+function buildCaseLinks(exact, suggestions, businessContext = DEFAULT_BUSINESS_CONTEXT) {
+  const context = encodeURIComponent(omniBusinessContext({ businessContext }));
+  const leadHref = lead => `/sales-funnel?lead=${encodeURIComponent(lead.id)}&businessContext=${context}`;
+  const customerHref = customer => `/customers?open=${encodeURIComponent(customer.id)}&businessContext=${context}`;
   const links = {
-    leadWorkspace: exact.lead ? `/sales-funnel?lead=${encodeURIComponent(exact.lead.id)}` : null,
-    customer: exact.customer ? `/customers?open=${encodeURIComponent(exact.customer.id)}` : null,
+    leadWorkspace: exact.lead ? leadHref(exact.lead) : null,
+    customer: exact.customer ? customerHref(exact.customer) : null,
     booking: exact.booking ? buildTimelineLink(exact.booking) : null,
   };
   const suggestedLinks = {
-    leadWorkspace: suggestions.lead ? `/sales-funnel?lead=${encodeURIComponent(suggestions.lead.id)}` : null,
-    customer: suggestions.customer ? `/customers?open=${encodeURIComponent(suggestions.customer.id)}` : null,
+    leadWorkspace: suggestions.lead ? leadHref(suggestions.lead) : null,
+    customer: suggestions.customer ? customerHref(suggestions.customer) : null,
     booking: suggestions.booking ? buildTimelineLink(suggestions.booking) : null,
   };
   return { links, suggestedLinks };
@@ -772,7 +777,7 @@ async function resolveConversationContext(conversationId, options = {}) {
   }
 
   const relatedBookings = await findRelatedBookings(exact.customer?.id || null, businessContext);
-  const { links, suggestedLinks } = buildCaseLinks(exact, suggestions);
+  const { links, suggestedLinks } = buildCaseLinks(exact, suggestions, businessContext);
   const confidence = exact.lead || exact.customer || exact.booking
     ? 'exact'
     : (suggestions.lead || suggestions.customer || suggestions.booking ? 'suggested' : 'unresolved');
@@ -1163,20 +1168,23 @@ function normalizeOwnerLabel(user) {
   return safeTruncate(String(user?.name || user?.username || '').trim(), 100) || null;
 }
 
-async function findActiveReplyOwnerUser(userId, db = pool) {
+async function findActiveReplyOwnerUser(userId, db = pool, options = {}) {
   const ownerUserId = normalizeOptionalPositiveInt(userId);
   if (!ownerUserId) {
     throw replyActionError('INVALID_REPLY_OWNER', 'Valid ownerUserId is required', 400);
   }
 
+  // AC-30: with a business, the owner must be a member of it (role in that business).
+  const params = [ownerUserId, REPLY_OWNER_ASSIGNABLE_ROLES];
+  const scope = replyOwnerBusinessScope(options, params);
   const result = await db.query(
-    `SELECT id, username, name, role, is_active
+    `SELECT id, username, name, ${scope.roleSql} AS role, is_active
        FROM users
       WHERE id = $1
         AND COALESCE(is_active, true) = true
-        AND role = ANY($2::text[])
+        AND ${scope.roleSql} = ANY($2::text[])${scope.condition}
       LIMIT 1`,
-    [ownerUserId, REPLY_OWNER_ASSIGNABLE_ROLES]
+    params
   );
   const user = result.rows[0];
   if (!user) {
@@ -1185,14 +1193,23 @@ async function findActiveReplyOwnerUser(userId, db = pool) {
   return user;
 }
 
-async function listReplyOwnerCandidates() {
+function replyOwnerBusinessScope(options, params) {
+  const businessContext = options?.businessContext || options?.business_context;
+  if (!businessContext) return { roleSql: 'role', condition: '' };
+  const access = businessRecipientSql(businessContext, params, 'users');
+  return { roleSql: access.roleSql, condition: `\n        ${access.condition}` };
+}
+
+async function listReplyOwnerCandidates(options = {}) {
+  const params = [REPLY_OWNER_ASSIGNABLE_ROLES];
+  const scope = replyOwnerBusinessScope(options, params);
   const result = await pool.query(
-    `SELECT id, username, name, role
+    `SELECT id, username, name, ${scope.roleSql} AS role
        FROM users
       WHERE COALESCE(is_active, true) = true
-        AND role = ANY($1::text[])
+        AND ${scope.roleSql} = ANY($1::text[])${scope.condition}
       ORDER BY COALESCE(NULLIF(name, ''), username), id`,
-    [REPLY_OWNER_ASSIGNABLE_ROLES]
+    params
   );
   return (result.rows || []).map(user => ({
     id: user.id,
@@ -1210,7 +1227,7 @@ async function reassignReplyExpectationOwner(conversationId, ownerUserId, option
   }
 
   const db = options.client || pool;
-  const ownerUser = await findActiveReplyOwnerUser(ownerUserId, db);
+  const ownerUser = await findActiveReplyOwnerUser(ownerUserId, db, { businessContext: options.businessContext });
   const ownerLabel = normalizeOwnerLabel(ownerUser);
   const params = [conversationRef, ownerUser.id, ownerLabel];
   let expected = '';

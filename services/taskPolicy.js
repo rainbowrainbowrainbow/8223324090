@@ -1,5 +1,5 @@
 const { getPermissions } = require('../config/roles');
-const { resolveCapability, ACTION_PERMISSIONS } = require('./accountAccessPolicy');
+const { resolveCapability, ACTION_PERMISSIONS, normalizeRoleList } = require('./accountAccessPolicy');
 
 // Compatibility metadata comes from the same registry as runtime decisions.
 const TASK_ROUTE_CAPABILITY_ROLES = Object.freeze({
@@ -12,6 +12,14 @@ const TASK_ROUTE_CAPABILITY_ACTIONS = Object.freeze({
     delete: 'tasks.delete',
     review: 'tasks.review'
 });
+
+// Mass (multi-task) actions. Owner decision 2026-12-16: exactly these roles; object checks
+// (canMutateTask) still limit which tasks each of them can change.
+const TASK_BULK_ROLES = Object.freeze(['creator', 'admin', 'manager']);
+
+function canBulkManageTasks(user) {
+    return normalizeRoleList(user || {}).some(role => TASK_BULK_ROLES.includes(role));
+}
 
 const ACTIVE_TASK_STATUS_SQL = "COALESCE(status, 'todo') NOT IN ('done','cancelled','archived')";
 
@@ -68,26 +76,70 @@ function buildTaskCoAssigneeMatch(user, params, alias = 't') {
           AND task_co_scope.user_id = ${pushParam(params, userId)})`;
 }
 
+// Team = shared canonical staff structure node, backed by active profiles and
+// staff. Membership mode also requires active business/org membership; the
+// compatibility mode (no active membership) requires an active user account.
+// Department text is never authority. Several active actor profiles fail closed.
 function buildTaskTeamMemberQuery(user, params, actorRef = null) {
     const userRef = actorRef || pushParam(params, normalizeUserId(user) || 0);
     const membership = user?.activeBusinessMembership;
-    const businessRef = pushParam(params, Number(membership?.businessId) || 0);
-    const organizationRef = pushParam(params, Number(membership?.organizationId) || 0);
+    let accountJoin;
+    if (membership) {
+        const businessRef = pushParam(params, Number(membership?.businessId) || 0);
+        const organizationRef = pushParam(params, Number(membership?.organizationId) || 0);
+        accountJoin = `JOIN business_memberships target_member ON target_member.user_id = target.user_id
+            AND target_member.business_id = ${businessRef} AND target_member.organization_id = ${organizationRef}
+            AND target_member.is_active IS TRUE
+        JOIN organization_memberships target_org ON target_org.user_id = target.user_id
+            AND target_org.organization_id = ${organizationRef} AND target_org.is_active IS TRUE`;
+    } else {
+        // access-fix:S4 AC-16: compatibility mode has no membership rows.
+        accountJoin = `JOIN users target_user ON target_user.id = target.user_id
+            AND target_user.is_active IS DISTINCT FROM FALSE`;
+    }
     return `SELECT target.user_id
         FROM employee_profiles target
         JOIN staff target_staff ON target_staff.id = target.staff_id AND target_staff.is_active IS TRUE
         JOIN employee_profiles actor_profile ON actor_profile.user_id = ${userRef} AND actor_profile.is_active IS TRUE
         JOIN staff actor_staff ON actor_staff.id = actor_profile.staff_id AND actor_staff.is_active IS TRUE
-        JOIN business_memberships target_member ON target_member.user_id = target.user_id
-            AND target_member.business_id = ${businessRef} AND target_member.organization_id = ${organizationRef}
-            AND target_member.is_active IS TRUE
-        JOIN organization_memberships target_org ON target_org.user_id = target.user_id
-            AND target_org.organization_id = ${organizationRef} AND target_org.is_active IS TRUE
-        WHERE target.is_active IS TRUE AND actor_staff.company_structure_node_id IS NOT NULL
+        ${accountJoin}
+        WHERE target.is_active IS TRUE AND target.user_id IS NOT NULL
+          AND actor_staff.company_structure_node_id IS NOT NULL
           AND (SELECT COUNT(*) FROM employee_profiles actor_link
                JOIN staff actor_link_staff ON actor_link_staff.id = actor_link.staff_id AND actor_link_staff.is_active IS TRUE
                WHERE actor_link.user_id = ${userRef} AND actor_link.is_active IS TRUE) = 1
           AND target_staff.company_structure_node_id = actor_staff.company_structure_node_id`;
+}
+
+// Per-row evidence that the task owner is in the actor's team. Select it as
+// `viewer_team_scope` wherever a fetched row feeds canViewTask/canMutateTask.
+function buildTaskTeamScopeFlag(user, params, alias = 't') {
+    if (getPermissions(user).taskVisibility !== 'department' || !normalizeUserId(user)) return 'FALSE';
+    return `COALESCE(${alias}.owner_user_id IN (${buildTaskTeamMemberQuery(user, params)}), FALSE)`;
+}
+
+const TASK_TEAM_SCOPE = Symbol.for('eventgenix.taskTeamUserIds');
+
+async function loadTaskTeamUserIds(queryable, user) {
+    if (getPermissions(user).taskVisibility !== 'department' || !normalizeUserId(user)) return [];
+    const params = [];
+    const { rows } = await queryable.query(buildTaskTeamMemberQuery(user, params), params);
+    return [...new Set((rows || []).map(row => Number(row.user_id)).filter(id => Number.isInteger(id) && id > 0))];
+}
+
+// Loads the actor's team member ids once per request. A symbol key survives
+// object spread but never reaches JSON payloads or tokens.
+async function attachTaskTeamScope(queryable, user) {
+    if (!user || typeof user !== 'object' || Array.isArray(user[TASK_TEAM_SCOPE])) return user;
+    user[TASK_TEAM_SCOPE] = Object.freeze(await loadTaskTeamUserIds(queryable, user));
+    return user;
+}
+
+function inTaskTeamScope(user, task = {}) {
+    if (task.viewer_team_scope === true || task.viewerTeamScope === true) return true;
+    const ids = user?.[TASK_TEAM_SCOPE];
+    const ownerId = Number(task.owner_user_id || task.ownerUserId || 0);
+    return Array.isArray(ids) && ownerId > 0 && ids.includes(ownerId);
 }
 
 function buildTaskVisibilityScope(user, params, alias = 't') {
@@ -107,8 +159,6 @@ function buildTaskVisibilityScope(user, params, alias = 't') {
 
     if (perms.taskVisibility === 'department') {
         const userIdRef = pushParam(params, userId || 0);
-        // Department text is not authority. A team is a shared canonical staff
-        // structure node, backed by active profiles, staff and memberships.
         const departmentUsers = buildTaskTeamMemberQuery(user, params, userIdRef);
         return `AND ${privacyMatch} AND (
             ${alias}.owner_user_id = ${userIdRef}
@@ -160,8 +210,8 @@ function canViewTask(user, task = {}) {
     const privateVisibility = ['private', 'me_only'].includes(String(task.visibility || '').trim());
     if (privateVisibility && !ownsTask(user, task) && !observesTask(user, task) && !isTaskCoAssignee(user, task)) return false;
     if (perms.taskVisibility === 'all') return true;
-    if (perms.taskVisibility === 'department') return true;
-    return ownsTask(user, task) || observesTask(user, task) || isTaskCoAssignee(user, task);
+    if (ownsTask(user, task) || observesTask(user, task) || isTaskCoAssignee(user, task)) return true;
+    return perms.taskVisibility === 'department' && inTaskTeamScope(user, task);
 }
 
 function canMutateTask(user, task = {}) {
@@ -169,8 +219,8 @@ function canMutateTask(user, task = {}) {
     const privateVisibility = ['private', 'me_only'].includes(String(task.visibility || '').trim());
     if (privateVisibility && !ownsTask(user, task)) return false;
     if (perms.taskVisibility === 'all') return true;
-    if (perms.taskVisibility === 'department') return true;
-    return ownsTask(user, task);
+    if (ownsTask(user, task)) return true;
+    return perms.taskVisibility === 'department' && inTaskTeamScope(user, task);
 }
 
 function canReassignTask(user, task = {}) {
@@ -281,13 +331,20 @@ function taskOwnerState(task = {}) {
 
 module.exports = {
     ACTIVE_TASK_STATUS_SQL,
+    TASK_BULK_ROLES,
+    canBulkManageTasks,
     TASK_ROUTE_CAPABILITY_ROLES,
     TASK_ROUTE_CAPABILITY_REASON_CODES,
     buildTaskObserverMatch,
     buildTaskCoAssigneeMatch,
     buildTaskOwnerMatch,
     buildTaskTeamMemberQuery,
+    buildTaskTeamScopeFlag,
     buildTaskVisibilityScope,
+    attachTaskTeamScope,
+    inTaskTeamScope,
+    loadTaskTeamUserIds,
+    TASK_TEAM_SCOPE,
     canAccessTaskMaterials,
     canManageTaskObservers,
     canViewTask,

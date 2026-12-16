@@ -76,9 +76,12 @@ function renderSidebar(t, role, options = {}) {
 
 test('Park admins can see every team bucket while other business presets stay scoped', t => {
     const park = renderSidebar(t, 'admin');
-    for (const bucket of ['workers', 'interns', 'reserve', 'blacklist', 'dismissed']) {
+    for (const bucket of ['workers', 'interns', 'reserve', 'dismissed']) {
         assert.equal(park.window.HrTeamBucketAccess.canSeeBucket(bucket, park.user), true, bucket);
     }
+    // AC-25: the blacklist bucket follows hr.staff.blacklist.view (the server filters those rows).
+    assert.equal(park.window.HrTeamBucketAccess.canSeeBucket('blacklist', park.user),
+        resolveCapability(park.user, 'hr.staff.blacklist.view').allowed);
     const foreign = renderSidebar(t, 'admin', { context: 'dar' });
     assert.equal(foreign.window.HrTeamBucketAccess.canSeeBucket('reserve', foreign.user), false);
     assert.equal(foreign.window.HrTeamBucketAccess.canSeeBucket('blacklist', foreign.user), false);
@@ -314,4 +317,18 @@ test('shared profile deck hides the legacy user card only while its identity is 
     assert.equal(dom.window.document.getElementById('sidebarUserName').textContent, 'Тест');
     const css = fs.readFileSync(path.join(__dirname, '../css/sidebar-aurora-cockpit.css'), 'utf8');
     assert.match(css, /\.sidebar-nav\.has-command-identity:not\(\.collapsed\) \.sidebar-user-card\s*\{\s*display:\s*none;/);
+});
+
+test('the admin role may open the Sound links; roles without the page still may not', t => {
+    const soundLinks = role => {
+        const { window } = renderSidebar(t, role);
+        const sidebar = window.eval('Sidebar');
+        return [...sidebar.NAV_ITEMS].filter(item => String(item.href || '').startsWith('/sound'))
+            .filter(item => sidebar.hasAccess(item, role))
+            .map(item => String(item.href)).sort();
+    };
+    assert.deepEqual(soundLinks('admin'), ['/sound#announcements', '/sound#library', '/sound#projects'],
+        'owner decision: admin uses the sound library');
+    assert.deepEqual(soundLinks('manager'), soundLinks('admin'));
+    for (const role of ['hr', 'marketer', 'animator']) assert.deepEqual(soundLinks(role), [], role);
 });

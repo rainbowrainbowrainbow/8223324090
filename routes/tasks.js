@@ -27,6 +27,27 @@ const {
 
 // v39.8: Security — require authentication for all task endpoints
 router.use(authenticateToken);
+// access-fix:S4 AC-16: team-scope object checks need the actor's team members.
+router.use(async (req, res, next) => {
+    try {
+        await attachTaskTeamScope(pool, req.user);
+    } catch (error) {
+        // Fail closed: without team ids the object checks fall back to own tasks.
+        log.warn('Task team scope unavailable', { code: error.code });
+    }
+    next();
+});
+// access-fix:S4 AC-15: task mutations are gated by taskPolicy object checks; the
+// route only requires an active account with a registry role (no guests).
+function requireTaskMutationActor(req, res, next) {
+    const user = req.user;
+    const active = user && user.is_active !== false && user.isActive !== false;
+    const roles = [user?.role, ...(Array.isArray(user?.roles) ? user.roles : [])];
+    if (!active || !normalizeUserId(user) || !roles.some(role => ROLE_HIERARCHY.includes(role))) {
+        return res.status(403).json({ error: 'Insufficient permissions' });
+    }
+    next();
+}
 // v40: Validate :id param is numeric
 router.param('id', (req, res, next, val) => { if (val && !/^\d+$/.test(val)) return res.status(400).json({ error: 'Invalid ID format' }); next(); });
 const { createLogger } = require('../utils/logger');
@@ -35,7 +56,9 @@ const {
     buildTaskOwnerMatch,
     buildTaskCoAssigneeMatch,
     buildTaskVisibilityScope,
+    attachTaskTeamScope,
     canChangeTaskStatus,
+    canBulkManageTasks,
     canViewTask,
     canManageTaskObservers,
     canMutateTask,
@@ -43,6 +66,7 @@ const {
     normalizeUserId,
     taskRouteCapabilityDecision
 } = require('../services/taskPolicy');
+const { ROLE_HIERARCHY } = require('../config/permissionRegistry');
 const {
     completeTask,
     cancelTask,
@@ -1934,7 +1958,8 @@ router.get('/permissions', (req, res) => {
             }];
         })
     );
-    res.json({ success: true, permissions: perms, capabilities, role: req.user?.role });
+    const permissions = { ...perms, canBulkManageTasks: canBulkManageTasks(req.user) };
+    res.json({ success: true, permissions, capabilities, role: req.user?.role });
 });
 
 router.get('/shift-assignees', requireTaskRouteCapability('create'), async (req, res) => {
@@ -2505,7 +2530,7 @@ router.get('/:id/dependencies', async (req, res) => {
     }
 });
 
-router.post('/:id/dependencies', requireRole('admin', 'user'), async (req, res) => {
+router.post('/:id/dependencies', requireTaskMutationActor, async (req, res) => {
     try {
         const businessScope = requireTaskWriteScope(req, res);
         if (!businessScope) return;
@@ -2521,7 +2546,7 @@ router.post('/:id/dependencies', requireRole('admin', 'user'), async (req, res) 
     }
 });
 
-router.delete('/:id/dependencies/:dependsOnTaskId', requireRole('admin', 'user'), async (req, res) => {
+router.delete('/:id/dependencies/:dependsOnTaskId', requireTaskMutationActor, async (req, res) => {
     try {
         const businessScope = requireTaskWriteScope(req, res);
         if (!businessScope) return;
@@ -2676,7 +2701,10 @@ router.get('/:id', async (req, res) => {
         const params = [id];
         const visibility = buildTaskVisibilityScope(req.user, params, 't');
         const authoredTeam = buildAuthoredTeamTaskMatch(req.user, params, 't');
-        const parkSupervisor = buildParkScheduleSupervisorMatch(req.user, params);
+        // access-fix:S4 AC-18: schedule supervision is the registry right, not named people.
+        const parkSupervisor = canUseAction(req.user, 'hr.schedule.supervise')
+            ? buildParkScheduleSupervisorMatch(req.user, params)
+            : 'FALSE';
         const standardVisibility = visibility.replace(/^AND\s+/, '');
         const businessCondition = appendTaskBusinessScopeSql(params, businessScope, 't');
         const viewerUserIdParam = params.length + 1;
@@ -2815,7 +2843,7 @@ router.get('/:id/history', async (req, res) => {
 });
 
 // Replace co-assignees atomically under the existing reassignment policy.
-router.put('/:id/co-assignees', requireRole('admin', 'user'), async (req, res) => {
+router.put('/:id/co-assignees', requireTaskMutationActor, async (req, res) => {
     let client;
     try {
         const businessScope = requireTaskWriteScope(req, res);
@@ -2901,7 +2929,7 @@ router.get('/:id/observers', async (req, res) => {
 });
 
 // PUT /api/tasks/:id/observers — replace observer list for a visible mutable task.
-router.put('/:id/observers', requireRole('admin', 'user'), async (req, res) => {
+router.put('/:id/observers', requireTaskMutationActor, async (req, res) => {
     try {
         const businessScope = requireTaskWriteScope(req, res);
         if (!businessScope) return;
@@ -3033,7 +3061,7 @@ async function loadMutableTask(id, user, businessScope = null) {
 }
 
 // PATCH /api/tasks/:id/priority — quick priority change with urgent defaults.
-router.patch('/:id/priority', requireRole('admin', 'user'), async (req, res) => {
+router.patch('/:id/priority', requireTaskMutationActor, async (req, res) => {
     try {
         const businessScope = requireTaskWriteScope(req, res);
         if (!businessScope) return;
@@ -3099,7 +3127,7 @@ router.patch('/:id/priority', requireRole('admin', 'user'), async (req, res) => 
 });
 
 // PATCH /api/tasks/:id/commitment — save when an urgent task will move next.
-router.patch('/:id/commitment', requireRole('admin', 'user'), async (req, res) => {
+router.patch('/:id/commitment', requireTaskMutationActor, async (req, res) => {
     try {
         const businessScope = requireTaskWriteScope(req, res);
         if (!businessScope) return;
@@ -3249,7 +3277,7 @@ router.patch('/:id/subtasks/:subtaskId', requireRole('admin', 'user'), retiredTa
 router.delete('/:id/subtasks/:subtaskId', requireRole('admin', 'user'), retiredTaskChecklist);
 
 // POST /api/tasks/:id/focus — pin/unpin in personal focus lane
-router.post('/:id/focus', requireRole('admin', 'user'), async (req, res) => {
+router.post('/:id/focus', requireTaskMutationActor, async (req, res) => {
     try {
         const businessScope = requireTaskWriteScope(req, res);
         if (!businessScope) return;
@@ -3273,7 +3301,7 @@ router.post('/:id/focus', requireRole('admin', 'user'), async (req, res) => {
 });
 
 // POST /api/tasks/:id/snooze — postpone reminder/attention state
-router.post('/:id/snooze', requireRole('admin', 'user'), async (req, res) => {
+router.post('/:id/snooze', requireTaskMutationActor, async (req, res) => {
     try {
         const businessScope = requireTaskWriteScope(req, res);
         if (!businessScope) return;
@@ -4083,7 +4111,7 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
 
 // PUT /api/tasks/:id — full update — admin/user only
 // v19.10: Optimistic locking via version column
-router.put('/:id', requireRole('admin', 'user'), async (req, res) => {
+router.put('/:id', requireTaskMutationActor, async (req, res) => {
     let contentClient;
     try {
         const businessScope = requireTaskWriteScope(req, res);
@@ -4356,7 +4384,7 @@ router.put('/:id', requireRole('admin', 'user'), async (req, res) => {
 });
 
 // PATCH /api/tasks/:id/status — quick status change (via Kleshnya) — admin/user only
-router.patch('/:id/status', requireRole('admin', 'user'), async (req, res) => {
+router.patch('/:id/status', requireTaskMutationActor, async (req, res) => {
     try {
         const businessScope = requireTaskWriteScope(req, res);
         if (!businessScope) return;
@@ -4530,13 +4558,12 @@ router.delete('/:id', requireTaskRouteCapability('delete'), async (req, res) => 
 
 // v33.3: POST /api/tasks/bulk — bulk actions on tasks.
 // More than one distinct id is managers-only; managers get per-task results (services/taskBulk.js).
-router.post('/bulk', requireRole('admin', 'user'), async (req, res) => {
+router.post('/bulk', requireTaskMutationActor, async (req, res) => {
     try {
         const businessScope = requireTaskWriteScope(req, res);
         if (!businessScope) return;
         const outcome = await runBulkTaskAction({ user: req.user, scope: businessScope, body: req.body || {} }, {
             pool,
-            getPermissions,
             buildTaskVisibilityScope,
             appendTaskBusinessScopeSql,
             canMutateTask,

@@ -3063,6 +3063,48 @@ test('password rules release permits only its exact protected source inventory',
     }
 });
 
+test('kleshnya tables drop binds its exact base, inventory and reviewed cleanup SQL', () => {
+    const { KLESHNYA_TABLES_DROP, validateProtectedWorkflow, redChangedPaths } = require('../scripts/production-block-policy');
+    const file = KLESHNYA_TABLES_DROP.migrationFile;
+    const sql = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+    const scope = [...KLESHNYA_TABLES_DROP.paths];
+    assert.deepEqual(redChangedPaths(scope), []);
+    assert.deepEqual(validateProtectedWorkflow('kleshnya-tables-drop', scope, []).protectedChangedPaths, []);
+    for (const drift of [scope.filter(item => item !== 'services/scheduler.js'), [...scope, 'routes/auth.js'],
+        [...scope, 'js/booking.js'], [...scope, 'db/migrations/999_drift.sql']]) {
+        assert.throws(() => validateProtectedWorkflow('kleshnya-tables-drop', drift, redChangedPaths(drift)),
+            { code: 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID' });
+    }
+    const exact = {
+        live: { commitSha: KLESHNYA_TABLES_DROP.baseSha, version: KLESHNYA_TABLES_DROP.baseVersion,
+            sourceBranch: 'codex/eventgenix-production', deploymentMetadata: { complete: true } },
+        remoteSha: KLESHNYA_TABLES_DROP.baseSha,
+        releaseVersion: KLESHNYA_TABLES_DROP.baseVersion,
+        changedPaths: scope,
+        migrations: [{ file, sql }]
+    };
+    const options = { protectedWorkflow: 'kleshnya-tables-drop', maxReleaseAttempts: 3 };
+    const value = manifest(options, exact);
+    assert.doesNotThrow(() => validateManifest(value));
+    assert.equal(value.allowedProtectedWorkflow.kind, 'kleshnya-tables-drop');
+    assert.deepEqual(value.allowedMigrationFiles, [file]);
+    assert.equal(value.migrationClassifications[0].kind, 'cleanup');
+    assert.equal(value.migrationClassifications[0].red, true);
+    assert.throws(() => manifest({}, exact));
+    for (const [opts, drift] of [
+        [{ ...options, maxReleaseAttempts: 4 }, {}],
+        [options, { remoteSha: HEAD_SHA }],
+        [options, { live: { ...exact.live, version: '0.85.98' } }],
+        [options, { live: { ...exact.live, commitSha: LIVE_SHA } }],
+        [options, { releaseVersion: '0.86.0' }],
+        [options, { migrations: [{ file, sql: sql + '\nDROP TABLE IF EXISTS users;' }] }],
+        [options, { migrations: [{ file, sql }, { file: 'db/migrations/462_unknown.sql', sql: 'CREATE TABLE x (id int);' }] }],
+        [{ ...options, qaScope: { enabled: true, kind: 'canary', date: '2026-12-12', fixtureLimit: 1, ttlMinutes: 10, animators: '1' } }, {}]
+    ]) {
+        assert.throws(() => manifest(opts, { ...exact, ...drift }));
+    }
+});
+
 test('audit 2b release binds its exact base, inventory, one attempt and no migrations', () => {
     const { AUDIT_RED_2B, validateProtectedWorkflow, redChangedPaths } = require('../scripts/production-block-policy');
     const scope = [...AUDIT_RED_2B.paths];
@@ -3092,6 +3134,74 @@ test('audit 2b release binds its exact base, inventory, one attempt and no migra
         [options, { remoteSha: HEAD_SHA }],
         [options, { live: { ...exact.live, version: '0.0.1' } }],
         [options, { releaseVersion: '9.9.9' }],
+        [{ ...options, qaScope: { enabled: true, kind: 'canary', date: '2026-12-11', fixtureLimit: 1, ttlMinutes: 10, animators: '1' } }, {}]
+    ]) {
+        assert.throws(() => manifest(opts, { ...exact, ...drift }));
+    }
+});
+
+test('access audit bundle binds its exact base, inventory, three attempts and only migration 468', () => {
+    const { ACCESS_AUDIT_BUNDLE, validateProtectedWorkflow, redChangedPaths } = require('../scripts/production-block-policy');
+    const scope = [...ACCESS_AUDIT_BUNDLE.paths];
+    const red = ['middleware/auth.js', 'routes/auth.js', 'routes/finance.js', 'routes/payroll.js'];
+    assert.deepEqual([...ACCESS_AUDIT_BUNDLE.redPaths], red);
+    assert.deepEqual(redChangedPaths(scope), red);
+    for (const file of ['scripts/production-block-policy.js', 'scripts/production-block-controller.js',
+        'tests/production-block-controller.test.js']) assert.ok(scope.includes(file), `${file} is in the inventory`);
+    const migrationFile = 'db/migrations/468_park_schedule_supervise_right.sql';
+    assert.deepEqual(scope.filter(file => file.startsWith('db/migrations/')), [migrationFile]);
+    assert.ok(!scope.some(file => file.startsWith('.github/')));
+    const reviewedSql = fs.readFileSync(path.join(__dirname, '..', migrationFile), 'utf8');
+    assert.deepEqual(validateProtectedWorkflow('access-audit-bundle', scope, redChangedPaths(scope)).protectedChangedPaths, red);
+    assert.throws(() => validateProtectedWorkflow('none', scope, redChangedPaths(scope)), { code: 'PRODUCTION_BLOCK_RED_PATHS' });
+    for (const drift of [scope.filter(file => file !== 'routes/payroll.js'), scope.filter(file => !red.includes(file)),
+        scope.filter(file => file !== 'scripts/production-block-policy.js'),
+        [...scope, 'js/booking.js'], [...scope, 'config/timelineProtectedSurface.js'], [...scope, 'db/migrations/999_drift.sql']]) {
+        assert.throws(() => validateProtectedWorkflow('access-audit-bundle', drift, redChangedPaths(drift)),
+            { code: 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID' });
+    }
+    const exact = {
+        live: { commitSha: ACCESS_AUDIT_BUNDLE.baseSha, version: ACCESS_AUDIT_BUNDLE.baseVersion,
+            sourceBranch: 'codex/eventgenix-production', deploymentMetadata: { complete: true } },
+        remoteSha: ACCESS_AUDIT_BUNDLE.baseSha,
+        releaseVersion: ACCESS_AUDIT_BUNDLE.baseVersion,
+        changedPaths: scope,
+        migrations: [{ file: migrationFile, sql: reviewedSql }]
+    };
+    const options = { protectedWorkflow: 'access-audit-bundle', maxReleaseAttempts: 3 };
+    const value = manifest(options, exact);
+    assert.doesNotThrow(() => validateManifest(value));
+    assert.equal(value.allowedProtectedWorkflow.kind, 'access-audit-bundle');
+    assert.equal(value.baseLiveSha, ACCESS_AUDIT_BUNDLE.baseSha);
+    assert.equal(value.maxReleaseAttempts, 3);
+    assert.deepEqual(value.allowedMigrationFiles, [migrationFile]);
+    assert.equal(value.migrationClassifications[0].sqlHash, ACCESS_AUDIT_BUNDLE.migrations[0].sqlHash);
+    assert.equal(value.migrationClassifications[0].red, true);
+    assert.throws(() => validateManifest({ ...value, maxReleaseAttempts: 4 }));
+    assert.throws(() => validateManifest({ ...value, migrationClassifications: [
+        { ...value.migrationClassifications[0], sqlHash: 'f'.repeat(64) }] }));
+    // A changed SQL hash or any other migration is refused.
+    const otherMigration = 'db/migrations/465_drift.sql';
+    for (const migrations of [
+        [{ file: migrationFile, sql: reviewedSql.replace('hr.schedule.supervise', 'hr.schedule.manage') }],
+        [{ file: migrationFile, sql: reviewedSql }, { file: otherMigration, sql: 'CREATE TABLE IF NOT EXISTS drift (id int);' }],
+        []
+    ]) {
+        assert.throws(() => manifest(options, { ...exact, migrations, changedPaths: [...scope,
+            ...migrations.filter(item => item.file === otherMigration).map(item => item.file)] }));
+    }
+    assert.throws(() => manifest(options, { ...exact,
+        migrations: [{ file: migrationFile, sql: reviewedSql }, { file: otherMigration, sql: 'CREATE TABLE IF NOT EXISTS drift (id int);' }] }),
+    { code: 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID' });
+    for (const [opts, drift] of [
+        [{ ...options, maxReleaseAttempts: 4 }, {}],
+        [{ ...options, maxReleaseAttempts: 1 }, {}],
+        [options, { remoteSha: HEAD_SHA }],
+        [options, { live: { ...exact.live, commitSha: HEAD_SHA } }],
+        [options, { live: { ...exact.live, version: '0.0.1' } }],
+        [options, { releaseVersion: '9.9.9' }],
+        [options, { changedPaths: [...scope, 'js/booking.js'] }],
+        [options, { changedPaths: scope.filter(file => file !== 'routes/auth.js') }],
         [{ ...options, qaScope: { enabled: true, kind: 'canary', date: '2026-12-11', fixtureLimit: 1, ttlMinutes: 10, animators: '1' } }, {}]
     ]) {
         assert.throws(() => manifest(opts, { ...exact, ...drift }));

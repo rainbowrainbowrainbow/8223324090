@@ -22,12 +22,15 @@ test('customer source taxonomy uses polished Ukrainian labels in active dropdown
     const sourceFilter = selectBlock(html, 'sourceFilter');
     const editSource = selectBlock(html, 'editSource');
 
+    assert.match(sourceFilter, />Не вказано</);
+    // The form requires a choice (X-09): its empty option asks to choose.
+    assert.match(editSource, /<option value="">Оберіть</);
+    assert.match(editSource, /required/);
     for (const block of [sourceFilter, editSource]) {
         assert.match(block, />За рекомендацією</);
         assert.match(block, />Повторне звернення</);
         assert.match(block, />Сайт Майстерні</);
         assert.match(block, />Бот Майстерні</);
-        assert.match(block, />Не вказано</);
         assert.doesNotMatch(block, />Рекомендація</);
         assert.doesNotMatch(block, />Повторний</);
     }

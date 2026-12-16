@@ -7,14 +7,15 @@
  * Loaded after the page CSS, so it overrides the older multi-row toolbar rules in pages-hr-staff.css.
  */
 
+/* K-17 A: the toolbar reads the schedule tokens from css/pages-hr-staff.css (one set, both themes). */
 body[data-page-group="hr"] {
-    --schedule-toolbar-line: color-mix(in srgb, var(--gray-900) 14%, transparent);
-    --schedule-toolbar-surface: color-mix(in srgb, var(--white) 96%, transparent);
-    --schedule-toolbar-raised: var(--white);
-    --schedule-toolbar-text: var(--gray-900);
-    --schedule-toolbar-muted: color-mix(in srgb, var(--gray-900) 62%, transparent);
-    --schedule-toolbar-accent: #14B8A6;
-    --schedule-toolbar-accent-soft: rgba(20, 184, 166, 0.14);
+    --schedule-toolbar-line: var(--sch-line, rgba(148, 163, 184, 0.45));
+    --schedule-toolbar-surface: var(--sch-surface, #FFFFFF);
+    --schedule-toolbar-raised: var(--sch-raised, #FFFFFF);
+    --schedule-toolbar-text: var(--sch-ink, #0F172A);
+    --schedule-toolbar-muted: var(--sch-muted, #475569);
+    --schedule-toolbar-accent: var(--sch-today-line, #0D9488);
+    --schedule-toolbar-accent-soft: var(--sch-accent-soft, rgba(20, 184, 166, 0.10));
 }
 
 /* ---------- Command bar: one surface, one row ---------- */
@@ -104,7 +105,7 @@ body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-ba
 body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-bar .schedule-controls .week-nav :is(#prevWeekBtn, #nextWeekBtn) {
     width: 40px;
     padding: 0;
-    font-size: 18px;
+    font-size: 16px;
 }
 
 body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-bar .schedule-controls #weekLabel.week-label {
@@ -178,7 +179,7 @@ body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-ba
 }
 
 .schedule-layout-icon {
-    font-size: 15px;
+    font-size: 14px;
     line-height: 1;
 }
 
@@ -218,7 +219,7 @@ body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-ba
     background: var(--schedule-toolbar-accent);
     color: #04201C;
     font-size: 12px;
-    font-weight: 800;
+    font-weight: 700;
 }
 
 .schedule-filters-count[hidden] {
@@ -404,7 +405,7 @@ body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-ba
     margin: 0;
     color: var(--schedule-toolbar-muted);
     font-size: 12px;
-    font-weight: 800;
+    font-weight: 700;
     letter-spacing: 0.02em;
     text-transform: uppercase;
 }
@@ -541,7 +542,7 @@ body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-ba
     background: color-mix(in srgb, var(--gray-900) 8%, transparent);
     color: var(--schedule-toolbar-text);
     font-size: 12px;
-    font-weight: 800;
+    font-weight: 700;
 }
 
 body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-bar .schedule-controls .dept-chip:hover {
@@ -577,7 +578,7 @@ body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-ba
     border-radius: 8px;
     background: var(--schedule-toolbar-accent);
     color: #04201C;
-    font-weight: 800;
+    font-weight: 700;
     text-decoration: none;
     transform: translateY(-200%);
     opacity: 0;
@@ -623,7 +624,7 @@ body[data-page-group="hr"] .schedule-empty-filter .btn-page-secondary {
 
 .schedule-ocr-dialog-head h2 {
     margin: 0;
-    font-size: 18px;
+    font-size: 16px;
 }
 
 .schedule-ocr-dialog .schedule-ocr-panel > summary {
@@ -644,7 +645,7 @@ body[data-page-group="hr"] .schedule-ocr-dialog .schedule-ocr-panel {
 
 .schedule-copy-week-form h2 {
     margin: 0 0 4px;
-    font-size: 18px;
+    font-size: 16px;
 }
 
 .schedule-copy-week-form p {
@@ -701,14 +702,14 @@ body[data-page-group="hr"] #scheduleDayList .staff-schedule-day-chip {
 
 body[data-page-group="hr"] #scheduleDayList .staff-schedule-day-chip span {
     color: var(--schedule-toolbar-muted);
-    font-size: 11px;
-    font-weight: 800;
+    font-size: 12px;
+    font-weight: 700;
     text-transform: uppercase;
 }
 
 body[data-page-group="hr"] #scheduleDayList .staff-schedule-day-chip strong {
-    font-size: 17px;
-    font-weight: 800;
+    font-size: 16px;
+    font-weight: 700;
 }
 
 body[data-page-group="hr"] #scheduleDayList .staff-schedule-day-chip.is-weekend {
@@ -768,8 +769,8 @@ body[data-page-group="hr"] #scheduleDayList .schedule-day-department[open] > sum
 }
 
 .schedule-day-department-title {
-    font-size: 15px;
-    font-weight: 800;
+    font-size: 14px;
+    font-weight: 700;
 }
 
 .schedule-day-department-meta {
@@ -810,8 +811,8 @@ body[data-page-group="hr"] #scheduleDayList .schedule-day-person .schedule-day-s
 
 .schedule-day-person-name {
     overflow: hidden;
-    font-size: 15px;
-    font-weight: 800;
+    font-size: 14px;
+    font-weight: 700;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -835,7 +836,7 @@ body[data-page-group="hr"] #scheduleDayList .schedule-day-status {
     border-radius: 999px;
     background: color-mix(in srgb, var(--gray-900) 8%, transparent);
     font-size: 12px;
-    font-weight: 800;
+    font-weight: 700;
     white-space: nowrap;
 }
 
@@ -931,7 +932,7 @@ body[data-page-group="hr"] #scheduleDayList .schedule-day-department > :is(.sche
 
     body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-bar .schedule-controls #weekLabel.week-label[data-short-label]::before {
         content: attr(data-short-label);
-        font-size: 15px;
+        font-size: 14px;
     }
 
     /* «До сьогодні» = today in the days strip; it stays reachable in «⋯». */
@@ -952,7 +953,7 @@ body[data-page-group="hr"] #scheduleDayList .schedule-day-department > :is(.sche
         width: 44px;
         padding: 0;
         justify-content: center;
-        font-size: 22px;
+        font-size: 20px;
     }
 
     .schedule-add-freelance .schedule-toolbar-label,
@@ -1127,4 +1128,56 @@ body[data-page-group="hr"] #scheduleDayList .schedule-day-department > :is(.sche
     body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-bar .schedule-controls .schedule-popover .staff-schedule-range-presets {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
+}
+
+/* ---------- Header connection dot (K-20 A) ---------- */
+/* The live-update link is a small dot beside the user name; a toast appears only after a long drop (js/ws.js). */
+.header-content .ws-status-dot {
+    flex: 0 0 auto;
+    width: 10px;
+    height: 10px;
+    margin-inline-start: auto;
+    border-radius: 50%;
+    background: #94A3B8;
+}
+
+.header-content .ws-status-dot[data-ws-state="connected"] {
+    background: #10B981;
+}
+
+.header-content .ws-status-dot[data-ws-state="reconnecting"] {
+    background: #F59E0B;
+}
+
+.header-content .ws-status-dot + .user-panel {
+    margin-inline-start: 10px;
+}
+
+/* ≤480 px the header row is already full (menu, search, user, dashboard): the dot becomes a badge
+   on the menu button's corner, so it adds no width (the 320 px page must not scroll sideways). */
+@media (max-width: 480px) {
+    .header .header-content .ws-status-dot {
+        position: absolute;
+        top: 9px;
+        left: 42px;
+        width: 8px;
+        height: 8px;
+        margin: 0;
+        z-index: 960; /* above .sidebar-toggle (953) */
+        pointer-events: none;
+    }
+
+    .header .header-content .ws-status-dot + .user-panel {
+        margin-inline-start: 0;
+    }
+}
+
+/* ---------- Schedule module frame on /hr (K-17, K-18 A) ---------- */
+/* hr-page.css paints this frame dark navy in both themes (the grey band in the light theme);
+   the toolbar and the grid are the one surface, so the frame stays transparent. */
+body[data-page-group="hr"] .hr-schedule-module-shell {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
 }

@@ -235,6 +235,16 @@ The normal delivery path is:
   - `js/auth.js` `PAGE_ACCESS`;
   - `js/components/sidebar.js` `NAV_ITEMS` and `SIDEBAR_ACCESS`.
 - Auth/role/permission changes are Red unless the current request gives exact approval for that change.
+- No hardcoded role lists in authorization (AC-37). Decide access only with `requireAction`/`resolveCapability`
+  and scope resolvers declared in `config/permissionRegistry.js` (`narrowedBy`). Do not add `requireRole(`,
+  `requireMinRole(`, `role === '…'`, `.includes(req.user.role)` or `new Set([...roles])` checks;
+  `npm run check:hardcoded-roles` fails on new ones and its allowlist may only shrink.
+- "Responsible for X" is not "may edit X": responsibility maps (deadlines, notifications, profession owners)
+  choose who is asked or notified, never who is authorized.
+- Keep declared = effective: `npm run test:access-effective-matrix` runs the real narrowers for every role ×
+  profession × membership mode. A deliberate narrowing needs an owner decision in `docs/access-decisions/<id>.md`;
+  a test that expects `403` for a role the registry grants must cite that file. After an access change run
+  `npm run access:snapshot` and put `npm run version:access-changes` output («Зміни доступу») in the release notes.
 - Preserve loading, error, empty, disabled, focus, keyboard, and ARIA behavior.
 - Reuse `js/ui.js`, `js/api.js`, `js/auth.js`, and sidebar patterns before adding one-off UI behavior.
 

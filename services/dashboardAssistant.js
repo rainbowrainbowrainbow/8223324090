@@ -331,11 +331,20 @@ function uniqueTasks(lists = [], limit = 12) {
     return out;
 }
 
-async function loadVisibleTaskDetails(context = {}) {
+// Business scope comes only from the server (options), never from the request body; without it the
+// actor's default business is used, so the assistant never mixes tasks of different businesses (D-34).
+function assistantBusinessScope(actor, options = {}) {
+    if (options.businessScope && typeof options.businessScope === 'object') return options.businessScope;
+    return require('./businessContext').resolveBusinessScope(actor);
+}
+
+async function loadVisibleTaskDetails(context = {}, options = {}) {
     if (!isTaskContextQuestion(context)) return null;
     const params = [];
     const actor = actorFromContext(context);
     const visibility = getTaskVisibilityScope(actor, params, 't');
+    const businessCondition = require('./businessContext')
+        .pushBusinessScopeCondition(params, assistantBusinessScope(actor, options), 't');
     const query = `
         SELECT t.id, t.title, t.status, t.priority, t.deadline, t.date, t.category,
                t.created_at, t.created_by, t.created_by_user_id,
@@ -347,11 +356,12 @@ async function loadVisibleTaskDetails(context = {}) {
         LEFT JOIN users creator ON creator.id = t.created_by_user_id
         WHERE COALESCE(t.status, 'todo') NOT IN ('done','cancelled','archived')
           ${visibility}
+          AND ${businessCondition}
         ORDER BY
           t.created_at DESC NULLS LAST,
           CASE
             WHEN (t.deadline IS NOT NULL AND t.deadline < NOW())
-              OR (t.deadline IS NULL AND LEFT(COALESCE(t.date, ''), 10) < TO_CHAR(CURRENT_DATE, 'YYYY-MM-DD'))
+              OR (t.deadline IS NULL AND LEFT(COALESCE(t.date, ''), 10) < TO_CHAR((NOW() AT TIME ZONE 'Europe/Kyiv')::date, 'YYYY-MM-DD'))
             THEN 0 ELSE 1
           END,
           COALESCE(
@@ -425,10 +435,10 @@ function mergeTaskDetailsIntoContext(context = {}, taskDetails = null) {
     return context;
 }
 
-async function enrichAssistantContext(context = {}) {
+async function enrichAssistantContext(context = {}, options = {}) {
     if (!isTaskContextQuestion(context)) return context;
     try {
-        return mergeTaskDetailsIntoContext(context, await loadVisibleTaskDetails(context));
+        return mergeTaskDetailsIntoContext(context, await loadVisibleTaskDetails(context, options));
     } catch (err) {
         log.warn('Unable to load task details for assistant answer', { error: err.message });
         context.taskDetails = {
@@ -718,9 +728,9 @@ function normalizeAssistantReply(reply, context = {}, extra = {}) {
     };
 }
 
-async function getDashboardAssistantReply(input = {}) {
+async function getDashboardAssistantReply(input = {}, options = {}) {
     const instructions = loadDashboardAssistantInstructions();
-    const context = await enrichAssistantContext(buildAssistantContext(input));
+    const context = await enrichAssistantContext(buildAssistantContext(input), options);
     if (process.env.NODE_ENV !== 'production') {
         log.debug('assistant_page_context', buildPageKnowledgeDebug(context.pageContext));
     }

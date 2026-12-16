@@ -13,6 +13,8 @@ const authorized = async (identity, locationId) => (
         ? { operatorId: 'fixture-operator', canPlay: true } : null
 );
 const getSlots = async () => [{ number: 1, name: 'Тестовий слот', ready: true }];
+// Panels no longer carry «Статус»; old messages still have it with the same button id.
+const oldStatusData = data => data.replace('location_slot:v1:', 'location_status:v1:');
 const callback = (data, sender = actor.senderId, chat = actor.chatId) => ({
     callback_query: { data, from: { id: Number(sender) }, message: { chat: { id: Number(chat) } } },
 });
@@ -35,9 +37,10 @@ test('one permitted Telegram button dispatches once and reports playback from it
         },
     });
     const menu = await service.openPanel(actor, location);
-    const [playButton, statusButton] = menu.inline_keyboard[0];
+    assert.equal(menu.inline_keyboard[0].length, 1, 'the slot row has no «Статус» button');
+    const [playButton] = menu.inline_keyboard[0];
     const data = playButton.callback_data;
-    const statusData = statusButton.callback_data;
+    const statusData = oldStatusData(data);
     assert(Buffer.byteLength(data) <= 64);
     assert(Buffer.byteLength(statusData) <= 64);
     assert.equal((await service.handleCallback(callback(statusData))).status, 'idle');
@@ -65,7 +68,8 @@ test('ParkRozvag replays completed audio on a new click and deduplicates deliver
         },
         async playbackStatus({ requestId }) { return { status: statuses.get(requestId) }; },
     });
-    const { inline_keyboard: [[play, status]] } = await service.openPanel(actor, location);
+    const { inline_keyboard: [[play]] } = await service.openPanel(actor, location);
+    const status = { callback_data: oldStatusData(play.callback_data) };
     const click = (id, data = play.callback_data) => {
         const update = callback(data);
         update.callback_query.id = id;
@@ -285,8 +289,10 @@ test('Telegram update handler presents only authorized locations and reports the
     assert.equal(await press(locationButton), true);
     assert.equal(outgoing.at(-2).method, 'answerCallbackQuery');
     const [playButton, statusButton] = outgoing.at(-1).reply_markup.inline_keyboard[0];
+    assert.equal(statusButton, undefined);
+    assert.match(outgoing.at(-1).text, /Статус з’явиться в цьому повідомленні/);
     const slot = playButton.callback_data;
-    const status = statusButton.callback_data;
+    const status = oldStatusData(slot);
     assert.equal(await press(status), true);
     assert.match(outgoing.at(-1).text, /ще не надсилали/);
     assert.doesNotMatch(outgoing.at(-1).text, / ID /);

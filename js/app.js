@@ -351,7 +351,17 @@ function _checkAutoOpen() {
     // Remove only the auto-open hint; keep date/business context intact.
     const url = new URL(window.location.href);
     url.searchParams.delete('open');
+    const bookingDetailsId = open === 'booking-details' ? String(params.get('booking') || '').trim() : '';
+    if (bookingDetailsId) url.searchParams.delete('booking');
     history.replaceState(null, '', url.pathname + url.search + url.hash);
+    // Customer card history links open the canonical booking card; the
+    // protected detail contract stays in showBookingDetails(...).
+    if (bookingDetailsId) {
+        setTimeout(() => {
+            if (typeof showBookingDetails === 'function') showBookingDetails(bookingDetailsId);
+        }, 800);
+        return;
+    }
     // Open corresponding panel after full initialization
     setTimeout(() => {
         switch (open) {

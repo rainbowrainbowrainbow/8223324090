@@ -1809,14 +1809,13 @@ async function apiGetTasks(filters = {}) {
     }
 }
 
-// Mass actions are for managers only (task visibility scope all/department); everyone else works one task at a time.
+// Mass actions are limited by the server (creator, admin, manager); everyone else works one task at a time.
 const taskActionLocks = new Set();
 const bulkSelectedTaskIds = new Set();
 let silentTaskRefreshTimer = null;
 
 function canUseBulkTaskSelection() {
-    const visibility = userPermissions?.taskVisibility;
-    return visibility === 'all' || visibility === 'department';
+    return userPermissions?.canBulkManageTasks === true;
 }
 
 // v33.3: Bulk task actions

@@ -758,7 +758,40 @@
         window.addEventListener('resize', closeOnMove);
         document.addEventListener('scroll', closeOnMove, { capture: true, passive: true });
     }
+    // R-9: «Журнал підмін» lives in the schedule «Ще» menu (the shell loads lazily, so look it up each time).
+    const scheduleJournalButton = () => document.getElementById('scheduleSubstitutionJournalBtn');
+    function schedulePeriod() {
+        const iso = /^\d{4}-\d{2}-\d{2}$/;
+        const from = document.getElementById('scheduleDateFrom')?.value || '';
+        const to = document.getElementById('scheduleDateTo')?.value || '';
+        if (iso.test(from) && iso.test(to) && from <= to) return { from, to };
+        const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv' }).format(new Date());
+        return { from: today, to: today };
+    }
+    function syncScheduleJournal() {
+        const button = scheduleJournalButton();
+        if (!button) return false;
+        button.hidden = !available();
+        return !button.hidden;
+    }
+    let scheduleJournalBound = false;
+    function bindScheduleJournal() {
+        if (scheduleJournalBound) return;
+        scheduleJournalBound = true;
+        // The schedule toolbar fires «schedule-popover-open» on the menu before it is shown.
+        document.addEventListener('schedule-popover-open', event => {
+            if (event.target instanceof Element && event.target.id === 'scheduleMoreMenu') syncScheduleJournal();
+        }, true);
+        document.addEventListener('click', event => {
+            const button = event.target instanceof Element ? event.target.closest('#scheduleSubstitutionJournalBtn') : null;
+            if (!button || button.hidden || !available()) return;
+            const { from, to } = schedulePeriod();
+            run(() => workspace(from, to));
+        });
+    }
     function install() {
+        bindScheduleJournal();
+        const scheduleJournal = syncScheduleJournal();
         const slot = document.getElementById('hrScheduleSubstitutions');
         const container = host();
         if (!container) return;
@@ -769,6 +802,9 @@
         }
         container.hidden = !available();
         if (dar()) container.querySelector('[data-substitution-action="create"]').hidden = !(!container.hidden && canManage());
+        // With the schedule «Ще» item in place, the journal is not repeated in the slot's ⋯ menu.
+        const list = container.querySelector('[data-substitution-action="list"]');
+        if (list) list.hidden = container.hidden || (scheduleJournal && container.parentElement === slot);
         const work = container.querySelector('[data-substitution-action="register-work"]');
         if (work) work.hidden = container.hidden || dar()
             || !['hr.schedule.manage','hr.payroll.manage','manage_payroll_rules'].every(action => canUseAction(action));

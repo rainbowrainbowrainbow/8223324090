@@ -106,7 +106,13 @@ async function verifySettings(page, origin, evidence) {
         await page.locator('#profileAvatarFile').setInputFiles({
             name: 'qa-avatar.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64')
         });
-        await preview.locator('img[src^="data:"]').waitFor();
+        // The avatar is re-encoded on the device; the preview shows the prepared blob (blob: URL, allowed by CSP img-src).
+        const previewImage = preview.locator('img[src^="blob:"]');
+        await previewImage.waitFor();
+        await page.waitForFunction(node => node.complete && node.naturalWidth > 0 && node.naturalHeight > 0,
+            await previewImage.elementHandle());
+        const previewBox = await previewImage.boundingBox();
+        assert.ok(previewBox && previewBox.width > 0 && previewBox.height > 0, JSON.stringify(previewBox));
         assert.equal(await page.locator('#profileAvatarZoom, #profileAvatarPositionX, #profileAvatarPositionY').count(), 0);
         const save = page.locator('#profileAvatarUploadBtn:enabled');
         await save.scrollIntoViewIfNeeded();

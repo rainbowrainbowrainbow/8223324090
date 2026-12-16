@@ -4,6 +4,17 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
+const { runDashboardWidgetScripts, dashboardWidgetSourceText } = require('./helpers/dashboard-widget-scripts');
+const { buildDashboardWidgetCatalog } = require('../services/dashboardSignals');
+const { DEFAULT_WIDGETS, getDefaultWidgets } = require('../config/roles');
+const { accessibleDashboardWidgets, canAccessDashboardWidget } = require('../services/dashboardWidgetAccess');
+
+// GET /api/dashboard/config carries the server widget rights (AC-24) and the widget catalog (D-18).
+const CREATOR_WIDGET_ACCESS = accessibleDashboardWidgets({ role: 'creator' });
+const CREATOR_CATALOG = JSON.parse(JSON.stringify(buildDashboardWidgetCatalog({
+    role: 'creator', defaultWidgetsByRole: DEFAULT_WIDGETS, getDefaultWidgets,
+    canAccess: type => canAccessDashboardWidget({ role: 'creator' }, type)
+})));
 
 const ROOT = path.join(__dirname, '..');
 
@@ -33,51 +44,53 @@ function readCssWithImports(relPath, seen = new Set()) {
     return [css, ...imports].filter(Boolean).join('\n');
 }
 
-test('dashboard restores widget manager, full registry, and creator tasker contracts', () => {
+test('dashboard keeps the widget manager and live registry; retired widgets are client-free', () => {
     const pageJs = read('js/dashboard-page.js');
     const dashboardHtml = read('dashboard.html');
     const routes = read('routes/dashboard.js');
     const roles = read('config/roles.js');
     const css = readCssWithImports('css/dashboard.css');
+    const widgetJs = dashboardWidgetSourceText();
+    const registered = [...widgetJs.matchAll(/DW\.registry\.register\('([a-z_]+)'/g)].map(match => match[1]);
 
-    assert.match(pageJs, /const DASHBOARD_RETIRED_WIDGETS = new Set\(\)/);
-    assert.match(pageJs, /const BOARD_LIVE_WIDGET_CAP = 18/);
-    assert.match(pageJs, /maxLiveWidgets: safeNumber\(preferences\.maxLiveWidgets, BOARD_LIVE_WIDGET_CAP, 1, 24\)/);
     assert.match(routes, /maxLiveWidgets: safeNumber\(preferencesSource\.maxLiveWidgets, 18, 1, 24\)/);
 
-    for (const key of ['my_focus', 'nearest_event', 'finance_today', 'reports_today', 'account_stats', 'week_bookings', 'task_health']) {
-        assert.match(pageJs, new RegExp(`${key}:`), `${key} should be declared in the frontend widget registry`);
+    for (const key of ['my_focus', 'nearest_event', 'finance_today', 'reports_today', 'team_tasks', 'staff_today', 'hr_overview']) {
+        assert.ok(registered.includes(key), `${key} should have a shared renderer in js/dashboard-widgets`);
+    }
+    for (const key of ['account_stats', 'catalogs', 'task_health', 'personal_tasker', 'operations', 'week_bookings', 'content_pipeline']) {
+        assert.equal(registered.includes(key), false, `${key} was retired from the dashboard (П-9)`);
     }
 
     assert.match(dashboardHtml, /DashboardPage\.openWidgetManager\(\)/);
     assert.match(pageJs, /function openWidgetManager\(\)/);
 
-    assert.match(roles, /personal_tasker: 'creator'/);
-    assert.match(roles, /nearest_event: null/);
+    const widgetAccess = read('services/dashboardWidgetAccess.js');
+    assert.match(widgetAccess, /personal_tasker: 'dashboard\.widget\.personal_tasker'/);
+    assert.match(widgetAccess, /nearest_event: null/);
     assert.match(roles, /creator:\s*\[\s*'personal_tasker'/);
     assert.match(routes, /case 'nearest_event'/);
-    assert.match(routes, /case 'personal_tasker'/);
-    assert.match(routes, /req\.user\.role !== 'creator'/);
-    assert.match(routes, /buildPersonalTaskerPayload/);
+    // personal_tasker is retired on the server (П-9): accepted type, retired state, no SQL.
+    assert.match(read('services/dashboardSignals.js'), /'personal_tasker'/);
+    assert.match(routes, /isRetiredDashboardWidget\(type\)/);
+    assert.match(routes, /canAccessDashboardWidget\(req\.user, type\)/);
 
-    assert.match(pageJs, /function renderPersonalTasker/);
-    assert.match(pageJs, /assigned_to_me/);
-    assert.match(pageJs, /created_by_me/);
-    assert.match(pageJs, /all_tasks/);
-    assert.match(pageJs, /function openPersonalTaskerFullscreen/);
-    assert.match(pageJs, /function closePersonalTaskerFullscreen/);
-    assert.match(css, /\.personal-tasker-fullscreen-overlay/);
+    assert.doesNotMatch(pageJs, /function renderPersonalTasker|function openPersonalTaskerFullscreen/);
+    assert.match(css, /\.widget-card/);
 });
 
 test('dashboard funnel widget translates pipeline stage ids for users', () => {
-    const pageJs = read('js/dashboard-page.js');
+    const pageJs = read('js/dashboard-widgets/signals.js');
 
     assert.match(pageJs, /const FUNNEL_STAGE_LABELS = Object\.freeze\(\{/);
-    assert.match(pageJs, /deposit_received: 'Депозит отримано'/);
-    assert.match(pageJs, /waiting: 'Очікування'/);
-    assert.match(pageJs, /function dashboardFunnelStageLabel\(stage = null\)/);
-    assert.match(pageJs, /dashboardFunnelStageLabel\(stage\)/);
-    assert.match(pageJs, /dashboardFunnelStageLabel\(hotStage\)/);
+    // L-13: stage names come from the shared lead dictionary, not a local copy.
+    assert.match(pageJs, /(?:window|global)\.LeadDictionary/);
+    assert.match(pageJs, /dictionary\.stageLabel\(stageKey\)/);
+    assert.doesNotMatch(pageJs, /deposit_received: '/);
+    assert.match(read('dashboard.html'), /js\/lead-dictionary\.js\?v=/);
+    assert.match(pageJs, /function funnelStageLabel\(stage = null\)/);
+    assert.match(pageJs, /funnelStageLabel\(stage\)/);
+    assert.match(pageJs, /funnelStageLabel\(hotStage\)/);
 });
 
 async function openWidgetWorkspace(options = {}) {
@@ -129,11 +142,12 @@ async function openWidgetWorkspace(options = {}) {
                 const response = await options.load();
                 if (response) return response;
             }
-            return { ok: true, json: async () => ({ success: true, config: structuredClone(storedConfig) }) };
+            return { ok: true, json: async () => ({ success: true, config: structuredClone(storedConfig), widgetAccess: CREATOR_WIDGET_ACCESS, widgetCatalog: structuredClone(CREATOR_CATALOG) }) };
         }
         assert.match(String(url), /^\/api\/dashboard\/widgets\//);
         return { ok: true, json: async () => ({ success: true, data: {} }) };
     };
+    runDashboardWidgetScripts(dom.getInternalVMContext());
     vm.runInContext(pageJs, dom.getInternalVMContext());
     const workspace = dom.window.__widgetWorkspaceTest;
     if (!options.skipInitialLoad) {
@@ -288,13 +302,17 @@ test('recommended dashboard layout previews changes before replacing the persona
     const selectedBeforeSave = [...doc.querySelectorAll('.settings-widget-item')]
         .filter(item => item.querySelector('input').checked)
         .map(item => item.dataset.widget);
-    assert.deepEqual(selectedBeforeSave.slice(0, 5), ['quick_stats', 'my_focus', 'nearest_event', 'funnel', 'bookings_today']);
+    // Server role defaults (config/roles.js via /config), minus retired and revenue/schedule widgets this harness denies.
+    const expected = CREATOR_CATALOG.roleDefaults.creator
+        .filter(key => !CREATOR_CATALOG.retired.includes(key) && !['director_pnl', 'staff_today'].includes(key));
+    assert.ok(expected.length >= 5);
+    assert.deepEqual(selectedBeforeSave.slice(0, expected.length), expected);
     assert.equal(requests.some(request => request.method === 'PUT'), false, 'apply in the modal still waits for Save');
 
     await dom.window.DashboardPage.saveSettings();
     const saves = requests.filter(request => request.method === 'PUT');
     assert.equal(saves.length, 1);
-    assert.deepEqual(saves[0].payload.widgets.slice(0, 5), ['quick_stats', 'my_focus', 'nearest_event', 'funnel', 'bookings_today']);
+    assert.deepEqual(saves[0].payload.widgets.slice(0, expected.length), expected);
     assert.ok(saves[0].payload.widgets.includes('director_pnl'), 'role-hidden existing widgets remain preserved in saved config');
     await settleWidgetRequests();
 });

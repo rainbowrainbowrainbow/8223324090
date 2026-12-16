@@ -212,10 +212,8 @@ test('duplicate panel opens both profiles, escapes data and has no merge action'
     assert.deepEqual(h.opened.map(item => item.id), [41, 42]);
     assert.ok(h.panel.querySelector('button[disabled]'));
     assert.equal(h.panel.querySelector('[onclick*="mergeCustomers"]'), null);
-    const before = h.requests.length;
-    assert.equal(h.context.mergeCustomers(41, 42), false);
-    assert.equal(h.requests.length, before, 'stale merge handler must not send a request');
-    assert.match(h.notices[0][0], /тимчасово недоступне/);
+    assert.equal(typeof h.context.mergeCustomers, 'undefined', 'the dead merge stub is removed (C-21)');
+    assert.equal(h.notices.length, 0);
 });
 
 test('duplicate panel preserves financial visibility and business context', async t => {

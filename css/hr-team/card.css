@@ -106,6 +106,12 @@
     content: '·';
 }
 
+/* The status already starts with its own dot, so a «·» before it is redundant and is left
+   dangling at the start of the line when the meta wraps at 390px. */
+#staffEditModal .hr-staff-profile-meta > #editStaffHeaderState::before {
+    content: none;
+}
+
 #staffEditModal .hr-staff-profile-meta .ht-status {
     color: var(--ht-ink);
 }

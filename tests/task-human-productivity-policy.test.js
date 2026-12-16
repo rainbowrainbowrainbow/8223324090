@@ -23,8 +23,9 @@ test('profile and dashboard productivity metrics use shared task KPI policy', ()
     assert.match(dashboardRoute, /taskKpiEligibleSql/);
     assert.match(dashboardRoute, /taskKpiCompletedSql/);
     assert.match(dashboardRoute, /taskKpiCanonicalOverdueSql/);
-    assert.match(dashboardRoute, /metric_scope/);
-    assert.match(dashboardRoute, /automation_hygiene/);
+    // task_health (metric_scope / automation_hygiene) is retired (dashboard D-05); signals reuse the canonical policy.
+    assert.match(read('services', 'dashboardSignals.js'), /taskKpiCanonicalOverdueSql/);
+    assert.match(read('services', 'dashboardSignals.js'), /'task_health'/);
     assert.doesNotMatch(dashboardRoute, /AVG\(t\.health_score\) FILTER \(WHERE t\.status NOT IN \('done','cancelled','archived'\)\)/);
 });
 

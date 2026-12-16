@@ -29,7 +29,9 @@ function fixture() {
             memberships: {
                 '52:72': { role: 'manager', extra_roles: ['accountant'], page_allowlist: ['/timeline'], page_denylist: ['/finance'], action_allowlist: ['create_booking'], action_denylist: ['delete_booking'], is_default: true, is_active: true }
             },
-            audits: []
+            audits: [],
+            revokedSessions: [],
+            revokedRefreshTokens: []
         }
     };
     let snapshot;
@@ -98,6 +100,14 @@ function fixture() {
             business.status = params[0];
             return result([business]);
         }
+        if (text.startsWith('UPDATE users SET session_revoked_at')) {
+            data.revokedSessions.push(params[0]);
+            return result([]);
+        }
+        if (text.startsWith('UPDATE refresh_tokens SET revoked_at')) {
+            data.revokedRefreshTokens.push(params[0]);
+            return result([]);
+        }
         if (text.startsWith('INSERT INTO account_security_events')) {
             if (state.failAudit) throw new Error('Lifecycle audit fixture failure');
             data.audits.push({ eventType: params[4], details: JSON.parse(params[6]) });
@@ -110,14 +120,26 @@ function fixture() {
 }
 
 function writes(state) { return state.calls.filter(call => /^(INSERT|UPDATE|DELETE)\b/.test(call.sql)); }
-function assertCommittedAudit(state, eventType) {
+function sessionRevocations(state) {
+    return state.calls.filter(call => /UPDATE users|refresh_tokens|session_revoked_at/.test(call.sql));
+}
+function assertCommittedAudit(state, eventType, { revoked = false } = {}) {
     const audit = state.calls.findIndex(call => call.sql.startsWith('INSERT INTO account_security_events'));
     const commit = state.calls.findIndex(call => call.sql === 'COMMIT');
     assert.ok(audit > 0 && commit > audit, 'audit must succeed before commit');
     assert.equal(state.calls[audit].inTransaction, true);
     assert.equal(state.data.audits.at(-1).eventType, eventType);
     assert.equal(state.releases, 1);
-    assert.equal(state.calls.some(call => /UPDATE users|refresh_tokens|session_revoked_at/.test(call.sql)), false, 'business lifecycle must not revoke the account session');
+    if (!revoked) {
+        assert.deepEqual(sessionRevocations(state), [], 'an unchanged membership or a business-level change must not revoke the account session');
+        return;
+    }
+    // AC-29: a membership change revokes the member's sessions, like an account access change.
+    const revocations = sessionRevocations(state);
+    assert.equal(revocations.length, 2);
+    assert.ok(revocations.every(call => call.inTransaction), 'session revocation must commit with the membership change');
+    assert.ok(revocations.every(call => state.calls.indexOf(call) < state.calls.findIndex(item => item.sql.startsWith('INSERT INTO account_security_events'))));
+    assert.equal(state.data.audits.at(-1).details.sessionsRevoked, true);
 }
 
 test('omitted organization role, business role, overrides and default survive membership editing', async () => {
@@ -153,7 +175,9 @@ test('switching a default clears another membership of the same user inside the 
     assert.equal(state.data.memberships['52:73'].is_default, true);
     const clear = state.calls.find(call => call.sql.startsWith('UPDATE business_memberships SET is_default'));
     assert.deepEqual(clear.params, [52, 7, 73]);
-    assertCommittedAudit(state, 'business_membership_updated');
+    assertCommittedAudit(state, 'business_membership_updated', { revoked: true });
+    assert.deepEqual(state.data.revokedSessions, [52]);
+    assert.deepEqual(state.data.revokedRefreshTokens, [52]);
 });
 
 test('invalid array, default and creator inputs fail before any transaction or write', async () => {
@@ -268,16 +292,96 @@ test('strict audit failure rolls back each lifecycle mutation and releases the t
     }
 });
 
-test('repeated business membership deactivation preserves organization ownership and account sessions', async () => {
+test('business membership deactivation preserves organization ownership and revokes sessions only once', async () => {
     const { db, actor, state } = fixture();
     state.data.organizations[52].role = 'owner';
     await lifecycle.deactivateBusinessMembership(db, actor, 7, 52, 72);
     assert.equal(state.data.memberships['52:72'].is_active, false);
     assert.equal(state.data.memberships['52:72'].is_default, false);
     assert.equal(state.data.organizations[52].role, 'owner');
-    assertCommittedAudit(state, 'business_membership_deactivated');
+    assertCommittedAudit(state, 'business_membership_deactivated', { revoked: true });
+    assert.deepEqual(state.data.revokedSessions, [52]);
     await lifecycle.deactivateBusinessMembership(db, actor, 7, 52, 72);
     assert.equal(state.data.audits[1].details.wasActive, false);
     assert.equal(state.data.audits[1].details.sessionsRevoked, false);
-    assert.equal(state.calls.some(call => /UPDATE users|refresh_tokens|session_revoked_at/.test(call.sql)), false);
+    assert.deepEqual(state.data.revokedSessions, [52], 'an already inactive membership must not revoke again');
+});
+
+// AC-29: membership saves use the strict account validators.
+const { ACTION_PERMISSIONS, PAGE_PERMISSIONS } = require('../config/permissionRegistry');
+const { NON_DELEGABLE_ACTIONS } = require('../services/accountAccessPolicy');
+const UKRAINIAN = /[А-Яа-яІіЇїЄєҐґ]/;
+const deprecatedAction = ACTION_PERMISSIONS.find(action => action.deprecated === true).key;
+const roleOnlyAction = ACTION_PERMISSIONS.find(action => action.explicitAllow === false && action.deprecated !== true).key;
+const nonDelegableAction = [...NON_DELEGABLE_ACTIONS].find(key => ACTION_PERMISSIONS.some(action => action.key === key && action.explicitAllow !== false));
+const nonConfigurablePage = PAGE_PERMISSIONS.find(page => page.configurable === false).key;
+const roleOnlyPage = PAGE_PERMISSIONS.find(page => page.explicitAllow === false && page.configurable !== false && page.key !== '/').key;
+
+test('membership input with invalid permission keys fails with Ukrainian messages before any transaction', async () => {
+    for (const [invalid, code] of [
+        [{ actionAllowlist: ['no_such_action'] }, 'UNKNOWN_CAPABILITY_KEYS'],
+        [{ pageDenylist: ['/no-such-page'] }, 'UNKNOWN_CAPABILITY_KEYS'],
+        [{ actionAllowlist: [deprecatedAction] }, 'DEPRECATED_CAPABILITY_KEYS'],
+        [{ actionDenylist: [deprecatedAction] }, 'DEPRECATED_CAPABILITY_KEYS'],
+        [{ actionAllowlist: [roleOnlyAction] }, 'EXPLICIT_ALLOW_DISABLED_CAPABILITY'],
+        [{ pageDenylist: [nonConfigurablePage] }, 'NON_CONFIGURABLE_CAPABILITY_KEYS'],
+        [{ pageAllowlist: [nonConfigurablePage] }, 'NON_CONFIGURABLE_CAPABILITY_KEYS'],
+        [{ actionAllowlist: ['create_booking'], actionDenylist: ['create_booking'] }, 'CAPABILITY_ALLOW_DENY_CONFLICT'],
+        [{ pageAllowlist: ['/tasks'], pageDenylist: ['/tasks'] }, 'CAPABILITY_ALLOW_DENY_CONFLICT'],
+        [{ role: 'manager', extraRoles: ['accountant', 'animator', 'reception', 'admin'] }, 'business_membership_extra_roles_limit']
+    ]) {
+        const { db, actor, state } = fixture();
+        await assert.rejects(lifecycle.updateBusinessMembership(db, actor, 7, 52, { businessId: 72, ...invalid }), error => {
+            assert.equal(error.status, 400, JSON.stringify(invalid));
+            assert.equal(error.code, code, JSON.stringify(invalid));
+            assert.match(error.message, UKRAINIAN, JSON.stringify(invalid));
+            return true;
+        });
+        assert.equal(state.connects, 0, JSON.stringify(invalid));
+        assert.deepEqual(writes(state), []);
+    }
+});
+
+test('a requested allow that conflicts with the stored deny is refused inside the transaction', async () => {
+    const { db, actor, state } = fixture();
+    state.data.memberships['52:72'].page_allowlist = ['/tasks'];
+    const before = structuredClone(state.data.memberships['52:72']);
+    await assert.rejects(lifecycle.updateBusinessMembership(db, actor, 7, 52, { businessId: 72, actionAllowlist: ['delete_booking'] }),
+        { status: 400, code: 'CAPABILITY_ALLOW_DENY_CONFLICT' });
+    await assert.rejects(lifecycle.updateBusinessMembership(db, actor, 7, 52, { businessId: 72, pageDenylist: ['/tasks'] }),
+        { status: 400, code: 'CAPABILITY_ALLOW_DENY_CONFLICT' });
+    assert.deepEqual(state.data.memberships['52:72'], before);
+    assert.deepEqual(state.data.revokedSessions, []);
+    assert.equal(state.calls.filter(call => call.sql === 'COMMIT').length, 0);
+});
+
+test('new non-delegable and role-only page grants are refused; stored ones follow the account rules', async () => {
+    const refused = fixture();
+    await assert.rejects(lifecycle.updateBusinessMembership(refused.db, refused.actor, 7, 52, { businessId: 72, actionAllowlist: ['create_booking', nonDelegableAction] }),
+        error => error.status === 400 && error.code === 'NON_DELEGABLE_CAPABILITY_KEYS' && UKRAINIAN.test(error.message) && error.message.includes(nonDelegableAction));
+    await assert.rejects(lifecycle.updateBusinessMembership(refused.db, refused.actor, 7, 52, { businessId: 72, pageAllowlist: ['/tasks', roleOnlyPage] }),
+        { status: 400, code: 'EXPLICIT_ALLOW_DISABLED_CAPABILITY' });
+    assert.deepEqual(writes(refused.state), []);
+
+    const stored = fixture();
+    Object.assign(stored.state.data.memberships['52:72'], { action_allowlist: ['create_booking', nonDelegableAction], page_allowlist: [roleOnlyPage] });
+    await lifecycle.updateBusinessMembership(stored.db, stored.actor, 7, 52, {
+        businessId: 72, actionAllowlist: ['create_booking', nonDelegableAction, 'edit_booking'], pageAllowlist: [roleOnlyPage, '/tasks']
+    });
+    const member = stored.state.data.memberships['52:72'];
+    assert.deepEqual(member.action_allowlist, ['create_booking', 'edit_booking'], 'a stored non-delegable grant is dropped like on account saves');
+    assert.deepEqual(member.page_allowlist, [roleOnlyPage, '/tasks'], 'a stored role-only page stays, like on account saves');
+});
+
+test('extra roles drop the primary role, are capped at three and an unchanged save keeps sessions', async () => {
+    const { db, actor, state } = fixture();
+    await lifecycle.updateBusinessMembership(db, actor, 7, 52, { businessId: 72, extraRoles: ['manager', 'accountant', 'animator', 'reception'] });
+    assert.deepEqual(state.data.memberships['52:72'].extra_roles, ['accountant', 'animator', 'reception']);
+    assert.deepEqual(state.data.revokedSessions, [52]);
+    const unchanged = fixture();
+    await lifecycle.updateBusinessMembership(unchanged.db, unchanged.actor, 7, 52, {
+        businessId: 72, role: 'manager', extraRoles: ['accountant'], actionDenylist: ['delete_booking']
+    });
+    assertCommittedAudit(unchanged.state, 'business_membership_updated');
+    assert.equal(unchanged.state.data.audits.at(-1).details.sessionsRevoked, false);
 });

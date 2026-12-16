@@ -599,7 +599,6 @@ test('report workflow settings remain manageable when revenue viewing is denied'
 });
 
 test('dashboard financial widgets fail before business scope and SQL for explicit and default revenue denies', async () => {
-    const actualRoles = require('../config/roles');
     const actualBusinessContext = require('../services/businessContext');
     let queryCount = 0;
     let businessScopeCount = 0;
@@ -614,8 +613,8 @@ test('dashboard financial widgets fail before business scope and SQL for explici
             }
         },
         '../middleware/auth': { ...auth, authenticateToken: passAccessMiddleware },
-        '../config/roles': {
-            ...actualRoles,
+        '../services/dashboardWidgetAccess': {
+            ...require('../services/dashboardWidgetAccess'),
             canAccessDashboardWidget: () => {
                 widgetAccessCount += 1;
                 return true;
@@ -665,8 +664,7 @@ test('dashboard financial widgets fail before business scope and SQL for explici
     assert.match(dashboardRoute, /req\.params\.type === 'catalogs'[\s\S]*revenueResponseMode = 'public-catalog'/);
 });
 
-test('dashboard catalog widget preserves public item prices without view_revenue', async () => {
-    const actualRoles = require('../config/roles');
+test('retired dashboard catalog widget answers without SQL or revenue data', async () => {
     const { buildMembershipAccess, applyMembershipAccess } = require('../services/businessMembership');
     const account = { id: 71, role: 'creator', username: 'catalog-user', action_denylist: ['view_revenue'],
         business_contexts: ['event_genix'], default_business_context: 'event_genix' };
@@ -678,28 +676,13 @@ test('dashboard catalog widget preserves public item prices without view_revenue
         '../db': {
             pool: {
                 query: async sql => {
-                    const statement = String(sql);
-                    if (statement.includes('SELECT cd.id, cd.name')) {
-                        return { rows: [{ id: 3, name: 'Programs', count: 1 }] };
-                    }
-                    if (statement.includes('SELECT ci.id, ci.name, ci.price')) {
-                        return {
-                            rows: [{
-                                id: 17,
-                                name: 'Public kids program',
-                                price: 1250,
-                                catalog_id: 3,
-                                catalog_name: 'Programs'
-                            }]
-                        };
-                    }
-                    throw new Error('Unexpected dashboard catalog SQL: ' + statement);
+                    throw new Error('Retired catalog widget must not query: ' + String(sql));
                 }
             }
         },
         '../middleware/auth': { ...auth, authenticateToken: passAccessMiddleware },
-        '../config/roles': {
-            ...actualRoles,
+        '../services/dashboardWidgetAccess': {
+            ...require('../services/dashboardWidgetAccess'),
             canAccessDashboardWidget: () => true
         },
         '../services/websocket': { getOnlineUserIds: () => [] },
@@ -715,7 +698,8 @@ test('dashboard catalog widget preserves public item prices without view_revenue
                 const response = await fetch(baseUrl + '/dashboard/widgets/catalogs');
                 assert.equal(response.status, 200);
                 const body = await response.json();
-                assert.equal(body.data.recentItems[0].price, 1250);
+                assert.equal(body.data.retired, true);
+                assert.equal(body.data.recentItems, undefined);
             }
         );
     } finally {
@@ -872,13 +856,12 @@ test('customer stats skip spend SQL while retaining operational metrics when rev
                 const deniedBody = await deniedResponse.json();
                 assert.equal(deniedBody.total, 7);
                 assert.deepEqual(deniedBody.bySource, [{ source: 'instagram', count: 4 }]);
-                assert.equal(deniedBody.recentCustomers[0].name, 'Recent');
-                assert.equal(Number(deniedBody.recentCustomers[0].totalBookings), 3);
-                assert.equal(deniedBody.recentCustomers[0].totalSpent, undefined);
+                // C-06: the stats summary no longer lists customer names.
+                assert.equal(deniedBody.recentCustomers, undefined);
                 assert.equal(deniedBody.averages.avg_bookings, '2.5');
                 assert.equal(deniedBody.averages.avg_spent, undefined);
                 assert.equal(deniedBody.topBySpent, undefined);
-                assert.equal(queries.length, 4);
+                assert.equal(queries.length, 3);
                 assert.doesNotMatch(queries.join('\n'), /SUM\((?:b\.)?price\)|AVG\(COALESCE\(b_agg\.booking_spent|ORDER BY COALESCE\(b_agg\.booking_spent/);
 
                 queries.length = 0;
@@ -887,11 +870,11 @@ test('customer stats skip spend SQL while retaining operational metrics when rev
                 });
                 assert.equal(allowedResponse.status, 200);
                 const allowedBody = await allowedResponse.json();
-                assert.equal(Number(allowedBody.topBySpent[0].totalSpent), 900);
-                assert.equal(Number(allowedBody.recentCustomers[0].totalSpent), 700);
+                assert.equal(allowedBody.topBySpent, undefined);
+                assert.equal(allowedBody.recentCustomers, undefined);
                 assert.equal(allowedBody.averages.avg_spent, '450');
-                assert.equal(queries.length, 5);
-                assert.match(queries.join('\n'), /SUM\(b\.price\)/);
+                assert.equal(queries.length, 3);
+                assert.doesNotMatch(queries.join('\n'), /ORDER BY c\.created_at DESC|ORDER BY COALESCE\(b_agg\.booking_spent/);
                 assert.match(queries.join('\n'), /AVG\(COALESCE\(b_agg\.booking_spent/);
             }
         );

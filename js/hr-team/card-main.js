@@ -58,14 +58,28 @@ async function uploadStaffProfilePhoto(button) {
     const staffId = activeEditStaffId();
     const isCurrent = staffProfileSaveIsCurrent(staffId);
     if (!status || !staffId || !isCurrent()) return { success: false };
-    if (!file || file.size > 5 * 1024 * 1024) {
-        status.textContent = 'Виберіть фото до 5 МБ.';
+    if (!file) {
+        status.textContent = 'Виберіть фото.';
         return { success: false };
     }
     return runStaffProfileAction(button, { isCurrent, loadingLabel: 'Завантаження…', successLabel: 'Завантажено' }, async () => {
         const previousUrl = url?.value;
         const payload = new FormData();
-        payload.append('photo', file);
+        status.textContent = 'Готуємо фото…';
+        // Phone photos are decoded (EXIF orientation applied) and re-encoded as a small JPEG, so the
+        // original size and format (HEIC, huge JPEG) do not matter. If the browser cannot decode the
+        // file, the original goes to the server (up to 5 MB), which reports the real reason.
+        let prepared = null;
+        try {
+            prepared = await window.AvatarImage?.prepare(file, { maxSide: 1024 });
+        } catch (error) {
+            if (file.size > 5 * 1024 * 1024) {
+                status.textContent = error?.userMessage || 'Не вдалося прочитати це фото. Виберіть інше.';
+                return { success: false };
+            }
+        }
+        if (prepared?.blob) payload.append('photo', prepared.blob, 'staff-photo.jpg');
+        else payload.append('photo', file);
         status.textContent = 'Завантажуємо фото…';
         // Photo uploads join the same write queue as other profile saves and get
         // the same conflict dialog on 409 (TEAM-002). The queue stores the new

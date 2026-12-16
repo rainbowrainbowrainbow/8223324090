@@ -1,6 +1,7 @@
 'use strict';
 
 const { DEFAULT_BUSINESS_CONTEXT, normalizeBusinessContext } = require('./businessContext');
+const { normalizePhone } = require('./phone');
 
 // Financial and untyped references are inspected, never reassigned by this MVP.
 const CUSTOMER_MERGE_RELATIONS = Object.freeze([
@@ -91,8 +92,9 @@ function customerProfileConflicts(primary, duplicate) {
     const conflicts = [];
     const add = (code, message) => conflicts.push({ code, message });
     for (const field of ['phone', 'instagram']) {
+        // X-01/C-15: 0… and +380… of one number are the same contact, not a conflict.
         const normalize = value => field === 'phone'
-            ? String(value || '').replace(/\D/g, '')
+            ? normalizePhone(value).digits
             : String(value || '').trim().replace(/^@+/, '').toLowerCase();
         const a = normalize(primary[field]);
         const b = normalize(duplicate[field]);

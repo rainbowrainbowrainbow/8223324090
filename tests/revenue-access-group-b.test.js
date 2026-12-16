@@ -14,7 +14,7 @@ test('lead revenue fields are shaped and explicit writes require view_revenue', 
     const page = read('js/leads-page.js');
     const html = read('leads.html');
 
-    assert.match(route, /canUseAction, requireRole/);
+    assert.match(route, /canUseAction, requireAction, requirePageCapability/);
     assert.match(route, /function requireRevenueForExplicitFields[\s\S]*canUseAction\(req\.user, 'view_revenue'\)/);
     assert.match(route, /stripLegacyCustomerCardBudgetLines\([\s\S]*stripLeadPotentialFields\(redactRevenueFieldKeys\(payload\)\)/);
     assert.match(route, /section\.includes\('\[legacy customer_card:'\)[\s\S]*\^\\s\*Бюджет\\s\*:/);
@@ -29,9 +29,11 @@ test('lead revenue fields are shaped and explicit writes require view_revenue', 
     assert.match(page, /function canViewLeadRevenue\(\)[\s\S]*canAccess\('view_revenue'\)/);
     assert.match(page, /if \(!canViewLeadRevenue\(\)\) return 0;/);
     assert.match(page, /function workspaceMoney\(value\) \{\s*if \(!canViewLeadRevenue\(\)\) return '—';/);
-    assert.match(page, /if \(canViewLeadRevenue\(\)\) body\.budget_approx =/);
+    // L-15: the legacy customer-card modal (and its budget field) is gone from the funnel;
+    // the workspace shows the budget only with view_revenue.
     assert.doesNotMatch(page, /celebrants: ccCelebrants,\s*budget_approx:/);
-    assert.match(html, /id="ccBudgetGroup"/);
+    assert.doesNotMatch(html, /id="ccBudgetGroup"/);
+    assert.match(page, /\.\.\.\(canViewLeadRevenue\(\) \? \[\['Бюджет'/);
 });
 
 test('lead revenue projection removes only generated legacy budget lines', () => {

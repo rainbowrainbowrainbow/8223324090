@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
+const { runDashboardWidgetScripts } = require('./helpers/dashboard-widget-scripts');
 
 const ROOT = path.resolve(__dirname, '..');
 const AUTH_SOURCE = fs.readFileSync(path.join(ROOT, 'js', 'auth.js'), 'utf8');
@@ -111,6 +112,7 @@ function loadSidebarHarness() {
         <a id="focusChipFunnel"><span id="focusChipFunnelValue"></span><span id="focusChipFunnelMeta"></span></a>
     </body>`, { url: 'http://localhost/dashboard', runScripts: 'outside-only' });
     const requests = [];
+    const permissionRequests = [];
     let role = 'manager';
     let business = 'event_genix';
     const user = { id: 41, username: 'manager.one', role: 'manager' };
@@ -141,6 +143,11 @@ function loadSidebarHarness() {
     dom.window.clearTimeout = id => timers.delete(id);
     dom.window.fetch = async url => {
         const value = String(url);
+        if (value.includes('/api/tasks/permissions')) {
+            // Task-entry scope lookup is budgeted separately: once per user+role.
+            permissionRequests.push(value);
+            return { ok: true, json: async () => ({ success: true, permissions: { taskVisibility: 'all', canAssignAnyone: true } }) };
+        }
         requests.push(value);
         if (value.includes('/api/dashboard/alerts')) {
             return { ok: true, json: async () => ({ success: true, count: 0, alerts: [] }) };
@@ -173,6 +180,7 @@ function loadSidebarHarness() {
         dom,
         api: dom.window.__sidebarRequestBudget,
         requests,
+        permissionRequests,
         async advancePoll() {
             clock += 5 * 60 * 1000;
             const due = [...timers].filter(([, timer]) => timer.due <= clock);
@@ -231,6 +239,7 @@ function loadDashboardRequestHarness() {
         if (type === 'DOMContentLoaded') return;
         nativeAddEventListener(type, listener, options);
     };
+    runDashboardWidgetScripts(dom.getInternalVMContext());
     vm.runInContext(instrumentDashboardSource(), dom.getInternalVMContext(), { filename: 'js/dashboard-page.js' });
     return { dom, api: dom.window.__dashboardRequestBudget, requests };
 }
@@ -296,6 +305,7 @@ test('sidebar defers overdue polls in a hidden tab and refreshes once when visib
     try {
         await api.refreshOperationalWidgets();
         assert.equal(requests.length, 3, 'initial requests are coalesced by endpoint');
+        assert.equal(harness.permissionRequests.length, 1, 'task entry scope is read once per user and role');
         await harness.advancePoll();
         assert.equal(requests.length, 6, 'visible polling keeps its cadence');
 

@@ -18,6 +18,7 @@
     --training-radius: 8px;
     padding: 28px 32px 48px;
     min-height: calc(100vh - 64px);
+    min-height: calc(100dvh - 64px);
     background:
         linear-gradient(180deg, rgba(10, 13, 22, 0.78), rgba(10, 13, 22, 0.94)),
         radial-gradient(900px 320px at 22% 8%, rgba(20, 184, 166, 0.12), transparent 62%),
@@ -624,6 +625,7 @@ body:not(.dark-mode) .leaderboard-table td {
     .training-page {
         padding: 14px 12px 28px !important;
         min-height: calc(100vh - 56px);
+        min-height: calc(100dvh - 56px);
     }
 
     .training-header {

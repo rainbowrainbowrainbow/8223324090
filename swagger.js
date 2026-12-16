@@ -2588,6 +2588,20 @@ const swaggerSpec = {
         }
       }
     },
+    '/customers/repeat-sales': {
+      get: {
+        tags: ['Customers'],
+        summary: 'Repeat sales lists: lapsed (last party over 6 months ago, nothing booked) and regular (2+ parties, last within 6 months)',
+        parameters: [
+          { name: 'segment', in: 'query', schema: { type: 'string', enum: ['lapsed', 'regular'], default: 'lapsed' } },
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'businessContext', in: 'query', schema: { type: 'string' } }
+        ],
+        responses: {
+          200: { description: 'One page (50 rows) of the chosen group plus both group counts; no money fields', content: { 'application/json': { schema: { type: 'object', properties: { segment: { type: 'string' }, counts: { type: 'object', properties: { lapsed: { type: 'integer' }, regular: { type: 'integer' } } }, total: { type: 'integer' }, page: { type: 'integer' }, pages: { type: 'integer' }, customers: { type: 'array', items: { type: 'object' } } } } } } }
+        }
+      }
+    },
     '/customers/export': {
       get: {
         tags: ['Customers'],

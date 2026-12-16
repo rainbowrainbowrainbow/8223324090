@@ -9,6 +9,24 @@ const {
     DEFAULT_BUSINESS_CONTEXT,
     pushBusinessScopeCondition
 } = require('./businessContext');
+const { normalizedPhoneSql, phoneSearchDigits } = require('./phone');
+
+/**
+ * Builds the phone part of a customer search: `0…`, `380…` and `+380 (..)`
+ * stored rows all match `0…`/`+380…`/spaced queries (X-01) without a backfill.
+ * A cheap LIKE on the raw column (digits in order, national part only) keeps
+ * the regexp normalization off rows that cannot match.
+ */
+function customerPhoneSearchSql(query, params, alias = 'c') {
+    const digits = phoneSearchDigits(query);
+    if (digits.length < 2) return '';
+    const nationalPart = digits.startsWith('380') ? digits.slice(2) : digits;
+    const normalizedPattern = params.push(`%${digits}%`);
+    const digitSubsequence = params.push(`%${nationalPart.split('').join('%')}%`);
+    return ` OR CASE WHEN ${alias}.phone LIKE $${digitSubsequence}
+            THEN ${normalizedPhoneSql(`${alias}.phone`)} LIKE $${normalizedPattern}
+            ELSE FALSE END`;
+}
 
 function customerChildrenSearchSql(patternRef, alias = 'c') {
     return `EXISTS (
@@ -35,19 +53,9 @@ function buildCustomerSearchQuery({
     }
 
     const pattern = `%${q}%`;
-    const phoneDigits = q.replace(/\D/g, '');
     const instagramHandle = q.replace(/^@+/, '').trim();
     const params = [pattern];
-    let normalizedPhoneSql = '';
-    if (phoneDigits.length >= 2) {
-        const normalizedPattern = params.push(`%${phoneDigits}%`);
-        const digitSubsequence = params.push(`%${phoneDigits.split('').join('%')}%`);
-        // A match must contain every digit in order. Keep the exact normalized
-        // check for rows that pass this cheaper, punctuation-tolerant filter.
-        normalizedPhoneSql = ` OR CASE WHEN c.phone LIKE $${digitSubsequence}
-            THEN regexp_replace(COALESCE(c.phone, ''), '\\D', '', 'g') ILIKE $${normalizedPattern}
-            ELSE FALSE END`;
-    }
+    const phoneSearchSql = customerPhoneSearchSql(q, params, 'c');
     const instagramHandleSql = instagramHandle && instagramHandle !== q
         ? ` OR c.instagram ILIKE $${params.push(`%${instagramHandle}%`)}`
         : '';
@@ -72,7 +80,7 @@ function buildCustomerSearchQuery({
         sql: `WITH matched AS MATERIALIZED (
                  SELECT c.id FROM customers c
                  WHERE ${contextSql}
-                   AND (c.name ILIKE $1 OR c.phone ILIKE $1 OR c.instagram ILIKE $1 OR c.child_name ILIKE $1${childrenSearch}${normalizedPhoneSql}${instagramHandleSql}${socialIdentitySearch})
+                   AND (c.name ILIKE $1 OR c.phone ILIKE $1 OR c.instagram ILIKE $1 OR c.child_name ILIKE $1${childrenSearch}${phoneSearchSql}${instagramHandleSql}${socialIdentitySearch})
              ), visits AS MATERIALIZED (${visits.sql}), ranked AS MATERIALIZED (
                  SELECT m.id, v.real_last_visit
                  FROM matched m
@@ -90,5 +98,6 @@ function buildCustomerSearchQuery({
 }
 
 module.exports = {
-    buildCustomerSearchQuery
+    buildCustomerSearchQuery,
+    customerPhoneSearchSql
 };

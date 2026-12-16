@@ -162,7 +162,6 @@ These background jobs are not tracked through `scheduler_executions`.
 | `eventBusProcessOutbox` | `setInterval` | `processOutbox` | `server.js` | event-bus | `5000` | Calls `processOutbox`; fast transactional outbox relay. |
 | `marketingPublishScheduled` | `setInterval` | `runMarketingScheduledPublish` | `server.js` | marketing | `5 * 60 * 1000` | Calls `publishScheduled`. |
 | `marketingWeeklyPlan` | `setInterval` | `runMarketingWeeklyPlanScheduler` | `server.js` | marketing | `60 * 1000` | Checks for Wednesday 08:00 UTC before `generateWeeklyPlan`. |
-| `dashboardAlertBroadcaster` | `starter` | `startAlertBroadcaster` | `server.js` | dashboard | `60000` | Starts `startAlertBroadcaster(60000)`. |
 | `taskLifecycleStartup` | `setTimeout` | `guardedTaskLifecycle` | `server.js` | tasks | `30000` | One startup delay before `guardedTaskLifecycle`. |
 
 Raw intervals need extra care before refactoring because they do not have the
@@ -215,15 +214,9 @@ pause/error accounting. The weekly marker is in-memory only, so process restart
 or multiple app instances can still duplicate the attempt unless the underlying
 `content_posts` checks reject it.
 
-`dashboardAlertBroadcaster` remains a raw starter from `server.js`; startup
-still calls `startAlertBroadcaster(60000)`. The starter now keeps a single
-interval per Node.js process and returns an `already_started` skip result on
-duplicate start attempts instead of replacing the active interval or adding
-another initial timeout. Broadcaster tick errors are logged and contained, and
-the last-delivered alert hash is updated only after a successful websocket
-broadcast. It still has no durable multi-instance lock and no
-`scheduler_executions` pause/error accounting, so multiple app instances may
-broadcast independently.
+`dashboardAlertBroadcaster` was removed in the dashboard audit (D-33): every alert
+source it could broadcast globally was already hard-coded empty for privacy, so it only
+ever emitted an empty list. The alert bell reads `GET /api/dashboard/alerts` per user.
 
 `taskLifecycleStartup` remains a raw startup `setTimeout` after 30 seconds, but
 it calls the same `guardedTaskLifecycle` runner as the minute interval. The

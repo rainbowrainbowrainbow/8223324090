@@ -22,7 +22,9 @@ const LEGACY_GAPS = new Set([55, 56, 57, 58, 59, 69, 70, 84, 85]);
 const RESERVED_MIGRATIONS = new Map([
     [428, '428_telegram_control_completion.sql'],
     [429, '429_freelance_cancellation_block_attendance.sql'],
-    [430, '430_task_cancellation_delivery.sql']
+    [430, '430_task_cancellation_delivery.sql'],
+    // Access audit bundle (claude/access-bundle, AC-18); dashboard announcements took 469.
+    [468, '468_park_schedule_supervise_right.sql']
 ]);
 const VERBOSE = process.argv.includes('--verbose');
 

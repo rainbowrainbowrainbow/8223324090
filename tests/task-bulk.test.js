@@ -2,11 +2,11 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { getPermissions } = require('../config/roles');
-const { canMutateTask, canReassignTask } = require('../services/taskPolicy');
-const { runBulkTaskAction, isBulkManager, isBanquetDepositTask } = require('../services/taskBulk');
+const { ROLE_HIERARCHY } = require('../config/permissionRegistry');
+const { canMutateTask, canReassignTask, canBulkManageTasks } = require('../services/taskPolicy');
+const { runBulkTaskAction, isBanquetDepositTask } = require('../services/taskBulk');
 
-const manager = { id: 1, role: 'senior_manager', username: 'boss' };
+const manager = { id: 1, role: 'creator', username: 'boss' };
 const worker = { id: 2, role: 'animator', username: 'worker' };
 
 function makeDeps(tasks, overrides = {}) {
@@ -31,7 +31,6 @@ function makeDeps(tasks, overrides = {}) {
     };
     const deps = {
         pool: { query: client.query, connect: async () => client },
-        getPermissions,
         buildTaskVisibilityScope: () => '',
         appendTaskBusinessScopeSql: () => '',
         canMutateTask,
@@ -59,13 +58,22 @@ function overrideError(spec) {
 
 const task = (id, extra = {}) => ({ id, status: 'todo', owner_user_id: 1, ...extra });
 
-test('only manager-level task visibility counts as a bulk manager', () => {
-    const roles = ['creator', 'director', 'vice_director', 'senior_manager', 'manager', 'art_director', 'hr',
-        'senior_instructor', 'head_chef', 'head_pastry'];
-    for (const role of roles) assert.equal(isBulkManager({ id: 5, role }, getPermissions), true, role);
-    for (const role of ['admin', 'accountant', 'marketer', 'it_specialist', 'animator', 'instructor', 'cook', 'reception', 'security']) {
-        assert.equal(isBulkManager({ id: 5, role }, getPermissions), false, role);
-    }
+test('only creator, admin and manager may run mass task actions', () => {
+    const allowed = ROLE_HIERARCHY.filter(role => canBulkManageTasks({ id: 5, role }));
+    assert.deepEqual([...allowed].sort(), ['admin', 'creator', 'manager']);
+    assert.equal(canBulkManageTasks({ id: 5, role: 'animator', extra_roles: ['manager'] }), true);
+    assert.equal(canBulkManageTasks({ id: 5, role: 'director' }), false);
+    assert.equal(canBulkManageTasks(null), false);
+});
+
+test('admin mass action stays limited to tasks the admin may change', async () => {
+    const { deps } = makeDeps([task(1, { owner_user_id: 3 }), task(2, { owner_user_id: 99 })]);
+    const admin = { id: 3, role: 'admin', username: 'adm' };
+    const out = await runBulkTaskAction({ user: admin, scope: {}, body: { ids: [1, 2], action: 'archive' } }, deps);
+    assert.equal(out.status, 200);
+    const by = Object.fromEntries(out.body.results.map(r => [r.id, r]));
+    assert.equal(by[1].ok, true);
+    assert.equal(by[2].code, 'TASK_BULK_MUTATION_FORBIDDEN');
 });
 
 test('non-manager multi-id request is rejected with TASK_BULK_MANAGER_ONLY', async () => {
@@ -73,7 +81,7 @@ test('non-manager multi-id request is rejected with TASK_BULK_MANAGER_ONLY', asy
     const out = await runBulkTaskAction({ user: worker, scope: {}, body: { ids: [1, 2], action: 'archive' } }, deps);
     assert.equal(out.status, 403);
     assert.equal(out.body.code, 'TASK_BULK_MANAGER_ONLY');
-    assert.match(out.body.error, /керівникам/);
+    assert.match(out.body.error, /«Творець», «Адміністратор» і «Менеджер»/);
 });
 
 test('duplicate ids count as a single task for the manager-only rule', async () => {

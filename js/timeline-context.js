@@ -469,6 +469,15 @@
         return hasAnyRole(user, ctx.actionRoles?.[action] || []);
     }
 
+    // AC-22: mirrors routes/timeline-resources.js authorizeTimelineResourceCreate:
+    // timeline settings, or create + timeline.resources.manage.
+    function canManageResources(user = window.AppState?.currentUser, ctx = currentContext()) {
+        if (canUseAction('settings', user, ctx)) return true;
+        if (!canUseAction('create', user, ctx)) return false;
+        return typeof window.resolveCapability === 'function'
+            && window.resolveCapability(user, 'timeline.resources.manage', { type: 'action' }).allowed === true;
+    }
+
     function storageKey(name) {
         const ctx = currentContext();
         return `${ctx.storagePrefix}_${name}`;
@@ -963,6 +972,7 @@
         hasAnyRole,
         canAccessContext,
         canUseAction,
+        canManageResources,
         storageKey,
         appendApiContext,
         withApiContext,

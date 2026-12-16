@@ -54,7 +54,7 @@ function slice(start,end) {
 function harness(url) {
   const dom=new JSDOM('<input id="leadsSearch"><div id="leadsTableBody"></div>',{url,runScripts:'outside-only'});
   const context=dom.getInternalVMContext();const calls=[];
-  for(const name of ['syncLeadPresentationUi','syncLeadQueueUi','renderStats','renderTable','renderKanban','syncWorkspaceHighlight','showNotification']) context[name]=()=>{};
+  for(const name of ['syncLeadPresentationUi','syncLeadQueueUi','syncLeadBoardControlsUi','setupLeadBoardControls','pruneLeadSelection','renderStats','renderTable','renderKanban','syncWorkspaceHighlight','showNotification']) context[name]=()=>{};
   context.leadTypeForCurrentQueue=()=> 'quality';context.leadQueueFromLeadType=()=> 'active';
   context.shouldLoadLeadCustomerFallback=()=>false;context.todayKyiv=()=> '2026-09-14';
   context.loadLeadQueueStats=async()=>({});
@@ -70,9 +70,12 @@ function harness(url) {
     let leadsData=[],leadStatsData=null,leadLoadSeq=0,leadCustomerSearchMatches=[],leadCustomerSearchQuery='';
     let leadPagination={total:0,hasMore:false},leadKanbanPagination={};
     const DEFAULT_LEAD_QUEUE='active',LEAD_QUEUE_FILTERS={active:{}},LEAD_VIEW_MODES=new Set(['table','kanban']);
-    const PIPELINE_STAGES=[{key:'new'},{key:'completed'}],LEAD_TABLE_PAGE_SIZE=100,LEAD_KANBAN_PAGE_SIZE=100;
+    const PIPELINE_STAGES=[{key:'new'},{key:'completed'}],LEAD_TABLE_PAGE_SIZE=100,LEAD_KANBAN_PAGE_SIZE=100,LEAD_TABLE_COLUMN_COUNT=10;
+    let currentUser=null,usersData=[];
+    ${slice('const LEAD_OPEN_STAGE_KEYS','async function loadUsers()')}
     ${slice('async function loadLeads(','async function loadLeadQueueStats()')}
-    ${slice('function leadListParams()','function normalizeLeadCount(')}
+    ${slice('function shouldScopeQueueToOpenStages(','function leadListParams(')}
+    ${slice('function leadListParams(','function normalizeLeadCount(')}
     ${slice('function applyLeadQueryParams()','function getLeadFilterSummary()')}
     ${slice('function resetLeadFilters()','function leadEmptyHtml()')}
     this.qa={applyLeadQueryParams,syncLeadUrlState,loadLeads,loadMoreLeads,resetLeadFilters,leadListParams};
@@ -96,7 +99,10 @@ test('Dashboard Leads initial load, more, URL reload and reset preserve explicit
       assert.equal(p.get('attention'),'stale_contact_48h');assert.equal(p.get('lifecycle'),'active');
       reloaded.hooks.resetLeadFilters();await new Promise(resolve=>setImmediate(resolve));
       assert.equal(reloaded.hooks.leadListParams().has('attention'),false);
-      assert.equal(reloaded.hooks.leadListParams().has('lifecycle'),false);
+      // L-05: the default «Активні» table queue means open stages only; the board shows every stage.
+      assert.equal(reloaded.hooks.leadListParams().get('lifecycle'),'active');
+      assert.equal(reloaded.hooks.leadListParams({forKanban:true}).has('lifecycle'),false);
+      assert.equal(reloaded.hooks.leadListParams().get('exclude_test'),'1');
     } finally {reloaded.dom.window.close();}
   } finally {initial.dom.window.close();}
 });

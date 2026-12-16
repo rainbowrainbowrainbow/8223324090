@@ -1,9 +1,6 @@
 /* dashboard.css - aggregate entrypoint for Dashboard page styles. */
 
 @import url("./dashboard-shell.css");
-@import url("./dashboard-board.css");
-@import url("./dashboard-scene.css");
-@import url("./dashboard-work-queue.css");
 @import url("./dashboard-widgets.css");
 @import url("./dashboard-settings.css");
 @import url("./dashboard-legacy.css");

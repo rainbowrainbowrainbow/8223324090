@@ -1,6 +1,7 @@
 const { pool } = require('../db');
 const { isBookingTaskOutcomeReviewable } = require('./taskDetailContract');
 const {
+    buildTaskTeamScopeFlag,
     buildTaskVisibilityScope,
     canCancelTask,
     canChangeTaskStatus,
@@ -337,10 +338,13 @@ async function getVisibleTask(taskId, user, options = {}) {
     const visibility = buildTaskVisibilityScope(user, params, 't');
     const businessScope = options.businessScope || options.businessContext || null;
     const businessCondition = businessScope ? appendTaskBusinessScopeSql(params, businessScope, 't') : '';
+    // access-fix:S4 AC-16: team-scope object checks need per-row team evidence.
+    const teamScope = buildTaskTeamScopeFlag(user, params, 't');
     const query = options.pool || pool;
     const result = await query.query(
         `SELECT t.*, u.name AS owner_name, u.username AS owner_username, u.role AS owner_role,
-                ARRAY(SELECT ca.user_id FROM task_co_assignees ca WHERE ca.task_id = t.id) AS co_assignee_user_ids
+                ARRAY(SELECT ca.user_id FROM task_co_assignees ca WHERE ca.task_id = t.id) AS co_assignee_user_ids,
+                ${teamScope} AS viewer_team_scope
          FROM tasks t
          LEFT JOIN users u ON u.id = t.owner_user_id
          WHERE t.id = $1

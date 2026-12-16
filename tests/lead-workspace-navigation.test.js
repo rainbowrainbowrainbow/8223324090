@@ -68,6 +68,7 @@ function harness(t, url = 'https://crm.example/sales-funnel?queue=active', optio
         window.confirmModal = async (...args) => { confirmations.push(args); return confirmResult; };
         window.showNotification = (...args) => notifications.push(args);
     }
+    vm.runInContext(fs.readFileSync(path.join(root, 'js/lead-dictionary.js'), 'utf8'), dom.getInternalVMContext(), { filename: 'js/lead-dictionary.js' });
     vm.runInContext(source, dom.getInternalVMContext(), { filename: 'js/leads-page.js' });
     window.document.addEventListener = addEventListener;
     vm.runInContext(`
@@ -138,7 +139,7 @@ test('lead opener and Details alias share a read-only workspace; tab changes do 
     await h.app.openDetails(901);
     assert.equal(selectedTab(h), 'details');
     assert.equal(h.document.querySelector('#leadModal').classList.contains('active'), false);
-    assert.equal(h.document.querySelector('#customerCardModal').classList.contains('active'), false);
+    assert.equal(h.document.querySelector('#customerCardModal'), null);
     assert.equal(h.document.querySelectorAll('#leadWorkspacePanel-details input, #leadWorkspacePanel-details select, #leadWorkspacePanel-details textarea').length, 0);
     assertOnlyReads(h);
 });
@@ -375,6 +376,11 @@ function editorHarness(t, records) {
         h.field(id).dispatchEvent(new h.window.Event('input', { bubbles: true }));
     };
     h.mutations = () => h.requests.filter(request => !['GET', 'HEAD'].includes(request.method));
+    // L-10: a new lead needs a contact and a source; set them without the duplicate-hint lookup.
+    h.fillCreateContacts = (phone = '+380000000999', source = 'phone') => {
+        h.field('leadPhone').value = phone;
+        h.field('leadSource').value = source;
+    };
     return h;
 }
 
@@ -535,6 +541,7 @@ test('unchanged edits close without a PATCH and validation keeps the create draf
     assert.deepEqual(h.mutations(), []);
     assert.equal(h.field('leadModal').classList.contains('active'), true);
     h.change('leadName', 'Validated create draft');
+    h.fillCreateContacts();
     h.change('leadChildrenCount', '201');
     await h.app.save();
     assert.deepEqual(h.mutations(), []);
@@ -549,6 +556,7 @@ test('create duplicate submission is blocked while the real stage confirmation a
     h.setConfirmResult(prompt.promise);
     await h.app.openAdd({ createStage: 'deposit_received' });
     h.change('leadName', 'Single create after prompt');
+    h.fillCreateContacts();
     h.setRequestHandler(request => request.method === 'POST'
         ? { ok: true, json: async () => ({ success: true, lead: { id: 928 } }) } : response(workspace(928)));
     const first = h.app.save();
@@ -646,6 +654,7 @@ test('finishing an earlier save refresh unlocks a new create draft without repla
     await h.app.openAdd();
     h.change('leadName', 'New draft during list refresh');
     h.change('leadNotes', 'Keep this unsaved note');
+    h.fillCreateContacts();
     assert.equal(h.field('leadModalSave').disabled, true, 'a previous active save still owns the submit lock');
     holdRefresh = false;
     refresh.resolve(listResponse());

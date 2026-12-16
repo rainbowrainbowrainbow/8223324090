@@ -1,69 +1,40 @@
-const CUSTOMER_SOURCE_LABELS = Object.freeze({
-    telegram: 'Telegram',
-    facebook: 'Facebook',
-    instagram: 'Instagram',
-    viber: 'Viber',
-    tiktok: 'TikTok',
-    turbo: 'Turbo',
-    bnderoga: 'BnD',
-    google: 'Google',
-    recommendation: 'За рекомендацією',
-    repeat: 'Повторне звернення',
-    maysternya_site: 'Сайт Майстерні',
-    maysternya_bot: 'Бот Майстерні',
-    manual: 'Ручне внесення',
-    lead: 'Лід',
-    other: 'Інше',
-    unknown: 'Не вказано'
-});
+'use strict';
 
-const CUSTOMER_SOURCE_ALIASES = Object.freeze({
-    unknown: ['', 'unknown', 'null', 'undefined', 'не вказано', 'невідомо', 'невідоме джерело'],
-    telegram: ['telegram', 'tg', 'телеграм'],
-    facebook: ['facebook', 'fb', 'фейсбук'],
-    instagram: ['instagram', 'insta', 'ig', 'інстаграм'],
-    viber: ['viber', 'вайбер'],
-    tiktok: ['tiktok', 'tik tok', 'тік ток', 'тікток'],
-    turbo: ['turbo', 'турбо'],
-    bnderoga: ['bnderoga', 'bnd', 'бендерога'],
-    google: ['google', 'гугл'],
-    recommendation: ['recommendation', 'recommend', 'referral', 'рекомендація', 'за рекомендацією', 'рекомендовано'],
-    repeat: ['repeat', 'returning', 'повторний', 'повторне звернення', 'повторне', 'постійний'],
-    maysternya_site: ['maysternya_site', 'maysternya site', 'сайт майстерні', 'майстерня сайт'],
-    maysternya_bot: ['maysternya_bot', 'maysternya bot', 'бот майстерні', 'майстерня бот'],
-    manual: ['manual', 'operator', 'ручний', 'ручне внесення', 'вручну'],
-    lead: ['lead', 'лід', 'з ліда'],
-    other: ['other', 'інше', 'інший', 'інше джерело']
-});
+/**
+ * Customer-facing helpers over the shared source catalog (services/sourceCatalog.js).
+ * Kept for existing callers (customers, bookings, leads, banquet groups,
+ * Maysternya webhook): unrecognized text still maps to 'other'.
+ */
 
-const SOURCE_BY_ALIAS = new Map(
-    Object.entries(CUSTOMER_SOURCE_ALIASES).flatMap(([source, aliases]) =>
-        aliases.map(alias => [alias, source])
-    )
-);
+const {
+    SOURCE_CATALOG,
+    UNKNOWN_SOURCE,
+    UNKNOWN_ALIASES,
+    resolveSourceKey,
+    sourceEntry
+} = require('./sourceCatalog');
 
-function cleanSource(value) {
-    if (value === undefined || value === null) return '';
-    return String(value).trim();
-}
+const CUSTOMER_SOURCE_LABELS = Object.freeze(Object.fromEntries([
+    ...SOURCE_CATALOG.map(entry => [entry.key, entry.label]),
+    [UNKNOWN_SOURCE.key, UNKNOWN_SOURCE.label]
+]));
 
-function sourceLookupKey(value) {
-    return cleanSource(value).toLowerCase();
-}
+const CUSTOMER_SOURCE_ALIASES = Object.freeze(Object.fromEntries([
+    [UNKNOWN_SOURCE.key, [...UNKNOWN_ALIASES]],
+    ...SOURCE_CATALOG.map(entry => [entry.key, [entry.key, ...entry.aliases]])
+]));
 
 function normalizeCustomerSource(value, options = {}) {
     const { unknownAsNull = true } = options;
-    const key = sourceLookupKey(value);
-    const source = SOURCE_BY_ALIAS.get(key) || (CUSTOMER_SOURCE_LABELS[key] ? key : 'other');
-    if (source === 'unknown') return unknownAsNull ? null : 'unknown';
+    const source = resolveSourceKey(value) || 'other';
+    if (source === UNKNOWN_SOURCE.key) return unknownAsNull ? null : UNKNOWN_SOURCE.key;
     return source;
 }
 
 function getCustomerSourceLabel(value) {
     const source = normalizeCustomerSource(value, { unknownAsNull: false });
-    return CUSTOMER_SOURCE_LABELS[source] || CUSTOMER_SOURCE_LABELS.other;
+    return sourceEntry(source)?.label || CUSTOMER_SOURCE_LABELS.other;
 }
-
 
 function quoteSql(value) {
     return `'${String(value).replace(/'/g, "''")}'`;
@@ -77,6 +48,7 @@ function customerSourceSqlExpression(column = 'source') {
 }
 
 module.exports = {
+    CUSTOMER_SOURCE_LABELS,
     normalizeCustomerSource,
     getCustomerSourceLabel,
     customerSourceSqlExpression

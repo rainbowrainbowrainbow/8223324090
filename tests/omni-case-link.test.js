@@ -75,8 +75,8 @@ describe('Omni Case Link v1', () => {
         assert.equal(context.exact.customer.id, 701);
         assert.equal(context.exact.lead.id, 501);
         assert.equal(context.exact.booking.id, 'BK-2099-0001');
-        assert.equal(context.links.leadWorkspace, '/sales-funnel?lead=501');
-        assert.equal(context.links.customer, '/customers?open=701');
+        assert.equal(context.links.leadWorkspace, '/sales-funnel?lead=501&businessContext=maysternya_doli');
+        assert.equal(context.links.customer, '/customers?open=701&businessContext=maysternya_doli');
         assert.equal(context.links.booking, '/?date=2099-05-12&highlight=BK-2099-0001');
     });
 
@@ -106,7 +106,7 @@ describe('Omni Case Link v1', () => {
         assert.equal(context.links.leadWorkspace, null);
         assert.equal(context.suggestions.customer.id, 702);
         assert.equal(context.suggestions.lead.id, 502);
-        assert.equal(context.suggestedLinks.leadWorkspace, '/sales-funnel?lead=502');
+        assert.equal(context.suggestedLinks.leadWorkspace, '/sales-funnel?lead=502&businessContext=maysternya_doli');
     });
 
     it('returns every canonical lead linked to a conversation without trusting its latest legacy meta lead', async () => {

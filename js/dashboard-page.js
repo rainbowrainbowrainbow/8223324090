@@ -179,7 +179,9 @@ const DashboardPage = (() => {
         operations: 'dashboard.widget.operations',
         leads_new: '/sales-funnel',
         funnel: '/sales-funnel',
-        hr_overview: 'hr.staff.view'
+        hr_overview: 'hr.staff.view',
+        day_timeline: '/',
+        afisha_today: '/afisha'
     });
     // The shared widget registry gates every surface with the same map (retired types have no renderer).
     WidgetRegistry.setCapabilities(DASHBOARD_WIDGET_CAPABILITIES);

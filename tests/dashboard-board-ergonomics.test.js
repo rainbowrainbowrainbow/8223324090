@@ -90,7 +90,7 @@ test('dashboard opens with a widget workspace and no drawing canvas, catalog mod
 test('dashboard stylesheet bundle imports only the live dashboard files', () => {
     const entry = read('css/dashboard.css');
     const imports = [...entry.matchAll(/@import url\("\.\/([^"]+)"\)/g)].map(match => match[1]);
-    assert.deepEqual(imports, ['dashboard-shell.css', 'dashboard-widgets.css', 'dashboard-settings.css', 'dashboard-legacy.css']);
+    assert.deepEqual(imports, ['dashboard-shell.css', 'dashboard-widgets.css', 'dashboard-day.css', 'dashboard-settings.css', 'dashboard-legacy.css']);
     for (const retired of ['dashboard-board.css', 'dashboard-work-queue.css', 'dashboard-scene.css']) {
         assert.equal(fs.existsSync(path.join(ROOT, 'css', retired)), false, `${retired} should be deleted`);
     }

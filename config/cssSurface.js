@@ -207,6 +207,13 @@ const CSS_SURFACE = [
         reason: 'Dashboard team announcements widget, publish modal and list modal.'
     },
     {
+        file: 'css/dashboard-day.css',
+        owner: 'dashboard',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Dashboard «День» (day_timeline) and «Афіша сьогодні» (afisha_today) widgets imported by dashboard.css.'
+    },
+    {
         file: 'css/dashboard-legacy.css',
         owner: 'dashboard',
         category: 'page-scoped',

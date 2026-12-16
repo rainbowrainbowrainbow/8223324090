@@ -68,6 +68,9 @@ const DASHBOARD_WIDGET_REGISTRY = Object.freeze([
     { type: 'team_tasks', icon: '📝', title: 'Задачі команди', defaultSize: 'standard' },
     { type: 'nearest_event', icon: '🎬', title: 'Найближча подія', defaultSize: 'standard' },
     { type: 'bookings_today', icon: '📅', title: 'Бронювання сьогодні', defaultSize: 'standard' },
+    // D-38 / D-39: read existing APIs as is (js/dashboard-widgets/day.js, afisha.js).
+    { type: 'day_timeline', icon: '🗓', title: 'День', defaultSize: 'wide' },
+    { type: 'afisha_today', icon: '🎪', title: 'Афіша сьогодні', defaultSize: 'standard' },
     { type: 'my_schedule', icon: '🕐', title: 'Мій графік', defaultSize: 'standard' },
     { type: 'team_online', icon: '👥', title: 'Команда онлайн', defaultSize: 'standard' },
     { type: 'staff_today', icon: '👷', title: 'Хто на зміні', defaultSize: 'standard' },

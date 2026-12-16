@@ -37,7 +37,7 @@ no production permission beyond `AGENTS.md`.
 **Work in progress**
 
 - At most three chats write code at the same time. Reading, research and review do not count.
-- When two branches are ready and waiting for a release, start no new coding task:
+- When five branches are ready and waiting for a release, start no new coding task:
   finish what is open, and save new requests as cards in `D:\Codex\EventGenix\BACKLOG\`.
 - A task starts from a card with a "done when" line (the `task-card` skill writes it).
 

@@ -7,7 +7,7 @@
  */
 const router = require('express').Router();
 const { pool } = require('../db');
-const { requireRole, ANY_ROLE } = require('../middleware/auth');
+const { requireAction } = require('../middleware/auth');
 const { createLogger } = require('../utils/logger');
 const log = createLogger('Streaks');
 
@@ -92,7 +92,7 @@ async function updateStreak(userId, streakType) {
 }
 
 // GET /api/streaks — all streaks for current user
-router.get('/', requireRole(...ANY_ROLE), async (req, res) => {
+router.get('/', requireAction('gamification.play'), async (req, res) => {
     try {
         const { rows } = await pool.query(
             'SELECT * FROM game_streaks WHERE user_id = $1 ORDER BY streak_type',
@@ -136,7 +136,7 @@ function getNextMilestone(current) {
 }
 
 // GET /api/streaks/leaderboard — best streakers
-router.get('/leaderboard', requireRole(...ANY_ROLE), async (req, res) => {
+router.get('/leaderboard', requireAction('gamification.play'), async (req, res) => {
     try {
         const type = req.query.type || 'login';
         const { rows } = await pool.query(`

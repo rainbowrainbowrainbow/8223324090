@@ -15,7 +15,7 @@
  */
 const router = require('express').Router();
 const { pool } = require('../db');
-const { requireRole, ANY_ROLE } = require('../middleware/auth');
+const { requireAction } = require('../middleware/auth');
 const { createLogger } = require('../utils/logger');
 const log = createLogger('Quiz');
 
@@ -29,7 +29,7 @@ const MAX_DAILY = 3;
 const MAX_COINS_PER_GAME = 75;
 
 // GET /api/quiz/status — can I play?
-router.get('/status', requireRole(...ANY_ROLE), async (req, res) => {
+router.get('/status', requireAction('gamification.play'), async (req, res) => {
     try {
         const last = await pool.query(
             "SELECT played_at FROM quiz_sessions WHERE user_id = $1 AND completed = true ORDER BY played_at DESC LIMIT 1",
@@ -70,7 +70,7 @@ router.get('/status', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // POST /api/quiz/start — start a new quiz session
-router.post('/start', requireRole(...ANY_ROLE), async (req, res) => {
+router.post('/start', requireAction('gamification.play'), async (req, res) => {
     try {
         // Check cooldown
         const last = await pool.query(
@@ -146,7 +146,7 @@ router.post('/start', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // POST /api/quiz/complete — submit all answers and finish
-router.post('/complete', requireRole(...ANY_ROLE), async (req, res) => {
+router.post('/complete', requireAction('gamification.play'), async (req, res) => {
     const { sessionId, answers } = req.body;
     // answers: [{questionId, answerIndex, timeMs}]
     if (!sessionId || !Array.isArray(answers)) {
@@ -258,7 +258,7 @@ router.post('/complete', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // GET /api/quiz/leaderboard — top quiz players
-router.get('/leaderboard', requireRole(...ANY_ROLE), async (req, res) => {
+router.get('/leaderboard', requireAction('gamification.play'), async (req, res) => {
     try {
         const period = req.query.period || 'today'; // today, week, alltime
 
@@ -302,7 +302,7 @@ router.get('/leaderboard', requireRole(...ANY_ROLE), async (req, res) => {
 // ============================================
 
 // GET /api/quiz/questions — list all
-router.get('/questions', requireRole('admin', 'creator'), async (req, res) => {
+router.get('/questions', requireAction('gamification.manage'), async (req, res) => {
     try {
         const { rows } = await pool.query(
             'SELECT * FROM quiz_questions ORDER BY category, id'
@@ -315,7 +315,7 @@ router.get('/questions', requireRole('admin', 'creator'), async (req, res) => {
 });
 
 // POST /api/quiz/questions — create
-router.post('/questions', requireRole('admin', 'creator'), async (req, res) => {
+router.post('/questions', requireAction('gamification.manage'), async (req, res) => {
     const { question, answers, correct_index, category, difficulty, reward_coins, explanation } = req.body;
     if (!question || !answers || correct_index === undefined) {
         return res.status(400).json({ error: 'question, answers, correct_index обов\'язкові' });
@@ -334,7 +334,7 @@ router.post('/questions', requireRole('admin', 'creator'), async (req, res) => {
 });
 
 // PUT /api/quiz/questions/:id — update
-router.put('/questions/:id', requireRole('admin', 'creator'), async (req, res) => {
+router.put('/questions/:id', requireAction('gamification.manage'), async (req, res) => {
     const { question, answers, correct_index, category, difficulty, reward_coins, explanation, is_active } = req.body;
     try {
         const updates = [];
@@ -366,7 +366,7 @@ router.put('/questions/:id', requireRole('admin', 'creator'), async (req, res) =
 });
 
 // DELETE /api/quiz/questions/:id — soft delete
-router.delete('/questions/:id', requireRole('admin', 'creator'), async (req, res) => {
+router.delete('/questions/:id', requireAction('gamification.manage'), async (req, res) => {
     try {
         await pool.query('UPDATE quiz_questions SET is_active = false WHERE id = $1', [parseInt(req.params.id)]);
         res.json({ success: true });

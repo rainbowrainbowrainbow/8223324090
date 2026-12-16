@@ -4,7 +4,7 @@
  */
 const router = require('express').Router();
 const { pool } = require('../db');
-const { requireRole, ANY_ROLE } = require('../middleware/auth');
+const { requireAction } = require('../middleware/auth');
 const { createLogger } = require('../utils/logger');
 const log = createLogger('Minigame');
 
@@ -16,7 +16,7 @@ const MAX_DAILY = 5;
 const MAX_COINS_PER_GAME = 50;
 
 // GET /api/minigame/status — can I play?
-router.get('/status', requireRole(...ANY_ROLE), async (req, res) => {
+router.get('/status', requireAction('gamification.play'), async (req, res) => {
     try {
         // Last game
         const last = await pool.query(
@@ -53,7 +53,7 @@ router.get('/status', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // POST /api/minigame/complete — submit game result
-router.post('/complete', requireRole(...ANY_ROLE), async (req, res) => {
+router.post('/complete', requireAction('gamification.play'), async (req, res) => {
     const { score, coins_earned } = req.body;
     if (typeof score !== 'number' || typeof coins_earned !== 'number') {
         return res.status(400).json({ error: 'score та coins_earned обов\'язкові' });
@@ -123,7 +123,7 @@ router.post('/complete', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // GET /api/minigame/daily-records — today's top scores + personal best today
-router.get('/daily-records', requireRole(...ANY_ROLE), async (req, res) => {
+router.get('/daily-records', requireAction('gamification.play'), async (req, res) => {
     try {
         // Top 3 today
         const top3 = await pool.query(`
@@ -165,7 +165,7 @@ router.get('/daily-records', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // GET /api/minigame/boss — boss round status for this week
-router.get('/boss', requireRole(...ANY_ROLE), async (req, res) => {
+router.get('/boss', requireAction('gamification.play'), async (req, res) => {
     try {
         const weekStart = getWeekStart();
         const boss = await pool.query(
@@ -194,7 +194,7 @@ router.get('/boss', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // POST /api/minigame/boss/complete — submit boss round result
-router.post('/boss/complete', requireRole(...ANY_ROLE), async (req, res) => {
+router.post('/boss/complete', requireAction('gamification.play'), async (req, res) => {
     const { score } = req.body;
     if (typeof score !== 'number') {
         return res.status(400).json({ error: 'score обов\'язковий' });
@@ -265,7 +265,7 @@ function getWeekStart() {
 }
 
 // POST /api/minigame/reset — admin: reset cooldown and daily limit for testing
-router.post('/reset', requireRole('admin', 'creator'), async (req, res) => {
+router.post('/reset', requireAction('gamification.manage'), async (req, res) => {
     try {
         await pool.query(
             'DELETE FROM minigame_sessions WHERE user_id = $1',

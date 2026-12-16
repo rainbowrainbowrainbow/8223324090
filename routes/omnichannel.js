@@ -11,9 +11,8 @@ const attachmentUpload = require('multer')({ storage: require('multer').memorySt
 const { resolveCapability } = require('../services/accountAccessPolicy');
 const { parseProviderJson } = require('../services/omni-webhook-payload');
 const { createLogger } = require('../utils/logger');
-const { authenticateToken: auth, requireMinRole, requireAction } = require('../middleware/auth');
+const { authenticateToken: auth, requireAction } = require('../middleware/auth');
 const {
-    requireRole = () => (_req, _res, next) => next(),
     canUseAction = () => false,
 } = require('../middleware/auth');
 const { logAdminAction } = require('../services/adminAudit');
@@ -535,7 +534,7 @@ router.post('/bridge/v1/commands/:commandId/result', async (req, res) => {
 // CRM API (auth required)
 // ═══════════════════════════════════════════════
 
-const manageConnections = requireMinRole('manager');
+const manageConnections = requireAction('omnichannel.connections.manage');
 
 function sendAttachmentFile(res, file) {
     res.set({ 'Cache-Control': 'private, no-store', 'Content-Type': file.mime_type || 'application/octet-stream',
@@ -840,7 +839,7 @@ router.post('/conversations/:id/lead-assistant/follow-up-task', auth, async (req
 });
 
 // Fill a reviewed lead draft from the shared latest Omni chat window. OpenAI direct; preview only: no CRM writes.
-router.post('/conversations/:id/lead-assistant/preview-draft', auth, requireRole('manager', 'marketer'), omniLeadPreviewLimiter, async (req, res) => {
+router.post('/conversations/:id/lead-assistant/preview-draft', auth, requireAction('omnichannel.lead_assistant.use'), omniLeadPreviewLimiter, async (req, res) => {
     try {
         const businessContext = requestBusinessContext(req, res);
         if (!businessContext) return;
@@ -877,7 +876,7 @@ router.post('/conversations/:id/lead-assistant/analyze', auth, async (req, res) 
 });
 
 // Create and link a CRM lead from a reviewed Omni draft. Writes happen only after the reviewed draft contract.
-router.post('/conversations/:id/lead-assistant/create-lead', auth, requireRole('manager', 'marketer'), shapeOmniLeadCreateResponse, async (req, res) => {
+router.post('/conversations/:id/lead-assistant/create-lead', auth, requireAction('omnichannel.lead_assistant.use'), shapeOmniLeadCreateResponse, async (req, res) => {
     try {
         const businessContext = requestBusinessContext(req, res);
         if (!businessContext) return;

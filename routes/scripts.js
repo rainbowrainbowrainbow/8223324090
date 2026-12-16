@@ -10,7 +10,7 @@
  */
 const router = require('express').Router();
 const { pool } = require('../db');
-const { requireMinRole, authenticateToken } = require('../middleware/auth'); 
+const { requireAction, authenticateToken } = require('../middleware/auth'); 
 
 // GET /api/scripts — all active scripts grouped by category
 // v39.8: Security — require authentication
@@ -33,7 +33,7 @@ router.get('/', async (req, res) => {
 });
 
 // POST /api/scripts — create new script
-router.post('/', requireMinRole('senior_manager'), async (req, res) => {
+router.post('/', requireAction('scripts.manage'), async (req, res) => {
     try {
         const { category, trigger_phrase, response_text, sort_order } = req.body;
         if (!category || !response_text) {
@@ -51,7 +51,7 @@ router.post('/', requireMinRole('senior_manager'), async (req, res) => {
 });
 
 // PUT /api/scripts/:id — update script
-router.put('/:id', requireMinRole('senior_manager'), async (req, res) => {
+router.put('/:id', requireAction('scripts.manage'), async (req, res) => {
     try {
         const { category, trigger_phrase, response_text, is_active, sort_order } = req.body;
         const result = await pool.query(
@@ -76,7 +76,7 @@ router.put('/:id', requireMinRole('senior_manager'), async (req, res) => {
 });
 
 // DELETE /api/scripts/:id
-router.delete('/:id', requireMinRole('senior_manager'), async (req, res) => {
+router.delete('/:id', requireAction('scripts.manage'), async (req, res) => {
     try {
         const result = await pool.query('DELETE FROM sales_scripts WHERE id = $1 RETURNING id', [req.params.id]);
         if (result.rows.length === 0) {

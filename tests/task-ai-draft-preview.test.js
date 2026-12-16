@@ -1274,8 +1274,8 @@ test('tasks route exposes one canonical AI preview and retires checklist generat
     assert.match(route, /ownerCatalog: ownerCatalog\.map/);
     assert.match(route, /currentUserId: userId/);
     assert.match(route, /hmacSafetyIdentifier\(`task_ai_draft:\$\{userId\}`/);
-    assert.match(route, /router\.post\('\/decomposition-draft', requireRole\('admin', 'user'\), retiredTaskChecklist\)/);
-    assert.match(route, /router\.post\('\/decompose-draft', requireRole\('admin', 'user'\), retiredTaskChecklist\)/);
+    assert.match(route, /router\.post\('\/decomposition-draft', requireAction\('tasks\.ai_tools\.use'\), retiredTaskChecklist\)/);
+    assert.match(route, /router\.post\('\/decompose-draft', requireAction\('tasks\.ai_tools\.use'\), retiredTaskChecklist\)/);
 });
 
 test('task-create uses canonical AI preview without requesting checklist generation', () => {

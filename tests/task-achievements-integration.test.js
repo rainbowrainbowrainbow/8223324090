@@ -121,7 +121,7 @@ function loadTitleCheckHarness(definitions, options = {}) {
         id: authPath,
         filename: authPath,
         loaded: true,
-        exports: { requireRole: () => (_req, _res, next) => next(), ANY_ROLE: ['manager'] }
+        exports: { requireAction: () => (_req, _res, next) => next(), ANY_ROLE: ['manager'] }
     };
     delete require.cache[routePath];
     const quests = require('../routes/quests');

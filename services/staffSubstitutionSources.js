@@ -3,7 +3,6 @@ const c = require('./staffSubstitutionContract');
 const { loadHrShiftDayPlan } = require('./hrShiftSegments');
 const { addScheduleCalendarDays, upsertScheduleMirrorFromPlan, reconcileAnimatorRosterDates } = require('./staffScheduleMutations');
 const taskExecution = require('./taskExecution');
-const { requireRole } = require('../middleware/auth');
 const { resolveCapability } = require('./accountAccessPolicy');
 const partialShift = require('./staffSubstitutionShift');
 const { localInstant } = require('./staffSubstitutionContext');
@@ -17,10 +16,10 @@ const chatTask = require('./staffSubstitutionChat');
 const meeting = require('./staffSubstitutionMeeting');
 const operational = require('./staffSubstitutionOperationalWork');
 
-function requireSourceRole(actor, roles) {
-    requireRole(...roles)({ user: actor }, { status() { return this; }, json() {
+function requireSourceAction(actor, action) {
+    if (!resolveCapability(actor, action, { type: 'action' }).allowed) {
         c.fail('SUBSTITUTION_SOURCE_FORBIDDEN', 'Немає чинного права передавати призначення цього процесу', 403);
-    } }, () => {});
+    }
 }
 
 async function leadHasTaskClaim(db, business, leadId) {
@@ -44,7 +43,7 @@ async function taskHasLeadClaim(db, business, task) {
 async function loadOfficeScope(db, business, actor, input, current) {
     c.choice(input.slotKey,['primary'],'основний слот');
     const procurement = input.sourceType === 'procurement';
-    requireSourceRole(actor, procurement ? ['creator','director','vice_director','senior_manager','manager','admin'] : ['manager','marketer']);
+    requireSourceAction(actor, procurement ? 'warehouse.procurement.manage' : 'leads.substitution.manage');
     if (procurement) {
         const availability = await require('./legacyBusinessSurface').loadLegacyBusinessSurfaceAccess(db,business,'contractors_procurement');
         if (!availability.available) c.fail(availability.code,availability.message,availability.status);
@@ -464,7 +463,7 @@ async function listScopes(db, business, actor, query) {
             });
         }).slice(0,100);
     }
-    requireSourceRole(actor,type==='procurement' ? ['creator','director','vice_director','senior_manager','manager','admin'] : ['manager','marketer']);
+    requireSourceAction(actor,type==='procurement' ? 'warehouse.procurement.manage' : 'leads.substitution.manage');
     if (type==='procurement') {
         const access=await require('./legacyBusinessSurface').loadLegacyBusinessSurfaceAccess(db,business,'contractors_procurement');
         if (!access.available) c.fail(access.code,access.message,access.status);

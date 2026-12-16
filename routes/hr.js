@@ -15,7 +15,6 @@ const { broadcastLineEvent } = require('../services/websocket');
 const costumeInventory = require('../services/costumeInventory');
 const {
     requireAction,
-    requireRole,
     canUseAction,
     userHasAnyRole,
     ROLE_LEVEL
@@ -6774,7 +6773,7 @@ router.get('/attendance/unclosed', async (req, res) => {
 });
 
 // GET /api/hr/qa/multi-segment/capabilities — read-only preflight for the explicit live QA runner.
-router.get('/qa/multi-segment/capabilities', requireRole('creator', 'director'), (req, res) => {
+router.get('/qa/multi-segment/capabilities', requireAction('hr.qa.multi_segment.run'), (req, res) => {
     res.json({
         success: true,
         fixtureVersion: LIVE_MULTI_SEGMENT_QA_VERSION,
@@ -6789,7 +6788,7 @@ router.get('/qa/multi-segment/capabilities', requireRole('creator', 'director'),
 });
 
 // GET /api/hr/qa/multi-segment/:runId — read-only cleanup verification for one disposable staff fixture.
-router.get('/qa/multi-segment/:runId', requireRole('creator', 'director'), async (req, res) => {
+router.get('/qa/multi-segment/:runId', requireAction('hr.qa.multi_segment.run'), async (req, res) => {
     try {
         const runId = normalizeLiveQaRunId(req.params.runId);
         if (!runId) {
@@ -6803,7 +6802,7 @@ router.get('/qa/multi-segment/:runId', requireRole('creator', 'director'), async
 });
 
 // POST /api/hr/qa/multi-segment/attendance — create one marker-bound attendance row for a disposable QA staff member.
-router.post('/qa/multi-segment/attendance', requireRole('creator', 'director'), async (req, res) => {
+router.post('/qa/multi-segment/attendance', requireAction('hr.qa.multi_segment.run'), async (req, res) => {
     const client = await pool.connect();
     try {
         assertLiveQaConfirmation(liveQaConfirmationFromRequest(req));
@@ -6914,7 +6913,7 @@ router.post('/qa/multi-segment/attendance', requireRole('creator', 'director'), 
 });
 
 // DELETE /api/hr/qa/multi-segment/:runId — transactional cleanup restricted to the exact disposable staff marker.
-router.delete('/qa/multi-segment/:runId', requireRole('creator', 'director'), async (req, res) => {
+router.delete('/qa/multi-segment/:runId', requireAction('hr.qa.multi_segment.run'), async (req, res) => {
     const client = await pool.connect();
     let affectedDates = [];
     try {

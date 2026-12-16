@@ -12,7 +12,7 @@ const { generateBackupArtifact, sendBackupToTelegram } = require('../services/ba
 const { getKyivDateStr } = require('../services/booking');
 const { createLogger } = require('../utils/logger');
 const { logAdminAction, logAdminActionStrict } = require('../services/adminAudit');
-const { requireAction, requireRole } = require('../middleware/auth');
+const { requireAction } = require('../middleware/auth');
 const { loadBackupCatalog } = require('../services/backupCatalog');
 const { isValidRecoveryPassphrase } = require('../services/backupArtifact');
 const {
@@ -36,7 +36,7 @@ const ENCRYPTION_KEY_HEADER = 'x-backup-encryption-key';
 
 // The same role gate is mounted before the large JSON parser in server.js.
 // Keep the route-local gate as defense in depth and for direct router tests.
-router.use(requireRole('creator', 'director'));
+router.use(requireAction('backup.manage'));
 const requireDataExport = requireAction('export_data');
 const requireRevenueView = requireAction('view_revenue');
 const requireSettingsManagement = requireAction('manage_settings');

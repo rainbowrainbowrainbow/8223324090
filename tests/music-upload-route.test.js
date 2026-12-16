@@ -36,7 +36,7 @@ function installAuthMock({ authenticated = true } = {}) {
                 req.user = { id: 501, username: 'sound-route-test', role: 'manager' };
                 return next();
             },
-            requireRole: () => (req, res, next) => next()
+            requireAction: () => (req, res, next) => next()
         }
     };
 }

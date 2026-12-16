@@ -75,7 +75,7 @@ function installBaseRouteMocks({
             req.user = { id: 7, username: 'route-user', name: 'Route User', role: 'admin' };
             next();
         },
-        requireRole: () => (req, res, next) => next(),
+        requireAction: () => (req, res, next) => next(),
         canUseAction: () => true
     });
     installMock('../services/taskPolicy', {
@@ -594,7 +594,7 @@ test('AI draft preview route uses the canonical preview handler and active impac
             req.user = { id: 7, username: 'route-user', name: 'Route User', role: 'admin' };
             next();
         },
-        requireRole: () => (req, res, next) => next(),
+        requireAction: () => (req, res, next) => next(),
         canUseAction: () => true
     });
     installMock('../services/taskPolicy', {

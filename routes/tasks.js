@@ -10,7 +10,7 @@ const { pool } = require('../db');
 const { normalizeCreationCoAssignees, validateCreationCoAssignees, saveCreationCoAssignees } = require('../services/taskCreationCoAssignees');
 const { listTaskShiftGroups, normalizeTaskShiftAssignment, normalizeTaskShiftDate, shiftAssignmentError } = require('../services/taskShiftAssignment');
 const { canAccessParkStaffAccounts } = require('../services/legacyBusinessSurface');
-const { requireRole, authenticateToken, canUseAction, JWT_SECRET } = require('../middleware/auth');
+const { requireAction, authenticateToken, canUseAction, JWT_SECRET } = require('../middleware/auth');
 const {
     installRevenueResponseShaper,
     parseOptionalRevenueAmount
@@ -2008,7 +2008,7 @@ router.get('/owners', async (req, res) => {
 });
 
 // GET /api/tasks/dedup-report — active duplicate groups without mutating data
-router.get('/dedup-report', requireRole('admin', 'user'), async (req, res) => {
+router.get('/dedup-report', requireAction('tasks.ai_tools.use'), async (req, res) => {
     try {
         const businessScope = requireTaskReadScope(req, res);
         if (!businessScope) return;
@@ -2230,10 +2230,10 @@ router.patch('/preferences', async (req, res) => {
     }
 });
 
-router.get('/decomposition-templates', requireRole('admin', 'user'), retiredTaskChecklist);
+router.get('/decomposition-templates', requireAction('tasks.ai_tools.use'), retiredTaskChecklist);
 
 // GET /api/tasks/ai-draft/status - public rollout status for the authenticated user; no secrets.
-router.get('/ai-draft/status', requireRole('admin', 'user'), async (req, res) => {
+router.get('/ai-draft/status', requireAction('tasks.ai_tools.use'), async (req, res) => {
     res.json({
         success: true,
         feature: publicTaskAiDraftFeatureStatus(req.user),
@@ -2244,7 +2244,7 @@ router.get('/ai-draft/status', requireRole('admin', 'user'), async (req, res) =>
 });
 
 // POST /api/tasks/ai-draft/preview - direct OpenAI/Luna draft proposal; no database writes.
-router.post('/ai-draft/preview', requireRole('admin', 'user'), async (req, res) => {
+router.post('/ai-draft/preview', requireAction('tasks.ai_tools.use'), async (req, res) => {
     try {
         const result = await buildTaskAiDraftPreview(req, res);
         if (!result) return;
@@ -2351,7 +2351,7 @@ router.post('/ai-draft/bundle/commit', requireTaskRouteCapability('create'), asy
 });
 
 // GET /api/tasks/ai-draft/bundles/:bundleId - canonical bundle read for its creator.
-router.get('/ai-draft/bundles/:bundleId', requireRole('admin', 'user'), async (req, res) => {
+router.get('/ai-draft/bundles/:bundleId', requireAction('tasks.ai_tools.use'), async (req, res) => {
     try {
         const businessScope = requireTaskReadScope(req, res);
         if (!businessScope) return;
@@ -2384,14 +2384,14 @@ router.get('/ai-draft/bundles/:bundleId', requireRole('admin', 'user'), async (r
     }
 });
 
-router.post('/decomposition-draft', requireRole('admin', 'user'), retiredTaskChecklist);
-router.post('/decompose-draft', requireRole('admin', 'user'), retiredTaskChecklist);
-router.get('/decomposition-saved-templates', requireRole('admin', 'user'), retiredTaskChecklist);
-router.post('/decomposition-saved-templates', requireRole('admin', 'user'), retiredTaskChecklist);
-router.put('/decomposition-saved-templates/:templateId', requireRole('admin', 'user'), retiredTaskChecklist);
-router.delete('/decomposition-saved-templates/:templateId', requireRole('admin', 'user'), retiredTaskChecklist);
-router.post('/decomposition-saved-templates/:templateId/apply', requireRole('admin', 'user'), retiredTaskChecklist);
-router.post('/decomposition-suggestions', requireRole('admin', 'user'), retiredTaskChecklist);
+router.post('/decomposition-draft', requireAction('tasks.ai_tools.use'), retiredTaskChecklist);
+router.post('/decompose-draft', requireAction('tasks.ai_tools.use'), retiredTaskChecklist);
+router.get('/decomposition-saved-templates', requireAction('tasks.ai_tools.use'), retiredTaskChecklist);
+router.post('/decomposition-saved-templates', requireAction('tasks.ai_tools.use'), retiredTaskChecklist);
+router.put('/decomposition-saved-templates/:templateId', requireAction('tasks.ai_tools.use'), retiredTaskChecklist);
+router.delete('/decomposition-saved-templates/:templateId', requireAction('tasks.ai_tools.use'), retiredTaskChecklist);
+router.post('/decomposition-saved-templates/:templateId/apply', requireAction('tasks.ai_tools.use'), retiredTaskChecklist);
+router.post('/decomposition-suggestions', requireAction('tasks.ai_tools.use'), retiredTaskChecklist);
 
 // GET /api/tasks/my-cabinet/completions — paginated parent task completion history
 router.get('/my-cabinet/completions', async (req, res) => {
@@ -3268,10 +3268,10 @@ router.post('/:id/inspection/:itemId/repairs', async (req, res) => {
 });
 
 router.get('/:id/subtasks', retiredTaskChecklist);
-router.post('/:id/subtasks', requireRole('admin', 'user'), retiredTaskChecklist);
-router.post('/:id/subtasks/reorder', requireRole('admin', 'user'), retiredTaskChecklist);
-router.patch('/:id/subtasks/:subtaskId', requireRole('admin', 'user'), retiredTaskChecklist);
-router.delete('/:id/subtasks/:subtaskId', requireRole('admin', 'user'), retiredTaskChecklist);
+router.post('/:id/subtasks', requireAction('tasks.subtasks.manage'), retiredTaskChecklist);
+router.post('/:id/subtasks/reorder', requireAction('tasks.subtasks.manage'), retiredTaskChecklist);
+router.patch('/:id/subtasks/:subtaskId', requireAction('tasks.subtasks.manage'), retiredTaskChecklist);
+router.delete('/:id/subtasks/:subtaskId', requireAction('tasks.subtasks.manage'), retiredTaskChecklist);
 
 // POST /api/tasks/:id/focus — pin/unpin in personal focus lane
 router.post('/:id/focus', requireTaskMutationActor, async (req, res) => {

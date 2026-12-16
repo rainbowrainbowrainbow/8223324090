@@ -38,13 +38,13 @@ test('print and graduation settings mutations require manage_settings', () => {
 test('support retention and SLA configuration require manage_settings', () => {
     const support = routeSource('support.js');
 
-    assert.match(support, /const \{ authenticateToken, requireAction, requireMinRole \} = require\('\.\.\/middleware\/auth'\);/);
+    assert.match(support, /const \{ authenticateToken, requireAction \} = require\('\.\.\/middleware\/auth'\);/);
     assert.match(support, /router\.post\('\/sla', requireAction\('manage_settings'\), async/);
     assert.match(support, /router\.get\('\/retention', requireAction\('manage_settings'\), async/);
     assert.match(support, /router\.put\('\/retention\/:id', requireAction\('manage_settings'\), async/);
     assert.match(
         support,
-        /router\.post\('\/retention\/run', requireMinRole\('manager'\), requireAction\('manage_settings'\), async/
+        /router\.post\('\/retention\/run', requireAction\('support\.retention\.run'\), requireAction\('manage_settings'\), async/
     );
     assert.match(support, /router\.get\('\/sla', async/);
     assert.doesNotMatch(support, /router\.get\('\/sla', requireAction\('manage_settings'\)/);
@@ -56,7 +56,7 @@ test('page-status writes and internal status administration require manage_setti
 
     assert.match(
         pageStatuses,
-        /router\.patch\('\/\*', requireMinRole\('director'\), requireAction\('manage_settings'\), async/
+        /router\.patch\('\/\*', requireAction\('settings\.advanced\.manage'\), requireAction\('manage_settings'\), async/
     );
     assert.match(
         status,
@@ -88,14 +88,14 @@ test('catalog, lead-assistant, and program-icon settings use manage_settings', (
     const omnichannel = routeSource('omnichannel.js');
     const products = routeSource('products.js');
 
-    assert.match(catalogs, /const \{ requireRole, requireAction, authenticateToken \} = require\('\.\.\/middleware\/auth'\);/);
+    assert.match(catalogs, /const \{ requireAction, authenticateToken \} = require\('\.\.\/middleware\/auth'\);/);
     assert.match(catalogs, /router\.put\('\/settings\/:catalogId', requireAction\('manage_settings'\), async/);
 
-    assert.match(omnichannel, /const \{ authenticateToken: auth, requireMinRole, requireAction \} = require\('\.\.\/middleware\/auth'\);/);
+    assert.match(omnichannel, /const \{ authenticateToken: auth, requireAction \} = require\('\.\.\/middleware\/auth'\);/);
     assert.match(omnichannel, /const manageLeadAssistantSettings = requireAction\('manage_settings'\);/);
     assert.match(omnichannel, /router\.put\('\/lead-assistant\/settings', auth, manageLeadAssistantSettings, async/);
 
-    assert.match(products, /const \{ requireRole, authenticateToken \} = require\('\.\.\/middleware\/auth'\);/);
+    assert.match(products, /const \{ authenticateToken \} = require\('\.\.\/middleware\/auth'\);/);
     assert.match(products, /const \{ requireAction \} = require\('\.\.\/middleware\/auth'\);/);
     assert.match(products, /router\.get\('\/program-icon-settings', requireAction\('manage_settings'\), async/);
     assert.match(products, /router\.put\('\/program-icon-settings', requireAction\('manage_settings'\), async/);

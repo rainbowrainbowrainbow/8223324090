@@ -1,7 +1,7 @@
 'use strict';
 
 const c = require('./staffSubstitutionContract');
-const { requireRole } = require('../middleware/auth');
+const { resolveCapability } = require('./accountAccessPolicy');
 const { requireInbox } = require('./staffSubstitutionInbox');
 const { listOmniOperators } = require('./omni-inbox');
 const { findActiveReplyOwnerUser, reassignReplyExpectationOwner, notifyCRM } = require('./omni-hub');
@@ -14,9 +14,9 @@ const activeTask = "COALESCE(t.status,'todo') NOT IN ('done','cancelled','archiv
 
 function requireAccess(actor,business) {
     requireInbox(actor,business);
-    requireRole('manager')({ user:actor }, { status() { return this; }, json() {
+    if (!resolveCapability(actor, 'omnichannel.replies.supervise', { type: 'action' }).allowed) {
         c.fail('SUBSTITUTION_SOURCE_FORBIDDEN','Потрібен доступ керівника до черги відповідей.',403);
-    } }, () => {});
+    }
 }
 
 async function lookup(db,business,id) {

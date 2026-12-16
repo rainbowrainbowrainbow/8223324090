@@ -55,18 +55,10 @@ if (!process.env.JWT_SECRET) {
 const ROLE_LEVEL = {};
 ROLE_HIERARCHY.forEach((role, idx) => { ROLE_LEVEL[role] = idx; });
 
-const MANAGEMENT_UP = ['creator', 'director', 'vice_director', 'senior_manager'];
-const MANAGER_UP = [...MANAGEMENT_UP, 'manager'];
-const ADMIN_UP = [...MANAGER_UP, 'accountant', 'art_director', 'marketer', 'it_specialist', 'hr', 'admin'];
-
 function userHasAnyRole(user, allowedRoles) {
     if (!Array.isArray(allowedRoles) || !allowedRoles.length) return false;
     const roles = normalizeRoleList(user);
     return roles.includes('creator') || roles.some(role => allowedRoles.includes(role));
-}
-
-function userMaxRoleLevel(user) {
-    return normalizeRoleList(user).reduce((max, role) => Math.max(max, ROLE_LEVEL[role] ?? -1), -1);
 }
 
 function actionPermissionDecision(user, action) {
@@ -396,55 +388,9 @@ async function authenticateToken(req, res, next) {
     }
 }
 
-// v22.0.0: Legacy role mapping — old roles expand to new ones for backward compat.
-// DEPRECATED (access audit AC-21): `requireRole('admin')` silently admits every
-// ADMIN_UP role and ignores explicit allow/deny. New guards must use
-// requireAction(<registry action>) or requirePageCapability(<page>). The map stays
-// only until the remaining callers outside the access-fix streams are migrated.
-const LEGACY_ROLE_MAP = {
-    'admin': ADMIN_UP,
-    'user': [...ADMIN_UP, 'senior_instructor', 'instructor'],
-    'manager': MANAGER_UP,
-    'viewer': ['animator', 'waiter', 'instructor', 'reception', 'barista', 'wardrobe', 'cleaning', 'maintenance', 'dishwasher'],
-};
-
-/**
- * @deprecated AC-21: use requireAction or requirePageCapability. Kept for callers
- * that have not been migrated yet; behavior (including legacy expansion) unchanged.
- */
-function requireRole(...roles) {
-    // Expand legacy role names to new role system
-    const expandedRoles = new Set();
-    for (const role of roles) {
-        if (LEGACY_ROLE_MAP[role]) {
-            LEGACY_ROLE_MAP[role].forEach(r => expandedRoles.add(r));
-        }
-        expandedRoles.add(role);
-    }
-
-    return (req, res, next) => {
-        if (!req.user || !userHasAnyRole(req.user, Array.from(expandedRoles))) {
-            return res.status(403).json({ error: 'Insufficient permissions' });
-        }
-        next();
-    };
-}
-
-/**
- * @deprecated AC-21: ROLE_HIERARCHY order is not an authority order and explicit
- * allow/deny are ignored. Use requireAction or requirePageCapability instead.
- */
-function requireMinRole(minRole) {
-    return (req, res, next) => {
-        if (!req.user) return res.status(401).json({ error: 'Authentication required' });
-        const userLevel = userMaxRoleLevel(req.user);
-        const minLevel = ROLE_LEVEL[minRole];
-        if (userLevel === undefined || minLevel === undefined || userLevel < minLevel) {
-            return res.status(403).json({ error: 'Insufficient permissions' });
-        }
-        next();
-    };
-}
+// AC-21/AC-37: the legacy role hierarchy (LEGACY_ROLE_MAP, requireRole, requireMinRole)
+// is gone. Guard routes with requireAction(<registry action>) or
+// requirePageCapability(<page>); every former role gate has its own registry action.
 
 // v20.1.0: Check if user can perform a specific action
 function requireAction(action) {
@@ -884,8 +830,6 @@ module.exports = {
     JWT_SECRET,
     ACCESS_TOKEN_EXPIRY,
     authenticateToken,
-    requireRole,
-    requireMinRole,
     requireAction,
     requirePageCapability,
     pageCapabilityDecision,
@@ -904,7 +848,6 @@ module.exports = {
     normalizePageDenylist,
     normalizeActionOverrideList,
     userHasAnyRole,
-    userMaxRoleLevel,
     canUseAction,
     actionPermissionDecision,
     resolveCapability,

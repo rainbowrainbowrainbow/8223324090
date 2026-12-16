@@ -17,7 +17,7 @@
  *   GET  /api/gamification/leaderboard          — leaderboard
  */
 const router = require('express').Router();
-const { requireRole, authenticateToken } = require('../middleware/auth'); 
+const { requireAction, authenticateToken } = require('../middleware/auth'); 
 const gamification = require('../services/gamification');
 const { createLogger } = require('../utils/logger');
 
@@ -104,7 +104,7 @@ router.post('/achievements/check', async (req, res) => {
 });
 
 // POST /achievements/unlock — admin: manually unlock achievement
-router.post('/achievements/unlock', requireRole('admin', 'creator', 'director'), async (req, res) => {
+router.post('/achievements/unlock', requireAction('gamification.manage'), async (req, res) => {
     try {
         const { username, achievementKey } = req.body;
         if (!username || !achievementKey) {
@@ -226,7 +226,7 @@ router.post('/coins/gift', async (req, res) => {
 });
 
 // POST /coins/award — admin: award coins
-router.post('/coins/award', requireRole('admin', 'creator', 'director'), async (req, res) => {
+router.post('/coins/award', requireAction('gamification.manage'), async (req, res) => {
     try {
         const { username, reason } = req.body;
         const amount = parseInt(req.body.amount);
@@ -281,7 +281,7 @@ router.get('/leaderboard/monthly', async (req, res) => {
 });
 
 // POST /leaderboard/recalculate — admin: recalculate monthly leaderboard
-router.post('/leaderboard/recalculate', requireRole('admin', 'creator'), async (req, res) => {
+router.post('/leaderboard/recalculate', requireAction('gamification.manage'), async (req, res) => {
     try {
         const now = new Date();
         const year = parseInt(req.body.year) || now.getFullYear();
@@ -392,7 +392,7 @@ router.get('/challenges', async (req, res) => {
 });
 
 // POST /challenges/recalculate — admin: recalculate team challenge scores
-router.post('/challenges/recalculate', requireRole('admin', 'creator'), async (req, res) => {
+router.post('/challenges/recalculate', requireAction('gamification.manage'), async (req, res) => {
     try {
         await gamification.recalculateTeamChallenges();
         res.json({ success: true });
@@ -461,7 +461,7 @@ router.get('/redemptions', async (req, res) => {
 });
 
 // PUT /redemptions/:id — admin: update redemption status
-router.put('/redemptions/:id', requireRole('admin', 'creator', 'director'), async (req, res) => {
+router.put('/redemptions/:id', requireAction('gamification.manage'), async (req, res) => {
     try {
         const { status, adminNote } = req.body;
         const result = await gamification.updateRedemption(
@@ -496,7 +496,7 @@ router.post('/streak/freeze', async (req, res) => {
 // ============================================================
 
 // POST /penalty — issue penalty points (manager+)
-router.post('/penalty', requireRole('admin', 'creator', 'director', 'manager'), async (req, res) => {
+router.post('/penalty', requireAction('gamification.manage'), async (req, res) => {
     try {
         const { username, points, reason, category, meetingDate } = req.body;
         if (!username || !reason) {
@@ -549,7 +549,7 @@ router.get('/penalties/:username', async (req, res) => {
 });
 
 // POST /penalty/:id/reverse — reverse a penalty (director+)
-router.post('/penalty/:id/reverse', requireRole('admin', 'creator', 'director'), async (req, res) => {
+router.post('/penalty/:id/reverse', requireAction('gamification.manage'), async (req, res) => {
     try {
         const result = await pool.query(
             `UPDATE staff_penalties SET reversed = true, reversed_by = $1, reversed_at = NOW()
@@ -573,7 +573,7 @@ router.post('/penalty/:id/reverse', requireRole('admin', 'creator', 'director'),
 });
 
 // GET /penalty-stats — aggregate penalty statistics
-router.get('/penalty-stats', requireRole('admin', 'creator', 'director', 'manager'), async (req, res) => {
+router.get('/penalty-stats', requireAction('gamification.manage'), async (req, res) => {
     try {
         const result = await pool.query(`
             SELECT staff_username, category,

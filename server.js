@@ -21,7 +21,7 @@ let frontlinePilotInstance;
 
 // --- Core modules ---
 const { pool, initDatabase } = require('./db');
-const { authenticateToken, requireAction, requireRole } = require('./middleware/auth');
+const { authenticateToken, requireAction } = require('./middleware/auth');
 const { apiAuthBoundary } = require('./middleware/apiAuthBoundary');
 const { restrictPilotRoutes, createPilotAccess } = require('./middleware/frontlinePilot');
 const { businessScopeWriteGuard } = require('./middleware/businessScopeGuard');
@@ -337,7 +337,7 @@ if (frontlinePilotTarget) app.use(createPilotAccess({
 }));
 app.use('/api', apiAuthBoundary(authenticateToken));
 app.use('/api/attendance-upload', retiredAttendanceUpload);
-const backupRestorePreParserGuard = requireRole('creator', 'director');
+const backupRestorePreParserGuard = requireAction('backup.manage');
 const backupRestorePreParserSettingsGuard = requireAction('manage_settings');
 app.use(
     ['/api/backup/restore', '/api/backup/restore-encrypted'],

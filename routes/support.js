@@ -4,7 +4,7 @@
 const router = require('express').Router();
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
-const { authenticateToken, requireAction, requireMinRole } = require('../middleware/auth');
+const { authenticateToken, requireAction } = require('../middleware/auth');
 
 const log = createLogger('Support');
 
@@ -241,7 +241,7 @@ const RETENTION_ALLOWED_COLUMNS = new Set([
 ]);
 
 // POST /api/support/retention/run — execute retention cleanup (requires manager+)
-router.post('/retention/run', requireMinRole('manager'), requireAction('manage_settings'), async (req, res) => {
+router.post('/retention/run', requireAction('support.retention.run'), requireAction('manage_settings'), async (req, res) => {
     try {
         const policies = await pool.query('SELECT * FROM retention_policies WHERE is_active = true');
         const results = [];

@@ -8,7 +8,7 @@ const router = require('express').Router();
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
 
-const { canUseAction, requireAction, requireRole } = require('../middleware/auth');
+const { canUseAction, requireAction } = require('../middleware/auth');
 const { allowAccountantPageRead } = require('../middleware/accountant-page-read');
 const { installRevenueResponseShaper } = require('../services/revenueAccessPolicy');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
@@ -17,7 +17,7 @@ const log = createLogger('Procurement');
 
 // RBAC: Procurement — management + admin only
 router.use(requireLegacyBusinessSurface('contractors_procurement'));
-router.use(allowAccountantPageRead('/warehouse', requireRole('creator', 'director', 'vice_director', 'senior_manager', 'manager', 'admin')));
+router.use(allowAccountantPageRead('/warehouse', requireAction('warehouse.procurement.manage')));
 const requireProcurementRevenue = requireAction('view_revenue');
 router.use((req, res, next) => installRevenueResponseShaper(
     req,

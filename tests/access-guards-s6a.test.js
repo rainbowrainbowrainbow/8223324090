@@ -202,13 +202,12 @@ test('AC-21: owned routes no longer use requireRole or requireMinRole', () => {
     for (const name of owned) {
         assert.doesNotMatch(read(`routes/${name}.js`), /requireRole\(|requireMinRole\(/, name);
     }
-    // Creator-only platform reconcile is the single remaining literal in products.
-    const productCalls = read('routes/products.js').match(/requireRole\([^)]*\)/g) || [];
-    assert.deepEqual(productCalls, ["requireRole('creator')"]);
-    // Creator-only product-requests inbox (production 0.86.x) keeps its literal; no requireMinRole.
-    assert.doesNotMatch(read('routes/leads.js'), /requireMinRole\(/);
-    const leadCalls = read('routes/leads.js').match(/requireRole\([^)]*\)/g) || [];
-    assert.deepEqual(leadCalls, ["requireRole('creator')"]);
+    // The creator-only reconcile and product-requests inbox moved to registry actions
+    // (legacy role hierarchy removal); defaults stay creator-only.
+    assert.doesNotMatch(read('routes/products.js'), /requireRole\(|requireMinRole\(/);
+    assert.match(read('routes/products.js'), /requireAction\('products\.menu_image\.reconcile'\)/);
+    assert.doesNotMatch(read('routes/leads.js'), /requireRole\(|requireMinRole\(/);
+    assert.match(read('routes/leads.js'), /requireAction\('leads\.product_requests\.view'\)/);
     assert.deepEqual(sorted(allowedRoles('customers.manage')), sorted(['creator', 'director', 'vice_director', 'senior_manager', 'manager']));
     assert.deepEqual(sorted(allowedRoles('leads.manage')), sorted(['creator', 'director', 'vice_director', 'senior_manager', 'manager']));
     assert.deepEqual(sorted(allowedRoles('customers.children.review')),

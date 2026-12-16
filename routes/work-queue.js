@@ -4,7 +4,7 @@
 const express = require('express');
 const router = express.Router();
 const { pool } = require('../db');
-const { authenticateToken, requireRole } = require('../middleware/auth');
+const { requireAction, authenticateToken } = require('../middleware/auth');
 const { allowAccountantPageRead } = require('../middleware/accountant-page-read');
 const { buildWorkQueue } = require('../services/workQueue');
 const {
@@ -44,7 +44,7 @@ const { createLogger } = require('../utils/logger');
 const log = createLogger('WorkQueue');
 
 router.use(authenticateToken);
-router.use(allowAccountantPageRead('/tasks', requireRole('manager')));
+router.use(allowAccountantPageRead('/tasks', requireAction('tasks.work_queue.view')));
 
 function parsePositiveInt(value) {
     const parsed = Number(value);

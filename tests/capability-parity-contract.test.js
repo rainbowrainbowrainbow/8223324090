@@ -327,9 +327,10 @@ test('accountant opens the expanded operational and finance pages restored by AC
 });
 
 test('accountant operational reads respect effective page access and retain existing write guards', () => {
-    const { requireRole } = require('../middleware/auth');
+    const { requireAction } = require('../middleware/auth');
     const { allowAccountantPageRead } = require('../middleware/accountant-page-read');
-    const guard = allowAccountantPageRead('/hr', requireRole('manager'));
+    // workers.manage keeps the former requireMinRole('manager') set (manager and above).
+    const guard = allowAccountantPageRead('/hr', requireAction('workers.manage'));
     function run(user, method) {
         let result = 200;
         const res = { status(code) { result = code; return this; }, json() {} };

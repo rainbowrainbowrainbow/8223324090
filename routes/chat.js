@@ -29,7 +29,7 @@ const { loadGameZoneAccess } = require('../services/gameZoneAccess');
 const { userBusinessModuleState } = require('../services/businessModuleRegistry');
 const { resolveCapability } = require('../services/accountAccessPolicy');
 
-const { authenticateToken, requireRole, ROLE_HIERARCHY } = require('../middleware/auth');
+const { requireAction, authenticateToken } = require('../middleware/auth');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
 const { listChannelSubstitutions } = require('../services/staffSubstitutionChannelReadModel');
 const { positiveId, canReadParkChatBooking, canReadParkChatChannel, loadReadableParkChatChannelIds, requireParkChatUpload, projectParkChatResponse } = require('../services/parkChatAccess');
@@ -37,11 +37,9 @@ const { requireParkWorkModule, loadParkWorkParticipantIds, loadParkWorkParticipa
 
 const log = createLogger('ChatAPI');
 
-const CHAT_ACCESS_ROLES = ROLE_HIERARCHY;
-
 // All chat routes require authentication and /chat page-level access.
 router.use(authenticateToken);
-router.use(requireRole(...CHAT_ACCESS_ROLES));
+router.use(requireAction('chat.access'));
 router.use((req, res, next) => {
     if (require('../services/accountAccessPolicy').resolveCapability(req.user, '/chat', { type: 'page' }).allowed) return next();
     return res.status(403).json({ error: 'Insufficient permissions' });

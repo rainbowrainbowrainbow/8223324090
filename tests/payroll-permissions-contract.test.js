@@ -95,7 +95,7 @@ test('payroll API routes use endpoint-level action guards instead of broad role 
     assert.match(payrollRoutes, /payments\/:id\/reverse', requireAction\('reverse_payroll_payment'\)/);
     assert.match(payrollRoutes, /period\/close', requireAction\('close_payroll_period'\)/);
     assert.match(hrRoutes, /router\.use\(requireHrCapabilityContract\)/, 'HR router uses the granular capability gate');
-    assert.match(financeRoutes, /router\.use\(requireRole\('creator', 'director', 'accountant'\)\)/, 'Finance router remains finance-only');
+    assert.match(financeRoutes, /router\.use\(requireAction\('finance\.access'\)\)/, 'Finance router remains finance-only');
     assert.deepEqual(PAGE_ACCESS['/hr'], [
         'creator', 'director', 'vice_director', 'senior_manager', 'manager', 'hr', 'admin', 'security', 'accountant'
     ]);

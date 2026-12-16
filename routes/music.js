@@ -11,8 +11,7 @@ const fs = require('fs');
 const multer = require('multer');
 const { createLogger } = require('../utils/logger');
 const { deliverAnnouncement } = require('../services/music-delivery');
-const { authenticateToken, requireRole } = require('../middleware/auth');
-const { normalizeRoleList } = require('../services/accountAccessPolicy');
+const { requireAction, authenticateToken } = require('../middleware/auth');
 const { allowAccountantPageRead } = require('../middleware/accountant-page-read');
 const {
     downloadAudioFromUrlWithMetadata,
@@ -251,11 +250,9 @@ router.post('/library/generate-music/callback', express.json({ limit: '256kb' })
 
 // All music routes require authentication and sound-page-level access.
 router.use(authenticateToken);
-// The literal 'admin' role also views and uploads in the sound library (owner decision, stage 3).
-// requireRole('admin') would expand to every legacy admin-level role, so it is checked as is.
-const soundPageGuard = requireRole('manager', 'art_director');
-router.use(allowAccountantPageRead('/sound', (req, res, next) =>
-    (normalizeRoleList(req.user).includes('admin') ? next() : soundPageGuard(req, res, next))));
+// sound.access defaults: manager and above, art_director and the literal 'admin' role
+// (owner decision, stage 3). Accountants read through the /sound page.
+router.use(allowAccountantPageRead('/sound', requireAction('sound.access')));
 
 // ============================================
 // Announcements — CRUD
@@ -491,7 +488,7 @@ router.get('/log', async (req, res) => {
 // TTS Generation via Kie.ai
 // ============================================
 
-router.post('/announcements/:id/generate-tts', requireRole('admin', 'director', 'art_director'), async (req, res) => {
+router.post('/announcements/:id/generate-tts', requireAction('sound.manage'), async (req, res) => {
     const id = parseInt(req.params.id);
     try {
         const ann = await pool.query('SELECT * FROM announcements WHERE id = $1', [id]);
@@ -603,7 +600,7 @@ router.post('/library/upload', uploadSound.single('file'), async (req, res) => {
     }
 });
 
-router.delete('/library/:id', requireRole('admin', 'director'), async (req, res) => {
+router.delete('/library/:id', requireAction('sound.manage'), async (req, res) => {
     try {
         // The row lock keeps a concurrent pin (which share-locks the sound) from slipping in
         // between the pin check and the blob removal.
@@ -651,7 +648,7 @@ router.post('/projects', async (req, res) => {
     } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
 });
 
-router.delete('/projects/:id', requireRole('admin', 'director'), async (req, res) => {
+router.delete('/projects/:id', requireAction('sound.manage'), async (req, res) => {
     try {
         const r = await pool.query('DELETE FROM sound_projects WHERE id=$1 RETURNING id', [req.params.id]);
         if (!r.rowCount) return res.status(404).json({ error: 'Не знайдено' });
@@ -663,7 +660,7 @@ router.delete('/projects/:id', requireRole('admin', 'director'), async (req, res
 // v39.8: TTS Creation (ElevenLabs via Kie.ai) + CRM upload storage
 // ============================================
 
-router.post('/library/generate-tts', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.post('/library/generate-tts', requireAction('sound.manage'), async (req, res) => {
     const { text, name, category, voice, language } = req.body;
     if (!text) return res.status(400).json({ error: 'Потрібен text' });
     try {
@@ -718,7 +715,7 @@ router.post('/library/generate-tts', requireRole('admin', 'creator', 'director',
 
 // Suno music generation via Kie.ai. Kie returns temporary provider URLs; final
 // assets are saved through /library/apply-generated into CRM uploads.
-router.post('/library/generate-music', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.post('/library/generate-music', requireAction('sound.manage'), async (req, res) => {
     const { prompt, name, category, instrumental, model, style } = req.body;
     if (!prompt) return res.status(400).json({ error: 'Потрібен prompt' });
     try {
@@ -796,7 +793,7 @@ router.get('/library/generate-status/:taskId', async (req, res) => {
 });
 
 // v39.8: Apply generated audio — save to CRM uploads + DB
-router.post('/library/apply-generated', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.post('/library/apply-generated', requireAction('sound.manage'), async (req, res) => {
     const { audioUrl, name, category, provider } = req.body;
     if (!audioUrl) return res.status(400).json({ error: 'audioUrl required' });
     try {

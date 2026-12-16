@@ -115,12 +115,17 @@ test('comparison: new gap fails, fixed allowlisted gap warns, shrinking an allow
     assert.match(gates.failures.join('\n'), /lets in roles the literal does not name: manager/);
 });
 
-test('role-gate scan runs the real requireRole legacy expansion', async () => {
+test('no requireRole/requireMinRole gate is left in routes (legacy role hierarchy removed)', async () => {
     const gates = (await matrix()).roleGates;
-    const taskEdit = Object.entries(gates).find(([site]) => site.startsWith("routes/tasks.js|GET /dedup-report|requireRole('admin', 'user')"));
-    assert.ok(taskEdit, 'tasks GET /dedup-report gate is scanned');
-    assert.ok(taskEdit[1].effective.includes('instructor'), "requireRole('user') expands to instructors");
-    assert.ok(!taskEdit[1].effective.includes('head_chef'));
+    assert.deepEqual(Object.keys(gates), []);
+    const auth = require('../middleware/auth');
+    assert.equal(auth.requireRole, undefined);
+    assert.equal(auth.requireMinRole, undefined);
+    // The former requireRole('admin', 'user') gate keeps its role set through the registry action.
+    const dedup = matrixLib.routeChain({ file: 'routes/tasks.js', method: 'GET', path: '/dedup-report' });
+    assert.ok(dedup.gates.some(gate => gate.kind === 'action' && gate.key === 'tasks.ai_tools.use'));
+    assert.ok(eff.allowed({ role: 'instructor' }, 'tasks.ai_tools.use'), "former 'user' expansion kept instructors");
+    assert.ok(!eff.allowed({ role: 'head_chef' }, 'tasks.ai_tools.use'));
 });
 
 test('route guard chains are read from source, including constants bound to guards', () => {
@@ -128,7 +133,7 @@ test('route guard chains are read from source, including constants bound to guar
     assert.equal(finance.found, true);
     assert.ok(finance.gates.some(gate => gate.kind === 'action' && gate.key === 'finance.export'),
         'a const bound to requireAction(...) is resolved');
-    assert.ok(finance.gates.some(gate => gate.kind === 'role'), 'router.use(requireRole(...)) applies');
+    assert.ok(finance.gates.some(gate => gate.kind === 'action' && gate.key === 'finance.access'), 'router.use(requireAction(...)) applies');
     assert.deepEqual(matrixLib.resolveRoleList("'a', ...ANY_ROLE", 'routes/finance.js').includes('waiter'), true);
     assert.equal(matrixLib.resolveRoleList('...SOME_IMPORTED_LIST', 'routes/finance.js'), null);
 });

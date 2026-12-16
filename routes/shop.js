@@ -4,7 +4,7 @@
  */
 const router = require('express').Router();
 const { pool } = require('../db');
-const { requireRole, ANY_ROLE } = require('../middleware/auth');
+const { requireAction } = require('../middleware/auth');
 const { createLogger } = require('../utils/logger');
 const log = createLogger('Shop');
 
@@ -29,7 +29,7 @@ function columnSql(columns, alias, column, fallback) {
 }
 
 // GET /api/shop — catalog
-router.get('/', requireRole(...ANY_ROLE), async (req, res) => {
+router.get('/', requireAction('gamification.play'), async (req, res) => {
     try {
         const result = await pool.query(
             'SELECT * FROM shop_items WHERE is_active = true ORDER BY category, price_coins'
@@ -46,7 +46,7 @@ router.get('/', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // POST /api/shop/buy — purchase item
-router.post('/buy', requireRole(...ANY_ROLE), async (req, res) => {
+router.post('/buy', requireAction('gamification.play'), async (req, res) => {
     const { item_id } = req.body;
     if (!item_id) return res.status(400).json({ error: 'item_id обов\'язковий' });
 
@@ -119,7 +119,7 @@ router.post('/buy', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // GET /api/inventory — my inventory
-router.get('/inventory', requireRole(...ANY_ROLE), async (req, res) => {
+router.get('/inventory', requireAction('gamification.play'), async (req, res) => {
     try {
         const inventoryColumns = await getTableColumns('user_inventory');
         const shopItemColumns = await getTableColumns('shop_items');
@@ -170,7 +170,7 @@ router.get('/inventory', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // PUT /api/profile/equip — equip item
-router.put('/profile/equip', requireRole(...ANY_ROLE), async (req, res) => {
+router.put('/profile/equip', requireAction('gamification.play'), async (req, res) => {
     const { item_id, slot } = req.body;
     if (!item_id || !slot) return res.status(400).json({ error: 'item_id та slot обов\'язкові' });
 
@@ -213,7 +213,7 @@ router.put('/profile/equip', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // PUT /api/profile/unequip — unequip slot
-router.put('/profile/unequip', requireRole(...ANY_ROLE), async (req, res) => {
+router.put('/profile/unequip', requireAction('gamification.play'), async (req, res) => {
     const { slot } = req.body;
     const validSlots = ['background', 'head', 'body', 'hand', 'frame', 'effect'];
     if (!slot || !validSlots.includes(slot)) return res.status(400).json({ error: 'Невірний слот' });
@@ -239,7 +239,7 @@ router.put('/profile/unequip', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // GET /api/profile/:id — user profile with equipped items
-router.get('/profile/:id', requireRole(...ANY_ROLE), async (req, res) => {
+router.get('/profile/:id', requireAction('gamification.play'), async (req, res) => {
     try {
         const userId = parseInt(req.params.id);
         const [user, profile, achievements, inventory] = await Promise.all([

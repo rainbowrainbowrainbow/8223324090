@@ -253,7 +253,7 @@ test('user without manage_settings cannot save even after changing the education
     await page.elements.get('timelineSettingsSaveBtn').listeners.click();
     assert.equal(page.calls.some(call => call.kind === 'saveCabinet'), false);
 
-    assert.match(settingsRoutes, /router\.put\('\/business\/cabinet', requireRole\('creator', 'director'\), requireSettingsManagement/);
+    assert.match(settingsRoutes, /router\.put\('\/business\/cabinet', requireAction\('settings\.advanced\.manage'\), requireSettingsManagement/);
     assert.match(settingsRoutes, /const requireSettingsManagement = requireAction\('manage_settings'\)/);
 });
 

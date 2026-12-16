@@ -183,6 +183,15 @@ function dashboardWidgetActions(entries) {
     }));
 }
 
+function legacyRoleActions(entries) {
+    return entries.map(([key, label, group, defaultRoles, risk, routes = [], sources = []]) => action({
+        key, accessFixStream: 'legacy-roles', label, group, defaultRoles, risk,
+        backendConsumers: sources.map(([file, marker]) => source(file, marker, { enforces: true })),
+        apiConsumers: routes.map(([file, scope]) => api(file, scope, key)),
+        notes: 'AC-21/AC-37: replaces a requireRole/requireMinRole gate; default roles equal the roles that gate admitted.'
+    }));
+}
+
 function reserved(stream) {
     return {
         status: ACTION_STATUS.RESERVED,
@@ -1395,8 +1404,94 @@ const ACTION_PERMISSIONS = Object.freeze([
             api('routes/team-announcements.js', 'GET /api/team-announcements', null, 'Read: live posts for the reader roles in the active business; ?manage=1 needs this action.')
         ],
         notes: 'П-5 = C: owner and HR publish by default (Q-D decided by the coordinator for the owner: creator + hr only). Read needs no action: audience roles + active business.'
-    })
+    }),
     // access-fix:dashboard — end
+    // access-fix:legacy-roles — begin (AC-21/AC-37 follow-up, 2026-12-16)
+    // Former requireRole()/requireMinRole() gates. Each default role set is the
+    // exact set the old gate admitted, including the LEGACY_ROLE_MAP expansion
+    // ('admin' -> every admin-level role, 'manager' -> manager and above,
+    // 'user' -> admin-level roles plus instructors) and the creator bypass.
+    ...legacyRoleActions([
+        ['notes.use', 'Нотатки і протоколи зустрічей', 'tasks', ALL_STAFF, 'medium', [['routes/notes.js', '/api/notes']]],
+        ['gamification.play', 'Гра, квести, квіз, кімната, магазин, гаманець і досягнення', 'today', ALL_STAFF, 'medium',
+            [['routes/achievements.js', '/api/achievements read and check'], ['routes/minigame.js', '/api/minigame play'],
+                ['routes/quests.js', '/api/quests'], ['routes/quiz.js', '/api/quiz play'], ['routes/room.js', '/api/room'],
+                ['routes/shop.js', '/api/shop'], ['routes/streaks.js', '/api/streaks'], ['routes/wallet.js', '/api/wallet']]],
+        ['chat.access', 'Командний чат (API)', 'chat', ALL_STAFF, 'medium', [['routes/chat.js', '/api/chat']]],
+        ['gamification.manage', 'Керувати гейміфікацією: нагороди, штрафи, квіз-питання, перерахунки', 'team', ADMIN_UP, 'high',
+            [['routes/gamification.js', '/api/gamification awards, penalties, redemptions, recalculation'],
+                ['routes/achievements.js', 'POST /api/achievements/award'], ['routes/minigame.js', 'POST /api/minigame/reset'],
+                ['routes/quiz.js', '/api/quiz/questions']]],
+        ['catalogs.manage', 'Керувати каталогами: позиції, сторінки, обкладинки, AI-зображення, публікація', 'product', ADMIN_UP, 'high',
+            [['routes/catalogs.js', '/api/catalogs']]],
+        ['warehouse.procurement.manage', 'Закупівлі і контрагенти складу', 'product', ADMIN_UP, 'high',
+            [['routes/contractors.js', '/api/contractors'], ['routes/procurement.js', '/api/procurement']],
+            [['services/staffSubstitutionSources.js', "'warehouse.procurement.manage'"]]],
+        ['demo.manage', 'Керувати демо-режимом: сценарії, сесії, перемикач', 'system', ADMIN_UP, 'high',
+            [['routes/demo.js', '/api/demo scenarios, sessions, toggle']]],
+        ['sound.access', 'Звук і музика: доступ до API', 'product', [...MANAGER_UP, 'art_director', 'admin'], 'medium',
+            [['routes/music.js', '/api/music (accountant reads via the /sound page)']]],
+        ['sound.manage', 'Звук і музика: генерувати TTS і музику, видаляти записи', 'product', ADMIN_UP, 'high',
+            [['routes/music.js', '/api/music generate and delete']]],
+        ['tasks.ai_tools.use', 'AI-чернетки задач, декомпозиція і звіт дублікатів', 'tasks', [...ADMIN_UP, 'senior_instructor', 'instructor'], 'medium',
+            [['routes/tasks.js', '/api/tasks ai-draft, decomposition, dedup-report']]],
+        ['tasks.subtasks.manage', 'Підзадачі (застарілий API)', 'tasks', [...ADMIN_UP, 'senior_instructor', 'instructor'], 'medium',
+            [['routes/tasks.js', '/api/tasks/:id/subtasks']]],
+        ['backup.manage', 'Резервні копії: створення, завантаження, відновлення', 'system', ['creator', 'director'], 'critical',
+            [['routes/backup.js', '/api/backup']], [['server.js', "requireAction('backup.manage')"]]],
+        ['settings.advanced.manage', 'Розширені налаштування: чат і AI, правила задач, автоматизації, статуси сторінок, стан системи', 'system',
+            ['creator', 'director'], 'critical',
+            [['routes/settings.js', '/api/settings advanced surfaces'], ['routes/page-statuses.js', 'PATCH /api/page-statuses/*']]],
+        ['hr.qa.multi_segment.run', 'QA-прогони мультисегментних змін', 'hr', ['creator', 'director'], 'high',
+            [['routes/hr.js', '/api/hr/qa/multi-segment']]],
+        ['business_cards.manage', 'Створювати і редагувати візитки', 'product', ['creator', 'director', 'vice_director', 'art_director'], 'medium',
+            [['routes/business-cards.js', 'POST/PUT /api/business-cards']]],
+        ['business_cards.delete', 'Видаляти візитки', 'product', ['creator', 'director'], 'high',
+            [['routes/business-cards.js', 'DELETE /api/business-cards/:id']]],
+        ['business_cards.social_rules.manage', 'Правила соцмереж для візиток', 'product', ['creator', 'director', 'art_director'], 'medium',
+            [['routes/business-cards.js', 'PUT /api/business-cards/social-rules/:platform']]],
+        ['content.posts.review', 'Схвалювати і відхиляти пости', 'product', ['creator', 'director', 'vice_director', 'art_director'], 'medium',
+            [['routes/content.js', 'PUT /api/content/posts/:id/approve|reject']]],
+        ['content.templates.manage', 'Шаблони контенту', 'product', ['creator', 'director', 'art_director'], 'medium',
+            [['routes/content.js', 'POST /api/content/templates']]],
+        ['content.accounts.manage', 'Підключення акаунтів соцмереж', 'product', ['creator', 'director'], 'high',
+            [['routes/content.js', 'PUT /api/content/accounts/:platform']]],
+        ['marketing.ai.generate', 'AI-маркетолог: генерувати план і пости', 'product', ['creator', 'director', 'vice_director', 'art_director', 'marketer'], 'medium',
+            [['routes/marketing-agent.js', '/api/marketing-agent generate-plan, generate-post, regenerate']]],
+        ['marketing.publish', 'AI-маркетолог: публікувати пост', 'product', ['creator', 'director', 'vice_director', 'art_director'], 'high',
+            [['routes/marketing-agent.js', 'POST /api/marketing-agent/publish/:id']]],
+        ['marketing.publish_scheduled', 'AI-маркетолог: публікувати всі заплановані пости', 'product', ['creator', 'director'], 'high',
+            [['routes/marketing-agent.js', 'POST /api/marketing-agent/publish-scheduled']]],
+        ['scripts.manage', 'Створювати, редагувати і видаляти скрипти продажів', 'sales', MANAGEMENT_UP, 'medium',
+            [['routes/scripts.js', 'POST/PUT/DELETE /api/scripts']]],
+        ['analytics.view', 'Аналітика (API)', 'sales', MANAGER_UP, 'high',
+            [['routes/analytics.js', '/api/analytics (accountant reads via the /analytics page)']]],
+        ['reports.view', 'Звіти і статистика (API)', 'sales', MANAGER_UP, 'high',
+            [['routes/stats.js', '/api/stats (accountant reads via the /reports page)']]],
+        ['tasks.work_queue.view', 'Черга роботи команди', 'tasks', MANAGER_UP, 'medium',
+            [['routes/work-queue.js', '/api/work-queue (accountant reads via the /tasks page)']]],
+        ['omnichannel.connections.manage', 'Підключення каналів омніканалу', 'sales', MANAGER_UP, 'high',
+            [['routes/omnichannel.js', '/api/omni accounts and setup']]],
+        ['omnichannel.lead_assistant.use', 'Помічник лідів в омніканалі', 'sales', [...MANAGER_UP, 'marketer'], 'medium',
+            [['routes/omnichannel.js', '/api/omni/conversations/:id/lead-assistant']]],
+        ['omnichannel.replies.supervise', 'Передавати черги відповідей омніканалу', 'sales', MANAGER_UP, 'medium',
+            [], [['services/staffSubstitutionReply.js', "'omnichannel.replies.supervise'"]]],
+        ['leads.substitution.manage', 'Передавати ліди на заміну', 'sales', [...MANAGER_UP, 'marketer'], 'medium',
+            [], [['services/staffSubstitutionSources.js', "'leads.substitution.manage'"]]],
+        ['support.retention.run', 'Запускати очищення даних підтримки', 'system', MANAGER_UP, 'high',
+            [['routes/support.js', 'POST /api/support/retention/run (also manage_settings)']]],
+        ['workers.manage', 'Створювати, редагувати і видаляти працівників (застарілий API)', 'hr', MANAGER_UP, 'high',
+            [['routes/workers.js', 'POST/PUT/DELETE /api/workers']]],
+        ['finance.access', 'Фінанси (API)', 'finance', ['creator', 'director', 'accountant'], 'critical',
+            [['routes/finance.js', '/api/finance']]],
+        ['finance.accounts.manage', 'Рахунки фінансів: створювати, змінювати, видаляти', 'finance', [...ADMIN_UP, 'senior_manager'], 'critical',
+            [['routes/finance.js', '/api/finance/accounts writes (inside finance.access)']]],
+        ['leads.product_requests.view', 'Запити на продукти з лідів', 'sales', ['creator'], 'medium',
+            [['routes/leads.js', 'GET /api/leads/product-requests']]],
+        ['products.menu_image.reconcile', 'Звіряти операцію зображення меню', 'product', ['creator'], 'high',
+            [['routes/products.js', 'POST /api/products/:id/menu-image/operation/reconcile']]]
+    ])
+    // access-fix:legacy-roles — end
 ]);
 
 function hrTab(definition) {

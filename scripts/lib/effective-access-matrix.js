@@ -8,7 +8,8 @@
 //   - schedule export: the real scope guard + the route's static guard chain
 //   - tasks: services/taskPolicy.js (visibility SQL, canMutateTask) + route guard chains
 //   - domain exports (HR reports, payroll, finance): static guard chains on the routes
-//   - every requireRole()/requireMinRole() site in routes/: the real middleware, per role
+//   - any requireRole()/requireMinRole() site left in routes/ (the helpers were removed with
+//     LEGACY_ROLE_MAP, so such a site cannot pass and is reported as admitting no role)
 //
 // Route guard chains are read from source on every run, so a stream that swaps a
 // guard (for example export_data -> hr.schedule.export) changes the result here
@@ -219,10 +220,10 @@ function runMiddleware(middleware, user) {
 }
 
 function gatePasses(gate, user) {
-    const { requireRole, requireMinRole, requireAction } = auth();
+    const { requireAction } = auth();
     if (gate.kind === 'action') return runMiddleware(requireAction(gate.key), user);
-    if (gate.kind === 'role') return runMiddleware(requireRole(...gate.roles), user);
-    if (gate.kind === 'minRole') return runMiddleware(requireMinRole(gate.role), user);
+    // requireRole/requireMinRole no longer exist (AC-21/AC-37): a leftover call would throw.
+    if (gate.kind === 'role' || gate.kind === 'minRole') return false;
     return true; // opaque gates are reported in the snapshot, not evaluated
 }
 

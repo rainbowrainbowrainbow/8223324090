@@ -3208,6 +3208,65 @@ test('access audit bundle binds its exact base, inventory, three attempts and on
     }
 });
 
+test('access legacy roles binds its exact base, inventory, three attempts and no migration', () => {
+    const { ACCESS_LEGACY_ROLES, validateProtectedWorkflow, redChangedPaths } = require('../scripts/production-block-policy');
+    const scope = [...ACCESS_LEGACY_ROLES.paths];
+    const red = ['middleware/auth.js', 'routes/finance.js'];
+    assert.deepEqual([...ACCESS_LEGACY_ROLES.redPaths], red);
+    assert.deepEqual(redChangedPaths(scope), red);
+    for (const file of ['scripts/production-block-policy.js', 'scripts/production-block-controller.js',
+        'tests/production-block-controller.test.js', 'docs/access-legacy-roles-release-notes.json'])
+        assert.ok(scope.includes(file), `${file} is in the inventory`);
+    assert.ok(!scope.some(file => file.startsWith('db/migrations/')), 'no migration in the inventory');
+    assert.ok(!scope.some(file => file.startsWith('.github/')));
+    assert.deepEqual(validateProtectedWorkflow('access-legacy-roles', scope, redChangedPaths(scope)).protectedChangedPaths, red);
+    assert.throws(() => validateProtectedWorkflow('none', scope, redChangedPaths(scope)), { code: 'PRODUCTION_BLOCK_RED_PATHS' });
+    for (const drift of [scope.filter(file => file !== 'routes/finance.js'), scope.filter(file => !red.includes(file)),
+        scope.filter(file => file !== 'scripts/production-block-policy.js'),
+        [...scope, 'js/booking.js'], [...scope, 'routes/payroll.js'], [...scope, 'config/timelineProtectedSurface.js'],
+        [...scope, 'db/migrations/999_drift.sql']]) {
+        assert.throws(() => validateProtectedWorkflow('access-legacy-roles', drift, redChangedPaths(drift)),
+            { code: 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID' });
+    }
+    const exact = {
+        live: { commitSha: ACCESS_LEGACY_ROLES.baseSha, version: ACCESS_LEGACY_ROLES.baseVersion,
+            sourceBranch: 'codex/eventgenix-production', deploymentMetadata: { complete: true } },
+        remoteSha: ACCESS_LEGACY_ROLES.baseSha,
+        releaseVersion: ACCESS_LEGACY_ROLES.baseVersion,
+        changedPaths: scope,
+        migrations: []
+    };
+    const options = { protectedWorkflow: 'access-legacy-roles', maxReleaseAttempts: 3 };
+    const value = manifest(options, exact);
+    assert.doesNotThrow(() => validateManifest(value));
+    assert.equal(value.allowedProtectedWorkflow.kind, 'access-legacy-roles');
+    assert.equal(value.baseLiveSha, ACCESS_LEGACY_ROLES.baseSha);
+    assert.equal(value.maxReleaseAttempts, 3);
+    assert.deepEqual(value.allowedMigrationFiles, []);
+    assert.deepEqual(value.migrationClassifications, []);
+    assert.throws(() => validateManifest({ ...value, maxReleaseAttempts: 4 }));
+    assert.throws(() => validateManifest({ ...value, allowedMigrationFiles: ['db/migrations/999_drift.sql'] }));
+    // Any migration is refused, even an additive one.
+    const otherMigration = 'db/migrations/999_drift.sql';
+    assert.throws(() => manifest(options, { ...exact, changedPaths: [...scope, otherMigration],
+        migrations: [{ file: otherMigration, sql: 'CREATE TABLE IF NOT EXISTS drift (id int);' }] }));
+    assert.throws(() => manifest(options, { ...exact,
+        migrations: [{ file: otherMigration, sql: 'CREATE TABLE IF NOT EXISTS drift (id int);' }] }));
+    for (const [opts, drift] of [
+        [{ ...options, maxReleaseAttempts: 4 }, {}],
+        [{ ...options, maxReleaseAttempts: 1 }, {}],
+        [options, { remoteSha: HEAD_SHA }],
+        [options, { live: { ...exact.live, commitSha: HEAD_SHA } }],
+        [options, { live: { ...exact.live, version: '0.0.1' } }],
+        [options, { releaseVersion: '9.9.9' }],
+        [options, { changedPaths: [...scope, 'js/booking.js'] }],
+        [options, { changedPaths: scope.filter(file => file !== 'middleware/auth.js') }],
+        [{ ...options, qaScope: { enabled: true, kind: 'canary', date: '2026-12-16', fixtureLimit: 1, ttlMinutes: 10, animators: '1' } }, {}]
+    ]) {
+        assert.throws(() => manifest(opts, { ...exact, ...drift }));
+    }
+});
+
 test('password QA binds one account to a registered operator and automatically retires the exact fixture', async () => {
     const qa = require('../services/passwordAccountQa');
     const run_id = 'pwaq-' + 'a'.repeat(24);

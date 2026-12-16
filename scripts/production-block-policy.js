@@ -91,6 +91,7 @@ const PROTECTED_WORKFLOWS = Object.freeze({
     PROFILE_EMPLOYEE_RELEASE: 'profile-employee-release',
     AUDIT_RED_2B: 'audit-red-2b',
     ACCESS_AUDIT_BUNDLE: 'access-audit-bundle',
+    ACCESS_LEGACY_ROLES: 'access-legacy-roles',
     KLESHNYA_TABLES_DROP: 'kleshnya-tables-drop',
     MY_DAY_PROFILE_RELEASE: 'my-day-profile-release-083100',
     TASK_KPI_08421: 'task-kpi-release-08421',
@@ -904,6 +905,93 @@ const ACCESS_AUDIT_BUNDLE = Object.freeze({
         // access-audit-bundle:paths end
     ])
 });
+// Access follow-up 2026-12-16 (AC-21/AC-37): removes LEGACY_ROLE_MAP, requireRole and requireMinRole
+// and moves their 185 route gates to registry actions with identical default roles. Exact live base,
+// exact path inventory (regenerate with git diff --name-only <base>...HEAD), up to three attempts,
+// no QA and no migration. Red paths are the auth middleware and the finance router; the owner
+// approves the block himself.
+const ACCESS_LEGACY_ROLES = Object.freeze({
+    // access-legacy-roles:base begin
+    baseSha: '59065ee3e79c629e49ef51725ccc489f153f9b14',
+    baseVersion: '0.86.4',
+    // access-legacy-roles:base end
+    maxReleaseAttempts: 3,
+    redPaths: Object.freeze(['middleware/auth.js', 'routes/finance.js']),
+    paths: Object.freeze([
+        // access-legacy-roles:paths begin
+        'config/permissionRegistry.js',
+        'config/permissionTestContracts.js',
+        'docs/access-baseline/MATRIX.md',
+        'docs/access-baseline/effective.json',
+        'docs/access-baseline/matrix.json',
+        'docs/access-legacy-roles-release-notes.json',
+        'middleware/auth.js',
+        'routes/achievements.js',
+        'routes/analytics.js',
+        'routes/backup.js',
+        'routes/business-cards.js',
+        'routes/catalogs.js',
+        'routes/chat.js',
+        'routes/content.js',
+        'routes/contractors.js',
+        'routes/demo.js',
+        'routes/finance.js',
+        'routes/gamification.js',
+        'routes/hr.js',
+        'routes/leads.js',
+        'routes/marketing-agent.js',
+        'routes/minigame.js',
+        'routes/music.js',
+        'routes/notes.js',
+        'routes/omnichannel.js',
+        'routes/page-statuses.js',
+        'routes/procurement.js',
+        'routes/products.js',
+        'routes/quests.js',
+        'routes/quiz.js',
+        'routes/room.js',
+        'routes/sales.js',
+        'routes/scripts.js',
+        'routes/settings.js',
+        'routes/shop.js',
+        'routes/stats.js',
+        'routes/streaks.js',
+        'routes/support.js',
+        'routes/tasks.js',
+        'routes/wallet.js',
+        'routes/work-queue.js',
+        'routes/workers.js',
+        'scripts/hardcoded-roles-allowlist.json',
+        'scripts/lib/effective-access-matrix.js',
+        'scripts/production-block-controller.js',
+        'scripts/production-block-policy.js',
+        'server.js',
+        'services/staffSubstitutionReply.js',
+        'services/staffSubstitutionSources.js',
+        'tests/access-effective-matrix.test.js',
+        'tests/access-guards-s6a.test.js',
+        'tests/access-legacy-roles.test.js',
+        'tests/capability-parity-contract.test.js',
+        'tests/finance-permission-contract.test.js',
+        'tests/live-multi-segment-qa.test.js',
+        'tests/location-console-announcement-library.test.js',
+        'tests/manage-settings-system-surfaces.test.js',
+        'tests/music-upload-route.test.js',
+        'tests/omni-send-truth.test.js',
+        'tests/payroll-permissions-contract.test.js',
+        'tests/production-block-controller.test.js',
+        'tests/products-ia.test.js',
+        'tests/reporting-visibility-scope.test.js',
+        'tests/revenue-access-surface-contract.test.js',
+        'tests/task-achievements-integration.test.js',
+        'tests/task-ai-draft-preview.test.js',
+        'tests/task-ai-draft-route-contract.test.js',
+        'tests/timeline-settings-page.test.js',
+        'tests/wallet-resilience.test.js',
+        'tests/warehouse-photo-intake.test.js'
+        // access-legacy-roles:paths end
+    ])
+});
 // Kleshnya retirement, stage 4: the owner-approved drop of the Kleshnya chat history tables
 // (decision 2026-12-12). Exact live base and version, exact path inventory, one cleanup
 // migration pinned to its reviewed SQL hash, no other migration, read-only QA, at most
@@ -1402,6 +1490,12 @@ function validateProtectedWorkflow(workflow, changedPaths = [], redPaths = []) {
             && stableJson(normalizePathList(changedPaths)) === stableJson(normalizePathList(AUDIT_RED_2B.paths)),
         'Audit 2b release requires its exact reviewed path inventory', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
         return { enabled: true, kind: workflow, protectedChangedPaths: [...AUDIT_RED_2B.redPaths] };
+    }
+    if (workflow === PROTECTED_WORKFLOWS.ACCESS_LEGACY_ROLES) {
+        fail(stableJson(redPaths) === stableJson(ACCESS_LEGACY_ROLES.redPaths)
+            && stableJson(normalizePathList(changedPaths)) === stableJson(normalizePathList(ACCESS_LEGACY_ROLES.paths)),
+        'Access legacy roles release requires its exact reviewed path inventory', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+        return { enabled: true, kind: workflow, protectedChangedPaths: [...ACCESS_LEGACY_ROLES.redPaths] };
     }
     if (workflow === PROTECTED_WORKFLOWS.ACCESS_AUDIT_BUNDLE) {
         fail(stableJson(redPaths) === stableJson(ACCESS_AUDIT_BUNDLE.redPaths)
@@ -1972,6 +2066,13 @@ function buildManifest(facts, options = {}) {
             && !qaScope.enabled && migrations.length === 0 && maxReleaseAttempts === 1,
         'Audit 2b release requires its exact production base, no migrations and one attempt', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
     }
+    if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.ACCESS_LEGACY_ROLES) {
+        fail(baseLiveSha === ACCESS_LEGACY_ROLES.baseSha && facts.remoteSha === baseLiveSha
+            && facts.live?.version === ACCESS_LEGACY_ROLES.baseVersion && facts.releaseVersion === ACCESS_LEGACY_ROLES.baseVersion
+            && facts.live?.sourceBranch === TARGET.branch && facts.live?.deploymentMetadata?.complete === true
+            && !qaScope.enabled && migrations.length === 0 && maxReleaseAttempts === ACCESS_LEGACY_ROLES.maxReleaseAttempts,
+        'Access legacy roles release requires its exact production base, no QA, no migrations and three attempts', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+    }
     if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.ACCESS_AUDIT_BUNDLE) {
         migrations.forEach((item, index) => { item.sqlHash = migrationSqlHash(facts.migrations[index].sql); });
         fail(baseLiveSha === ACCESS_AUDIT_BUNDLE.baseSha && facts.remoteSha === baseLiveSha
@@ -2154,6 +2255,12 @@ function validateManifest(manifest, options = {}) {
             && !qaScope.enabled && !manifest.baseGitSha && !manifest.retryFrom && !manifest.renewalFrom
             && manifest.allowedMigrationFiles.length === 0 && manifest.migrationClassifications.length === 0,
         'Audit 2b manifest exceeds its approved envelope', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+    }
+    if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.ACCESS_LEGACY_ROLES) {
+        fail(manifest.baseLiveSha === ACCESS_LEGACY_ROLES.baseSha && manifest.maxReleaseAttempts === ACCESS_LEGACY_ROLES.maxReleaseAttempts
+            && !qaScope.enabled && !manifest.baseGitSha && !manifest.retryFrom && !manifest.renewalFrom
+            && manifest.allowedMigrationFiles.length === 0 && manifest.migrationClassifications.length === 0,
+        'Access legacy roles manifest exceeds its approved envelope', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
     }
     if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.ACCESS_AUDIT_BUNDLE) {
         fail(manifest.baseLiveSha === ACCESS_AUDIT_BUNDLE.baseSha && manifest.maxReleaseAttempts === ACCESS_AUDIT_BUNDLE.maxReleaseAttempts
@@ -2508,6 +2615,7 @@ module.exports = {
     PASSWORD_RULES_PATHS,
     AUDIT_RED_2B,
     ACCESS_AUDIT_BUNDLE,
+    ACCESS_LEGACY_ROLES,
     KLESHNYA_TABLES_DROP,
     PASSWORD_RULES_CI_RECOVERY,
     assertPasswordRulesFailedCi,

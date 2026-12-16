@@ -43,7 +43,10 @@
         'js/dashboard-widgets/bookings.js',
         'js/dashboard-widgets/signals.js',
         'js/dashboard-widgets/money.js',
-        'js/dashboard-widgets/ambient.js'
+        'js/dashboard-widgets/ambient.js',
+        'js/dashboard-widgets/announcements.js',
+        'js/dashboard-widgets/day.js',
+        'js/dashboard-widgets/afisha.js'
     ]);
     // Globals the renderers read; loaded only when the host page does not have them.
     const RENDERER_DEPENDENCIES = Object.freeze([
@@ -51,7 +54,8 @@
         { path: 'js/lead-dictionary.js', ready: () => Boolean(global.LeadDictionary) }
     ]);
     const STYLES = Object.freeze(['css/crm-day-panel.css']);
-    const WIDGET_STYLES = Object.freeze(['css/dashboard-widgets-primitives.css']);
+    // Only .dw-scoped CSS may load on other pages (dashboard-day.css is scoped under .dw).
+    const WIDGET_STYLES = Object.freeze(['css/dashboard-widgets-primitives.css', 'css/dashboard-day.css']);
 
     const state = {
         mounted: false,

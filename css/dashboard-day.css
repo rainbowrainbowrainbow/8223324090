@@ -3,8 +3,8 @@
  * Uses the dashboard tokens with neutral fallbacks so a right drawer on other pages can reuse it.
  */
 
-.day-widget,
-.afisha-widget {
+.dw .day-widget,
+.dw .afisha-widget {
     --day-label: 7.5rem;
     --day-text: var(--dash-text, #17212f);
     --day-muted: var(--dash-muted, #536273);
@@ -23,27 +23,27 @@
     min-width: 0;
 }
 
-.day-widget ul,
-.afisha-widget ul {
+.dw .day-widget ul,
+.dw .afisha-widget ul {
     list-style: none;
     margin: 0;
     padding: 0;
 }
 
-.day-widget a,
-.afisha-widget a {
+.dw .day-widget a,
+.dw .afisha-widget a {
     color: inherit;
     text-decoration: none;
 }
 
-.day-widget a:focus-visible,
-.afisha-widget a:focus-visible {
+.dw .day-widget a:focus-visible,
+.dw .afisha-widget a:focus-visible {
     outline: 2px solid var(--day-accent);
     outline-offset: 2px;
     border-radius: 6px;
 }
 
-.day-head {
+.dw .day-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -51,13 +51,13 @@
     flex-wrap: wrap;
 }
 
-.day-summary {
+.dw .day-summary {
     color: var(--day-muted);
     font-weight: 600;
 }
 
-.day-open,
-.afisha-links a {
+.dw .day-open,
+.dw .afisha-links a {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
@@ -66,12 +66,12 @@
     font-weight: 700;
 }
 
-.day-note {
+.dw .day-note {
     margin: 0;
     color: var(--day-muted);
 }
 
-.day-section-title {
+.dw .day-section-title {
     margin: 0 0 6px;
     font-size: 12px;
     font-weight: 800;
@@ -81,13 +81,13 @@
 }
 
 /* «Мої події» */
-.day-mine-list {
+.dw .day-mine-list {
     display: flex;
     flex-direction: column;
     gap: 4px;
 }
 
-.day-mine-row {
+.dw .day-mine-row {
     display: grid;
     grid-template-columns: 6.5rem minmax(0, 1fr);
     grid-template-areas: "time title" "time room";
@@ -101,44 +101,44 @@
     background: var(--day-accent-soft);
 }
 
-.day-mine-row:hover { background: var(--day-hover); }
-.day-mine-time { grid-area: time; font-weight: 800; font-variant-numeric: tabular-nums; }
-.day-mine-title { grid-area: title; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.day-mine-room { grid-area: room; color: var(--day-muted); font-size: 13px; }
-.day-mine-row.is-past { opacity: 0.6; border-left-color: var(--day-border); background: transparent; }
-.day-mine-row.is-now b,
-.day-room-row.is-now b { color: var(--day-accent); }
+.dw .day-mine-row:hover { background: var(--day-hover); }
+.dw .day-mine-time { grid-area: time; font-weight: 800; font-variant-numeric: tabular-nums; }
+.dw .day-mine-title { grid-area: title; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dw .day-mine-room { grid-area: room; color: var(--day-muted); font-size: 13px; }
+.dw .day-mine-row.is-past { opacity: 0.6; border-left-color: var(--day-border); background: transparent; }
+.dw .day-mine-row.is-now b,
+.dw .day-room-row.is-now b { color: var(--day-accent); }
 
 /* Rooms timeline (full density, wide screens) */
-.day-tracks {
+.dw .day-tracks {
     position: relative;
     display: flex;
     flex-direction: column;
     gap: 4px;
 }
 
-.day-axis,
-.day-room,
-.day-now-layer {
+.dw .day-axis,
+.dw .day-room,
+.dw .day-now-layer {
     display: grid;
     grid-template-columns: var(--day-label) minmax(0, 1fr);
     gap: 8px;
     align-items: center;
 }
 
-.day-now-layer {
+.dw .day-now-layer {
     position: absolute;
     inset: 0;
     pointer-events: none;
 }
 
-.day-rooms {
+.dw .day-rooms {
     display: flex;
     flex-direction: column;
     gap: 4px;
 }
 
-.day-room-name {
+.dw .day-room-name {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -146,7 +146,7 @@
     font-size: 13px;
 }
 
-.day-track {
+.dw .day-track {
     position: relative;
     display: block;
     height: 32px;
@@ -154,17 +154,17 @@
     background: var(--day-subtle);
 }
 
-.day-track-axis {
+.dw .day-track-axis {
     height: 18px;
     background: transparent;
 }
 
-.day-track-now {
+.dw .day-track-now {
     height: 100%;
     background: transparent;
 }
 
-.day-tick {
+.dw .day-tick {
     position: absolute;
     top: 0;
     transform: translateX(-50%);
@@ -173,7 +173,7 @@
     font-variant-numeric: tabular-nums;
 }
 
-.day-now {
+.dw .day-now {
     position: absolute;
     top: 18px;
     bottom: 0;
@@ -182,7 +182,7 @@
     border-radius: 1px;
 }
 
-.day-block {
+.dw .day-block {
     position: absolute;
     top: 3px;
     bottom: 3px;
@@ -199,21 +199,21 @@
     white-space: nowrap;
 }
 
-.day-block span { overflow: hidden; text-overflow: ellipsis; }
-.day-block:hover { background: var(--day-hover); }
-.day-block.is-past { opacity: 0.55; }
-.day-block.is-now { box-shadow: inset 0 0 0 1px var(--day-accent); }
-.day-block.is-preliminary { border-style: dashed; }
-.day-block.is-mine { border-width: 2px; }
+.dw .day-block span { overflow: hidden; text-overflow: ellipsis; }
+.dw .day-block:hover { background: var(--day-hover); }
+.dw .day-block.is-past { opacity: 0.55; }
+.dw .day-block.is-now { box-shadow: inset 0 0 0 1px var(--day-accent); }
+.dw .day-block.is-preliminary { border-style: dashed; }
+.dw .day-block.is-mine { border-width: 2px; }
 
 /* Rooms list (compact density and phones) */
-.day-room-list {
+.dw .day-room-list {
     display: flex;
     flex-direction: column;
     gap: 4px;
 }
 
-.day-room-row {
+.dw .day-room-row {
     display: grid;
     grid-template-columns: minmax(0, 7rem) minmax(0, 1fr) auto;
     gap: 8px;
@@ -224,11 +224,11 @@
     border-radius: 8px;
 }
 
-.day-room-row:hover { background: var(--day-hover); }
-.day-room-row.is-past { opacity: 0.6; }
-.day-room-next { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dw .day-room-row:hover { background: var(--day-hover); }
+.dw .day-room-row.is-past { opacity: 0.6; }
+.dw .day-room-next { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.day-room-count {
+.dw .day-room-count {
     min-width: 28px;
     padding: 2px 8px;
     border-radius: 999px;
@@ -239,8 +239,8 @@
     font-variant-numeric: tabular-nums;
 }
 
-.day-more a,
-.afisha-more a {
+.dw .day-more a,
+.dw .afisha-more a {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
@@ -248,25 +248,25 @@
     font-weight: 700;
 }
 
-.day-widget:not(.is-compact) .day-room-list { display: none; }
+.dw .day-widget:not(.is-compact) .day-room-list { display: none; }
 
 @media (max-width: 640px) {
-    .day-widget:not(.is-compact) .day-tracks { display: none; }
-    .day-widget:not(.is-compact) .day-room-list { display: flex; }
+    .dw .day-widget:not(.is-compact) .day-tracks { display: none; }
+    .dw .day-widget:not(.is-compact) .day-room-list { display: flex; }
 }
 
 /* «Афіша сьогодні» */
-.afisha-section { min-width: 0; }
+.dw .afisha-section { min-width: 0; }
 
-.afisha-events,
-.afisha-slots {
+.dw .afisha-events,
+.dw .afisha-slots {
     display: flex;
     flex-direction: column;
     gap: 4px;
 }
 
-.afisha-event,
-.afisha-slot {
+.dw .afisha-event,
+.dw .afisha-slot {
     display: grid;
     grid-template-columns: 6.5rem minmax(0, 1fr) auto;
     gap: 8px;
@@ -277,14 +277,14 @@
     border-radius: 8px;
 }
 
-.afisha-slot { grid-template-columns: 3.5rem minmax(0, 1fr); }
-.afisha-time { font-weight: 800; font-variant-numeric: tabular-nums; }
-.afisha-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.afisha-event.is-past,
-.afisha-slot.is-past { opacity: 0.55; }
-.afisha-event.is-now { border-color: var(--day-accent); background: var(--day-accent-soft); }
+.dw .afisha-slot { grid-template-columns: 3.5rem minmax(0, 1fr); }
+.dw .afisha-time { font-weight: 800; font-variant-numeric: tabular-nums; }
+.dw .afisha-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.dw .afisha-event.is-past,
+.dw .afisha-slot.is-past { opacity: 0.55; }
+.dw .afisha-event.is-now { border-color: var(--day-accent); background: var(--day-accent-soft); }
 
-.afisha-badge {
+.dw .afisha-badge {
     padding: 2px 8px;
     border-radius: 999px;
     background: var(--day-subtle);
@@ -293,30 +293,30 @@
     font-weight: 800;
 }
 
-.afisha-badge.is-now { background: var(--day-accent); color: var(--dash-surface, #fff); }
-.afisha-slot.is-free { border-left: 4px solid var(--day-accent); background: var(--day-accent-soft); }
-.afisha-slot.is-free .afisha-slot-state { color: var(--day-accent); font-weight: 800; }
-.afisha-slot.is-assigned .afisha-slot-state { color: var(--day-muted); }
-.afisha-slot.is-conflict,
-.afisha-slot.is-no-time { border-left: 4px solid var(--day-warning); }
-.afisha-slot.is-conflict .afisha-slot-state,
-.afisha-slot.is-no-time .afisha-slot-state { color: var(--day-warning); font-weight: 700; }
+.dw .afisha-badge.is-now { background: var(--day-accent); color: var(--dash-surface, #fff); }
+.dw .afisha-slot.is-free { border-left: 4px solid var(--day-accent); background: var(--day-accent-soft); }
+.dw .afisha-slot.is-free .afisha-slot-state { color: var(--day-accent); font-weight: 800; }
+.dw .afisha-slot.is-assigned .afisha-slot-state { color: var(--day-muted); }
+.dw .afisha-slot.is-conflict,
+.dw .afisha-slot.is-no-time { border-left: 4px solid var(--day-warning); }
+.dw .afisha-slot.is-conflict .afisha-slot-state,
+.dw .afisha-slot.is-no-time .afisha-slot-state { color: var(--day-warning); font-weight: 700; }
 
-.afisha-slot-summary {
+.dw .afisha-slot-summary {
     text-transform: none;
     letter-spacing: 0;
     font-weight: 700;
 }
 
-.afisha-empty-line {
+.dw .afisha-empty-line {
     margin: 0;
     color: var(--day-muted);
 }
 
-.afisha-links {
+.dw .afisha-links {
     display: flex;
     flex-wrap: wrap;
     gap: 4px 16px;
 }
 
-.afisha-widget.is-compact .afisha-event { grid-template-columns: 5.5rem minmax(0, 1fr) auto; }
+.dw .afisha-widget.is-compact .afisha-event { grid-template-columns: 5.5rem minmax(0, 1fr) auto; }

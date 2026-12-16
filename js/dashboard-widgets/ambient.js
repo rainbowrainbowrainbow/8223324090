@@ -1,6 +1,5 @@
 /**
  * js/dashboard-widgets/ambient.js — ambient widget renderers: «Погода» (weather), «Курси валют» (currency)
- * and the legacy «Оголошення» (announcements) until the team-announcements stream replaces it.
  */
 (function initDashboardAmbientWidgets(global) {
     'use strict';
@@ -54,33 +53,12 @@
             </div>`;
     }
 
-    function renderAnnouncements(container, data) {
-        if (!data.announcements || data.announcements.length === 0) {
-            container.innerHTML = '<div class="widget-empty">Немає оголошень</div>';
-            return;
-        }
-
-        const items = data.announcements.map(a => {
-            const priorityCls = a.priority === 'high' ? 'high' : '';
-            const date = new Date(a.created_at).toLocaleDateString('uk-UA', { day: 'numeric', month: 'short' });
-            return `<div class="announcement-item ${priorityCls}">
-                <div class="announcement-title">${escapeHtml(a.title || '')}</div>
-                <div class="announcement-content">${escapeHtml(a.content || '')}</div>
-                <div class="announcement-meta">${date} · ${escapeHtml(a.author_name || '')}</div>
-            </div>`;
-        }).join('');
-
-        container.innerHTML = items;
-    }
-
     DW.registry.register('weather', renderWeather, { family: 'ambient', title: 'Погода' });
     DW.registry.register('currency', renderCurrency, { family: 'ambient', title: 'Курси валют' });
-    DW.registry.register('announcements', renderAnnouncements, { family: 'ambient', title: 'Оголошення' });
 
     DW.ambient = Object.freeze({
         weatherIconName,
         renderWeather,
-        renderCurrency,
-        renderAnnouncements
+        renderCurrency
     });
 })(typeof window !== 'undefined' ? window : globalThis);

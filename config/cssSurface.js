@@ -211,7 +211,7 @@ const CSS_SURFACE = [
         owner: 'dashboard',
         category: 'page-scoped',
         status: 'active',
-        reason: 'Dashboard «День» (day_timeline) and «Афіша сьогодні» (afisha_today) widgets imported by dashboard.css.'
+        reason: 'Dashboard «День» (day_timeline) and «Афіша сьогодні» (afisha_today) widgets imported by dashboard.css; scoped under .dw so the «Мій день» drawer can load it.'
     },
     {
         file: 'css/dashboard-legacy.css',

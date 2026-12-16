@@ -7129,7 +7129,7 @@ check('HR Team browser smoke is a required Chromium CI gate',
     && ciWorkflow.includes('playwright install --with-deps chromium')
     && ciWorkflow.includes('run: npm run test:browser:hr-team'));
 check('Task Center theme browser smoke is computed-style based and required in Chromium CI',
-    pkg.scripts?.['test:browser:task-center'] === 'npx --yes --package playwright node tests/browser/task-center-parity-browser-smoke.js'
+    pkg.scripts?.['test:browser:task-center'] === 'npx --yes --package playwright node tests/browser/task-center-parity-browser-smoke.js && npx --yes --package playwright node tests/browser/task-center-mobile-close-browser-smoke.js'
     && ciWorkflow.includes('Run Task Center theme browser smoke')
     && ciWorkflow.includes('run: npm run test:browser:task-center')
     && !pkg.scripts?.verify?.includes('test:browser:task-center')

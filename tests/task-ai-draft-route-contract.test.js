@@ -82,6 +82,7 @@ function installBaseRouteMocks({
         buildTaskOwnerMatch: () => 'TRUE',
         buildTaskVisibilityScope: () => '',
         canManageTaskObservers: () => true,
+        canBulkManageTasks: () => true,
         canMutateTask: () => true,
         canReassignTask: () => true,
         canRescheduleTask: () => true,
@@ -411,12 +412,30 @@ test('task content edits and all bulk operations write history before committing
                 release() { steps.push('RELEASE'); }
             };
         },
-        async query() { return { rows: [] }; }
+        async query(sql, params = []) {
+            // Bulk done pre-reads its targets outside a transaction.
+            if (/^SELECT t\.\* FROM tasks/.test(sql)) return { rows: structuredClone(tasks.filter(task => params[0].includes(task.id))) };
+            return { rows: [] };
+        }
     };
     installMock('../db', { pool });
     installMock('../services/taskExecution', {
         ...require('../services/taskExecution'),
-        getAssignableTaskOwner: async () => ({ id: 19, label: 'Іван' })
+        getAssignableTaskOwner: async () => ({ id: 19, label: 'Іван' }),
+        // completeTask has its own tests; here it only has to stay one atomic update + history per task.
+        completeTask: async (id, actor, options) => {
+            const client = await pool.connect();
+            await client.query('BEGIN');
+            const rows = await client.query("UPDATE tasks t SET status = 'done' WHERE t.id = ANY($1) RETURNING t.*", [[id]]);
+            const task = rows.rows[0];
+            const snapshot = status => ({ status, ownerUserId: task.owner_user_id });
+            const events = [{ task_id: id, action_type: 'task_completed', old_value: snapshot('todo'), new_value: snapshot('done') }];
+            await client.query('INSERT INTO task_action_history SELECT FROM jsonb_to_recordset',
+                [JSON.stringify(events), null, null, JSON.stringify({ route: 'tasks_bulk', ...options.historyMeta })]);
+            await client.query('COMMIT');
+            client.release();
+            return { task };
+        }
     });
     const app = express();
     app.use(express.json());
@@ -445,7 +464,8 @@ test('task content edits and all bulk operations write history before committing
         ];
         for (const [action, input, type, field, before, after] of actions) {
             const response = await request('POST', 'bulk', { ids: [7, 7, 8], action, ...input });
-            assert.deepEqual(await response.json(), { success: true, affected: 2 }, action);
+            const payload = await response.json();
+            assert.deepEqual([payload.success, payload.affected], [true, 2], action);
             const events = history.slice(-2);
             assert.deepEqual(events.map(event => event.task_id), [7, 8]);
             assert.ok(events.every(event => event.action_type === type && event.old_value[field] === before && event.new_value[field] === after), action);
@@ -466,7 +486,9 @@ test('task content edits and all bulk operations write history before committing
         Object.assign(tasks[0], { status: 'archived', archive_reason: 'manual_bulk' });
         Object.assign(tasks[1], { status: 'archived', archive_reason: 'booking_rule_merged', duplicate_of_task_id: 7 });
         const restore = await request('POST', 'bulk', { ids: [7, 8], action: 'restore' });
-        assert.deepEqual(await restore.json(), { success: true, affected: 1 });
+        const restored = await restore.json();
+        assert.deepEqual([restored.success, restored.affected], [true, 1]);
+        assert.equal(restored.results.find(item => item.id === 8).code, 'TASK_NOT_ARCHIVED');
         assert.equal(tasks[0].status, 'todo');
         assert.equal(tasks[1].status, 'archived');
         assert.equal(tasks[1].duplicate_of_task_id, 7);
@@ -601,6 +623,7 @@ test('AI draft preview route uses the canonical preview handler and active impac
         buildTaskOwnerMatch: () => 'TRUE',
         buildTaskVisibilityScope: () => '',
         canManageTaskObservers: () => true,
+        canBulkManageTasks: () => true,
         canMutateTask: () => true,
         canReassignTask: () => true,
         normalizeUserId: user => Number(user?.id || user?.userId || 0),

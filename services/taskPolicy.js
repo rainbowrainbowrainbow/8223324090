@@ -13,6 +13,12 @@ const TASK_ROUTE_CAPABILITY_ACTIONS = Object.freeze({
     review: 'tasks.review'
 });
 
+// Mass (multi-task) actions: registry action tasks.bulk (owner decision TASK-BULK-01). Object checks
+// (canMutateTask) still limit which tasks each actor can change.
+function canBulkManageTasks(user) {
+    return Boolean(user) && resolveCapability(user, 'tasks.bulk', { type: 'action' }).allowed;
+}
+
 const ACTIVE_TASK_STATUS_SQL = "COALESCE(status, 'todo') NOT IN ('done','cancelled','archived')";
 
 function normalizeUserId(user) {
@@ -323,6 +329,7 @@ function taskOwnerState(task = {}) {
 
 module.exports = {
     ACTIVE_TASK_STATUS_SQL,
+    canBulkManageTasks,
     TASK_ROUTE_CAPABILITY_ROLES,
     TASK_ROUTE_CAPABILITY_REASON_CODES,
     buildTaskObserverMatch,

@@ -1075,6 +1075,16 @@ const ACTION_PERMISSIONS = Object.freeze([
         notes: 'Canonical owner for the existing task create surface. Default roles intentionally mirror the former requireRole(admin,user) expansion.'
     }),
     action({
+        key: 'tasks.bulk', label: 'Масові дії із задачами', group: 'tasks',
+        // Owner decision TASK-BULK-01: exactly these roles; object checks still limit which tasks each may change.
+        defaultRoles: ['creator', 'admin', 'manager'], explicitAllow: false, risk: 'high',
+        backendConsumers: [source('services/taskPolicy.js', "'tasks.bulk'", { enforces: true })],
+        frontendConsumers: [source('js/tasks-page.js', 'canBulkManageTasks', { enforces: true })],
+        apiConsumers: [
+            api('routes/tasks.js', 'POST /api/tasks/bulk with more than one id', null, 'Enforced by taskPolicy.canBulkManageTasks; a single-id request needs no capability.')
+        ]
+    }),
+    action({
         key: 'tasks.delete', label: 'Видаляти задачі', group: 'tasks',
         defaultRoles: MANAGEMENT_UP, risk: 'critical',
         backendConsumers: [

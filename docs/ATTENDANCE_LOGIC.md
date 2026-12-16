@@ -236,3 +236,31 @@ The owner chose «всюди за фактом»: every clock-out that HR client
   start, checks the version and audits `attendance_break` with the removed interval. Worked minutes change only for
   freelance plans on a closed shift (the same recalculation as other break edits). Staff pay uses the planned break
   minutes, not recorded breaks.
+
+## Night close of forgotten shifts — owner decision, 2026-12-16
+
+`services/hr.js` `checkHrAutoClose` runs every minute and has two passes:
+
+1. **Plan close** runs first. From **23:50 Kyiv** it takes each shift of that day that is still open (arrival, no
+   departure) and closes it through `recordAttendanceClockOut`:
+   - The departure is the planned end, or 23:50 when the plan ends later (an overnight shift is cut at 23:50).
+   - It uses the same locks as «Закрити всі за планом» (payroll month lock, open-month check, attendance write lock).
+   - It uses `settlement_mode: actual_time`, so paid minutes run from the real arrival to that time.
+   - The row keeps `auto_closed = TRUE`, and «Сьогодні» shows «Закрито автоматично за планом — перевірте час
+     виходу». HR fixes the exit in «Виправити час», which clears the flag.
+   - Audit: `clock_out` (source `hr_auto_close_plan`, performed by `system`) and `auto_close` with
+     `closed_by_plan`, `closed_at_local` and `cut_at_day_end`.
+   - If the server was down at 23:50, the next runs catch up the last 3 days with the same close time.
+
+   A shift is left for review instead when any of these is true:
+   - it has no plan;
+   - the arrival is not before the close time;
+   - a break is open or ends after the close time;
+   - it was reopened in the last 30 minutes;
+   - its payroll month is closed.
+2. **Review queue** (unchanged): after the planned end plus 30 minutes, or for a shift that cannot be closed by
+   plan, `auto_closed = TRUE`, `status = manual_review` and no departure. Payroll keeps blocking such rows until HR
+   sets the time.
+
+A second run changes nothing. On the first runs after the release, open shifts of the last 3 days that fit these
+rules are closed too.

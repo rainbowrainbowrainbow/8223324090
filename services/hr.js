@@ -1,7 +1,8 @@
 /**
  * services/hr.js — HR cron jobs (v15.0)
  *
- * Cron 1: Auto-close — sends overdue shifts to HR review
+ * Cron 1: Auto-close — at 23:50 Kyiv closes the day's open shifts at the planned end (or 23:50 when the
+ *         plan ends later; owner 2026-12-16); shifts it cannot close by plan go to HR review as before
  * Cron 2: «Не вийшов» notice — computed by js/hr-attendance-rule.js, writes no attendance rows
  */
 
@@ -11,7 +12,7 @@ const { getKyivDate, getKyivDateStr, getKyivTimeStr } = require('./booking');
 const { createLogger } = require('../utils/logger');
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { lockAttendanceWriteTarget } = require('./attendanceWriteLock');
-const { timeToMinutes } = require('./hrAttendance');
+const { timeToMinutes, recordAttendanceClockOut } = require('./hrAttendance');
 const { classifyAttendance, STATES } = require('../js/hr-attendance-rule');
 const { lockPayrollPeriodMutation, acquirePayrollPeriodMutationLock, assertPayrollPeriodOpen } = require('./hrPayrollPeriod');
 
@@ -86,6 +87,128 @@ const DUE_FOR_REVIEW_SQL = `
     )
 `;
 
+// Owner decision 2026-12-16: every day at 23:50 Kyiv a shift of that day that is still open is closed at its
+// planned end — or at 23:50 when the plan ends later — like «Закрити всі за планом», and keeps
+// auto_closed = TRUE so HR sees «закрито автоматично за планом» and can fix it in «Виправити час».
+// A missed run (server down at 23:50) catches up for PLAN_CLOSE_DAYS days with the same close time.
+// Only with a plan, only when the arrival is before the close time and every break ended by then;
+// the rest keeps the review path.
+const PLAN_CLOSE_DAYS = 3;
+const PLAN_CLOSE_LOCAL_TIME = '23:50';
+const PLAN_END_AT_SQL = `((${REVIEW_ESTIMATE_SQL}) AT TIME ZONE 'Europe/Kyiv')`;
+const DAY_CUTOFF_AT_SQL = `((tr.record_date + TIME '${PLAN_CLOSE_LOCAL_TIME}') AT TIME ZONE 'Europe/Kyiv')`;
+const PLAN_CLOSE_AT_SQL = `LEAST(${PLAN_END_AT_SQL}, ${DAY_CUTOFF_AT_SQL})`;
+const DUE_FOR_PLAN_CLOSE_SQL = `
+    tr.record_date BETWEEN ($1::timestamptz AT TIME ZONE 'Europe/Kyiv')::date - ${PLAN_CLOSE_DAYS}
+                       AND ($1::timestamptz AT TIME ZONE 'Europe/Kyiv')::date
+    AND COALESCE(tr.business_context, 'event_genix') = $2
+    AND tr.clock_in IS NOT NULL AND tr.clock_out IS NULL
+    AND tr.status IS DISTINCT FROM 'arrival_cancelled'
+    AND tr.planned_start IS NOT NULL AND tr.planned_end IS NOT NULL AND tr.planned_end <> tr.planned_start
+    AND ${DAY_CUTOFF_AT_SQL} <= $1::timestamptz
+    AND ${PLAN_CLOSE_AT_SQL} > tr.clock_in
+    AND NOT EXISTS (
+        SELECT 1 FROM jsonb_array_elements(
+            CASE WHEN jsonb_typeof(tr.break_intervals) = 'array' THEN tr.break_intervals ELSE '[]'::jsonb END
+        ) AS brk(item)
+        WHERE brk.item->>'endedAt' IS NULL OR (brk.item->>'endedAt')::timestamptz > ${PLAN_CLOSE_AT_SQL}
+    )
+    AND NOT EXISTS (
+        SELECT 1 FROM hr_audit_log reopened
+        WHERE reopened.staff_id = tr.staff_id
+          AND reopened.action = 'clock_out_cancelled'
+          AND reopened.created_at > $1::timestamptz - INTERVAL '30 minutes'
+          AND reopened.details->>'record_id' = tr.id::text
+    )
+`;
+
+async function closeOverdueShiftsByPlan(context, scope) {
+    const due = await context.db.query(
+        `SELECT tr.id, tr.staff_id, tr.record_date::text AS record_date
+         FROM hr_time_records tr WHERE ${DUE_FOR_PLAN_CLOSE_SQL}
+         ORDER BY tr.record_date, tr.staff_id`,
+        scope
+    );
+    const summary = { processed: due.rows.length, closed: 0, errors: 0, lockedPeriods: 0, leftForReview: 0 };
+    for (const candidate of due.rows) {
+        let client;
+        try {
+            client = await context.db.connect();
+            await client.query('BEGIN');
+            const month = candidate.record_date.slice(0, 7);
+            await lockPayrollPeriodMutation(month, client);
+            await acquirePayrollPeriodMutationLock(client, month);
+            await assertPayrollPeriodOpen(month, client);
+            await context.lockAttendanceWriteTarget(client, { staffId: candidate.staff_id, date: candidate.record_date });
+            const { rows: [target] } = await client.query(
+                `SELECT ${PLAN_CLOSE_AT_SQL} AS close_at, (${REVIEW_ESTIMATE_SQL})::text AS planned_end_local,
+                        (${PLAN_CLOSE_AT_SQL} AT TIME ZONE 'Europe/Kyiv')::text AS close_local,
+                        ${PLAN_END_AT_SQL} > ${DAY_CUTOFF_AT_SQL} AS cut_at_day_end,
+                        tr.auto_closed AS was_queued
+                 FROM hr_time_records tr WHERE tr.id = $3 AND ${DUE_FOR_PLAN_CLOSE_SQL} FOR UPDATE`,
+                [...scope, candidate.id]
+            );
+            if (!target) {
+                await client.query('ROLLBACK');
+                continue;
+            }
+            const closed = await recordAttendanceClockOut(client, {
+                staffId: candidate.staff_id,
+                recordDate: candidate.record_date,
+                recordId: candidate.id,
+                businessContext: scope[1],
+                actualTime: new Date(target.close_at).toISOString(),
+                settlementMode: 'actual_time',
+                performedBy: 'system',
+                method: 'auto',
+                source: 'hr_auto_close_plan'
+            });
+            if (closed.alreadyClockedOut) {
+                await client.query('ROLLBACK');
+                continue;
+            }
+            await client.query(
+                'UPDATE hr_time_records SET auto_closed = TRUE, updated_at = NOW() WHERE id = $1',
+                [candidate.id]
+            );
+            await client.query(
+                `INSERT INTO hr_audit_log (action, staff_id, performed_by, details)
+                 VALUES ('auto_close', $1, 'system', $2)`,
+                [candidate.staff_id, JSON.stringify({
+                    record_id: candidate.id,
+                    record_date: candidate.record_date,
+                    closed_by_plan: true,
+                    estimated_end_local: target.planned_end_local,
+                    closed_at_local: target.close_local,
+                    cut_at_day_end: Boolean(target.cut_at_day_end),
+                    clock_out: closed.record?.clock_out ?? null,
+                    total_worked_minutes: closed.record?.total_worked_minutes ?? null,
+                    was_queued_for_review: Boolean(target.was_queued),
+                    time_zone: 'Europe/Kyiv',
+                    review_required: false
+                })]
+            );
+            await client.query('COMMIT');
+            summary.closed++;
+        } catch (err) {
+            if (client) await client.query('ROLLBACK').catch(() => {});
+            if (err.statusCode === 423) {
+                summary.lockedPeriods++;
+            } else if (String(err?.code || '').startsWith('ATTENDANCE_')) {
+                // The record changed or does not fit the plan: it stays for HR review.
+                summary.leftForReview++;
+                log.warn('Overdue shift left for HR review instead of plan close', { recordId: candidate.id, code: err.code });
+            } else {
+                summary.errors++;
+                log.error('Unable to close overdue attendance by plan', err);
+            }
+        } finally {
+            client?.release();
+        }
+    }
+    return summary;
+}
+
 async function checkHrAutoClose(options = {}) {
     if (autoCloseRunning) return { skipped: true, reason: 'already_running' };
     autoCloseRunning = true;
@@ -93,6 +216,10 @@ async function checkHrAutoClose(options = {}) {
         const context = buildHrSchedulerContext(options);
         const now = new Date(options.now ?? Date.now()).toISOString();
         const scope = [now, DEFAULT_BUSINESS_CONTEXT];
+        // closeByPlan: false is for tests of the review queue alone; production always closes by plan.
+        const byPlan = options.closeByPlan === false
+            ? { processed: 0, closed: 0, errors: 0, lockedPeriods: 0, leftForReview: 0 }
+            : await closeOverdueShiftsByPlan(context, scope);
         const due = await context.db.query(
             `SELECT tr.id, tr.staff_id, tr.record_date::text AS record_date
              FROM hr_time_records tr WHERE ${DUE_FOR_REVIEW_SQL}
@@ -147,12 +274,18 @@ async function checkHrAutoClose(options = {}) {
                 client?.release();
             }
         }
-        const result = { processed: due.rows.length, closed, errors };
+        const result = {
+            processed: due.rows.length + byPlan.processed,
+            closed: closed + byPlan.closed,
+            errors: errors + byPlan.errors
+        };
         log.info('HR automatic attendance review tick', {
             businessContext: DEFAULT_BUSINESS_CONTEXT,
             ...result,
-            lockedPeriods,
-            changedBeforeLock: result.processed - closed - errors - lockedPeriods
+            closedByPlan: byPlan.closed,
+            leftForReview: byPlan.leftForReview,
+            lockedPeriods: lockedPeriods + byPlan.lockedPeriods,
+            changedBeforeLock: due.rows.length - closed - (errors) - lockedPeriods
         });
         if (errors) {
             const failure = new Error(`checkHrAutoClose failed for ${errors} record(s)`);

@@ -4,7 +4,7 @@
  */
 const router = require('express').Router();
 const { pool } = require('../db');
-const { requireRole, ANY_ROLE } = require('../middleware/auth');
+const { requireAction } = require('../middleware/auth');
 const { createLogger } = require('../utils/logger');
 const { buildTaskOwnerMatch } = require('../services/taskPolicy');
 const {
@@ -106,7 +106,7 @@ async function completeAchievementAndAward({ userId, username, achievement, prog
 }
 
 // GET /api/achievements — my achievements with progress
-router.get('/', requireRole(...ANY_ROLE), async (req, res) => {
+router.get('/', requireAction('gamification.play'), async (req, res) => {
     try {
         const result = await pool.query(`
             SELECT a.*, ua.progress, ua.completed, ua.completed_at, ua.times_completed
@@ -142,7 +142,7 @@ router.get('/', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // GET /api/achievements/catalog — all achievements (for display)
-router.get('/catalog', requireRole(...ANY_ROLE), async (req, res) => {
+router.get('/catalog', requireAction('gamification.play'), async (req, res) => {
     try {
         const result = await pool.query(
             'SELECT * FROM achievements WHERE is_active = true ORDER BY category, rarity DESC LIMIT 500'
@@ -167,7 +167,7 @@ router.get('/catalog', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // POST /api/achievements/check — check and award achievements
-router.post('/check', requireRole(...ANY_ROLE), async (req, res) => {
+router.post('/check', requireAction('gamification.play'), async (req, res) => {
     try {
         const userId = req.user.id;
         const awarded = [];
@@ -295,7 +295,7 @@ router.post('/check', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // POST /api/achievements/award — manual award (admin only)
-router.post('/award', requireRole('admin', 'creator', 'director'), async (req, res) => {
+router.post('/award', requireAction('gamification.manage'), async (req, res) => {
     const { user_id, achievement_code } = req.body;
     if (!user_id || !achievement_code) {
         return res.status(400).json({ error: 'user_id та achievement_code обов\'язкові' });

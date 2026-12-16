@@ -4,7 +4,7 @@
 const router = require('express').Router();
 const { pool } = require('../db');
 const { stripTags, sanitizeArray } = require('../utils/sanitize');
-const { requireRole, authenticateToken } = require('../middleware/auth');
+const { requireAction, authenticateToken } = require('../middleware/auth');
 const { createLogger } = require('../utils/logger');
 
 const log = createLogger('BusinessCards');
@@ -116,7 +116,7 @@ router.get('/:id', async (req, res) => {
 });
 
 // POST /api/business-cards — create
-router.post('/', requireRole('creator', 'director', 'vice_director', 'art_director'), async (req, res) => {
+router.post('/', requireAction('business_cards.manage'), async (req, res) => {
     try {
         const { slug, title, category, short_description, full_description, target_audience,
                 key_features, price_info, price_details, photo_urls, video_urls, instagram_refs,
@@ -151,7 +151,7 @@ router.post('/', requireRole('creator', 'director', 'vice_director', 'art_direct
 });
 
 // PUT /api/business-cards/:id — update
-router.put('/:id', requireRole('creator', 'director', 'vice_director', 'art_director'), async (req, res) => {
+router.put('/:id', requireAction('business_cards.manage'), async (req, res) => {
     try {
         const { title, category, short_description, full_description, target_audience,
                 key_features, price_info, price_details, photo_urls, video_urls, instagram_refs,
@@ -190,7 +190,7 @@ router.put('/:id', requireRole('creator', 'director', 'vice_director', 'art_dire
 });
 
 // DELETE /api/business-cards/:id
-router.delete('/:id', requireRole('creator', 'director'), async (req, res) => {
+router.delete('/:id', requireAction('business_cards.delete'), async (req, res) => {
     try {
         const result = await pool.query('DELETE FROM business_cards WHERE id = $1 RETURNING id', [req.params.id]);
         if (!result.rows.length) return res.status(404).json({ success: false, error: 'Картку не знайдено' });
@@ -202,7 +202,7 @@ router.delete('/:id', requireRole('creator', 'director'), async (req, res) => {
 });
 
 // PUT /api/business-cards/social-rules/:platform — update platform rules
-router.put('/social-rules/:platform', requireRole('creator', 'director', 'art_director'), async (req, res) => {
+router.put('/social-rules/:platform', requireAction('business_cards.social_rules.manage'), async (req, res) => {
     try {
         const { max_text_length, media_required, hashtag_limit, tone, formatting_rules,
                 image_ratio, video_max_seconds, default_hashtags, hashtag_placement } = req.body;

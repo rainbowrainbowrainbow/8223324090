@@ -4,7 +4,7 @@
  */
 const router = require('express').Router();
 const { pool } = require('../db');
-const { requireAction, requireMinRole, authenticateToken } = require('../middleware/auth');
+const { requireAction, authenticateToken } = require('../middleware/auth');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const { createLogger } = require('../utils/logger');
 

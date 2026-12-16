@@ -4,13 +4,13 @@
  */
 const router = require('express').Router();
 const { pool } = require('../db');
-const { requireRole, ANY_ROLE } = require('../middleware/auth');
+const { requireAction } = require('../middleware/auth');
 const { createLogger } = require('../utils/logger');
 const log = createLogger('Notes');
 function getTaskEngine() { return require('../services/taskEngine'); }
 
 // GET /api/notes
-router.get('/', requireRole(...ANY_ROLE), async (req, res) => {
+router.get('/', requireAction('notes.use'), async (req, res) => {
     try {
         const userId = req.user.id || req.user.userId;
         const userRole = req.user.role || '';
@@ -34,7 +34,7 @@ router.get('/', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // POST /api/notes
-router.post('/', requireRole(...ANY_ROLE), async (req, res) => {
+router.post('/', requireAction('notes.use'), async (req, res) => {
     const { title, content, color, is_shared, visible_to_depts, channel_id } = req.body;
     const noteText = content || title || '';
     if (!noteText.trim()) return res.status(400).json({ error: 'text обов\'язковий' });
@@ -55,7 +55,7 @@ router.post('/', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // PUT /api/notes/:id
-router.put('/:id', requireRole(...ANY_ROLE), async (req, res) => {
+router.put('/:id', requireAction('notes.use'), async (req, res) => {
     const { title, content, color } = req.body;
     try {
         const result = await pool.query(
@@ -73,7 +73,7 @@ router.put('/:id', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // DELETE /api/notes/:id
-router.delete('/:id', requireRole(...ANY_ROLE), async (req, res) => {
+router.delete('/:id', requireAction('notes.use'), async (req, res) => {
     try {
         const result = await pool.query(
             'DELETE FROM quick_notes WHERE id = $1 AND user_id = $2 RETURNING id',
@@ -88,7 +88,7 @@ router.delete('/:id', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // PUT /api/notes/:id/pin
-router.put('/:id/pin', requireRole(...ANY_ROLE), async (req, res) => {
+router.put('/:id/pin', requireAction('notes.use'), async (req, res) => {
     try {
         const result = await pool.query(
             'UPDATE quick_notes SET pinned = NOT pinned, updated_at = NOW() WHERE id = $1 AND user_id = $2 RETURNING pinned',
@@ -107,7 +107,7 @@ router.put('/:id/pin', requireRole(...ANY_ROLE), async (req, res) => {
 // ============================================================
 
 // POST /api/notes/meeting — create meeting note
-router.post('/meeting', requireRole(...ANY_ROLE), async (req, res) => {
+router.post('/meeting', requireAction('notes.use'), async (req, res) => {
     try {
         const { title, summary, content, meetingDate, durationMinutes, participants, channelId, actionItems } = req.body;
         if (!title || !meetingDate) {
@@ -144,7 +144,7 @@ router.post('/meeting', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // GET /api/notes/meetings — list meetings
-router.get('/meetings', requireRole(...ANY_ROLE), async (req, res) => {
+router.get('/meetings', requireAction('notes.use'), async (req, res) => {
     try {
         const result = await pool.query(`
             SELECT m.*, u.name AS created_by_name,
@@ -163,7 +163,7 @@ router.get('/meetings', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // GET /api/notes/meeting/:id — meeting details with action items
-router.get('/meeting/:id', requireRole(...ANY_ROLE), async (req, res) => {
+router.get('/meeting/:id', requireAction('notes.use'), async (req, res) => {
     try {
         const meeting = await pool.query('SELECT * FROM meeting_notes WHERE id = $1', [req.params.id]);
         if (meeting.rows.length === 0) return res.status(404).json({ error: 'Зустріч не знайдено' });
@@ -183,7 +183,7 @@ router.get('/meeting/:id', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // POST /api/notes/meeting/:id/create-tasks — create tasks from action items
-router.post('/meeting/:id/create-tasks', requireRole(...ANY_ROLE), async (req, res) => {
+router.post('/meeting/:id/create-tasks', requireAction('notes.use'), async (req, res) => {
     let client;
     const afterCommit = [];
     try {

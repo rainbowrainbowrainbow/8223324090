@@ -10,7 +10,7 @@ const https   = require('https');
 const { pool }  = require('../db');
 const { uploadFromUrl, makeFilename } = require('../services/imageStorage');
 const { callUnifiedChatCompletion } = require('../services/ai-config');
-const { requireRole, requireAction, authenticateToken } = require('../middleware/auth');
+const { requireAction, authenticateToken } = require('../middleware/auth');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
 const { createLogger } = require('../utils/logger');
 const log = createLogger('Catalogs');
@@ -70,7 +70,7 @@ function getKieJobRecord(taskId) {
 }
 
 // ─── Catalog definitions ─────────────────────────────────────
-router.get('/definitions', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.get('/definitions', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const defs = await pool.query(
             `SELECT * FROM catalog_definitions
@@ -95,7 +95,7 @@ router.get('/definitions', requireRole('admin', 'creator', 'director', 'art_dire
     }
 });
 
-router.post('/definitions', requireRole('admin', 'creator', 'director'), async (req, res) => {
+router.post('/definitions', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const { id, name, emoji, description, aiStyle, hasSubcategories, hasSizes, sortOrder } = req.body;
         if (!id || !name) return res.status(400).json({ error: 'id та name required' });
@@ -122,7 +122,7 @@ router.post('/definitions', requireRole('admin', 'creator', 'director'), async (
     }
 });
 
-router.post('/definitions/:id/subcategories', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.post('/definitions/:id/subcategories', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const { name, sortOrder } = req.body;
         if (!name) return res.status(400).json({ error: 'name required' });
@@ -179,7 +179,7 @@ router.get('/items/:id', async (req, res) => {
     }
 });
 
-router.post('/items', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.post('/items', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const { catalogId, subcategory, name, description, price, imageUrl, extraData } = req.body;
         if (!catalogId) return res.status(400).json({ error: 'catalogId required' });
@@ -199,7 +199,7 @@ router.post('/items', requireRole('admin', 'creator', 'director', 'art_director'
     }
 });
 
-router.patch('/items/:id', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.patch('/items/:id', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const { name, description, price, imageUrl, subcategory, status, extraData } = req.body;
         const COLS = {
@@ -227,7 +227,7 @@ router.patch('/items/:id', requireRole('admin', 'creator', 'director', 'art_dire
     }
 });
 
-router.delete('/items/:id', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.delete('/items/:id', requireAction('catalogs.manage'), async (req, res) => {
     try {
         await pool.query(
             "UPDATE catalog_items SET status = 'archived', updated_at = NOW() WHERE id = $1",
@@ -239,7 +239,7 @@ router.delete('/items/:id', requireRole('admin', 'creator', 'director', 'art_dir
     }
 });
 
-router.post('/items/:id/restore', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.post('/items/:id/restore', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const r = await pool.query(
             "UPDATE catalog_items SET status = 'active', updated_at = NOW() WHERE id = $1 RETURNING *",
@@ -255,7 +255,7 @@ router.post('/items/:id/restore', requireRole('admin', 'creator', 'director', 'a
 // ─── Image generation (Kie.ai) ──────────────────────────────
 const DEFAULT_AI_STYLE = 'colorful illustration, white background, vibrant colors, professional, no text';
 
-router.post('/generate-image', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.post('/generate-image', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const { name, catalogId, subcategory, customPrompt } = req.body;
         if (!name && !customPrompt) return res.status(400).json({ error: 'name required' });
@@ -287,7 +287,7 @@ router.post('/generate-image', requireRole('admin', 'creator', 'director', 'art_
     }
 });
 
-router.get('/generate-image/:taskId', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.get('/generate-image/:taskId', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const taskId = normalizeKieTaskId(req.params.taskId);
         const r = await getKieJobRecord(taskId);
@@ -304,7 +304,7 @@ router.get('/generate-image/:taskId', requireRole('admin', 'creator', 'director'
 });
 
 // POST /api/catalogs/generate-image-from-ref — Image-to-Image using reference
-router.post('/generate-image-from-ref', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.post('/generate-image-from-ref', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const { referenceUrl, prompt, catalogId } = req.body;
         if (!referenceUrl) return res.status(400).json({ error: 'referenceUrl is required' });
@@ -333,7 +333,7 @@ router.post('/generate-image-from-ref', requireRole('admin', 'creator', 'directo
     }
 });
 
-router.post('/batch-generate', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.post('/batch-generate', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const { catalogId } = req.body;
         const conds  = ["ci.status = 'active'", 'ci.image_url IS NULL'];
@@ -370,7 +370,7 @@ router.post('/batch-generate', requireRole('admin', 'creator', 'director', 'art_
     }
 });
 
-router.post('/apply-image', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.post('/apply-image', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const { itemId, taskId } = req.body;
         const normalizedTaskId = normalizeKieTaskId(taskId);
@@ -398,7 +398,7 @@ router.post('/apply-image', requireRole('admin', 'creator', 'director', 'art_dir
     }
 });
 
-router.get('/kie-balance', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.get('/kie-balance', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const r = await kieRequest('GET', '/api/v1/chat/credit');
         res.json({ success: true, balance: r?.data || 0 });
@@ -409,7 +409,7 @@ router.get('/kie-balance', requireRole('admin', 'creator', 'director', 'art_dire
 const _tr = {'а':'a','б':'b','в':'v','г':'h','ґ':'g','д':'d','е':'e','є':'ye','ж':'zh','з':'z','и':'y','і':'i','ї':'yi','й':'y','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'u','ф':'f','х':'kh','ц':'ts','ч':'ch','ш':'sh','щ':'shch','ь':'','ю':'yu','я':'ya'};
 function _transliterate(text) { return text.split('').map(c => _tr[c.toLowerCase()] || c).join(''); }
 
-router.post('/:catalogId/generate-cover', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.post('/:catalogId/generate-cover', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const { catalogId } = req.params;
         const { customPrompt } = req.body;
@@ -434,7 +434,7 @@ router.post('/:catalogId/generate-cover', requireRole('admin', 'creator', 'direc
     }
 });
 
-router.post('/:catalogId/apply-cover', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.post('/:catalogId/apply-cover', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const { catalogId } = req.params;
         const { taskId } = req.body;
@@ -461,7 +461,7 @@ router.post('/:catalogId/apply-cover', requireRole('admin', 'creator', 'director
 });
 
 // ─── Telegram share ──────────────────────────────────────────
-router.post('/items/:id/telegram', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.post('/items/:id/telegram', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const { targetChatId, caption: extraCaption } = req.body;
         const { sendTelegramPhoto, sendTelegramMessage, getConfiguredChatId } = require('../services/telegram');
@@ -485,7 +485,7 @@ router.post('/items/:id/telegram', requireRole('admin', 'creator', 'director', '
 });
 
 // ─── Price suggestion ────────────────────────────────────────
-router.post('/suggest-price', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.post('/suggest-price', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const { catalogId, subcategory, complexity } = req.body;
         const conds  = ["catalog_id = $1", "status = 'active'", "price > 0"];
@@ -514,7 +514,7 @@ router.post('/suggest-price', requireRole('admin', 'creator', 'director', 'art_d
 });
 
 // ─── Publish (transaction) ───────────────────────────────────
-router.post('/publish', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.post('/publish', requireAction('catalogs.manage'), async (req, res) => {
     const { catalogId, subcategory, name, description, price, imageUrl, extraData,
             createTask: doTask = true, createPrice: doPrice = true } = req.body;
     if (!catalogId || !name?.trim())
@@ -568,7 +568,7 @@ router.post('/publish', requireRole('admin', 'creator', 'director', 'art_directo
 });
 
 // ─── Demand stats ────────────────────────────────────────────
-router.get('/demand-stats', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.get('/demand-stats', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const { catalogId } = req.query;
         let query, params = [];
@@ -645,7 +645,7 @@ router.put('/settings/:catalogId', requireAction('manage_settings'), async (req,
     } catch (err) { res.status(500).json({ success: false, error: 'Internal server error' }); }
 });
 
-router.post('/analyze-trends', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.post('/analyze-trends', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const { catalogId = 'pinyata', region = 'Київ' } = req.body;
         const catRow = await pool.query('SELECT name FROM catalog_definitions WHERE id = $1', [catalogId]);
@@ -686,7 +686,7 @@ router.post('/analyze-trends', requireRole('admin', 'creator', 'director', 'art_
     }
 });
 
-router.patch('/trend/:id', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.patch('/trend/:id', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const { status, generatedItemId } = req.body;
         if (!['approved', 'rejected'].includes(status))
@@ -704,7 +704,7 @@ router.patch('/trend/:id', requireRole('admin', 'creator', 'director', 'art_dire
 // ═══════════════════════════════════════════════
 
 // PUT /api/catalogs/:id — update catalog definition (cover image, etc.)
-router.put('/:id', requireRole('admin', 'creator', 'director'), async (req, res) => {
+router.put('/:id', requireAction('catalogs.manage'), async (req, res) => {
     const { name, description, emoji, ai_style, background_url, cover_url, image_url, is_active } = req.body;
     try {
         const sets = [];
@@ -736,7 +736,7 @@ router.put('/:id', requireRole('admin', 'creator', 'director'), async (req, res)
 });
 
 // DELETE /api/catalogs/:id — delete catalog and all its pages
-router.delete('/:id', requireRole('admin', 'creator', 'director'), async (req, res) => {
+router.delete('/:id', requireAction('catalogs.manage'), async (req, res) => {
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
@@ -775,7 +775,7 @@ router.get('/:catalogId/pages', async (req, res) => {
 });
 
 // POST /api/catalogs/:catalogId/pages — create new page
-router.post('/:catalogId/pages', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.post('/:catalogId/pages', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const { title, subtitle, description, price, priceLabel, price_label, imageUrl, image_url, backgroundUrl, background_url, details, detail, product_id } = req.body;
         if (!title?.trim()) return res.status(400).json({ error: 'title required' });
@@ -800,7 +800,7 @@ router.post('/:catalogId/pages', requireRole('admin', 'creator', 'director', 'ar
 });
 
 // PUT /api/catalogs/:catalogId/pages/:pageNumber — update page (insert image!)
-router.put('/:catalogId/pages/:pageNumber', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.put('/:catalogId/pages/:pageNumber', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const { title, subtitle, description, price, priceLabel, price_label, imageUrl, image_url, backgroundUrl, background_url, details, detail, product_id } = req.body;
         const sets = [], vals = [req.params.catalogId, parseInt(req.params.pageNumber)];
@@ -844,7 +844,7 @@ router.put('/:catalogId/pages/:pageNumber', requireRole('admin', 'creator', 'dir
 });
 
 // DELETE /api/catalogs/:catalogId/pages/:pageNumber
-router.delete('/:catalogId/pages/:pageNumber', requireRole('admin', 'creator', 'director'), async (req, res) => {
+router.delete('/:catalogId/pages/:pageNumber', requireAction('catalogs.manage'), async (req, res) => {
     try {
         await pool.query(
             'DELETE FROM catalog_pages WHERE catalog_id=$1 AND page_number=$2',
@@ -858,7 +858,7 @@ router.delete('/:catalogId/pages/:pageNumber', requireRole('admin', 'creator', '
 });
 
 // POST /api/catalogs/:catalogId/reorder — swap two page numbers
-router.post('/:catalogId/reorder', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.post('/:catalogId/reorder', requireAction('catalogs.manage'), async (req, res) => {
     const client = await pool.connect();
     try {
         const { from, to } = req.body;
@@ -883,7 +883,7 @@ router.post('/:catalogId/reorder', requireRole('admin', 'creator', 'director', '
 });
 
 // POST /api/catalogs/:catalogId/public-link — generate public sharing token
-router.post('/:catalogId/public-link', requireRole('admin', 'creator', 'director', 'manager'), async (req, res) => {
+router.post('/:catalogId/public-link', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const catalogId = req.params.catalogId;
         const crypto = require('crypto');
@@ -903,7 +903,7 @@ router.post('/:catalogId/public-link', requireRole('admin', 'creator', 'director
 });
 
 // POST /api/catalogs/:catalogId/pages/:pageNumber/duplicate — duplicate a page
-router.post('/:catalogId/pages/:pageNumber/duplicate', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {
+router.post('/:catalogId/pages/:pageNumber/duplicate', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const catalogId = req.params.catalogId;
         const pageNumber = parseInt(req.params.pageNumber);
@@ -937,7 +937,7 @@ router.get('/:catalogId/automations', authenticateToken, async (req, res) => {
 });
 
 // POST /api/catalogs/:catalogId/automations
-router.post('/:catalogId/automations', requireRole('admin', 'creator', 'director', 'manager'), async (req, res) => {
+router.post('/:catalogId/automations', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const { name, description, triggerType, assignedRole } = req.body;
         if (!name) return res.status(400).json({ error: 'name required' });
@@ -950,7 +950,7 @@ router.post('/:catalogId/automations', requireRole('admin', 'creator', 'director
 });
 
 // POST /api/catalogs/:catalogId/automations/:id/run — create task from automation
-router.post('/:catalogId/automations/:id/run', requireRole('admin', 'creator', 'director', 'manager'), async (req, res) => {
+router.post('/:catalogId/automations/:id/run', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const auto = await pool.query('SELECT * FROM catalog_automations WHERE id=$1 AND catalog_id=$2', [req.params.id, req.params.catalogId]);
         if (!auto.rowCount) return res.status(404).json({ error: 'Automation not found' });
@@ -973,7 +973,7 @@ router.post('/:catalogId/automations/:id/run', requireRole('admin', 'creator', '
 });
 
 // DELETE /api/catalogs/:catalogId/automations/:id
-router.delete('/:catalogId/automations/:id', requireRole('admin', 'creator', 'director'), async (req, res) => {
+router.delete('/:catalogId/automations/:id', requireAction('catalogs.manage'), async (req, res) => {
     try {
         await pool.query('UPDATE catalog_automations SET is_active=false WHERE id=$1 AND catalog_id=$2', [req.params.id, req.params.catalogId]);
         res.json({ success: true });
@@ -982,7 +982,7 @@ router.delete('/:catalogId/automations/:id', requireRole('admin', 'creator', 'di
 
 // ─── Bulk image generation ──────────────────────────────
 // POST /api/catalogs/:catalogId/bulk-generate-images
-router.post('/:catalogId/bulk-generate-images', requireRole('admin', 'creator', 'director', 'art_director'), async (req, res) => {
+router.post('/:catalogId/bulk-generate-images', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const pages = await pool.query(
             "SELECT * FROM catalog_pages WHERE catalog_id=$1 AND is_active=true AND (image_url IS NULL OR image_url='') AND page_number > 0 ORDER BY page_number",

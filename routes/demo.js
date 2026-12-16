@@ -5,7 +5,7 @@
 const router = require('express').Router();
 const jwt = require('jsonwebtoken');
 const { pool } = require('../db');
-const { canUseAction, requireAction, requireRole } = require('../middleware/auth');
+const { canUseAction, requireAction } = require('../middleware/auth');
 const { createLogger } = require('../utils/logger');
 
 const { JWT_SECRET } = require('../middleware/auth');
@@ -112,7 +112,7 @@ router.get('/scenarios/:id', async (req, res) => {
 });
 
 // POST /api/demo/scenarios — Create scenario (admin)
-router.post('/scenarios', requireRole('admin'), async (req, res) => {
+router.post('/scenarios', requireAction('demo.manage'), async (req, res) => {
     try {
         const { code, title, description, category, steps, duration_minutes, icon } = req.body;
         if (!code || !title || !category) {
@@ -135,7 +135,7 @@ router.post('/scenarios', requireRole('admin'), async (req, res) => {
 });
 
 // PUT /api/demo/scenarios/:id — Update scenario (admin)
-router.put('/scenarios/:id', requireRole('admin'), async (req, res) => {
+router.put('/scenarios/:id', requireAction('demo.manage'), async (req, res) => {
     try {
         const { title, description, category, steps, duration_minutes, icon, is_active } = req.body;
         const result = await pool.query(
@@ -163,7 +163,7 @@ router.put('/scenarios/:id', requireRole('admin'), async (req, res) => {
 });
 
 // DELETE /api/demo/scenarios/:id (admin)
-router.delete('/scenarios/:id', requireRole('admin'), async (req, res) => {
+router.delete('/scenarios/:id', requireAction('demo.manage'), async (req, res) => {
     try {
         await pool.query('DELETE FROM demo_scenarios WHERE id = $1', [req.params.id]);
         res.json({ success: true });
@@ -248,7 +248,7 @@ router.put('/sessions/:id', async (req, res) => {
 });
 
 // GET /api/demo/sessions — List sessions (admin)
-router.get('/sessions', requireRole('admin'), async (req, res) => {
+router.get('/sessions', requireAction('demo.manage'), async (req, res) => {
     try {
         const result = await pool.query(`
             SELECT ds.*, s.title AS scenario_title, s.icon AS scenario_icon
@@ -314,7 +314,7 @@ router.get('/overview', async (req, res) => {
 });
 
 // POST /api/demo/toggle — Enable/disable demo mode (admin)
-router.post('/toggle', requireRole('admin'), requireAction('manage_settings'), async (req, res) => {
+router.post('/toggle', requireAction('demo.manage'), requireAction('manage_settings'), async (req, res) => {
     try {
         const { enabled } = req.body;
         await pool.query(

@@ -4,12 +4,12 @@
  */
 const router = require('express').Router();
 const { pool } = require('../db');
-const { requireRole, ANY_ROLE } = require('../middleware/auth');
+const { requireAction } = require('../middleware/auth');
 const { createLogger } = require('../utils/logger');
 const log = createLogger('Room');
 
 // GET /api/room — my room (auto-create)
-router.get('/', requireRole(...ANY_ROLE), async (req, res) => {
+router.get('/', requireAction('gamification.play'), async (req, res) => {
     try {
         let room = await pool.query('SELECT * FROM user_rooms WHERE user_id = $1', [req.user.id]);
         if (room.rows.length === 0) {
@@ -47,7 +47,7 @@ router.get('/', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // GET /api/room/:userId — visit another user's room
-router.get('/:userId', requireRole(...ANY_ROLE), async (req, res) => {
+router.get('/:userId', requireAction('gamification.play'), async (req, res) => {
     const userId = parseInt(req.params.userId);
     if (!userId) return res.status(400).json({ error: 'Невірний userId' });
 
@@ -101,7 +101,7 @@ router.get('/:userId', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // PUT /api/room/decorate — change wallpaper, floor, or layout
-router.put('/decorate', requireRole(...ANY_ROLE), async (req, res) => {
+router.put('/decorate', requireAction('gamification.play'), async (req, res) => {
     const { wallpaper_item_id, floor_item_id, layout, mood } = req.body;
 
     try {
@@ -155,7 +155,7 @@ router.put('/decorate', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // PUT /api/room/move — move furniture item to grid position
-router.put('/move', requireRole(...ANY_ROLE), async (req, res) => {
+router.put('/move', requireAction('gamification.play'), async (req, res) => {
     const { item_id, row, col } = req.body;
     if (item_id === undefined || row === undefined || col === undefined) {
         return res.status(400).json({ error: 'item_id, row, col обов\'язкові' });
@@ -186,7 +186,7 @@ router.put('/move', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // GET /api/room/visitors/list — recent visitors
-router.get('/visitors/list', requireRole(...ANY_ROLE), async (req, res) => {
+router.get('/visitors/list', requireAction('gamification.play'), async (req, res) => {
     try {
         const visitors = await pool.query(`
             SELECT DISTINCT ON (rv.visitor_user_id)

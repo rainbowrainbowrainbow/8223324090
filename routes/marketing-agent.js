@@ -3,7 +3,7 @@
  */
 const router = require('express').Router();
 const { pool } = require('../db');
-const { requireRole, authenticateToken } = require('../middleware/auth');
+const { requireAction, authenticateToken } = require('../middleware/auth');
 const { createLogger } = require('../utils/logger');
 const agent = require('../lib/marketing-agent');
 
@@ -12,7 +12,7 @@ const log = createLogger('MarketingAPI');
 router.use(authenticateToken);
 
 // POST /api/marketing-agent/generate-plan
-router.post('/generate-plan', requireRole('creator', 'director', 'vice_director', 'art_director', 'marketer'), async (req, res) => {
+router.post('/generate-plan', requireAction('marketing.ai.generate'), async (req, res) => {
     try {
         const { week, year, platforms, topics } = req.body;
         if (!week || !year) return res.status(400).json({ success: false, error: 'Тиждень і рік обовʼязкові' });
@@ -29,7 +29,7 @@ router.post('/generate-plan', requireRole('creator', 'director', 'vice_director'
 });
 
 // POST /api/marketing-agent/generate-post
-router.post('/generate-post', requireRole('creator', 'director', 'vice_director', 'art_director', 'marketer'), async (req, res) => {
+router.post('/generate-post', requireAction('marketing.ai.generate'), async (req, res) => {
     try {
         const { slug, platform, scheduled_at } = req.body;
         if (!slug || !platform) return res.status(400).json({ success: false, error: 'slug і platform обовʼязкові' });
@@ -43,7 +43,7 @@ router.post('/generate-post', requireRole('creator', 'director', 'vice_director'
 });
 
 // POST /api/marketing-agent/regenerate/:id
-router.post('/regenerate/:id', requireRole('creator', 'director', 'vice_director', 'art_director', 'marketer'), async (req, res) => {
+router.post('/regenerate/:id', requireAction('marketing.ai.generate'), async (req, res) => {
     try {
         const post = await agent.regeneratePost(parseInt(req.params.id));
         res.json({ success: true, data: post });
@@ -54,7 +54,7 @@ router.post('/regenerate/:id', requireRole('creator', 'director', 'vice_director
 });
 
 // POST /api/marketing-agent/publish/:id
-router.post('/publish/:id', requireRole('creator', 'director', 'vice_director', 'art_director'), async (req, res) => {
+router.post('/publish/:id', requireAction('marketing.publish'), async (req, res) => {
     try {
         const result = await agent.publishPost(parseInt(req.params.id));
         res.json({ success: true, ...result });
@@ -65,7 +65,7 @@ router.post('/publish/:id', requireRole('creator', 'director', 'vice_director', 
 });
 
 // POST /api/marketing-agent/publish-scheduled (cron trigger)
-router.post('/publish-scheduled', requireRole('creator', 'director'), async (req, res) => {
+router.post('/publish-scheduled', requireAction('marketing.publish_scheduled'), async (req, res) => {
     try {
         const results = await agent.publishScheduled();
         res.json({ success: true, data: results, count: results.length });

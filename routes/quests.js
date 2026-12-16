@@ -4,7 +4,7 @@
  */
 const router = require('express').Router();
 const { pool } = require('../db');
-const { requireRole, ANY_ROLE } = require('../middleware/auth');
+const { requireAction } = require('../middleware/auth');
 const { createLogger } = require('../utils/logger');
 const {
     taskKpiCompletedSql,
@@ -43,7 +43,7 @@ function hashCode(str) {
 }
 
 // GET /api/quests/daily — today's quests with progress
-router.get('/daily', requireRole(...ANY_ROLE), async (req, res) => {
+router.get('/daily', requireAction('gamification.play'), async (req, res) => {
     try {
         const allQuests = await pool.query('SELECT * FROM daily_quests ORDER BY id LIMIT 200');
         const todayIds = getTodayQuestIds(allQuests.rows, req.user.id);
@@ -92,7 +92,7 @@ router.get('/daily', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // POST /api/quests/claim/:questId — claim reward
-router.post('/claim/:questId', requireRole(...ANY_ROLE), async (req, res) => {
+router.post('/claim/:questId', requireAction('gamification.play'), async (req, res) => {
     const questId = parseInt(req.params.questId);
     if (!questId) return res.status(400).json({ error: 'Невірний questId' });
 
@@ -197,7 +197,7 @@ async function updateQuestProgress(userId, questType, increment = 1) {
 // --- Titles API ---
 
 // GET /api/quests/titles — all titles + user's earned titles
-router.get('/titles', requireRole(...ANY_ROLE), async (req, res) => {
+router.get('/titles', requireAction('gamification.play'), async (req, res) => {
     try {
         const [definitions, earned, profile] = await Promise.all([
             pool.query('SELECT * FROM title_definitions ORDER BY id LIMIT 500'),
@@ -224,7 +224,7 @@ router.get('/titles', requireRole(...ANY_ROLE), async (req, res) => {
 });
 
 // PUT /api/quests/titles/set — set active title
-router.put('/titles/set', requireRole(...ANY_ROLE), async (req, res) => {
+router.put('/titles/set', requireAction('gamification.play'), async (req, res) => {
     const { title_code } = req.body;
 
     try {
@@ -334,7 +334,7 @@ async function checkTitles(userId) {
 }
 
 // POST /api/quests/check-titles — check and award new titles
-router.post('/check-titles', requireRole(...ANY_ROLE), async (req, res) => {
+router.post('/check-titles', requireAction('gamification.play'), async (req, res) => {
     try {
         const newTitles = await checkTitles(req.user.id);
         res.json({ newTitles });

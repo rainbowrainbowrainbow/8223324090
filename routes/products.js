@@ -4,7 +4,7 @@
 const router = require('express').Router();
 const crypto = require('crypto');
 const { pool } = require('../db');
-const { requireRole, authenticateToken } = require('../middleware/auth');
+const { authenticateToken } = require('../middleware/auth');
 const { requireAction } = require('../middleware/auth');
 const { createWriteRateLimiter } = require('../middleware/rateLimit');
 const { createLogger } = require('../utils/logger');
@@ -2213,7 +2213,7 @@ router.post('/:id/menu-image/operation/:operationId/use-recovered', productMenuI
         }
     });
 
-router.post('/:id/menu-image/operation/reconcile', productMenuImageReviewRateLimit, requireRole('creator'), async (req, res) => {
+router.post('/:id/menu-image/operation/reconcile', productMenuImageReviewRateLimit, requireAction('products.menu_image.reconcile'), async (req, res) => {
     // Platform authority must come from the freshly loaded account, not a
     // supplementary business role or a role asserted in an old token.
     if (req.user?.platformRole !== 'creator') return res.status(403).json({ success: false, error: 'Insufficient permissions' });

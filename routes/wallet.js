@@ -4,7 +4,7 @@
  */
 const router = require('express').Router();
 const { pool } = require('../db');
-const { requireRole, ANY_ROLE } = require('../middleware/auth');
+const { requireAction } = require('../middleware/auth');
 const { createLogger } = require('../utils/logger');
 const log = createLogger('Wallet');
 
@@ -33,7 +33,7 @@ async function recordWalletTransaction(client, userId, amount, type, description
 }
 
 // GET /api/wallet — current user balance
-router.get('/', requireRole(...ANY_ROLE), async (req, res) => {
+router.get('/', requireAction('gamification.play'), async (req, res) => {
     try {
         let wallet = await pool.query('SELECT * FROM game_wallets WHERE user_id = $1', [req.user.id]);
         if (wallet.rows.length === 0) {
@@ -73,7 +73,7 @@ router.get('/', requireRole(...ANY_ROLE), async (req, res) => {
 // POST /api/wallet/daily-login — claim daily login reward
 const DAILY_REWARDS = [10, 15, 20, 25, 30, 40, 50];
 
-router.post('/daily-login', requireRole(...ANY_ROLE), async (req, res) => {
+router.post('/daily-login', requireAction('gamification.play'), async (req, res) => {
     let client;
     try {
         client = await pool.connect();
@@ -191,7 +191,7 @@ function parseWalletHistoryInteger(value) {
 }
 
 // GET /api/wallet/history — transaction history
-router.get('/history', requireRole(...ANY_ROLE), async (req, res) => {
+router.get('/history', requireAction('gamification.play'), async (req, res) => {
     try {
         const parsedLimit = parseWalletHistoryInteger(req.query.limit);
         const limit = parsedLimit > 0 ? Math.min(parsedLimit, 50) : 20;
@@ -235,7 +235,7 @@ function walletPositiveInteger(value) {
     return Number.isSafeInteger(number) && number > 0 && number <= 2147483647 ? number : null;
 }
 
-router.post('/transfer', requireRole(...ANY_ROLE), async (req, res) => {
+router.post('/transfer', requireAction('gamification.play'), async (req, res) => {
     const to_user_id = walletPositiveInteger(req.body?.to_user_id);
     const amount = walletPositiveInteger(req.body?.amount);
     if (to_user_id === null || amount === null) {

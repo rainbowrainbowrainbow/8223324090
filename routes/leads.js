@@ -24,7 +24,7 @@ const crypto = require('crypto');
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
 const { notifyNewLead } = require('../services/leadNotifier');
-const { authenticateToken, canUseAction, requireAction, requirePageCapability, requireRole } = require('../middleware/auth');
+const { authenticateToken, canUseAction, requireAction, requirePageCapability } = require('../middleware/auth');
 const { resolveCapability } = require('../services/accountAccessPolicy');
 const { resolveLeadConversationContext } = require('../services/leadConversationResolver');
 const {
@@ -4679,7 +4679,7 @@ router.delete('/:id', requireAction('leads.manage'), async (req, res) => {
 // A plain list outside the park sales funnel, ready to move to another CRM.
 // These are requests for the Event Genix platform itself, so they belong to
 // the platform owner: only `creator` reads them, park managers get 403.
-router.get('/product-requests', requireRole('creator'), async (req, res) => {
+router.get('/product-requests', requireAction('leads.product_requests.view'), async (req, res) => {
     try {
         const result = await pool.query(
             `SELECT id, client_name, phone, package_label, park_name, contact_method,

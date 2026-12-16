@@ -72,7 +72,7 @@ const {
     saveGuardianSettings
 } = require('../services/ai-config');
 
-const { requireRole, requireMinRole, requireAction, authenticateToken } = require('../middleware/auth');
+const { requireAction, authenticateToken } = require('../middleware/auth');
 const { isSafeSettingReadKey } = require('../services/settingsAccessPolicy');
 const log = createLogger('Settings');
 const parkDarProductionAttestationLimiter = createWriteRateLimiter('park-dar-production-attestation', {
@@ -285,7 +285,6 @@ router.get('/health/deep', async (req, res) => {
 // v39.8: Security — require authentication for remaining endpoints
 router.use(authenticateToken);
 
-const CHAT_SETTINGS_ROLES = ['creator', 'director'];
 const requireSettingsManagement = requireAction('manage_settings');
 function requireSettingReadAccess(req, res, next) {
     if (isSafeSettingReadKey(req.params?.key)) return next();
@@ -303,7 +302,7 @@ function auditChatSettings(req, target, details) {
 }
 
 // v0.55.1: Dedicated chat/AI/integration/guardian settings surface.
-router.get('/settings/chat', requireRole(...CHAT_SETTINGS_ROLES), requireSettingsManagement, async (req, res) => {
+router.get('/settings/chat', requireAction('settings.advanced.manage'), requireSettingsManagement, async (req, res) => {
     try {
         res.json(await getChatSettingsBundle());
     } catch (err) {
@@ -312,7 +311,7 @@ router.get('/settings/chat', requireRole(...CHAT_SETTINGS_ROLES), requireSetting
     }
 });
 
-router.get('/settings/ai/providers', requireRole(...CHAT_SETTINGS_ROLES), requireSettingsManagement, async (req, res) => {
+router.get('/settings/ai/providers', requireAction('settings.advanced.manage'), requireSettingsManagement, async (req, res) => {
     try {
         res.json(await getAIProviderDiagnostics());
     } catch (err) {
@@ -321,7 +320,7 @@ router.get('/settings/ai/providers', requireRole(...CHAT_SETTINGS_ROLES), requir
     }
 });
 
-router.put('/settings/chat', requireRole(...CHAT_SETTINGS_ROLES), requireSettingsManagement, async (req, res) => {
+router.put('/settings/chat', requireAction('settings.advanced.manage'), requireSettingsManagement, async (req, res) => {
     try {
         const body = req.body || {};
         if (body.chatAi) await saveChatAISettings(body.chatAi);
@@ -337,7 +336,7 @@ router.put('/settings/chat', requireRole(...CHAT_SETTINGS_ROLES), requireSetting
     }
 });
 
-router.get('/settings/chat/ai', requireRole(...CHAT_SETTINGS_ROLES), requireSettingsManagement, async (req, res) => {
+router.get('/settings/chat/ai', requireAction('settings.advanced.manage'), requireSettingsManagement, async (req, res) => {
     try {
         res.json(publicAIConfig(await getUnifiedAIConfig({ scope: 'chat_ai' })));
     } catch (err) {
@@ -346,7 +345,7 @@ router.get('/settings/chat/ai', requireRole(...CHAT_SETTINGS_ROLES), requireSett
     }
 });
 
-router.put('/settings/chat/ai', requireRole(...CHAT_SETTINGS_ROLES), requireSettingsManagement, async (req, res) => {
+router.put('/settings/chat/ai', requireAction('settings.advanced.manage'), requireSettingsManagement, async (req, res) => {
     try {
         await saveChatAISettings(req.body || {});
         auditChatSettings(req, 'chat_ai', {
@@ -362,7 +361,7 @@ router.put('/settings/chat/ai', requireRole(...CHAT_SETTINGS_ROLES), requireSett
     }
 });
 
-router.post('/settings/chat/ai/test', requireRole(...CHAT_SETTINGS_ROLES), requireSettingsManagement, async (req, res) => {
+router.post('/settings/chat/ai/test', requireAction('settings.advanced.manage'), requireSettingsManagement, async (req, res) => {
     try {
         const result = await testUnifiedAIConfig({
             scope: 'chat_ai',
@@ -375,7 +374,7 @@ router.post('/settings/chat/ai/test', requireRole(...CHAT_SETTINGS_ROLES), requi
     }
 });
 
-router.get('/settings/chat/integrations', requireRole(...CHAT_SETTINGS_ROLES), requireSettingsManagement, async (req, res) => {
+router.get('/settings/chat/integrations', requireAction('settings.advanced.manage'), requireSettingsManagement, async (req, res) => {
     try {
         res.json(await getStoredIntegrationsSettings());
     } catch (err) {
@@ -384,7 +383,7 @@ router.get('/settings/chat/integrations', requireRole(...CHAT_SETTINGS_ROLES), r
     }
 });
 
-router.put('/settings/chat/integrations', requireRole(...CHAT_SETTINGS_ROLES), requireSettingsManagement, async (req, res) => {
+router.put('/settings/chat/integrations', requireAction('settings.advanced.manage'), requireSettingsManagement, async (req, res) => {
     try {
         const settings = await saveIntegrationsSettings(req.body || {});
         auditChatSettings(req, 'chat_integrations', settings);
@@ -395,7 +394,7 @@ router.put('/settings/chat/integrations', requireRole(...CHAT_SETTINGS_ROLES), r
     }
 });
 
-router.get('/settings/chat/guardian', requireRole(...CHAT_SETTINGS_ROLES), requireSettingsManagement, async (req, res) => {
+router.get('/settings/chat/guardian', requireAction('settings.advanced.manage'), requireSettingsManagement, async (req, res) => {
     try {
         const [settings, ai] = await Promise.all([
             getStoredGuardianSettings(),
@@ -408,7 +407,7 @@ router.get('/settings/chat/guardian', requireRole(...CHAT_SETTINGS_ROLES), requi
     }
 });
 
-router.put('/settings/chat/guardian', requireRole(...CHAT_SETTINGS_ROLES), requireSettingsManagement, async (req, res) => {
+router.put('/settings/chat/guardian', requireAction('settings.advanced.manage'), requireSettingsManagement, async (req, res) => {
     try {
         const settings = await saveGuardianSettings(req.body || {});
         auditChatSettings(req, 'guardian_ai', {
@@ -428,7 +427,7 @@ router.put('/settings/chat/guardian', requireRole(...CHAT_SETTINGS_ROLES), requi
     }
 });
 
-router.get('/stats/:dateFrom/:dateTo', requireRole('creator', 'director'), requireAction('view_revenue'), async (req, res) => {
+router.get('/stats/:dateFrom/:dateTo', requireAction('settings.advanced.manage'), requireAction('view_revenue'), async (req, res) => {
     try {
         const { dateFrom, dateTo } = req.params;
         if (!validateDate(dateFrom) || !validateDate(dateTo)) {
@@ -660,7 +659,7 @@ router.get('/business/cabinet', async (req, res) => {
     }
 });
 
-router.put('/business/cabinet', requireRole('creator', 'director'), requireSettingsManagement, async (req, res) => {
+router.put('/business/cabinet', requireAction('settings.advanced.manage'), requireSettingsManagement, async (req, res) => {
     try {
         const scope = resolveBusinessScope(req);
         if (!requireWritableBusinessScope(req, res, scope)) return;
@@ -718,7 +717,7 @@ router.get('/settings/:key', requireSettingReadAccess, async (req, res) => {
     }
 });
 
-router.post('/settings', requireRole('creator', 'director'), requireSettingsManagement, async (req, res) => {
+router.post('/settings', requireAction('settings.advanced.manage'), requireSettingsManagement, async (req, res) => {
     try {
         const { key, value } = req.body;
         if (!key || !validateSettingKey(key)) {
@@ -745,7 +744,7 @@ router.post('/settings', requireRole('creator', 'director'), requireSettingsMana
 });
 
 // v33.3: PUT /api/settings/language — dedicated language endpoint
-router.put('/settings/language', requireRole('creator', 'director'), requireSettingsManagement, async (req, res) => {
+router.put('/settings/language', requireAction('settings.advanced.manage'), requireSettingsManagement, async (req, res) => {
     try {
         const { value } = req.body;
         if (!['uk', 'en'].includes(value)) {
@@ -892,7 +891,7 @@ function bookingTaskRuleHandler(handler, { writable = false } = {}) {
     };
 }
 
-router.get('/booking-task-rules', requireRole('creator', 'director'), requireSettingsManagement, bookingTaskRuleHandler(async (req, res, context) => {
+router.get('/booking-task-rules', requireAction('settings.advanced.manage'), requireSettingsManagement, bookingTaskRuleHandler(async (req, res, context) => {
     const [document, products, professions, legacyRules, eventRules, lastTasks] = await Promise.all([
         readBookingTaskRules(pool, context),
         pool.query(`SELECT id, name, category FROM products
@@ -918,7 +917,7 @@ router.get('/booking-task-rules', requireRole('creator', 'director'), requireSet
     res.json({ success: true, ...document, rules, products: products.rows, professions: professions.rows, sources });
 }));
 
-router.put('/booking-task-rules', requireRole('creator', 'director'), requireSettingsManagement, bookingTaskRuleHandler(async (req, res, context) => {
+router.put('/booking-task-rules', requireAction('settings.advanced.manage'), requireSettingsManagement, bookingTaskRuleHandler(async (req, res, context) => {
     const { id, expectedRevision, rule } = req.body || {};
     if (rule?.operation === BOOKING_DAY_OPERATION && rule.state !== 'paused') {
         const candidate = normalizeBookingTaskRule(rule, context);
@@ -935,7 +934,7 @@ router.put('/booking-task-rules', requireRole('creator', 'director'), requireSet
     res.json({ success: true, ...saved });
 }));
 
-router.get('/booking-task-rules/history', requireRole('creator', 'director'), requireSettingsManagement, bookingTaskRuleHandler(async (req, res, context) => {
+router.get('/booking-task-rules/history', requireAction('settings.advanced.manage'), requireSettingsManagement, bookingTaskRuleHandler(async (req, res, context) => {
     const { before } = req.query;
     if (before !== undefined && (typeof before !== 'string' || !/^[1-9]\d{0,17}$/.test(before))) {
         return res.status(400).json({ success: false, code: 'BOOKING_DAY_HISTORY_CURSOR_INVALID' });
@@ -943,14 +942,14 @@ router.get('/booking-task-rules/history', requireRole('creator', 'director'), re
     res.json({ success: true, ...await listBookingDayTaskRuns(pool, context, before || null) });
 }));
 
-router.get('/booking-task-rules/bookings', requireRole('creator', 'director'), requireSettingsManagement, bookingTaskRuleHandler(async (req, res, context) => {
+router.get('/booking-task-rules/bookings', requireAction('settings.advanced.manage'), requireSettingsManagement, bookingTaskRuleHandler(async (req, res, context) => {
     const search = typeof req.query.q === 'string' ? req.query.q.trim() : '';
     if (search.length < 2 || search.length > 80) return res.json({ success: true, bookings: [] });
     const bookings = await searchRuleBookings(pool, { businessContext: context, actor: req.user, search });
     res.json({ success: true, bookings });
 }));
 
-router.post('/booking-task-rules/link', requireRole('creator', 'director'), requireSettingsManagement, bookingTaskRuleHandler(async (req, res, context) => {
+router.post('/booking-task-rules/link', requireAction('settings.advanced.manage'), requireSettingsManagement, bookingTaskRuleHandler(async (req, res, context) => {
     const { operation, bookingId, keep, merge } = req.body || {};
     const result = await reviewBookingActionLink(pool, {
         businessContext: context, operation, bookingId, keep, merge, actor: req.user
@@ -958,7 +957,7 @@ router.post('/booking-task-rules/link', requireRole('creator', 'director'), requ
     res.json({ success: true, ...result });
 }, { writable: true }));
 
-router.post('/booking-task-rules/preview', requireRole('creator', 'director'), requireSettingsManagement, bookingTaskRuleHandler(async (req, res, context) => {
+router.post('/booking-task-rules/preview', requireAction('settings.advanced.manage'), requireSettingsManagement, bookingTaskRuleHandler(async (req, res, context) => {
     const { id, bookingId, rule } = req.body || {};
     if (typeof bookingId !== 'string' || !bookingId.trim() || bookingId.length > 50) {
         return res.status(400).json({ success: false, code: 'BOOKING_TASK_RULE_BOOKING_REQUIRED' });
@@ -1000,7 +999,7 @@ function automationRuleJson(value, array) {
     return parsed;
 }
 
-router.get('/automation-rules', requireRole('creator', 'director'), requireSettingsManagement, checkLegacyRuleScope, async (req, res) => {
+router.get('/automation-rules', requireAction('settings.advanced.manage'), requireSettingsManagement, checkLegacyRuleScope, async (req, res) => {
     try {
         const result = await pool.query(
             `SELECT automation_rules.*, ${legacyConfigBusinessSql('trigger_condition')} AS business_context
@@ -1016,7 +1015,7 @@ router.get('/automation-rules', requireRole('creator', 'director'), requireSetti
     }
 });
 
-router.post('/automation-rules', requireRole('creator', 'director'), requireSettingsManagement, checkLegacyRuleScope, async (req, res) => {
+router.post('/automation-rules', requireAction('settings.advanced.manage'), requireSettingsManagement, checkLegacyRuleScope, async (req, res) => {
     try {
         const { name, trigger_type, trigger_condition, actions, days_before } = req.body;
         if (!name || !trigger_condition || !actions) {
@@ -1041,7 +1040,7 @@ router.post('/automation-rules', requireRole('creator', 'director'), requireSett
     }
 });
 
-router.put('/automation-rules/:id', requireRole('creator', 'director'), requireSettingsManagement, checkLegacyRuleScope, async (req, res) => {
+router.put('/automation-rules/:id', requireAction('settings.advanced.manage'), requireSettingsManagement, checkLegacyRuleScope, async (req, res) => {
     try {
         const { id } = req.params;
         const { name, trigger_type, trigger_condition, actions, days_before, is_active } = req.body;
@@ -1067,7 +1066,7 @@ router.put('/automation-rules/:id', requireRole('creator', 'director'), requireS
     }
 });
 
-router.delete('/automation-rules/:id', requireRole('creator', 'director'), requireSettingsManagement, checkLegacyRuleScope, async (req, res) => {
+router.delete('/automation-rules/:id', requireAction('settings.advanced.manage'), requireSettingsManagement, checkLegacyRuleScope, async (req, res) => {
     try {
         await pool.query(`DELETE FROM automation_rules WHERE id = $1 AND ${legacyConfigBusinessSql('trigger_condition')} = $2`,
             [req.params.id, req.legacyRuleScope.activeContext]);
@@ -1079,7 +1078,7 @@ router.delete('/automation-rules/:id', requireRole('creator', 'director'), requi
 });
 
 // v17.9.0: System status — management-only comprehensive health dashboard
-router.get('/system-status', requireRole('creator', 'director'), requireSettingsManagement, async (req, res) => {
+router.get('/system-status', requireAction('settings.advanced.manage'), requireSettingsManagement, async (req, res) => {
     try {
         const startMs = Date.now();
 

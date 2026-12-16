@@ -4,7 +4,7 @@
 const router = require('express').Router();
 const { pool } = require('../db');
 const { stripTags, sanitizeArray } = require('../utils/sanitize');
-const { requireRole, authenticateToken } = require('../middleware/auth');
+const { requireAction, authenticateToken } = require('../middleware/auth');
 const { createLogger } = require('../utils/logger');
 
 const log = createLogger('Content');
@@ -130,7 +130,7 @@ router.put('/posts/:id', async (req, res) => {
 });
 
 // PUT /api/content/posts/:id/approve
-router.put('/posts/:id/approve', requireRole('creator', 'director', 'vice_director', 'art_director'), async (req, res) => {
+router.put('/posts/:id/approve', requireAction('content.posts.review'), async (req, res) => {
     try {
         const result = await pool.query(
             `UPDATE content_posts SET status = 'approved', approved_by = $1, approved_at = NOW(), updated_at = NOW()
@@ -147,7 +147,7 @@ router.put('/posts/:id/approve', requireRole('creator', 'director', 'vice_direct
 });
 
 // PUT /api/content/posts/:id/reject
-router.put('/posts/:id/reject', requireRole('creator', 'director', 'vice_director', 'art_director'), async (req, res) => {
+router.put('/posts/:id/reject', requireAction('content.posts.review'), async (req, res) => {
     try {
         const result = await pool.query(
             `UPDATE content_posts SET status = 'draft', notes = COALESCE($1, notes), updated_at = NOW()
@@ -282,7 +282,7 @@ router.get('/templates', async (req, res) => {
     }
 });
 
-router.post('/templates', requireRole('creator', 'director', 'art_director'), async (req, res) => {
+router.post('/templates', requireAction('content.templates.manage'), async (req, res) => {
     try {
         const { name, platform, topic, body_template, hashtags, media_type } = req.body;
         if (!name || !platform) return res.status(400).json({ success: false, error: 'Назва і платформа обовʼязкові' });
@@ -315,7 +315,7 @@ router.get('/accounts', async (req, res) => {
     }
 });
 
-router.put('/accounts/:platform', requireRole('creator', 'director'), async (req, res) => {
+router.put('/accounts/:platform', requireAction('content.accounts.manage'), async (req, res) => {
     try {
         const { account_name, account_id, is_connected, config } = req.body;
         const result = await pool.query(

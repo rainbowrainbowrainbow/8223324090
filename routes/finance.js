@@ -9,7 +9,7 @@ const router = require('express').Router();
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
 
-const { requireRole, requireAction } = require('../middleware/auth');
+const { requireAction } = require('../middleware/auth');
 const { publish } = require('../services/eventBus');
 const { getSalaryReport } = require('../services/payroll');
 const { normalizeFinanceTransactionAmount } = require('../utils/financeAmounts');
@@ -33,7 +33,7 @@ const FINANCE_BOOKING_REPORTING_SCOPE = 'finance-full-role'; // Intentional broa
 function _escH(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
 // RBAC: Finance access — creator, director, accountant only
-router.use(requireRole('creator', 'director', 'accountant'));
+router.use(requireAction('finance.access'));
 const FINANCE_MUTATION_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const requireFinanceRevenueView = requireAction('view_revenue');
 const requireFinanceExport = requireAction('finance.export');
@@ -1968,7 +1968,7 @@ router.get('/accounts', async (req, res) => {
     }
 });
 
-router.post('/accounts', requireRole('admin', 'senior_manager'), async (req, res) => {
+router.post('/accounts', requireAction('finance.accounts.manage'), async (req, res) => {
     try {
         const businessContext = requestFinanceBusinessContext(req, res);
         if (!businessContext) return;
@@ -2001,7 +2001,7 @@ router.post('/accounts', requireRole('admin', 'senior_manager'), async (req, res
     }
 });
 
-router.patch('/accounts/:id', requireRole('admin', 'senior_manager'), async (req, res) => {
+router.patch('/accounts/:id', requireAction('finance.accounts.manage'), async (req, res) => {
     try {
         const businessContext = requestFinanceBusinessContext(req, res);
         if (!businessContext) return;
@@ -2033,7 +2033,7 @@ router.patch('/accounts/:id', requireRole('admin', 'senior_manager'), async (req
     }
 });
 
-router.delete('/accounts/:id', requireRole('admin'), async (req, res) => {
+router.delete('/accounts/:id', requireAction('finance.accounts.manage'), async (req, res) => {
     try {
         const businessContext = requestFinanceBusinessContext(req, res);
         if (!businessContext) return;

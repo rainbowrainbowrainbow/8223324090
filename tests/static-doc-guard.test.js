@@ -135,6 +135,7 @@ describe('static documentation exposure guard', () => {
         const allowedRootDocs = new Set([
             'AGENTS.md',
             'CHANGELOG.md',
+            'CLAUDE.md',
             'DB_MIGRATION_GOVERNANCE.md',
             // Explicit owner-required operating handoff for the sequential EDU-READY package.
             'EDUCATION_READY_PACK_HANDOFF.md',

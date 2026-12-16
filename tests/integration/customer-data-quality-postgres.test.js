@@ -43,7 +43,7 @@ test('customer data quality SQL on real PostgreSQL', { timeout: 60000 }, async t
     pool = new Pool({ connectionString: fixtureUrl.href, connectionTimeoutMillis: 5000 });
     await pool.query(`
         CREATE TABLE customers (id INT PRIMARY KEY, name TEXT, phone TEXT, instagram TEXT, business_context TEXT,
-            total_bookings INT DEFAULT 0, total_spent INT DEFAULT 0, child_birthday DATE);
+            total_bookings INT DEFAULT 0, total_spent INT DEFAULT 0, child_birthday DATE, archived_at TIMESTAMPTZ, archived_by INTEGER);
     `);
     await pool.query(MIGRATION);
     await pool.query(MIGRATION); // idempotent

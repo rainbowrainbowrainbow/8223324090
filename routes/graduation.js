@@ -2174,6 +2174,7 @@ router.get('/customers/search', requireGraduationWork, async (req, res) => {
         const result = await pool.query(
             `SELECT id, name, phone, email FROM customers
              WHERE (name ILIKE $1 OR phone ILIKE $1)
+               AND archived_at IS NULL
                AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
              ORDER BY name LIMIT 10`,
             [`%${q}%`, businessContext]

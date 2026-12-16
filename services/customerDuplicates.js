@@ -58,6 +58,7 @@ function buildCustomerDuplicatesQuery({ businessContext = DEFAULT_BUSINESS_CONTE
                        ${instagramKeySql('c1.instagram')} AS ig_key
                 FROM customers c1
                 WHERE COALESCE(c1.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
+                  AND c1.archived_at IS NULL
             ), pairs AS (
                 SELECT a.id AS id1, b.id AS id2, 'phone' AS match_type, 1 AS priority
                 FROM scoped a

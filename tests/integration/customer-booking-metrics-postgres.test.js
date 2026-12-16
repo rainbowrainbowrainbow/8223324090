@@ -42,7 +42,7 @@ test('current booking metrics preserve arithmetic, dates, package ownership and 
         CREATE TABLE customers (
             id INT PRIMARY KEY, business_context TEXT, total_bookings INT,
             total_spent NUMERIC, first_visit DATE, last_visit DATE
-        );
+        , archived_at TIMESTAMPTZ, archived_by INTEGER);
         CREATE TABLE bookings (
             id TEXT PRIMARY KEY, customer_id INT, business_context TEXT,
             status TEXT, date VARCHAR(20), price NUMERIC, linked_to TEXT, extra_data JSONB

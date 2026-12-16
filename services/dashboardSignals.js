@@ -209,6 +209,7 @@ function overdueTaskSql(alias = 't', todaySql) {
 
 function coldLeadSql(alias = 'l') {
     return `COALESCE(${alias}.pipeline_stage, 'new') = 'new'
+        AND ${alias}.archived_at IS NULL
         AND COALESCE(${alias}.lead_type, 'quality') = 'quality'
         AND COALESCE(${alias}.last_contact_at, ${alias}.created_at) < NOW() - INTERVAL '${COLD_LEAD_HOURS} hours'`;
 }
@@ -943,6 +944,7 @@ async function buildLeadsNew(user, businessScope, options = {}) {
                COUNT(*) FILTER (WHERE l.created_at <= NOW() - INTERVAL '${STALE_LEAD_DAYS} days') OVER()::int AS stale_count
         FROM leads l
         WHERE COALESCE(l.pipeline_stage, 'new') = 'new'
+          AND l.archived_at IS NULL
           AND ${SALES_LEAD_TYPE_FILTER_SQL}
           ${business}
         ORDER BY l.created_at DESC

@@ -602,7 +602,7 @@ async function resolveOrCreateMaysternyaCustomer(client, booking) {
   if (!customer.name && !customer.phone && !booking.telegram.id && !booking.telegram.username) return null;
   if (customer.phone) {
     const existing = await client.query(
-      "SELECT id FROM customers WHERE phone = $1 AND COALESCE(business_context, 'event_genix') = $2 LIMIT 1",
+      "SELECT id FROM customers WHERE phone = $1 AND COALESCE(business_context, 'event_genix') = $2 AND archived_at IS NULL LIMIT 1",
       [customer.phone, MAYSTERNYA_CONTEXT]
     );
     if (existing.rows[0]?.id) return existing.rows[0].id;

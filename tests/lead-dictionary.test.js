@@ -220,7 +220,7 @@ test('rendered table rows show dictionary names for every stage, type and source
     for (const stage of LeadDictionary.STAGES) assert.ok(text.includes(stage.label), stage.label);
     for (const type of LeadDictionary.LEAD_TYPES) assert.ok(text.includes(type.label), type.label);
     assert.ok(text.includes('Прийшли особисто') && text.includes('Бендерога') && text.includes('Бот Майстерні'));
-    assert.ok(text.includes('Створити бронювання'));
+    assert.ok(text.includes('Забронювати'));
     for (const cell of tbody.querySelectorAll('.lead-col-source, .lead-col-type, .lead-col-stage')) {
         assert.doesNotMatch(cell.textContent, EMOJI);
     }

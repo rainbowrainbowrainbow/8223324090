@@ -33,7 +33,7 @@ function ui(t) {
         escapeHtml: value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]),
         customerPipelineStageMeta: () => ({ label: 'Новий', cls: 'new' }),
         pickCustomerHeaderBooking: () => null, customerHeaderBookingDetails: () => ({ title: 'Бронювань немає', meta: 'Історія порожня', muted: true }), customerInitials: () => 'TC',
-        canManageCustomerActions: () => false, canViewCustomerRevenue: () => false,
+        canManageCustomerActions: () => false, canCreateCustomer: () => false, canViewCustomerRevenue: () => false,
         isMaysternyaCustomerContext: () => false,
         syncCustomerPresentationUi() {}, renderCustomerExplainability() {}, renderCustomerFilterControls() {},
         getCustomerSourceBadgeKey: () => 'instagram', getCustomerSourceLabel: () => 'Instagram',

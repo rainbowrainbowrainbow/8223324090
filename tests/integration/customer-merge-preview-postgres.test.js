@@ -29,8 +29,8 @@ test('merge reference preview uses real PostgreSQL without changing customer dat
     await pool.query(`
         CREATE TABLE customers (id INT PRIMARY KEY, name TEXT, phone TEXT, instagram TEXT,
             child_name TEXT, child_birthday DATE, social_identities JSONB DEFAULT '[]', business_context TEXT,
-            lead_id INT, total_bookings INT DEFAULT 88, total_spent INT DEFAULT 99999, loyalty_tier_id INT, birthday_discount_used DATE);
-        CREATE TABLE leads (id INT PRIMARY KEY, business_context TEXT);
+            lead_id INT, total_bookings INT DEFAULT 88, total_spent INT DEFAULT 99999, loyalty_tier_id INT, birthday_discount_used DATE, archived_at TIMESTAMPTZ, archived_by INTEGER);
+        CREATE TABLE leads (id INT PRIMARY KEY, business_context TEXT, archived_at TIMESTAMPTZ, archived_by INTEGER);
         CREATE TABLE bookings (id VARCHAR(50) PRIMARY KEY, customer_id INT REFERENCES customers(id) ON DELETE SET NULL,
             business_context TEXT, date VARCHAR(20), price INT, linked_to VARCHAR(50), status TEXT);
         CREATE TABLE conversations (id INT PRIMARY KEY, customer_id INT REFERENCES customers(id), lead_id INT REFERENCES leads(id), business_context TEXT);

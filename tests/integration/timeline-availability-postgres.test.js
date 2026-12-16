@@ -110,7 +110,7 @@ test('actual availability HTTP routes hide private details while preserving busy
         }
 
         await pool.query(`
-            CREATE TABLE customers (id INT PRIMARY KEY, business_context TEXT, name TEXT);
+            CREATE TABLE customers (id INT PRIMARY KEY, business_context TEXT, name TEXT, archived_at TIMESTAMPTZ, archived_by INTEGER);
             CREATE TABLE banquet_groups (id TEXT PRIMARY KEY, business_context TEXT, status TEXT,
                 primary_booking_id TEXT, customer_id INT);
             CREATE TABLE banquet_group_bookings (booking_id TEXT, business_context TEXT, group_id TEXT, role TEXT);

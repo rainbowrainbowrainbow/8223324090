@@ -557,7 +557,7 @@ test('deleting a pinned sound is refused with 409 until it is unpinned', async t
         id: authPath, filename: authPath, loaded: true,
         exports: {
             authenticateToken: (req, _res, next) => { req.user = { id: 1, role: 'admin' }; next(); },
-            requireRole: () => (_req, _res, next) => next(),
+            requireAction: () => (_req, _res, next) => next(),
         },
     };
     delete require.cache[routePath];

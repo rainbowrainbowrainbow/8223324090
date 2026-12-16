@@ -56,9 +56,9 @@ test('live multi-segment QA guard accepts only explicit marker-bound disposable 
 
 test('live QA API helper is creator/director-only, marker guarded, atomic, and read-verifiable', () => {
     const route = read('routes', 'hr.js');
-    assert.match(route, /router\.get\('\/qa\/multi-segment\/capabilities', requireRole\('creator', 'director'\)/);
-    assert.match(route, /router\.post\('\/qa\/multi-segment\/attendance', requireRole\('creator', 'director'\)/);
-    assert.match(route, /router\.delete\('\/qa\/multi-segment\/:runId', requireRole\('creator', 'director'\)/);
+    assert.match(route, /router\.get\('\/qa\/multi-segment\/capabilities', requireAction\('hr\.qa\.multi_segment\.run'\)/);
+    assert.match(route, /router\.post\('\/qa\/multi-segment\/attendance', requireAction\('hr\.qa\.multi_segment\.run'\)/);
+    assert.match(route, /router\.delete\('\/qa\/multi-segment\/:runId', requireAction\('hr\.qa\.multi_segment\.run'\)/);
     assert.match(route, /assertLiveQaConfirmation\(liveQaConfirmationFromRequest\(req\)\)/);
     assert.match(route, /loadLiveQaStaff\(client, staffId, runId, \{ forUpdate: true \}\)/);
     assert.match(route, /AT TIME ZONE 'Europe\/Kyiv'/);

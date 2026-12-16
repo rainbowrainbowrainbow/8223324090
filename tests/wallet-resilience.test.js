@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 function loadWallet(pool) {
     const replacements = {
         '../db': { pool },
-        '../middleware/auth': { ANY_ROLE: ['animator'], requireRole: () => (_req, _res, next) => next() },
+        '../middleware/auth': { requireAction: () => (_req, _res, next) => next() },
         '../utils/logger': { createLogger: () => ({ error() {} }) }
     };
     const saved = new Map();

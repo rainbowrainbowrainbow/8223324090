@@ -29,13 +29,13 @@ test('reporting and helper booking summaries reuse canonical booking visibility'
 
 test('stats center and settings fallback guards match reporting surface semantics', () => {
     const stats = read('routes/stats.js');
-    assert.match(stats, /router\.use\(allowAccountantPageRead\('\/reports', requireRole\('manager'\)\)\)/, 'stats API should be manager-up, not auth-only');
+    assert.match(stats, /router\.use\(allowAccountantPageRead\('\/reports', requireAction\('reports\.view'\)\)\)/, 'stats API should be manager-up, not auth-only');
 
     const center = read('routes/center.js');
     assert.match(center, /router\.use\(requirePageCapability\('\/center', \{ readOnlyRoles: \['accountant'\] \}\)\)/, 'center API should follow the /center page capability');
 
     const settings = read('routes/settings.js');
-    assert.match(settings, /router\.get\('\/stats\/:dateFrom\/:dateTo', requireRole\('creator', 'director'\)/, 'settings stats fallback should be settings-role guarded');
+    assert.match(settings, /router\.get\('\/stats\/:dateFrom\/:dateTo', requireAction\('settings\.advanced\.manage'\)/, 'settings stats fallback should be settings-role guarded');
 });
 
 test('scoped reporting caches include actor dimensions', () => {
@@ -50,7 +50,7 @@ test('scoped reporting caches include actor dimensions', () => {
 test('finance reporting remains explicitly privileged full-role', () => {
     const finance = read('routes/finance.js');
     assert.match(finance, /FINANCE_BOOKING_REPORTING_SCOPE = 'finance-full-role'/, 'finance broad semantics should be explicit');
-    assert.match(finance, /requireRole\('creator', 'director', 'accountant'\)/, 'finance should stay restricted to finance-privileged roles');
+    assert.match(finance, /requireAction\('finance\.access'\)/, 'finance should stay restricted to finance-privileged roles');
 });
 
 test('finance page access mirrors the finance-privileged backend route', () => {

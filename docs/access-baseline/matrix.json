@@ -750,6 +750,191 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": false
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -775,6 +960,21 @@
         },
         {
           "capability": "page:/afisha",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
           "before": false,
           "after": true
         }
@@ -1529,11 +1729,211 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": false
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
         {
           "capability": "page:/training",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
           "before": false,
           "after": true
         }
@@ -2288,11 +2688,211 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": false
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
         {
           "capability": "page:/training",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
           "before": false,
           "after": true
         }
@@ -3047,11 +3647,211 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": false
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
         {
           "capability": "page:/training",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
           "before": false,
           "after": true
         }
@@ -3806,11 +4606,211 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": false
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
         {
           "capability": "page:/training",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
           "before": false,
           "after": true
         }
@@ -4565,11 +5565,211 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": false
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
         {
           "capability": "page:/training",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
           "before": false,
           "after": true
         }
@@ -5324,6 +6524,191 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": false
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -5344,6 +6729,21 @@
         },
         {
           "capability": "action:hr.staff.blacklist.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
           "before": false,
           "after": true
         }
@@ -6098,6 +7498,191 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": false
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -6133,6 +7718,21 @@
         },
         {
           "capability": "action:dashboard.widget.exceptions",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
           "before": false,
           "after": true
         }
@@ -6887,6 +8487,191 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": false
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -6902,6 +8687,21 @@
         },
         {
           "capability": "action:dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
           "before": false,
           "after": true
         }
@@ -7656,11 +9456,211 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": false
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
         {
           "capability": "page:/training",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
           "before": false,
           "after": true
         }
@@ -8415,6 +10415,191 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": false
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -8440,6 +10625,21 @@
         },
         {
           "capability": "action:dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
           "before": false,
           "after": true
         }
@@ -9194,6 +11394,191 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": false
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -9204,6 +11589,21 @@
         },
         {
           "capability": "page:/training",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
           "before": false,
           "after": true
         }
@@ -9958,6 +12358,191 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": false
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -9993,6 +12578,21 @@
         },
         {
           "capability": "action:dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
           "before": false,
           "after": true
         }
@@ -10747,6 +13347,191 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": false
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -10767,6 +13552,31 @@
         },
         {
           "capability": "action:dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.subtasks.manage",
           "before": false,
           "after": true
         }
@@ -11521,6 +14331,191 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": false
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -11556,6 +14551,31 @@
         },
         {
           "capability": "action:dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.subtasks.manage",
           "before": false,
           "after": true
         }
@@ -12310,6 +15330,191 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": false
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -12410,6 +15615,66 @@
         },
         {
           "capability": "action:dashboard.widget.exceptions",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:catalogs.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:demo.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:sound.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:sound.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.subtasks.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:finance.accounts.manage",
           "before": false,
           "after": true
         }
@@ -13164,6 +16429,191 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": true
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -13254,6 +16704,61 @@
         },
         {
           "capability": "action:team.announcements.publish",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:catalogs.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:demo.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:sound.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.subtasks.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:finance.accounts.manage",
           "before": false,
           "after": true
         }
@@ -14008,6 +17513,191 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": false
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -14058,6 +17748,61 @@
         },
         {
           "capability": "action:dashboard.widget.team_online",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:catalogs.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:demo.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:sound.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.subtasks.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:finance.accounts.manage",
           "before": false,
           "after": true
         }
@@ -14812,6 +18557,191 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": false
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -14862,6 +18792,76 @@
         },
         {
           "capability": "action:dashboard.widget.exceptions",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:catalogs.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:demo.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:sound.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.subtasks.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:marketing.ai.generate",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:omnichannel.lead_assistant.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:leads.substitution.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:finance.accounts.manage",
           "before": false,
           "after": true
         }
@@ -15616,6 +19616,191 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": false
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -15691,6 +19876,96 @@
         },
         {
           "capability": "action:dashboard.widget.content_pipeline",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:catalogs.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:demo.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:sound.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:sound.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.subtasks.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:business_cards.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:business_cards.social_rules.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:content.posts.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:content.templates.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:marketing.ai.generate",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:marketing.publish",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:finance.accounts.manage",
           "before": false,
           "after": true
         }
@@ -16445,6 +20720,191 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": false
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -16530,6 +20990,66 @@
         },
         {
           "capability": "action:dashboard.widget.content_pipeline",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:catalogs.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:demo.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:sound.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.subtasks.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:finance.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:finance.accounts.manage",
           "before": false,
           "after": true
         }
@@ -17284,6 +21804,191 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": false
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -17394,6 +22099,111 @@
         },
         {
           "capability": "action:dashboard.widget.content_pipeline",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:catalogs.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:demo.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:sound.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:sound.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.subtasks.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:analytics.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:reports.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.work_queue.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:omnichannel.connections.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:omnichannel.lead_assistant.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:omnichannel.replies.supervise",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:leads.substitution.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:support.retention.run",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:workers.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:finance.accounts.manage",
           "before": false,
           "after": true
         }
@@ -18148,6 +22958,191 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": false
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -18268,6 +23263,116 @@
         },
         {
           "capability": "action:dashboard.widget.content_pipeline",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:catalogs.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:demo.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:sound.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:sound.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.subtasks.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:scripts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:analytics.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:reports.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.work_queue.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:omnichannel.connections.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:omnichannel.lead_assistant.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:omnichannel.replies.supervise",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:leads.substitution.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:support.retention.run",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:workers.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:finance.accounts.manage",
           "before": false,
           "after": true
         }
@@ -19022,6 +24127,191 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": false
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -19167,6 +24457,136 @@
         },
         {
           "capability": "action:dashboard.widget.operations",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:catalogs.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:demo.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:sound.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:sound.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.subtasks.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:business_cards.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:content.posts.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:marketing.ai.generate",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:marketing.publish",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:scripts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:analytics.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:reports.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.work_queue.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:omnichannel.connections.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:omnichannel.lead_assistant.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:omnichannel.replies.supervise",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:leads.substitution.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:support.retention.run",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:workers.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:finance.accounts.manage",
           "before": false,
           "after": true
         }
@@ -19921,6 +25341,191 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": false
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -20116,6 +25721,181 @@
         },
         {
           "capability": "action:dashboard.widget.operations",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:catalogs.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:demo.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:sound.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:sound.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.subtasks.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:backup.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:settings.advanced.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:hr.qa.multi_segment.run",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:business_cards.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:business_cards.delete",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:business_cards.social_rules.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:content.posts.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:content.templates.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:content.accounts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:marketing.ai.generate",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:marketing.publish",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:marketing.publish_scheduled",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:scripts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:analytics.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:reports.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.work_queue.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:omnichannel.connections.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:omnichannel.lead_assistant.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:omnichannel.replies.supervise",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:leads.substitution.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:support.retention.run",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:workers.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:finance.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:finance.accounts.manage",
           "before": false,
           "after": true
         }
@@ -20870,6 +26650,191 @@
           "action": "team.announcements.publish",
           "before": false,
           "after": true
+        },
+        {
+          "action": "notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "gamification.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "catalogs.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "demo.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "sound.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "sound.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.subtasks.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "backup.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "settings.advanced.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "hr.qa.multi_segment.run",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "business_cards.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "business_cards.delete",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "business_cards.social_rules.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "content.posts.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "content.templates.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "content.accounts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "marketing.ai.generate",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "marketing.publish",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "marketing.publish_scheduled",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "scripts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "analytics.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "reports.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "tasks.work_queue.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "omnichannel.connections.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "omnichannel.lead_assistant.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "omnichannel.replies.supervise",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "leads.substitution.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "support.retention.run",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "workers.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "finance.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "finance.accounts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "leads.product_requests.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": true
         }
       ],
       "changes": [
@@ -21085,6 +27050,191 @@
         },
         {
           "capability": "action:team.announcements.publish",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:notes.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.play",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:gamification.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:catalogs.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:demo.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:sound.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:sound.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.ai_tools.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.subtasks.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:backup.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:settings.advanced.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:hr.qa.multi_segment.run",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:business_cards.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:business_cards.delete",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:business_cards.social_rules.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:content.posts.review",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:content.templates.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:content.accounts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:marketing.ai.generate",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:marketing.publish",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:marketing.publish_scheduled",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:scripts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:analytics.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:reports.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.work_queue.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:omnichannel.connections.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:omnichannel.lead_assistant.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:omnichannel.replies.supervise",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:leads.substitution.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:support.retention.run",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:workers.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:finance.access",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:finance.accounts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:leads.product_requests.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:products.menu_image.reconcile",
           "before": false,
           "after": true
         }

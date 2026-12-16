@@ -287,7 +287,7 @@ describe('warehouse Telegram photo intake contract', () => {
         assert.match(route, /COALESCE\(wl\.name, ''\) ILIKE/);
         assert.match(route, /COALESCE\(c\.name, ''\) ILIKE/);
         assert.match(route, /LEFT JOIN warehouse_locations wl ON wl\.id = ws\.location_id/);
-        assert.match(contractorsRoute, /requireRole\('creator', 'director', 'vice_director', 'senior_manager', 'manager', 'admin'\)/);
+        assert.match(contractorsRoute, /requireAction\('warehouse\.procurement\.manage'\)/);
 
         assert.match(html, /id="addLocationBtn"/);
         assert.match(html, /id="locationForm"/);

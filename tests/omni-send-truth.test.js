@@ -1538,7 +1538,7 @@ describe('Communication Send Truth v1', () => {
         assert.match(server, /return await isTelegramInboxConnectionUsingToken\(TELEGRAM_BOT_TOKEN\)/);
         assert.doesNotMatch(server, /hasActiveTelegramInboxConnection/);
         assert.match(server, /Skipping legacy Telegram webhook auto-setup/);
-        assert.match(omniRoute, /requireMinRole\('manager'\)/);
+        assert.match(omniRoute, /requireAction\('omnichannel\.connections\.manage'\)/);
         assert.match(omniRoute, /\/accounts\/:channel\/test/);
         assert.match(omniRoute, /\/accounts\/:channel\/disconnect/);
         assert.match(omniRoute, /\/accounts\/telegram\/inbox\/test/);

@@ -182,7 +182,7 @@ test('report workflow and demo-mode settings fail closed in backend and UI', () 
     assert.match(reportsHtml, /id="reportApprovalWorkflow"[^>]*hidden[^>]*aria-hidden="true"/);
 
     assert.match(demoRoute, /if \(canUseAction\(req\.user, 'manage_settings'\)\) payload\.demoEnabled = demoEnabled;/);
-    assert.match(demoRoute, /router\.post\('\/toggle', requireRole\('admin'\), requireAction\('manage_settings'\)/);
+    assert.match(demoRoute, /router\.post\('\/toggle', requireAction\('demo\.manage'\), requireAction\('manage_settings'\)/);
     assert.match(demoPage, /function resolveManageSettingsAccess\(\)[\s\S]*lifecycle\?\.status === 'ready'[\s\S]*canAccess\('manage_settings'\) === true/);
     assert.match(demoPage, /if \(!canManageSettings\) \{[\s\S]{0,180}Недостатньо прав для зміни системних налаштувань/);
     assert.match(demoHtml, /class="demo-toggle-bar hidden"[^>]*id="demoToggleBar"[^>]*aria-hidden="true"/);

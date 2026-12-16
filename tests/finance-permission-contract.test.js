@@ -38,8 +38,8 @@ test('Finance mutation router guard is capability-based and keeps account/payrol
     assert.match(financeRoute, /const requireFinanceManagement = requireAction\('finance\.manage'\);/);
     assert.match(financeRoute, /FINANCE_MUTATION_METHODS\.has\(req\.method\)/);
     assert.match(financeRoute, /assertFinanceTransactionNotPayrollManaged/);
-    assert.match(financeRoute, /router\.post\('\/accounts', requireRole\('admin', 'senior_manager'\)/);
-    assert.match(financeRoute, /router\.delete\('\/accounts\/:id', requireRole\('admin'\)/);
+    assert.match(financeRoute, /router\.post\('\/accounts', requireAction\('finance\.accounts\.manage'\)/);
+    assert.match(financeRoute, /router\.delete\('\/accounts\/:id', requireAction\('finance\.accounts\.manage'\)/);
     assert.match(financePage, /function financeCanManageTransactions\(\)[\s\S]*finance\.manage/);
     assert.match(financePage, /addBtn\.style\.display = canManageTransactions \? '' : 'none'/);
     assert.doesNotMatch(financePage, /MANAGE_ROLES/);
@@ -547,8 +547,8 @@ test('revenue, settings, and booking summary guards are wired before sensitive w
     assert.match(bookingsRoute, /banquet-summary\.pdf', requireAction\('view_revenue'\), requireAction\('export_data'\)/);
     assert.match(settingsRoute, /const requireSettingsManagement = requireAction\('manage_settings'\);/);
     assert.match(settingsRoute, /function requireSettingReadAccess[\s\S]*isSafeSettingReadKey\(req\.params\?\.key\)[\s\S]*requireSettingsManagement/);
-    assert.match(settingsRoute, /router\.put\('\/business\/cabinet', requireRole\('creator', 'director'\), requireSettingsManagement/);
-    assert.match(settingsRoute, /router\.post\('\/settings', requireRole\('creator', 'director'\), requireSettingsManagement/);
+    assert.match(settingsRoute, /router\.put\('\/business\/cabinet', requireAction\('settings\.advanced\.manage'\), requireSettingsManagement/);
+    assert.match(settingsRoute, /router\.post\('\/settings', requireAction\('settings\.advanced\.manage'\), requireSettingsManagement/);
     assert.match(settingsRoute, /router\.get\('\/settings\/:key', requireSettingReadAccess/);
 });
 

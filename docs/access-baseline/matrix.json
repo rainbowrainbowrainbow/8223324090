@@ -502,6 +502,11 @@
           "after": false
         },
         {
+          "action": "tasks.bulk",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "tasks.delete",
           "before": false,
           "after": false
@@ -1281,6 +1286,11 @@
           "after": false
         },
         {
+          "action": "tasks.bulk",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "tasks.delete",
           "before": false,
           "after": false
@@ -2036,6 +2046,11 @@
         },
         {
           "action": "tasks.create",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.bulk",
           "before": false,
           "after": false
         },
@@ -2799,6 +2814,11 @@
           "after": false
         },
         {
+          "action": "tasks.bulk",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "tasks.delete",
           "before": false,
           "after": false
@@ -3554,6 +3574,11 @@
         },
         {
           "action": "tasks.create",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.bulk",
           "before": false,
           "after": false
         },
@@ -4317,6 +4342,11 @@
           "after": false
         },
         {
+          "action": "tasks.bulk",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "tasks.delete",
           "before": false,
           "after": false
@@ -5072,6 +5102,11 @@
         },
         {
           "action": "tasks.create",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.bulk",
           "before": false,
           "after": false
         },
@@ -5846,6 +5881,11 @@
         },
         {
           "action": "tasks.create",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "tasks.bulk",
           "before": false,
           "after": false
         },
@@ -6639,6 +6679,11 @@
           "after": false
         },
         {
+          "action": "tasks.bulk",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "tasks.delete",
           "before": false,
           "after": false
@@ -7408,6 +7453,11 @@
           "after": false
         },
         {
+          "action": "tasks.bulk",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "tasks.delete",
           "before": false,
           "after": false
@@ -8165,6 +8215,11 @@
           "action": "tasks.create",
           "before": false,
           "after": true
+        },
+        {
+          "action": "tasks.bulk",
+          "before": false,
+          "after": false
         },
         {
           "action": "tasks.delete",
@@ -8946,6 +9001,11 @@
           "after": false
         },
         {
+          "action": "tasks.bulk",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "tasks.delete",
           "before": false,
           "after": false
@@ -9708,6 +9768,11 @@
           "action": "tasks.create",
           "before": false,
           "after": true
+        },
+        {
+          "action": "tasks.bulk",
+          "before": false,
+          "after": false
         },
         {
           "action": "tasks.delete",
@@ -10499,6 +10564,11 @@
           "after": true
         },
         {
+          "action": "tasks.bulk",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "tasks.delete",
           "before": false,
           "after": false
@@ -11271,6 +11341,11 @@
           "action": "tasks.create",
           "before": true,
           "after": true
+        },
+        {
+          "action": "tasks.bulk",
+          "before": false,
+          "after": false
         },
         {
           "action": "tasks.delete",
@@ -12062,6 +12137,11 @@
           "after": true
         },
         {
+          "action": "tasks.bulk",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "tasks.delete",
           "before": true,
           "after": false
@@ -12340,6 +12420,11 @@
         },
         {
           "capability": "action:bookings.contacts.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.bulk",
           "before": false,
           "after": true
         },
@@ -12914,6 +12999,11 @@
           "action": "tasks.create",
           "before": true,
           "after": true
+        },
+        {
+          "action": "tasks.bulk",
+          "before": false,
+          "after": false
         },
         {
           "action": "tasks.delete",
@@ -13760,6 +13850,11 @@
           "after": true
         },
         {
+          "action": "tasks.bulk",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "tasks.delete",
           "before": true,
           "after": false
@@ -14564,6 +14659,11 @@
           "after": true
         },
         {
+          "action": "tasks.bulk",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "tasks.delete",
           "before": true,
           "after": false
@@ -15366,6 +15466,11 @@
           "action": "tasks.create",
           "before": true,
           "after": true
+        },
+        {
+          "action": "tasks.bulk",
+          "before": false,
+          "after": false
         },
         {
           "action": "tasks.delete",
@@ -16195,6 +16300,11 @@
           "action": "tasks.create",
           "before": true,
           "after": true
+        },
+        {
+          "action": "tasks.bulk",
+          "before": false,
+          "after": false
         },
         {
           "action": "tasks.delete",
@@ -17036,6 +17146,11 @@
           "after": true
         },
         {
+          "action": "tasks.bulk",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "tasks.delete",
           "before": true,
           "after": false
@@ -17309,6 +17424,11 @@
         },
         {
           "capability": "action:bookings.contacts.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.bulk",
           "before": false,
           "after": true
         },
@@ -17898,6 +18018,11 @@
           "action": "tasks.create",
           "before": true,
           "after": true
+        },
+        {
+          "action": "tasks.bulk",
+          "before": false,
+          "after": false
         },
         {
           "action": "tasks.delete",
@@ -18772,6 +18897,11 @@
           "action": "tasks.create",
           "before": true,
           "after": true
+        },
+        {
+          "action": "tasks.bulk",
+          "before": false,
+          "after": false
         },
         {
           "action": "tasks.delete",
@@ -19671,6 +19801,11 @@
           "action": "tasks.create",
           "before": true,
           "after": true
+        },
+        {
+          "action": "tasks.bulk",
+          "before": false,
+          "after": false
         },
         {
           "action": "tasks.delete",
@@ -20622,6 +20757,11 @@
           "after": true
         },
         {
+          "action": "tasks.bulk",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "tasks.delete",
           "before": true,
           "after": true
@@ -20905,6 +21045,11 @@
         },
         {
           "capability": "action:bookings.contacts.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:tasks.bulk",
           "before": false,
           "after": true
         },

@@ -302,6 +302,12 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
         sensitive: true,
         testFiles: ['tests/task-permissions-parity.test.js']
     }),
+    'tasks.bulk': actionContract('tasks.bulk', {
+        backendScenario: 'multi-id POST /api/tasks/bulk guard',
+        mutation: true,
+        sensitive: true,
+        testFiles: ['tests/task-bulk.test.js']
+    }),
     'tasks.delete': actionContract('tasks.delete', {
         backendScenario: 'task delete and duplicate cleanup route guards',
         mutation: true,

@@ -1,5 +1,5 @@
 const { getPermissions } = require('../config/roles');
-const { resolveCapability, ACTION_PERMISSIONS, normalizeRoleList } = require('./accountAccessPolicy');
+const { resolveCapability, ACTION_PERMISSIONS } = require('./accountAccessPolicy');
 
 // Compatibility metadata comes from the same registry as runtime decisions.
 const TASK_ROUTE_CAPABILITY_ROLES = Object.freeze({
@@ -13,12 +13,10 @@ const TASK_ROUTE_CAPABILITY_ACTIONS = Object.freeze({
     review: 'tasks.review'
 });
 
-// Mass (multi-task) actions. Owner decision 2026-12-16: exactly these roles; object checks
-// (canMutateTask) still limit which tasks each of them can change.
-const TASK_BULK_ROLES = Object.freeze(['creator', 'admin', 'manager']);
-
+// Mass (multi-task) actions: registry action tasks.bulk (owner decision TASK-BULK-01). Object checks
+// (canMutateTask) still limit which tasks each actor can change.
 function canBulkManageTasks(user) {
-    return normalizeRoleList(user || {}).some(role => TASK_BULK_ROLES.includes(role));
+    return Boolean(user) && resolveCapability(user, 'tasks.bulk', { type: 'action' }).allowed;
 }
 
 const ACTIVE_TASK_STATUS_SQL = "COALESCE(status, 'todo') NOT IN ('done','cancelled','archived')";
@@ -331,7 +329,6 @@ function taskOwnerState(task = {}) {
 
 module.exports = {
     ACTIVE_TASK_STATUS_SQL,
-    TASK_BULK_ROLES,
     canBulkManageTasks,
     TASK_ROUTE_CAPABILITY_ROLES,
     TASK_ROUTE_CAPABILITY_REASON_CODES,

@@ -2,7 +2,7 @@
 
 // Bulk task actions for POST /api/tasks/bulk.
 // Policy (owner decision 2026-12-16): a request with more than one distinct id is allowed
-// only to the roles in taskPolicy.TASK_BULK_ROLES (creator, admin, manager). Everyone else
+// with the registry action tasks.bulk (creator, admin, manager). Everyone else
 // works on one task at a time. Bulk actors get a per-task result list, not all-or-nothing.
 
 const { canBulkManageTasks } = require('./taskPolicy');

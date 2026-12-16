@@ -594,7 +594,7 @@ function overduePrepQuery(user, businessScope, today) {
         JOIN bookings b ON t.source_type = 'booking' AND t.source_id = b.id::text
         WHERE ${overdueTaskSql('t', '$1::date')}
           AND ${activeBookingStatusSql('b')}
-          AND ${bookingDateSql('b')} BETWEEN $1 AND $2
+          AND ${bookingDateSql('b')} BETWEEN $1::text AND $2::text
           ${taskVisibility}
           ${taskBusiness}
           ${bookingVisibility.sql} ${bookingBusiness}

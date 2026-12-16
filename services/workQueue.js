@@ -811,7 +811,7 @@ async function buildWorkQueue({
         user,
         'overdue',
         `CASE WHEN (${TASK_PERIOD_END_SQL}) IS NOT NULL THEN (${TASK_PERIOD_END_SQL}) < $1::date
-            ELSE (t.scheduled_end_at IS NOT NULL AND t.scheduled_end_at < NOW()) OR (t.scheduled_end_at IS NULL AND t.deadline IS NOT NULL AND t.deadline < NOW()) OR (t.scheduled_end_at IS NULL AND t.deadline IS NULL AND LEFT(COALESCE(t.date, ''), 10) < $1) END`,
+            ELSE (t.scheduled_end_at IS NOT NULL AND t.scheduled_end_at < NOW()) OR (t.scheduled_end_at IS NULL AND t.deadline IS NOT NULL AND t.deadline < NOW()) OR (t.scheduled_end_at IS NULL AND t.deadline IS NULL AND LEFT(COALESCE(t.date, ''), 10) < $1::text) END`,
         [todayStr],
         safeLimit,
         'task_due_overdue',

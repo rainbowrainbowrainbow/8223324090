@@ -125,7 +125,7 @@ test('dashboard event risk summary is visible-scope, explainable, and booking-li
         assert.match(prepQuery.text, /t\.source_type = 'booking'/);
         assert.match(prepQuery.text, /t\.source_id = b\.id::text/);
         assert.doesNotMatch(prepQuery.text, /category\s*=\s*'event'/i);
-        assert.match(prepQuery.text, /BETWEEN \$1 AND \$2/, 'overdue prep is bounded to today/upcoming bookings (D-10)');
+        assert.match(prepQuery.text, /BETWEEN \$1::text AND \$2::text/, 'overdue prep is bounded to today/upcoming bookings (D-10)');
         const unconfirmedQuery = queries.find(query => /= 'preliminary'/.test(query.text));
         assert.match(unconfirmedQuery.text, /linked_to/, 'unconfirmed counts parent bookings only');
         assert.match(unconfirmedQuery.text, /trusted_qa_run_entities/, 'unconfirmed excludes finance QA rows');

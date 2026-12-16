@@ -2906,6 +2906,21 @@ function todayCardContext(data = todayData) {
     };
 }
 
+// №17 S-2 (c): a past day in the review list — mark why a planned person did not come.
+function todayMarkAbsentPastDaysAllowed(date, data = todayData) {
+    const days = Number(data?.capabilities?.markAbsentPastDays);
+    if (!Number.isInteger(days) || days <= 0 || !date) return false;
+    const today = hrTodayKyivDate();
+    const earliest = new Date(`${today}T00:00:00Z`);
+    earliest.setUTCDate(earliest.getUTCDate() - days);
+    return date < today && date >= earliest.toISOString().slice(0, 10);
+}
+
+function todayCanMarkPastAbsence(item, ctx) {
+    return ctx.historical && ctx.canManageAttendance && item.can_clock !== false && Boolean(item.shift)
+        && !item.record && todayMarkAbsentPastDaysAllowed(ctx.date);
+}
+
 function todayCanFinishPrevious(item, ctx) {
     return ctx.historical && ctx.canManageAttendance && isTodayItemAwaitingDeparture(item)
         && Boolean(item.record?.id) && todayClockDateAllowed('out', ctx.date);
@@ -2943,6 +2958,9 @@ function renderTodayCard(item, ctx) {
     } else if (todayCanFinishPrevious(item, ctx)) {
         actions.push(`<button type="button" class="hr-clock-btn clock-out is-primary"${disabled} aria-haspopup="dialog"
             aria-label="Закрити зміну: ${name}" onclick="openTodayClockTime(${staffId}, 'out')">Закрити зміну</button>`);
+    } else if (todayCanMarkPastAbsence(item, ctx)) {
+        actions.push(`<button type="button" class="hr-today-absence-btn"${disabled} aria-haspopup="dialog"
+            aria-label="Не прийшов: ${name}" onclick="openTodayAbsenceDialog(${staffId})">Не прийшов…</button>`);
     }
     const hasMenu = todayRowMenuItems(item, ctx).length > 0;
     if (hasMenu) {
@@ -3301,7 +3319,9 @@ const TODAY_ABSENCE_LABELS = Object.freeze({ sick: 'хвороба', vacation: '
 function openTodayAbsenceDialog(staffId) {
     const dialog = document.getElementById('hrTodayAbsenceDialog');
     const item = todayData?.data?.find(row => Number(row.staff_id) === Number(staffId));
-    if (!dialog || dialog.open || !item || item.record || todayReviewDate || isTodayRecoveryReadOnly()) return;
+    const pastDay = Boolean(todayReviewDate);
+    if (!dialog || dialog.open || !item || item.record || isTodayRecoveryReadOnly()) return;
+    if (pastDay && !todayMarkAbsentPastDaysAllowed(todayListDate())) return;
     const form = dialog.querySelector('form');
     const error = document.getElementById('hrTodayAbsenceError');
     const save = form.querySelector('[type="submit"]');
@@ -3309,13 +3329,15 @@ function openTodayAbsenceDialog(staffId) {
     const trigger = document.activeElement;
     const context = teamAccessContext();
     const date = todayListDate();
+    const reviewDate = todayReviewDate;
     const plan = todayPlannedRange(item);
     form.reset();
     error.hidden = true;
-    // TODO(sched-server): «Без поважної причини» needs a server status (Red with №82).
     const unexcused = form.querySelector('[data-absence-unexcused]');
     if (unexcused) unexcused.hidden = todayData?.capabilities?.markAbsentUnexcused !== true;
-    document.getElementById('hrTodayAbsenceTitle').textContent = `${item.staff_name} не прийде`;
+    const replace = form.querySelector('.hr-today-absence-replace');
+    if (replace) replace.hidden = pastDay;
+    document.getElementById('hrTodayAbsenceTitle').textContent = `${item.staff_name} ${pastDay ? 'не прийшов' : 'не прийде'}`;
     document.getElementById('hrTodayAbsenceMeta').textContent = [formatTodayDayLabel(date),
         plan.start ? `план ${plan.start}–${plan.end}` : ''].filter(Boolean).join(' · ');
     const showError = message => {
@@ -3336,7 +3358,7 @@ function openTodayAbsenceDialog(staffId) {
             showError('Оберіть причину.');
             return;
         }
-        if (context !== teamAccessContext() || date !== todayListDate() || todayReviewDate) {
+        if (context !== teamAccessContext() || date !== todayListDate() || todayReviewDate !== reviewDate) {
             showError('Дата змінилася. Закрийте вікно й відкрийте його знову.');
             return;
         }
@@ -3346,17 +3368,17 @@ function openTodayAbsenceDialog(staffId) {
             const notes = form.elements.absenceNotes.value.trim();
             const result = await hrFetch('/mark-absent', {
                 method: 'POST',
-                body: JSON.stringify({ staff_id: Number(staffId), status, ...(notes ? { notes } : {}) })
+                body: JSON.stringify({ staff_id: Number(staffId), status, ...(pastDay ? { date } : {}), ...(notes ? { notes } : {}) })
             });
             if (context !== teamAccessContext()) return;
             if (!result?.success) {
                 showError(result?.error || 'Не вдалося зберегти. Спробуйте ще раз.');
                 return;
             }
-            const findReplacement = form.elements.absenceReplace.checked;
+            const findReplacement = !pastDay && form.elements.absenceReplace.checked;
             dialog.close();
             const label = TODAY_ABSENCE_LABELS[status] || status;
-            const canUndo = todayData?.capabilities?.markAbsentCancel === true && result.data?.id;
+            const canUndo = todayData?.capabilities?.markAbsentCancel === true && result.data?.id && result.data.undo_available === true;
             showTodayActionToast(`${item.staff_name}: ${label}`, canUndo ? () => cancelTodayAbsence(staffId, result.data.id) : null);
             await loadToday({ keepOnError: true });
             if (findReplacement) await openTodayStaffSchedule(staffId, item.is_reserve ? date : '');
@@ -3370,10 +3392,10 @@ function openTodayAbsenceDialog(staffId) {
     dialog.showModal();
 }
 
-// TODO(sched-server): endpoint name comes from handoff/sched-server.md; only called when capabilities allow it.
+// Undo removes only the record «Не прийде…» just created (server checks it is unchanged).
 async function cancelTodayAbsence(staffId, recordId) {
-    const result = await hrFetch('/mark-absent/cancel', {
-        method: 'POST', body: JSON.stringify({ staff_id: Number(staffId), record_id: recordId })
+    const result = await hrFetch(`/records/${Number(recordId)}/cancel-absence`, {
+        method: 'POST', body: JSON.stringify({ staff_id: Number(staffId) })
     }).catch(() => null);
     showNotification(result?.success ? 'Позначку скасовано' : (result?.error || 'Не вдалося скасувати позначку'), result?.success ? 'success' : 'error');
     await loadToday({ keepOnError: true });
@@ -3956,14 +3978,80 @@ function openCorrectionModal(staffId, trigger, reviewMode = false) {
             notes.focus();
         };
     });
-    const breaks = document.getElementById('corrBreaks');
-    if (breaks) {
-        const visible = todayVisibleBreaks(record).filter(interval => interval.endedAt);
-        // TODO(sched-server): deleting a break needs an API; listed read-only for now.
-        breaks.textContent = visible.length ? `Перерви: ${visible.map(formatTodayBreakInterval).join(', ')}` : '';
-        breaks.hidden = !visible.length;
-    }
+    renderCorrectionBreaks(staffId);
     showHrEditableModal('correctionModal', { trigger });
+}
+
+// №18 S-3: closed breaks are listed with «Прибрати»; a removal is saved at once with the reason from the form.
+function renderCorrectionBreaks(staffId) {
+    const breaks = document.getElementById('corrBreaks');
+    if (!breaks) return;
+    const record = todayData?.data?.find(d => Number(d.staff_id) === Number(staffId))?.record;
+    const visible = record ? todayVisibleBreaks(record).filter(interval => interval.endedAt) : [];
+    const canDelete = todayData?.capabilities?.breakDelete === true && canManageHrSchedule() && !isTodayRecoveryReadOnly();
+    breaks.replaceChildren();
+    breaks.hidden = !visible.length;
+    if (!visible.length) return;
+    const label = document.createElement('span');
+    label.textContent = 'Перерви:';
+    breaks.appendChild(label);
+    visible.forEach(interval => {
+        const text = formatTodayBreakInterval(interval);
+        const chip = document.createElement('span');
+        chip.className = 'hr-corr-break';
+        chip.textContent = text;
+        if (canDelete) {
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'hr-corr-break-remove';
+            remove.textContent = '×';
+            remove.setAttribute('aria-label', `Прибрати перерву ${text}`);
+            remove.title = 'Прибрати перерву';
+            remove.addEventListener('click', () => { void deleteCorrectionBreak(staffId, interval, remove); });
+            chip.appendChild(remove);
+        }
+        breaks.appendChild(chip);
+    });
+}
+
+async function deleteCorrectionBreak(staffId, interval, button) {
+    const edit = todayCorrection;
+    const notesInput = document.getElementById('corrNotes');
+    const reason = notesInput?.value.trim();
+    if (!edit || edit.saving || edit.context !== teamAccessContext() || edit.date !== todayData?.date) return;
+    if (!reason) {
+        showNotification('Вкажіть причину, потім приберіть перерву', 'error');
+        notesInput?.focus();
+        return;
+    }
+    edit.saving = true;
+    button.disabled = true;
+    try {
+        const result = await hrFetch(`/records/${edit.recordId}/correct`, {
+            method: 'PUT',
+            body: JSON.stringify({ break_action: 'delete', break_started_at: interval.startedAt,
+                record_version: edit.version, notes: reason })
+        });
+        if (todayCorrection !== edit || edit.context !== teamAccessContext()) return;
+        if (!result?.success) {
+            showNotification(result?.error || 'Не вдалося прибрати перерву', 'error');
+            return;
+        }
+        edit.version = result.data.record_version;
+        todayRequestSeq++;
+        todayData = { ...todayData, data: todayData.data.map(item => Number(item.staff_id) === Number(staffId)
+            ? { ...item, record: { ...item.record, record_version: result.data.record_version,
+                break_intervals: result.data.visible_break_intervals || result.data.break_intervals } } : item) };
+        renderCorrectionBreaks(staffId);
+        renderToday(todayData);
+        showTodayActionToast(`Перерву ${formatTodayBreakInterval(interval)} прибрано`);
+        document.getElementById('corrNotes')?.focus();
+    } catch {
+        showNotification('Не вдалося прибрати перерву. Спробуйте ще раз.', 'error');
+    } finally {
+        edit.saving = false;
+        if (button.isConnected) button.disabled = false;
+    }
 }
 
 // ==========================================

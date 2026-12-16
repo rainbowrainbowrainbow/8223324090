@@ -465,6 +465,13 @@ read-only count and the owner's separate bounded Red approval before execution.
 The controller itself does not run a direct data-fix. If the count exceeds the
 approved cap, stop; do not split the release into unapproved batches.
 
+The `ci-cost-gate` protected workflow is reserved for the release that limits
+work branches to the fast CI baseline. It permits exactly one Red path,
+`.github/workflows/ci.yml`, and requires the exact file inventory in
+`scripts/production-block-policy.js`. It allows no migration and no production
+QA records. The production push still runs every CI job for the exact SHA. The
+owner's separate Red approval is required before execution.
+
 The `lead-ui-ci-gate` protected workflow is reserved for the reviewed unified
 lead-card and Omni UI release. It permits exactly `.github/workflows/ci.yml` as
 a Red path, plus only the exact functional/documentation paths enumerated in

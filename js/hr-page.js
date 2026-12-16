@@ -2860,7 +2860,8 @@ function todayCardFacts(item, state, ctx) {
         const credited = formatTodayDuration(record?.total_worked_minutes);
         if (!record?.auto_closed && credited && credited !== worked) notes.push(`Зараховано до оплати: ${credited}`);
         if (facts.lateMinutes > 0) notes.push(`Запізнення +${formatTodayDuration(facts.lateMinutes)}`);
-        if (record?.auto_closed) notes.push('Закрито автоматично — потрібна звірка');
+        // Owner 2026-12-16: the night job closes forgotten shifts at the planned end; HR checks and fixes the exit.
+        if (record?.auto_closed) notes.push('Закрито автоматично за планом — перевірте час виходу');
     } else if (state === 'unclosed') {
         time = '—';
         timeLabel = 'вихід';

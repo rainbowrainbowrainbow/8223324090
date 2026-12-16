@@ -240,6 +240,34 @@ test('manual and QA attendance routes lock before canonical reads or writes and 
     ], 'PUT /api/hr/records/:id/correct');
 });
 
+// Owner decision 2026-12-16: after Kyiv midnight a forgotten shift is closed at its planned end through the
+// canonical clock-out (same locks as «Закрити всі за планом»), then marked auto_closed for HR to check.
+test('HR auto-close closes overdue shifts by plan through the canonical clock-out', () => {
+    const service = read('services', 'hr.js');
+    assertInOrder(namedFunctionBlock(service, 'closeOverdueShiftsByPlan'), [
+        /await client\.query\('BEGIN'\)/,
+        /await lockPayrollPeriodMutation\(month, client\)/,
+        /await assertPayrollPeriodOpen\(month, client\)/,
+        /await context\.lockAttendanceWriteTarget\(client,/,
+        /DUE_FOR_PLAN_CLOSE_SQL\} FOR UPDATE/,
+        /recordAttendanceClockOut\(client, \{/,
+        /settlementMode: 'actual_time'/,
+        /SET auto_closed = TRUE/,
+        /VALUES \('auto_close'/,
+        /closed_by_plan: true/,
+        /await client\.query\('COMMIT'\)/
+    ], 'services/hr.js plan close');
+    const due = service.slice(service.indexOf('const DUE_FOR_PLAN_CLOSE_SQL'), service.indexOf('async function closeOverdueShiftsByPlan'));
+    assert.match(due, /DAY_CUTOFF_AT_SQL\} <= \$1::timestamptz/, 'only after 23:50 Kyiv of the shift day');
+    assert.match(service, /const PLAN_CLOSE_LOCAL_TIME = '23:50';/);
+    assert.match(service, /const PLAN_CLOSE_AT_SQL = `LEAST\(\$\{PLAN_END_AT_SQL\}, \$\{DAY_CUTOFF_AT_SQL\}\)`;/);
+    assert.match(due, /planned_start IS NOT NULL AND tr\.planned_end IS NOT NULL/, 'no plan → review path');
+    assert.match(due, /> tr\.clock_in/, 'arrival before the planned end');
+    assert.match(due, /endedAt' IS NULL/, 'open break → review path');
+    assert.ok(namedFunctionBlock(service, 'checkHrAutoClose').indexOf('closeOverdueShiftsByPlan(context, scope)')
+        < namedFunctionBlock(service, 'checkHrAutoClose').indexOf('DUE_FOR_REVIEW_SQL'), 'plan close runs before the review queue');
+});
+
 test('HR auto-close queues locked attendance for review without finalizing pay', () => {
     const source = namedFunctionBlock(read('services', 'hr.js'), 'checkHrAutoClose');
     assertInOrder(source, [

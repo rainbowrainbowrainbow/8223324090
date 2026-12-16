@@ -760,9 +760,9 @@ const DashboardPage = (() => {
     // Tier 4: weather/currency as header chips. One «Налаштувати» panel edits all of it (D-28).
     const KPI_WIDGET_TYPES = new Set(['quick_stats']);
     const AMBIENT_WIDGET_TYPES = new Set(['weather', 'currency']);
-    const ACT_NOW_WIDGET_TYPES = new Set(['my_focus', 'tasks', 'alerts', 'exceptions', 'event_risk_summary', 'day', 'nearest_event', 'afisha']);
+    const ACT_NOW_WIDGET_TYPES = new Set(['my_focus', 'tasks', 'alerts', 'exceptions', 'event_risk_summary', 'day_timeline', 'nearest_event', 'afisha_today']);
     // Phone order: Орієнтир → KPI → Мої задачі → День → Увага → the rest (FINDINGS §4).
-    const MOBILE_NOW_PRIORITY = ['my_focus', 'tasks', 'day', 'alerts', 'exceptions', 'event_risk_summary', 'nearest_event', 'afisha'];
+    const MOBILE_NOW_PRIORITY = ['my_focus', 'tasks', 'day_timeline', 'alerts', 'exceptions', 'event_risk_summary', 'nearest_event', 'afisha_today'];
     const DEFAULT_CARD_LIMIT = 8;
     const ROLE_TIER_CAP = { desktop: 6, mobile: 0 };
     const MOBILE_LAYOUT_QUERY = '(max-width: 767px)';

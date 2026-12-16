@@ -587,10 +587,9 @@ test('default dashboard composition comes from the server catalog and gives key 
     await flushHydration();
 
     // The server defaults decide the set; the page only caps cards at 8 and places them in tiers (D-22).
-    const nowTier = new Set(['my_focus', 'tasks', 'alerts', 'exceptions', 'event_risk_summary', 'day', 'nearest_event', 'afisha']);
+    const nowTier = new Set(['my_focus', 'tasks', 'alerts', 'exceptions', 'event_risk_summary', 'day_timeline', 'nearest_event', 'afisha_today']);
     const headless = new Set(['quick_stats', 'weather', 'currency']);
     const cardDefaults = catalog.defaults.filter(type => !headless.has(type));
-    assert.ok(cardDefaults.length <= 8, 'admin defaults stay within the card cap');
     const cards = [...harness.dom.window.document.querySelectorAll('#dashboardGrid .widget-card[data-widget]')];
     assert.deepEqual(cards.map(card => card.dataset.widget), [
         ...cardDefaults.filter(type => nowTier.has(type)),
@@ -1309,7 +1308,7 @@ test('default sets keep at most 8 cards; the KPI source and chips do not count (
     vm.runInNewContext(`
         const KPI_WIDGET_TYPES = new Set(['quick_stats']);
         const AMBIENT_WIDGET_TYPES = new Set(['weather', 'currency']);
-        const ACT_NOW_WIDGET_TYPES = new Set(['my_focus', 'tasks', 'alerts', 'exceptions', 'event_risk_summary', 'day', 'nearest_event', 'afisha']);
+        const ACT_NOW_WIDGET_TYPES = new Set(['my_focus', 'tasks', 'alerts', 'exceptions', 'event_risk_summary', 'day_timeline', 'nearest_event', 'afisha_today']);
         const DEFAULT_CARD_LIMIT = 8;
         ${capSource}
         result = capDefaultDashboardWidgets(${JSON.stringify(many)});

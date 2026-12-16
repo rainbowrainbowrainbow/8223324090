@@ -1706,7 +1706,7 @@ function createFakePool() {
                 );
                 return { rows: rows.map(row => ({ ...row })), rowCount: rows.length };
             }
-            if (/SELECT id FROM customers WHERE phone = \$1 AND COALESCE\(business_context, 'event_genix'\) = \$2 LIMIT 1/i.test(text)) {
+            if (/SELECT id FROM customers WHERE phone = \$1 AND COALESCE\(business_context, 'event_genix'\) = \$2 AND archived_at IS NULL LIMIT 1/i.test(text)) {
                 const row = hrState.customers.find(customer =>
                     customer.phone === params[0] && customer.business_context === params[1]
                 );

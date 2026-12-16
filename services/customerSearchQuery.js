@@ -80,6 +80,7 @@ function buildCustomerSearchQuery({
         sql: `WITH matched AS MATERIALIZED (
                  SELECT c.id FROM customers c
                  WHERE ${contextSql}
+                   AND c.archived_at IS NULL
                    AND (c.name ILIKE $1 OR c.phone ILIKE $1 OR c.instagram ILIKE $1 OR c.child_name ILIKE $1${childrenSearch}${phoneSearchSql}${instagramHandleSql}${socialIdentitySearch})
              ), visits AS MATERIALIZED (${visits.sql}), ranked AS MATERIALIZED (
                  SELECT m.id, v.real_last_visit

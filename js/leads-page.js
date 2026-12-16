@@ -766,7 +766,9 @@ async function apiFetch(url, opts = {}) {
     }
     if (res.status === 403) {
         const payload = await res.clone().json().catch(() => ({}));
-        const message = payload.error || (payload.code === 'business_scope_read_only'
+        // C-10: the server answers 403 in English ("Insufficient permissions"); show Ukrainian.
+        const serverMessage = typeof payload.error === 'string' && /[а-яіїєґ]/i.test(payload.error) ? payload.error : '';
+        const message = serverMessage || (payload.code === 'business_scope_read_only'
             ? leadReadOnlyMessage('змінювати ліди')
             : 'Недостатньо прав для цієї дії');
         if (payload.code === 'business_scope_read_only') {
@@ -776,7 +778,9 @@ async function apiFetch(url, opts = {}) {
         } else if (typeof showNotification === 'function') {
             showNotification(message, 'error');
         }
-        throw new Error(message);
+        const forbidden = new Error(message);
+        forbidden.status = 403;
+        throw forbidden;
     }
     return res;
 }
@@ -844,6 +848,8 @@ const LEAD_BULK_STAGE_EXCLUDED = new Set(['lost']);
 let currentLeadSort = DEFAULT_LEAD_SORT;
 let currentLeadMineOnly = false;
 let currentLeadShowTest = false;
+// X-11: the archive view lists archived leads (GET /api/leads?archived=only).
+let currentLeadArchived = false;
 let currentLeadReturnLater = false;
 let leadFinishedExpanded = false;
 let leadFinishedCounts = {};
@@ -1121,6 +1127,14 @@ function effectiveLeadSort() {
 
 function leadListParams({ forKanban = currentView === 'kanban' } = {}) {
     const params = new URLSearchParams();
+    if (currentLeadArchived) {
+        params.set('archived', 'only');
+        if (!currentLeadShowTest) params.set('exclude_test', '1');
+        if (!forKanban) params.set('sort', effectiveLeadSort());
+        const archiveSearch = document.getElementById('leadsSearch')?.value?.trim();
+        if (archiveSearch) params.set('search', archiveSearch);
+        return params;
+    }
     if (currentFilter) params.set('status', currentFilter);
     if (currentTypeFilter && !currentLeadReturnLater) params.set('lead_type', currentTypeFilter);
     if (currentDateFilter) params.set('event_date', currentDateFilter);
@@ -1542,6 +1556,8 @@ function applyLeadQueryParams() {
     currentLeadReturnLater = params.get('return_later') === '1' || requestedQueue === LEAD_RETURN_LATER_QUEUE;
     currentLeadMineOnly = params.get('mine') === '1';
     currentLeadShowTest = params.get('show_test') === '1';
+    currentLeadArchived = params.get('archived') === '1';
+    if (currentLeadArchived) currentView = 'table';
     const requestedSort = params.get('sort') || '';
     currentLeadSort = LEAD_SORT_LABELS[requestedSort] ? requestedSort : DEFAULT_LEAD_SORT;
     currentTypeFilter = leadTypeForCurrentQueue();
@@ -1581,6 +1597,7 @@ function syncLeadUrlState({ replace = true } = {}) {
     setOrDelete('return_later', currentLeadReturnLater ? '1' : '');
     setOrDelete('mine', currentLeadMineOnly ? '1' : '');
     setOrDelete('show_test', currentLeadShowTest ? '1' : '');
+    setOrDelete('archived', currentLeadArchived ? '1' : '');
     setOrDelete('sort', currentLeadSort !== DEFAULT_LEAD_SORT ? currentLeadSort : '');
     url.searchParams.delete('stage');
     setOrDelete('search', document.getElementById('leadsSearch')?.value?.trim() || '');
@@ -1610,6 +1627,7 @@ function getLeadFilterSummary() {
         currentLeadMineOnly ? { label: 'Відповідальний', value: 'Мої' } : null,
         currentDateFilter ? { label: maysternyaMode ? 'Дата консультації' : 'Дата свята', value: leadDateFilterLabel(currentDateFilter) } : null,
         currentLeadShowTest ? { label: 'Тестові', value: 'показано' } : null,
+        currentLeadArchived ? { label: 'Показано', value: 'Архів' } : null,
         search ? { label: 'Пошук', value: search } : null
     ].filter(Boolean);
 }
@@ -1737,6 +1755,7 @@ function resetLeadFilters() {
     currentLeadReturnLater = false;
     currentLeadMineOnly = false;
     currentLeadShowTest = false;
+    currentLeadArchived = false;
     currentLeadSort = DEFAULT_LEAD_SORT;
     const search = document.getElementById('leadsSearch');
     if (search) search.value = '';
@@ -1858,9 +1877,9 @@ function renderTable() {
             <td class="lead-col-assignee">${escapeHtml(assigned)}</td>
             <td class="lead-actions">
                 <button class="btn-workspace" onclick="openLeadWorkspace(${l.id}, { tab: 'overview' })">${maysternyaMode ? 'Відкрити заявку' : 'Відкрити лід'}</button>
-                <button class="btn-type" onclick="showTypeMenu(${l.id}, event)">${maysternyaMode ? 'Запит' : 'Тип'}</button>
+                ${l.archived_at ? leadArchivedActionsHtml(l, name) : `<button class="btn-type" onclick="showTypeMenu(${l.id}, event)">${maysternyaMode ? 'Запит' : 'Тип'}</button>
                 ${convertBtn}
-                <button class="btn-delete" onclick="deleteLead(${l.id})" aria-label="Видалити лід: ${escapeHtml(name)}">✕</button>
+                ${leadRowMoreMenuHtml(l, name)}`}
             </td>
         </tr>`;
     }).join('');
@@ -1931,6 +1950,7 @@ function leadActiveFilterCount() {
         currentLeadMineOnly,
         currentDateFilter,
         currentLeadShowTest,
+        currentLeadArchived,
         currentLeadSort !== DEFAULT_LEAD_SORT
     ].filter(Boolean).length;
 }
@@ -1963,6 +1983,8 @@ function syncLeadBoardControlsUi() {
     }
     const showTest = document.getElementById('leadsShowTest');
     if (showTest) showTest.checked = currentLeadShowTest;
+    const showArchived = document.getElementById('leadsShowArchived');
+    if (showArchived) showArchived.checked = currentLeadArchived;
     document.querySelectorAll('#dateBtns .filter-btn').forEach(btn => {
         const expected = btn.dataset.date === 'tomorrow' ? todayKyiv(1) : todayKyiv(0);
         const active = currentDateFilter === expected;
@@ -2249,6 +2271,12 @@ function setupLeadBoardControls() {
     });
     document.getElementById('leadsShowTest')?.addEventListener('change', event => {
         currentLeadShowTest = Boolean(event.target.checked);
+        applyLeadBoardFilterChange();
+    });
+    document.getElementById('leadsShowArchived')?.addEventListener('change', event => {
+        currentLeadArchived = Boolean(event.target.checked);
+        // The archive is a plain list: the board has no stages for archived leads.
+        if (currentLeadArchived && currentView === 'kanban') setLeadViewButtons('table');
         applyLeadBoardFilterChange();
     });
     document.getElementById('leadsSortSelect')?.addEventListener('change', event => {
@@ -5625,13 +5653,17 @@ function setupEvents() {
     if (setupEvents.bound) return;
     setupEvents.bound = true;
     bindWorkspaceEvents();
+    bindLeadRowMenus();
 
     // View toggle buttons
     document.querySelectorAll('.view-btn').forEach(btn => {
         btn.addEventListener('click', () => {
-            document.querySelectorAll('.view-btn').forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            currentView = LEAD_VIEW_MODES.has(btn.dataset.view) ? btn.dataset.view : 'table';
+            const nextView = LEAD_VIEW_MODES.has(btn.dataset.view) ? btn.dataset.view : 'table';
+            if (nextView === 'kanban' && currentLeadArchived) {
+                currentLeadArchived = false;
+                syncLeadBoardControlsUi();
+            }
+            setLeadViewButtons(nextView);
             syncLeadUrlState();
             loadLeads();
         });
@@ -6441,20 +6473,159 @@ async function saveLead() {
     }
 }
 
+// X-11 / C-10: archive and restore need leads.manage, like DELETE /api/leads/:id
+// and POST /api/leads/:id/restore; other roles do not see these controls.
+function canManageLeadArchive() {
+    const user = typeof AppState !== 'undefined' ? AppState.currentUser : null;
+    if (user && typeof resolveCapability === 'function') return resolveCapability(user, 'leads.manage', { type: 'action' }).allowed === true;
+    return typeof canAccess === 'function' && canAccess('leads.manage') === true;
+}
+
+function leadArchivedActionsHtml(lead, name) {
+    const id = Number(lead.id);
+    const label = `<span class="lead-archived-chip">В архіві</span>`;
+    if (!canManageLeadArchive()) return label;
+    return `${label}<button type="button" class="btn-restore" data-lead-write-action="true" onclick="restoreLead(${id})" aria-label="Відновити лід: ${escapeHtml(name)}">Відновити</button>`;
+}
+
+function leadRowMoreMenuHtml(lead, name) {
+    if (!canManageLeadArchive()) return '';
+    const id = Number(lead.id);
+    return `<span class="lead-row-more" data-lead-row-menu>
+        <button type="button" class="btn-more" data-lead-row-menu-toggle data-lead-write-action="true" aria-haspopup="menu" aria-expanded="false" aria-controls="leadRowMenu${id}" aria-label="Інші дії: ${escapeHtml(name)}" title="Інші дії">⋯</button>
+        <span class="lead-row-more-list" id="leadRowMenu${id}" role="menu" aria-label="Інші дії з лідом" hidden>
+            <button type="button" class="lead-row-more-item lead-row-more-item--danger" role="menuitem" onclick="deleteLead(${id})">Перенести в архів</button>
+        </span>
+    </span>`;
+}
+
+function setLeadViewButtons(view) {
+    currentView = LEAD_VIEW_MODES.has(view) ? view : 'table';
+    document.querySelectorAll('.view-btn').forEach(button => {
+        const active = button.dataset.view === currentView;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+}
+
+function closeLeadRowMenus(except = null) {
+    document.querySelectorAll('[data-lead-row-menu].is-open').forEach(menu => {
+        if (menu === except) return;
+        menu.classList.remove('is-open');
+        const list = menu.querySelector('[role="menu"]');
+        if (list) list.hidden = true;
+        menu.querySelector('[data-lead-row-menu-toggle]')?.setAttribute('aria-expanded', 'false');
+    });
+}
+
+function bindLeadRowMenus() {
+    if (bindLeadRowMenus.bound) return;
+    bindLeadRowMenus.bound = true;
+    const items = menu => [...menu.querySelectorAll('[role="menuitem"]')];
+    const open = (menu, toggle) => {
+        closeLeadRowMenus(menu);
+        menu.classList.add('is-open');
+        const list = menu.querySelector('[role="menu"]');
+        if (list) list.hidden = false;
+        toggle.setAttribute('aria-expanded', 'true');
+        items(menu)[0]?.focus();
+    };
+    document.addEventListener('click', event => {
+        const toggle = event.target.closest?.('[data-lead-row-menu-toggle]');
+        const menu = event.target.closest?.('[data-lead-row-menu]');
+        if (toggle && menu) {
+            event.stopPropagation();
+            if (menu.classList.contains('is-open')) closeLeadRowMenus();
+            else open(menu, toggle);
+            return;
+        }
+        if (!menu || event.target.closest?.('[role="menuitem"]')) closeLeadRowMenus();
+    });
+    document.addEventListener('keydown', event => {
+        const menu = event.target.closest?.('[data-lead-row-menu]');
+        if (!menu) return;
+        const toggle = menu.querySelector('[data-lead-row-menu-toggle]');
+        const list = items(menu);
+        const index = list.indexOf(document.activeElement);
+        if (event.key === 'Escape' && menu.classList.contains('is-open')) {
+            event.preventDefault();
+            event.stopPropagation();
+            closeLeadRowMenus();
+            toggle?.focus();
+        } else if (event.key === 'ArrowDown' && event.target === toggle) {
+            event.preventDefault();
+            open(menu, toggle);
+        } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && index >= 0) {
+            event.preventDefault();
+            const step = event.key === 'ArrowDown' ? 1 : -1;
+            list[(index + step + list.length) % list.length]?.focus();
+        }
+    });
+}
+
+function leadNameForConfirm(id) {
+    const numericId = Number(id);
+    const lead = (currentWorkspaceData?.lead?.id === numericId ? currentWorkspaceData.lead : null)
+        || leadsData.find(item => Number(item?.id) === numericId);
+    return String(lead?.client_name || lead?.name || '').trim().slice(0, 120);
+}
+
+async function readLeadArchiveResponse(res, fallback) {
+    const payload = await res.json().catch(() => ({}));
+    if (res.ok && payload?.success === true) return payload;
+    const message = res.status === 404 ? 'Лід не знайдено. Оновіть список.'
+        : (typeof payload?.error === 'string' && /[а-яіїєґ]/i.test(payload.error) ? payload.error : fallback);
+    throw new Error(message);
+}
+
 async function deleteLead(id) {
-    if (!guardLeadWrite('видаляти ліди')) return;
+    if (!canManageLeadArchive()) {
+        if (typeof showNotification === 'function') showNotification('Немає прав архівувати ліди.', 'error');
+        return;
+    }
+    if (!guardLeadWrite('архівувати ліди')) return;
+    const name = leadNameForConfirm(id);
+    const question = name ? `Перенести лід «${name}» в архів?` : 'Перенести лід в архів?';
     if (typeof confirmModal === 'function') {
-        if (!await confirmModal('Видалити лід?', { type: 'danger', okText: 'Видалити' })) return;
+        if (!await confirmModal(`${question} Історія, бронювання й звʼязок із клієнтом залишаться. Лід можна відновити з фільтра «Архів».`, { type: 'danger', okText: 'Перенести в архів' })) return;
     }
     try {
-        await apiFetch(`/api/leads/${id}`, { method: 'DELETE' });
+        const res = await apiFetch(`/api/leads/${id}`, { method: 'DELETE' });
+        await readLeadArchiveResponse(res, 'Не вдалося перенести лід в архів');
         if (workspaceLeadId === id) closeLeadWorkspace();
+        if (typeof showNotification === 'function') showNotification(name ? `Лід «${name}» перенесено в архів` : 'Лід перенесено в архів', 'success');
         await loadLeads();
     } catch (err) {
-        console.error('Delete lead error', err);
-        if (typeof showNotification === 'function') showNotification('Помилка: ' + err.message, 'error');
+        console.error('Archive lead error', err);
+        // apiFetch already showed the 403 toast.
+        if (err.status !== 403 && typeof showNotification === 'function') {
+            showNotification(err.message || 'Не вдалося перенести лід в архів', 'error');
+        }
     }
 }
+
+async function restoreLead(id) {
+    if (!canManageLeadArchive()) {
+        if (typeof showNotification === 'function') showNotification('Немає прав відновлювати ліди.', 'error');
+        return;
+    }
+    if (!guardLeadWrite('відновлювати ліди')) return;
+    const name = leadNameForConfirm(id);
+    try {
+        const res = await apiFetch(`/api/leads/${id}/restore`, { method: 'POST' });
+        await readLeadArchiveResponse(res, 'Не вдалося відновити лід');
+        if (typeof showNotification === 'function') showNotification(name ? `Лід «${name}» відновлено` : 'Лід відновлено', 'success');
+        await loadLeads();
+    } catch (err) {
+        console.error('Restore lead error', err);
+        if (err.status !== 403 && typeof showNotification === 'function') {
+            showNotification(err.message || 'Не вдалося відновити лід', 'error');
+        }
+    }
+}
+
+window.deleteLead = deleteLead;
+window.restoreLead = restoreLead;
 
 async function resolveLeadConversionRecord(id) {
     const fromWorkspace = currentWorkspaceData?.lead?.id === id ? currentWorkspaceData.lead : null;

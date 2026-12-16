@@ -615,6 +615,7 @@ async function findSuggestedCustomer(conversation, businessContext = DEFAULT_BUS
     `SELECT *
      FROM customers
      WHERE COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3
+       AND archived_at IS NULL
        AND (($1 <> '' AND regexp_replace(COALESCE(phone, ''), '\\D', '', 'g') = $1)
         OR ($2 <> '' AND name ILIKE $2))
      ORDER BY
@@ -638,6 +639,7 @@ async function findSuggestedLead(conversation, businessContext = DEFAULT_BUSINES
      FROM leads l
      LEFT JOIN users u ON l.assigned_to = u.id
      WHERE COALESCE(l.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3
+       AND l.archived_at IS NULL
        AND (($1 <> '' AND regexp_replace(COALESCE(l.phone, ''), '\\D', '', 'g') = $1)
         OR ($2 <> '' AND l.client_name ILIKE $2))
      ORDER BY

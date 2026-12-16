@@ -854,6 +854,7 @@ async function buildWorkQueue({
             JOIN leads l ON l.id = li.lead_id
             LEFT JOIN users u ON u.id = l.assigned_to
             WHERE li.follow_up_date IS NOT NULL
+              AND l.archived_at IS NULL
               AND COALESCE(li.follow_up_done, false) = false
               AND li.follow_up_date::date <= $1::date
               AND COALESCE(l.pipeline_stage, 'new') <> ALL($2::text[])
@@ -969,6 +970,7 @@ async function buildWorkQueue({
             LEFT JOIN users u ON u.id = l.assigned_to
             LEFT JOIN products p ON p.id = l.program_id
             WHERE l.event_date IS NOT NULL
+              AND l.archived_at IS NULL
               AND l.event_date::date >= $1::date
               AND l.event_date::date <= $2::date
               AND COALESCE(l.pipeline_stage, 'new') <> ALL($3::text[])
@@ -1002,6 +1004,7 @@ async function buildWorkQueue({
                        MIN(COALESCE(l.last_contact_at, l.created_at)) AS oldest_touch_at
                 FROM leads l
                 WHERE COALESCE(l.pipeline_stage, 'new') <> ALL($1::text[])
+                  AND l.archived_at IS NULL
                   AND COALESCE(l.lead_type, 'quality') = 'quality'
                   ${funnelBusinessCondition}
                 GROUP BY COALESCE(NULLIF(l.pipeline_stage, ''), 'new')
@@ -1012,7 +1015,7 @@ async function buildWorkQueue({
                 SELECT COALESCE(NULLIF(l.lead_type, ''), 'quality') AS lead_type,
                        COUNT(*)::int AS count
                 FROM leads l
-                WHERE 1 = 1
+                WHERE l.archived_at IS NULL
                   ${typeBusinessCondition}
                 GROUP BY COALESCE(NULLIF(l.lead_type, ''), 'quality')
             `, typeParams)

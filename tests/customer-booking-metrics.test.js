@@ -124,6 +124,8 @@ function routeHarness(rows = []) {
         ensureBusinessContext: () => 'event_genix', ensureBusinessScope: () => 'event_genix',
         canUseAction: () => true,
         customerContextCondition: (params, scope, alias) => require('../services/businessContext').pushBusinessContextCondition(params, scope, alias),
+        activeCustomerContextCondition: (params, scope, alias) => `(${require('../services/businessContext').pushBusinessContextCondition(params, scope, alias)} AND ${require('../services/recordArchive').activeRecordSql(alias)})`,
+        ...require('../services/recordArchive'),
         customerScopeCondition: (params, scope, alias) => require('../services/businessContext').pushBusinessScopeCondition(params, scope, alias),
         normalizeSocialIdentities: () => [], normalizeCustomerSource: value => value || 'unknown',
         getCustomerSourceLabel: value => value || 'unknown',

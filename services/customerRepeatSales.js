@@ -49,7 +49,8 @@ function buildRepeatSalesQueries({ segment, page, bookingAggSql, contextSql, par
     const safePage = normalizeRepeatSalesPage(page);
     const from = `FROM customers c
         JOIN (${bookingAggSql}) b_agg ON b_agg.customer_id = c.id
-        WHERE ${contextSql}`;
+        WHERE ${contextSql}
+          AND c.archived_at IS NULL`;
     const countsSql = `SELECT
             COUNT(*) FILTER (WHERE ${repeatSalesSegmentConditionSql('lapsed')}) AS lapsed,
             COUNT(*) FILTER (WHERE ${repeatSalesSegmentConditionSql('regular')}) AS regular

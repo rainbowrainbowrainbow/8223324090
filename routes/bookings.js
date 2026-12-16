@@ -2576,7 +2576,7 @@ async function resolveBookingCustomerId(client, booking, businessContext) {
         const c = booking.customer;
         if (c.phone && c.phone.trim()) {
             const existing = await client.query(
-                "SELECT id FROM customers WHERE phone = $1 AND COALESCE(business_context, 'event_genix') = $2 LIMIT 1",
+                "SELECT id FROM customers WHERE phone = $1 AND COALESCE(business_context, 'event_genix') = $2 AND archived_at IS NULL LIMIT 1",
                 [c.phone.trim(), businessContext]
             );
             if (existing.rows.length > 0) customerId = existing.rows[0].id;
@@ -3788,7 +3788,7 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
             // v30.4: Try to find existing customer by phone first
             if (c.phone && c.phone.trim()) {
                 const existing = await client.query(
-                    "SELECT id FROM customers WHERE phone = $1 AND COALESCE(business_context, 'event_genix') = $2 LIMIT 1",
+                    "SELECT id FROM customers WHERE phone = $1 AND COALESCE(business_context, 'event_genix') = $2 AND archived_at IS NULL LIMIT 1",
                     [c.phone.trim(), businessContext]
                 );
                 if (existing.rows.length > 0) {
@@ -4876,7 +4876,7 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
             const c = main.customer;
             if (c.phone && c.phone.trim()) {
                 const existing = await client.query(
-                    "SELECT id FROM customers WHERE phone = $1 AND COALESCE(business_context, 'event_genix') = $2 LIMIT 1",
+                    "SELECT id FROM customers WHERE phone = $1 AND COALESCE(business_context, 'event_genix') = $2 AND archived_at IS NULL LIMIT 1",
                     [c.phone.trim(), businessContext]
                 );
                 if (existing.rows.length > 0) customerId = existing.rows[0].id;
@@ -6512,7 +6512,7 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
             const c = b.customer;
             if (c.phone && c.phone.trim()) {
                 const existing = await client.query(
-                    "SELECT id FROM customers WHERE phone = $1 AND COALESCE(business_context, 'event_genix') = $2 LIMIT 1",
+                    "SELECT id FROM customers WHERE phone = $1 AND COALESCE(business_context, 'event_genix') = $2 AND archived_at IS NULL LIMIT 1",
                     [c.phone.trim(), businessContext]
                 );
                 if (existing.rows.length > 0) {

@@ -94,6 +94,7 @@ router.get('/', async (req, res) => {
                        c.total_bookings, c.total_spent, c.last_visit
                 FROM customers c
                 WHERE COALESCE(c.business_context, $2) = $2
+                  AND c.archived_at IS NULL
                   AND (c.name ILIKE $1 OR c.phone ILIKE $1 OR c.instagram ILIKE $1 OR c.child_name ILIKE $1)
                 ORDER BY c.total_bookings DESC NULLS LAST, c.name ASC
                 LIMIT $3

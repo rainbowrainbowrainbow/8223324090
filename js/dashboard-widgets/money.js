@@ -7,56 +7,49 @@
     'use strict';
 
     const DW = global.DashboardWidgets = global.DashboardWidgets || {};
-    const { formatCurrency } = DW.util;
+    const { formatCurrency, escapeHtml } = DW.util;
+    const ui = DW.ui;
+    const VALUE_NOTE = 'Сума цін бронювань. Фактичні оплати та прибуток тут не обчислюються.';
+
+    function money(value) {
+        const text = formatCurrency(value);
+        return text === '—' ? text : `${escapeHtml(text)} ₴`;
+    }
 
     function renderFinanceToday(container, data) {
         if (!DW.access.canViewRevenue()) { container.innerHTML = ''; return; }
         const amount = data.bookingValue ?? data.revenue;
-        container.innerHTML = '<div class="stats-grid"><div class="stat-item"><div class="stat-value">' + formatCurrency(amount)
-            + '</div><div class="stat-label">Вартість підтверджених бронювань · ₴</div></div>'
-            + '<div class="stat-item"><div class="stat-value">' + (data.bookings ?? '—')
-            + '</div><div class="stat-label">Бронювань сьогодні</div></div></div>'
-            + '<p class="dashboard-widget-footnote">Сума цін бронювань. Фактичні оплати та прибуток тут не обчислюються.</p>';
+        container.innerHTML = `<div class="dw-stats">
+                ${ui.stat({ valueHtml: money(amount), label: 'Вартість підтверджених бронювань' })}
+                ${ui.stat({ value: data.bookings ?? '—', label: 'Бронювань сьогодні' })}
+            </div>
+            <p class="dw-note">${escapeHtml(VALUE_NOTE)}</p>`;
+    }
+
+    function compactAmount(value) {
+        const number = Number(value || 0);
+        if (Math.abs(number) >= 1000) return (number / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
+        return String(Math.round(number));
     }
 
     function renderReportsToday(container, data) {
-        if (!DW.access.canViewRevenue()) {
-            container.innerHTML = '';
-            return;
-        }
-        const fmt = (v) => {
-            if (v >= 1000) return (v / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
-            return Math.round(v) + '';
-        };
-        container.innerHTML = `
-            <div class="finance-today-grid">
-                <div class="finance-stat revenue">
-                    <div class="finance-stat-value">${fmt(data.income || 0)} ₴</div>
-                    <div class="finance-stat-label">Доходи</div>
-                </div>
-                <div class="finance-stat expenses">
-                    <div class="finance-stat-value">${fmt(data.expense || 0)} ₴</div>
-                    <div class="finance-stat-label">Витрати</div>
-                </div>
-                <div class="finance-stat bookings">
-                    <div class="finance-stat-value">${data.newCount || 0}</div>
-                    <div class="finance-stat-label">Нових звітів</div>
-                </div>
-            </div>
-            <a href="/reports" style="display:block;text-align:center;margin-top:8px;font-size:12px;color:var(--primary);font-weight:700;text-decoration:none">
-                Відкрити звіти →
-            </a>
-        `;
+        if (!DW.access.canViewRevenue()) { container.innerHTML = ''; return; }
+        container.innerHTML = `<div class="dw-stats">
+                ${ui.stat({ value: `${compactAmount(data.income)} ₴`, label: 'Доходи', tone: 'ok', title: `${formatCurrency(data.income || 0)} ₴` })}
+                ${ui.stat({ value: `${compactAmount(data.expense)} ₴`, label: 'Витрати', title: `${formatCurrency(data.expense || 0)} ₴` })}
+                ${ui.stat({ value: Number(data.newCount || 0), label: 'Нових звітів' })}
+            </div>${ui.footer({ href: '/reports', label: 'Відкрити звіти →' })}`;
     }
 
-    // v39.10: Director P&L
     function renderDirectorPnl(container, data) {
         if (!DW.access.canViewRevenue()) { container.innerHTML = ''; return; }
-        const period = (label, value) => '<div class="stat-item"><div class="stat-value">' + formatCurrency(value) + '</div><div class="stat-label">' + label + '</div></div>';
-        container.innerHTML = '<p class="dashboard-widget-footnote">Вартість підтверджених бронювань · ₴</p><div class="stats-grid">'
-            + period('Цей тиждень', data.week?.bookingValue ?? data.week?.revenue)
-            + period('Цей місяць', data.month?.bookingValue ?? data.month?.revenue)
-            + '</div><p class="dashboard-widget-footnote">За цінами бронювань. Фактичні оплати та прибуток тут не обчислюються.</p><div class="widget-footer"><a href="/finance">Фінанси →</a></div>';
+        container.innerHTML = `<p class="dw-note">Вартість підтверджених бронювань</p>
+            <div class="dw-stats">
+                ${ui.stat({ valueHtml: money(data.week?.bookingValue ?? data.week?.revenue), label: 'Цей тиждень' })}
+                ${ui.stat({ valueHtml: money(data.month?.bookingValue ?? data.month?.revenue), label: 'Цей місяць' })}
+            </div>
+            <p class="dw-note">За цінами бронювань. Фактичні оплати та прибуток тут не обчислюються.</p>
+            ${ui.footer({ href: '/finance', label: 'Фінанси →' })}`;
     }
 
     DW.registry.register('finance_today', renderFinanceToday, { family: 'money', title: 'Фінанси сьогодні' });

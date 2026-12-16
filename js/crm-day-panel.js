@@ -101,6 +101,15 @@
         return page === 'dashboard' || path === '/dashboard' || path === '/dashboard.html';
     }
 
+    // Pages where the edge tab would sit on the page's own controls or repeat it: the conversation
+    // composers (chat, omni) and the profile, which already holds «Мій день».
+    const EXCLUDED_PATHS = Object.freeze(['/chat', '/omni', '/profile']);
+
+    function isExcludedPage() {
+        const path = String(global.location?.pathname || '').replace(/\/+$/, '').replace(/\.html$/, '');
+        return EXCLUDED_PATHS.includes(path);
+    }
+
     function authToken() {
         try {
             return global.localStorage.getItem('pzp_token') || '';
@@ -335,7 +344,7 @@
     function shellMarkup() {
         return `
             <button type="button" class="crm-day-panel__tab" aria-expanded="false" aria-controls="${DRAWER_ID}"
-                    data-crm-day-panel-toggle>
+                    aria-label="Панель «Мій день»" data-crm-day-panel-toggle>
                 <span class="crm-day-panel__tab-label">Мій день</span>
             </button>
             <div class="crm-day-panel__backdrop" data-crm-day-panel-close hidden></div>
@@ -686,7 +695,7 @@
 
     function init() {
         if (state.mounted || !doc?.body) return false;
-        if (isDashboardPage()) return false;
+        if (isDashboardPage() || isExcludedPage()) return false;
         if (doc.body.classList.contains('auth-screen')) return false;
         if (root()) return false;
         STYLES.forEach(ensureStylesheet);

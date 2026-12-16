@@ -264,6 +264,20 @@ test('D-37: hidden on /dashboard (no tab, no script work)', async () => {
     ctx.dom.window.close();
 });
 
+test('D-37: no edge tab over chat/omni composers or on the profile «Мій день»', async () => {
+    for (const path of ['/chat', '/omni', '/profile', '/profile.html']) {
+        const ctx = await createPage({ path, crmPage: path.replace(/^\/|\.html$/g, '') });
+        assert.equal(ctx.mounted, false, path);
+        assert.equal(ctx.doc.getElementById('crmDayPanel'), null, path);
+        assert.deepEqual(ctx.apiCalls, [], path);
+        ctx.dom.window.close();
+    }
+    const ctx = await createPage(PAGES[0]);
+    const tab = ctx.doc.querySelector('.crm-day-panel__tab');
+    assert.equal(tab.getAttribute('aria-label'), 'Панель «Мій день»', 'name differs from the profile «Мій день» tab');
+    ctx.dom.window.close();
+});
+
 test('D-32/П-8: «Виконати» uses the my_focus endpoint; focus and snooze stay in profile «Мій день»', async () => {
     const ctx = await createPage(PAGES[0]);
     await openAndSettle(ctx);

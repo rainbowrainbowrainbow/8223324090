@@ -912,8 +912,8 @@ const ACCESS_AUDIT_BUNDLE = Object.freeze({
 // approves the block himself.
 const ACCESS_LEGACY_ROLES = Object.freeze({
     // access-legacy-roles:base begin
-    baseSha: '59065ee3e79c629e49ef51725ccc489f153f9b14',
-    baseVersion: '0.86.4',
+    baseSha: '3f97985a0bdd942efd2ba4764d69adb9adcc741d',
+    baseVersion: '0.86.5',
     // access-legacy-roles:base end
     maxReleaseAttempts: 3,
     redPaths: Object.freeze(['middleware/auth.js', 'routes/finance.js']),

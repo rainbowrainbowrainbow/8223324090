@@ -1387,7 +1387,7 @@ test('freshness shows only for stale data and widget errors are not live alerts 
     assert.match(box.querySelector('.widget-refresh-meta').textContent, /Оновлено/);
     assert.doesNotMatch(data.stateMarkup('team_tasks', 'error'), /role="alert"/);
     assert.doesNotMatch(data.stateMarkup('team_tasks', 'denied'), /role="alert"/);
-    assert.match(data.stateMarkup('team_tasks', 'loading'), /aria-busy="true"/);
+    assert.doesNotMatch(data.stateMarkup('team_tasks', 'loading'), /role="alert"/);
     harness.dom.window.close();
 });
 

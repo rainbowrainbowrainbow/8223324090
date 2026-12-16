@@ -1122,6 +1122,12 @@ async function fetchLeadList({ businessScope, query = {}, order = query.order, s
                COALESCE(l.potential_value, latest_card.budget_approx) AS budget_approx,
                ${LEAD_EVENT_PREFERENCE_JSON_SQL} AS event_preference,
                ${qaLeadSql('l')} AS is_test,
+               -- L-07: the board hides «Забронювати» while the lead's booking is live.
+               (SELECT LOWER(COALESCE(NULLIF(BTRIM(lb.status), ''), 'confirmed'))
+                  FROM bookings lb
+                 WHERE lb.id = l.booking_id
+                   AND COALESCE(lb.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = COALESCE(l.business_context, '${DEFAULT_BUSINESS_CONTEXT}')
+                 LIMIT 1) AS linked_booking_status,
                COALESCE(lead_activity.stage_entered_at::timestamptz, l.created_at::timestamptz) AS stage_entered_at,
                GREATEST(
                    l.created_at::timestamptz,

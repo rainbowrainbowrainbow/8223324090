@@ -2817,6 +2817,37 @@ body.timeline-dashboard-page .pinata-client-filler-active input:disabled {
     font-weight: 800;
 }
 
+/* X-03: link the customer's open lead or create one with the booking. */
+.booking-lead-link-choice {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--border, rgba(148,163,184,0.32));
+    border-radius: 8px;
+    display: grid;
+    gap: 4px;
+}
+
+.booking-lead-link-choice.hidden,
+.booking-lead-link-choice[hidden] {
+    display: none;
+}
+
+.booking-lead-link-choice__toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.booking-lead-link-choice__toggle input {
+    width: 18px;
+    height: 18px;
+    flex: 0 0 auto;
+}
+
 .booking-duplicate-customer-btn {
     display: block;
     width: 100%;

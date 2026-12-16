@@ -78,7 +78,7 @@ function appendWhereBusinessContext(alias = '') {
   return `COALESCE(${prefix}business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`;
 }
 
-async function logLeadStageChange(queryable, { leadId, oldStage, newStage, oldStatus, newStatus, userId, source }) {
+async function logLeadStageChange(queryable, { leadId, oldStage, newStage, oldStatus, newStatus, userId, source, details }) {
   await queryable.query(`
     INSERT INTO lead_interactions (lead_id, user_id, type, summary, details, created_at)
     VALUES ($1, $2, 'status_change', $3, $4::jsonb, NOW())
@@ -87,6 +87,7 @@ async function logLeadStageChange(queryable, { leadId, oldStage, newStage, oldSt
     userId || null,
     `Pipeline: ${oldStage || 'new'} -> ${newStage || 'new'}`,
     JSON.stringify({
+      ...(details && typeof details === 'object' ? details : {}),
       oldStage: oldStage || 'new',
       newStage: newStage || 'new',
       oldStatus: oldStatus || null,
@@ -109,11 +110,28 @@ function transitionChanged(previousLead = {}, updatedLead = {}, targetStage = ''
   };
 }
 
-async function updateBookingOnly(queryable, { leadId, businessContext, bookingId }) {
+// A lead keeps its first live booking: a second booking for the same lead must
+// not overwrite it (X-07). The link is replaced only when it is empty or the
+// stored booking was cancelled.
+function replaceableLeadBookingSql(column = 'leads.booking_id') {
+  return `(${column} IS NULL OR EXISTS (
+       SELECT 1 FROM bookings linked_booking
+       WHERE linked_booking.id = ${column}
+         AND LOWER(COALESCE(NULLIF(BTRIM(linked_booking.status), ''), 'confirmed')) = 'cancelled'
+     ))`;
+}
+
+function bookingAssignmentSql(paramRef, preserveActiveBooking) {
+  return preserveActiveBooking
+    ? `booking_id = CASE WHEN ${replaceableLeadBookingSql('leads.booking_id')} THEN ${paramRef} ELSE leads.booking_id END`
+    : `booking_id = ${paramRef}`;
+}
+
+async function updateBookingOnly(queryable, { leadId, businessContext, bookingId, preserveActiveBooking = false }) {
   if (!bookingId) return null;
   const result = await queryable.query(
     `UPDATE leads
-     SET booking_id = $3,
+     SET ${bookingAssignmentSql('$3', preserveActiveBooking)},
          booked_at = COALESCE(booked_at, NOW()),
          updated_at = NOW()
      WHERE id = $1
@@ -133,6 +151,12 @@ async function transitionLeadStage(queryable, options = {}) {
   const lostReason = normalizeLostReason(options.lostReason);
   const source = cleanText(options.source, 100) || 'leadStageTransition';
   const bookingId = cleanText(options.bookingId, Number.MAX_SAFE_INTEGER);
+  const preserveActiveBooking = options.preserveActiveBooking === true;
+  // Only for a booking row that no longer exists: the dangling link is cleared.
+  const clearBooking = options.clearBooking === true && !bookingId;
+  const transitionDetails = options.transitionDetails && typeof options.transitionDetails === 'object'
+    ? options.transitionDetails
+    : null;
   const allowedFromStages = options.allowedFromStages instanceof Set
     ? options.allowedFromStages
     : (Array.isArray(options.allowedFromStages) ? new Set(options.allowedFromStages) : null);
@@ -167,14 +191,14 @@ async function transitionLeadStage(queryable, options = {}) {
     });
   }
 
-  if (bookingId || previousLead.booking_id) {
+  if (bookingId || (previousLead.booking_id && !clearBooking)) {
     await assertLeadReference(queryable, 'bookings', bookingId || previousLead.booking_id, businessContext);
   }
   if (previousLead.program_id) await assertLeadReference(queryable, 'products', previousLead.program_id, businessContext);
 
   const oldStage = previousLead.pipeline_stage || 'new';
   if (allowedFromStages && !allowedFromStages.has(oldStage)) {
-    const bookingUpdatedLead = await updateBookingOnly(queryable, { leadId, businessContext, bookingId });
+    const bookingUpdatedLead = await updateBookingOnly(queryable, { leadId, businessContext, bookingId, preserveActiveBooking });
     return {
       previousLead,
       updatedLead: bookingUpdatedLead || previousLead,
@@ -203,7 +227,9 @@ async function transitionLeadStage(queryable, options = {}) {
   }
   if (bookingId) {
     params.push(bookingId);
-    updates.push(`booking_id = $${params.length}`);
+    updates.push(bookingAssignmentSql(`$${params.length}`, preserveActiveBooking));
+  } else if (clearBooking) {
+    updates.push('booking_id = NULL');
   }
 
   const updatedResult = await queryable.query(
@@ -225,7 +251,8 @@ async function transitionLeadStage(queryable, options = {}) {
       oldStatus: transition.oldStatus,
       newStatus: transition.newStatus,
       userId: options.userId || null,
-      source
+      source,
+      details: transitionDetails
     });
   }
 
@@ -241,6 +268,7 @@ async function transitionLeadStage(queryable, options = {}) {
 
 module.exports = {
   LEAD_PIPELINE_STAGE_ORDER,
+  replaceableLeadBookingSql,
   LeadStageTransitionError,
   transitionLeadStage
 };

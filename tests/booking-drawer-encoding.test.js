@@ -1423,7 +1423,9 @@ test('customer booking lead context is compact, durable-link based, and ambiguit
             leadId: 70,
             childrenCount: 10,
             eventDate: '2026-08-12',
-            source: 'instagram'
+            source: 'instagram',
+            pipelineStage: null,
+            bookingId: null
         },
         leadContextAmbiguous: false
     });
@@ -1482,6 +1484,8 @@ test('booking form keeps explicit lead context ahead of customer-derived context
         childrenCount: 10,
         eventDate: '2026-08-12',
         source: 'instagram',
+        pipelineStage: null,
+        bookingId: null,
         customerId: 209,
         explicit: false
     });

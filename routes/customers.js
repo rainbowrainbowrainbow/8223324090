@@ -2403,7 +2403,10 @@ function mapCompactBookingLeadContext(row = {}) {
         leadId,
         childrenCount,
         eventDate: row.event_date || null,
-        source: row.source || null
+        source: row.source || null,
+        // X-03: the booking drawer offers to link only an open lead without a booking.
+        pipelineStage: row.pipeline_stage || null,
+        bookingId: row.booking_id || null
     };
 }
 
@@ -2464,7 +2467,9 @@ router.get('/:id', async (req, res) => {
                  SELECT l.id,
                         COALESCE(NULLIF(lep.children_count, 0), NULLIF(l.children_count, 0)) AS children_count,
                         COALESCE(lep.preferred_date, l.event_date) AS event_date,
-                        COALESCE(NULLIF(l.source, ''), NULLIF(l.source_channel, '')) AS source
+                        COALESCE(NULLIF(l.source, ''), NULLIF(l.source_channel, '')) AS source,
+                        COALESCE(NULLIF(l.pipeline_stage, ''), 'new') AS pipeline_stage,
+                        l.booking_id
                  FROM durable_lead_ids dli
                  JOIN leads l ON l.id = dli.lead_id
                  LEFT JOIN lead_event_preferences lep

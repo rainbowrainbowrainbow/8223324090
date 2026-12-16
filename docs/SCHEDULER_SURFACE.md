@@ -70,6 +70,7 @@ These jobs are wrapped with `guardScheduler` and are tracked in
 | `checkCleaningTasks` | `checkCleaningTasks` | `services/scheduler.js` | tasks | `60000` | `5min` |
 | `checkGraduationOpsAutomation` | `checkGraduationOpsAutomation` | `services/scheduler.js` | graduation | `60000` | `hourly` |
 | `checkSecretSantaDraws` | `checkSecretSantaDraws` | `services/secretSanta.js` | tasks | `60000` | none |
+| `checkLeadBookingStageSync` | `checkLeadBookingStageSync` | `services/leadBookingStageSync.js` | leads | `60000` | `hourly` |
 | `checkAttendanceReviewTasks` | `checkAttendanceReviewTasks` | `services/scheduler.js` | hr | `60000` | none |
 | `checkTrainingPrompts` | `checkTrainingPrompts` | `server.js:inline` | training | `60000` | `daily` |
 | `checkTrainingSummary` | `checkTrainingSummary` | `server.js:inline` | training | `60000` | `daily` |
@@ -115,6 +116,15 @@ lives in `tests/trusted-qa-runs.test.js`.
 `checkSecretSantaDraws` claims due exchanges with `FOR UPDATE SKIP LOCKED` and
 commits recipient assignments and private CRM tasks together. Coverage lives in
 `tests/secret-santa.test.js`.
+
+`checkLeadBookingStageSync` runs hourly and moves open leads after their
+linked booking: a confirmed booking whose date passed in the last three days
+moves the lead to `completed`, and a booking cancelled in the last three days
+through another path (banquet set, lesson series) returns a booked lead to
+`deal`. Each booking is synced in its own transaction through
+`transitionLeadStage` with a drift guard; older leads are never realigned here
+(see `scripts/lead-stage-sync.js`, Red block LEAD-STAGE-SYNC). Coverage lives in
+`tests/lead-booking-stage-sync.test.js`.
 
 `checkAttendanceReviewTasks` performs an immediate startup catch-up and then
 runs every minute. Before 08:30 Europe/Kyiv it returns without scheduler

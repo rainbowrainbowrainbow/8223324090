@@ -98,7 +98,7 @@ test('dashboard stylesheet bundle imports only the live dashboard files', () => 
     assert.match(cleaned, /\.event-risk-card/, 'event-risk widget styles survived the work-queue file removal');
 });
 
-test('dashboard Android openability keeps guarded init, viewport, and pointer-capture fallbacks', () => {
+test('dashboard Android openability keeps guarded init and viewport fallbacks; card dragging is gone (D-28)', () => {
     const pageJs = read('js/dashboard-page.js');
     const css = readCssWithImports('css/dashboard.css');
 
@@ -108,8 +108,8 @@ test('dashboard Android openability keeps guarded init, viewport, and pointer-ca
     assert.match(pageJs, /function renderDashboardOpenFallback/);
     assert.match(pageJs, /function initDashboardViewportHeight/);
     assert.match(pageJs, /visualViewport\?\.addEventListener\?\.\('resize'/);
-    assert.match(pageJs, /function captureBoardPointerSafely/);
-    assert.doesNotMatch(pageJs, /setPointerCapture\?\.\(event\.pointerId\)/);
+    // Reordering lives in the «Налаштувати» panel, so cards carry no pointer-drag code any more.
+    assert.doesNotMatch(pageJs, /setPointerCapture|function initWidgetGridDragging/);
     assert.match(css, /--eg-viewport-height/);
 });
 

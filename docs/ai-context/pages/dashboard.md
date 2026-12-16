@@ -10,8 +10,8 @@
 
 ## Purpose
 
-The Dashboard («Сьогодні») is a personal start-of-day overview: one «Орієнтир дня» banner that names the next
-useful step, and a flat grid of widget cards the user can choose and reorder. It is an overview, not a work
+The Dashboard («Сьогодні») is a personal start-of-day overview in tiers: one «Орієнтир дня» banner that names the
+next useful step with a strip of key numbers, then the «Зараз» cards (act now), then the cards for the user's role. It is an overview, not a work
 surface: details open on the page that owns the data (timeline, tasks, sales funnel, profile «Мій день»).
 
 There is no board, drawing canvas, planning mode, work queue console or dashboard-local assistant panel any more.
@@ -28,14 +28,18 @@ Older saved layouts may still carry legacy board data; the page ignores it and k
 
 ## Visible UI
 
-- Header: «Сьогодні», greeting, date and business context.
-- «Орієнтир дня» banner: the single most important signal of the day, built from nearest event, my focus and funnel.
-- Buttons «Налаштувати» (layout edit mode) and «Додати віджет» (widget manager with recommended set for the role).
+- Header: «Сьогодні», greeting, date and business context; weather and currency as small chips (if chosen);
+  buttons «Оновити» (refreshes the whole page) and «Налаштувати» (the one settings panel).
 - «Перегляд як» role preview menu (creator only).
-- Widget grid: 12-column flat grid of cards; card sizes standard / wide / full. On phones the cards stack in one column
-  in the saved mobile order.
-- Each card has a title, refresh button, loading / empty / error / «недоступно для ролі» states and, in edit mode,
-  drag handle, «Вище / Нижче», size select and «Приховати».
+- Tier 1: «Орієнтир дня» banner (the single most important signal, built from nearest event, my focus and funnel;
+  a source problem shows behind an «i» tooltip) and the key-numbers strip: Події сьогодні, Непідтверджені, Мої задачі,
+  Прострочені, Ліди чекають дії. Every number is a link to the page with the details.
+- Tier 2 «Зараз»: Мій фокус / Мої задачі, Увага (alerts, exceptions, event risks), День, Найближча подія, Афіша.
+- Tier 3 «Для вашої ролі»: the other chosen cards. Up to 6 show at once; «Ще N віджетів →» shows the rest.
+  On phones this tier starts collapsed.
+- Cards use a 12-column grid with sizes standard / wide / full; on phones they stack in one column in the phone order.
+- Each card has a title and loading / empty / error / «недоступно для ролі» states. «Оновлено HH:MM» appears only
+  when the shown data is stale. If every card fails, one page message offers «Оновити».
 
 ## Widgets
 
@@ -51,15 +55,17 @@ Removed from the dashboard (December 2026): Акаунти CRM, Авто-кат�
 
 - Read widget summaries and follow their links to the owning page.
 - Complete, focus or snooze a «Мій фокус» task (canonical task endpoints).
-- Refresh one widget.
-- Turn on edit mode, drag or move widgets, change card size, hide a widget; changes save automatically.
-- Open the widget manager, add or remove widgets, apply the recommended set for the role.
+- Refresh the whole page with «Оновити» (a failed card also has «Спробувати ще»).
+- «Налаштувати»: add or remove widgets, reorder them with ↑ ↓ or dragging, choose the card size, apply the
+  recommended set for the role (at most 8 cards out of the box), then «Зберегти».
+- Show or hide the rest of the role tier («Ще N віджетів →» / «Згорнути»).
 - Creator only: preview the dashboard as another role.
 
 ## Data Sources
 
 - `GET /api/dashboard/config`, `PUT /api/dashboard/config` (widget list and layout; revision-checked saves)
-- `GET /api/dashboard/widgets/:type` (one request per visible widget)
+- `GET /api/dashboard/widgets/:type` (one request per visible widget, chip or the key-numbers source `quick_stats`;
+  hidden role cards make no request)
 - `PATCH /api/tasks/:id/status`, `POST /api/tasks/:id/focus`, `POST /api/tasks/:id/snooze` (my focus actions)
 - `GET /api/tasks/:id` (task quick view)
 

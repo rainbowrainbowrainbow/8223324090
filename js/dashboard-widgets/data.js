@@ -204,7 +204,8 @@
     function appendRefreshMeta(type, container, options = {}) {
         const timestamp = options.fetchedAt || meta[type]?.fetchedAt || null;
         const time = formatRefreshTime(timestamp);
-        if (!time || !container) return;
+        // Freshness is shown only when the data is stale (D-26); fresh data needs no timestamp.
+        if (!options.stale || !time || !container) return;
         const staleText = options.stale ? ' · показано останні успішні дані' : '';
         container.insertAdjacentHTML('beforeend', `<div class="widget-refresh-meta">Оновлено ${util().escapeHtml(time)}${staleText}</div>`);
     }
@@ -223,7 +224,7 @@
         const retry = state === 'loading' ? '' : `<button type="button" class="dashboard-btn widget-retry-btn" onclick="${actions}.refreshWidget('${safeType}')">Спробувати ще</button>`;
         const compactClass = options.compact ? ' is-compact' : '';
         return `
-            <div class="widget-state widget-state-${escapeHtml(state)}${compactClass}" role="${state === 'loading' ? 'status' : 'alert'}">
+            <div class="widget-state widget-state-${escapeHtml(state)}${compactClass}"${state === 'loading' ? ' aria-busy="true"' : ''}>
                 <strong>${escapeHtml(options.title || title)}</strong>
                 <span>${escapeHtml(options.message || fallback)}</span>
                 ${retry}

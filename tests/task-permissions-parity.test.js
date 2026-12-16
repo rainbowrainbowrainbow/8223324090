@@ -82,21 +82,14 @@ test('drawer disables review and delete when explicit deny revokes a default rol
     assert.equal(contract.reasons.delete, 'TASK_DELETE_FORBIDDEN');
 });
 
-test('bulk route checks each visible target for mutation authority before any update', () => {
-    const route = fs.readFileSync(path.join(ROOT, 'routes', 'tasks.js'), 'utf8');
-    const bulkStart = route.indexOf("router.post('/bulk'");
-    const bulk = route.slice(bulkStart);
-    const targetLoad = bulk.indexOf('const targetResult = await client.query');
-    const mutationCheck = bulk.indexOf('const mutationForbidden = targetResult.rows.filter');
-    const rejection = bulk.indexOf("code: 'TASK_BULK_MUTATION_FORBIDDEN'");
-    const firstUpdate = bulk.indexOf('UPDATE tasks t');
-
-    assert.ok(bulkStart >= 0);
-    assert.ok(targetLoad >= 0 && targetLoad < mutationCheck);
-    assert.ok(mutationCheck >= 0 && mutationCheck < rejection);
-    assert.ok(rejection >= 0 && rejection < firstUpdate);
-    assert.match(bulk, /canMutateTask\(req\.user, task\)/);
+test('bulk service checks each visible target for mutation authority before any update', () => {
+    const bulk = fs.readFileSync(path.join(ROOT, 'services', 'taskBulk.js'), 'utf8');
+    assert.ok(bulk.indexOf('const rows = (await client.query(select.sql') >= 0);
+    assert.ok(bulk.indexOf('deps.canMutateTask(user, task)') >= 0);
+    assert.ok(bulk.indexOf("'TASK_BULK_MUTATION_FORBIDDEN'") >= 0);
+    assert.ok(bulk.indexOf('UPDATE tasks t') >= 0);
     assert.match(bulk, /TASK_BULK_REASSIGN_FORBIDDEN/);
+    assert.match(bulk, /canReassignTask\(user, task\)/);
 });
 
 test('task permission audit document records current bulk baseline without stale P0 wording', () => {

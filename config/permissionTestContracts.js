@@ -384,9 +384,25 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
         backendScenario: 'creator/hr publish and archive in one writable business; other roles get 403; readers see only their audience',
         mutation: true, allowStatus: 201,
         testFiles: ['tests/team-announcements.test.js']
-    })
+    }),
     // access-fix:dashboard — end
+    // access-fix:legacy-roles — begin
+    ...legacyRoleActionContracts()
+    // access-fix:legacy-roles — end
 });
+
+// Former requireRole/requireMinRole gates (AC-21/AC-37). Each key guards the routes
+// listed in its registry entry; tests/access-legacy-roles.test.js checks the guard,
+// the default role set and a 403 for a role outside it.
+function legacyRoleActionContracts() {
+    const { ACTION_PERMISSIONS } = require('./permissionRegistry');
+    return Object.fromEntries(ACTION_PERMISSIONS.filter(entry => entry.accessFixStream === 'legacy-roles')
+        .map(entry => [entry.key, actionContract(entry.key, {
+            backendScenario: `former role gate: ${entry.apiConsumers.map(consumer => consumer.routeScope)
+                .concat(entry.backendConsumers.filter(consumer => consumer.enforces).map(consumer => consumer.file)).join('; ')}`,
+            mutation: true, sensitive: true, testFiles: ['tests/access-legacy-roles.test.js']
+        })]));
+}
 
 function s6aActionContracts(entries) {
     return Object.fromEntries(entries.map(([key, backendScenario, mutation]) => [key, actionContract(key, {

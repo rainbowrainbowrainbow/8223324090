@@ -154,7 +154,7 @@ test('only stored mp3, wav, m4a and aac files up to 10 MB with a valid name are 
     assert.equal(reason(10, 'Рядок\nдругий'), 'name_invalid');
     assert.equal(reason(10, 'x'.repeat(64)), undefined);
     const long = planPin(null, [], { slot: 1, soundId: 17, expectedRevision: null }, sounds[17]);
-    assert.equal(long.pin.name, 'Д'.repeat(64), 'a long sound name is cut to 64 characters by default');
+    assert.equal(long.pin.name, 'Д'.repeat(63) + '…', 'a long sound name is cut to 64 characters by default');
     assert.equal(long.pin.contentType, 'audio/mpeg', 'the blob content type is kept when it is an allowed audio type');
     assert.equal(pinnableSnapshot({ ...sounds[10], blob_file_size: 10 * 1024 * 1024 }).snapshot.size, 10 * 1024 * 1024);
 });
@@ -735,4 +735,17 @@ test('switching to a PC that is still becoming ready retries briefly instead of 
     const other = await select({ requestId: randomUUID(), targetId: randomUUID() });
     assert.equal((await other.json()).reason, 'target_active');
     assert.equal(requests.length, 1, 'other refusals are not retried');
+});
+
+test('a long default name ends with an ellipsis at a word boundary', () => {
+    const { defaultDisplayName } = library;
+    const words = 'Шановні гості, через десять хвилин у головній залі розпочнеться шоу мильних бульбашок';
+    const name = defaultDisplayName(words);
+    assert.ok(name.length <= 64, 'the name fits the Windows limit');
+    assert.equal(name, 'Шановні гості, через десять хвилин у головній залі розпочнеться…');
+    assert.equal(defaultDisplayName('Коротка назва'), 'Коротка назва', 'short names stay as they are');
+    assert.equal(defaultDisplayName('а'.repeat(10) + ' ' + 'б'.repeat(80)), 'а'.repeat(10) + ' ' + 'б'.repeat(52) + '…',
+        'a boundary that would leave less than half the room is ignored');
+    assert.equal(defaultDisplayName('x'.repeat(62) + '😀😀'), 'x'.repeat(62) + '…', 'a surrogate pair is never split');
+    assert.equal(defaultDisplayName('x'.repeat(64)), 'x'.repeat(64), 'exactly 64 characters are kept');
 });

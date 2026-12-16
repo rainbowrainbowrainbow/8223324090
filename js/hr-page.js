@@ -8325,6 +8325,14 @@ async function openAccountAccessEditor(userId, button) {
     }
 
     if (button) button.disabled = true;
+    const activeBusinessContext = typeof getCrmBusinessContext === 'function' ? getCrmBusinessContext() : null;
+    // AC-28: open the membership of the business the owner works in, else the person's default.
+    const preferBusinessContexts = [activeBusinessContext, listedUser.default_business_context || listedUser.defaultBusinessContext].filter(Boolean);
+    // Speed: the business-access profile and the server explain load together with the workspace
+    // instead of after the editor opens (one network wave instead of three).
+    const accessPrefetch = typeof window.AccountAccessEditor.prefetch === 'function'
+        ? window.AccountAccessEditor.prefetch({ userId, preferBusinessContexts })
+        : null;
     // Access audit AC-32: the server catalog is the one source for labels, groups, risk and
     // "only via role" flags, so explicitAllow can no longer be dropped by a hand-built list.
     const [workspace, , accessCatalog] = await Promise.all([
@@ -8363,12 +8371,12 @@ async function openAccountAccessEditor(userId, button) {
         delegable: action.delegable !== false && !ACCOUNT_NON_DELEGABLE_ACTIONS.has(action.key),
         explicitAllow: action.explicitAllow !== false
     }));
-    const activeBusinessContext = typeof getCrmBusinessContext === 'function' ? getCrmBusinessContext() : null;
 
     const result = await window.AccountAccessEditor.open({
         opener: button,
         user,
         catalog: accessCatalog,
+        prefetch: accessPrefetch,
         // AC-28: open the membership of the business the owner works in, else the person's default.
         preferBusinessContexts: [activeBusinessContext, user.default_business_context || user.defaultBusinessContext].filter(Boolean),
         initial: {

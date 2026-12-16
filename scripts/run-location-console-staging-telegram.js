@@ -25,9 +25,23 @@ async function runStagingTelegram({ pool, config, request, signal, onError = () 
     const { createLocationConsolePermissions } = require('../services/locationConsolePermissions');
     const { createCrmLocationConsoleTelegram } = require('../services/locationConsoleTelegramCrmAccess');
     const { createLocationConsoleTelegramBinding } = require('../services/locationConsoleTelegramBinding');
+    const { createPgAnnouncementLibrary } = require('../services/locationConsoleAnnouncementLibrary');
+    const { createAnnouncementGenerator, createGeminiSynthesizer, createPgGeneratedSoundStore,
+        readSlotCapacity } = require('../services/locationConsoleAnnouncementGenerator');
+    const { createPgAnnouncementImportStore, createAnnouncementImportService } = require('../services/locationConsoleAnnouncementImport');
+    const { normalizeRoleList } = require('../services/accountAccessPolicy');
     const routing = createLocationConsoleAudioRouting(createPgAudioRouteStore(pool));
     const permissions = createLocationConsolePermissions({ pool });
     const bindings = createLocationConsoleTelegramBinding(pool);
+    // Same library services as the CRM webhook, so the staging bot shows the library buttons.
+    const announcementLibrary = createPgAnnouncementLibrary(pool);
+    const generator = createAnnouncementGenerator({
+        library: announcementLibrary, routing, synthesizer: createGeminiSynthesizer(),
+        sounds: createPgGeneratedSoundStore(pool), slotCapacity: readSlotCapacity(),
+    });
+    const importer = createAnnouncementImportService({
+        store: createPgAnnouncementImportStore(pool, { library: announcementLibrary }), routing, library: announcementLibrary,
+    });
     const lock = await pool.connect();
     const scope = config.binding.id;
     const keys = ['event-genix-staging-telegram:' + config.token.split(':')[0], 'event-genix-telegram-location:' + scope];
@@ -72,6 +86,9 @@ async function runStagingTelegram({ pool, config, request, signal, onError = () 
             playbackGrantRevision: permissions.playbackGrantRevision,
             telegramRequest: (method, payload) => request(method, payload, workerSignal),
             botUsername: config.botUsername,
+            generator, importer,
+            // Same roles as the CRM (admin, director; creator passes everywhere).
+            isLibraryManager: user => normalizeRoleList(user).some(role => ['creator', 'admin', 'director'].includes(role)),
         });
         const pollRequest = async (method, payload, cancel) => {
             const current = await bindings.read(scope);

@@ -1,13 +1,18 @@
 /**
- * js/dashboard-widgets/tasks.js — task widget renderers: «Мої задачі» (tasks), «Мій фокус» (my_focus),
- * «Задачі команди» (team_tasks), plus the focus-task candidate model and the in-flight action state
- * that the focus card shows (pending / error per task action).
+ * js/dashboard-widgets/tasks.js — task widget renderers (D-12): «Мої задачі» is one focus list of three
+ * rows, drawn the same way from the `my_focus` and the legacy `tasks` payloads; «Задачі команди»
+ * (team_tasks) lists the team's work in priority order. Also the focus-task candidate model and the
+ * in-flight action state that the focus rows show (pending / error per task action).
+ * Task details open on the Tasks page through a real link (D-25), never from a clickable row.
  */
 (function initDashboardTaskWidgets(global) {
     'use strict';
 
     const DW = global.DashboardWidgets = global.DashboardWidgets || {};
-    const { escapeHtml, hrefWithParams, businessScopeKey } = DW.util;
+    const { escapeHtml, hrefWithParams, businessScopeKey, icon } = DW.util;
+    const ui = DW.ui;
+    const FOCUS_ROW_LIMIT = 3;
+    const TEAM_ROW_LIMIT = 4;
 
     // In-flight focus-card actions. The page mutates these while a request runs; renderers read them.
     const actionState = Object.freeze({
@@ -138,85 +143,103 @@ ${focusButton}
         `;
     }
 
-    function renderTasks(container, data, options = {}) {
-        if (!data.tasks || data.tasks.length === 0) {
-            container.innerHTML = '<div class="widget-empty">Немає активних задач</div>';
-            return;
-        }
+    function taskUrl(task = {}) {
+        return global.TaskLinks.taskUrl(task.id, { businessContext: task.business_context });
+    }
 
-        const items = data.tasks.slice(0, 3).map(t => {
-            const priorityCls = t.priority || 'medium';
-            const deadline = taskDueLabel(t);
-            const catInfo = { event: '🎉', purchase: '🛒', admin: '📎', trampoline: '🤸', personal: '👤', improvement: '⚡' };
-            const catIcon = catInfo[t.category] || '📋';
-            const statusLabel = taskerStatusLabel(t.status);
-            return `<div class="widget-task-item" onclick="${options.actions || 'DashboardPage'}.openTask(${t.id})" title="Відкрити задачу">
-                <div class="widget-task-icon ${priorityCls}"></div>
-                <div class="widget-task-info">
-                    <div class="widget-task-title">${escapeHtml(t.title)}</div>
-                    <div class="widget-task-meta">${catIcon} ${statusLabel}${deadline ? ' · ' + deadline : ''}</div>
+    function focusRow(candidate, options = {}) {
+        const t = candidate.task;
+        const status = focusTaskStatusLabel(t, candidate);
+        const urgent = candidate.tone === 'urgent';
+        const meta = [taskDueLabel(t), t.ownerLabel].filter(Boolean).map(item => `<span>${escapeHtml(item)}</span>`).join('');
+        return `<li><div class="dw-row dw-row--card focus-row"${urgent ? ' data-tone="warning"' : ''} data-focus-task="${Number(t.id)}">
+                <span class="dw-row__main">
+                    <span class="focus-task-head"><span class="focus-task-source">${escapeHtml(candidate.source || '')}</span>${ui.badge(status, urgent ? 'warning' : '')}</span>
+                    <a class="dw-row__title focus-task-detail-link" href="${escapeHtml(candidate.href)}">${escapeHtml(t.title || 'Задача без назви')}</a>
+                    <span class="dw-row__meta">${meta}</span>
                     ${taskSubstitution(t)}
-                </div>
-                <div class="widget-task-arrow">›</div>
-            </div>`;
-        }).join('');
+                    ${renderFocusTaskActions(t, options)}
+                </span>
+            </div></li>`;
+    }
 
-        const footer = `<div class="widget-footer"><a href="/tasks" class="widget-footer-link">Всі задачі →</a></div>`;
-        container.innerHTML = `<div class="widget-task-list">${items}</div>${footer}`;
+    // «Мої задачі» (D-12): three focus rows, a summary and one way to the full list.
+    function renderFocusList(container, data, options = {}) {
+        const all = focusCandidates(data);
+        const candidates = all.slice(0, FOCUS_ROW_LIMIT);
+        const selectedCount = data.selectedCount ?? (data.tasks || []).filter(task => Number(task.focus_rank || 0) > 0).length;
+        const recommendedCount = data.recommendedCount ?? Math.max(0, all.length - selectedCount);
+        const total = Number(data.actionableCount ?? (data.total ?? all.length));
+        const overdue = Number(data.overdueCount || 0);
+        const overdueHref = hrefWithParams('/tasks', { dashboardFilter: 'my-overdue', businessContext: businessScopeKey().activeContext });
+        const summary = `<div class="dw-summary">
+                <span><strong>${Number(selectedCount)}</strong> обрано у фокус</span>
+                <span><strong>${Number(recommendedCount)}</strong> рекомендовано</span>
+                ${overdue > 0 ? `<a class="dw-link" href="${escapeHtml(overdueHref)}">${overdue} прострочено за робочим строком</a>` : ''}
+            </div>`;
+        const list = candidates.length
+            ? ui.list(candidates.map(candidate => focusRow(candidate, options)), { label: 'Мої задачі' })
+            : ui.empty('Можна обрати наступну справу на сторінці задач.', { title: 'Доступних актуальних задач немає.' });
+        const more = Math.max(0, total - candidates.length);
+        container.innerHTML = summary + list + ui.footer({ moreCount: more, href: '/tasks', label: 'Усі задачі →' });
+    }
+
+    function renderTasks(container, data, options = {}) {
+        renderFocusList(container, { ...data, total: data.total ?? (data.tasks || []).length }, options);
     }
 
     function renderMyFocus(container, data, options = {}) {
-        const candidates = focusCandidates(data).slice(0, 3);
-        const selectedCount = data.selectedCount ?? (data.tasks || []).filter(task => Number(task.focus_rank || 0) > 0).length;
-        const recommendedCount = data.recommendedCount ?? 0;
-        const total = data.actionableCount ?? (selectedCount + recommendedCount);
-        const items = candidates.map(candidate => {
-            const t = candidate.task;
-            const status = focusTaskStatusLabel(t, candidate);
-            return '<div class="widget-task-item focus-task-card ' + escapeHtml(candidate.tone || 'focus') + '" data-focus-task="' + Number(t.id) + '">'
-                + '<div class="widget-task-info"><div class="focus-task-head"><span class="focus-task-source">' + escapeHtml(candidate.source || '') + '</span><span class="focus-task-status">' + escapeHtml(status) + '</span></div>'
-                + '<a class="widget-task-title focus-task-detail-link" href="' + escapeHtml(candidate.href) + '">' + escapeHtml(t.title || 'Задача без назви') + '</a>'
-                + '<div class="widget-task-meta">' + escapeHtml(taskDueLabel(t)) + (t.ownerLabel ? ' · ' + escapeHtml(t.ownerLabel) : '') + '</div>'
-                + taskSubstitution(t)
-                + renderFocusTaskActions(t, options) + '</div></div>';
-        }).join('');
-        container.innerHTML = '<div class="focus-summary"><span><strong>' + Number(selectedCount) + '</strong> обрано у фокус</span>'
-            + '<span><strong>' + Number(recommendedCount) + '</strong> рекомендовано</span>'
-            + (Number(data.overdueCount) > 0 ? '<a href="' + escapeHtml(hrefWithParams('/tasks', { dashboardFilter: 'my-overdue', businessContext: businessScopeKey().activeContext })) + '">' + Number(data.overdueCount) + ' прострочено за робочим строком</a>' : '') + '</div>'
-            + (items ? '<div class="widget-task-list">' + items + '</div>' : '<div class="widget-empty">Доступних актуальних задач немає. Можна обрати наступну справу.</div>')
-            + '<div class="widget-footer"><span>' + (total > candidates.length ? 'Ще ' + (total-candidates.length) + ' у черзі' : '') + '</span><a href="/tasks" class="widget-footer-link">Усі задачі →</a></div>';
+        renderFocusList(container, data, options);
     }
 
-    // v39.10: Team tasks
+    // D-12: critical/urgent before high before normal/medium before low; overdue first within the team list.
+    const PRIORITY_RANK = Object.freeze({ critical: 0, urgent: 0, high: 1, medium: 2, normal: 2, low: 3 });
+
+    function priorityRank(priority) {
+        const key = String(priority || '').trim().toLowerCase();
+        return Object.prototype.hasOwnProperty.call(PRIORITY_RANK, key) ? PRIORITY_RANK[key] : 2;
+    }
+
+    function sortTeamTasks(tasks = []) {
+        return tasks.map((task, index) => ({ task, index })).sort((a, b) =>
+            Number(Boolean(b.task.is_overdue)) - Number(Boolean(a.task.is_overdue))
+            || priorityRank(a.task.priority) - priorityRank(b.task.priority)
+            || a.index - b.index
+        ).map(entry => entry.task);
+    }
+
+    function priorityBadge(priority) {
+        const rank = priorityRank(priority);
+        if (rank === 0) return ui.badge('Терміново', 'danger');
+        if (rank === 1) return ui.badge('Високий', 'warning');
+        return '';
+    }
+
     function renderTeamTasks(container, data) {
         const s = data.stats || {};
-        let html = `<div class="stats-grid" style="margin-bottom:8px">
-            <div class="stat-item"><div class="stat-value">${s.todo || 0}</div><div class="stat-label">Очікують</div></div>
-            <div class="stat-item"><div class="stat-value" style="color:var(--primary)">${s.in_progress || 0}</div><div class="stat-label">В роботі</div></div>
-            <div class="stat-item"><div class="stat-value" style="color:${s.overdue > 0 ? 'var(--dash-danger)' : 'var(--dash-text)'}">${s.overdue || 0}</div><div class="stat-label">Прострочено</div></div>
-        </div>`;
-        if (data.tasks?.length) {
-            html += '<div class="team-task-widget-list">';
-            data.tasks.slice(0, 3).forEach(t => {
-                const overdue = t.is_overdue ? ' is-overdue' : '';
-                const pIcon = t.priority === 'high' ? '🔴 ' : '';
-                html += `<a class="team-task-widget-row${overdue}" href="${escapeHtml(global.TaskLinks.taskUrl(t.id, { businessContext: t.business_context }))}">
-                    <div class="team-task-widget-title">${pIcon}${escapeHtml(t.title?.slice(0, 50) || '')}</div>
-                    <div class="team-task-widget-meta">
-                        ${t.assigned_to ? '👤 ' + escapeHtml(t.assigned_to) : '— нікому'}
-                        · ${escapeHtml(taskDueLabel(t))}
-                    </div>
-                    ${taskSubstitution(t)}
-                </a>`;
-            });
-            html += '</div>';
-        }
-        html += `<div style="text-align:center;margin-top:8px"><a href="/tasks" style="font-size:12px;color:var(--primary);font-weight:700;text-decoration:none">Всі задачі →</a></div>`;
-        container.innerHTML = html;
+        const overdue = Number(s.overdue || 0);
+        const stats = `<div class="dw-stats">
+                ${ui.stat({ value: Number(s.todo || 0), label: 'Очікують' })}
+                ${ui.stat({ value: Number(s.in_progress || 0), label: 'В роботі', tone: 'ok' })}
+                ${ui.stat({ value: overdue, label: 'Прострочено', tone: overdue > 0 ? 'danger' : '' })}
+            </div>`;
+        const tasks = sortTeamTasks(Array.isArray(data.tasks) ? data.tasks : []);
+        const rows = tasks.slice(0, TEAM_ROW_LIMIT).map(t => ui.row({
+            href: taskUrl(t),
+            icon: t.is_overdue ? 'alert' : 'task',
+            tone: t.is_overdue ? 'danger' : '',
+            titleHtml: `<span class="dw-row__title">${escapeHtml(String(t.title || 'Задача без назви').slice(0, 80))}</span>`,
+            metaHtml: `<span class="dw-row__meta">${priorityBadge(t.priority)}<span>${icon('user', { size: 12 })}</span><span>${escapeHtml(t.assigned_to || 'нікому не призначено')}</span><span>${escapeHtml(taskDueLabel(t))}</span></span>`,
+            extraHtml: taskSubstitution(t)
+        }));
+        const total = Number(data.total ?? tasks.length);
+        container.innerHTML = stats
+            + (rows.length ? `<div class="dw-group">${ui.list(rows, { label: 'Задачі команди' })}</div>` : ui.empty('Відкритих задач команди немає.'))
+            + ui.footer({ moreCount: Math.max(0, total - rows.length), href: '/tasks', label: 'Всі задачі →' });
     }
 
     DW.registry.register('tasks', renderTasks, { family: 'tasks', title: 'Мої задачі' });
-    DW.registry.register('my_focus', renderMyFocus, { family: 'tasks', title: 'Мій фокус' });
+    DW.registry.register('my_focus', renderMyFocus, { family: 'tasks', title: 'Мої задачі' });
     DW.registry.register('team_tasks', renderTeamTasks, { family: 'tasks', title: 'Задачі команди' });
 
     DW.tasks = Object.freeze({
@@ -232,6 +255,9 @@ ${focusButton}
         renderFocusTaskActions,
         renderTasks,
         renderMyFocus,
+        renderFocusList,
+        priorityRank,
+        sortTeamTasks,
         renderTeamTasks
     });
 })(typeof window !== 'undefined' ? window : globalThis);

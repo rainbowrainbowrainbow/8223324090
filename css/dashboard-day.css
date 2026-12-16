@@ -1,0 +1,322 @@
+/**
+ * css/dashboard-day.css — «День» (day_timeline) and «Афіша сьогодні» (afisha_today) widgets.
+ * Uses the dashboard tokens with neutral fallbacks so a right drawer on other pages can reuse it.
+ */
+
+.dw .day-widget,
+.dw .afisha-widget {
+    --day-label: 7.5rem;
+    --day-text: var(--dash-text, #17212f);
+    --day-muted: var(--dash-muted, #536273);
+    --day-border: var(--dash-border, #dce3e9);
+    --day-subtle: var(--dash-subtle, #f5f7f9);
+    --day-hover: var(--dash-hover, #edf1f5);
+    --day-accent: var(--dash-accent, #047857);
+    --day-accent-soft: var(--dash-accent-soft, #ecfdf5);
+    --day-warning: var(--dash-warning, #92400e);
+    --day-danger: var(--dash-danger, #b91c1c);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    color: var(--day-text);
+    font-size: 14px;
+    min-width: 0;
+}
+
+.dw .day-widget ul,
+.dw .afisha-widget ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.dw .day-widget a,
+.dw .afisha-widget a {
+    color: inherit;
+    text-decoration: none;
+}
+
+.dw .day-widget a:focus-visible,
+.dw .afisha-widget a:focus-visible {
+    outline: 2px solid var(--day-accent);
+    outline-offset: 2px;
+    border-radius: 6px;
+}
+
+.dw .day-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.dw .day-summary {
+    color: var(--day-muted);
+    font-weight: 600;
+}
+
+.dw .day-open,
+.dw .afisha-links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 4px;
+    color: var(--day-accent) !important;
+    font-weight: 700;
+}
+
+.dw .day-note {
+    margin: 0;
+    color: var(--day-muted);
+}
+
+.dw .day-section-title {
+    margin: 0 0 6px;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--day-muted);
+}
+
+/* «Мої події» */
+.dw .day-mine-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.dw .day-mine-row {
+    display: grid;
+    grid-template-columns: 6.5rem minmax(0, 1fr);
+    grid-template-areas: "time title" "time room";
+    column-gap: 10px;
+    align-items: center;
+    min-height: 44px;
+    padding: 6px 10px;
+    border: 1px solid var(--day-border);
+    border-left: 4px solid var(--day-accent);
+    border-radius: 8px;
+    background: var(--day-accent-soft);
+}
+
+.dw .day-mine-row:hover { background: var(--day-hover); }
+.dw .day-mine-time { grid-area: time; font-weight: 800; font-variant-numeric: tabular-nums; }
+.dw .day-mine-title { grid-area: title; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dw .day-mine-room { grid-area: room; color: var(--day-muted); font-size: 13px; }
+.dw .day-mine-row.is-past { opacity: 0.6; border-left-color: var(--day-border); background: transparent; }
+.dw .day-mine-row.is-now b,
+.dw .day-room-row.is-now b { color: var(--day-accent); }
+
+/* Rooms timeline (full density, wide screens) */
+.dw .day-tracks {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.dw .day-axis,
+.dw .day-room,
+.dw .day-now-layer {
+    display: grid;
+    grid-template-columns: var(--day-label) minmax(0, 1fr);
+    gap: 8px;
+    align-items: center;
+}
+
+.dw .day-now-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.dw .day-rooms {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.dw .day-room-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 700;
+    font-size: 13px;
+}
+
+.dw .day-track {
+    position: relative;
+    display: block;
+    height: 32px;
+    border-radius: 6px;
+    background: var(--day-subtle);
+}
+
+.dw .day-track-axis {
+    height: 18px;
+    background: transparent;
+}
+
+.dw .day-track-now {
+    height: 100%;
+    background: transparent;
+}
+
+.dw .day-tick {
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
+    color: var(--day-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.dw .day-now {
+    position: absolute;
+    top: 18px;
+    bottom: 0;
+    width: 2px;
+    background: var(--day-danger);
+    border-radius: 1px;
+}
+
+.dw .day-block {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    display: flex;
+    align-items: center;
+    min-width: 6px;
+    padding: 0 6px;
+    overflow: hidden;
+    border-radius: 5px;
+    border: 1px solid var(--day-accent);
+    background: var(--day-accent-soft);
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.dw .day-block span { overflow: hidden; text-overflow: ellipsis; }
+.dw .day-block:hover { background: var(--day-hover); }
+.dw .day-block.is-past { opacity: 0.55; }
+.dw .day-block.is-now { box-shadow: inset 0 0 0 1px var(--day-accent); }
+.dw .day-block.is-preliminary { border-style: dashed; }
+.dw .day-block.is-mine { border-width: 2px; }
+
+/* Rooms list (compact density and phones) */
+.dw .day-room-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.dw .day-room-row {
+    display: grid;
+    grid-template-columns: minmax(0, 7rem) minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: center;
+    min-height: 44px;
+    padding: 6px 10px;
+    border: 1px solid var(--day-border);
+    border-radius: 8px;
+}
+
+.dw .day-room-row:hover { background: var(--day-hover); }
+.dw .day-room-row.is-past { opacity: 0.6; }
+.dw .day-room-next { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.dw .day-room-count {
+    min-width: 28px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--day-subtle);
+    color: var(--day-muted);
+    font-weight: 800;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
+.dw .day-more a,
+.dw .afisha-more a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--day-accent);
+    font-weight: 700;
+}
+
+.dw .day-widget:not(.is-compact) .day-room-list { display: none; }
+
+@media (max-width: 640px) {
+    .dw .day-widget:not(.is-compact) .day-tracks { display: none; }
+    .dw .day-widget:not(.is-compact) .day-room-list { display: flex; }
+}
+
+/* «Афіша сьогодні» */
+.dw .afisha-section { min-width: 0; }
+
+.dw .afisha-events,
+.dw .afisha-slots {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.dw .afisha-event,
+.dw .afisha-slot {
+    display: grid;
+    grid-template-columns: 6.5rem minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: center;
+    min-height: 40px;
+    padding: 6px 10px;
+    border: 1px solid var(--day-border);
+    border-radius: 8px;
+}
+
+.dw .afisha-slot { grid-template-columns: 3.5rem minmax(0, 1fr); }
+.dw .afisha-time { font-weight: 800; font-variant-numeric: tabular-nums; }
+.dw .afisha-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.dw .afisha-event.is-past,
+.dw .afisha-slot.is-past { opacity: 0.55; }
+.dw .afisha-event.is-now { border-color: var(--day-accent); background: var(--day-accent-soft); }
+
+.dw .afisha-badge {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--day-subtle);
+    color: var(--day-muted);
+    font-size: 12px;
+    font-weight: 800;
+}
+
+.dw .afisha-badge.is-now { background: var(--day-accent); color: var(--dash-surface, #fff); }
+.dw .afisha-slot.is-free { border-left: 4px solid var(--day-accent); background: var(--day-accent-soft); }
+.dw .afisha-slot.is-free .afisha-slot-state { color: var(--day-accent); font-weight: 800; }
+.dw .afisha-slot.is-assigned .afisha-slot-state { color: var(--day-muted); }
+.dw .afisha-slot.is-conflict,
+.dw .afisha-slot.is-no-time { border-left: 4px solid var(--day-warning); }
+.dw .afisha-slot.is-conflict .afisha-slot-state,
+.dw .afisha-slot.is-no-time .afisha-slot-state { color: var(--day-warning); font-weight: 700; }
+
+.dw .afisha-slot-summary {
+    text-transform: none;
+    letter-spacing: 0;
+    font-weight: 700;
+}
+
+.dw .afisha-empty-line {
+    margin: 0;
+    color: var(--day-muted);
+}
+
+.dw .afisha-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+}
+
+.dw .afisha-widget.is-compact .afisha-event { grid-template-columns: 5.5rem minmax(0, 1fr) auto; }

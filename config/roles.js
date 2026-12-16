@@ -8,34 +8,35 @@
  * registry rights (access-fix stream S6a).
  */
 // v24.3.0: Default dashboard widgets per role (all 24 roles)
+// day_timeline (D-38) and afisha_today (D-39): admin, animator, marketer, leaders and managers (П-6, П-7).
 const DEFAULT_WIDGETS = {
     // Executive — full overview
-    creator:        ['personal_tasker', 'quick_stats', 'my_focus', 'funnel', 'director_pnl', 'staff_today', 'event_risk_summary', 'team_tasks', 'task_health', 'exceptions', 'team_online', 'nearest_event', 'bookings_today', 'leads_new', 'catalogs', 'weather', 'currency', 'announcements'],
-    director:       ['director_pnl', 'my_focus', 'funnel', 'quick_stats', 'staff_today', 'event_risk_summary', 'team_tasks', 'exceptions', 'team_online', 'nearest_event', 'bookings_today', 'leads_new', 'weather', 'currency', 'announcements'],
-    vice_director:  ['operations', 'my_focus', 'funnel', 'quick_stats', 'staff_today', 'event_risk_summary', 'team_tasks', 'exceptions', 'team_online', 'nearest_event', 'bookings_today', 'weather', 'announcements'],
+    creator:        ['personal_tasker', 'quick_stats', 'my_focus', 'funnel', 'director_pnl', 'staff_today', 'event_risk_summary', 'team_tasks', 'task_health', 'exceptions', 'team_online', 'nearest_event', 'day_timeline', 'afisha_today', 'bookings_today', 'leads_new', 'catalogs', 'weather', 'currency', 'announcements'],
+    director:       ['director_pnl', 'my_focus', 'funnel', 'quick_stats', 'staff_today', 'event_risk_summary', 'team_tasks', 'exceptions', 'team_online', 'nearest_event', 'day_timeline', 'afisha_today', 'bookings_today', 'leads_new', 'weather', 'currency', 'announcements'],
+    vice_director:  ['operations', 'my_focus', 'funnel', 'quick_stats', 'staff_today', 'event_risk_summary', 'team_tasks', 'exceptions', 'team_online', 'nearest_event', 'day_timeline', 'afisha_today', 'bookings_today', 'weather', 'announcements'],
     // Management
-    senior_manager: ['quick_stats', 'my_focus', 'funnel', 'staff_today', 'event_risk_summary', 'team_tasks', 'exceptions', 'nearest_event', 'bookings_today', 'team_online', 'leads_new', 'weather', 'announcements'],
-    manager:        ['staff_today', 'event_risk_summary', 'exceptions', 'my_focus', 'funnel', 'tasks', 'nearest_event', 'bookings_today', 'my_schedule', 'leads_new', 'weather', 'announcements'],
+    senior_manager: ['quick_stats', 'my_focus', 'funnel', 'staff_today', 'event_risk_summary', 'team_tasks', 'exceptions', 'nearest_event', 'day_timeline', 'afisha_today', 'bookings_today', 'team_online', 'leads_new', 'weather', 'announcements'],
+    manager:        ['staff_today', 'event_risk_summary', 'exceptions', 'my_focus', 'funnel', 'tasks', 'nearest_event', 'day_timeline', 'bookings_today', 'my_schedule', 'leads_new', 'weather', 'announcements'],
     // Specialists
     accountant:     ['finance_today', 'tasks', 'quick_stats', 'currency', 'weather'],
-    art_director:   ['content_pipeline', 'tasks', 'my_schedule', 'nearest_event', 'bookings_today', 'weather', 'announcements'],
-    marketer:       ['funnel', 'leads_new', 'tasks', 'quick_stats', 'weather', 'announcements'],
+    art_director:   ['content_pipeline', 'tasks', 'my_schedule', 'nearest_event', 'day_timeline', 'bookings_today', 'weather', 'announcements'],
+    marketer:       ['funnel', 'leads_new', 'afisha_today', 'tasks', 'quick_stats', 'weather', 'announcements'],
     it_specialist:  ['tasks', 'alerts', 'team_online', 'weather'],
     hr:             ['hr_overview', 'staff_today', 'tasks', 'team_online', 'my_schedule', 'announcements', 'weather'],
     // Operations
-    admin:          ['event_risk_summary', 'exceptions', 'tasks', 'nearest_event', 'bookings_today', 'my_schedule', 'weather', 'announcements'],
+    admin:          ['event_risk_summary', 'exceptions', 'tasks', 'nearest_event', 'day_timeline', 'afisha_today', 'bookings_today', 'my_schedule', 'weather', 'announcements'],
     security:       ['my_schedule', 'tasks', 'alerts', 'weather'],
     // Programs
-    senior_instructor: ['my_schedule', 'tasks', 'nearest_event', 'bookings_today', 'weather', 'announcements'],
-    instructor:     ['my_schedule', 'tasks', 'nearest_event', 'bookings_today', 'weather'],
+    senior_instructor: ['day_timeline', 'my_schedule', 'tasks', 'nearest_event', 'bookings_today', 'weather', 'announcements'],
+    instructor:     ['day_timeline', 'my_schedule', 'tasks', 'nearest_event', 'bookings_today', 'weather'],
     // Kitchen
     head_chef:      ['tasks', 'my_schedule', 'nearest_event', 'bookings_today', 'weather'],
     cook:           ['my_schedule', 'tasks', 'weather'],
     head_pastry:    ['tasks', 'my_schedule', 'nearest_event', 'bookings_today', 'weather'],
     pastry_chef:    ['my_schedule', 'tasks', 'weather'],
     // Field
-    animator:       ['my_schedule', 'tasks', 'nearest_event', 'bookings_today', 'weather'],
-    reception:      ['exceptions', 'nearest_event', 'bookings_today', 'tasks', 'my_schedule', 'weather'],
+    animator:       ['day_timeline', 'my_schedule', 'tasks', 'nearest_event', 'afisha_today', 'bookings_today', 'weather'],
+    reception:      ['exceptions', 'nearest_event', 'day_timeline', 'afisha_today', 'bookings_today', 'tasks', 'my_schedule', 'weather'],
     barista:        ['my_schedule', 'tasks', 'weather'],
     wardrobe:       ['my_schedule', 'tasks', 'weather'],
     cleaning:       ['my_schedule', 'tasks', 'weather'],

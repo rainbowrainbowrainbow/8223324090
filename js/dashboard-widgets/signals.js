@@ -2,12 +2,18 @@
  * js/dashboard-widgets/signals.js — attention and sales widget renderers: «Швидка статистика» (quick_stats),
  * «Ризики подій» (event_risk_summary), «Сповіщення» (alerts), «Що потребує уваги» (exceptions),
  * «Ліди на етапі «Нові»» (leads_new) and «Воронка» (funnel), plus the funnel link/label helpers.
+ * Attention rows come from the shared server builders (D-11) and every href passes the relative-URL
+ * guard before it is escaped (D-27).
  */
 (function initDashboardSignalWidgets(global) {
     'use strict';
 
     const DW = global.DashboardWidgets = global.DashboardWidgets || {};
-    const { escapeHtml, formatCurrency, scopedApiUrl, hrefWithParams, formatPeriodLabel, formatBusinessScopeLabel } = DW.util;
+    const { escapeHtml, formatCurrency, scopedApiUrl, hrefWithParams, formatPeriodLabel, formatBusinessScopeLabel, icon, safeHref } = DW.util;
+    const ui = DW.ui;
+    const ALERT_ROW_LIMIT = 6;
+    const EXCEPTION_ROW_LIMIT = 4;
+    const LEAD_ROW_LIMIT = 3;
 
     // Lead stage names come from js/lead-dictionary.js (L-13); only keys outside it live here.
     const FUNNEL_STAGE_LABELS = Object.freeze({
@@ -51,7 +57,8 @@
     }
 
     function renderCompactFunnelWidget(container, queue) {
-        const funnel = queue?.meta?.funnelInsights || {};
+        // D-14: the server sends the funnel at the top level; meta.funnelInsights is the deprecated mirror.
+        const funnel = queue?.funnelInsights || queue?.meta?.funnelInsights || {};
         const partial = queue?.meta?.partial === true || (Array.isArray(queue?.meta?.sourceErrors) && queue.meta.sourceErrors.length > 0);
         if (partial) {
             container.innerHTML = `
@@ -60,7 +67,7 @@
                         <strong>Частина воронки недоступна</strong>
                         <span>Показники не оновлені повністю, тому не роблю висновок про спокійний день.</span>
                     </div>
-                    <a class="dashboard-funnel-open" href="${escapeHtml(funnel.href || '/sales-funnel')}">Відкрити</a>
+                    <a class="dashboard-funnel-open" href="${escapeHtml(safeHref(funnel.href, '/sales-funnel'))}">Відкрити</a>
                 </div>
             `;
             return;
@@ -86,7 +93,7 @@
                         <strong>Воронка спокійна</strong>
                         <span>Немає лідів, які чекають дії.</span>
                     </div>
-                    <a class="dashboard-funnel-open" href="${escapeHtml(funnel.href || '/sales-funnel')}">Відкрити</a>
+                    <a class="dashboard-funnel-open" href="${escapeHtml(safeHref(funnel.href, '/sales-funnel'))}">Відкрити</a>
                 </div>
             `;
             return;
@@ -136,127 +143,176 @@
         `;
     }
 
+    function counter(value) {
+        return value === null || value === undefined || !Number.isFinite(Number(value)) ? null : Number(value);
+    }
+
+    // D-11: one KPI strip with the shared signal definitions; each number links to its list.
     function renderQuickStats(container, data) {
         const meta = data.meta || {};
+        const links = data.links || {};
         const period = meta.period || {};
         const periodText = `${formatPeriodLabel(period)} · ${formatBusinessScopeLabel(meta)}`;
         const coldLeads = Number(data.coldLeads || 0);
-        const revenueStat = DW.access.canViewRevenue() ? `
-                <div class="stat-item" title="Вартість підтверджених бронювань">
-                    <div class="stat-value">${formatCurrency(data.revenueToday)} ₴</div>
-                    <div class="stat-label">Вартість підтверджених бронювань</div>
-                </div>` : '';
+        const overdue = counter(data.overdueTasks);
+        const unconfirmed = counter(data.unconfirmedBookings);
+        const tiles = [
+            ui.stat({ value: Number(data.bookingsToday || 0), label: 'Бронювань', href: links.bookingsToday }),
+            ui.stat({ value: Number(data.activeTasks || 0), label: 'Задачі в роботі', href: links.activeTasks }),
+            overdue === null ? '' : ui.stat({ value: overdue, label: 'Прострочені задачі', href: links.overdueTasks, tone: overdue > 0 ? 'danger' : '' }),
+            unconfirmed === null ? '' : ui.stat({ value: unconfirmed, label: 'Непідтверджені', href: links.unconfirmedBookings, tone: unconfirmed > 0 ? 'warning' : '' }),
+            DW.access.canViewRevenue()
+                ? ui.stat({ valueHtml: `${escapeHtml(formatCurrency(data.revenueToday))} ₴`, label: 'Вартість підтверджених бронювань', title: 'Сума цін підтверджених бронювань; не оплати і не прибуток' })
+                : ''
+        ].filter(Boolean);
         container.innerHTML = `
-            <div class="stats-grid">
-                <div class="stat-item">
-                    <div class="stat-value">${data.bookingsToday || 0}</div>
-                    <div class="stat-label">Бронювань</div>
-                </div>
-                <div class="stat-item">
-                    <div class="stat-value">${data.activeTasks || 0}</div>
-                    <div class="stat-label">Задачі в роботі</div>
-                </div>
-                ${revenueStat}
-            </div>
-            <div class="dashboard-widget-footnote">${escapeHtml(periodText)} · Без контакту понад 48 год: ${coldLeads}</div>
+            <div class="dw-stats">${tiles.join('')}</div>
+            <p class="dw-note">${escapeHtml(periodText)} · Без контакту понад 48 год: ${coldLeads}</p>
         `;
+    }
+
+    function riskTone(card = {}) {
+        const count = Number(card.count || 0);
+        if (card.kind === 'late_preliminary' && count > 0) return 'danger';
+        return count > 0 ? 'warning' : '';
     }
 
     function renderEventRiskSummary(container, data) {
         const cards = Array.isArray(data.cards) ? data.cards : [];
         if (!cards.length) {
-            container.innerHTML = '<div class="widget-empty">Немає доступних сигналів ризику подій</div>';
+            container.innerHTML = ui.empty('Немає доступних сигналів ризику подій.');
             return;
         }
-        const html = cards.map(card => {
-            const count = Number(card.count || 0);
-            const tone = card.kind === 'late_preliminary' && count > 0
-                ? 'critical'
-                : (count > 0 ? 'warning' : 'quiet');
-            return `
-                <a class="event-risk-card ${tone}" href="${escapeHtml(card.href || '/tasks')}" title="${escapeHtml(card.why || '')}">
-                    <span>${escapeHtml(card.label || card.key || 'Ризик')}</span>
-                    <strong>${count}</strong>
-                </a>
-            `;
-        }).join('');
-        container.innerHTML = `
-            <div class="event-risk-summary-grid">${html}</div>
-            <p class="event-risk-summary-note">
-                Підтвердження, підготовка і ресурси показані окремо. Подія, що скоро почнеться, є сигналом для перевірки часу, а не оцінкою готовності бронювання.
-            </p>
-        `;
+        const note = 'Підтвердження, підготовка і ресурси показані окремо. Подія, що скоро почнеться, є сигналом для перевірки часу, а не оцінкою готовності бронювання.';
+        const tiles = cards.map(card => ui.stat({
+            value: Number(card.count || 0),
+            label: card.label || card.key || 'Ризик',
+            href: safeHref(card.href, '/tasks'),
+            tone: riskTone(card),
+            title: card.why || ''
+        }));
+        // D-26: the explanation is an info tooltip, not a permanent paragraph.
+        container.innerHTML = `<div class="dw-stats">${tiles.join('')}</div>
+            <p class="dw-note"><span class="dw-row__meta" title="${escapeHtml(note)}">${icon('info', { size: 14 })}<span>Як читати ризики</span></span></p>`;
     }
 
+    const LEVEL_TONES = Object.freeze({ critical: 'danger', warning: 'warning', info: 'info' });
+    const SIGNAL_ICONS = Object.freeze({
+        overdue_task: 'clock', urgent_task: 'alert', booking_task_review: 'task', unconfirmed_booking: 'calendar',
+        low_stock: 'box', cold_leads: 'funnel', cash_shift: 'cash', control_completion: 'check',
+        conflict: 'alert', no_animator: 'users', prep_overdue: 'clock', detractor: 'frown',
+        cleaning_sla: 'broom', late_unconfirmed: 'calendar', hr_reminder: 'user'
+    });
+
+    function signalRow(item = {}, fallbackHref = '/dashboard') {
+        const tone = LEVEL_TONES[item.level] || 'info';
+        return ui.row({
+            href: item.href || item.link || fallbackHref,
+            fallbackHref,
+            icon: SIGNAL_ICONS[item.type] || (tone === 'danger' ? 'alert' : 'info'),
+            tone,
+            title: item.title || 'Сигнал',
+            meta: [item.owner ? `Відповідальний: ${item.owner}` : ''],
+            label: item.title || 'Сигнал'
+        });
+    }
+
+    const ALERT_COUNT_LABELS = Object.freeze({
+        overdueTasks: 'Прострочені задачі',
+        unconfirmedBookings: 'Непідтверджені',
+        lowStockItems: 'Мало на складі',
+        coldLeads: 'Ліди без відповіді'
+    });
+
+    // «Увага» (D-11): counters with one definition each, then the items, each with its own link.
     function renderAlerts(container, data) {
-        if (!data.alerts || data.alerts.length === 0) {
-            container.innerHTML = '<div class="widget-empty">✅ Все в порядку</div>';
+        const alerts = Array.isArray(data.alerts) ? data.alerts : [];
+        const counts = data.counts || {};
+        const chips = Object.entries(ALERT_COUNT_LABELS)
+            .map(([key, label]) => [label, counter(counts[key])])
+            .filter(([, value]) => value)
+            .map(([label, value]) => `<li><span class="dw-chip" data-tone="warning">${escapeHtml(label)} <strong>${value}</strong></span></li>`)
+            .join('');
+        if (!alerts.length) {
+            container.innerHTML = ui.empty('Усе в порядку: термінових сигналів немає.');
             return;
         }
-        const DEFAULT_LINKS = { warning: '/tasks', info: '/', critical: '/finance' };
-        const items = data.alerts.map(a => {
-            const typeCls = a.level === 'critical' ? 'alert-critical' : a.level === 'warning' ? 'alert-warning' : 'alert-info';
-            const link = a.link || DEFAULT_LINKS[a.level] || '/dashboard';
-            return `<a href="${link}" class="dash-alert-item ${typeCls}" title="Перейти →">
-                <span class="dash-alert-icon">${a.icon || '🔔'}</span>
-                <span class="dash-alert-text">${escapeHtml(a.title)}</span>
-                <span class="dash-alert-arrow">›</span>
-            </a>`;
-        }).join('');
-        container.innerHTML = items;
+        const rows = alerts.slice(0, ALERT_ROW_LIMIT).map(item => signalRow(item, '/dashboard'));
+        const more = Math.max(0, alerts.length - rows.length);
+        container.innerHTML = (chips ? `<ul class="dw-chips" aria-label="Лічильники уваги">${chips}</ul>` : '')
+            + ui.list(rows, { label: 'Сповіщення' })
+            + (more ? ui.footer({ note: `Ще ${more} у центрі сповіщень` }) : '');
     }
+
+    const EXCEPTION_LABELS = Object.freeze({
+        conflicts: 'Конфлікти', noAnimator: 'Без аніматора', overduePrep: 'Підготовка',
+        detractors: 'Незадоволені', cleaningSLA: 'Прибирання', unconfirmedLate: 'Не підтверджено'
+    });
 
     function renderExceptions(container, data) {
-        if (!data.exceptions || data.exceptions.length === 0) {
-            container.innerHTML = '<div class="widget-empty">У доступних перевірках винятків немає</div>';
+        const exceptions = Array.isArray(data.exceptions) ? data.exceptions : [];
+        if (!exceptions.length) {
+            container.innerHTML = ui.empty('У доступних перевірках винятків немає.');
             return;
         }
-        const catLabels = {
-            conflicts: '💥 Конфлікти', noAnimator: '🎭 Без аніматора',
-            overduePrep: '⏰ Підготовка', detractors: '😞 NPS',
-            cleaningSLA: '🧹 Прибирання', unconfirmedLate: '🔴 Не підтверджено'
-        };
-        // Category summary bar
-        const cats = data.categories || {};
-        const summaryParts = Object.entries(cats)
-            .filter(([, v]) => v > 0)
-            .map(([k, v]) => `<span class="exc-cat-badge" title="${catLabels[k] || k}">${(catLabels[k] || k).split(' ')[0]} ${v}</span>`)
+        const chips = Object.entries(data.categories || {})
+            .filter(([, value]) => Number(value) > 0)
+            .map(([key, value]) => `<li><span class="dw-chip">${escapeHtml(EXCEPTION_LABELS[key] || key)} <strong>${Number(value)}</strong></span></li>`)
             .join('');
-        const summary = summaryParts ? `<div class="exc-summary">${summaryParts}</div>` : '';
-
-        const items = data.exceptions.slice(0, 4).map(e => {
-            const lvlCls = e.level === 'critical' ? 'alert-critical' : e.level === 'warning' ? 'alert-warning' : 'alert-info';
-            const link = e.link || '/';
-            return `<a href="${link}" class="dash-alert-item ${lvlCls}" title="${escapeHtml(e.action?.prompt || '')}">
-                <span class="dash-alert-icon">${e.icon || '⚠️'}</span>
-                <span class="dash-alert-text">${escapeHtml(e.title)}</span>
-                <span class="dash-alert-arrow">›</span>
-            </a>`;
-        }).join('');
-        container.innerHTML = summary + items;
+        const rows = exceptions.slice(0, EXCEPTION_ROW_LIMIT).map(item => signalRow(item, '/'));
+        const total = Number(data.count ?? exceptions.length);
+        container.innerHTML = (chips ? `<ul class="dw-chips" aria-label="Категорії">${chips}</ul>` : '')
+            + ui.list(rows, { label: 'Що потребує уваги' })
+            + (total > rows.length ? ui.footer({ note: `Ще ${total - rows.length} у перевірках` }) : '');
     }
 
+    const LEAD_AGE_TONES = Object.freeze({ today: 'ok', fresh: '', cold: 'warning', stale: 'danger', unknown: '' });
+    const LEAD_AGE_LABELS = Object.freeze({ today: 'сьогодні', fresh: 'до 48 год', cold: '48 год+ без відповіді', stale: 'застарілі', unknown: 'без дати' });
+    const LEAD_SOURCE_ICONS = Object.freeze({
+        telegram: 'message', viber: 'message', whatsapp: 'message', chat: 'message', instagram: 'camera',
+        facebook: 'globe', website: 'globe', site: 'globe', phone: 'phone', call: 'phone'
+    });
+    const LEAD_SOURCE_LABELS = Object.freeze({
+        telegram: 'Telegram', viber: 'Viber', whatsapp: 'WhatsApp', instagram: 'Instagram', facebook: 'Facebook',
+        website: 'Сайт', site: 'Сайт', phone: 'Телефон', call: 'Телефон', chat: 'Чат'
+    });
+
+    // D-17: age bucket and source channel; the payload carries no phone numbers.
     function renderLeadsNew(container, data) {
-        if (!data.leads || data.leads.length === 0) {
-            container.innerHTML = '<div class="widget-empty">На етапі «Нові» немає лідів</div>';
+        const leads = Array.isArray(data.leads) ? data.leads : [];
+        const footerHref = data.href || funnelHref('new');
+        if (!leads.length) {
+            container.innerHTML = ui.empty('На етапі «Нові» немає лідів.') + ui.footer({ href: footerHref, label: 'Воронка →' });
             return;
         }
-        const sourceColors = { telegram: '#0088cc', facebook: '#1877F2', instagram: '#E4405F', viber: '#7360F2', website: '#38A169', phone: '#DD6B20' };
-        const items = data.leads.slice(0, 3).map(l => {
-            const color = sourceColors[l.source] || '#718096';
-            const date = new Date(l.created_at).toLocaleDateString('uk-UA', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+        const coldCount = Number(data.coldCount || 0);
+        const staleCount = Number(data.staleCount || 0);
+        const summary = coldCount || staleCount
+            ? `<ul class="dw-chips" aria-label="Вік лідів">${coldCount ? `<li><span class="dw-chip" data-tone="warning">Без відповіді 48 год+ <strong>${coldCount}</strong></span></li>` : ''}${staleCount ? `<li><span class="dw-chip" data-tone="danger">Застарілі <strong>${staleCount}</strong></span></li>` : ''}</ul>`
+            : '';
+        const rows = leads.slice(0, LEAD_ROW_LIMIT).map(l => {
+            const channel = String(l.sourceChannel || l.source || '').trim().toLowerCase();
             const leadId = l.id || l.lead_id || l.leadId;
-            const href = scopedApiUrl(leadId ? `/sales-funnel?lead=${encodeURIComponent(leadId)}` : '/sales-funnel');
+            const href = l.href || scopedApiUrl(leadId ? `/sales-funnel?lead=${encodeURIComponent(leadId)}` : '/sales-funnel');
             const name = l.name || 'Без імені';
-            return `<a class="widget-lead-item" href="${escapeHtml(href)}" aria-label="Відкрити лід ${escapeHtml(name)}">
-                <div class="lead-source-dot" style="background:${color}" title="${escapeHtml(l.source || '')}"></div>
-                <div class="lead-info">
-                    <div class="lead-name">${escapeHtml(name)}</div>
-                    <div class="lead-meta">${escapeHtml(l.phone || '')} · ${date}</div>
-                </div>
-            </a>`;
-        }).join('');
-        container.innerHTML = `<div class="widget-lead-list">${items}</div><div class="widget-footer"><a href="${escapeHtml(funnelHref('new'))}">Усі на етапі «Нові»${data.total != null ? ' · ' + Number(data.total) : ''} →</a></div>`;
+            const bucket = String(l.ageBucket || 'unknown');
+            const created = l.created_at ? new Date(l.created_at) : null;
+            const date = created && !Number.isNaN(created.getTime())
+                ? created.toLocaleDateString('uk-UA', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+                : '';
+            const sourceLabel = LEAD_SOURCE_LABELS[channel] || (channel ? channel : 'Джерело невідоме');
+            return ui.row({
+                href,
+                fallbackHref: '/sales-funnel',
+                icon: LEAD_SOURCE_ICONS[channel] || 'user',
+                titleHtml: `<span class="dw-row__title">${escapeHtml(name)}</span>`,
+                metaHtml: `<span class="dw-row__meta">${ui.badge(l.ageLabel || LEAD_AGE_LABELS[bucket] || bucket, LEAD_AGE_TONES[bucket] || '')}<span>${escapeHtml(sourceLabel)}</span>${date ? `<span>${escapeHtml(date)}</span>` : ''}</span>`,
+                label: `Відкрити лід ${name}`
+            });
+        });
+        const total = data.total != null ? Number(data.total) : leads.length;
+        container.innerHTML = summary + ui.list(rows, { label: 'Нові ліди' })
+            + ui.footer({ href: footerHref, label: `Усі на етапі «Нові»${data.total != null ? ' · ' + total : ''} →`, moreCount: 0 });
     }
 
     DW.registry.register('quick_stats', renderQuickStats, { family: 'signals', title: 'Швидка статистика' });

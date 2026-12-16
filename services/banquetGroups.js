@@ -1629,6 +1629,7 @@ async function resolveBookingSetPrimaryCustomerId(db, primaryPatch = {}, {
         const existing = await db.query(
             `SELECT id FROM customers
               WHERE phone = $1
+                AND archived_at IS NULL
                 AND ${bookingContextSql('', '$2')}
               LIMIT 1
               FOR UPDATE`,

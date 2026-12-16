@@ -40,6 +40,7 @@ router.get('/children/search', async (req, res) => {
             `SELECT cc.id, cc.name, cc.customer_id, c.name AS parent_name
              FROM customer_children cc JOIN customers c ON c.id = cc.customer_id
              WHERE cc.business_context = $1 AND COALESCE(c.business_context, 'event_genix') = $1
+               AND c.archived_at IS NULL
                AND (cc.name ILIKE $2 OR c.name ILIKE $2)
              ORDER BY cc.name, cc.id LIMIT 30`,
             [business, `%${search.replace(/[\\%_]/g, '\\$&')}%`]

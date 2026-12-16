@@ -471,7 +471,7 @@ async function listScopes(db, business, actor, query) {
         return (await db.query('SELECT id,title FROM procurement_lists WHERE assigned_to=$1 ORDER BY id DESC LIMIT 100',[original])).rows.map(row=>({id:String(row.id),title:row.title || `Закупівля №${row.id}`}));
     }
     const owner=await accountForStaff(db,original);
-    return (await db.query(`SELECT id FROM leads WHERE assigned_to=$1 AND COALESCE(business_context,'event_genix')=$2 ORDER BY id DESC LIMIT 100`,[owner,business])).rows
+    return (await db.query(`SELECT id FROM leads WHERE assigned_to=$1 AND COALESCE(business_context,'event_genix')=$2 AND archived_at IS NULL ORDER BY id DESC LIMIT 100`,[owner,business])).rows
         .map(row=>({id:String(row.id),title:`Робота з лідом №${row.id}`}));
 }
 

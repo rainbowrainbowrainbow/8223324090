@@ -70,6 +70,15 @@ const {
     customerSourceSqlExpression
 } = require('../services/customerSource');
 
+const {
+    activeRecordSql,
+    archiveRecord,
+    archiveResponse,
+    archiveViewSql,
+    parseArchiveView,
+    restoreRecord
+} = require('../services/recordArchive');
+
 const log = createLogger('Customers');
 
 // All customer routes require authentication
@@ -365,6 +374,24 @@ function customerContextCondition(params, businessContext, alias = '') {
     return pushBusinessContextCondition(params, businessContext || DEFAULT_BUSINESS_CONTEXT, alias);
 }
 
+const CUSTOMER_ARCHIVED_ERROR = 'Клієнт в архіві. Спершу відновіть його.';
+
+async function isCustomerArchived(id, businessContext, queryable = pool) {
+    const result = await queryable.query(
+        `SELECT 1 FROM customers
+          WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
+            AND archived_at IS NOT NULL
+          LIMIT 1`,
+        [parseInt(id, 10), businessContext || DEFAULT_BUSINESS_CONTEXT]
+    );
+    return result.rows.length > 0;
+}
+
+// X-11: listing reads (lists, counters, exports, audiences) skip archived customers.
+function activeCustomerContextCondition(params, businessContext, alias = '') {
+    return `(${customerContextCondition(params, businessContext, alias)} AND ${activeRecordSql(alias)})`;
+}
+
 function customerScopeCondition(params, businessScope, alias = '') {
     return pushBusinessScopeCondition(params, businessScope || DEFAULT_BUSINESS_CONTEXT, alias);
 }
@@ -520,7 +547,8 @@ async function updateCustomerPg(id, input, queryable = pool) {
         return await queryable.query(
             `UPDATE customers SET name=$1, phone=$2, instagram=$3, child_name=$4,
              child_birthday=$5, source=$6, notes=$7, social_identities=$8::jsonb, updated_at=NOW()
-             WHERE id=$9 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $10 RETURNING *`,
+             WHERE id=$9 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $10
+               AND archived_at IS NULL RETURNING *`,
             params
         );
     } catch (err) {
@@ -529,7 +557,8 @@ async function updateCustomerPg(id, input, queryable = pool) {
         return queryable.query(
             `UPDATE customers SET name=$1, phone=$2, instagram=$3, child_name=$4,
              child_birthday=$5, source=$6, notes=$7, updated_at=NOW()
-             WHERE id=$8 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $9 RETURNING *`,
+             WHERE id=$8 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $9
+               AND archived_at IS NULL RETURNING *`,
             [...params.slice(0, 7), parseInt(id), input.businessContext || DEFAULT_BUSINESS_CONTEXT]
         );
     }
@@ -855,7 +884,7 @@ async function queryUpcomingBirthdayRows(businessContext, days) {
     // C-20: filter in SQL (bounded integer, inlined) instead of loading every birthday.
     const windowDays = Math.min(366, Math.max(0, Number.parseInt(days, 10) || 0));
     const params = [];
-    const contextSql = customerContextCondition(params, businessContext, 'c');
+    const contextSql = activeCustomerContextCondition(params, businessContext, 'c');
     const birthdaySourceSql = `
         WITH birthday_sources AS (
             SELECT c.id, c.name AS parent_name, c.phone,
@@ -897,7 +926,7 @@ async function queryUpcomingBirthdayRows(businessContext, days) {
     }
 
     const legacyParams = [];
-    const legacyContextSql = customerContextCondition(legacyParams, businessContext, 'c');
+    const legacyContextSql = activeCustomerContextCondition(legacyParams, businessContext, 'c');
     const legacyResult = await pool.query(`
         SELECT * FROM (
             SELECT c.id, c.name AS parent_name, c.phone,
@@ -950,6 +979,7 @@ router.get('/children-review', requireAction('customers.children.review'), requi
              JOIN customers c
                ON c.id = cc.customer_id
               AND COALESCE(c.business_context, $1) = cc.business_context
+              AND c.archived_at IS NULL
              WHERE cc.business_context = $1
                AND ${customerChildReviewActiveSql('cc')}
                AND ${customerChildReviewCandidateSql('cc')}
@@ -1194,7 +1224,7 @@ router.get('/rfm', async (req, res) => {
         // v32.1: JOIN bookings for real totals
         const params = [];
         const bookingAgg = scopedBookingAggregateSql(req.user, params, 'b', businessContext);
-        const contextSql = customerContextCondition(params, businessContext, 'c');
+        const contextSql = activeCustomerContextCondition(params, businessContext, 'c');
         const result = await pool.query(`
             SELECT c.id, c.name, c.phone, c.instagram, c.child_name, c.business_context,
                    ${customerMetricsProjectionSql()}, c.created_at, c.updated_at
@@ -1250,7 +1280,7 @@ router.get('/repeat-sales', async (req, res) => {
         if (!businessContext) return;
         const params = [];
         const bookingAgg = scopedBookingAggregateSql(req.user, params, 'b', businessContext);
-        const contextSql = customerContextCondition(params, businessContext, 'c');
+        const contextSql = activeCustomerContextCondition(params, businessContext, 'c');
         const queries = buildRepeatSalesQueries({
             segment: req.query.segment,
             page: req.query.page,
@@ -1299,7 +1329,7 @@ router.get('/segments', async (req, res) => {
         const oneMonthAgo = new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
         const params = [threeMonthsAgo, oneMonthAgo];
         const bookingAgg = scopedBookingAggregateSql(req.user, params, 'b', businessContext, { asOf });
-        const contextSql = customerContextCondition(params, businessContext, 'c');
+        const contextSql = activeCustomerContextCondition(params, businessContext, 'c');
 
         const result = await pool.query(`
             SELECT
@@ -1377,7 +1407,7 @@ router.get('/export', requireAction('export_data'), requireAction('view_revenue'
         if (!businessContext) return;
         let customerRows;
         const params = [];
-        const contextSql = customerContextCondition(params, businessContext, 'c');
+        const contextSql = activeCustomerContextCondition(params, businessContext, 'c');
         const bookingAgg = scopedBookingAggregateSql(req.user, params, 'b', businessContext);
         const result = await pool.query(`SELECT c.*, ${customerMetricsProjectionSql()}
             FROM customers c LEFT JOIN (${bookingAgg.sql}) b_agg ON b_agg.customer_id = c.id
@@ -1442,7 +1472,7 @@ router.get('/export-xlsx', requireAction('export_data'), requireAction('view_rev
         if (!businessContext) return;
         let customerRows;
         const params = [];
-        const contextSql = customerContextCondition(params, businessContext, 'c');
+        const contextSql = activeCustomerContextCondition(params, businessContext, 'c');
         const bookingAgg = scopedBookingAggregateSql(req.user, params, 'b', businessContext);
         const result = await pool.query(`SELECT c.*, ${customerMetricsProjectionSql()}
             FROM customers c LEFT JOIN (${bookingAgg.sql}) b_agg ON b_agg.customer_id = c.id
@@ -1526,7 +1556,7 @@ router.get('/stats', async (req, res) => {
         // PostgreSQL: JOIN bookings for real stats
         const canViewRevenue = canUseAction(req.user, 'view_revenue');
         const totalParams = [];
-        const totalContextSql = customerContextCondition(totalParams, businessContext);
+        const totalContextSql = activeCustomerContextCondition(totalParams, businessContext);
         const totalResult = await pool.query(`SELECT COUNT(*) FROM customers WHERE ${totalContextSql}`, totalParams);
         const sourceExpr = customerSourceSqlExpression('source');
         const sourceResult = await pool.query(
@@ -1536,7 +1566,7 @@ router.get('/stats', async (req, res) => {
         );
         const metricsParams = [];
         const bookingAgg = scopedBookingAggregateSql(req.user, metricsParams, 'b', businessContext);
-        const metricsContextSql = customerContextCondition(metricsParams, businessContext, 'c');
+        const metricsContextSql = activeCustomerContextCondition(metricsParams, businessContext, 'c');
         // No customer names here: the page shows only the total (C-06).
         const avgSpendProjection = canViewRevenue
             ? ', ROUND(AVG(COALESCE(b_agg.booking_spent, 0)), 0) AS avg_spent'
@@ -1585,6 +1615,7 @@ router.get('/tags', async (req, res) => {
              FROM customer_tags ct
              JOIN customers c ON c.id = ct.customer_id
              WHERE ct.customer_id IS NOT NULL
+               AND c.archived_at IS NULL
                AND COALESCE(c.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
              GROUP BY tag, color ORDER BY count DESC`,
             [businessContext]
@@ -1594,6 +1625,7 @@ router.get('/tags', async (req, res) => {
                     COUNT(DISTINCT c.id)::integer AS families, COUNT(*)::integer AS children
              FROM customers c CROSS JOIN LATERAL (${birthdayChildrenSql('c')}) bd
              WHERE COALESCE(c.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
+               AND c.archived_at IS NULL
              GROUP BY GROUPING SETS ((EXTRACT(MONTH FROM bd.birthday)), ())`,
             [businessContext]
         );
@@ -1740,7 +1772,7 @@ router.get('/journey-stats', async (req, res) => {
         if (!businessContext) return;
         const params = [];
         const bookingAgg = scopedBookingAggregateSql(req.user, params, 'b', businessContext);
-        const contextSql = customerContextCondition(params, businessContext, 'c');
+        const contextSql = activeCustomerContextCondition(params, businessContext, 'c');
         const result = await pool.query(`
             SELECT
                 COUNT(*) FILTER (WHERE COALESCE(b_agg.booking_count, 0) = 0) AS prospects,
@@ -2032,7 +2064,7 @@ router.get('/export-vcf', requireAction('export_data'), exportLimiter, async (re
         const businessContext = ensureBusinessContext(req, res);
         if (!businessContext) return;
         const result = await pool.query(
-            "SELECT * FROM customers WHERE COALESCE(business_context, 'event_genix') = $1 ORDER BY name LIMIT 5000",
+            "SELECT * FROM customers WHERE COALESCE(business_context, 'event_genix') = $1 AND archived_at IS NULL ORDER BY name LIMIT 5000",
             [businessContext]
         );
         const childrenMap = await loadCustomerChildrenMap(result.rows.map(row => row.id), businessContext);
@@ -2103,7 +2135,7 @@ router.post('/bulk-message', requireAction('customers.manage'), async (req, res)
         // Build filter query
         const conditions = [];
         const params = [];
-        conditions.push(customerContextCondition(params, businessContext, 'c'));
+        conditions.push(activeCustomerContextCondition(params, businessContext, 'c'));
         const birthdayFilter = customerBirthdayTagFilterSql(filters?.tags || [], params);
         if (birthdayFilter.condition) conditions.push(birthdayFilter.condition);
         const minVisits = parseCustomerVisitBound(filters?.minVisits);
@@ -2210,6 +2242,7 @@ const CUSTOMER_LATEST_LEAD_SQL = `
       JOIN leads l
         ON l.id = candidate.lead_id
        AND COALESCE(l.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = COALESCE(c.business_context, '${DEFAULT_BUSINESS_CONTEXT}')
+       AND l.archived_at IS NULL
      WHERE c.id = ANY($1::int[])
      ORDER BY c.id, candidate.link_rank, candidate.link_updated_at DESC NULLS LAST, candidate.link_id DESC`;
 
@@ -2269,6 +2302,9 @@ router.get('/', async (req, res) => {
         const conditions = [];
         const params = [];
         conditions.push(customerScopeCondition(params, businessScope, 'c'));
+        // X-11: the default list hides archived customers; ?archived=only opens the archive.
+        const archiveView = parseArchiveView(req.query);
+        conditions.push(archiveViewSql(archiveView, 'c'));
 
         if (search) {
             params.push(`%${search}%`);
@@ -2380,7 +2416,7 @@ router.get('/', async (req, res) => {
                 c.omniNavigation = omniSummaries.get(Number(r.id)) || { action: 'unavailable', conversations: [], links: {} };
                 return c;
             }),
-            total, page,
+            total, page, archiveView,
             ...(birthdayFilter.selection ? { birthdaySegment: {
                 months: birthdayFilter.selection.months, familyCount: total,
                 childCount: Number(countResult.rows[0].birthday_children_count || 0)
@@ -2523,6 +2559,7 @@ router.get('/:id', async (req, res) => {
                       LIMIT 1
                  ) lep ON TRUE
                  WHERE COALESCE(l.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
+                   AND l.archived_at IS NULL
                  ORDER BY candidate.link_rank, candidate.link_updated_at DESC NULLS LAST, candidate.link_id DESC
                  LIMIT 20`,
                 [numId, businessContext]
@@ -2714,6 +2751,9 @@ router.put('/:id', async (req, res) => {
             }
             if (result.rows.length === 0) {
                 await client.query('ROLLBACK');
+                if (await isCustomerArchived(id, businessContext)) {
+                    return res.status(409).json({ error: CUSTOMER_ARCHIVED_ERROR, code: 'customer_archived' });
+                }
                 return res.status(404).json({ error: 'Клієнта не знайдено' });
             }
             if (input.tagsProvided) {
@@ -2740,52 +2780,39 @@ router.put('/:id', async (req, res) => {
     }
 });
 
-// Delete customer (transactional)
+// X-11 (DELETE-ARCHIVE): "delete" archives the customer. Bookings, certificates,
+// children, lead links, tags and the CRM journal stay linked; restore brings it back.
 router.delete('/:id', requireAction('customers.manage'), async (req, res) => {
-    const client = await pool.connect();
     try {
         const businessContext = ensureBusinessContext(req, res);
         if (!businessContext) return;
-        const { id } = req.params;
-        const numId = parseInt(id);
-
-        await client.query('BEGIN');
-
-        // Unlink bookings and certificates within transaction
-        await client.query(
-            `UPDATE bookings SET customer_id = NULL
-             WHERE customer_id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
-            [numId, businessContext]
-        );
-        try {
-            await client.query('UPDATE certificates SET customer_id = NULL WHERE customer_id = $1', [numId]);
-        } catch { /* certificates may not have customer_id yet */ }
-        await client.query(
-            `DELETE FROM customer_children
-             WHERE customer_id = $1 AND business_context = $2`,
-            [numId, businessContext]
-        );
-        await client.query(
-            `DELETE FROM lead_customer_links
-             WHERE customer_id = $1 AND business_context = $2`,
-            [numId, businessContext]
-        );
-
-        const result = await client.query(
-            `DELETE FROM customers
-             WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-             RETURNING id`,
-            [numId, businessContext]
-        );
-        if (result.rows.length === 0) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Клієнта не знайдено' }); }
-        await client.query('COMMIT');
-        res.json({ success: true });
+        const result = await archiveRecord(pool, 'customers', {
+            id: req.params.id,
+            businessContext,
+            userId: req.user?.id || null
+        });
+        if (result.status === 'not_found') return res.status(404).json({ error: 'Клієнта не знайдено' });
+        res.json(archiveResponse(result));
     } catch (err) {
-        await client.query('ROLLBACK').catch(() => {});
-        log.error('Customer delete error', err);
-        res.status(500).json({ error: 'Internal server error' });
-    } finally {
-        client.release();
+        log.error('Customer archive error', err);
+        res.status(500).json({ error: 'Не вдалося перенести клієнта в архів' });
+    }
+});
+
+router.post('/:id/restore', requireAction('customers.manage'), async (req, res) => {
+    try {
+        const businessContext = ensureBusinessContext(req, res);
+        if (!businessContext) return;
+        const result = await restoreRecord(pool, 'customers', {
+            id: req.params.id,
+            businessContext,
+            userId: req.user?.id || null
+        });
+        if (result.status === 'not_found') return res.status(404).json({ error: 'Клієнта не знайдено' });
+        res.json(archiveResponse(result));
+    } catch (err) {
+        log.error('Customer restore error', err);
+        res.status(500).json({ error: 'Не вдалося відновити клієнта' });
     }
 });
 
@@ -2796,6 +2823,7 @@ function mapCustomerRow(row) {
         id: row.id,
         businessContext: row.business_context || DEFAULT_BUSINESS_CONTEXT,
         name: row.name,
+        archivedAt: row.archived_at || null,
         phone: row.phone || null,
         instagram: row.instagram || null,
         leadId: row.lead_id || null,

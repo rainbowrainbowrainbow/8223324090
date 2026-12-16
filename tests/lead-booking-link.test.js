@@ -17,6 +17,11 @@ function isSavepointQuery(text) {
 
 function referenceFixture(text, params, context, records) {
     if (isSavepointQuery(text)) return { rows: [], rowCount: null };
+    if (/^SELECT id, business_context FROM products WHERE id = \$1 FOR SHARE$/.test(text)) {
+        // Maysternya product lookup (leadReferenceIntegrity legacy program-code path).
+        const found = (records.products || []).includes(params[0]);
+        return { rows: found ? [{ id: params[0], business_context: context }] : [], rowCount: found ? 1 : 0 };
+    }
     const match = /^SELECT \* FROM (leads|bookings|customers|products) WHERE id = \$1/.exec(text);
     if (!match) return undefined;
     const table = match[1];
@@ -315,7 +320,7 @@ describe('lead booking link repair', () => {
                 if (/SELECT id FROM leads WHERE/i.test(text)) {
                     return { rows: [{ id: 88 }], rowCount: 1 };
                 }
-                if (/UPDATE leads SET booking_id = COALESCE\(booking_id, \$1\)/i.test(text)) {
+                if (/UPDATE leads SET booking_id = CASE WHEN \(leads.booking_id IS NULL OR EXISTS/i.test(text)) {
                     return { rows: [], rowCount: 1 };
                 }
                 if (isCustomerLeadUpdate(text)) {
@@ -343,7 +348,7 @@ describe('lead booking link repair', () => {
         assert.equal(result.created, false);
         assert.equal(result.leadId, 88);
         assert.ok(!queries.some(q => /INSERT INTO leads/i.test(q.text)));
-        const leadUpdate = queries.find(q => /UPDATE leads SET booking_id = COALESCE\(booking_id, \$1\)/i.test(q.text));
+        const leadUpdate = queries.find(q => /UPDATE leads SET booking_id = CASE WHEN \(leads.booking_id IS NULL OR EXISTS/i.test(q.text));
         assert.ok(leadUpdate);
         assert.doesNotMatch(leadUpdate.text, /updated_at/i);
         assert.match(leadUpdate.text, /lead_type = COALESCE\(NULLIF\(lead_type, ''\), 'quality'\)/i);

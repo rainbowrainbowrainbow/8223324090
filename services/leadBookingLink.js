@@ -1,7 +1,7 @@
 'use strict';
 
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
-const { transitionLeadStage } = require('./leadStageTransition');
+const { transitionLeadStage, replaceableLeadBookingSql } = require('./leadStageTransition');
 const { integrityError, linkBusinessContext, positiveRecordId, assertLeadReference, requireParentUpdate, withLeadSavepoint } = require('./leadReferenceIntegrity');
 
 function parseLeadId(value) {
@@ -57,6 +57,7 @@ async function attachLeadBookingLink(client, { leadId, bookingId, customerId, bu
       targetStage: stage,
       bookingId: resolvedBookingId,
       allowedFromStages,
+      preserveActiveBooking: true,
       source: 'leadBookingLink.attach'
     });
   } catch (err) {
@@ -420,9 +421,37 @@ async function linkCustomerToLead(client, { leadId, customerId, businessContext,
   return upsertLeadCustomerLink(client, { leadId, customerId: numericCustomerId, businessContext, source });
 }
 
-async function ensureLeadForBooking(client, { booking, customerId, businessContext = DEFAULT_BUSINESS_CONTEXT }) {
+// A booking made for an existing CRM customer carries only customerId. Read the
+// card's name and contacts so the new lead is named after the customer and not
+// after the program (X-03).
+async function bookingWithCustomerContacts(client, booking, customerId, context) {
+  const numericCustomerId = positiveRecordId(customerId);
+  const customer = booking?.customer;
+  const hasCustomerSnapshot = customer && typeof customer === 'object' && Object.keys(customer).length > 0;
+  if (!numericCustomerId || hasCustomerSnapshot) return booking;
+  const result = await client.query(
+    `SELECT name, phone, instagram
+     FROM customers
+     WHERE id = $1
+       AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
+    [numericCustomerId, context]
+  );
+  const row = result.rows[0];
+  if (!row) return booking;
+  return {
+    ...booking,
+    customer: {
+      name: cleanText(row.name, 200),
+      phone: cleanText(row.phone, 50),
+      instagram: cleanText(row.instagram, 100)
+    }
+  };
+}
+
+async function ensureLeadForBooking(client, { booking: bookingInput, customerId, businessContext = DEFAULT_BUSINESS_CONTEXT }) {
   const context = linkBusinessContext(businessContext);
-  const bookingId = booking?.id ? String(booking.id) : '';
+  const bookingId = bookingInput?.id ? String(bookingInput.id) : '';
+  const booking = bookingId ? await bookingWithCustomerContacts(client, bookingInput, customerId, context) : bookingInput;
   const customer = booking?.customer || {};
   const phone = cleanText(customer.phone || booking?.phone || customer.whatsapp || booking?.whatsapp, 50);
   const instagram = cleanText(customer.instagram || booking?.instagram, 100);
@@ -479,10 +508,20 @@ async function ensureLeadForBooking(client, { booking, customerId, businessConte
                   AND (
                     ($7::bigint IS NOT NULL AND telegram_id = $7::bigint)
                     OR (
-                      booking_id IS NULL
+                      ${replaceableLeadBookingSql('leads.booking_id')}
                       AND (
                         ($3::text IS NOT NULL AND phone = $3)
                         OR ($4::text IS NOT NULL AND instagram = $4)
+                        OR (
+                          $9::int IS NOT NULL
+                          AND EXISTS (
+                            SELECT 1
+                            FROM lead_customer_links lcl
+                            WHERE lcl.lead_id = leads.id
+                              AND lcl.customer_id = $9::int
+                              AND COALESCE(lcl.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
+                          )
+                        )
                       )
                     )
                   )
@@ -494,7 +533,8 @@ async function ensureLeadForBooking(client, { booking, customerId, businessConte
        CASE WHEN booking_id = $2 THEN 0 ELSE 1 END,
        id DESC
      LIMIT 1 FOR UPDATE`,
-    [context, bookingId, phone, instagram, externalId, sourceChannel, contactMeta.telegramId, restrictContactReuse]
+    [context, bookingId, phone, instagram, externalId, sourceChannel, contactMeta.telegramId, restrictContactReuse,
+     positiveRecordId(customerId) || null]
   );
 
   let leadId = parseLeadId(lookup.rows[0]?.id);
@@ -506,7 +546,7 @@ async function ensureLeadForBooking(client, { booking, customerId, businessConte
     if (existingLead.program_id && existingLead.program_id !== programId) await assertLeadReference(client, 'products', existingLead.program_id, context);
     const updated = await client.query(
       `UPDATE leads
-       SET booking_id = COALESCE(booking_id, $1),
+       SET booking_id = CASE WHEN ${replaceableLeadBookingSql('leads.booking_id')} THEN $1 ELSE leads.booking_id END,
            client_name = COALESCE(NULLIF(client_name, ''), $2),
            phone = COALESCE(NULLIF(phone, ''), $3),
            telegram_id = COALESCE(telegram_id, $4::bigint),

@@ -374,7 +374,27 @@ function isMaysternyaLeadContext() {
 }
 
 function leadConversionActionLabel() {
-    return isMaysternyaLeadContext() ? 'Створити запис' : 'Створити бронювання';
+    return isMaysternyaLeadContext() ? 'Створити запис' : 'Забронювати';
+}
+
+// L-07: one booking action for the lead in every view (table, kanban, workspace).
+// It is offered only on a sales stage and while the lead has no live booking;
+// a cancelled linked booking does not count.
+const LEAD_BOOKABLE_STAGES = Object.freeze(['new', 'contacted', 'info_sent', 'deal', 'waiting']);
+
+function leadBookingActionState(lead = {}, linkedBooking) {
+    const stage = String(lead?.pipeline_stage || lead?.pipelineStage || 'new').trim() || 'new';
+    const bookingId = lead?.booking_id ?? lead?.bookingId ?? null;
+    const status = linkedBooking !== undefined
+        ? (linkedBooking ? String(linkedBooking.status || 'confirmed').trim().toLowerCase() : '')
+        : String(lead?.linked_booking_status || lead?.linkedBookingStatus || '').trim().toLowerCase();
+    const hasLiveBooking = Boolean(bookingId && status && status !== 'cancelled');
+    return {
+        canBook: !hasLiveBooking && LEAD_BOOKABLE_STAGES.includes(stage),
+        hasLiveBooking,
+        // Maysternya books one online consultation: the Park booking types do not apply.
+        needsModeChoice: !isMaysternyaLeadContext()
+    };
 }
 
 const LEAD_BOOKING_CONVERSION_MODES = Object.freeze({
@@ -1836,8 +1856,10 @@ function renderTable() {
             ? leadSourceLabel('maysternya_bot')
             : (l.quality_category || l.request_topic || l.topic || lt.label);
 
-        const canConvert = ['new', 'contact', 'proposal'].includes(l.status);
-        const convertBtn = canConvert ? `<button class="btn-convert" onclick="convertLead(${l.id})">${leadConversionActionLabel()}</button>` : '';
+        const bookingAction = leadBookingActionState(l);
+        const convertBtn = !bookingAction.canBook ? '' : (bookingAction.needsModeChoice
+            ? `<button type="button" class="btn-convert" data-lead-booking-convert data-lead-id="${Number(l.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="${escapeHtml(`${leadConversionActionLabel()}: ${name}`)}">${leadConversionActionLabel()}</button>`
+            : `<button type="button" class="btn-convert" onclick="convertLead(${Number(l.id)})">${leadConversionActionLabel()}</button>`);
 
         return `<tr class="${idleClass}${selected ? ' is-selected' : ''}${leadIsTest(l) ? ' is-test-lead' : ''}" data-lead-id="${l.id}">
             <td class="lead-col-select"><input type="checkbox" class="lead-row-select" data-lead-select="${l.id}" aria-label="Вибрати: ${escapeHtml(name)}"${selected ? ' checked' : ''}></td>
@@ -3484,6 +3506,10 @@ function workspaceAction(action) {
         const target = action.external ? ' target="_blank" rel="noopener"' : '';
         return `<a class="${cls}" href="${escapeHtml(action.href)}"${target}${title}>${label}</a>`;
     }
+    if (action.bookingConvertLeadId && !action.disabled) {
+        // Same trigger contract as the kanban/table booking menu (L-07).
+        return `<button type="button" class="${cls}" data-lead-booking-convert data-lead-id="${Number(action.bookingConvertLeadId)}" aria-haspopup="menu" aria-expanded="false"${title}>${label}</button>`;
+    }
     if (action.onClick && !action.disabled) {
         return `<button type="button" class="${cls}" onclick="${jsCallAttr(action.onClick)}"${title}>${label}</button>`;
     }
@@ -3571,21 +3597,27 @@ function renderManagerActionStrip(workspace) {
     const maysternyaMode = isMaysternyaLeadContext();
     const taskHref = exactTask ? leadTaskEntryHref(leadCrmContextHref('/tasks', { open: exactTask.id }, leadContextFromRecord(lead))) : null;
 
-    const actions = [
-        maysternyaMode ? {
-            label: exactBooking ? 'Відкрити запис' : 'Створити запис',
-            href: exactBooking ? bookingHref : null,
-            onClick: exactBooking ? null : `convertLead(${lead.id})`,
-            cls: 'primary',
-            disabled: exactBooking ? !bookingHref : false,
-            note: exactBooking ? 'є повʼязаний запис' : 'драфт у Майстерні'
-        } : null,
-        {
-            label: maysternyaMode ? 'Запис' : 'Бронювання',
+    // L-07: one booking action for both businesses — open the live booking, or
+    // book (Event Genix asks for the booking type; Maysternya opens its draft).
+    const bookingAction = leadBookingActionState(lead, exactBooking || null);
+    const leadBookingAction = bookingAction.hasLiveBooking
+        ? {
+            label: maysternyaMode ? 'Відкрити запис' : 'Відкрити бронювання',
             href: bookingHref,
+            cls: 'primary',
             disabled: !bookingHref,
-            note: bookingHref ? '' : 'Бронювання ще не пов’язано'
-        },
+            note: maysternyaMode ? 'є повʼязаний запис' : 'є повʼязане бронювання'
+        }
+        : (bookingAction.canBook ? {
+            label: leadConversionActionLabel(),
+            onClick: bookingAction.needsModeChoice ? null : `convertLead(${lead.id})`,
+            bookingConvertLeadId: bookingAction.needsModeChoice ? lead.id : null,
+            cls: 'primary',
+            note: maysternyaMode ? 'драфт у Майстерні' : 'активність або їжа й кімната'
+        } : null);
+
+    const actions = [
+        leadBookingAction,
         {
             label: 'Передзвонити',
             onClick: `createLeadWorkspaceCallbackTask(${lead.id})`,
@@ -4101,9 +4133,13 @@ function renderLeadTypeSelect(lead = {}) {
 }
 
 function renderLeadBookingConversionButton(lead = {}) {
+    const bookingAction = leadBookingActionState(lead);
+    if (!bookingAction.canBook) return '';
     const leadId = Number(lead.id || 0);
     const clientName = lead.client_name || 'лід';
-    return `<button type="button" draggable="false" class="kanban-action-btn kanban-booking-convert-btn" data-lead-booking-convert data-kanban-interactive="true" data-lead-id="${leadId}" aria-haspopup="menu" aria-expanded="false" aria-label="Створити бронь: ${escapeHtml(clientName)}" title="Створити бронь">📅</button>`;
+    const label = leadConversionActionLabel();
+    const popup = bookingAction.needsModeChoice ? ' aria-haspopup="menu" aria-expanded="false"' : '';
+    return `<button type="button" draggable="false" class="kanban-action-btn kanban-booking-convert-btn" data-lead-booking-convert data-kanban-interactive="true" data-lead-id="${leadId}"${popup} aria-label="${escapeHtml(`${label}: ${clientName}`)}" title="${escapeHtml(label)}">📅</button>`;
 }
 
 function updateKanbanLoadMoreButton(stage) {
@@ -4999,6 +5035,12 @@ function handleKanbanBookingConversionTriggerEvent(event) {
     }
     if (!guardLeadWrite('створювати бронювання з ліда')) return;
 
+    if (isMaysternyaLeadContext()) {
+        // L-07: no booking-type menu for Maysternya — open the record draft directly.
+        closeKanbanBookingConversionMenus();
+        convertLead(leadId);
+        return;
+    }
     showKanbanBookingConversionMenu(leadId, event);
 }
 

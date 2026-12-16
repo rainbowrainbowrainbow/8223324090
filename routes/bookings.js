@@ -40,6 +40,7 @@ const { processBookingAutomation } = require('../services/bookingAutomation');
 const { insertHistory } = require('../services/historyLog');
 const { redeemCertificateInTransaction } = require('../services/certificateRedemption');
 const { attachLeadBookingLink, ensureLeadForBooking } = require('../services/leadBookingLink');
+const { syncLeadStagesForBooking } = require('../services/leadBookingStageSync');
 const { applyBookingPackage, applyBookingPackageEntryCharge, bookingPackageAudit } = require('../services/bookingPackage');
 const { kitchenServingChanged } = require('../services/kitchenQueue');
 const { loadBanquetPreorderRuleContract, sanitizeBanquetPreorderRuleContract } = require('../services/banquetPreorderRules');
@@ -764,7 +765,11 @@ function hasBookingLeadIdentity(booking, customerId) {
 
 async function syncBookingLeadHandoff(client, booking, customerId, businessContext, label = 'Lead booking handoff') {
     if (!booking || booking.linkedTo || !sideEffectsAllowedForContext(businessContext)) return null;
-    if (!booking.leadId && (!bookingLeadAutoCreateAllowedForContext(businessContext) || !hasBookingLeadIdentity(booking, customerId))) {
+    // X-03: the booking drawer may ask to link or create the customer's lead
+    // (`leadAction: 'create'`) in businesses without automatic lead creation.
+    const leadCreateRequested = String(booking.leadAction || '').trim() === 'create';
+    if (!booking.leadId && (!(leadCreateRequested || bookingLeadAutoCreateAllowedForContext(businessContext))
+        || !hasBookingLeadIdentity(booking, customerId))) {
         return null;
     }
     return runOptionalBookingTransactionStep(client, label, async () => {
@@ -794,6 +799,30 @@ async function syncBookingLeadHandoff(client, booking, customerId, businessConte
         }
         return leadLink;
     });
+}
+
+// X-07: the linked lead follows booking events (cancel/delete -> «Угода»,
+// confirm -> «Завдаток», past date -> «Проведено»). Runs inside the booking
+// transaction behind its own savepoint; a lead failure (including lead
+// integrity errors) never blocks the booking change itself.
+async function syncBookingLeadStagesAfterChange(client, bookingId, businessContext, user, source) {
+    if (!bookingId || !sideEffectsAllowedForContext(businessContext)) return null;
+    await client.query('SAVEPOINT booking_lead_stage_sync');
+    try {
+        const result = await syncLeadStagesForBooking(client, {
+            bookingId,
+            businessContext,
+            userId: actorUserId(user),
+            source
+        });
+        await client.query('RELEASE SAVEPOINT booking_lead_stage_sync');
+        return result;
+    } catch (err) {
+        await client.query('ROLLBACK TO SAVEPOINT booking_lead_stage_sync');
+        await client.query('RELEASE SAVEPOINT booking_lead_stage_sync');
+        log.warn(`Lead stage sync (${source}) failed (non-critical): ${err?.code || err?.message || 'unknown'}`);
+        return null;
+    }
 }
 
 // Resolve animator line name for notifications
@@ -5553,6 +5582,11 @@ router.delete('/:id', requireAction('delete_booking'), async (req, res) => {
             }
         }
 
+        if (!suppressTrustedQaSideEffects && !booking.linked_to) {
+            await syncBookingLeadStagesAfterChange(client, id, businessContext, req.user,
+                permanent ? 'booking_permanent_delete' : 'booking_cancel');
+        }
+
         await client.query('COMMIT');
 
         // v33.8.0: Restore stock on cancel (fire-and-forget — non-critical)
@@ -6063,6 +6097,9 @@ router.post('/:id/confirm', requireAction('edit_booking'), async (req, res) => {
                 optional: false,
                 label: 'Admission ticket confirmation finance synchronization'
             });
+        }
+        if (!confirmedRow.linked_to) {
+            await syncBookingLeadStagesAfterChange(client, confirmedRow.id, businessContext, actor, 'booking_confirm');
         }
 
         await client.query('COMMIT');
@@ -6791,6 +6828,10 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
                     }
                 });
             }
+        }
+
+        if (!b.linkedTo && (oldBooking.status !== newStatus || String(oldBooking.date || '') !== String(b.date || ''))) {
+            await syncBookingLeadStagesAfterChange(client, id, businessContext, req.user, 'booking_update');
         }
 
         await commitBookingTransaction(client, 'booking update');

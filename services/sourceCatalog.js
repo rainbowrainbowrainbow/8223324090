@@ -36,7 +36,9 @@ const SOURCE_CATALOG = Object.freeze([
     { key: 'lead', label: 'З ліда', aliases: ['лід', 'з ліда'], selectable: false },
     { key: 'booking', label: 'З бронювання', aliases: ['бронювання', 'з бронювання'], selectable: false },
     { key: 'landing', label: 'Форма на сайті', aliases: [], selectable: false },
-    { key: 'universal', label: 'Інтеграція', aliases: [], selectable: false }
+    { key: 'universal', label: 'Інтеграція', aliases: [], selectable: false },
+    // C-03: customers created by the vCard import.
+    { key: 'import', label: 'Імпорт', aliases: ['імпорт', 'vcard', 'vcf'], selectable: false }
 ].map(entry => Object.freeze({
     businesses: null,
     selectable: true,

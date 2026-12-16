@@ -5138,7 +5138,26 @@ describe('route-level API safety smoke', () => {
         assert.equal(res.data.webhooks.maysternyaBooking.businessContext, 'maysternya_doli');
         assert.equal(res.data.webhooks.maysternyaAvailability.endpoint, '/api/leads/webhook/maysternya-availability');
         assert.equal(res.data.webhooks.maysternyaAvailability.businessContext, 'maysternya_doli');
+        // L-18: the dead Facebook/Instagram/Viber lead webhooks are gone; Omni owns these channels.
+        for (const channel of ['facebook', 'instagram', 'viber']) {
+            assert.equal(channel in res.data.webhooks, false, channel);
+        }
         assert.equal(queries.length, 0);
+    });
+
+    it('no longer serves the removed legacy lead webhooks (L-18)', async () => {
+        for (const [method, path] of [
+            ['GET', '/api/leads/webhook/facebook'],
+            ['POST', '/api/leads/webhook/facebook'],
+            ['GET', '/api/leads/webhook/instagram'],
+            ['POST', '/api/leads/webhook/instagram'],
+            ['POST', '/api/leads/webhook/viber']
+        ]) {
+            queries.length = 0;
+            const res = await request(method, path, method === 'POST' ? { object: 'page', entry: [] } : undefined, withAuth({}, 'admin'));
+            assert.notEqual(res.status, 200, `${method} ${path}`);
+            assert.ok(!queries.some(q => /INSERT INTO leads/i.test(q.text)), `${method} ${path} never writes a lead`);
+        }
     });
 
     it('creates Maysternya Doli timeline bookings through the token-guarded booking webhook', async () => {

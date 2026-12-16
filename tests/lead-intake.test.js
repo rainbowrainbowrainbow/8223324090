@@ -23,7 +23,6 @@ test('inbound lead logs carry only the lead id and the source (X-13)', () => {
     const inbound = [
         sliceBetween(leads, 'async function handleUniversalWebhook', 'async function handleMaysternyaBookingWebhook'),
         sliceBetween(leads, "router.post('/landing'", "router.post('/webhook/universal'"),
-        sliceBetween(leads, 'v23.4.0: Lead Capture Webhooks', 'v29.1.0: Customer Cards'),
         sliceBetween(telegram, 'async function handleLeadCapture', '\nmodule.exports'),
         notifier,
     ];
@@ -36,11 +35,25 @@ test('inbound lead logs carry only the lead id and the source (X-13)', () => {
     assert.match(telegram, /log\.info\(`New lead #\$\{lead\.id\} via telegram`\)/);
 });
 
-test('legacy Meta and Viber webhooks never take the business from the request (L-18)', () => {
+test('legacy Meta and Viber lead webhooks are removed; Omni owns these channels (L-18)', () => {
     const leads = read('routes/leads.js');
-    const block = sliceBetween(leads, 'v23.4.0: Lead Capture Webhooks', 'v29.1.0: Customer Cards');
-    assert.doesNotMatch(block, /publicBusinessContext|req\.(body|query)\.business/);
+    assert.doesNotMatch(leads, /router\.(get|post)\('\/webhook\/(facebook|instagram|viber)'/);
+    assert.doesNotMatch(leads, /FB_VERIFY_TOKEN|FB_PAGE_ACCESS_TOKEN|VIBER_AUTH_TOKEN|createLeadFromWebhook/);
     assert.doesNotMatch(leads, /function publicBusinessContext/);
+    assert.match(leads, /router\.post\('\/webhook\/universal'/);
+});
+
+test('Omni keeps its own Meta and Viber webhooks registered (L-18)', () => {
+    const router = require('../routes/omnichannel');
+    const registered = new Set(router.stack
+        .filter(layer => layer.route)
+        .flatMap(layer => Object.keys(layer.route.methods).map(method => `${method.toUpperCase()} ${layer.route.path}`)));
+    for (const route of ['GET /webhook/meta', 'POST /webhook/meta', 'POST /webhook/viber']) {
+        assert.ok(registered.has(route), `${route} stays in routes/omnichannel.js`);
+    }
+    const boundary = read('config/authBoundary.js');
+    assert.match(boundary, /path: '\/omni\/webhook\/meta'/);
+    assert.match(boundary, /path: '\/omni\/webhook\/viber'/);
 });
 
 test('product request notification names the request and escapes contact fields (L-19)', () => {

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { Pool } = require('pg');
 const { assertSafeTestDatabaseUrl } = require('../../scripts/test-db-safety');
-const { previewCustomerMerge } = require('../../services/customerMerge');
+const { mergeCustomers, previewCustomerMerge } = require('../../services/customerMerge');
 
 test('merge reference preview uses real PostgreSQL without changing customer data', { timeout: 60000 }, async t => {
     const configuredUrl = process.env.CUSTOMER_MERGE_TEST_DATABASE_URL;
@@ -55,6 +55,11 @@ test('merge reference preview uses real PostgreSQL without changing customer dat
         CREATE TABLE tasks (id INT PRIMARY KEY, source_entity_type TEXT, source_entity_id VARCHAR(120), business_context TEXT);
         CREATE TABLE hermes_jobs (id INT PRIMARY KEY, source_entity_type TEXT, source_entity_id VARCHAR(120), business_context TEXT);
         CREATE TABLE trusted_qa_runs (id INT PRIMARY KEY, required_customer_id VARCHAR(120), business_context TEXT);
+        CREATE TABLE customer_duplicate_dismissals (business_context VARCHAR(50) NOT NULL,
+            customer_id_low INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+            customer_id_high INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+            dismissed_by INTEGER, dismissed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            PRIMARY KEY (business_context, customer_id_low, customer_id_high), CHECK (customer_id_low < customer_id_high));
     `);
     const tables = (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename")).rows.map(row => row.tablename);
     async function reset() {
@@ -63,7 +68,7 @@ test('merge reference preview uses real PostgreSQL without changing customer dat
     }
     async function snapshot() {
         const result = {};
-        for (const table of tables) result[table] = (await pool.query(`SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY r.id), '[]'::jsonb) AS rows FROM ${table} r`)).rows[0].rows;
+        for (const table of tables) result[table] = (await pool.query(`SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)::text), '[]'::jsonb) AS rows FROM ${table} r`)).rows[0].rows;
         return result;
     }
     async function previewUnchanged() {
@@ -170,5 +175,75 @@ test('merge reference preview uses real PostgreSQL without changing customer dat
         assert.equal(releaseCount, 1);
         assert.deepEqual(await snapshot(), before);
         assert.equal((await previewUnchanged()).canMerge, false, 'Failed transaction does not poison a pooled client');
+    });
+    await t.test('C-15: loyalty, birthday-discount, archive fields and «Це не дубль» marks no longer block', async () => {
+        await reset();
+        await pool.query(`INSERT INTO customers (id, name, phone, business_context) VALUES (4, 'Fixture D', '+380000000004', 'event_genix');
+            UPDATE customers SET phone = '0000000001', loyalty_tier_id = 2, birthday_discount_used = '2026-05-01' WHERE id = 2;
+            INSERT INTO customer_duplicate_dismissals (business_context, customer_id_low, customer_id_high) VALUES ('event_genix', 1, 2), ('event_genix', 2, 4);`);
+        const preview = await previewUnchanged();
+        assert.deepEqual(preview.blockers, [], JSON.stringify(preview.blockers));
+        assert.equal(preview.reviewPassed, true);
+        assert.equal(preview.records.find(row => row.key === 'customer_duplicate_dismissals').count, 2);
+    });
+    await t.test('C-15: merge moves references, re-keys marks and archives the duplicate in one transaction', async () => {
+        await reset();
+        await pool.query(`
+            INSERT INTO customers (id, name, phone, business_context) VALUES (4, 'Fixture D', '+380000000004', 'event_genix');
+            UPDATE customers SET loyalty_tier_id = 2, birthday_discount_used = '2026-05-01', lead_id = 10, instagram = 'fixture_b',
+                social_identities = '[{"channel":"instagram","handle":"fixture_b"}]' WHERE id = 2;
+            INSERT INTO leads VALUES (10, 'event_genix');
+            UPDATE customers SET lead_id = 10 WHERE id = 2;
+            INSERT INTO bookings VALUES ('fixture', 2, 'event_genix', '2026-10-03', 700, NULL, 'confirmed');
+            INSERT INTO conversations VALUES (10, 2, 10, 'event_genix');
+            INSERT INTO customer_children VALUES (10, 2, 'event_genix', 10, 'fixture', 'Fixture child', '2018-10-01', 'manual', '{}');
+            INSERT INTO lead_customer_links VALUES (10, 2, 10, 'event_genix', 'customer_card', '{}');
+            INSERT INTO event_reviews VALUES (10, 2, 'fixture', 5);
+            INSERT INTO communication_log VALUES (10, 2, 'Fixture note');
+            INSERT INTO customer_tags VALUES (10, 2, 'VIP');
+            INSERT INTO support_tickets VALUES (10, 2);
+            INSERT INTO banquet_groups VALUES (10, 2, 'fixture');
+            INSERT INTO customer_duplicate_dismissals (business_context, customer_id_low, customer_id_high) VALUES ('event_genix', 1, 2), ('event_genix', 2, 4);
+        `);
+        const preview = await previewUnchanged();
+        assert.deepEqual(preview.blockers, []);
+        const expectedCounts = Object.fromEntries(preview.records.map(row => [row.key, row.count]));
+        const result = await mergeCustomers(pool, 1, 2, 'event_genix', { userId: 5, expectedCounts });
+        assert.equal(result.merged, true);
+        for (const table of ['bookings', 'conversations', 'customer_children', 'lead_customer_links', 'event_reviews',
+            'communication_log', 'customer_tags', 'support_tickets', 'banquet_groups']) {
+            assert.equal(result.moved[table], 1, table);
+            const rows = (await pool.query(`SELECT customer_id FROM ${table}`)).rows;
+            assert.deepEqual(rows.map(row => row.customer_id), [1], table);
+        }
+        const marks = (await pool.query('SELECT customer_id_low, customer_id_high FROM customer_duplicate_dismissals ORDER BY 1, 2')).rows;
+        assert.deepEqual(marks, [{ customer_id_low: 1, customer_id_high: 4 }]);
+        const [primary, duplicate] = (await pool.query('SELECT * FROM customers WHERE id IN (1, 2) ORDER BY id')).rows;
+        assert.equal(primary.name, 'Fixture A', 'primary name is never overwritten');
+        assert.equal(primary.phone, '+380000000001');
+        assert.equal(primary.instagram, 'fixture_b');
+        assert.equal(primary.lead_id, 10);
+        assert.equal(primary.loyalty_tier_id, 2);
+        assert.deepEqual(primary.social_identities, [{ channel: 'instagram', handle: 'fixture_b' }]);
+        assert.equal(primary.archived_at, null);
+        assert.ok(duplicate.archived_at, 'duplicate is archived, not deleted');
+        assert.equal(duplicate.archived_by, 5);
+        assert.equal(duplicate.lead_id, null);
+        assert.deepEqual(duplicate.social_identities, []);
+        assert.equal(duplicate.name, 'Fixture B');
+    });
+    await t.test('C-15: a blocked or stale merge writes nothing', async () => {
+        await reset();
+        await pool.query("INSERT INTO certificates (id, customer_id, amount) VALUES (10, 2, 100); INSERT INTO bookings VALUES ('fixture', 2, 'event_genix', '2026-10-03', 700, NULL, 'confirmed')");
+        let before = await snapshot();
+        await assert.rejects(mergeCustomers(pool, 1, 2, 'event_genix'), error => error.code === 'CUSTOMER_MERGE_BLOCKED'
+            && error.blockers.some(row => row.code === 'CUSTOMER_MERGE_PROTECTED_HISTORY'));
+        assert.deepEqual(await snapshot(), before);
+        await pool.query('DELETE FROM certificates');
+        before = await snapshot();
+        await assert.rejects(mergeCustomers(pool, 1, 2, 'event_genix', { expectedCounts: { bookings: 0 } }), error => error.code === 'CUSTOMER_MERGE_PREVIEW_STALE');
+        assert.deepEqual(await snapshot(), before);
+        await pool.query("UPDATE customers SET archived_at = NOW() WHERE id = 1");
+        await assert.rejects(mergeCustomers(pool, 1, 2, 'event_genix'), error => error.blockers?.some(row => row.code === 'CUSTOMER_MERGE_PRIMARY_ARCHIVED'));
     });
 });

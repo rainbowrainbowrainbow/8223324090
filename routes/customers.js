@@ -34,7 +34,16 @@ const { buildScopedBookingAggregateSql: scopedBookingAggregateSql, customerMetri
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const { installRevenueResponseShaper } = require('../services/revenueAccessPolicy');
 const { syncBirthdayTagsForCustomer } = require('../services/customerBirthdayTags');
-const { CustomerMergeError, previewCustomerMerge } = require('../services/customerMerge');
+const multer = require('multer');
+const {
+    VCF_MAX_BYTES,
+    VcfImportError,
+    commitVcfImport,
+    isVcfImportEnabled,
+    previewVcfImport,
+    vcfTextFromRequest
+} = require('../services/customerVcfImport');
+const { CustomerMergeError, isCustomerMergeApplyEnabled, mergeCustomers, previewCustomerMerge } = require('../services/customerMerge');
 const { buildRepeatSalesQueries, mapRepeatSalesRow, mapRepeatSalesCounts } = require('../services/customerRepeatSales');
 const {
     BIRTHDAY_SYSTEM_TAG_KEYS, BIRTHDAY_TAG_LABELS, birthdaySystemTag, birthdayChildrenSql,
@@ -1752,14 +1761,32 @@ router.get('/:primaryId/merge-preview', requireAction('customers.manage'), async
     }
 });
 
-router.post('/:primaryId/merge', requireAction('customers.manage'), (req, res) => {
+// C-15: the merge itself (services/customerMerge.mergeCustomers) is built but
+// stays off until the owner approves Red block CUSTOMER-MERGE.
+router.post('/:primaryId/merge', requireAction('customers.manage'), async (req, res) => {
     const businessContext = ensureBusinessContext(req, res);
     if (!businessContext) return;
-    return res.status(409).json({
-        success: false,
-        code: 'CUSTOMER_MERGE_DISABLED',
-        error: 'Об’єднання клієнтів тимчасово недоступне до перевірки перенесення всіх зв’язків.'
-    });
+    if (!isCustomerMergeApplyEnabled()) {
+        return res.status(409).json({
+            success: false,
+            code: 'CUSTOMER_MERGE_DISABLED',
+            error: 'Об’єднання клієнтів тимчасово недоступне до перевірки перенесення всіх зв’язків.'
+        });
+    }
+    try {
+        const body = req.body || {};
+        const result = await mergeCustomers(pool, req.params.primaryId, body.duplicateId, businessContext, {
+            userId: req.user?.id || null,
+            expectedCounts: body.expectedCounts || null
+        });
+        res.json({ success: true, ...result });
+    } catch (error) {
+        if (error instanceof CustomerMergeError) {
+            return res.status(error.status).json({ success: false, code: error.code, error: error.message, blockers: error.blockers || undefined });
+        }
+        log.error('Customer merge failed', { code: error.code || 'UNKNOWN' });
+        res.status(500).json({ success: false, error: 'Не вдалося об’єднати картки. Дані не змінено.' });
+    }
 });
 
 // ==========================================
@@ -2101,15 +2128,63 @@ router.get('/export-vcf', requireAction('export_data'), exportLimiter, async (re
     }
 });
 
-// C-03: vCard import is switched off. The old handler overwrote names of
-// existing customers without a preview or a transaction; it returns only under
-// Red block VCF-IMPORT with a «створити / пропустити» preview.
-router.post('/import-vcf', (req, res) => {
+// C-03: vCard import with a preview (services/customerVcfImport.js).
+// The page sends the file as multipart field `vcf`; JSON `vcfData` is accepted
+// for scripts. Preview never writes. The commit creates only confirmed new
+// contacts and stays off (410) until the owner approves Red block VCF-IMPORT.
+const vcfUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: VCF_MAX_BYTES, files: 1 } });
+
+function handleVcfUpload(req, res, next) {
+    if (!req.is('multipart/form-data')) return next();
+    vcfUpload.single('vcf')(req, res, (err) => {
+        if (!err) return next();
+        const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+        res.status(status).json({ success: false, code: 'vcf_upload_failed', error: status === 413 ? 'Файл завеликий (до 2 МБ).' : 'Не вдалося прочитати файл.' });
+    });
+}
+
+function sendVcfImportError(res, err, label) {
+    if (err instanceof VcfImportError) {
+        return res.status(err.status).json({ success: false, code: err.code, error: err.message });
+    }
+    log.error(label, { code: err?.code || 'UNKNOWN' });
+    return res.status(500).json({ success: false, error: 'Не вдалося обробити файл vCard.' });
+}
+
+router.post('/import-vcf/preview', requireAction('customers.manage'), handleVcfUpload, async (req, res) => {
+    const businessContext = ensureBusinessContext(req, res);
+    if (!businessContext) return;
+    res.set('Cache-Control', 'no-store');
+    try {
+        const preview = await previewVcfImport(pool, { text: vcfTextFromRequest(req), businessContext });
+        res.json({ success: true, importEnabled: isVcfImportEnabled(), ...preview });
+    } catch (err) {
+        sendVcfImportError(res, err, 'POST /import-vcf/preview error');
+    }
+});
+
+router.post('/import-vcf', (req, res, next) => {
+    if (isVcfImportEnabled()) return next();
     res.status(410).json({
         success: false,
         code: 'customer_vcf_import_disabled',
         error: 'Імпорт vCard тимчасово вимкнено. Додайте клієнтів вручну.'
     });
+}, requireAction('customers.manage'), handleVcfUpload, async (req, res) => {
+    const businessContext = ensureBusinessContext(req, res);
+    if (!businessContext) return;
+    try {
+        const body = req.body || {};
+        const result = await commitVcfImport(pool, {
+            text: vcfTextFromRequest(req),
+            businessContext,
+            selected: body.selected,
+            fileHash: body.fileHash
+        });
+        res.json({ success: true, created: result.created, skipped: result.skipped, createdIds: result.createdIds });
+    } catch (err) {
+        sendVcfImportError(res, err, 'POST /import-vcf error');
+    }
 });
 
 // ==========================================

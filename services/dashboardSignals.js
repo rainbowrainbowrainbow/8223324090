@@ -1043,7 +1043,10 @@ function buildDashboardWidgetCatalog({ role, defaultWidgetsByRole = {}, getDefau
     const roleDefaults = Object.fromEntries(Object.entries(defaultWidgetsByRole)
         .map(([key, widgets]) => [key, withoutRetired(widgets)]));
     const defaults = withoutRetired(typeof getDefaultWidgets === 'function' ? getDefaultWidgets(role) : roleDefaults[role] || roleDefaults._default || []);
-    return { registry, roleDefaults, defaults, retired: [...RETIRED_DASHBOARD_WIDGETS] };
+    const availableTypes = new Set(registry.filter(entry => entry.available).map(entry => entry.type));
+    // Defaults never offer a widget the server would answer with 403 (AC-24 rights).
+    const accessibleDefaults = defaults.filter(type => availableTypes.has(type));
+    return { registry, roleDefaults, defaults: accessibleDefaults, retired: [...RETIRED_DASHBOARD_WIDGETS] };
 }
 
 module.exports = {

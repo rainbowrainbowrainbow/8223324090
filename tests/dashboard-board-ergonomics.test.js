@@ -49,6 +49,8 @@ function loadDashboardHarness() {
     dom.window.AppState = { currentUser: { id: 1, role: 'creator', name: 'Creator' } };
     dom.window.getUserRole = () => 'creator';
     dom.window.hasMinRole = () => true;
+    // Creator: every registry capability resolves (AC-24 widget rights).
+    dom.window.resolveCapability = () => ({ allowed: true });
     dom.window.fetch = async () => ({ ok: true, json: async () => ({}) });
     dom.window.setTimeout = () => 0;
     dom.window.clearTimeout = () => {};
@@ -304,7 +306,7 @@ test('dashboard revenue widgets require real capability and quick stats keep onl
 
     const quickStats = dom.window.document.createElement('div');
     internals.renderQuickStats({ bookingsToday: 7, activeTasks: 3, revenueToday: 987654 }, quickStats);
-    assert.deepEqual([...quickStats.querySelectorAll('.stat-value')].map(node => node.textContent), ['7', '3']);
+    assert.deepEqual([...quickStats.querySelectorAll('.dw-stat__value')].map(node => node.textContent), ['7', '3']);
     assert.doesNotMatch(quickStats.textContent, /987654|Виручка/);
 
     const deniedContainer = dom.window.document.createElement('div');

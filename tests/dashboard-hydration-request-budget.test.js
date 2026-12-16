@@ -596,6 +596,8 @@ test('default dashboard composition comes from the server catalog and gives key 
         ...cardDefaults.filter(type => nowTier.has(type)),
         ...cardDefaults.filter(type => !nowTier.has(type)).slice(0, 6)
     ], 'no client-side default set');
+    // AC-24: admin has no dashboard.widget.staff_today on the server, so neither the catalog nor the UI offers it.
+    assert.equal(catalog.defaults.includes('staff_today'), false);
     assert.deepEqual(JSON.parse(JSON.stringify(harness.api.getConfigWidgets())), catalog.defaults);
     const chips = [...harness.dom.window.document.querySelectorAll('#dashboardAmbientChips [data-ambient]')].map(chip => chip.dataset.ambient);
     assert.deepEqual(chips, catalog.defaults.filter(type => type === 'weather' || type === 'currency'));
@@ -628,8 +630,8 @@ test('my focus keeps the first screen to three tasks and sends overflow to detai
     await harness.api.loadWidgetData('my_focus');
 
     const container = harness.dom.window.document.getElementById('widget-my_focus');
-    assert.equal(container.querySelectorAll('.widget-task-item').length, 3);
-    assert.match(container.textContent, /Ще 1 у черзі/);
+    assert.equal(container.querySelectorAll('[data-focus-task]').length, 3, 'D-12: «Мої задачі» shows three focus rows');
+    assert.match(container.textContent, /Ще 1 →/);
     assert.match(container.textContent, /0 обрано у фокус/);
     assert.match(container.textContent, /4 рекомендовано/);
     assert.equal(container.querySelectorAll('.dashboard-task-subtask:not(.is-more)').length, 0);
@@ -964,11 +966,11 @@ test('my focus completion action is isolated from opening task details or draggi
     assert.match(source, /onmousedown="event\.stopPropagation\(\)"/);
     assert.match(source, /event\?\.preventDefault\?\.\(\);/);
     assert.match(source, /event\?\.stopPropagation\?\.\(\);/);
-    assert.match(source, /class="widget-task-title focus-task-detail-link" href=/);
+    assert.match(source, /class="dw-row__title focus-task-detail-link" href=/);
     assert.match(source, /href: global\.TaskLinks\.taskUrl\(task\.id, \{ businessContext: task\.business_context \}\)/);
-    const focusRenderer = source.slice(source.indexOf('    function renderMyFocus('), source.indexOf('    // v39.10: Team tasks'));
+    const focusRenderer = source.slice(source.indexOf('    function focusRow('), source.indexOf('    function renderTasks('));
     assert.ok(focusRenderer.length > 200, 'my focus renderer was found');
-    assert.doesNotMatch(focusRenderer, /class="widget-task-item" onclick=/, 'details use a keyboard accessible link separate from completion');
+    assert.doesNotMatch(focusRenderer, /<div[^>]*onclick=/, 'details use a keyboard accessible link separate from completion');
 });
 
 test('stale in-flight widget response after invalidation cannot restore old data', async () => {

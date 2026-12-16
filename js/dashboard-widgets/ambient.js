@@ -6,53 +6,52 @@
     'use strict';
 
     const DW = global.DashboardWidgets = global.DashboardWidgets || {};
-    const { escapeHtml } = DW.util;
+    const { escapeHtml, icon } = DW.util;
+    const ui = DW.ui;
+
+    // WMO weather codes → the shared icon set (no emoji, D-24).
+    function weatherIconName(code) {
+        const value = Number(code);
+        if (value === 0 || value === 1) return 'sun';
+        if (value === 2 || value === 3) return 'cloud';
+        if (value === 45 || value === 48) return 'fog';
+        if ([71, 73, 75, 77, 85, 86].includes(value)) return 'snow';
+        if (value >= 95) return 'storm';
+        if ((value >= 51 && value <= 67) || (value >= 80 && value <= 82)) return 'rain';
+        return 'cloud';
+    }
 
     function renderWeather(container, data) {
         if (data.error) {
-            container.innerHTML = `<div class="widget-empty">${escapeHtml(data.error)}</div>`;
+            container.innerHTML = ui.empty(String(data.error), { icon: 'cloud' });
             return;
         }
-
-        const weatherIcons = {
-            0: '☀️', 1: '🌤', 2: '⛅', 3: '☁️', 45: '🌫', 48: '🌫',
-            51: '🌦', 53: '🌧', 55: '🌧', 61: '🌧', 63: '🌧', 65: '🌧',
-            71: '🌨', 73: '🌨', 75: '❄️', 80: '🌦', 81: '🌧', 82: '⛈',
-            95: '⛈', 96: '⛈', 99: '⛈'
-        };
-        const icon = weatherIcons[data.weatherCode] || '🌡';
-
+        const temperature = Math.round(Number(data.temperature || 0));
         container.innerHTML = `
-            <div class="weather-display">
-                <div class="weather-icon">${icon}</div>
+            <div class="dw-ambient">
+                <span class="dw-ambient__icon">${icon(weatherIconName(data.weatherCode), { size: 36 })}</span>
                 <div>
-                    <div class="weather-temp">${Math.round(data.temperature || 0)}°</div>
-                    <div class="weather-details">${data.city || 'Київ'} · Вітер ${data.windSpeed || 0} км/г</div>
+                    <div class="dw-ambient__value">${temperature}°</div>
+                    <div class="dw-row__meta"><span>${escapeHtml(data.city || 'Київ')}</span><span>${icon('wind', { size: 12 })}</span><span>Вітер ${escapeHtml(String(data.windSpeed || 0))} км/г</span></div>
                 </div>
             </div>
         `;
     }
 
+    function rate(value) {
+        const number = Number(value);
+        return Number.isFinite(number) && number > 0 ? number.toFixed(2) : '—';
+    }
+
     function renderCurrency(container, data) {
         if (data.error) {
-            container.innerHTML = `<div class="widget-empty">${escapeHtml(data.error)}</div>`;
+            container.innerHTML = ui.empty(String(data.error), { icon: 'cash' });
             return;
         }
-
-        container.innerHTML = `
-            <div class="currency-rates">
-                <div class="currency-item">
-                    <div class="currency-code">USD</div>
-                    <div class="currency-value">${data.usd ? data.usd.toFixed(2) : '—'}</div>
-                    <div class="currency-unit">₴</div>
-                </div>
-                <div class="currency-item">
-                    <div class="currency-code">EUR</div>
-                    <div class="currency-value">${data.eur ? data.eur.toFixed(2) : '—'}</div>
-                    <div class="currency-unit">₴</div>
-                </div>
-            </div>
-        `;
+        container.innerHTML = `<div class="dw-stats">
+                ${ui.stat({ valueHtml: `${rate(data.usd)} <small>₴</small>`, label: 'USD' })}
+                ${ui.stat({ valueHtml: `${rate(data.eur)} <small>₴</small>`, label: 'EUR' })}
+            </div>`;
     }
 
     function renderAnnouncements(container, data) {
@@ -79,6 +78,7 @@
     DW.registry.register('announcements', renderAnnouncements, { family: 'ambient', title: 'Оголошення' });
 
     DW.ambient = Object.freeze({
+        weatherIconName,
         renderWeather,
         renderCurrency,
         renderAnnouncements

@@ -1265,7 +1265,7 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
                     ${taskBusinessCondition}
                     ORDER BY
                         CASE WHEN ${taskKpiCanonicalOverdueSql('t')} THEN 0 ELSE 1 END,
-                        CASE t.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END,
+                        CASE LOWER(COALESCE(t.priority, '')) WHEN 'critical' THEN 0 WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 ELSE 2 END,
                         t.deadline ASC NULLS LAST
                     LIMIT 15
                 `, params);

@@ -85,6 +85,14 @@ const {
 function getTaskEngine() { return require('../services/taskEngine'); }
 function getBanquetDeposits() { return require('../services/banquetDeposits'); }
 
+const {
+    archiveRecord,
+    archiveResponse,
+    archiveViewSql,
+    parseArchiveView,
+    restoreRecord
+} = require('../services/recordArchive');
+
 const log = createLogger('Leads');
 
 function hasOwnBodyField(req, field) {
@@ -294,8 +302,11 @@ function ensureBusinessScope(req, res) {
     return scope;
 }
 
-function leadScopeCondition(params, businessScope, alias = 'l') {
-    return pushBusinessScopeCondition(params, businessScope || DEFAULT_BUSINESS_CONTEXT, alias);
+// X-11: every lead listing/counter goes through this scope, so archived leads
+// stay hidden by default; the list passes archiveView 'archived' for the archive.
+function leadScopeCondition(params, businessScope, alias = 'l', { archiveView = 'active' } = {}) {
+    const scopeSql = pushBusinessScopeCondition(params, businessScope || DEFAULT_BUSINESS_CONTEXT, alias);
+    return `(${scopeSql} AND ${archiveViewSql(archiveView, alias)})`;
 }
 
 function bearerTokenFromHeader(value) {
@@ -979,7 +990,7 @@ function buildLeadListFilters(query, businessScope) {
     const { status, assigned_to, source, search, pipeline_stage, lead_type, attention, lifecycle } = query;
     const conditions = [];
     const params = [];
-    conditions.push(leadScopeCondition(params, businessScope, 'l'));
+    conditions.push(leadScopeCondition(params, businessScope, 'l', { archiveView: parseArchiveView(query) }));
 
     if (pipeline_stage) {
         const normalizedStage = cleanText(pipeline_stage);
@@ -1122,6 +1133,12 @@ async function fetchLeadList({ businessScope, query = {}, order = query.order, s
                COALESCE(l.potential_value, latest_card.budget_approx) AS budget_approx,
                ${LEAD_EVENT_PREFERENCE_JSON_SQL} AS event_preference,
                ${qaLeadSql('l')} AS is_test,
+               -- L-07: the board hides «Забронювати» while the lead's booking is live.
+               (SELECT LOWER(COALESCE(NULLIF(BTRIM(lb.status), ''), 'confirmed'))
+                  FROM bookings lb
+                 WHERE lb.id = l.booking_id
+                   AND COALESCE(lb.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = COALESCE(l.business_context, '${DEFAULT_BUSINESS_CONTEXT}')
+                 LIMIT 1) AS linked_booking_status,
                COALESCE(lead_activity.stage_entered_at::timestamptz, l.created_at::timestamptz) AS stage_entered_at,
                GREATEST(
                    l.created_at::timestamptz,
@@ -1538,6 +1555,7 @@ async function findExistingWebhookLead(payload, businessContext, sourceChannel =
         const byPhone = await db.query(
             `SELECT id FROM leads
              WHERE COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
+               AND archived_at IS NULL
                AND ${normalizedPhoneSql('phone')} = $2
                AND COALESCE(status, 'new') <> ALL($3::text[])
                AND GREATEST(created_at, COALESCE(last_contact_at, created_at))
@@ -3091,6 +3109,7 @@ router.post('/bulk', async (req, res) => {
                  FROM leads
                  WHERE id = ANY($1::int[])
                    AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
+                   AND archived_at IS NULL
                  ORDER BY id
                  FOR UPDATE`,
                 [ids, businessContext]
@@ -4624,54 +4643,39 @@ router.delete('/mailing/:id', async (req, res) => {
 });
 
 // DELETE /api/leads/:id
+// X-11 (DELETE-ARCHIVE): "delete" archives the lead. Its history, card,
+// customer links, event preferences and bookings stay; restore brings it back.
 router.delete('/:id', requireAction('leads.manage'), async (req, res) => {
-    const client = await pool.connect();
     try {
         const businessContext = ensureBusinessContext(req, res);
         if (!businessContext) return;
-        await client.query('BEGIN');
-        await client.query(
-            `UPDATE customers
-             SET lead_id = NULL, updated_at = NOW()
-             WHERE lead_id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
-            [req.params.id, businessContext]
-        );
-        await client.query(
-            `UPDATE customer_children
-             SET lead_id = NULL, updated_at = NOW()
-             WHERE lead_id = $1 AND business_context = $2`,
-            [req.params.id, businessContext]
-        );
-        await client.query(
-            `DELETE FROM lead_customer_links
-             WHERE lead_id = $1 AND business_context = $2`,
-            [req.params.id, businessContext]
-        );
-        await client.query(
-            `DELETE FROM lead_event_preferences
-             WHERE lead_id = $1 AND business_context = $2`,
-            [req.params.id, businessContext]
-        );
-        await client.query('DELETE FROM customer_cards WHERE lead_id = $1', [req.params.id]);
-        await client.query('DELETE FROM lead_interactions WHERE lead_id = $1', [req.params.id]);
-        const result = await client.query(
-            `DELETE FROM leads
-             WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-             RETURNING id`,
-            [req.params.id, businessContext]
-        );
-        if (result.rows.length === 0) {
-            await client.query('ROLLBACK');
-            return res.status(404).json({ success: false, error: 'Лід не знайдено' });
-        }
-        await client.query('COMMIT');
-        res.json({ success: true });
+        const result = await archiveRecord(pool, 'leads', {
+            id: req.params.id,
+            businessContext,
+            userId: req.user?.id || null
+        });
+        if (result.status === 'not_found') return res.status(404).json({ success: false, error: 'Лід не знайдено' });
+        res.json(archiveResponse(result));
     } catch (err) {
-        await client.query('ROLLBACK');
-        log.error('DELETE /leads/:id error', err);
-        res.status(500).json({ success: false, error: 'Помилка видалення' });
-    } finally {
-        client.release();
+        log.error('DELETE /leads/:id archive error', err);
+        res.status(500).json({ success: false, error: 'Не вдалося перенести лід в архів' });
+    }
+});
+
+router.post('/:id/restore', requireAction('leads.manage'), async (req, res) => {
+    try {
+        const businessContext = ensureBusinessContext(req, res);
+        if (!businessContext) return;
+        const result = await restoreRecord(pool, 'leads', {
+            id: req.params.id,
+            businessContext,
+            userId: req.user?.id || null
+        });
+        if (result.status === 'not_found') return res.status(404).json({ success: false, error: 'Лід не знайдено' });
+        res.json(archiveResponse(result));
+    } catch (err) {
+        log.error('POST /leads/:id/restore error', err);
+        res.status(500).json({ success: false, error: 'Не вдалося відновити лід' });
     }
 });
 
@@ -5498,6 +5502,7 @@ router.get('/lost-reasons', async (req, res) => {
                       AND li.details->>'newStage' = 'lost'
                 ) lost_at ON true
                 WHERE COALESCE(l.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
+                  AND l.archived_at IS NULL
                   AND COALESCE(l.pipeline_stage, 'new') = 'lost'
             )
             SELECT lead_type = 'quality' AS sales, COALESCE(reason, 'Без причини') AS reason, COUNT(*)::int AS count
@@ -5538,6 +5543,7 @@ router.post('/contact-matches', async (req, res) => {
                 SELECT c.id, c.name, c.phone, c.instagram
                 FROM customers c
                 WHERE COALESCE(c.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
+                  AND c.archived_at IS NULL
                   AND (
                       ($2 <> '' AND ${normalizedPhoneSql('c.phone')} = $2)
                       OR ($3 <> '' AND lower(regexp_replace(COALESCE(c.instagram, ''), '^@+', '', 'g')) = $3)
@@ -5549,6 +5555,7 @@ router.post('/contact-matches', async (req, res) => {
                 SELECT l.id, l.client_name, l.phone, l.instagram, COALESCE(l.pipeline_stage, 'new') AS pipeline_stage
                 FROM leads l
                 WHERE COALESCE(l.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
+                  AND l.archived_at IS NULL
                   AND l.id <> $4
                   AND COALESCE(l.pipeline_stage, 'new') IN ${LEAD_OPEN_STAGES_SQL}
                   AND (
@@ -5621,6 +5628,7 @@ router.get('/new-count', async (req, res) => {
             `SELECT COUNT(*)::int AS count
              FROM leads
              WHERE COALESCE(pipeline_stage, 'new') = 'new'
+               AND archived_at IS NULL
                AND COALESCE(lead_type, 'quality') = 'quality'
                AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1`,
             [businessContext]

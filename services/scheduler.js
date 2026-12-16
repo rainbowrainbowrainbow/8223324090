@@ -959,6 +959,7 @@ async function queryCustomersByChildBirthday(month, day, options = {}) {
                 ON cc.customer_id = c.id
                AND cc.business_context = COALESCE(c.business_context, '${DEFAULT_BUSINESS_CONTEXT}')
              WHERE cc.birthday IS NOT NULL
+               AND c.archived_at IS NULL
                AND EXTRACT(MONTH FROM cc.birthday) = $1
                AND EXTRACT(DAY FROM cc.birthday) = $2
                AND ${contextSql}
@@ -967,6 +968,7 @@ async function queryCustomersByChildBirthday(month, day, options = {}) {
                    c.total_bookings, ${spentSelect}
               FROM customers c
              WHERE c.child_birthday IS NOT NULL
+               AND c.archived_at IS NULL
                AND EXTRACT(MONTH FROM c.child_birthday) = $1
                AND EXTRACT(DAY FROM c.child_birthday) = $2
                AND ${contextSql}
@@ -995,6 +997,7 @@ async function queryCustomersByChildBirthday(month, day, options = {}) {
         `SELECT id, name, phone, child_name, child_birthday, total_bookings, ${includeSpent ? 'total_spent' : 'NULL::numeric AS total_spent'}
          FROM customers
          WHERE child_birthday IS NOT NULL
+           AND archived_at IS NULL
            AND EXTRACT(MONTH FROM child_birthday) = $1
            AND EXTRACT(DAY FROM child_birthday) = $2
            AND ${legacyContextSql}`,
@@ -1131,6 +1134,7 @@ async function checkDormantCustomers() {
             SELECT id, name, phone, total_bookings, total_spent, last_visit
             FROM customers
             WHERE last_visit < NOW() - INTERVAL '60 days'
+              AND archived_at IS NULL
               AND total_bookings >= 2
               AND ${dormantBusiness}
             ORDER BY last_visit ASC LIMIT 15
@@ -1411,6 +1415,7 @@ async function checkCustomerRetention() {
                     COALESCE(c.business_context, '${DEFAULT_BUSINESS_CONTEXT}') AS business_context
              FROM customers c
              WHERE c.last_visit_at IS NOT NULL
+               AND c.archived_at IS NULL
                AND c.last_visit_at < NOW() - INTERVAL '60 days'
                AND ${retentionBusiness}
                AND c.id NOT IN (
@@ -1566,6 +1571,7 @@ async function checkHotLeads() {
             LEFT JOIN products p ON l.program_id = p.id
              AND COALESCE(p.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = COALESCE(l.business_context, '${DEFAULT_BUSINESS_CONTEXT}')
             WHERE COALESCE(l.pipeline_stage, 'new') = 'new'
+              AND l.archived_at IS NULL
               AND COALESCE(l.lead_type, 'quality') = 'quality'
               AND l.created_at < NOW() - INTERVAL '24 hours'
               AND ${hotLeadBusiness}
@@ -1708,6 +1714,7 @@ async function checkAutoReviewRequests() {
             FROM bookings b
             JOIN customers c ON c.id = b.customer_id
                 AND COALESCE(c.business_context, '${DEFAULT_TIMELINE_CONTEXT}') = COALESCE(b.business_context, '${DEFAULT_TIMELINE_CONTEXT}')
+                AND c.archived_at IS NULL
             LEFT JOIN LATERAL (
                 SELECT ${CUSTOMER_TELEGRAM_ID_SQL} AS telegram_chat_id
                 FROM jsonb_array_elements(COALESCE(c.social_identities, '[]'::jsonb)) AS customer_identity(value)

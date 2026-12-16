@@ -112,6 +112,7 @@ async function loadLeadCounters(pool, scope) {
                 )::int AS hot_count
          FROM leads l
          WHERE ${businessCondition}
+           AND l.archived_at IS NULL
          GROUP BY COALESCE(l.business_context, '${DEFAULT_BUSINESS_CONTEXT}')`,
         params
     );
@@ -248,6 +249,7 @@ async function loadColdLeadAlertCounters(pool, scope) {
          FROM leads l
          WHERE ${NEW_LEAD_FILTER}
            AND ${QUALITY_LEAD_FILTER}
+           AND l.archived_at IS NULL
            AND l.created_at < NOW() - INTERVAL '48 hours'
            AND ${businessCondition}
          GROUP BY COALESCE(l.business_context, '${DEFAULT_BUSINESS_CONTEXT}')`,

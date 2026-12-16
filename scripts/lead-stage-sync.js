@@ -1,0 +1,256 @@
+#!/usr/bin/env node
+'use strict';
+
+/**
+ * One-time realignment of OLD leads with their linked bookings (X-07,
+ * Red block LEAD-STAGE-SYNC). Uses the same rules as the live booking hooks
+ * (services/leadBookingStageSync.js).
+ *
+ * Default mode is a read-only dry-run: it prints lead ids, booking ids, the
+ * current and target stage and counts per transition. No names, phones or
+ * other customer data are printed.
+ *
+ *   node scripts/lead-stage-sync.js [--business event_genix] [--today YYYY-MM-DD]
+ *                                   [--limit N] [--json] [--out plan.json]
+ *
+ * Apply (only inside the approved LEAD-STAGE-SYNC block):
+ *
+ *   node scripts/lead-stage-sync.js --apply --plan plan.json
+ *
+ * Apply moves one lead per transaction, only when the lead is still on the
+ * stage recorded in the dry-run plan and the rule still gives the same target.
+ * Each move is written to the lead history. Bookings and customers are not
+ * changed; a link to a booking row that no longer exists is cleared.
+ */
+
+const fs = require('fs');
+const path = require('path');
+
+const {
+    SYNCABLE_STAGES,
+    applyLeadStagePlan,
+    dateOnly,
+    planLeadStageForBooking
+} = require('../services/leadBookingStageSync');
+
+const DEFAULT_BUSINESS = 'event_genix';
+const PLAN_VERSION = 1;
+
+function loadEnvFile() {
+    const envPath = path.join(__dirname, '..', '.env');
+    if (!fs.existsSync(envPath)) return;
+    for (const line of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) continue;
+        const match = trimmed.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/);
+        if (!match || Object.prototype.hasOwnProperty.call(process.env, match[1])) continue;
+        let value = match[2].trim();
+        if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+            value = value.slice(1, -1);
+        }
+        process.env[match[1]] = value;
+    }
+}
+
+function parseArgs(argv) {
+    const args = argv.slice(2);
+    const value = name => {
+        const exact = args.find(arg => arg.startsWith(`${name}=`));
+        if (exact) return exact.slice(name.length + 1);
+        const index = args.indexOf(name);
+        return index >= 0 && args[index + 1] && !args[index + 1].startsWith('--') ? args[index + 1] : null;
+    };
+    const limit = Number.parseInt(value('--limit') || '', 10);
+    return {
+        apply: args.includes('--apply'),
+        json: args.includes('--json'),
+        business: value('--business') || DEFAULT_BUSINESS,
+        today: value('--today'),
+        limit: Number.isInteger(limit) && limit > 0 ? limit : null,
+        out: value('--out'),
+        plan: value('--plan')
+    };
+}
+
+/**
+ * Pure: turns lead+booking rows into the dry-run plan.
+ * Row shape: { lead_id, pipeline_stage, booking_id, booking_found, booking_status, booking_date }.
+ */
+function buildLeadStageSyncPlan(rows = [], { today, businessContext = DEFAULT_BUSINESS } = {}) {
+    const items = [];
+    const transitions = {};
+    for (const row of rows) {
+        const fromStage = String(row.pipeline_stage || 'new').trim() || 'new';
+        const booking = row.booking_found
+            ? { status: row.booking_status, date: row.booking_date }
+            : null;
+        const plan = planLeadStageForBooking({ leadStage: fromStage, booking, today });
+        if (!plan) continue;
+        items.push({
+            leadId: Number(row.lead_id),
+            bookingId: row.booking_id ? String(row.booking_id) : null,
+            fromStage,
+            toStage: plan.targetStage,
+            rule: plan.rule
+        });
+        const key = `${fromStage} -> ${plan.targetStage}`;
+        transitions[key] = (transitions[key] || 0) + 1;
+    }
+    return {
+        version: PLAN_VERSION,
+        businessContext,
+        today,
+        scanned: rows.length,
+        planned: items.length,
+        transitions,
+        items
+    };
+}
+
+function formatLeadStageSyncPlan(plan) {
+    const lines = [
+        'Lead stage sync (dry-run, read-only)',
+        `Business context: ${plan.businessContext}`,
+        `Today: ${plan.today}`,
+        `Scanned leads with a booking link: ${plan.scanned}`,
+        `Planned moves: ${plan.planned}`
+    ];
+    for (const [key, count] of Object.entries(plan.transitions).sort()) lines.push(`  ${key}: ${count}`);
+    for (const item of plan.items) {
+        lines.push(`lead=${item.leadId} booking=${item.bookingId || '-'} ${item.fromStage} -> ${item.toStage} rule=${item.rule}`);
+    }
+    return lines.join('\n');
+}
+
+// X-11: archived leads are left as they are.
+async function readLeadBookingRows(db, { businessContext, limit }) {
+    const params = [businessContext, SYNCABLE_STAGES];
+    let limitSql = '';
+    if (limit) {
+        params.push(limit);
+        limitSql = `LIMIT $${params.length}`;
+    }
+    const result = await db.query(
+        `SELECT l.id AS lead_id,
+                COALESCE(NULLIF(l.pipeline_stage, ''), 'new') AS pipeline_stage,
+                l.booking_id,
+                (b.id IS NOT NULL) AS booking_found,
+                b.status AS booking_status,
+                b.date AS booking_date
+         FROM leads l
+         LEFT JOIN bookings b
+           ON b.id = l.booking_id
+          AND COALESCE(b.business_context, 'event_genix') = COALESCE(l.business_context, 'event_genix')
+         WHERE COALESCE(l.business_context, 'event_genix') = $1
+           AND NULLIF(l.booking_id, '') IS NOT NULL
+           AND COALESCE(NULLIF(l.pipeline_stage, ''), 'new') = ANY($2::text[])
+           AND l.archived_at IS NULL
+         ORDER BY l.id
+         ${limitSql}`,
+        params
+    );
+    return result.rows;
+}
+
+async function applyLeadStageSyncPlan(db, plan, { today }) {
+    const summary = { applied: 0, skipped: 0, failed: 0, skippedLeadIds: [], failedLeadIds: [] };
+    for (const item of plan.items || []) {
+        const client = await db.connect();
+        try {
+            await client.query('BEGIN');
+            const current = await client.query(
+                `SELECT l.id, COALESCE(NULLIF(l.pipeline_stage, ''), 'new') AS pipeline_stage, l.booking_id,
+                        (b.id IS NOT NULL) AS booking_found, b.status AS booking_status, b.date AS booking_date
+                 FROM leads l
+                 LEFT JOIN bookings b
+                   ON b.id = l.booking_id
+                  AND COALESCE(b.business_context, 'event_genix') = COALESCE(l.business_context, 'event_genix')
+                 WHERE l.id = $1
+                   AND COALESCE(l.business_context, 'event_genix') = $2
+                   AND l.archived_at IS NULL
+                 FOR UPDATE OF l`,
+                [item.leadId, plan.businessContext]
+            );
+            const row = current.rows[0];
+            const stillPlanned = row
+                && row.pipeline_stage === item.fromStage
+                && String(row.booking_id || '') === String(item.bookingId || '');
+            const replanned = stillPlanned
+                ? planLeadStageForBooking({
+                    leadStage: row.pipeline_stage,
+                    booking: row.booking_found ? { status: row.booking_status, date: row.booking_date } : null,
+                    today
+                })
+                : null;
+            if (!replanned || replanned.targetStage !== item.toStage) {
+                await client.query('ROLLBACK');
+                summary.skipped += 1;
+                summary.skippedLeadIds.push(item.leadId);
+                continue;
+            }
+            const result = await applyLeadStagePlan(client, {
+                leadId: item.leadId,
+                fromStage: item.fromStage,
+                plan: replanned,
+                bookingId: item.bookingId,
+                businessContext: plan.businessContext,
+                source: 'scripts/lead-stage-sync'
+            });
+            await client.query('COMMIT');
+            if (result.applied) summary.applied += 1;
+            else {
+                summary.skipped += 1;
+                summary.skippedLeadIds.push(item.leadId);
+            }
+        } catch (err) {
+            await client.query('ROLLBACK').catch(() => {});
+            summary.failed += 1;
+            summary.failedLeadIds.push(item.leadId);
+            console.error(`lead=${item.leadId} failed: ${err?.code || 'error'}`);
+        } finally {
+            client.release();
+        }
+    }
+    return summary;
+}
+
+async function main() {
+    const options = parseArgs(process.argv);
+    loadEnvFile();
+    const { pool } = require('../db');
+    try {
+        if (options.apply) {
+            if (!options.plan) throw new Error('--apply needs --plan <file> from an approved dry-run');
+            const plan = JSON.parse(fs.readFileSync(options.plan, 'utf8'));
+            if (plan.version !== PLAN_VERSION || !Array.isArray(plan.items)) throw new Error('Unsupported plan file');
+            const today = dateOnly(plan.today);
+            if (!today) throw new Error('Plan file has no valid "today"');
+            const summary = await applyLeadStageSyncPlan(pool, plan, { today });
+            console.log(JSON.stringify(summary, null, 2));
+            if (summary.failed) process.exitCode = 1;
+            return;
+        }
+        const today = dateOnly(options.today) || require('../services/booking').getKyivDateStr();
+        const rows = await readLeadBookingRows(pool, { businessContext: options.business, limit: options.limit });
+        const plan = buildLeadStageSyncPlan(rows, { today, businessContext: options.business });
+        if (options.out) fs.writeFileSync(options.out, `${JSON.stringify(plan, null, 2)}\n`);
+        console.log(options.json ? JSON.stringify(plan, null, 2) : formatLeadStageSyncPlan(plan));
+    } finally {
+        await pool.end().catch(() => {});
+    }
+}
+
+if (require.main === module) {
+    main().catch(err => {
+        console.error(err?.message || err);
+        process.exitCode = 1;
+    });
+}
+
+module.exports = {
+    applyLeadStageSyncPlan,
+    buildLeadStageSyncPlan,
+    formatLeadStageSyncPlan,
+    parseArgs,
+    readLeadBookingRows
+};

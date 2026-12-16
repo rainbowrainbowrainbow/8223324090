@@ -5,6 +5,7 @@
 const { pool } = require('../db');
 const { sendTelegramMessage } = require('./telegram');
 const { businessRecipientSql } = require('./businessUserAccess');
+const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { createLogger } = require('../utils/logger');
 const { resolveSourceKey, sourceLabel } = require('./sourceCatalog');
 
@@ -50,52 +51,79 @@ function buildProductRequestText(request) {
     + `<b>${name}</b>${phone}${details}`;
 }
 
-async function sendToLeadManagers(text, kind, { businessContext } = {}) {
+const LEAD_MANAGER_ROLES = Object.freeze(['manager', 'director', 'creator']);
+const PRODUCT_REQUEST_ROLES = Object.freeze(['creator']);
+
+function roleListSql(roles) {
+  return roles.map(role => `'${String(role).replace(/[^a-z_]/g, '')}'`).join(', ');
+}
+
+// X-14 (LEAD-NOTIFY-SCOPE): a park lead goes only to managers of the lead's own
+// business, with their role in that business (AC-30 membership rules).
+async function selectLeadRecipients(businessContext, db = pool) {
   const params = [];
-  const scoped = businessContext !== undefined;
-  const recipients = scoped ? businessRecipientSql(businessContext, params) : { roleSql: 'role', condition: '' };
-  const managers = await pool.query(
+  const recipients = businessRecipientSql(businessContext || DEFAULT_BUSINESS_CONTEXT, params);
+  const result = await db.query(
     `SELECT telegram_chat_id FROM users
-     WHERE ${recipients.roleSql} IN ('manager', 'director', 'creator')
+     WHERE ${recipients.roleSql} IN (${roleListSql(LEAD_MANAGER_ROLES)})
        AND telegram_chat_id IS NOT NULL
        AND is_active = true
        ${recipients.condition}`,
     params
   );
+  return result.rows;
+}
 
-  if (managers.rows.length === 0) {
-    log.warn(`No managers with telegram_chat_id for ${kind} notification`);
-    return;
+// L-19: Event Genix product requests belong to the platform owner, the only
+// role that can open them (GET /api/leads/product-requests is creator-only).
+async function selectProductRequestRecipients(db = pool) {
+  const result = await db.query(
+    `SELECT telegram_chat_id FROM users
+     WHERE role IN (${roleListSql(PRODUCT_REQUEST_ROLES)})
+       AND telegram_chat_id IS NOT NULL
+       AND is_active = true`
+  );
+  return result.rows;
+}
+
+function deliver(rows, text, kind) {
+  if (!rows.length) {
+    log.warn(`No recipients with telegram_chat_id for ${kind} notification`);
+    return 0;
   }
-
-  for (const row of managers.rows) {
+  for (const row of rows) {
     sendTelegramMessage(row.telegram_chat_id, text, { parse_mode: 'HTML' })
       .catch(e => log.warn(`${kind} notification failed: ${e.message}`));
   }
+  return rows.length;
 }
 
 async function notifyNewLead(lead) {
   try {
-    // AC-30: only members of the lead's business, with their role in that business.
-    await sendToLeadManagers(buildNewLeadText(lead), 'lead', {
-      businessContext: lead?.business_context || lead?.businessContext || null
-    });
+    const businessContext = lead?.business_context || lead?.businessContext || DEFAULT_BUSINESS_CONTEXT;
+    return deliver(await selectLeadRecipients(businessContext), buildNewLeadText(lead), 'lead');
   } catch (err) {
     log.error('notifyNewLead error', err);
+    return 0;
   }
 }
 
 async function notifyProductRequest(request) {
   try {
-    await sendToLeadManagers(buildProductRequestText(request), 'product request');
+    return deliver(await selectProductRequestRecipients(), buildProductRequestText(request), 'product request');
   } catch (err) {
     log.error('notifyProductRequest error', err);
+    return 0;
   }
 }
 
 module.exports = {
   notifyNewLead,
   notifyProductRequest,
+  selectLeadRecipients,
+  selectProductRequestRecipients,
+  LEAD_MANAGER_ROLES,
+  PRODUCT_REQUEST_ROLES,
   buildNewLeadText,
   buildProductRequestText,
   buildHotLeadsAlertText,

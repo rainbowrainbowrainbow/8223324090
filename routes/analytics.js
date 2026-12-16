@@ -19,7 +19,8 @@ const {
     pushBusinessScopeCondition
 } = require('../services/businessContext');
 const log = createLogger('Analytics');
-const SALES_LEAD_TYPE_SQL = "COALESCE(l.lead_type, 'quality') = 'quality'";
+// X-11: archived leads drop out of sales analytics, as hard-deleted ones did.
+const SALES_LEAD_TYPE_SQL = "COALESCE(l.lead_type, 'quality') = 'quality' AND l.archived_at IS NULL";
 
 function leadTypeStatsFromRows(rows = []) {
     const stats = { quality: 0, spam: 0, collaboration: 0, informational: 0, low_quality: 0 };
@@ -573,12 +574,14 @@ router.get('/overview', async (req, res) => {
             pool.query(`
                 SELECT COUNT(*)::int AS new_customers
                 FROM customers WHERE created_at::date >= $1::date AND created_at::date <= $2::date
+                  AND archived_at IS NULL
                   AND ${customersCurrBusiness}
             `, customersCurrParams),
             // Customers — previous period new
             pool.query(`
                 SELECT COUNT(*)::int AS new_customers
                 FROM customers WHERE created_at::date >= $1::date AND created_at::date <= $2::date
+                  AND archived_at IS NULL
                   AND ${customersPrevBusiness}
             `, customersPrevParams),
             // HR — current period hours
@@ -723,6 +726,7 @@ router.get('/charts', async (req, res) => {
                     COUNT(*)::int AS total
                 FROM customers
                 WHERE ${customerSegmentsBusiness}
+                  AND archived_at IS NULL
             `, customerSegmentsParams)
         ]);
 
@@ -819,7 +823,8 @@ router.get('/comparison', async (req, res) => {
                 return pool.query(`
                     SELECT COUNT(*)::int AS val
                     FROM customers c
-                    WHERE c.created_at::date >= $1::date
+                    WHERE c.archived_at IS NULL
+                      AND c.created_at::date >= $1::date
                       AND c.created_at::date <= $2::date
                       AND ${businessCondition}
                 `, params);
@@ -1080,6 +1085,7 @@ router.get('/deals-lifecycle', async (req, res) => {
             FROM leads l
             WHERE ${dateExpr} >= $1::date
               AND ${dateExpr} <= $2::date
+              AND l.archived_at IS NULL
               AND ${classificationBusiness}
               AND ${ordinaryLead}
             GROUP BY COALESCE(NULLIF(l.lead_type, ''), 'quality')

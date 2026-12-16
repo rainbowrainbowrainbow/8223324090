@@ -1343,9 +1343,9 @@ const ACTION_PERMISSIONS = Object.freeze([
         apiConsumers: [api('routes/graduation.js', 'GET /api/graduation/analytics', 'graduation.analytics.view')]
     }),
     action({
-        key: 'customers.manage', accessFixStream: 'S6a', label: 'Обʼєднувати, розсилати і видаляти клієнтів', group: 'sales',
+        key: 'customers.manage', accessFixStream: 'S6a', label: 'Обʼєднувати, розсилати, архівувати й відновлювати клієнтів', group: 'sales',
         defaultRoles: MANAGER_UP, risk: 'high',
-        apiConsumers: [api('routes/customers.js', '/api/customers merge, bulk message, delete', 'customers.manage')]
+        apiConsumers: [api('routes/customers.js', '/api/customers merge, bulk message, archive (DELETE) and restore', 'customers.manage')]
     }),
     action({
         key: 'customers.children.review', accessFixStream: 'S6a', label: 'Перевірка даних дітей клієнтів', group: 'sales',
@@ -1353,9 +1353,9 @@ const ACTION_PERMISSIONS = Object.freeze([
         apiConsumers: [api('routes/customers.js', '/api/customers/children-review', 'customers.children.review')]
     }),
     action({
-        key: 'leads.manage', accessFixStream: 'S6a', label: 'Видаляти ліди і звʼязувати їх з клієнтом', group: 'sales',
+        key: 'leads.manage', accessFixStream: 'S6a', label: 'Архівувати й відновлювати ліди, звʼязувати їх з клієнтом', group: 'sales',
         defaultRoles: MANAGER_UP, risk: 'high',
-        apiConsumers: [api('routes/leads.js', '/api/leads delete and link-customer', 'leads.manage')]
+        apiConsumers: [api('routes/leads.js', '/api/leads archive (DELETE), restore and link-customer', 'leads.manage')]
     }),
     action({
         key: 'guardian.moderation.manage', accessFixStream: 'S6a', label: 'Модерація Guardian: правила, дії, аналітика', group: 'system',

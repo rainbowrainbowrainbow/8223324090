@@ -167,7 +167,8 @@ router.get('/customers', async (req, res) => {
         const offset = (page - 1) * limit;
         const segment = req.query.segment; // new | loyal | vip | premium
 
-        const conditions = [];
+        // X-11: archived customers stay out of the loyalty list.
+        const conditions = ['c.archived_at IS NULL'];
         const params = [];
         let idx = 1;
 

@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.86.1",
+  "version": "0.86.2",
   "eventGenix": {
-    "releaseLabel": "Дашборд: оголошення для команди"
+    "releaseLabel": "Дашборд: віджети знову оновлюються"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

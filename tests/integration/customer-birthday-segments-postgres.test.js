@@ -18,7 +18,7 @@ test('PostgreSQL birthday selection, full counts, edits, and single-family tag s
     // Session-local fixtures shadow public tables. No application schema or real records change.
     await client.query(`
         CREATE TEMP TABLE customers (id integer PRIMARY KEY, business_context text,
-            child_name text, child_birthday date);
+            child_name text, child_birthday date, archived_at TIMESTAMPTZ, archived_by INTEGER);
         CREATE TEMP TABLE customer_children (id integer PRIMARY KEY, customer_id integer,
             business_context text, name text, birthday date, sort_order integer DEFAULT 0,
             source_payload jsonb DEFAULT '{}');

@@ -37,7 +37,7 @@ before(async () => {
             locked_at TIMESTAMPTZ,locked_by TEXT,unlocked_at TIMESTAMPTZ,unlocked_by TEXT,note TEXT,meta_json JSONB);
         CREATE TABLE source_effects(substitution_id BIGINT,action TEXT);`);
     await db.query('CREATE TABLE hr_shifts(id INT PRIMARY KEY,staff_id INT); CREATE TABLE tasks(id INT PRIMARY KEY,owner_user_id INT,status TEXT)');
-    await db.query('CREATE TABLE afisha(id INT PRIMARY KEY); CREATE TABLE leads(id INT PRIMARY KEY); CREATE TABLE procurement_lists(id INT PRIMARY KEY)');
+    await db.query('CREATE TABLE afisha(id INT PRIMARY KEY); CREATE TABLE leads(id INT PRIMARY KEY, archived_at TIMESTAMPTZ, archived_by INTEGER); CREATE TABLE procurement_lists(id INT PRIMARY KEY)');
     await db.query('CREATE TABLE hr_shift_segments(id INT PRIMARY KEY,hr_shift_id INT,notes TEXT)');
     const migration = fs.readFileSync(path.join(__dirname, '../../db/migrations/392_staff_substitutions.sql'), 'utf8');
     await db.query(migration);

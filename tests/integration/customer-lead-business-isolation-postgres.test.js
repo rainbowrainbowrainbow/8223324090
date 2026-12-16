@@ -62,7 +62,7 @@ test('customer and lead domains enforce business membership and related-record o
             CREATE TABLE customers (id SERIAL PRIMARY KEY, business_context TEXT NOT NULL DEFAULT 'event_genix',
                 name TEXT, phone TEXT, instagram TEXT, child_name TEXT, child_birthday DATE, source TEXT, notes TEXT,
                 social_identities JSONB DEFAULT '[]', lead_id INT, total_bookings INT DEFAULT 0, total_spent INT DEFAULT 0,
-                first_visit DATE, last_visit DATE, created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW());
+                first_visit DATE, last_visit DATE, created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW(), archived_at TIMESTAMPTZ, archived_by INTEGER);
             CREATE TABLE bookings (id TEXT PRIMARY KEY, business_context TEXT NOT NULL, customer_id INT REFERENCES customers(id),
                 date DATE, time TEXT, status TEXT DEFAULT 'confirmed', price INT, program_name TEXT, program_code TEXT,
                 label TEXT, room TEXT, linked_to TEXT, category TEXT, duration INT, banquet_guests INT, banquet_adults INT,
@@ -73,7 +73,7 @@ test('customer and lead domains enforce business membership and related-record o
                 notes TEXT, assigned_to INT REFERENCES users(id), celebrants JSONB DEFAULT '[]', status TEXT DEFAULT 'new',
                 pipeline_stage TEXT DEFAULT 'new', lead_type TEXT DEFAULT 'quality', quality_category TEXT, milestone_tags TEXT[],
                 kanban_position NUMERIC, potential_value INT, lost_reason TEXT, external_id TEXT,
-                created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW(), last_contact_at TIMESTAMP, booked_at TIMESTAMP);
+                created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW(), last_contact_at TIMESTAMP, booked_at TIMESTAMP, archived_at TIMESTAMPTZ, archived_by INTEGER);
             CREATE TABLE staff_substitutions (id BIGINT PRIMARY KEY, business_context TEXT NOT NULL,
                 work_date DATE NOT NULL, source_type TEXT NOT NULL, source_id TEXT NOT NULL, state TEXT NOT NULL);
             CREATE TABLE customer_cards (id SERIAL PRIMARY KEY, lead_id INT REFERENCES leads(id), business_context TEXT NOT NULL,

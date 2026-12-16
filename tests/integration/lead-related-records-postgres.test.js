@@ -46,7 +46,7 @@ test('D04 direct lead services preserve related-record ownership and transaction
                 access_mode TEXT NOT NULL DEFAULT 'membership' CHECK(access_mode IN ('membership','compatibility')));
             CREATE TABLE products (id VARCHAR(50) PRIMARY KEY, business_context TEXT, name TEXT);
             CREATE TABLE customers (id SERIAL PRIMARY KEY, business_context TEXT, name TEXT, lead_id INT,
-                source TEXT, updated_at TIMESTAMPTZ DEFAULT NOW());
+                source TEXT, updated_at TIMESTAMPTZ DEFAULT NOW(), archived_at TIMESTAMPTZ, archived_by INTEGER);
             CREATE TABLE bookings (id TEXT PRIMARY KEY, business_context TEXT, customer_id INT REFERENCES customers(id),
                 program_id VARCHAR(50), status TEXT DEFAULT 'confirmed');
             CREATE TABLE leads (id SERIAL PRIMARY KEY, business_context TEXT, client_name TEXT, phone TEXT,
@@ -54,7 +54,7 @@ test('D04 direct lead services preserve related-record ownership and transaction
                 program_id VARCHAR(50), booking_id TEXT REFERENCES bookings(id),
                 event_date DATE, children_count INT, notes TEXT, raw_payload JSONB, lead_type TEXT DEFAULT 'quality',
                 pipeline_stage TEXT DEFAULT 'new', status TEXT DEFAULT 'new', lost_reason TEXT,
-                booked_at TIMESTAMPTZ, last_contact_at TIMESTAMPTZ, updated_at TIMESTAMPTZ DEFAULT NOW());
+                booked_at TIMESTAMPTZ, last_contact_at TIMESTAMPTZ, updated_at TIMESTAMPTZ DEFAULT NOW(), archived_at TIMESTAMPTZ, archived_by INTEGER);
             CREATE UNIQUE INDEX lead_external_fixture ON leads(business_context, source_channel, external_id)
                 WHERE external_id IS NOT NULL;
             ALTER TABLE customers ADD FOREIGN KEY (lead_id) REFERENCES leads(id);

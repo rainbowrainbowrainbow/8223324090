@@ -184,6 +184,41 @@ test('D-04: «not in this business» is a neutral state without retry; partial a
     assert.equal(denied.querySelector('.widget-retry-btn'), null, 'retry cannot fix missing rights');
 });
 
+test('D-04: hr_overview marks staff_not_migrated sections calmly, never «Не вдалося оновити»', () => {
+    const win = createWindow();
+    // The real server payload for a business without migrated staff data (tests/dashboard-signals.test.js).
+    const payload = {
+        absent: [{ name: 'Олена', status: 'sick' }], pendingLeaves: [], birthdays: [],
+        meta: {
+            sourceStates: { absent: 'ready', pendingLeaves: 'not_in_business', birthdays: 'not_in_business' },
+            availability: 'partial_not_in_business', partial: false, unavailableSources: ['pendingLeaves', 'birthdays'],
+            warnings: [
+                { source: 'pendingLeaves', code: 'staff_not_migrated', message: 'x' },
+                { source: 'birthdays', code: 'staff_not_migrated', message: 'x' }
+            ]
+        }
+    };
+    const container = win.document.createElement('div');
+    win.DashboardWidgets.data.renderData('hr_overview', payload, container, {});
+    const sections = [...container.querySelectorAll('[data-hr-section-state="not_in_business"]')];
+    assert.deepEqual(sections.map(section => section.querySelector('.dw-group__title').textContent), ['Заявки на затвердження', 'Дні народження цього тижня']);
+    for (const section of sections) assert.match(section.textContent, /Недоступно в цьому бізнесі/);
+    assert.match(container.textContent, /Олена/, 'the migrated section still shows its data');
+    assert.doesNotMatch(container.textContent, /Не вдалося оновити|Частина джерел недоступна/);
+    assert.equal(container.querySelector('.widget-state-error'), null);
+    assert.equal(container.querySelector('.widget-retry-btn'), null);
+    assert.equal(container.querySelectorAll('.widget-state').length, 0, 'sections say it; no extra banner');
+
+    // An older payload that reports the same source as 'unavailable' with the not-migrated code stays calm too.
+    const legacy = win.document.createElement('div');
+    win.DashboardWidgets.data.renderData('hr_overview', {
+        ...payload,
+        meta: { ...payload.meta, sourceStates: { absent: 'ready', pendingLeaves: 'unavailable', birthdays: 'unavailable' }, availability: undefined }
+    }, legacy, {});
+    assert.equal(legacy.querySelector('.widget-state-error'), null);
+    assert.equal(legacy.querySelectorAll('[data-hr-section-state="not_in_business"]').length, 2);
+});
+
 test('D-17: new leads show age bucket and source, never a phone number', () => {
     const win = createWindow();
     const container = render(win, 'leads_new', {

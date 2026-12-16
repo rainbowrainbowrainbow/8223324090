@@ -127,6 +127,7 @@
     margin: 0 0 2px; padding: 0 8px;
     font-size: var(--dw-font-sm); font-weight: 700; line-height: 1.4; color: var(--dw-muted);
 }
+.dw .dw-group__note { margin: 0; padding: 0 8px; font-size: var(--dw-font-sm); line-height: 1.45; color: var(--dw-muted); }
 .dw .dw-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 var(--dw-gap); font-size: var(--dw-font-sm); color: var(--dw-muted); }
 .dw .dw-summary strong { color: var(--dw-text); font-size: var(--dw-font); font-variant-numeric: tabular-nums; }
 .dw .dw-note { margin: var(--dw-gap) 0 0; font-size: var(--dw-font-sm); line-height: 1.45; color: var(--dw-muted); }

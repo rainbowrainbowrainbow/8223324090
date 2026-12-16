@@ -208,6 +208,18 @@
         return match ? `${match[2]}.${match[1]}` : '';
     }
 
+    // A section whose source is not kept in this business (state not_in_business, e.g. staff_not_migrated)
+    // gets a calm note instead of an error or a silent gap (D-04).
+    function hrSectionNotInBusiness(data, source) {
+        const meta = data?.meta || {};
+        return meta.sourceStates?.[source] === 'not_in_business'
+            || (meta.warnings || []).some(warning => warning?.source === source && /_not_migrated$/.test(String(warning?.code || '')));
+    }
+
+    function hrUnavailableSection(title) {
+        return `<section class="dw-group dw-group--unavailable" data-hr-section-state="not_in_business"><h4 class="dw-group__title"><span>${escapeHtml(title)}</span></h4><p class="dw-group__note">Недоступно в цьому бізнесі</p></section>`;
+    }
+
     function renderHrOverview(container, data) {
         const sections = [];
         const absent = Array.isArray(data.absent) ? data.absent : [];
@@ -219,14 +231,18 @@
                 title: person.name || 'Без імені', meta: [ABSENCE_LABELS[person.status] || person.status]
             })), { label: 'Відсутні сьогодні' })}</section>`);
         }
-        if (leaves.length) {
+        if (hrSectionNotInBusiness(data, 'pendingLeaves')) {
+            sections.push(hrUnavailableSection('Заявки на затвердження'));
+        } else if (leaves.length) {
             sections.push(`<section class="dw-group"><h4 class="dw-group__title"><span>Заявки на затвердження</span><span>${leaves.length}</span></h4>${ui.list(leaves.map(leave => ui.row({
                 icon: 'doc', tone: 'info',
                 title: leave.name || 'Без імені',
                 meta: [LEAVE_TYPE_LABELS[leave.type] || leave.type, [shortDate(leave.date_from), shortDate(leave.date_to)].filter(Boolean).join(' → ')]
             })), { label: 'Заявки на затвердження' })}</section>`);
         }
-        if (birthdays.length) {
+        if (hrSectionNotInBusiness(data, 'birthdays')) {
+            sections.push(hrUnavailableSection('Дні народження цього тижня'));
+        } else if (birthdays.length) {
             sections.push(`<section class="dw-group"><h4 class="dw-group__title"><span>Дні народження цього тижня</span><span>${birthdays.length}</span></h4>${ui.list(birthdays.map(person => ui.row({
                 icon: 'cake', tone: 'ok',
                 title: person.name || 'Без імені',

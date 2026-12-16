@@ -252,8 +252,13 @@
     // Source states: 'ready'/'ok' = loaded, 'not_in_business' = this business has no such data (neutral),
     // anything else = the source failed.
     function sourceAvailability(payload) {
+        // A source the server reports with a *_not_migrated warning is not kept in this business: neutral (D-04).
+        const notMigrated = new Set((payload?.meta?.warnings || [])
+            .filter(warning => /_not_migrated$/.test(String(warning?.code || '')))
+            .map(warning => warning.source));
         const sourceStates = payload?.meta?.sourceStates || {};
-        const entries = Object.entries(sourceStates);
+        const entries = Object.entries(sourceStates)
+            .map(([source, state]) => [source, notMigrated.has(source) ? 'not_in_business' : state]);
         const failed = entries.filter(([, state]) => !['ready', 'ok', 'not_in_business'].includes(state));
         const notInBusiness = entries.filter(([, state]) => state === 'not_in_business');
         const availability = String(payload?.meta?.availability || '');
@@ -266,6 +271,9 @@
             partialNotInBusiness: !wholeNotInBusiness && (availability === 'partial_not_in_business' || notInBusiness.length > 0)
         };
     }
+
+    // Renderers that mark each not-in-business section themselves, so no extra banner on top.
+    const SECTION_NOTED_TYPES = new Set(['hr_overview']);
 
     function renderData(type, payload, container, options = {}) {
         const sources = sourceAvailability(payload);
@@ -291,7 +299,7 @@
                 message: 'Показано доступну частину даних. Деякі джерела недоступні.',
                 compact: true
             }));
-        } else if (sources.partialNotInBusiness) {
+        } else if (sources.partialNotInBusiness && !SECTION_NOTED_TYPES.has(type)) {
             container.insertAdjacentHTML('afterbegin', stateMarkup(type, 'unavailable', {
                 ...stateOptions,
                 title: 'Частина даних недоступна в цьому бізнесі',

@@ -9680,7 +9680,11 @@ body.dark-mode #accountOnboardingOverlay .hr-account-preset-grid button { color:
 .hr-corr-subtitle { margin: -6px 0 12px; color: var(--gray-600); font-weight: 700; }
 .hr-corr-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .hr-corr-reasons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.hr-corr-breaks { color: var(--gray-600); font-size: 13px; font-weight: 600; }
+.hr-corr-breaks { color: var(--gray-600); font-size: 13px; font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.hr-corr-break { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 8px; border: 1px solid var(--gray-200); border-radius: 999px; }
+.hr-corr-break-remove { min-width: 28px; min-height: 28px; border: 0; border-radius: 999px; background: transparent; color: inherit; font-size: 16px; line-height: 1; cursor: pointer; }
+.hr-corr-break-remove:hover, .hr-corr-break-remove:focus-visible { background: var(--gray-100); color: var(--danger); }
+.hr-corr-break-remove:disabled { opacity: .5; cursor: progress; }
 #correctionModal .hr-today-clock-outcome { margin: 0 0 10px; }
 
 body.dark-mode .hr-today-day-btn,
@@ -9738,6 +9742,8 @@ body.dark-mode .hr-today-absence-replace { border-color: rgba(148,163,184,0.3); 
 body.dark-mode .hr-today-clock-dialog textarea { background: #202237; border-color: #616986; color: #F8FAFC; }
 body.dark-mode .hr-corr-subtitle,
 body.dark-mode .hr-corr-breaks { color: #CBD5E1; }
+body.dark-mode .hr-corr-break { border-color: rgba(148, 163, 184, .35); }
+body.dark-mode .hr-corr-break-remove:hover, body.dark-mode .hr-corr-break-remove:focus-visible { background: rgba(148, 163, 184, .18); color: #FCA5A5; }
 
 @media (max-width: 1180px) {
     .hr-today-hero-content { grid-template-columns: minmax(0, 1fr); }

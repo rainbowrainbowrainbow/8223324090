@@ -221,7 +221,8 @@ test('manual and QA attendance routes lock before canonical reads or writes and 
 
     assertInOrder(routeBlock(source, 'post', '/mark-absent'), [
         /await client\.query\('BEGIN'\)/,
-        /await lockAttendanceWriteTarget\(client, \{ staffId, date: today \}\)/,
+        /await lockHrAbsenceMonth\(client, recordDate\)/,
+        /await lockAttendanceWriteTarget\(client, \{ staffId, date: recordDate \}\)/,
         /recordAttendanceStatus\(client/,
         /auditLog\('mark_absent'[\s\S]*req\.ip, client\)/,
         /await client\.query\('COMMIT'\)/

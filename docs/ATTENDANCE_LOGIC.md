@@ -213,3 +213,26 @@ The owner chose «всюди за фактом»: every clock-out that HR client
 - `calculateHrClockOutPayroll` keeps supporting `scheduled_shift` for API callers and for
   corrections of older records (`routes/hr.js` reuses the record's audited mode); pay formulas in
   `services/payroll.js` are unchanged. Records closed before this release are not recalculated.
+
+## «Не прийде…» and break removal — owner decision №17 / №18, 2026-12-16
+
+- `POST /api/hr/mark-absent` accepts `no_show` («Без поважної причини») next to `sick`, `vacation`, `day_off`,
+  and an optional `date` (today or one of the last 31 days, Kyiv). The payroll month of that date must be open.
+  `no_show` was already a terminal status: the one absence rule counts it as `absent_marked`, and payroll handles it
+  like the other leave statuses. Pay formulas are unchanged.
+- The response carries `undo_available` (true only when this call created the row). The toast «Скасувати» calls
+  `POST /api/hr/records/:id/cancel-absence { staff_id }`. That route deletes the row only when all of these hold:
+  - a `mark_absent` audit entry with `created: true` exists for it;
+  - the status is unchanged;
+  - it has no times or minutes and no leave-request snapshot;
+  - the month is open.
+
+  It writes `mark_absent_cancelled` with the deleted values.
+- On a past day in «Сьогодні», a planned person without a record gets «Не прийшов…» (no «Знайти заміну»).
+- `/api/hr/today` lists the client switches in `capabilities` (`markAbsentUnexcused`, `markAbsentCancel`,
+  `markAbsentPastDays`, `breakDelete`).
+- «Виправити час» lists closed breaks with «×». It sends `PUT /api/hr/records/:id/correct { break_action: 'delete',
+  break_started_at, record_version, notes }` with the reason from the form. The break service finds the break by its
+  start, checks the version and audits `attendance_break` with the removed interval. Worked minutes change only for
+  freelance plans on a closed shift (the same recalculation as other break edits). Staff pay uses the planned break
+  minutes, not recorded breaks.

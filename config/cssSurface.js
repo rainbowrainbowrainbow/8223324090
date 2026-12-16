@@ -207,6 +207,13 @@ const CSS_SURFACE = [
         reason: 'Dashboard team announcements widget, publish modal and list modal.'
     },
     {
+        file: 'css/dashboard-day.css',
+        owner: 'dashboard',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Dashboard «День» (day_timeline) and «Афіша сьогодні» (afisha_today) widgets imported by dashboard.css; scoped under .dw so the «Мій день» drawer can load it.'
+    },
+    {
         file: 'css/dashboard-legacy.css',
         owner: 'dashboard',
         category: 'page-scoped',
@@ -233,6 +240,20 @@ const CSS_SURFACE = [
         category: 'page-scoped-large',
         status: 'active-large',
         reason: 'Dashboard widget grid, cards, task previews, booking, team, weather, currency, and widget dark-mode styles imported by dashboard.css.'
+    },
+    {
+        file: 'css/dashboard-widgets-primitives.css',
+        owner: 'dashboard',
+        category: 'feature-shared',
+        status: 'active',
+        reason: 'Widget design language (D-24): .dw tokens and primitives shared by dashboard.css and the «Мій день» drawer.'
+    },
+    {
+        file: 'css/crm-day-panel.css',
+        owner: 'dashboard',
+        category: 'shell',
+        status: 'active',
+        reason: '«Мій день» drawer on every CRM page (D-37): edge tab, overlay drawer, phone bottom sheet; loaded by js/crm-day-panel.js.'
     },
     {
         file: 'css/entity-card.css',

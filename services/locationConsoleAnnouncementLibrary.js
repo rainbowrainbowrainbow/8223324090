@@ -55,12 +55,19 @@ function normalizeDisplayName(value) {
 
 function defaultDisplayName(soundName) {
     let name = String(soundName ?? '').replace(CONTROL, ' ').replace(/\s+/g, ' ').trim();
-    if (name.length > MAX_NAME_LENGTH) {
-        name = name.slice(0, MAX_NAME_LENGTH);
-        if (/[\ud800-\udbff]$/.test(name)) name = name.slice(0, -1);
-        name = name.trim();
-    }
+    if (name.length > MAX_NAME_LENGTH) name = shortenDisplayName(name);
     return name || null;
+}
+
+// Cuts a long name to MAX_NAME_LENGTH code units ending in "…": at the last word
+// boundary when that keeps at least half the room, otherwise mid-word.
+function shortenDisplayName(name) {
+    let cut = name.slice(0, MAX_NAME_LENGTH - 1);
+    if (/[\ud800-\udbff]$/.test(cut)) cut = cut.slice(0, -1);
+    const space = cut.lastIndexOf(' ');
+    if (space >= MAX_NAME_LENGTH / 2 && !/\s/.test(name[cut.length] ?? ' ')) cut = cut.slice(0, space);
+    cut = cut.replace(/[\s,.;:!?—–-]+$/, '');
+    return cut ? cut + '…' : '';
 }
 
 function fileExtension(...names) {

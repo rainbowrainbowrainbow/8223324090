@@ -290,6 +290,8 @@ function dashboardFixture(t, markup = '<div id="dashboardGrid"><div id="widget-t
     };
     return {
         init,`);
+    // dashboard.html loads js/task-links.js before the widget layer; task rows link through it.
+    window.TaskLinks = require('../js/task-links');
     runDashboardWidgetScripts(dom.getInternalVMContext());
     vm.runInContext(instrumented, dom.getInternalVMContext(), { filename: 'js/dashboard-page.js' });
     return { window, dom, requests, api: window.__dashboardContainment,

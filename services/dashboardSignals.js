@@ -68,6 +68,9 @@ const DASHBOARD_WIDGET_REGISTRY = Object.freeze([
     { type: 'team_tasks', icon: '📝', title: 'Задачі команди', defaultSize: 'standard' },
     { type: 'nearest_event', icon: '🎬', title: 'Найближча подія', defaultSize: 'standard' },
     { type: 'bookings_today', icon: '📅', title: 'Бронювання сьогодні', defaultSize: 'standard' },
+    // D-38 / D-39: read existing APIs as is (js/dashboard-widgets/day.js, afisha.js).
+    { type: 'day_timeline', icon: '🗓', title: 'День', defaultSize: 'wide' },
+    { type: 'afisha_today', icon: '🎪', title: 'Афіша сьогодні', defaultSize: 'standard' },
     { type: 'my_schedule', icon: '🕐', title: 'Мій графік', defaultSize: 'standard' },
     { type: 'team_online', icon: '👥', title: 'Команда онлайн', defaultSize: 'standard' },
     { type: 'staff_today', icon: '👷', title: 'Хто на зміні', defaultSize: 'standard' },
@@ -1043,7 +1046,10 @@ function buildDashboardWidgetCatalog({ role, defaultWidgetsByRole = {}, getDefau
     const roleDefaults = Object.fromEntries(Object.entries(defaultWidgetsByRole)
         .map(([key, widgets]) => [key, withoutRetired(widgets)]));
     const defaults = withoutRetired(typeof getDefaultWidgets === 'function' ? getDefaultWidgets(role) : roleDefaults[role] || roleDefaults._default || []);
-    return { registry, roleDefaults, defaults, retired: [...RETIRED_DASHBOARD_WIDGETS] };
+    const availableTypes = new Set(registry.filter(entry => entry.available).map(entry => entry.type));
+    // Defaults never offer a widget the server would answer with 403 (AC-24 rights).
+    const accessibleDefaults = defaults.filter(type => availableTypes.has(type));
+    return { registry, roleDefaults, defaults: accessibleDefaults, retired: [...RETIRED_DASHBOARD_WIDGETS] };
 }
 
 module.exports = {

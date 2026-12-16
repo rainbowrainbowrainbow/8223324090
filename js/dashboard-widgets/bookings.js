@@ -1,13 +1,17 @@
 /**
  * js/dashboard-widgets/bookings.js — booking widget renderers: «Найближча подія» (nearest_event) and
  * «Бронювання сьогодні» (bookings_today). They never render booking details: links go to the timeline
- * (`/?date=…`) or the event's canonical href (docs/TIMELINE_PROTECTED_SURFACE.md).
+ * (`/?date=…`) or the event's canonical href (docs/TIMELINE_PROTECTED_SURFACE.md). Every booking row is a
+ * link (D-13); hrefs pass the relative-URL guard (D-27).
  */
 (function initDashboardBookingWidgets(global) {
     'use strict';
 
     const DW = global.DashboardWidgets = global.DashboardWidgets || {};
-    const { escapeHtml } = DW.util;
+    const { escapeHtml, icon, safeHref } = DW.util;
+    const ui = DW.ui;
+    const BOOKING_ROW_LIMIT = 6;
+    const AFISHA_ROW_LIMIT = 3;
 
     function normalizeEventTime(value) {
         const raw = String(value || '').trim();
@@ -18,10 +22,9 @@
     }
 
     function eventHref(event = {}) {
-        const href = String(event.canonicalHref || '').trim();
-        if (href) return href;
         const date = String(event.date || '').trim();
-        return date ? `/?date=${encodeURIComponent(date)}` : '/';
+        const fallback = date ? `/?date=${encodeURIComponent(date)}` : '/';
+        return safeHref(String(event.canonicalHref || '').trim(), fallback);
     }
 
     function nearestEventDayText(nearest = {}, event = {}) {
@@ -78,14 +81,17 @@
         const { taskDueLabel, taskSubstitution } = DW.tasks;
         const event = data?.event || null;
         if (!event) {
+            const days = Number(data?.meta?.lookaheadDays || 0);
+            const period = days > 1 ? `У найближчі ${days + 1} дні` : 'Сьогодні й завтра';
             container.innerHTML = `
                 <div class="nearest-event-empty">
-                    <div class="nearest-event-empty-icon" aria-hidden="true">🌿</div>
+                    <div class="nearest-event-empty-icon" aria-hidden="true">${icon('leaf', { size: 24 })}</div>
                     <div>
-                        <strong>Сьогодні й завтра немає майбутніх подій у видимому розкладі.</strong>
+                        <strong>${escapeHtml(period)} немає майбутніх подій у видимому розкладі.</strong>
                         <span>Якщо подія має бути тут, перевірте дату, час або доступ до бронювання.</span>
                     </div>
                 </div>
+                ${renderNearestAfisha(data)}
             `;
             return;
         }
@@ -119,7 +125,7 @@
             `;
         }).join('');
         const overflowRow = hiddenPrepTasks
-            ? `<a class="nearest-event-task-more" href="${escapeHtml(event.canonicalHref || `/?date=${encodeURIComponent(event.date || '')}`)}">Ще ${hiddenPrepTasks} у деталях події →</a>`
+            ? `<a class="nearest-event-task-more" href="${escapeHtml(eventHref(event))}">Ще ${hiddenPrepTasks} у деталях події →</a>`
             : '';
         const preparationUnavailable = data?.meta?.sourceStates?.preparation === 'error' || (data.preparation === null && data?.meta?.partial);
         const taskSummary = preparationUnavailable
@@ -132,14 +138,16 @@
             : Number(preparation.totalCount || tasks.length) > 0
             ? ''
             : '<p class="nearest-event-honest-note">Це не означає, що все готово — у CRM просто немає прив’язаних задач підготовки.</p>';
-        const footerHref = event.canonicalHref || `/?date=${encodeURIComponent(event.date || '')}`;
+        const footerHref = eventHref(event);
+        // D-07: an event that already started is shown as running, not hidden.
+        const runningBadge = event.running ? ui.badge('Йде зараз', 'ok') : '';
 
         container.innerHTML = `
             <div class="nearest-event-widget">
                 <div class="nearest-event-hero">
                     <div class="nearest-event-time">${escapeHtml(time)}</div>
                     <div class="nearest-event-title-block">
-                        <div class="nearest-event-kicker">Найближча подія ${escapeHtml(dayText)}${dateText}</div>
+                        <div class="nearest-event-kicker">${event.running ? 'Подія йде' : 'Найближча подія'} ${escapeHtml(dayText)}${dateText} ${runningBadge}</div>
                         <h3>${escapeHtml(title)}</h3>
                         <div class="nearest-event-client">${client}</div>
                     </div>
@@ -161,31 +169,67 @@
                         ${taskRows || overflowRow ? `<div class="nearest-event-task-list">${taskRows}${overflowRow}</div>` : ''}
                     </section>
                 </div>
+                ${renderNearestAfisha(data)}
             </div>
         `;
     }
 
+    // D-07/D-39: today's park afisha next to the nearest booking (read-only, links to the afisha).
+    function renderNearestAfisha(data = {}) {
+        const events = Array.isArray(data?.afisha?.events) ? data.afisha.events : [];
+        if (!events.length) return '';
+        const rows = events.slice(0, AFISHA_ROW_LIMIT).map(item => ui.row({
+            href: item.href || '/afisha',
+            fallbackHref: '/afisha',
+            icon: item.running ? 'play' : 'megaphone',
+            tone: item.running ? 'ok' : '',
+            title: item.title || 'Подія афіші',
+            aside: normalizeEventTime(item.time),
+            meta: [item.running ? 'йде зараз' : '']
+        }));
+        const more = Math.max(0, events.length - rows.length);
+        return `<section class="dw-group nearest-event-afisha"><h4 class="dw-group__title"><span>Афіша парку</span></h4>${ui.list(rows, { label: 'Афіша парку' })}${more ? ui.footer({ moreCount: more, href: '/afisha' }) : ''}</section>`;
+    }
+
+    function bookingStatus(status) {
+        const value = String(status || '').trim().toLowerCase();
+        if (value === 'confirmed') return ['Підтв.', 'ok'];
+        if (value === 'preliminary') return ['Попер.', 'warning'];
+        if (value === 'completed') return ['Заверш.', ''];
+        return ['Без статусу', 'warning'];
+    }
+
+    function bookingDayHref(data = {}) {
+        const date = String(data.date || '').trim();
+        return safeHref(data.href, date ? `/?date=${encodeURIComponent(date)}` : '/');
+    }
+
+    // D-13: each booking opens on the timeline for its date (highlighted), never in a dashboard copy.
     function renderBookings(container, data) {
-        if (!data.bookings || data.bookings.length === 0) {
-            container.innerHTML = '<div class="widget-empty">Немає бронювань на сьогодні</div>';
+        const bookings = Array.isArray(data.bookings) ? data.bookings : [];
+        const dayHref = bookingDayHref(data);
+        if (!bookings.length) {
+            container.innerHTML = ui.empty('Немає бронювань на сьогодні.', { icon: 'calendar' }) + ui.footer({ href: dayHref, label: 'Таймлайн →' });
             return;
         }
-
-        const items = data.bookings.slice(0, 6).map(b => {
-            const time = bookingTimeText(b);
-            const statusCls = b.status || 'preliminary';
-            const statusLabel = b.status === 'confirmed' ? 'Підтв.' : 'Попер.';
-            return `<div class="widget-booking-item">
-                <div class="widget-booking-time">${escapeHtml(time)}</div>
-                <div class="widget-booking-info">
-                    <div class="widget-booking-name">${escapeHtml(b.client_name || '')}</div>
-                    <div class="widget-booking-program">${escapeHtml(b.program || '')} · ${b.children_count || 0} діт.</div>
-                </div>
-                <span class="widget-booking-status ${statusCls}">${statusLabel}</span>
-            </div>`;
-        }).join('');
-
-        container.innerHTML = items;
+        const rows = bookings.slice(0, BOOKING_ROW_LIMIT).map(b => {
+            const [statusLabel, statusTone] = bookingStatus(b.status);
+            const people = Number(b.children_count || 0);
+            const meta = [b.program || '', b.room || '', people ? `${people} діт.` : ''].filter(Boolean).map(item => `<span>${escapeHtml(item)}</span>`).join('');
+            const name = b.client_name || 'Бронювання';
+            return ui.row({
+                href: b.href || dayHref,
+                fallbackHref: dayHref,
+                leadingHtml: `<span class="dw-row__aside">${escapeHtml(bookingTimeText(b) || '—')}</span>`,
+                titleHtml: `<span class="dw-row__title">${escapeHtml(name)}</span>`,
+                metaHtml: `<span class="dw-row__meta">${meta}</span>`,
+                asideHtml: ui.badge(statusLabel, statusTone),
+                label: `${bookingTimeText(b)} ${name}, ${statusLabel}. Відкрити на таймлайні`
+            });
+        });
+        const total = Number(data.count ?? bookings.length);
+        container.innerHTML = ui.list(rows, { label: 'Бронювання сьогодні' })
+            + ui.footer({ moreCount: Math.max(0, total - rows.length), href: dayHref, label: 'Таймлайн →' });
     }
 
     DW.registry.register('nearest_event', renderNearestEvent, { family: 'bookings', title: 'Найближча подія' });
@@ -199,7 +243,9 @@
         nearestEventStatusClass,
         bookingIsBanquet,
         bookingTimeText,
+        bookingStatus,
         renderNearestEvent,
+        renderNearestAfisha,
         renderBookings
     });
 })(typeof window !== 'undefined' ? window : globalThis);

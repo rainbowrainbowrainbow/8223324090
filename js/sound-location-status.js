@@ -363,6 +363,19 @@
         return libraryLoading;
     }
 
+    // Same rule as the server's default name: at most 64 code units, a long name ends in
+    // "…" at a word boundary when that keeps at least half the room.
+    function shortName(value) {
+        const name = String(value || '').replace(/\s+/g, ' ').trim();
+        if (name.length <= 64) return name;
+        let cut = name.slice(0, 63);
+        if (/[\ud800-\udbff]$/.test(cut)) cut = cut.slice(0, -1);
+        const space = cut.lastIndexOf(' ');
+        if (space >= 32 && name[cut.length] !== ' ') cut = cut.slice(0, space);
+        cut = cut.replace(/[\s,.;:!?—–-]+$/, '');
+        return cut ? cut + '…' : '';
+    }
+
     function pinnableReason(sound) {
         if (sound.storage_provider !== 'postgres') return 'not_in_database';
         const match = /\.([a-z0-9]{1,8})$/i.exec(String(sound.storage_key || sound.filename || '').split(/[?#]/)[0]);
@@ -410,7 +423,7 @@
             const taken = bySlot.get(number);
             options.push({ value: String(number), label: taken ? `${number} — замінить «${taken.name}»` : `${number} — вільний` });
         }
-        const defaultName = String(sound.name || '').trim().slice(0, 64);
+        const defaultName = shortName(sound.name);
         const values = await window.formModal('Закріпити на ПК локації', [
             { key: 'note', type: 'note', text: current.enabled
                 ? 'Запис завантажиться на ПК локації й стане кнопкою оголошення з цим номером. Слоти на ПК керуються з CRM.'

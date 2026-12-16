@@ -14,17 +14,17 @@
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
-    <link rel="stylesheet" href="css/base.css?v=0.86.2">
-    <link rel="stylesheet" href="css/auth.css?v=0.86.2">
-    <link rel="stylesheet" href="css/layout.css?v=0.86.2">
-    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.2">
-    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.2">
-    <link rel="stylesheet" href="css/modals.css?v=0.86.2">
-    <link rel="stylesheet" href="css/dashboard.css?v=0.86.2">
-    <link rel="stylesheet" href="css/dashboard-announcements.css?v=0.86.2">
-    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.2">
-    <link rel="stylesheet" href="css/responsive.css?v=0.86.2">
-    <link rel="stylesheet" href="css/decision-screen.css?v=0.86.2">
+    <link rel="stylesheet" href="css/base.css?v=0.86.4">
+    <link rel="stylesheet" href="css/auth.css?v=0.86.4">
+    <link rel="stylesheet" href="css/layout.css?v=0.86.4">
+    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.4">
+    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.4">
+    <link rel="stylesheet" href="css/modals.css?v=0.86.4">
+    <link rel="stylesheet" href="css/dashboard.css?v=0.86.4">
+    <link rel="stylesheet" href="css/dashboard-announcements.css?v=0.86.4">
+    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.4">
+    <link rel="stylesheet" href="css/responsive.css?v=0.86.4">
+    <link rel="stylesheet" href="css/decision-screen.css?v=0.86.4">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
 </head>
@@ -40,9 +40,9 @@
             <div class="login-logo">
                 <img loading="lazy" src="/images/brand/event-genix-mark.svg" alt="Event Genix" class="login-gear-icon">
                 <h1>Event Genix</h1>
-                <p class="tagline">AI First CRM v0.86.2</p>
+                <p class="tagline">AI First CRM v0.86.4</p>
             </div>
-            <button type="button" id="changelogBtn" class="btn-changelog">Що нового у v0.86.2</button>
+            <button type="button" id="changelogBtn" class="btn-changelog">Що нового у v0.86.4</button>
             <form id="loginForm" class="login-form">
                 <div class="form-group">
                     <label for="username">Ім'я</label>
@@ -110,6 +110,7 @@
                         <div class="dashboard-context" id="dashboardContext"></div>
                     </div>
                     <div class="dashboard-actions">
+                        <ul class="dashboard-ambient-chips" id="dashboardAmbientChips" aria-label="Погода і курс" hidden></ul>
                         <div class="dashboard-role-preview" id="dashboardRolePreview" hidden>
                             <button type="button" class="dashboard-role-preview-btn" id="dashboardRolePreviewButton" aria-haspopup="menu" aria-expanded="false" onclick="DashboardPage.toggleRolePreviewMenu(event)">
                                 <span>Перегляд як</span>
@@ -117,10 +118,13 @@
                             </button>
                             <div class="dashboard-role-preview-menu hidden" id="dashboardRolePreviewMenu" role="menu" onclick="DashboardPage.handleRolePreviewMenuClick(event)"></div>
                         </div>
-                        <button type="button" class="dashboard-btn dashboard-add-widget-btn" id="dashboardAddWidgetButton" onclick="DashboardPage.openWidgetManager()" hidden>Додати віджет</button>
-                        <button type="button" class="dashboard-btn" id="dashboardCustomizeButton" aria-pressed="false" onclick="DashboardPage.toggleLayoutEditing()">Налаштувати</button>
+                        <button type="button" class="dashboard-btn" id="dashboardRefreshButton" onclick="DashboardPage.refreshDashboard()" aria-label="Оновити всі дані дашборду">Оновити</button>
+                        <button type="button" class="dashboard-btn" id="dashboardCustomizeButton" aria-haspopup="dialog" onclick="DashboardPage.openWidgetManager()">Налаштувати</button>
                     </div>
-                    <section class="dashboard-day-orientation" id="dashboardDayOrientation" role="status" aria-live="polite" data-tone="loading">
+                </div>
+
+                <section class="dashboard-tier dashboard-tier-orient" aria-label="Орієнтир дня і ключові числа">
+                    <section class="dashboard-day-orientation" id="dashboardDayOrientation" data-tone="loading">
                         <span class="dashboard-day-orientation-badge" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5Z"/></svg></span>
                         <div class="dashboard-day-orientation-main">
                             <span class="dashboard-day-orientation-kicker">Орієнтир дня</span>
@@ -128,14 +132,14 @@
                             <span>Наступний крок з’явиться після оновлення даних.</span>
                         </div>
                     </section>
-                </div>
+                    <ul class="dashboard-kpi-strip" id="dashboardKpiStrip" aria-label="Ключові числа дня" hidden></ul>
+                    <p class="dashboard-sr-only" id="dashboardOrientationAnnouncer" role="status" aria-live="polite"></p>
+                </section>
 
-                <div class="dashboard-layout-help">
-                    <p id="dashboardWidgetHint">Перетягуйте віджети за ⠿ або користуйтеся клавішами зі стрілками. Порядок зберігається автоматично.</p>
-                    <span id="dashboardLayoutStatus" role="status" aria-live="polite"></span>
-                </div>
+                <div class="dashboard-page-alert" id="dashboardPageAlert" role="alert" hidden></div>
+                <span class="dashboard-sr-only" id="dashboardLayoutStatus" role="status" aria-live="polite"></span>
 
-                <div class="dashboard-grid dashboard-widget-grid" id="dashboardGrid" aria-label="Віджети дашборду">
+                <div class="dashboard-tiers" id="dashboardGrid" aria-label="Віджети дашборду">
                     <div class="widget-loading">Завантаження...</div>
                 </div>
             </div>
@@ -154,27 +158,29 @@
     </div>
 
     <!-- Scripts -->
-    <script src="js/config.js?v=0.86.2"></script>
-    <script src="js/notification.js?v=0.86.2"></script>
-    <script src="js/api.js?v=0.86.2"></script>
-    <script src="js/assistant-output-format.js?v=0.86.2"></script>
-    <script src="js/auth.js?v=0.86.2"></script>
-    <script src="js/components/sidebar.js?v=0.86.2"></script>
+    <script src="js/config.js?v=0.86.4"></script>
+    <script src="js/notification.js?v=0.86.4"></script>
+    <script src="js/api.js?v=0.86.4"></script>
+    <script src="js/assistant-output-format.js?v=0.86.4"></script>
+    <script src="js/auth.js?v=0.86.4"></script>
+    <script src="js/components/sidebar.js?v=0.86.4"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
-    <script src="js/decision-screen.js?v=0.86.2"></script>
-    <script src="js/task-links.js?v=0.86.2"></script>
-    <script src="js/lead-dictionary.js?v=0.86.2"></script>
-    <script src="js/dashboard-widgets/registry.js?v=0.86.2"></script>
-    <script src="js/dashboard-widgets/data.js?v=0.86.2"></script>
-    <script src="js/dashboard-widgets/tasks.js?v=0.86.2"></script>
-    <script src="js/dashboard-widgets/people.js?v=0.86.2"></script>
-    <script src="js/dashboard-widgets/bookings.js?v=0.86.2"></script>
-    <script src="js/dashboard-widgets/signals.js?v=0.86.2"></script>
-    <script src="js/dashboard-widgets/money.js?v=0.86.2"></script>
-    <script src="js/dashboard-widgets/ambient.js?v=0.86.2"></script>
-    <script src="js/dashboard-widgets/announcements.js?v=0.86.2"></script>
-    <script src="js/dashboard-page.js?v=0.86.2"></script>
-    <script src="js/ui.js?v=0.86.2"></script>
+    <script src="js/decision-screen.js?v=0.86.4"></script>
+    <script src="js/task-links.js?v=0.86.4"></script>
+    <script src="js/lead-dictionary.js?v=0.86.4"></script>
+    <script src="js/dashboard-widgets/registry.js?v=0.86.4"></script>
+    <script src="js/dashboard-widgets/data.js?v=0.86.4"></script>
+    <script src="js/dashboard-widgets/tasks.js?v=0.86.4"></script>
+    <script src="js/dashboard-widgets/people.js?v=0.86.4"></script>
+    <script src="js/dashboard-widgets/bookings.js?v=0.86.4"></script>
+    <script src="js/dashboard-widgets/signals.js?v=0.86.4"></script>
+    <script src="js/dashboard-widgets/money.js?v=0.86.4"></script>
+    <script src="js/dashboard-widgets/ambient.js?v=0.86.4"></script>
+    <script src="js/dashboard-widgets/announcements.js?v=0.86.4"></script>
+    <script src="js/dashboard-widgets/day.js?v=0.86.4"></script>
+    <script src="js/dashboard-widgets/afisha.js?v=0.86.4"></script>
+    <script src="js/dashboard-page.js?v=0.86.4"></script>
+    <script src="js/ui.js?v=0.86.4"></script>
     <script>
     // Login handler
     document.getElementById('loginForm').addEventListener('submit', async (e) => {
@@ -196,7 +202,7 @@
 
     if (typeof bindLogoutButton === 'function') bindLogoutButton();
     </script>
-    <script src="js/alerts.js?v=0.86.2"></script>
+    <script src="js/alerts.js?v=0.86.4"></script>
 <!-- Decision Screen overlay -->
     <div id="decisionScreen" class="hidden"
          role="dialog" aria-modal="true"

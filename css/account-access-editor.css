@@ -377,6 +377,9 @@ body.account-access-editor-open {
     border: 1px solid #2c3856;
     border-radius: 14px;
     background: #11182d;
+    /* Speed: ~130 cards per tab; the browser skips layout and paint of cards outside the view. */
+    content-visibility: auto;
+    contain-intrinsic-size: auto 170px;
 }
 
 .aae-capability-title {

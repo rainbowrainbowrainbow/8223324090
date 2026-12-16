@@ -278,6 +278,8 @@
     }
 
     function effectiveDiff(config, before, after) {
+        // Speed: an untouched draft cannot change any decision; skip ~2 resolves per right on every render.
+        if (before === after || JSON.stringify(before) === JSON.stringify(after)) return [];
         return config.capabilities.map(definition => {
             const previous = decisionFor(config, before, definition);
             const next = decisionFor(config, after, definition);
@@ -488,6 +490,32 @@
             throw error;
         }
         return result;
+    }
+
+    /**
+     * Speed (live QA 2026-12-16): start the business-access profile and the server explain together,
+     * while the caller still loads the account workspace, instead of three sequential waves.
+     * The explain is fetched for the business the editor most likely opens (the first preferred
+     * context); the editor uses it only when it asks for exactly that business, otherwise it fetches.
+     * Same endpoints and headers as the editor itself, so the results are identical.
+     */
+    function prefetch(options = {}) {
+        const userId = options.userId ?? options.user?.id;
+        if (!userId || options.explain === false) return null;
+        const explainBusiness = uniqueStrings(options.preferBusinessContexts || [])[0] || '';
+        const settle = promise => {
+            const entry = { settled: false, result: null };
+            entry.promise = promise.then(value => ({ value }), error => ({ error }))
+                .then(result => { entry.settled = true; entry.result = result; return result; });
+            return entry;
+        };
+        const query = explainBusiness ? `?business=${encodeURIComponent(explainBusiness)}` : '';
+        return {
+            userId: String(userId),
+            explainBusiness,
+            profile: settle(accessRequest(null, `/api/organizations/members/${encodeURIComponent(userId)}/access-profile`)),
+            explain: settle(accessRequest(null, `/api/users/${encodeURIComponent(userId)}/effective-access${query}`))
+        };
     }
 
     function globalSaveState(model) {
@@ -1155,17 +1183,37 @@
             return Boolean(options.user?.id) && options.explain !== false;
         }
 
+        // A prefetched request is used once and only for the same account; retries always fetch again.
+        const prefetched = options.prefetch && options.prefetch.userId === String(options.user?.id || '') ? { ...options.prefetch } : null;
+
+        function takePrefetched(kind, business) {
+            const entry = prefetched?.[kind];
+            if (!entry || (kind === 'explain' && prefetched.explainBusiness !== business)) return null;
+            prefetched[kind] = null;
+            return entry;
+        }
+
+        async function prefetchedResponse(entry) {
+            const { value, error } = await entry.promise;
+            if (error) throw error;
+            return value;
+        }
+
         async function loadExplain() {
             if (!explainEnabled() || closed) return;
             const business = explainBusinessFor(model);
             const key = currentExplainKey(model);
             const sequence = ++explainSequence;
+            const early = takePrefetched('explain', business);
             model.explainLoading = true;
             model.explainError = '';
-            rerender();
+            // An already finished prefetch renders once with the result, without a loading frame.
+            if (!early?.settled) rerender();
             try {
                 const query = business ? `?business=${encodeURIComponent(business)}` : '';
-                const response = await accessRequest(model, `/api/users/${encodeURIComponent(options.user.id)}/effective-access${query}`);
+                const response = early
+                    ? await prefetchedResponse(early)
+                    : await accessRequest(model, `/api/users/${encodeURIComponent(options.user.id)}/effective-access${query}`);
                 if (closed || sequence !== explainSequence) return;
                 const explain = response.effectiveAccess;
                 if (!business && !selectedBusiness(model) && explain?.requestedBusinessContext) model.explainBusiness = explain.requestedBusinessContext;
@@ -1239,12 +1287,16 @@
             }
         }
 
-        async function loadProfile() {
+        async function loadProfile({ initial = false } = {}) {
+            const early = takePrefetched('profile');
             model.profileLoading = true;
             model.profileError = '';
-            rerender();
+            // The first open already rendered the loading state; a retry shows it again.
+            if (!initial) rerender();
             try {
-                const response = await accessRequest(model, `/api/organizations/members/${encodeURIComponent(options.user.id)}/access-profile`);
+                const response = early
+                    ? await prefetchedResponse(early)
+                    : await accessRequest(model, `/api/organizations/members/${encodeURIComponent(options.user.id)}/access-profile`);
                 if (closed) return;
                 applyAccessProfile(model, response.accessProfile);
             } catch (error) {
@@ -1252,7 +1304,10 @@
                 model.profileError = error?.message || 'Не вдалося завантажити членства';
                 model.profileLoading = false;
             }
-            rerender();
+            // One frame for profile + explain when the prefetched explain for this business is ready.
+            const explainReady = explainEnabled() && prefetched?.explain?.settled
+                && prefetched.explainBusiness === explainBusinessFor(model);
+            if (!explainReady) rerender();
             void loadExplain();
         }
 
@@ -1440,13 +1495,13 @@
         global.document.addEventListener('keydown', onKeydown, true);
         renderEditor(model, root);
         focusPrimary();
-        if (model.profileLoading) void loadProfile();
+        if (model.profileLoading) void loadProfile({ initial: true });
         else void loadExplain();
         return resultPromise;
     }
 
     global.AccountAccessEditor = {
-        open, createModel, normalizeState, setCapabilityMode, applyAccessProfile, requestScope, switchScope, saveDraft,
+        open, prefetch, createModel, normalizeState, setCapabilityMode, applyAccessProfile, requestScope, switchScope, saveDraft,
         applyExplain, reasonSentence, reviewSummary, renderCapabilityCard
     };
 })(typeof window !== 'undefined' ? window : globalThis);

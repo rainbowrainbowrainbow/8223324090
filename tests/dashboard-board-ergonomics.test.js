@@ -49,6 +49,8 @@ function loadDashboardHarness() {
     dom.window.AppState = { currentUser: { id: 1, role: 'creator', name: 'Creator' } };
     dom.window.getUserRole = () => 'creator';
     dom.window.hasMinRole = () => true;
+    // Creator: every registry capability resolves (AC-24 widget rights).
+    dom.window.resolveCapability = () => ({ allowed: true });
     dom.window.fetch = async () => ({ ok: true, json: async () => ({}) });
     dom.window.setTimeout = () => 0;
     dom.window.clearTimeout = () => {};
@@ -88,7 +90,7 @@ test('dashboard opens with a widget workspace and no drawing canvas, catalog mod
 test('dashboard stylesheet bundle imports only the live dashboard files', () => {
     const entry = read('css/dashboard.css');
     const imports = [...entry.matchAll(/@import url\("\.\/([^"]+)"\)/g)].map(match => match[1]);
-    assert.deepEqual(imports, ['dashboard-shell.css', 'dashboard-widgets.css', 'dashboard-settings.css', 'dashboard-legacy.css']);
+    assert.deepEqual(imports, ['dashboard-shell.css', 'dashboard-widgets.css', 'dashboard-widgets-primitives.css', 'dashboard-day.css', 'dashboard-settings.css', 'dashboard-legacy.css']);
     for (const retired of ['dashboard-board.css', 'dashboard-work-queue.css', 'dashboard-scene.css']) {
         assert.equal(fs.existsSync(path.join(ROOT, 'css', retired)), false, `${retired} should be deleted`);
     }
@@ -98,7 +100,7 @@ test('dashboard stylesheet bundle imports only the live dashboard files', () => 
     assert.match(cleaned, /\.event-risk-card/, 'event-risk widget styles survived the work-queue file removal');
 });
 
-test('dashboard Android openability keeps guarded init, viewport, and pointer-capture fallbacks', () => {
+test('dashboard Android openability keeps guarded init and viewport fallbacks; card dragging is gone (D-28)', () => {
     const pageJs = read('js/dashboard-page.js');
     const css = readCssWithImports('css/dashboard.css');
 
@@ -108,8 +110,8 @@ test('dashboard Android openability keeps guarded init, viewport, and pointer-ca
     assert.match(pageJs, /function renderDashboardOpenFallback/);
     assert.match(pageJs, /function initDashboardViewportHeight/);
     assert.match(pageJs, /visualViewport\?\.addEventListener\?\.\('resize'/);
-    assert.match(pageJs, /function captureBoardPointerSafely/);
-    assert.doesNotMatch(pageJs, /setPointerCapture\?\.\(event\.pointerId\)/);
+    // Reordering lives in the «Налаштувати» panel, so cards carry no pointer-drag code any more.
+    assert.doesNotMatch(pageJs, /setPointerCapture|function initWidgetGridDragging/);
     assert.match(css, /--eg-viewport-height/);
 });
 
@@ -304,7 +306,7 @@ test('dashboard revenue widgets require real capability and quick stats keep onl
 
     const quickStats = dom.window.document.createElement('div');
     internals.renderQuickStats({ bookingsToday: 7, activeTasks: 3, revenueToday: 987654 }, quickStats);
-    assert.deepEqual([...quickStats.querySelectorAll('.stat-value')].map(node => node.textContent), ['7', '3']);
+    assert.deepEqual([...quickStats.querySelectorAll('.dw-stat__value')].map(node => node.textContent), ['7', '3']);
     assert.doesNotMatch(quickStats.textContent, /987654|Виручка/);
 
     const deniedContainer = dom.window.document.createElement('div');

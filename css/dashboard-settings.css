@@ -456,7 +456,7 @@
 .dashboard-settings-overlay .settings-widget-item {
     min-height: 64px;
     display: grid;
-    grid-template-columns: auto 38px minmax(0, 1fr) auto auto;
+    grid-template-columns: auto 38px minmax(0, 1fr) auto auto auto auto;
     align-items: center;
     gap: 10px;
     margin: 0;
@@ -592,6 +592,18 @@
 
     .dashboard-settings-overlay .settings-widget-item .settings-toggle {
         grid-column: 4;
+        grid-row: 1;
+    }
+
+    .dashboard-settings-overlay .settings-widget-move {
+        grid-column: 2 / 4;
+        grid-row: 2;
+    }
+
+    .dashboard-settings-overlay .settings-widget-size {
+        grid-column: 3 / 5;
+        grid-row: 2;
+        justify-self: end;
     }
 
     .settings-widget-order {
@@ -775,7 +787,8 @@ body[data-crm-page="dashboard"] .dashboard-settings-overlay :is(
 .settings-modal-title h2,
 .settings-widget-panel-head h3,
 .settings-recommend-card strong,
-.settings-recommend-preview strong { color: var(--dash-text); }
+.settings-recommend-preview strong
+) { color: var(--dash-text); }
 
 body[data-crm-page="dashboard"] .dashboard-settings-overlay .settings-widget-item.active {
     border-color: var(--dash-accent);
@@ -795,4 +808,60 @@ body[data-crm-page="dashboard"] .dashboard-settings-overlay .settings-widget-fil
 
 @media (prefers-reduced-motion: reduce) {
     .dashboard-settings-overlay *, .dashboard-settings-overlay *::before { transition: none !important; animation: none !important; }
+}
+
+/* Panel controls (D-28): reorder with ↑ ↓ and choose the card size without leaving the panel. */
+.dashboard-settings-overlay .settings-widget-move {
+    display: inline-flex;
+    gap: 4px;
+}
+
+.dashboard-settings-overlay .settings-move-btn {
+    width: 44px;
+    height: 44px;
+    display: inline-grid;
+    place-items: center;
+    border: 1px solid var(--dash-border, #dce3e9);
+    border-radius: 10px;
+    background: var(--dash-surface, #fff);
+    color: var(--dash-text, #17212f);
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.dashboard-settings-overlay .settings-move-btn:hover {
+    background: var(--dash-hover, #edf1f5);
+}
+
+.dashboard-settings-overlay .settings-widget-item:first-child .settings-move-btn:first-child,
+.dashboard-settings-overlay .settings-widget-item:last-child .settings-move-btn:last-child {
+    opacity: 0.45;
+}
+
+.dashboard-settings-overlay .settings-widget-size select {
+    min-height: 44px;
+    padding: 0 10px;
+    border: 1px solid var(--dash-border, #dce3e9);
+    border-radius: 10px;
+    background: var(--dash-surface, #fff);
+    color: var(--dash-text, #17212f);
+    font: inherit;
+    font-size: 16px;
+}
+
+.dashboard-settings-overlay .settings-widget-item:not(.active) .settings-widget-size {
+    visibility: hidden;
+}
+
+.dashboard-settings-overlay .dashboard-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
 }

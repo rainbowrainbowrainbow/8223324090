@@ -44,6 +44,7 @@
                         <div id="scheduleStaffFilterInfo" class="staff-schedule-filter-info" aria-live="polite"></div>
                         <button type="button" id="scheduleMyRowBtn" class="schedule-toolbar-button" aria-controls="scheduleWrapper" hidden disabled>Мій рядок</button>
                         <button type="button" id="scheduleAddFreelanceBtn" class="btn-page-primary schedule-add-freelance" aria-haspopup="dialog" aria-label="Додати зміну" hidden><span aria-hidden="true">+</span><span class="schedule-toolbar-label">Додати зміну</span></button>
+                        <button type="button" id="scheduleBrushBtn" class="schedule-toolbar-button schedule-brush-toggle" aria-pressed="false" aria-label="Пензлик: заповнювати графік дотиком" title="Пензлик" hidden><span aria-hidden="true">✎</span></button>
                         <div class="schedule-more">
                             <button type="button" id="scheduleMoreBtn" class="schedule-toolbar-button" aria-haspopup="menu" aria-expanded="false" aria-controls="scheduleMoreMenu" aria-label="Ще дії графіка"><span class="schedule-toolbar-label">Ще</span><span class="schedule-more-icon" aria-hidden="true"></span></button>
                             <div id="scheduleMoreMenu" class="schedule-more-menu" role="menu" aria-label="Ще дії графіка" hidden>
@@ -126,8 +127,10 @@
                     </span>
                     <label class="schedule-marker-overwrite" title="Перезаписувати зміни"><input type="checkbox" data-marker-overwrite><i class="schedule-marker-icon" aria-hidden="true">⟳</i><span class="schedule-marker-text">Перезаписувати зміни</span></label>
                 </div>
+                <div class="schedule-brush-strip" data-brush-strip role="group" aria-label="Пензлик: оберіть зміну й торкайтеся клітинок" hidden></div>
                 <div class="schedule-marker-status" data-marker-status role="status" aria-live="polite" hidden>
                     <span data-marker-message></span>
+                    <button type="button" class="btn-page-secondary" data-marker-unlock disabled aria-disabled="true" title="Запит на відкриття періоду з'явиться згодом" hidden>🔒 Відкрити період</button>
                     <button type="button" class="btn-page-secondary" data-marker-undo hidden>Скасувати</button>
                     <button type="button" class="btn-page-secondary" data-marker-exit>Готово</button>
                 </div>
@@ -205,7 +208,7 @@
                     </form>
                 </dialog>
                 <dialog id="scheduleFreelanceStaffDialog" class="schedule-freelance-dialog" aria-labelledby="scheduleFreelanceStaffTitle">
-                    <h2 id="scheduleFreelanceStaffTitle">Додати зміну</h2>
+                    <h2 id="scheduleFreelanceStaffTitle" tabindex="-1">Додати зміну</h2>
                     <p class="schedule-freelance-dialog-context" data-freelance-date-label></p>
                     <form aria-labelledby="scheduleFreelanceStaffTitle">
                         <div class="form-group" data-freelance-date-field hidden>
@@ -215,7 +218,7 @@
                         </div>
                         <p class="schedule-quick-block" data-quick-block hidden></p>
                         <div class="schedule-quick-templates" data-quick-templates role="group" aria-label="Швидкий вибір — зберігає одним натиском" hidden></div>
-                        <div class="schedule-shift-fields">
+                        <div class="schedule-shift-fields" data-quick-time-fields>
                             <input type="hidden" name="workMode" value="regular">
                             <label>Початок<input type="text" inputmode="numeric" placeholder="гг:хх" autocomplete="off" spellcheck="false" data-plan-time name="shiftStart" aria-describedby="scheduleQuickTimeHint" required></label>
                             <label>Завершення<input type="text" inputmode="numeric" placeholder="гг:хх" autocomplete="off" spellcheck="false" data-plan-time name="shiftEnd" aria-describedby="scheduleQuickTimeHint" required></label>
@@ -250,16 +253,17 @@
                                 </fieldset>
                             <p id="scheduleFreelanceStaffStatus" role="status"></p>
                         </div>
-                        <div data-shift-role hidden>
-                            <label for="scheduleShiftRole">Роль на зміні</label>
-                            <select id="scheduleShiftRole" name="profession"></select>
-                        </div>
+                        <fieldset class="form-group sch-status-group schedule-role-choice" data-shift-role hidden>
+                            <legend>Роль на зміні</legend>
+                            <div class="sch-status-switch" data-shift-role-pills></div>
+                            <select id="scheduleShiftRole" name="profession" hidden aria-hidden="true" tabindex="-1"></select>
+                        </fieldset>
                         <div class="form-group" data-quick-shift-note hidden>
                             <label for="scheduleQuickShiftNote">Примітка зміни</label>
                             <input type="text" id="scheduleQuickShiftNote" name="segmentNote">
                         </div>
                         <p data-existing-shifts role="status"></p>
-                        <button type="button" data-full-day-editor class="btn-page-secondary" hidden>План дня</button>
+                        <button type="button" data-full-day-editor class="btn-page-secondary" hidden>Детальніше</button>
                         <p data-shift-error role="alert" tabindex="-1"></p>
                         <div class="schedule-freelance-dialog-actions">
                             <button type="button" class="btn-page-secondary" onclick="this.closest('dialog').close()">Закрити</button>

@@ -1792,3 +1792,182 @@ body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-ba
     clip-path: inset(50%);
     white-space: nowrap;
 }
+
+/* ---------- Г23 phone brush ---------- */
+
+/* The pencil lives in the header row but shows only on the phone, as a floating thumb button:
+   the phone header has no free 44px slot. The desktop toolbar is unchanged. */
+body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-bar .schedule-controls .schedule-toolbar-row > .schedule-brush-toggle { display: none; }
+.schedule-brush-strip[hidden] { display: none; }
+
+body.staff-schedule-compact[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-bar .schedule-controls .schedule-toolbar-row > .schedule-brush-toggle:not([hidden]) {
+    position: fixed;
+    inset-inline-end: calc(16px + env(safe-area-inset-right, 0px));
+    inset-block-end: calc(16px + env(safe-area-inset-bottom, 0px));
+    z-index: 60;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 56px;
+    min-width: 56px;
+    height: 56px;
+    min-height: 56px;
+    padding: 0;
+    border-color: var(--primary);
+    border-radius: 50%;
+    background: var(--primary);
+    color: #fff;
+    font-size: 24px;
+    box-shadow: 0 6px 18px rgb(15 23 42 / 30%);
+}
+
+body.staff-schedule-compact[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-bar .schedule-controls .schedule-toolbar-row > .schedule-brush-toggle:focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
+
+/* The strip replaces the floating pencil while the brush is open; «Готово» closes it. */
+body.staff-schedule-brush[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-bar .schedule-controls .schedule-toolbar-row > .schedule-brush-toggle { display: none; }
+
+/* Room under the last row so the floating pencil never covers it. */
+body.staff-schedule-compact:not(.staff-schedule-brush):has(#scheduleBrushBtn:not([hidden])) #scheduleWrapper { padding-bottom: 80px; }
+
+/* Brush open: the marker slot becomes a strip fixed to the bottom; the table keeps room for it. */
+body.staff-schedule-brush #scheduleMarkerSlot {
+    position: fixed;
+    inset-inline: 0;
+    inset-block-end: 0;
+    top: auto;
+    z-index: 60;
+    margin: 0;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    border-top: 1px solid var(--gray-200, #e5e7eb);
+    background: var(--schedule-toolbar-surface, var(--surface, #fff));
+    box-shadow: 0 -6px 18px rgb(15 23 42 / 12%);
+}
+
+body.staff-schedule-brush #scheduleMarkerBar { display: none; }
+body.staff-schedule-brush #scheduleWrapper { padding-bottom: calc(var(--schedule-brush-h, 120px) + 8px); }
+body.staff-schedule-brush .schedule-marker-status { order: -1; margin: 0; padding: 4px 8px; }
+body.staff-schedule-brush .schedule-marker-status [data-marker-message] { flex-basis: 10rem; font-size: 13px; }
+body.staff-schedule-brush .schedule-marker-status [data-marker-exit] { display: none; }
+
+.schedule-brush-strip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.schedule-brush-chips {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 6px;
+    min-inline-size: 0;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+}
+
+.schedule-brush-chips::-webkit-scrollbar { display: none; }
+
+.schedule-brush-group,
+.schedule-brush-off {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+}
+
+.schedule-brush-group-label {
+    flex: none;
+    max-inline-size: 5.5rem;
+    overflow: hidden;
+    color: var(--gray-500, #64748b);
+    font-size: 11px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.schedule-brush-chip {
+    display: inline-flex;
+    flex: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    padding: 2px 10px;
+    border: 1px solid var(--gray-300, #d1d5db);
+    border-radius: 10px;
+    background: var(--surface, #fff);
+    color: var(--gray-800, #1f2937);
+    font: inherit;
+    line-height: 1.1;
+    cursor: pointer;
+}
+
+.schedule-brush-chip strong { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.schedule-brush-chip small { color: var(--gray-500, #64748b); font-size: 11px; white-space: nowrap; }
+.schedule-brush-chip.is-template { border-color: #6ee7b7; }
+.schedule-brush-chip.is-off { border-color: #cbd5e1; }
+.schedule-brush-chip.is-erase { border-style: dashed; }
+.schedule-brush-chip.schedule-brush-overwrite { font-size: 18px; }
+
+.schedule-brush-chip[aria-pressed="true"] {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: #fff;
+}
+
+.schedule-brush-chip[aria-pressed="true"] small { color: rgb(255 255 255 / 85%); }
+.schedule-brush-chip:focus-visible,
+.schedule-brush-off-type:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+.schedule-brush-off-type {
+    flex: none;
+    min-block-size: 44px;
+    max-inline-size: 6.5rem;
+    padding-inline: 6px;
+    border: 1px solid var(--gray-300, #d1d5db);
+    border-radius: 10px;
+    background: var(--surface, #fff);
+    color: inherit;
+    font-size: 13px;
+}
+
+.schedule-brush-done { flex: none; min-block-size: 44px; }
+
+/* Locked past days read as locked while the brush is in hand. */
+body.staff-schedule-brush .schedule-wrapper.is-marker-mode #scheduleBody .sch-cell[data-marker-protected^="🔒"] {
+    outline-style: solid;
+    background-image: repeating-linear-gradient(135deg, rgb(148 163 184 / 18%) 0 6px, transparent 6px 12px);
+}
+
+body.dark-mode .schedule-brush-chip,
+[data-theme="dark"] .schedule-brush-chip,
+body.dark-mode .schedule-brush-off-type,
+[data-theme="dark"] .schedule-brush-off-type {
+    border-color: var(--border-color, rgb(255 255 255 / 12%));
+    background: var(--surface, #1e293b);
+}
+
+body.dark-mode .schedule-brush-chip[aria-pressed="true"],
+[data-theme="dark"] .schedule-brush-chip[aria-pressed="true"] {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: #fff;
+}
+
+body[data-page-group="hr"] #scheduleDayList .schedule-day-department > .schedule-day-add-group {
+    margin: 6px 6px 8px 12px;
+}
+
+body[data-page-group="hr"] #scheduleDayList .schedule-day-add-group :is(.schedule-day-add, .schedule-freelance-action) {
+    margin: 0;
+    min-height: 44px;
+    width: auto;
+}

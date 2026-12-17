@@ -14,29 +14,29 @@
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
-    <link rel="stylesheet" href="css/base.css?v=0.86.10">
-    <link rel="stylesheet" href="css/layout.css?v=0.86.10">
-    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.10">
-    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.10">
-    <link rel="stylesheet" href="css/pages-hr-staff.css?v=0.86.10">
-    <link rel="stylesheet" href="css/hr-pay-rules.css?v=0.86.10">
-    <link rel="stylesheet" href="css/pages-hr-foundation.css?v=0.86.10">
-    <link rel="stylesheet" href="css/pages-analytics-vacancy.css?v=0.86.10">
-    <link rel="stylesheet" href="css/modals.css?v=0.86.10">
-    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.10">
-    <link rel="stylesheet" href="css/responsive.css?v=0.86.10">
-    <link rel="stylesheet" href="css/staff-account-form.css?v=0.86.10">
+    <link rel="stylesheet" href="css/base.css?v=0.86.11">
+    <link rel="stylesheet" href="css/layout.css?v=0.86.11">
+    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.11">
+    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.11">
+    <link rel="stylesheet" href="css/pages-hr-staff.css?v=0.86.11">
+    <link rel="stylesheet" href="css/hr-pay-rules.css?v=0.86.11">
+    <link rel="stylesheet" href="css/pages-hr-foundation.css?v=0.86.11">
+    <link rel="stylesheet" href="css/pages-analytics-vacancy.css?v=0.86.11">
+    <link rel="stylesheet" href="css/modals.css?v=0.86.11">
+    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.11">
+    <link rel="stylesheet" href="css/responsive.css?v=0.86.11">
+    <link rel="stylesheet" href="css/staff-account-form.css?v=0.86.11">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/hr-page.css?v=0.86.10">
-    <link rel="stylesheet" href="css/hr-substitution-actions.css?v=0.86.10">
-    <link rel="stylesheet" href="css/account-access-editor.css?v=0.86.10">
-    <link rel="stylesheet" href="css/hr-team/base.css?v=0.86.10">
-    <link rel="stylesheet" href="css/hr-team/list.css?v=0.86.10">
-    <link rel="stylesheet" href="css/hr-team/card.css?v=0.86.10">
-    <link rel="stylesheet" href="css/hr-team/card-payroll.css?v=0.86.10">
-    <link rel="stylesheet" href="css/hr-team/card-docs.css?v=0.86.10">
-    <link rel="stylesheet" href="css/staff-schedule-toolbar.css?v=0.86.10">
+    <link rel="stylesheet" href="css/hr-page.css?v=0.86.11">
+    <link rel="stylesheet" href="css/hr-substitution-actions.css?v=0.86.11">
+    <link rel="stylesheet" href="css/account-access-editor.css?v=0.86.11">
+    <link rel="stylesheet" href="css/hr-team/base.css?v=0.86.11">
+    <link rel="stylesheet" href="css/hr-team/list.css?v=0.86.11">
+    <link rel="stylesheet" href="css/hr-team/card.css?v=0.86.11">
+    <link rel="stylesheet" href="css/hr-team/card-payroll.css?v=0.86.11">
+    <link rel="stylesheet" href="css/hr-team/card-docs.css?v=0.86.11">
+    <link rel="stylesheet" href="css/staff-schedule-toolbar.css?v=0.86.11">
 </head>
 <body data-page-group="hr">
     <script>
@@ -440,6 +440,7 @@
                             <button type="button" data-profession-workspace-tab="main" role="tab">Основне</button>
                             <button type="button" data-profession-workspace-tab="people" role="tab">Люди та умови</button>
                             <button type="button" data-profession-workspace-tab="checklist" role="tab">Чекліст</button>
+                            <button type="button" data-profession-workspace-tab="shifts" role="tab">Зміни</button>
                             <button type="button" data-profession-workspace-tab="usage" role="tab">Використання</button>
                         </nav>
                         <form id="professionWorkspaceForm" novalidate>
@@ -495,6 +496,18 @@
                                         <button type="button" id="professionWorkspaceChecklistAddButton" class="btn-add">Додати пункт</button>
                                     </div>
                                 </div>
+                            </section>
+                            <section data-profession-workspace-panel="shifts" class="hr-profession-workspace-panel" hidden>
+                                <div id="professionShiftTemplatesSummary" class="hr-profession-workspace-summary">Шаблони змін з'являються в графіку під кнопкою «Кастомна зміна» у дні, які ви відмітите.</div>
+                                <div id="professionShiftTemplates" class="hr-shift-template-list" aria-live="polite"></div>
+                                <div id="professionShiftTemplatesState" class="hr-checklist-template-state" role="status" aria-live="polite"></div>
+                                <fieldset id="professionShiftTemplateAdd" class="hr-shift-template-row hr-shift-template-add">
+                                    <legend>Новий шаблон</legend>
+                                    <div data-shift-template-fields></div>
+                                    <div class="hr-shift-template-actions">
+                                        <button type="button" id="professionShiftTemplateAddButton" class="btn-add">Додати шаблон</button>
+                                    </div>
+                                </fieldset>
                             </section>
                             <section data-profession-workspace-panel="usage" class="hr-profession-workspace-panel" hidden>
                                 <div id="professionWorkspaceUsage" class="hr-profession-usage-grid"></div>
@@ -1170,6 +1183,10 @@
                             <label for="editTelegramId">Telegram ID</label>
                             <input type="text" id="editTelegramId" inputmode="numeric" placeholder="123456789">
                         </div>
+                        <div class="hr-staff-card-field is-wide hr-staff-card-switch">
+                            <label for="editShowInSchedule"><input type="checkbox" id="editShowInSchedule" aria-describedby="editShowInScheduleHint" checked> Показувати в графіку</label>
+                            <p class="hr-staff-card-hint" id="editShowInScheduleHint">Вимкніть для тестових і службових акаунтів: людина зникне з рядків і лічильників графіка, але лишиться в табелі та зарплаті.</p>
+                        </div>
                     </div>
                 </section>
                 <section class="hr-staff-card-section hr-staff-photo-field" aria-labelledby="editStaffPhotoTitle">
@@ -1674,39 +1691,39 @@
         <span id="notificationText"></span>
     </div>
 
-    <script src="js/ui.js?v=0.86.10"></script>
-    <script src="js/staff-account-form.js?v=0.86.10"></script>
-    <script src="js/config.js?v=0.86.10"></script>
-    <script src="js/notification.js?v=0.86.10"></script>
-    <script src="js/api.js?v=0.86.10"></script>
-    <script src="js/auth.js?v=0.86.10"></script>
-    <script src="js/components/sidebar.js?v=0.86.10"></script>
+    <script src="js/ui.js?v=0.86.11"></script>
+    <script src="js/staff-account-form.js?v=0.86.11"></script>
+    <script src="js/config.js?v=0.86.11"></script>
+    <script src="js/notification.js?v=0.86.11"></script>
+    <script src="js/api.js?v=0.86.11"></script>
+    <script src="js/auth.js?v=0.86.11"></script>
+    <script src="js/components/sidebar.js?v=0.86.11"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks", { deferInitialRender: true });</script>
-    <script src="js/ws.js?v=0.86.10"></script>
-    <script src="js/hr-pulse-switcher.js?v=0.86.10"></script>
-    <script src="js/staff-schedule-loader.js?v=0.86.10"></script>
-    <script src="js/hr-attendance-state.js?v=0.86.10"></script>
-    <script src="js/account-access-editor.js?v=0.86.10"></script>
-    <script src="js/business-membership-manager.js?v=0.86.10"></script>
-    <script src="js/hr-pay-rules.js?v=0.86.10"></script>
-    <script src="js/hr-page.js?v=0.86.10"></script>
-    <script src="js/hr-team/ui-controls.js?v=0.86.10"></script>
-    <script src="js/avatar-image.js?v=0.86.10"></script>
-    <script src="js/hr-team/card-core.js?v=0.86.10"></script>
-    <script src="js/hr-team/card-main.js?v=0.86.10"></script>
-    <script src="js/hr-team/card-work.js?v=0.86.10"></script>
-    <script src="js/hr-team/card-payroll.js?v=0.86.10"></script>
-    <script src="js/hr-team/card-docs.js?v=0.86.10"></script>
-    <script src="js/hr-team/card-lifecycle.js?v=0.86.10"></script>
-    <script src="js/hr-team/card-offboarding.js?v=0.86.10"></script>
-    <script src="js/hr-team/card-history.js?v=0.86.10"></script>
-    <script src="js/hr-team/card-save.js?v=0.86.10"></script>
-    <script src="js/hr-team/card-account.js?v=0.86.10"></script>
-    <script src="js/hr-team/onboarding.js?v=0.86.10"></script>
-    <script src="js/hr-team/training.js?v=0.86.10"></script>
-    <script src="js/hr-team/list.js?v=0.86.10"></script>
-    <script src="js/hr-compensation-ui.js?v=0.86.10"></script>
-    <script src="js/staff-substitution.js?v=0.86.10"></script>
-    <script src="js/alerts.js?v=0.86.10"></script>
+    <script src="js/ws.js?v=0.86.11"></script>
+    <script src="js/hr-pulse-switcher.js?v=0.86.11"></script>
+    <script src="js/staff-schedule-loader.js?v=0.86.11"></script>
+    <script src="js/hr-attendance-state.js?v=0.86.11"></script>
+    <script src="js/account-access-editor.js?v=0.86.11"></script>
+    <script src="js/business-membership-manager.js?v=0.86.11"></script>
+    <script src="js/hr-pay-rules.js?v=0.86.11"></script>
+    <script src="js/hr-page.js?v=0.86.11"></script>
+    <script src="js/hr-team/ui-controls.js?v=0.86.11"></script>
+    <script src="js/avatar-image.js?v=0.86.11"></script>
+    <script src="js/hr-team/card-core.js?v=0.86.11"></script>
+    <script src="js/hr-team/card-main.js?v=0.86.11"></script>
+    <script src="js/hr-team/card-work.js?v=0.86.11"></script>
+    <script src="js/hr-team/card-payroll.js?v=0.86.11"></script>
+    <script src="js/hr-team/card-docs.js?v=0.86.11"></script>
+    <script src="js/hr-team/card-lifecycle.js?v=0.86.11"></script>
+    <script src="js/hr-team/card-offboarding.js?v=0.86.11"></script>
+    <script src="js/hr-team/card-history.js?v=0.86.11"></script>
+    <script src="js/hr-team/card-save.js?v=0.86.11"></script>
+    <script src="js/hr-team/card-account.js?v=0.86.11"></script>
+    <script src="js/hr-team/onboarding.js?v=0.86.11"></script>
+    <script src="js/hr-team/training.js?v=0.86.11"></script>
+    <script src="js/hr-team/list.js?v=0.86.11"></script>
+    <script src="js/hr-compensation-ui.js?v=0.86.11"></script>
+    <script src="js/staff-substitution.js?v=0.86.11"></script>
+    <script src="js/alerts.js?v=0.86.11"></script>
 </body>
 </html>

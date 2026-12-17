@@ -9,7 +9,8 @@ const DISPLAY_FIELDS = [
 const ROSTER_FIELDS = [
     'id', 'name', 'display_name', 'department', 'position', 'role', 'role_type', 'secondary_professions',
     'professions', 'company_structure_node_id', 'photo_url', 'profile_avatar_url', 'color', 'is_active', 'is_freelance',
-    'hr_pool_status', 'termination_date', 'has_account', 'has_face_descriptor', 'card_source', ...DISPLAY_FIELDS
+    'hr_pool_status', 'termination_date', 'has_account', 'has_face_descriptor', 'card_source', 'show_in_schedule',
+    ...DISPLAY_FIELDS
 ];
 const SCHEDULE_FIELDS = [
     'id', 'staff_id', 'date', 'status', 'shift_start', 'shift_end', 'note', 'profession_key', 'break_minutes',
@@ -44,6 +45,9 @@ const ATTENDANCE_FIELDS = [
     'is_late', 'is_early_leave', 'has_overtime', 'plan_source', 'plan_warning',
     'attendance_state', 'hidden_zero_breaks', 'cancel_arrival_blocked_reason', 'cancel_arrival_blocked_text'
 ];
+// Г13: profession shift templates the cell dialog offers; no personal data.
+const SHIFT_TEMPLATE_FIELDS = ['id', 'professionKey', 'name', 'start', 'end', 'weekdays', 'sortOrder', 'isActive', 'isDefault'];
+const TYPICAL_PLAN_TIME_FIELDS = ['startTime', 'endTime'];
 const ATTENDANCE_RULE_RESULT_FIELDS = ['state', 'label', 'absent_marked', 'due_at_minutes', 'minutes_since_start'];
 const ATTENDANCE_RULE_FIELDS = ['version', 'time_zone', 'no_show_grace_minutes', 'excused_statuses',
     'marked_absent_statuses', 'kyiv_today', 'kyiv_now_minutes'];
@@ -88,6 +92,23 @@ function pick(value, fields) {
 
 function mapRows(rows, project) {
     return Array.isArray(rows) ? rows.map(project) : [];
+}
+
+// Г24: per staff id, the primary profession and its typical hours per day type.
+function projectTypicalPlans(value) {
+    if (!value || typeof value !== 'object') return {};
+    return Object.fromEntries(Object.entries(value).map(([staffId, plan]) => [staffId, Object.fromEntries(
+        Object.entries(plan || {}).flatMap(([key, item]) => {
+            if (key === 'professionKey') return [[key, item]];
+            return item && typeof item === 'object' ? [[key, pick(item, TYPICAL_PLAN_TIME_FIELDS)]] : [];
+        })
+    )]));
+}
+
+function projectShiftTemplates(value) {
+    if (!value || typeof value !== 'object') return {};
+    return Object.fromEntries(Object.entries(value)
+        .map(([professionKey, templates]) => [professionKey, mapRows(templates, row => pick(row, SHIFT_TEMPLATE_FIELDS))]));
 }
 
 function projectDisplayMemberships(row, projected) {
@@ -303,6 +324,8 @@ function projectParkStaffSchedulePayload(routerId, routePath, payload, options =
             projected.shiftSubstitutions = mapRows(payload.shiftSubstitutions,
                 row => pick(row, ['id', 'date', 'staff_id', 'role', 'partial']));
         }
+        if (Object.hasOwn(payload, 'typicalPlans')) projected.typicalPlans = projectTypicalPlans(payload.typicalPlans);
+        if (Object.hasOwn(payload, 'shiftTemplates')) projected.shiftTemplates = projectShiftTemplates(payload.shiftTemplates);
     }
     else if (path === '/attendance') {
         projected.data = mapRows(payload.data, projectAttendance);

@@ -94,7 +94,8 @@ describe('staff shift preferences contract', () => {
         assert.match(hrPage, /await refreshHrStaffScheduleAfterWorkSave\(staffId\)/);
         assert.match(staffPage, /function fallbackScheduleShiftPreference/);
         assert.match(staffPage, /data-shift-pref-source=/);
-        assert.match(staffPage, /row\.source === 'fallback' \? 'Fallback' : 'Збережено'/);
+        assert.match(staffPage, /row\.source === 'fallback' \? 'Типова' : 'Збережено'/);
+        assert.doesNotMatch(staffPage, /'є fallback'|'Fallback'/);
         assert.match(staffPage, /applyScheduleShiftPreference\([\s\S]*force: true/);
         assert.doesNotMatch(hrPage, /UPDATE\s+staff_schedule/i);
     });

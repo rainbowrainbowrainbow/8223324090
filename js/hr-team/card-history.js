@@ -149,6 +149,7 @@ const STAFF_HISTORY_FIELD_LABELS = {
     emergency_phone: 'телефон екстр. контакту',
     telegram_id: 'Telegram ID',
     telegram_username: 'Telegram нік',
+    show_in_schedule: 'показ у графіку',
     contract_type: 'тип контракту',
     skills: 'навички',
     address: 'адреса',

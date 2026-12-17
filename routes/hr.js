@@ -158,6 +158,12 @@ const {
     loadProfessionChecklistDashboard
 } = require('../services/professionChecklists');
 const {
+    ShiftTemplateError,
+    listProfessionShiftTemplates,
+    createProfessionShiftTemplate,
+    updateProfessionShiftTemplate
+} = require('../services/professionShiftTemplates');
+const {
     activeStaffWhere,
     loadStaffScheduleabilityCards,
     reserveFreelanceOnDateWhere,
@@ -3681,6 +3687,49 @@ router.put('/professions/:id', requireHrManage, async (req, res) => {
     }
 });
 
+function sendShiftTemplateFailure(res, err, label) {
+    if (err instanceof ShiftTemplateError) {
+        return res.status(err.statusCode || 400).json({ success: false, error: err.message, code: err.code });
+    }
+    log.error(label, err);
+    return res.status(500).json({ success: false, error: 'Помилка сервера' });
+}
+
+router.get('/professions/:professionKey/shift-templates', async (req, res) => {
+    try {
+        const includeInactive = req.query.include_inactive === 'true' || req.query.includeInactive === 'true';
+        const items = await listProfessionShiftTemplates(pool, req.params.professionKey, { includeInactive });
+        res.json({ success: true, data: items });
+    } catch (err) {
+        sendShiftTemplateFailure(res, err, 'GET /hr/professions/:professionKey/shift-templates error');
+    }
+});
+
+router.post('/professions/:professionKey/shift-templates', requireHrManage, async (req, res) => {
+    try {
+        const item = await createProfessionShiftTemplate(pool, req.params.professionKey, req.body || {}, req.user?.username || null);
+        await auditLog('profession_shift_template_create', null, req.user?.username, {
+            professionKey: item.professionKey, id: item.id, name: item.name, start: item.start, end: item.end, weekdays: item.weekdays
+        }, req.ip);
+        res.json({ success: true, data: item });
+    } catch (err) {
+        sendShiftTemplateFailure(res, err, 'POST /hr/professions/:professionKey/shift-templates error');
+    }
+});
+
+router.put('/professions/:professionKey/shift-templates/:templateId', requireHrManage, async (req, res) => {
+    try {
+        const item = await updateProfessionShiftTemplate(pool, req.params.professionKey, req.params.templateId, req.body || {}, req.user?.username || null);
+        await auditLog('profession_shift_template_update', null, req.user?.username, {
+            professionKey: item.professionKey, id: item.id, name: item.name, start: item.start, end: item.end,
+            weekdays: item.weekdays, isActive: item.isActive
+        }, req.ip);
+        res.json({ success: true, data: item });
+    } catch (err) {
+        sendShiftTemplateFailure(res, err, 'PUT /hr/professions/:professionKey/shift-templates/:templateId error');
+    }
+});
+
 router.get('/checklists/dashboard', async (req, res) => {
     try {
         const dashboard = await loadProfessionChecklistDashboard(pool, req.query || {});
@@ -3987,6 +4036,7 @@ router.get('/staff', async (req, res) => {
                      WHERE ep.staff_id = staff.id AND ep.is_active = true AND u.is_active = true
                      ORDER BY ep.id DESC LIMIT 1) AS profile_avatar_url,
                     telegram_id, telegram_username, color, contract_type, skills,
+                    COALESCE(show_in_schedule, true) AS show_in_schedule,
                     is_freelance, unique_person_key, hr_pool_status, blacklist_reason, blacklisted_at,
                     termination_date, termination_reason, termination_recorded_at, termination_recorded_by,
                     (EXISTS(SELECT 1 FROM staff_face_descriptors sfd WHERE sfd.staff_id = staff.id)) AS has_face_descriptor,
@@ -4169,6 +4219,7 @@ router.get('/staff/:id', async (req, res) => {
                      WHERE ep.staff_id = staff.id AND ep.is_active = true AND u.is_active = true
                      ORDER BY ep.id DESC LIMIT 1) AS profile_avatar_url,
                     telegram_id, telegram_username, color, contract_type, skills,
+                    COALESCE(show_in_schedule, true) AS show_in_schedule,
                     hr_pool_status, blacklist_reason, blacklisted_at,
                     termination_date, termination_reason, termination_recorded_at, termination_recorded_by,
                     CASE WHEN name = family_name || ' ' || given_name THEN family_name END AS family_name,
@@ -5201,8 +5252,14 @@ router.put('/staff/:id', requireHrManage, readStaffPhotoUpload, async (req, res)
             address: hasBodyField('address'),
             company_structure_node_id: hasBodyField('company_structure_node_id') || hasBodyField('companyStructureNodeId'),
             hr_pool_status: hasBodyField('hr_pool_status'),
-            blacklist_reason: hasBodyField('blacklist_reason')
+            blacklist_reason: hasBodyField('blacklist_reason'),
+            show_in_schedule: hasBodyField('show_in_schedule')
         };
+        // Г29: «Показувати в графіку». JSON sends a boolean, a multipart save (with a photo) sends 'true'/'false'.
+        const showInScheduleValue = { true: true, false: false, 'true': true, 'false': false }[String(req.body?.show_in_schedule)];
+        if (fieldPresence.show_in_schedule && typeof showInScheduleValue !== 'boolean') {
+            return invalidField('Невалідне значення «Показувати в графіку»', 'show_in_schedule');
+        }
         const requestedPoolStatus = fieldPresence.hr_pool_status ? cleanStaffText(hr_pool_status, 32) : null;
         if (fieldPresence.hr_pool_status && !['core', 'reserve', 'blacklisted'].includes(requestedPoolStatus)) {
             return invalidField('Невалідний статус пулу', 'hr_pool_status');
@@ -5211,7 +5268,8 @@ router.put('/staff/:id', requireHrManage, readStaffPhotoUpload, async (req, res)
             `SELECT id, name, phone, emergency_contact, emergency_phone, role_type,
                     COALESCE(secondary_professions, '[]'::jsonb) AS secondary_professions,
                     hourly_rate, COALESCE(rate_unit, 'hour') AS rate_unit, company_structure_node_id, birth_date, hire_date, photo_url, address, notes, telegram_id, telegram_username,
-                    contract_type, skills, hr_pool_status, blacklist_reason, blacklisted_at, position, xmin::text AS profile_revision
+                    contract_type, skills, hr_pool_status, blacklist_reason, blacklisted_at, position,
+                    COALESCE(show_in_schedule, true) AS show_in_schedule, xmin::text AS profile_revision
              FROM staff
              WHERE id = $1`,
             [req.params.id]
@@ -5357,6 +5415,7 @@ router.put('/staff/:id', requireHrManage, readStaffPhotoUpload, async (req, res)
         } else if (fieldPresence.blacklist_reason) {
             queueStaffUpdate('blacklist_reason', textOrNull(blacklist_reason));
         }
+        if (fieldPresence.show_in_schedule) queueStaffUpdate('show_in_schedule', showInScheduleValue);
         if (hasSecondaryProfessions) {
             queueStaffUpdate('secondary_professions', JSON.stringify(professionValidation.secondaryProfessions || []), '::jsonb');
         }
@@ -5431,7 +5490,7 @@ router.put('/staff/:id', requireHrManage, readStaffPhotoUpload, async (req, res)
         const changedFields = [
             'name', 'position', 'phone', 'emergency_contact', 'emergency_phone', 'role_type', 'secondary_professions',
             'hourly_rate', 'rate_unit', 'company_structure_node_id', 'birth_date', 'photo_url', 'address', 'notes', 'telegram_id', 'telegram_username',
-            'contract_type', 'skills', 'hr_pool_status', 'blacklist_reason', 'blacklisted_at'
+            'contract_type', 'skills', 'hr_pool_status', 'blacklist_reason', 'blacklisted_at', 'show_in_schedule'
         ];
         const changes = buildStaffProfileChanges(beforeStaff, result.rows[0], changedFields);
         if (hasProfessionRates && !auditValuesEqual(beforeRateRows, afterRateRows)) {

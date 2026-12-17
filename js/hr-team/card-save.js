@@ -31,7 +31,8 @@ function buildStaffMainPayload() {
         emergency_contact: document.getElementById('editEmergencyContact')?.value || null,
         emergency_phone: document.getElementById('editEmergencyPhone')?.value || null,
         telegram_id: document.getElementById('editTelegramId')?.value || null,
-        telegram_username: document.getElementById('editTelegramUsername')?.value || null
+        telegram_username: document.getElementById('editTelegramUsername')?.value || null,
+        show_in_schedule: document.getElementById('editShowInSchedule')?.checked !== false
     };
 }
 
@@ -63,7 +64,8 @@ const STAFF_MAIN_PAYLOAD_FIELDS = {
     emergency_contact: ['editEmergencyContact'],
     emergency_phone: ['editEmergencyPhone'],
     telegram_id: ['editTelegramId'],
-    telegram_username: ['editTelegramUsername']
+    telegram_username: ['editTelegramUsername'],
+    show_in_schedule: ['editShowInSchedule']
 };
 
 const STAFF_WORK_PAYLOAD_FIELDS = {
@@ -93,6 +95,7 @@ const STAFF_PROFILE_FIELD_LABELS = {
     emergency_phone: 'Телефон екстреного контакту',
     telegram_id: 'Telegram ID',
     telegram_username: 'Telegram нік',
+    show_in_schedule: 'Показувати в графіку',
     contract_type: 'Тип контракту',
     hire_date: 'Дата прийому',
     company_structure_node_id: 'Підрозділ',
@@ -120,6 +123,7 @@ const STAFF_PROFILE_FIELD_CONTROLS = {
     emergency_phone: 'editEmergencyPhone',
     telegram_id: 'editTelegramId',
     telegram_username: 'editTelegramUsername',
+    show_in_schedule: 'editShowInSchedule',
     contract_type: 'editContractType',
     hire_date: 'editHireDate',
     company_structure_node_id: 'editCompanyStructureNode',
@@ -801,6 +805,8 @@ function restoreStaffMainFields(staff) {
         const field = document.getElementById(id);
         if (field) field.value = value;
     });
+    const showInSchedule = document.getElementById('editShowInSchedule');
+    if (showInSchedule) showInSchedule.checked = staff.show_in_schedule !== false;
     const photoUrl = document.getElementById('editPhotoUrl');
     if (photoUrl) photoUrl.value = staff.photo_url || '';
     updateStaffPhotoPreview(staff.photo_url || '');

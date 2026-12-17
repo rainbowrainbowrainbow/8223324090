@@ -4996,10 +4996,13 @@ async function runFreelanceEntryFlow(browser, base) {
                 node.tagName === 'SUMMARY' ? !node.parentNode.open : node.getAttribute('aria-expanded') !== 'true')) {
                 await expand.click();
             }
-            const scope = page.locator(mobile ? '#scheduleDayList' : '#scheduleFreelance-animators');
+            const scope = page.locator(mobile ? '#scheduleDayList' : '#scheduleBody');
+            // Г18: on the phone one «+ Додати» opens the two choices; on the desktop «+ фріланс» sits in the department header.
+            const addMain = scope.locator('.schedule-day-add-main[aria-expanded="false"]').first();
+            if (mobile && await addMain.count()) await addMain.tap();
             const add = scope.locator(`[data-add-freelance][data-freelance-department="${group}"]`).first();
             await add.waitFor();
-            assert.equal(await scope.locator('[data-freelance-segment]').count(), 0);
+            assert.equal(await (mobile ? scope.locator('[data-freelance-segment]') : page.locator('#scheduleBody tr.schedule-freelancer-row[data-schedule-department="animators"] [data-freelance-segment]')).count(), 0);
             if (mobile) {
                 assert.ok((await add.boundingBox()).height >= 44);
                 fs.mkdirSync(OUTPUT_DIR, { recursive: true });

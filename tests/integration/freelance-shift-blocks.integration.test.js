@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
-const { test } = require('node:test');
+const { after, before, test } = require('node:test');
 const { Pool } = require('pg');
 const { assertSafeTestDatabaseUrl } = require('../../scripts/test-db-safety');
 const { loadHrShiftDayPlan, saveHrShiftDayPlan } = require('../../services/hrShiftSegments');
@@ -20,6 +20,22 @@ const {
     agreeFreelanceSegmentTerms, confirmFreelanceAttendance, insertFreelanceRateVersion,
     listFreelanceSettlement, listFreelanceWorkDay, prepareFreelanceReassignment, writeFreelanceMovement
 } = require('../../services/hrFreelanceWork');
+const { disableScheduleDayLock } = require('../helpers/scheduleDayLockOff');
+
+// These fixtures plan fixed November 2026 days, which are past now; the past-day lock (Г21) has its own tests.
+if (process.env.RUN_FREELANCE_SHIFT_INTEGRATION === 'true') {
+    let lockPool = null;
+    let restoreDayLock = null;
+    before(async () => {
+        const target = assertSafeTestDatabaseUrl(process.env.TEST_DATABASE_URL);
+        lockPool = new Pool({ connectionString: target.url.toString(), ssl: false });
+        restoreDayLock = await disableScheduleDayLock(lockPool, 'freelance_qa_operator');
+    });
+    after(async () => {
+        if (restoreDayLock) await restoreDayLock();
+        if (lockPool) await lockPool.end();
+    });
+}
 
 test('schedule creation keeps a custom fixed amount on the added block only', {
     skip: process.env.RUN_FREELANCE_SHIFT_INTEGRATION !== 'true'

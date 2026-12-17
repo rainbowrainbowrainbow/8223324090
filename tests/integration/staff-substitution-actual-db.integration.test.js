@@ -9,18 +9,7 @@ const enabled = process.env.RUN_SUBSTITUTION_ACTUAL_DB === 'true';
 const { authRequest } = require('../helpers');
 const { createParkWorkFixture } = require('../helpers/park-work-app-fixture');
 
-// Turns «Закривати минулі дні» off in this process and returns a restore of the previous setting.
-async function disableScheduleDayLock(db) {
-    const { SCHEDULE_DAY_LOCK_SETTINGS_KEY, saveScheduleDayLockSettings } = require('../../services/scheduleDayLock');
-    const { settingsCache } = require('../../services/cache');
-    const previous = (await db.query('SELECT value FROM settings WHERE key=$1', [SCHEDULE_DAY_LOCK_SETTINGS_KEY])).rows[0];
-    await saveScheduleDayLockSettings(db, { enabled: false }, 'substitution_qa_operator');
-    return async () => {
-        if (previous) await db.query('UPDATE settings SET value=$2 WHERE key=$1', [SCHEDULE_DAY_LOCK_SETTINGS_KEY, previous.value]);
-        else await db.query('DELETE FROM settings WHERE key=$1', [SCHEDULE_DAY_LOCK_SETTINGS_KEY]);
-        settingsCache.invalidate(SCHEDULE_DAY_LOCK_SETTINGS_KEY);
-    };
-}
+const { disableScheduleDayLock } = require('../helpers/scheduleDayLockOff');
 
 async function removeOwnedParkFixture(db, fixture) {
     const client = await db.connect();

@@ -226,3 +226,16 @@ describe('chat reliable send routes', () => {
         assert.doesNotMatch(source, /guardian\.(preCheckMessage|processMessage)/);
     });
 });
+
+describe('chat pilot list', () => {
+    const { isChatPilotUser, PILOT_LOGINS } = require('../config/chatPilot');
+
+    it('lists the QA test accounts and matches logins trimmed and case-insensitively', () => {
+        for (const login of ['codex_verifier', 'codex.qa', 'test.manager', 'test.animator', 'test.accountant', 'test.admin']) {
+            assert.ok(PILOT_LOGINS.includes(login), login);
+        }
+        assert.equal(isChatPilotUser({ username: '  Codex.QA ' }), true);
+        assert.equal(isChatPilotUser({ username: 'regular.staff' }), false);
+        assert.equal(isChatPilotUser({}), false);
+    });
+});

@@ -5610,6 +5610,27 @@ body.dark-mode .chat-gif-search {
     pointer-events: none;
 }
 
+.chat-failed-bar {
+    flex-wrap: wrap;
+}
+
+.chat-failed-text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* Send state under an outbox bubble (pilot users only) */
+.chat-send-state {
+    margin-top: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--chat-text-muted);
+}
+
+.chat-send-state.is-sent {
+    color: var(--success, #16a34a);
+}
+
 /* Video messages: a tap-to-play card, then the native player */
 .chat-video-attachment {
     position: relative;

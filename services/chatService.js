@@ -38,7 +38,9 @@ function mapMessageRow(row) {
         metadata: row.metadata ? (typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata) : null,
         threadRootId: row.thread_root_id || null,
         threadReplyCount: row.thread_reply_count || 0,
-        expiresAt: row.expires_at || null
+        expiresAt: row.expires_at || null,
+        // Lets the sender's outbox match the socket echo to its pending bubble.
+        clientMessageId: row.client_message_id || null
     };
 }
 

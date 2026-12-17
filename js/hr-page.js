@@ -5875,10 +5875,19 @@ let professionShiftTemplatesSeq = 0;
 function professionShiftTemplateFieldsHtml(template = {}, idPrefix = 'new') {
     const weekdays = new Set(Array.isArray(template.weekdays) && template.weekdays.length ? template.weekdays : [1, 2, 3, 4, 5, 6, 7]);
     const id = `professionShiftTemplate-${idPrefix}`;
+    const fixedShare = template.payMode === 'fixed_share';
+    const share = Number(template.payShare) > 0 ? template.payShare : 0.5;
     return `<div class="hr-shift-template-fields">
         <label for="${id}-name">Назва<input type="text" id="${id}-name" maxlength="80" value="${escapeHtml(template.name || '')}" placeholder="Напр. Вечірня" data-shift-template-name></label>
         <label for="${id}-start">Початок<input type="time" id="${id}-start" value="${escapeHtml(template.start || '')}" data-shift-template-start></label>
         <label for="${id}-end">Кінець<input type="time" id="${id}-end" value="${escapeHtml(template.end || '')}" data-shift-template-end></label>
+    </div>
+    <div class="hr-shift-template-fields hr-shift-template-pay">
+        <label for="${id}-pay-mode">Оплата<select id="${id}-pay-mode" data-shift-template-pay-mode>
+            <option value="hourly"${fixedShare ? '' : ' selected'}>Погодинно</option>
+            <option value="fixed_share"${fixedShare ? ' selected' : ''}>Частка денної ставки</option>
+        </select></label>
+        <label for="${id}-pay-share"${fixedShare ? '' : ' hidden'} data-shift-template-share-label>Частка (0,05–1)<input type="number" id="${id}-pay-share" min="0.05" max="1" step="0.05" value="${escapeHtml(String(share))}" data-shift-template-pay-share></label>
     </div>
     <div class="hr-shift-template-days" role="group" aria-label="Дні тижня">
         ${SHIFT_TEMPLATE_WEEKDAYS.map(([day, label]) => `<label class="hr-shift-template-day"><input type="checkbox" value="${day}" data-shift-template-day${weekdays.has(day) ? ' checked' : ''}><span>${label}</span></label>`).join('')}
@@ -5890,8 +5899,16 @@ function readProfessionShiftTemplateDraft(root) {
         name: root.querySelector('[data-shift-template-name]')?.value.trim() || '',
         start: root.querySelector('[data-shift-template-start]')?.value || '',
         end: root.querySelector('[data-shift-template-end]')?.value || '',
-        weekdays: Array.from(root.querySelectorAll('[data-shift-template-day]:checked')).map(input => Number(input.value))
+        weekdays: Array.from(root.querySelectorAll('[data-shift-template-day]:checked')).map(input => Number(input.value)),
+        payMode: root.querySelector('[data-shift-template-pay-mode]')?.value === 'fixed_share' ? 'fixed_share' : 'hourly',
+        payShare: Number(String(root.querySelector('[data-shift-template-pay-share]')?.value || '').replace(',', '.'))
     };
+}
+
+// Г20: «Вечірня = 0,5» pays half of the fixed day rate, not half of the hourly rate.
+function professionShiftTemplatePayLabel(item = {}) {
+    if (item.payMode !== 'fixed_share' || !(Number(item.payShare) > 0)) return 'погодинно';
+    return `${String(Number(item.payShare)).replace('.', ',')} денної ставки`;
 }
 
 function validateProfessionShiftTemplateDraft(draft) {
@@ -5899,6 +5916,9 @@ function validateProfessionShiftTemplateDraft(draft) {
     if (!draft.start || !draft.end) return 'Вкажіть початок і кінець зміни.';
     if (draft.start === draft.end) return 'Початок і кінець зміни мають відрізнятися.';
     if (!draft.weekdays.length) return 'Виберіть хоча б один день тижня.';
+    if (draft.payMode === 'fixed_share' && !(draft.payShare > 0 && draft.payShare <= 1)) {
+        return 'Частка денної ставки має бути більшою за 0 і не більшою за 1.';
+    }
     return '';
 }
 
@@ -5944,7 +5964,7 @@ function renderProfessionShiftTemplates() {
     }
     root.innerHTML = state.items.map(item => {
         const archived = item.isActive === false;
-        const summary = `<p class="hr-shift-template-summary"><strong>${escapeHtml(item.name)}</strong> · ${escapeHtml(item.start)}–${escapeHtml(item.end)} · ${escapeHtml(professionShiftTemplateDaysLabel(item.weekdays))}${archived ? ' · <span class="hr-shift-template-off">вимкнено</span>' : ''}</p>`;
+        const summary = `<p class="hr-shift-template-summary"><strong>${escapeHtml(item.name)}</strong> · ${escapeHtml(item.start)}–${escapeHtml(item.end)} · ${escapeHtml(professionShiftTemplateDaysLabel(item.weekdays))} · ${escapeHtml(professionShiftTemplatePayLabel(item))}${archived ? ' · <span class="hr-shift-template-off">вимкнено</span>' : ''}</p>`;
         if (!editable) return `<article class="hr-shift-template-row${archived ? ' is-archived' : ''}" data-shift-template-id="${item.id}">${summary}</article>`;
         return `<article class="hr-shift-template-row${archived ? ' is-archived' : ''}" data-shift-template-id="${item.id}">
             ${summary}
@@ -6037,6 +6057,12 @@ function bindProfessionShiftTemplateEditor() {
     if (!panel || panel.dataset.bound === 'true') return;
     panel.dataset.bound = 'true';
     document.getElementById('professionShiftTemplateAddButton')?.addEventListener('click', addProfessionShiftTemplate);
+    panel.addEventListener('change', event => {
+        const select = event.target.closest('[data-shift-template-pay-mode]');
+        if (!select) return;
+        const label = select.closest('.hr-shift-template-pay')?.querySelector('[data-shift-template-share-label]');
+        if (label) label.hidden = select.value !== 'fixed_share';
+    });
     document.getElementById('professionShiftTemplates')?.addEventListener('click', event => {
         const button = event.target.closest('[data-shift-template-action]');
         if (button) handleProfessionShiftTemplateAction(button);

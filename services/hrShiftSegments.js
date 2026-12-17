@@ -552,9 +552,27 @@ function normalizeSegment(segment = {}, segmentIndex = 0, options = {}) {
             'Фріланс-блок не підтримує додаткові оплачувані ролі', { segmentIndex });
     }
 
+    // Optional link to the profession shift template the block was picked from
+    // (migration 475). Omitted keeps the stored link while the times are unchanged;
+    // an explicit null clears it, so a hand-edited block is paid hourly again.
+    const hasTemplateField = hasOwn(segment, 'shiftTemplateId') || hasOwn(segment, 'shift_template_id');
+    let shiftTemplateId;
+    if (hasTemplateField) {
+        const rawTemplateId = hasOwn(segment, 'shiftTemplateId') ? segment.shiftTemplateId : segment.shift_template_id;
+        if (rawTemplateId === null || rawTemplateId === undefined || rawTemplateId === '') {
+            shiftTemplateId = null;
+        } else {
+            shiftTemplateId = Number(rawTemplateId);
+            if (!Number.isInteger(shiftTemplateId) || shiftTemplateId <= 0) {
+                fail('HR_SHIFT_SEGMENT_TEMPLATE_INVALID', 'Некоректний шаблон зміни у сегменті', { segmentIndex });
+            }
+        }
+    }
+
     return {
         id: normalizeSegmentId(segment.id),
         ...(hasWorkMode ? { workMode } : {}),
+        ...(hasTemplateField ? { shiftTemplateId } : {}),
         professionKey,
         shiftStart,
         shiftEnd,
@@ -1406,6 +1424,7 @@ function segmentPayloadFromRow(row = {}) {
         } : {}),
         breakMinutes: row.break_minutes,
         note: row.notes,
+        shiftTemplateId: row.shift_template_id == null ? null : Number(row.shift_template_id),
         additionalProfessionKeys: row.additional_profession_keys || []
     };
     if (hasOwn(row, 'additional_roles') || hasOwn(row, 'additionalRoles')) {
@@ -1487,6 +1506,50 @@ async function loadHrShiftDayPlan(db, input = {}, options = {}) {
 function assertDbClient(client) {
     if (!client || typeof client.query !== 'function') {
         fail('HR_SHIFT_PLAN_DB_CLIENT_REQUIRED', 'Потрібен PostgreSQL client усередині відкритої транзакції', {}, 500);
+    }
+}
+
+/**
+ * A segment may point at a profession shift template only when the template
+ * belongs to the segment's own profession and is active. A template that was
+ * deactivated later stays valid for a segment that already carries it. The link
+ * survives only while the block still has the template's own start and end.
+ */
+async function assertSegmentShiftTemplates(client, segments, existingRows = []) {
+    const requested = segments.filter(segment => segment.shiftTemplateId != null);
+    if (!requested.length) return;
+    const ids = [...new Set(requested.map(segment => segment.shiftTemplateId))];
+    const found = await client.query(
+        'SELECT id, profession_key, is_active, start_time, end_time FROM profession_shift_templates WHERE id = ANY($1::bigint[])',
+        [ids]
+    );
+    const byId = new Map(found.rows.map(row => [Number(row.id), row]));
+    const alreadyLinked = new Set(existingRows
+        .filter(row => row.shift_template_id != null)
+        .map(row => Number(row.shift_template_id)));
+    for (const segment of requested) {
+        const template = byId.get(segment.shiftTemplateId);
+        if (!template) {
+            fail('HR_SHIFT_SEGMENT_TEMPLATE_NOT_FOUND', 'Шаблон зміни не знайдено', {
+                segmentIndex: segment.inputIndex, shiftTemplateId: segment.shiftTemplateId
+            });
+        }
+        if (normalizeProfessionKey(template.profession_key) !== segment.professionKey) {
+            fail('HR_SHIFT_SEGMENT_TEMPLATE_PROFESSION_MISMATCH', 'Шаблон зміни належить іншій професії', {
+                segmentIndex: segment.inputIndex, shiftTemplateId: segment.shiftTemplateId,
+                professionKey: segment.professionKey
+            });
+        }
+        if (template.is_active === false && !alreadyLinked.has(segment.shiftTemplateId)) {
+            fail('HR_SHIFT_SEGMENT_TEMPLATE_INACTIVE', 'Шаблон зміни вимкнено', {
+                segmentIndex: segment.inputIndex, shiftTemplateId: segment.shiftTemplateId
+            });
+        }
+        // Hand-edited times are no longer the template shift: drop the link so the block is paid hourly.
+        if (normalizeShiftTime(template.start_time) !== segment.shiftStart
+            || normalizeShiftTime(template.end_time) !== segment.shiftEnd) {
+            segment.shiftTemplateId = null;
+        }
     }
 }
 
@@ -1574,6 +1637,7 @@ async function replaceHrShiftSegments(client, hrShiftId, plan, options = {}) {
             before: existingRows.map(segmentPayloadFromRow), after: normalizedPlan.segments
         });
     }
+    await assertSegmentShiftTemplates(client, normalizedPlan.segments, existingRows);
     // Schedule writers hold the staff row lock across validation and persistence.
     await assertNoAdjacentFreelanceOverlap(client, expectedStaffId, normalizeShiftDate(locked.rows[0].shift_date),
         normalizedPlan.segments, existingRows);
@@ -1639,7 +1703,16 @@ async function replaceHrShiftSegments(client, hrShiftId, plan, options = {}) {
         if (existing) {
             segmentId = existing.id;
             retainedIds.add(String(segmentId));
+            const planChanged = normalizeProfessionKey(existing.profession_key) !== segment.professionKey
+                || normalizeShiftTime(existing.planned_start) !== segment.shiftStart
+                || normalizeShiftTime(existing.planned_end) !== segment.shiftEnd;
+            const existingTemplateId = existing.shift_template_id == null ? null : Number(existing.shift_template_id);
+            const nextTemplateId = segment.shiftTemplateId !== undefined
+                ? segment.shiftTemplateId
+                : (planChanged ? null : existingTemplateId);
+            segment.shiftTemplateId = nextTemplateId;
             const fieldsChanged = normalizeProfessionKey(existing.profession_key) !== segment.professionKey
+                || existingTemplateId !== nextTemplateId
                 || (existing.work_mode || 'regular') !== workMode
                 || normalizeShiftTime(existing.planned_start) !== segment.shiftStart
                 || normalizeShiftTime(existing.planned_end) !== segment.shiftEnd
@@ -1659,7 +1732,8 @@ async function replaceHrShiftSegments(client, hrShiftId, plan, options = {}) {
                         sort_order = $6,
                         updated_by = $7,
                         updated_at = NOW(),
-                        work_mode = $10, start_day_offset = $11, end_day_offset = $12
+                        work_mode = $10, start_day_offset = $11, end_day_offset = $12,
+                        shift_template_id = $13
                      WHERE id = $8 AND hr_shift_id = $9`,
                     [
                         segment.professionKey,
@@ -1673,7 +1747,8 @@ async function replaceHrShiftSegments(client, hrShiftId, plan, options = {}) {
                         hrShiftId,
                         workMode,
                         segment.startDayOffset ?? null,
-                        segment.endDayOffset ?? null
+                        segment.endDayOffset ?? null,
+                        nextTemplateId
                     ]
                 );
             }
@@ -1694,9 +1769,10 @@ async function replaceHrShiftSegments(client, hrShiftId, plan, options = {}) {
             const inserted = await client.query(
                 `INSERT INTO hr_shift_segments (
                     hr_shift_id, profession_key, planned_start, planned_end,
-                    break_minutes, notes, sort_order, created_by, updated_by, work_mode, start_day_offset, end_day_offset
+                    break_minutes, notes, sort_order, created_by, updated_by, work_mode, start_day_offset, end_day_offset,
+                    shift_template_id
                  )
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12)
                  RETURNING *`,
                 [
                     hrShiftId,
@@ -1709,7 +1785,8 @@ async function replaceHrShiftSegments(client, hrShiftId, plan, options = {}) {
                     actor,
                     workMode,
                     segment.startDayOffset ?? null,
-                    segment.endDayOffset ?? null
+                    segment.endDayOffset ?? null,
+                    segment.shiftTemplateId ?? null
                 ]
             );
             segmentId = inserted.rows[0].id;
@@ -1727,7 +1804,7 @@ async function replaceHrShiftSegments(client, hrShiftId, plan, options = {}) {
                 actor
             });
         }
-        persistedSegments.push({ ...segment, id: segmentId, workMode });
+        persistedSegments.push({ ...segment, id: segmentId, workMode, shiftTemplateId: segment.shiftTemplateId ?? null });
     }
 
     const removedIds = existingRows

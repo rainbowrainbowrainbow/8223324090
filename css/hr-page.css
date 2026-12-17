@@ -8973,6 +8973,18 @@ body[data-page-group="hr"] .page-container .hr-org-chart-card #btnSaveCompanyStr
     padding: 8px 10px;
     font: inherit;
 }
+.hr-shift-template-fields select {
+    min-width: 0;
+    min-height: 40px;
+    border: 1px solid var(--gray-200);
+    border-radius: 9px;
+    background: var(--white);
+    color: var(--gray-900);
+    padding: 8px 10px;
+    font: inherit;
+}
+.hr-shift-template-pay { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.hr-shift-template-pay label[hidden] { display: none; }
 .hr-shift-template-days { display: flex; flex-wrap: wrap; gap: 6px; }
 .hr-shift-template-day { position: relative; display: inline-flex; }
 .hr-shift-template-day input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
@@ -8994,12 +9006,13 @@ body[data-page-group="hr"] .page-container .hr-org-chart-card #btnSaveCompanyStr
 .hr-shift-template-actions .is-danger { color: var(--danger-600); }
 body.dark-mode .hr-shift-template-row { background: var(--surface, #1f2937); border-color: var(--border-color, #374151); }
 body.dark-mode .hr-shift-template-row.is-archived { background: transparent; }
-body.dark-mode .hr-shift-template-fields input { background: var(--input-bg, #111827); color: var(--text-primary, #f9fafb); border-color: var(--border-color, #374151); }
+body.dark-mode .hr-shift-template-fields select, body.dark-mode .hr-shift-template-fields input { background: var(--input-bg, #111827); color: var(--text-primary, #f9fafb); border-color: var(--border-color, #374151); }
 body.dark-mode .hr-shift-template-summary, body.dark-mode .hr-shift-template-add legend { color: var(--text-primary, #f9fafb); }
 body.dark-mode .hr-shift-template-day span { color: var(--text-primary, #f9fafb); border-color: var(--border-color, #4b5563); }
 @media (max-width: 640px) {
     .hr-shift-template-fields { grid-template-columns: 1fr 1fr; }
     .hr-shift-template-fields label:first-child { grid-column: 1 / -1; }
+    .hr-shift-template-pay { grid-template-columns: 1fr; }
     .hr-shift-template-actions { justify-content: stretch; }
     .hr-shift-template-actions button { flex: 1 1 auto; min-height: 44px; }
 }

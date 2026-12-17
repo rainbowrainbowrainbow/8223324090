@@ -53,7 +53,8 @@ test('Г13: payload validation rejects empty names, equal times and no days', ()
     // Partial update keeps the current values.
     const current = { name: 'Вечірня', start: '15:30', end: '20:00', weekdays: [6, 7], sortOrder: 5, isActive: true };
     assert.deepEqual(normalizeShiftTemplatePayload({ isActive: false }, current),
-        { name: 'Вечірня', start: '15:30', end: '20:00', weekdays: [6, 7], sortOrder: 5, isActive: false });
+        { name: 'Вечірня', start: '15:30', end: '20:00', weekdays: [6, 7], sortOrder: 5, isActive: false,
+            payMode: 'hourly', payShare: null });
 });
 
 test('Г13: active templates are grouped by profession and filtered by key', async () => {
@@ -64,7 +65,7 @@ test('Г13: active templates are grouped by profession and filtered by key', asy
     assert.deepEqual(Object.keys(byProfession).sort(), ['waiter', 'wardrobe']);
     assert.deepEqual(byProfession.waiter[0], {
         id: 7, professionKey: 'waiter', name: 'Вечірня', start: '15:30', end: '20:00',
-        weekdays: [1, 2, 3, 4, 5, 6, 7], sortOrder: 100, isActive: true
+        weekdays: [1, 2, 3, 4, 5, 6, 7], sortOrder: 100, isActive: true, payMode: 'hourly', payShare: null
     });
     assert.deepEqual(await loadActiveShiftTemplatesByProfession(fakeDb(() => { throw new Error('no query'); }), []), {});
 });
@@ -92,7 +93,7 @@ test('Г13: create checks the profession, the limit and maps duplicates to 409',
     });
     const created = await createProfessionShiftTemplate(ok, 'waiter', { name: 'Ранкова', start: '9:00', end: '13:00', weekdays: [7, 6] }, 'tester');
     const insert = ok.calls.find(call => /INSERT/.test(call.sql));
-    assert.deepEqual(insert.params, ['waiter', 'Ранкова', '09:00', '13:00', [6, 7], 100, true, 'tester']);
+    assert.deepEqual(insert.params, ['waiter', 'Ранкова', '09:00', '13:00', [6, 7], 100, true, 'hourly', null, 'tester']);
     assert.equal(created.id, 9);
 });
 

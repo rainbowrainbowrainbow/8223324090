@@ -595,6 +595,7 @@ function copyableDayPlanPayload(loadedPlan) {
             endDayOffset: segment.endDayOffset,
             breakMinutes: segment.breakMinutes,
             note: segment.note,
+            shiftTemplateId: segment.shiftTemplateId ?? null,
             additionalRoles: (segment.additionalRoles || []).map(role => ({ ...role })),
             additionalProfessionKeys: [...(segment.additionalProfessionKeys || [])],
             paidAdditionalProfessionKeys: [...(segment.paidAdditionalProfessionKeys || [])]
@@ -646,6 +647,7 @@ function scheduleEntryWithDayPlan(entry, plan = null) {
             endDayOffset: segment.endDayOffset,
             breakMinutes: segment.breakMinutes,
             note: segment.note,
+            shiftTemplateId: segment.shiftTemplateId ?? null,
             additionalRoles: (segment.additionalRoles || []).map(role => ({
                 ...role,
                 countsAsPhysicalTime: false
@@ -892,6 +894,7 @@ router.get('/schedule', requireStaffScheduleRead, async (req, res) => {
                                 'endDayOffset', hss.end_day_offset,
                                 'breakMinutes', hss.break_minutes,
                                 'note', hss.notes,
+                                'shiftTemplateId', hss.shift_template_id,
                                 'additionalRoles', COALESCE((
                                     SELECT jsonb_agg(
                                         jsonb_build_object(

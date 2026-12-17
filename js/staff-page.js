@@ -718,6 +718,8 @@ function normalizeScheduleSegmentForUi(segment = {}, fallbackProfessionKey = '',
         endDayOffset: segment.endDayOffset ?? segment.end_day_offset ?? undefined,
         breakMinutes: Math.max(0, Number.parseInt(segment.breakMinutes ?? segment.break_minutes ?? 0, 10) || 0),
         note: String(segment.note ?? segment.notes ?? '').trim(),
+        shiftTemplateId: Number(segment.shiftTemplateId ?? segment.shift_template_id) > 0
+            ? Number(segment.shiftTemplateId ?? segment.shift_template_id) : null,
         additionalRoles,
         additionalProfessionKeys: [...new Set(additionalProfessionKeys)]
     };
@@ -5683,6 +5685,12 @@ function syncScheduleRolePills(form) {
     });
 }
 
+// Г20: a fixed-share template is paid as a share of the day rate; show it next to the hours.
+function scheduleTemplatePayHint(template = {}) {
+    if (template.payMode !== 'fixed_share' || !(Number(template.payShare) > 0)) return '';
+    return ` · ×${String(Number(template.payShare)).replace('.', ',')}`;
+}
+
 function openScheduleTemplateMenu(anchor, templates, onPick) {
     const container = anchor.closest('[data-quick-templates]');
     if (!container) return;
@@ -5707,7 +5715,7 @@ function openScheduleTemplateMenu(anchor, templates, onPick) {
         const name = document.createElement('strong');
         name.textContent = template.name;
         const time = document.createElement('span');
-        time.textContent = scheduleShortTimeRange(template.start, template.end);
+        time.textContent = scheduleShortTimeRange(template.start, template.end) + scheduleTemplatePayHint(template);
         option.append(name, time);
         option.onclick = () => {
             close(false);
@@ -5783,6 +5791,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
     };
     expandList(!fixed && !disclosure);
     let hoursEdited = false;
+    let pickedTemplateId = null; // Г20: the shift template the hours came from; cleared when the hours are typed by hand
     let quickStatus = '';
     let offConfirmArmed = '';
     const { shiftStart: startInput, shiftEnd: endInput } = form.elements;
@@ -5806,6 +5815,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
         input.setCustomValidity('');
         input.oninput = () => {
             hoursEdited = true;
+            pickedTemplateId = null;
             input.setCustomValidity('');
             updateNightHint();
         };
@@ -6166,7 +6176,11 @@ async function chooseFreelanceStaff(button, fixed = null) {
             ...(hoursEdited && segments[index]?.startDayOffset != null && {
                 endDayOffset: segments[index].startDayOffset + Number(shiftEnd < shiftStart)
             }),
-            workMode: mode.value, professionKey, shiftStart, shiftEnd
+            workMode: mode.value, professionKey, shiftStart, shiftEnd,
+            // Г20: a picked template keeps its pay rule; hand-typed or changed hours are plain hourly.
+            shiftTemplateId: pickedTemplateId
+                || (!hoursEdited && segments[index]?.shiftStart === shiftStart && segments[index]?.shiftEnd === shiftEnd
+                    ? segments[index]?.shiftTemplateId ?? null : null)
         }, professionKey, { date });
         const bounds = scheduleSegmentAbsoluteBounds(segment);
         if (!bounds || segment.shiftStart === segment.shiftEnd) {
@@ -6317,10 +6331,11 @@ async function chooseFreelanceStaff(button, fixed = null) {
                 const offGroup = document.createElement('span');
                 offGroup.className = 'schedule-quick-off';
                 offGroup.append(offChip, offTypeSelect);
-                const applyHours = (shiftStart, shiftEnd) => {
+                const applyHours = (shiftStart, shiftEnd, templateId = null) => {
                     startInput.value = shiftStart;
                     endInput.value = shiftEnd;
                     hoursEdited = true;
+                    pickedTemplateId = templateId;
                     updateNightHint();
                     quickSubmit();
                 };
@@ -6334,9 +6349,9 @@ async function chooseFreelanceStaff(button, fixed = null) {
                 const shiftTemplates = scheduleShiftTemplatesForCell(role, fixedDate);
                 if (shiftTemplates.length) {
                     const only = shiftTemplates.length === 1 ? shiftTemplates[0] : null;
-                    const pick = template => applyHours(template.start, template.end);
+                    const pick = template => applyHours(template.start, template.end, template.id);
                     const customChip = chip('Кастомна зміна', only
-                        ? `${only.name} · ${scheduleShortTimeRange(only.start, only.end)}`
+                        ? `${only.name} · ${scheduleShortTimeRange(only.start, only.end)}${scheduleTemplatePayHint(only)}`
                         : `${shiftTemplates.length} ${scheduleUkPlural(shiftTemplates.length, 'шаблон', 'шаблони', 'шаблонів')}`,
                     () => {
                         if (only) pick(only);

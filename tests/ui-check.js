@@ -2142,6 +2142,8 @@ checkPage('staff.html', (doc, html) => {
         && staffScheduleRenderBlock.includes('id="scheduleFreelanceAdd-${deptKey}"')
         && !staffScheduleRenderBlock.includes('data-freelance-toggle')
         && staffCode.includes('function renderFreelancerRows(')
+        && staffCode.includes('const renderFreelanceTemplates = (candidate, professionKey)')
+        && staffCode.includes('scheduleShiftTemplatesForCell(professionKey, dateInput.value || fixedDate)')
         && staffCode.includes('function buildScheduleDayAddControl(')
         && !staffCode.includes('function renderFreelanceScheduleRow(')
         && staffPagesCss.includes('.schedule-freelancer-badge')

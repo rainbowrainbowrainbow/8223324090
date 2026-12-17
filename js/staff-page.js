@@ -5782,6 +5782,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
     blockHint.hidden = templates.hidden = true;
     blockHint.textContent = '';
     templates.replaceChildren();
+    templates.setAttribute('aria-label', 'Швидкий вибір — зберігає одним натиском');
     const updateNightHint = () => {
         const date = fixed?.date || button.dataset.freelanceDate || form.elements.date.value;
         nightHint.textContent = scheduleNightHintText(date, normalizeSchedulePlanTimeInput(startInput), normalizeSchedulePlanTimeInput(endInput));
@@ -5905,6 +5906,40 @@ async function chooseFreelanceStaff(button, fixed = null) {
                 }
             }
         }
+        renderFreelanceTemplates(candidate, profession.value || candidate?.professionKey);
+    };
+    // Г17: the profession's named shifts fill the hours of a freelance shift (D's templates, Г13).
+    // A chip only fills Початок/Завершення; the shift is still saved with the normal button.
+    const renderFreelanceTemplates = (candidate, professionKey) => {
+        if (mode.value !== 'freelance' || original) return;
+        const list = candidate ? scheduleShiftTemplatesForCell(professionKey, dateInput.value || fixedDate) : [];
+        if (!list.length) {
+            templates.replaceChildren();
+            templates.hidden = true;
+            return;
+        }
+        templates.setAttribute('aria-label', 'Шаблони зміни · ' + professionLabel(professionKey));
+        templates.replaceChildren(...list.map(template => {
+            const chipButton = document.createElement('button');
+            chipButton.type = 'button';
+            chipButton.className = 'schedule-quick-template is-template';
+            const main = document.createElement('strong');
+            main.textContent = template.name;
+            const small = document.createElement('small');
+            small.textContent = scheduleShortTimeRange(template.start, template.end);
+            chipButton.append(main, small);
+            chipButton.setAttribute('aria-label', template.name + ', ' + small.textContent);
+            chipButton.onclick = () => {
+                if (saving) return;
+                startInput.value = template.start;
+                endInput.value = template.end;
+                hoursEdited = true;
+                updateNightHint();
+                endInput.focus({ preventScroll: true });
+            };
+            return chipButton;
+        }));
+        templates.hidden = false;
     };
     if (!pinned) form.elements.profession.onchange = updateSelection;
     dateInput.onchange = () => { validateDate(); updateSelection(); };

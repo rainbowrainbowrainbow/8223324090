@@ -257,7 +257,7 @@ test('brush markup: phone pencil, bottom strip and a disabled «Відкрити
     assert.match(shell, /class="schedule-brush-strip" data-brush-strip role="group"[^>]*hidden><\/div>/);
     assert.match(shell, /data-marker-unlock disabled aria-disabled="true"[^>]*hidden>/);
     const toolbarCss = fs.readFileSync(path.join(root, 'css', 'staff-schedule-toolbar.css'), 'utf8');
-    assert.match(toolbarCss, /\.schedule-brush-toggle \{ display: none; \}/, 'the desktop never shows the pencil');
+    assert.match(toolbarCss, /\.schedule-toolbar-row > \.schedule-brush-toggle \{ display: none; \}/, 'the desktop never shows the pencil');
     assert.match(toolbarCss, /body\.staff-schedule-brush #scheduleWrapper \{ padding-bottom: calc\(var\(--schedule-brush-h/);
     assert.match(toolbarCss, /\.schedule-brush-chip \{[^}]*min-block-size: 44px/);
     assert.match(markerSource, /toggleScheduleBrush\(\)/);

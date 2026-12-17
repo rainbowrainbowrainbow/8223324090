@@ -1795,29 +1795,40 @@ body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-ba
 
 /* ---------- Г23 phone brush ---------- */
 
-/* The pencil exists only in the phone header; the desktop toolbar is unchanged. */
-.schedule-brush-toggle { display: none; }
+/* The pencil lives in the header row but shows only on the phone, as a floating thumb button:
+   the phone header has no free 44px slot. The desktop toolbar is unchanged. */
+body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-bar .schedule-controls .schedule-toolbar-row > .schedule-brush-toggle { display: none; }
 .schedule-brush-strip[hidden] { display: none; }
 
 body.staff-schedule-compact[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-bar .schedule-controls .schedule-toolbar-row > .schedule-brush-toggle:not([hidden]) {
-    order: 5;
+    position: fixed;
+    inset-inline-end: calc(16px + env(safe-area-inset-right, 0px));
+    inset-block-end: calc(16px + env(safe-area-inset-bottom, 0px));
+    z-index: 60;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    flex: 0 0 44px;
-    width: 44px;
-    min-width: 44px;
-    height: 44px;
-    min-height: 44px;
+    flex: none;
+    width: 56px;
+    min-width: 56px;
+    height: 56px;
+    min-height: 56px;
     padding: 0;
-    font-size: 20px;
+    border-color: var(--primary);
+    border-radius: 50%;
+    background: var(--primary);
+    color: #fff;
+    font-size: 24px;
+    box-shadow: 0 6px 18px rgb(15 23 42 / 30%);
 }
 
-body.staff-schedule-compact[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-bar .schedule-controls .schedule-toolbar-row > .schedule-brush-toggle[aria-pressed="true"] {
-    background: var(--primary);
-    border-color: var(--primary);
-    color: #fff;
-}
+body.staff-schedule-compact[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-bar .schedule-controls .schedule-toolbar-row > .schedule-brush-toggle:focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
+
+/* The strip replaces the floating pencil while the brush is open; «Готово» closes it. */
+body.staff-schedule-brush[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-bar .schedule-controls .schedule-toolbar-row > .schedule-brush-toggle { display: none; }
+
+/* Room under the last row so the floating pencil never covers it. */
+body.staff-schedule-compact:not(.staff-schedule-brush):has(#scheduleBrushBtn:not([hidden])) #scheduleWrapper { padding-bottom: 80px; }
 
 /* Brush open: the marker slot becomes a strip fixed to the bottom; the table keeps room for it. */
 body.staff-schedule-brush #scheduleMarkerSlot {
@@ -1940,7 +1951,13 @@ body.dark-mode .schedule-brush-chip,
 [data-theme="dark"] .schedule-brush-chip,
 body.dark-mode .schedule-brush-off-type,
 [data-theme="dark"] .schedule-brush-off-type {
-    border-color: var(--gray-600, #475569);
+    border-color: var(--border-color, rgb(255 255 255 / 12%));
     background: var(--surface, #1e293b);
-    color: var(--gray-100, #f1f5f9);
+}
+
+body.dark-mode .schedule-brush-chip[aria-pressed="true"],
+[data-theme="dark"] .schedule-brush-chip[aria-pressed="true"] {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: #fff;
 }

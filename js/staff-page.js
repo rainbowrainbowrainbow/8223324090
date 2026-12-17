@@ -11340,6 +11340,12 @@ function exitScheduleMarkerMode() {
     ScheduleMarkerState.changed = 0;
     ScheduleMarkerState.rowProfessions = {};
     setScheduleMarker('');
+    // «Готово» disappears with the strip: hand focus back to the pencil on the phone.
+    if (!document.body.classList.contains('staff-schedule-compact')) return;
+    requestAnimationFrame(() => {
+        const pencil = document.getElementById('scheduleBrushBtn');
+        if (pencil && !pencil.hidden) pencil.focus({ preventScroll: true });
+    });
 }
 
 // Г23: the pencil and «Ще → Маркер змін» open and close the same phone brush.

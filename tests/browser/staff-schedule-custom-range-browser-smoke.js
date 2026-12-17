@@ -4674,6 +4674,7 @@ async function runMobileFlow(browser, base, viewport = { width: 390, height: 844
         assert.match(await page.locator('#schPlanSummary').innerText(), /10 год/, `${label} simultaneous role does not add paid time`);
         await expandDayPeriod(page, 1);
         await page.locator('#schSegmentsList .sch-segment-card').nth(1).locator('[data-segment-field="start"]').fill('15:00');
+        await openPlanNumbers(page);
         assert.match(
             await page.locator('#schPlanSummary').innerText(),
             /9 год[\s\S]*Фізичний час[\s\S]*9 год[\s\S]*Оплачувані роль-години/,

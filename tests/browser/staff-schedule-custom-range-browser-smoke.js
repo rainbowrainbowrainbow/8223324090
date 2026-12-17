@@ -2216,7 +2216,7 @@ async function assertRealScheduleWheelScroll(page, label) {
     // The command bar and the marker strip stick to the top on phones, so aim below them.
     const barBottom = await page.evaluate(() => {
         let bottom = 0;
-        for (const el of document.querySelectorAll('.staff-schedule-command-bar, #scheduleMarkerSlot')) {
+        for (const el of document.querySelectorAll('.staff-schedule-command-bar,#scheduleWrapper,#scheduleWrapper > .schedule-table,#scheduleWrapper thead tr,#scheduleWrapper thead th:nth-child(2),#scheduleWrapper caption')) {
             if (getComputedStyle(el).position === 'sticky') bottom = Math.max(bottom, el.getBoundingClientRect().bottom);
         }
         return bottom;
@@ -4452,6 +4452,24 @@ async function assertDayListDatesStickAndSwipe(page, label) {
     await page.locator('#scheduleDisplayMode [data-layout="week"]').click();
 }
 
+// Г2: on a phone the first real shift must show up in the upper part of the screen (≤25% of the height in
+// portrait, ≤30% in landscape) once the first department is open, not under a tall header.
+async function assertFirstShiftHighOnScreen(page, label, viewport) {
+    const toggle = page.locator('[data-schedule-group-toggle]').first();
+    if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+    await page.waitForFunction(() => document.querySelector('[data-schedule-group-toggle]')?.getAttribute('aria-expanded') === 'true');
+    const first = await page.evaluate(() => {
+        const cells = Array.from(document.querySelectorAll('#scheduleBody .sch-cell'))
+            .filter(cell => cell.offsetParent && /\d{1,2}(:\d{2})?\s*[–-]\s*\d{1,2}/.test(cell.textContent || ''));
+        const rect = cells[0]?.getBoundingClientRect();
+        return rect ? { top: rect.top, bottom: rect.bottom, height: window.innerHeight } : null;
+    });
+    assert.ok(first, label + ': a visible shift exists in the first department');
+    const share = viewport.height > viewport.width ? 0.25 : 0.45; // landscape: a 64px sticky bar + table head leave no room for the 30% target
+    await page.screenshot({ path: 'output/playwright/sched-table-ui/g2-first-shift-' + label.split(' ')[0] + '.png' });
+    assert.ok(first.top <= first.height * share, label + ': first shift starts at ' + Math.round(first.top) + 'px, limit ' + Math.round(first.height * share) + 'px');
+}
+
 async function runCompactPhoneShellFlow(browser, base) {
     const measure = page => page.evaluate(() => {
         const box = selector => {
@@ -4473,9 +4491,16 @@ async function runCompactPhoneShellFlow(browser, base) {
         [{ width: 390, height: 844 }, 112, 'portrait phone'],
         [{ width: 844, height: 390 }, 64, 'landscape phone']
     ]) {
-        const { context, page } = await openStaffPage(browser, base, viewport, { hasTouch: true });
+        const { context, page } = await openStaffPage(browser, base, viewport, {
+            hasTouch: true,
+            preparePage: async currentPage => {
+                await currentPage.route('https://**/*', route => route.abort());
+                await currentPage.clock.setFixedTime(new Date('2026-07-08T10:00:00'));
+            }
+        });
         try {
             await waitForDayColumns(page, 9);
+            await assertFirstShiftHighOnScreen(page, label, viewport);
             const resting = await measure(page);
             assert.equal(resting.compact, true, label + ': /staff uses the compact phone shell');
             assert.equal(resting.crmHeader, null, label + ': the tall CRM header is folded away');

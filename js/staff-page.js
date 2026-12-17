@@ -4626,6 +4626,12 @@ function syncScheduleMoreMenuItems() {
     if (!menu) return;
     // Other streams append plain buttons to #staffScheduleActions; give them menu semantics.
     menu.querySelectorAll('button:not([role])').forEach(item => item.setAttribute('role', 'menuitem'));
+    const markerToggle = menu.querySelector('[data-schedule-marker-toggle]');
+    if (markerToggle) {
+        const markerBar = document.getElementById('scheduleMarkerBar');
+        markerToggle.hidden = !markerBar || markerBar.hidden;
+        markerToggle.setAttribute('aria-pressed', document.body.classList.contains('staff-schedule-marker-open') ? 'true' : 'false');
+    }
     menu.querySelectorAll('[data-schedule-more-proxy]').forEach(item => {
         const source = document.getElementById(item.dataset.scheduleMoreProxy);
         item.hidden = !source || source.hidden;
@@ -4674,6 +4680,8 @@ function bindScheduleMoreMenu() {
         setScheduleToolbarPopover(trigger, false, { restoreFocus: false });
         const proxy = item.dataset.scheduleMoreProxy;
         if (proxy) document.getElementById(proxy)?.click();
+        // Phones: the marker strip stays folded until it is asked for (it is an editing tool).
+        if (item.hasAttribute('data-schedule-marker-toggle')) document.body.classList.toggle('staff-schedule-marker-open');
     });
     document.getElementById('scheduleOcrOpenBtn')?.addEventListener('click', openScheduleOcrDialog);
     const help = document.getElementById('scheduleAttendanceHelpDialog');

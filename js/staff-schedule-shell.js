@@ -49,6 +49,7 @@
                             <div id="scheduleMoreMenu" class="schedule-more-menu" role="menu" aria-label="Ще дії графіка" hidden>
                                 <button type="button" role="menuitem" class="schedule-more-phone" data-schedule-more-proxy="todayWeekBtn">До сьогодні</button>
                                 <button type="button" role="menuitem" class="schedule-more-phone" data-schedule-more-proxy="scheduleMyRowBtn" hidden>Мій рядок</button>
+                                <button type="button" role="menuitem" class="schedule-more-compact" data-schedule-marker-toggle aria-pressed="false" hidden>Маркер змін</button>
                                 <button type="button" role="menuitem" class="schedule-more-compact" data-schedule-more-proxy="scheduleLegendBtn">Позначення в графіку</button>
                                 <button type="button" role="menuitem" class="schedule-more-compact" data-schedule-more-proxy="scheduleToggleAllGroupsBtn" hidden>Розгорнути / згорнути всі відділи</button>
                                 <button type="button" role="menuitem" class="schedule-more-compact" data-schedule-more-proxy="logoutBtn">Вийти з CRM</button>

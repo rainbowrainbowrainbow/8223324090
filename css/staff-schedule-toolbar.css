@@ -1670,6 +1670,9 @@ body.staff-schedule-compact[data-page-group="hr"] .staff-schedule-command-bar.st
 .schedule-marker-hint { display: none; }
 .schedule-marker-text { font-weight: inherit; }
 
+/* Phone: the strip is an editing tool, folded until «Ще → Маркер змін» opens it (keeps the first shift high). */
+body.staff-schedule-compact:not(.staff-schedule-marker-open) #scheduleMarkerSlot { display: none; }
+
 /* Phone: one icon strip glued under the thin header; «?» shows the names. */
 body.staff-schedule-compact #scheduleMarkerSlot {
     position: sticky;
@@ -1770,3 +1773,11 @@ body.staff-schedule-compact .schedule-marker-overwrite:has(input:focus-visible) 
 body.staff-schedule-compact .schedule-marker-bar.is-hint-open .schedule-marker-overwrite { inline-size: auto; }
 body.staff-schedule-compact .schedule-marker-bar.is-hint-open .schedule-marker-overwrite input { position: static; inline-size: 1.125rem; block-size: 1.125rem; opacity: 1; }
 body.staff-schedule-compact .schedule-marker-bar.is-hint-open .schedule-marker-overwrite .schedule-marker-icon { display: none; }
+
+/* Phone: tighter space between the thin header and the first rows, so the first shift starts high (Г2). */
+body.staff-schedule-compact[data-page-group="hr"] #scheduleWrapper.schedule-wrapper { margin-top: 4px; }
+body.staff-schedule-compact[data-page-group="hr"] #scheduleWrapper .schedule-table thead th { padding-block: 4px; }
+body.staff-schedule-compact[data-page-group="hr"] #scheduleWrapper .dept-row > td { padding-block: 2px; }
+body.staff-schedule-compact[data-page-group="hr"] #scheduleWrapper .dept-row .schedule-group-sticky-cell { min-block-size: 0; }
+body.staff-schedule-compact[data-page-group="hr"] #scheduleWrapper .dept-row,
+body.staff-schedule-compact[data-page-group="hr"] #scheduleWrapper .dept-row > td { height: 32px; }

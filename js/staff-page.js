@@ -5078,6 +5078,7 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
     const focusClass = Number(StaffState.focusedStaffId) === Number(emp.id) ? 'is-schedule-focus' : '';
     const departmentKey = normalizeScheduleDisplayGroupKey(options.department || '');
     const scheduleProfessionKey = scheduleProfessionKeyForDepartment(emp, departmentKey);
+    const splitDepartmentKey = departmentKey && staffScheduleDepartmentKeys(emp).length > 1 ? departmentKey : '';
     const departmentAttributes = departmentKey
         ? ` data-schedule-department="${escapeHtml(departmentKey)}"`
         : '';
@@ -5111,7 +5112,9 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
         const ds = formatDateStr(d);
         const isToday = ds === today;
         const isWeekend = d.getDay() === 0 || d.getDay() === 6;
-        const entry = StaffState.schedule[`${emp.id}_${ds}`];
+        const dayEntry = StaffState.schedule[`${emp.id}_${ds}`];
+        const entry = scheduleEntryForDepartmentRow(dayEntry, emp, splitDepartmentKey);
+        const busyElsewhere = Boolean(dayEntry && !entry);
         const status = entry ? entry.status : 'unset';
         const shiftStart = entry?.shift_start;
         const shiftEnd = entry?.shift_end;
@@ -5144,7 +5147,7 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
         } else if (status === 'working') {
             primaryContent = `<span class="sch-label"><span class="sch-icon">${icon}</span> Роб.</span>`;
         } else if (status === 'unset') {
-            const typicalPlan = overnightCarry ? null : scheduleTypicalPlanForCell(emp.id, ds, scheduleProfessionKey);
+            const typicalPlan = overnightCarry || busyElsewhere ? null : scheduleTypicalPlanForCell(emp.id, ds, scheduleProfessionKey);
             primaryContent = overnightCarry ? '' : typicalPlan
                 ? `<span class="sch-label sch-typical-plan" title="Типовий план, ще не підтверджено"><span class="sch-time">${escapeHtml(scheduleShortTimeRange(typicalPlan.startTime, typicalPlan.endTime))}</span> <span class="sch-typical-tag">типова</span></span>`
                 : `<span class="sch-label sch-unset"><span class="sch-icon">${icon}</span></span>`;
@@ -5187,6 +5190,30 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
     }
     html += `</tr>`;
     return html;
+}
+
+// Г16: a person in two departments shows in each department row only the blocks of that department's
+// professions. Returns the entry as is, a copy with the matching blocks, or null when every block is elsewhere.
+function scheduleEntryForDepartmentRow(entry, staff = {}, departmentKey = '') {
+    if (!entry || !departmentKey || !schedulePlanIsWorkingStatus(entry.status)) return entry;
+    const canonical = scheduleCanonicalDisplayGroupKey(staff);
+    const belongsHere = professionKey => {
+        const group = scheduleProfessionDisplayGroupKey(professionKey);
+        return group ? group === departmentKey : canonical === departmentKey;
+    };
+    const segments = scheduleEntrySegmentsForUi(entry, staff.role_type);
+    const kept = segments.filter(segment => belongsHere(segment.professionKey));
+    if (kept.length === segments.length) return entry;
+    if (!kept.length) return null;
+    const rawSegments = (Array.isArray(entry.segments) ? entry.segments : [])
+        .filter(raw => belongsHere(normalizeProfessionKey(raw.professionKey || raw.profession_key || staff.role_type)));
+    return {
+        ...entry,
+        segments: rawSegments,
+        profession_key: kept[0].professionKey,
+        shift_start: kept[0].shiftStart,
+        shift_end: kept.at(-1).shiftEnd
+    };
 }
 
 function scheduleCellFromEvent(event, tbody) {
@@ -5293,11 +5320,13 @@ function scheduleDayFillCells(dates = [], today = todayStr(), className = 'sched
 }
 
 // Per-day header of a group: «3/4» on shift out of planned (today and past), «4» planned for future days.
-function scheduleGroupDayCount(deptStaff = [], date, today = todayStr()) {
+function scheduleGroupDayCount(deptStaff = [], date, today = todayStr(), department = '') {
     let planned = 0;
     let present = 0;
     for (const staff of uniqueScheduleStaffById(deptStaff)) {
-        const entry = StaffState.schedule[`${staff.id}_${date}`];
+        // Г16: a person in two departments counts only where that day's blocks are.
+        const splitDepartment = department && staffScheduleDepartmentKeys(staff).length > 1 ? department : '';
+        const entry = scheduleEntryForDepartmentRow(StaffState.schedule[`${staff.id}_${date}`], staff, splitDepartment);
         if (!scheduleAttendanceIsWork(entry)) continue;
         planned += 1;
         if (date > today) continue;
@@ -5313,7 +5342,7 @@ function renderScheduleGroupDayCounts(department, deptStaff = [], dates = [], to
         const date = formatDateStr(day);
         const isToday = date === today;
         const isWeekend = day.getDay() === 0 || day.getDay() === 6;
-        const { planned, present, future } = scheduleGroupDayCount(deptStaff, date, today);
+        const { planned, present, future } = scheduleGroupDayCount(deptStaff, date, today, department);
         const classes = `schedule-group-fill-cell schedule-group-day-cell ${isToday ? 'today-col' : ''} ${isWeekend ? 'is-weekend' : ''}`;
         if (!planned) return `<td class="${classes}" aria-hidden="true"></td>`;
         const text = future ? String(planned) : `${present}/${planned}`;
@@ -5668,6 +5697,35 @@ function scheduleShiftTemplatesForCell(professionKey = '', date = '') {
 }
 
 // Г13: several templates open a small chooser under the chips (a bottom sheet on a phone, see CSS).
+// Г16: the shift role as one-tap pills. The hidden select stays the form field, so its change handlers keep working.
+function renderScheduleRolePills(container, select) {
+    if (!container || !select) return;
+    container.replaceChildren(...[...select.options].map(option => {
+        const label = document.createElement('label');
+        const input = document.createElement('input');
+        input.type = 'radio';
+        input.name = 'shiftRolePill';
+        input.value = option.value;
+        input.checked = option.value === select.value;
+        input.onchange = () => {
+            if (!input.checked || select.value === option.value) return;
+            select.value = option.value;
+            select.dispatchEvent(new Event('change'));
+        };
+        const text = document.createElement('span');
+        text.textContent = option.textContent;
+        label.append(input, text);
+        return label;
+    }));
+}
+
+function syncScheduleRolePills(form) {
+    const select = form?.elements.profession;
+    form?.querySelectorAll('[data-shift-role-pills] input').forEach(input => {
+        input.checked = input.value === select?.value;
+    });
+}
+
 function openScheduleTemplateMenu(anchor, templates, onPick) {
     const container = anchor.closest('[data-quick-templates]');
     if (!container) return;
@@ -5881,14 +5939,14 @@ async function chooseFreelanceStaff(button, fixed = null) {
         const profession = form.elements.profession;
         const selectedValue = candidate ? String(candidate.staff.id) + ':' + candidate.professionKey : '';
         const previousRole = profession.dataset.worker === selectedValue ? profession.value : '';
-        const roles = candidate ? (candidate.isReserve ? [candidate.professionKey] :
+        // Г16: every profession of the person is offered, whatever the department; the row's profession comes first.
+        const availableRoles = candidate ? (candidate.isReserve ? [candidate.professionKey] :
             [...new Set([candidate.professionKey, ...staffProfessionKeys(candidate.staff)])].filter(Boolean)) : [];
-        const inDepartment = roles.filter(key => !department || scheduleProfessionDisplayGroupKey(key) === department);
-        const availableRoles = inDepartment.length ? inDepartment : roles;
         profession.replaceChildren(...availableRoles.map(key => new Option(professionLabel(key), key)));
         if (availableRoles.includes(previousRole)) profession.value = previousRole;
         profession.dataset.worker = selectedValue;
         form.querySelector('[data-shift-role]').hidden = availableRoles.length < 2;
+        renderScheduleRolePills(form.querySelector('[data-shift-role-pills]'), profession);
         const segments = candidate ? scheduleEntrySegmentsForUi(currentEntry(candidate), candidate.professionKey) : [];
         existing.textContent = candidate ? (segments.length ? 'У графіку: ' + segments.map(scheduleSegmentTimeLabel).join(', ') : 'На цей день виходів ще немає.') : '';
         submitButton.disabled = saving || !candidate;
@@ -6283,6 +6341,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
     dialog.showModal();
     if (pinned) {
         if (original?.professionKey) form.elements.profession.value = original.professionKey;
+        syncScheduleRolePills(form);
         // No autofocus on the time field: on a phone it opens the keyboard over the one-tap chips.
         dialog.querySelector('h2').focus({ preventScroll: true });
         if (!pinned.isReserve) {
@@ -6647,17 +6706,19 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
     const sections = list.querySelector('[data-day-departments]');
     const dayGroups = { ...groups };
     const regularByDepartment = new Map();
-    if (StaffState.workModeFilter !== 'freelance') {
-        for (const staff of visibleStaff) {
-            const entry = StaffState.schedule[staff.id + '_' + date];
-            for (const segment of scheduleEntrySegmentsForUi(entry, staff.role_type)) {
-                if (segment.workMode !== 'regular') continue;
-                const department = scheduleFreelanceDepartment(staff, segment);
-                if (StaffState.activeDept !== 'all' && StaffState.activeDept !== department) continue;
-                dayGroups[department] ||= [];
-                if (!regularByDepartment.has(department)) regularByDepartment.set(department, []);
-                regularByDepartment.get(department).push({ staff, segment });
-            }
+    // A freelance block of a person who has a row in its department is not in `freelance` (the table shows it
+    // in that row), so the day list takes it from the person here (Г16: second-profession departments).
+    const hasRowIn = (department, staff) => (groups[department] || []).some(item => Number(item.id) === Number(staff.id));
+    for (const staff of visibleStaff) {
+        const entry = StaffState.schedule[staff.id + '_' + date];
+        for (const segment of scheduleEntrySegmentsForUi(entry, staff.role_type)) {
+            const department = scheduleFreelanceDepartment(staff, segment);
+            if (segment.workMode === 'regular' ? StaffState.workModeFilter === 'freelance'
+                : segment.workMode !== 'freelance' || StaffState.workModeFilter === 'regular' || !hasRowIn(department, staff)) continue;
+            if (StaffState.activeDept !== 'all' && StaffState.activeDept !== department) continue;
+            dayGroups[department] ||= [];
+            if (!regularByDepartment.has(department)) regularByDepartment.set(department, []);
+            regularByDepartment.get(department).push({ staff, segment });
         }
     }
 
@@ -6968,9 +7029,10 @@ function renderSchedule() {
     const filtered = visibleSnapshot.visible;
 
     // Group staff by department
+    // Г16: «Усі» lists a person with professions in two departments in both, like the department chips count them.
     const grouped = groupStaffByScheduleDepartment(filtered, {
         department: StaffState.activeDept,
-        grouping: 'canonical'
+        grouping: 'membership'
     });
     const freelanceByGroupAndDate = new Map();
     const visibleReserveIds = new Set();
@@ -11169,6 +11231,44 @@ function scheduleMarkerCustomTimes() {
     return start && end && start !== end ? { start, end } : null;
 }
 
+// Г16: the marker asks a person with several professions which one to paint, once per row while the marker is on.
+const scheduleMarkerProfessionChoices = new Map();
+
+function chooseScheduleMarkerProfession(staff, professions, preferred) {
+    return new Promise(resolve => {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'schedule-profession-picker';
+        dialog.setAttribute('aria-labelledby', 'scheduleProfessionPickerTitle');
+        const title = document.createElement('h2');
+        title.id = 'scheduleProfessionPickerTitle';
+        title.textContent = 'За якою професією ставити?';
+        const who = document.createElement('p');
+        who.textContent = scheduleStaffDisplayName(staff);
+        const options = document.createElement('div');
+        options.className = 'schedule-profession-picker-options';
+        let picked = null;
+        for (const professionKey of professions) {
+            const option = document.createElement('button');
+            option.type = 'button';
+            option.className = 'schedule-template-option';
+            option.textContent = professionLabel(professionKey);
+            option.onclick = () => { picked = professionKey; dialog.close(); };
+            options.append(option);
+        }
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'btn btn-secondary schedule-template-menu-cancel';
+        cancel.textContent = 'Скасувати';
+        cancel.onclick = () => dialog.close();
+        dialog.append(title, who, options, cancel);
+        dialog.onclose = () => { dialog.remove(); resolve(picked); };
+        document.body.append(dialog);
+        dialog.showModal();
+        const preferredIndex = Math.max(0, professions.indexOf(preferred));
+        options.children[preferredIndex]?.focus();
+    });
+}
+
 async function scheduleMarkerTargetEntry(marker, staffId, date, cell, entry) {
     const config = SCHEDULE_MARKERS[marker];
     if (!config) return { error: 'Оберіть маркер.' };
@@ -11177,8 +11277,17 @@ async function scheduleMarkerTargetEntry(marker, staffId, date, cell, entry) {
     }
     const staff = scheduleStaffById(staffId);
     const currentSegments = scheduleEntrySegmentsForUi(entry);
-    const professionKey = normalizeProfessionKey(currentSegments[0]?.professionKey || cell?.dataset.scheduleProfession
+    const rowProfession = normalizeProfessionKey(cell?.dataset.scheduleProfession
         || scheduleProfessionKeyForDepartment(staff, cell?.dataset.scheduleDepartment || '') || staff?.role_type);
+    const professions = staff ? [...new Set([rowProfession, ...staffProfessionKeys(staff)])].filter(Boolean) : [rowProfession];
+    let professionKey = rowProfession;
+    if (professions.length > 1) {
+        const choiceKey = `${staffId}:${cell?.dataset.scheduleDepartment || ''}`;
+        professionKey = scheduleMarkerProfessionChoices.get(choiceKey)
+            || await chooseScheduleMarkerProfession(staff, professions, rowProfession);
+        if (!professionKey) return { error: 'професію не вибрано, клітинку не змінено.' };
+        scheduleMarkerProfessionChoices.set(choiceKey, professionKey);
+    }
     if (!professionKey) return { error: 'У картці працівника немає професії.' };
     let times;
     if (marker === 'custom') {
@@ -11195,7 +11304,11 @@ async function scheduleMarkerTargetEntry(marker, staffId, date, cell, entry) {
     }
     const segment = normalizeScheduleSegmentForUi({ professionKey, workMode: 'regular', shiftStart: times.start, shiftEnd: times.end,
         breakMinutes: 0, note: '', additionalRoles: [], additionalProfessionKeys: [] }, professionKey, { date });
-    return { entry: scheduleMarkerBulkEntry(staffId, date, 'working', [segment], entry?.note || null) };
+    // Г16: blocks of the person's other professions that day stay; only this profession's block is replaced.
+    const otherSegments = schedulePlanIsWorkingStatus(entry?.status)
+        ? currentSegments.filter(current => current.professionKey !== professionKey)
+        : [];
+    return { entry: scheduleMarkerBulkEntry(staffId, date, 'working', [...otherSegments, segment], entry?.note || null) };
 }
 
 function scheduleMarkerSameAsCurrent(target, entry) {
@@ -11339,6 +11452,7 @@ function queueScheduleMarkerTask(task) {
 function setScheduleMarker(marker) {
     ScheduleMarkerState.marker = SCHEDULE_MARKERS[marker] ? marker : '';
     ScheduleMarkerState.message = '';
+    if (!ScheduleMarkerState.marker) scheduleMarkerProfessionChoices.clear();
     const bar = document.getElementById('scheduleMarkerBar');
     if (bar) {
         bar.querySelectorAll('input[name="scheduleMarker"]').forEach(radio => {
@@ -13410,7 +13524,13 @@ window.StaffSchedulePage = {
     focusStaff: focusScheduleStaff,
     focusFreelance: focusScheduleFreelance,
     openDayPlan: openScheduleDayPlan,
-    renderSchedule
+    renderSchedule,
+    // Г16/Г25 entry points for the phone brush (pack 60).
+    markerTargetEntry: scheduleMarkerTargetEntry,
+    chooseProfession: chooseScheduleMarkerProfession,
+    quickOffTypes: SCHEDULE_QUICK_OFF_TYPES,
+    quickOffType: scheduleQuickOffType,
+    rememberQuickOffType: rememberScheduleQuickOffType
 };
 
 for (const eventName of ['app:user-changed', 'crmBusinessContextChanged', 'crmBusinessScopeChanged',

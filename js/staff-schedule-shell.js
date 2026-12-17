@@ -250,10 +250,11 @@
                                 </fieldset>
                             <p id="scheduleFreelanceStaffStatus" role="status"></p>
                         </div>
-                        <div data-shift-role hidden>
-                            <label for="scheduleShiftRole">Роль на зміні</label>
-                            <select id="scheduleShiftRole" name="profession"></select>
-                        </div>
+                        <fieldset class="form-group sch-status-group schedule-role-choice" data-shift-role hidden>
+                            <legend>Роль на зміні</legend>
+                            <div class="sch-status-switch" data-shift-role-pills></div>
+                            <select id="scheduleShiftRole" name="profession" hidden aria-hidden="true" tabindex="-1"></select>
+                        </fieldset>
                         <div class="form-group" data-quick-shift-note hidden>
                             <label for="scheduleQuickShiftNote">Примітка зміни</label>
                             <input type="text" id="scheduleQuickShiftNote" name="segmentNote">

@@ -619,8 +619,14 @@ async function run() {
             const departmentToggle = page.locator(`[data-schedule-group-toggle="${hiredEmployee.display_group}"]`);
             await departmentToggle.waitFor({ state: 'visible' });
             if (await departmentToggle.getAttribute('aria-expanded') === 'false') await departmentToggle.click();
+            // Г16: a two-profession employee has one row per department, each with only that profession's
+            // segments, so the barista segment lives in the café row. Expand every collapsed department.
+            for (const toggle of await page.locator('[data-schedule-group-toggle][aria-expanded="false"]').all()) {
+                if (await toggle.isVisible()) await toggle.click();
+            }
             const rows = page.locator(`[data-schedule-staff-row="${staffId}"]`);
             await rows.first().waitFor({ state: 'visible' });
+            await page.waitForFunction(id => document.querySelectorAll(`[data-schedule-staff-row="${id}"]`).length >= 2, staffId);
             const rowTexts = await rows.allTextContents();
             const combined = rowTexts.join(' ');
             assert.match(combined, /Аніматор/);

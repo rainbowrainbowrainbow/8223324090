@@ -1736,7 +1736,7 @@ describe('staff schedule safety guards', () => {
         assert.match(groupingKeysBlock, /staffMatchesScheduleDepartment\(staff, activeDepartment\) \? \[activeDepartment\] : \[\]/);
         assert.match(groupingKeysBlock, /return \[scheduleCanonicalDisplayGroupKey\(staff\)\]/);
         assert.match(groupingKeysBlock, /options\.grouping === 'membership'/);
-        assert.match(renderBlock, /grouping:\s*'canonical'/);
+        assert.match(renderBlock, /grouping:\s*'membership'/);
         assert.match(renderBlock, /department: dept/);
         assert.match(professionContextBlock, /scheduleSubGroupProfessionCandidates\(staff, normalizedDepartment\)/);
         assert.match(openCellBlock, /professionKey: cell\.dataset\.scheduleProfession/);

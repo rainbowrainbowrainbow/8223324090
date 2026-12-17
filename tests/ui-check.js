@@ -2082,7 +2082,7 @@ checkPage('staff.html', (doc, html) => {
         && staffFunctionBlock('scheduleVisibleStaff').includes('visible.filter(staff => scheduleStaffSearchHaystack(staff).includes(query))')
         && staffCode.includes('renderScheduleStaffFilterInfo(baseFiltered, visibleReserveIds.size)')
         && staffCode.includes('if (StaffState.showLoadView) renderLoadView();')
-        && staffScheduleRenderBlock.includes("grouping: 'canonical'"));
+        && staffScheduleRenderBlock.includes("grouping: 'membership'"));
     check('Staff schedule subgroup ownership is deterministic while duplicate-label headers stay suppressed',
         staffCode.includes('function staffProfessionKeys(staff = {})')
         && staffCode.includes('function staffScheduleDepartmentKeys(staff = {})')
@@ -2261,7 +2261,7 @@ checkPage('staff.html', (doc, html) => {
         && staffScheduleGroupingKeysBlock.includes('staffMatchesScheduleDepartment(staff, activeDepartment) ? [activeDepartment] : []')
         && staffScheduleGroupingKeysBlock.includes('return [scheduleCanonicalDisplayGroupKey(staff)]')
         && staffScheduleGroupingKeysBlock.includes("options.grouping === 'membership'")
-        && staffScheduleRenderBlock.includes("grouping: 'canonical'")
+        && staffScheduleRenderBlock.includes("grouping: 'membership'")
         && staffScheduleDepartmentCountBlock.includes('uniqueScheduleStaffById(')
         && staffScheduleVisibleWithoutSearchBlock.includes('uniqueScheduleStaffById(')
         && staffScheduleGroupStaffBlock.includes('uniqueScheduleStaffById(')

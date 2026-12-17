@@ -81,7 +81,8 @@ describe('chat render safety helpers', () => {
         assert.doesNotMatch(guardianSource, /Нецензурна лексика:\s*\$\{toxicWords/);
         assert.doesNotMatch(chatRouteSource, /canSeeBlockedWordDetails\(req\.user\)/);
         assert.doesNotMatch(chatRouteSource, /preCheck\.ownerMessage/);
-        assert.match(chatRouteSource, /preCheck\.publicMessage \|\| preCheck\.message/);
+        // Automatic moderation is off: the send route no longer runs guardian pre-checks.
+        assert.doesNotMatch(chatRouteSource, /guardian\.preCheckMessage/);
         assert.match(guardianSource, /privateDetails: \{ source, words: terms \}/);
         assert.match(guardianSource, /words: toxicWords/);
         assert.match(chatSource, /guardianErrMsg/);

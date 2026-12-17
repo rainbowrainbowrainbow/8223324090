@@ -31,8 +31,10 @@ const PILOT_LOGINS = Object.freeze([
     'test.manager',
     'test.animator',
     'test.accountant',
-    'test.admin'
-    // Owner's pilot staff: their own logins are added here in a one-line follow-up.
+    'test.admin',
+    // Owner's pilot staff.
+    'Sergey',
+    'Anna'
 ]);
 
 const CHAT_PILOT_FEATURES = Object.freeze([

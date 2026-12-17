@@ -238,4 +238,11 @@ describe('chat pilot list', () => {
         assert.equal(isChatPilotUser({ username: 'regular.staff' }), false);
         assert.equal(isChatPilotUser({}), false);
     });
+
+    it('includes the owner pilot staff whatever case the login is stored in', () => {
+        for (const login of ['Sergey', 'sergey', ' SERGEY ', 'Anna', 'anna', 'ANNA ']) {
+            assert.equal(isChatPilotUser({ username: login }), true, login);
+        }
+        assert.equal(isChatPilotUser({ username: 'sergey2' }), false);
+    });
 });

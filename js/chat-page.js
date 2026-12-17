@@ -38,7 +38,7 @@
             if (_chatScopeReady) _invalidateChatWorkspace(true);
         });
     });
-    window.addEventListener('crm:auth-cleared', function () { _chatScopeReady = false; _forgetOutboxUser(); _invalidateChatWorkspace(false); });
+    window.addEventListener('crm:auth-cleared', function () { _chatScopeReady = false; _forgetOutboxUser(); _forgetHistoryCache(); _invalidateChatWorkspace(false); });
     var ASSISTANT_CHAT_RETURN_URL_KEY = 'eg_assistant_chat_return_url';
     var ASSISTANT_CHAT_RETURN_LABEL_KEY = 'eg_assistant_chat_return_label';
     var ASSISTANT_CHAT_REOPEN_KEY = 'eg_assistant_chat_reopen_panel';
@@ -72,6 +72,26 @@
     var _outboxDraining = false;
     var _stableSendKeys = {};
     var _chatFeatures = { pilot: false, features: {} };
+    // Receive side: live feed for every conversation, catch-up after a gap,
+    // the "new messages" pill and the offline history (js/chat-history-cache.js).
+    var CATCH_UP_MIN_GAP_MS = 5000;
+    var CATCH_UP_MAX_PAGES = 5;
+    var NEAR_BOTTOM_PX = 120;
+    var _changesCursor = null;
+    var _catchUpRunning = null;
+    var _catchUpAgain = false;
+    var _lastCatchUpAt = 0;
+    var _joinedChannelIds = new Map();
+    var _channelListRefresh = null;
+    var _channelListRefreshTimer = 0;
+    var _pendingReadSeq = 0;
+    var _newWhileAway = 0;
+    var _newMessagesPillEl = null;
+    var _historyMessages = [];
+    var _historyCacheApi = null;
+    var _historyCacheUser = null;
+    var _historySaveTimer = 0;
+    var _showingCachedHistory = false;
     var _soundsEnabled = true;
     var _emojiPanelOpen = false;
     var _emojiFrequent = [];
@@ -549,9 +569,7 @@
         var headerDesc = document.getElementById('chatHeaderDesc');
         if (headerName) headerName.textContent = title;
         if (headerDesc) headerDesc.textContent = hint;
-        if (_currentChannel && typeof ParkWS !== 'undefined') {
-            ParkWS.leaveChannel(_currentChannel.id);
-        }
+        if (_currentChannel) _leaveChannelUnlessListed(_currentChannel.id);
         _currentChannel = null;
         _setChatComposerEnabled(false);
     }
@@ -1045,6 +1063,7 @@
         // Saved messages from an earlier visit go once the chat can send again.
         Promise.all([chatLoaded, _loadChatFeatures()]).then(function () {
             if (!_chatActionError) _drainOutbox();
+            _scheduleHistorySave();
         });
     }
 
@@ -3117,45 +3136,19 @@
         });
     }
 
-    // Reconnect: send the outbox + gap-fill missed messages
+    // Reconnect: send the outbox, then catch up on everything missed meanwhile.
     window.addEventListener('wsStatusChange', function (e) {
         if (e.detail && e.detail.connected) {
             _playSoundAlways('connect');
             _drainOutbox();
-            if (_currentChannel && typeof ParkWS !== 'undefined') {
-                ParkWS.joinChannel(_currentChannel.id);
-                // Gap-fill: load messages missed during disconnection
-                _gapFillMessages();
-            }
+            _syncChannelSubscriptions();
+            _catchUp();
         }
     });
-
-    async function _gapFillMessages() {
-        if (!_currentChannel) return;
-        var container = document.getElementById('chatMessages');
-        if (!container) return;
-        // Find the last message seq in DOM
-        var allMsgs = container.querySelectorAll('.chat-message[data-seq]');
-        if (allMsgs.length === 0) return;
-        var lastSeq = parseInt(allMsgs[allMsgs.length - 1].dataset.seq, 10);
-        if (!lastSeq || lastSeq <= 0) return;
-
-        try {
-            var missed = await _api('GET', '/channels/' + _currentChannel.id + '/messages/after/' + lastSeq);
-            if (missed && missed.length > 0) {
-                missed.forEach(function (msg) {
-                    // Skip if already rendered
-                    if (container.querySelector('[data-message-id="' + msg.id + '"]')) return;
-                    _appendMessage(msg);
-                });
-                // Mark as read
-                var maxSeq = missed[missed.length - 1].seq;
-                _markChannelRead(_currentChannel.id, maxSeq);
-            }
-        } catch (err) {
-            console.error('[Chat] Gap-fill error:', err);
-        }
-    }
+    window.addEventListener('online', function () { _catchUp(); });
+    document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible' && Date.now() - _lastCatchUpAt > CATCH_UP_MIN_GAP_MS) _catchUp();
+    });
 
     // Keyboard shortcut: Escape
     document.addEventListener('keydown', function (e) {
@@ -3190,6 +3183,21 @@
                 appendMessage: _appendMessage,
                 forgetUser: _forgetOutboxUser,
                 entries: function () { return _outboxStore().list(); }
+            }),
+            receive: Object.freeze({
+                setChannels: function (list) { _channels = list; },
+                channels: function () { return _channels; },
+                currentChannel: function () { return _currentChannel; },
+                selectChannel: _selectChannel,
+                handleChatEvent: _handleChatEvent,
+                catchUp: _catchUp,
+                refreshChannelList: _refreshChannelList,
+                saveHistory: _saveHistoryNow,
+                openCachedChat: _openCachedChat,
+                historyCache: _historyCache,
+                newWhileAway: function () { return _newWhileAway; },
+                pendingReadSeq: function () { return _pendingReadSeq; },
+                changesCursor: function () { return _changesCursor; }
             })
         });
     } else {
@@ -3364,6 +3372,7 @@
             _chatBootStep('channels:loaded', { channels: _channels.length, users: _chatUsers.length });
 
             _renderChannels();
+            _syncChannelSubscriptions();
 
             var assistantChannel = await _ensureAssistantDialogChannelFromBridge(_channels);
             var initialChannel = assistantChannel || _resolveInitialChannelTarget(_channels);
@@ -3375,6 +3384,7 @@
             _chatBootStep('render:done');
         } catch (err) {
             console.error('[Chat] Init error:', err);
+            if (await _openCachedChat()) return;
             throw err;
         }
     }
@@ -3388,6 +3398,8 @@
             _channels = await _api('GET', '/channels') || [];
             _setChatActionError(null);
             _renderChannels();
+            _syncChannelSubscriptions();
+            _scheduleHistorySave();
             if (options.reselect !== false) {
                 var assistantChannel = await _ensureAssistantDialogChannelFromBridge(_channels);
                 var target = assistantChannel || _resolveInitialChannelTarget(_channels);
@@ -3399,6 +3411,7 @@
             }
         } catch (err) {
             console.error('[Chat] Load channels error:', err);
+            if (await _openCachedChat()) return;
             _renderDialogEmptyState({
                 title: 'Не вдалося відкрити діалог',
                 hint: err && err.message ? err.message : 'Помилка завантаження каналів'
@@ -3502,6 +3515,8 @@
 
     // Mark read, then let the sidebar badges recount (js/ws.js listens).
     function _markChannelRead(channelId, seq) {
+        var readChannel = _findChannel(channelId);
+        if (readChannel && seq != null && !(Number(readChannel.lastReadSeq) >= Number(seq))) readChannel.lastReadSeq = Number(seq);
         return Promise.resolve(_api('PUT', '/channels/' + channelId + '/read', { seq: seq }))
             .then(function () {
                 try { window.dispatchEvent(new CustomEvent('chat:unread-refresh')); } catch (_) { /* ignore */ }
@@ -3567,12 +3582,16 @@
 
     async function _selectChannel(channel) {
         if (!channel) return;
-        // Leave previous
-        if (_currentChannel && typeof ParkWS !== 'undefined') {
-            ParkWS.leaveChannel(_currentChannel.id);
-        }
+        // Listed conversations stay on the live feed; only one that left the list leaves it.
+        if (_currentChannel && String(_currentChannel.id) !== String(channel.id)) _leaveChannelUnlessListed(_currentChannel.id);
 
         _currentChannel = channel;
+        var openReadSeq = channel.lastReadSeq;
+        var openUnread = Number(channel.unreadCount) || 0;
+        _changesCursor = null;
+        _pendingReadSeq = 0;
+        _historyMessages = [];
+        _resetNewMessagesPill();
         _resetChannelSubstitutions(channel);
         _replyTo = null;
         _cancelReply();
@@ -3623,7 +3642,7 @@
         if (_overlay) _overlay.classList.remove('visible');
 
         // Join WS channel
-        if (typeof ParkWS !== 'undefined') ParkWS.joinChannel(channel.id);
+        _joinChannelFeed(channel.id);
 
         // Animate channel switch
         var container = document.getElementById('chatMessages');
@@ -3635,7 +3654,13 @@
         // Load messages
         try {
             var messages = await _api('GET', '/channels/' + channel.id + '/messages');
+            if (_currentChannel !== channel) return;
+            _showingCachedHistory = false;
             _renderMessages(messages || []);
+            _historyMessages = (messages || []).slice();
+            var unreadDivider = _chatFeatureOn('openAtFirstUnread')
+                ? _placeUnreadDivider(messages || [], openReadSeq, openUnread)
+                : null;
             try {
                 await _refreshPinnedMessages();
             } catch (pinErr) {
@@ -3646,6 +3671,7 @@
             _hideDialogTransientStates();
             _rememberPendingDialogOpen(null);
             _setChatComposerEnabled(true);
+            if (unreadDivider) _scrollToUnreadDivider(unreadDivider);
             // Animate in
             if (container) {
                 requestAnimationFrame(function () {
@@ -3660,7 +3686,8 @@
             if (messages && messages.length > 0) {
                 var maxSeq = messages[messages.length - 1].seq;
                 _oldestSeq = messages[0].seq;
-                _markChannelRead(channel.id, maxSeq);
+                // Opened at the first unread: the rest is read once the person scrolls down to it.
+                _readUpTo(channel.id, maxSeq);
 
                 // Load read receipts and mark own messages
                 _loadReadReceipts(channel.id);
@@ -3671,8 +3698,13 @@
             } else {
                 _oldestSeq = 0;
             }
+            _scheduleHistorySave();
+            // Anything sent between the page load and now, plus the cursor for later catch-ups.
+            _catchUp({ channels: false });
         } catch (err) {
             console.error('[Chat] Load messages error:', err);
+            if (_currentChannel !== channel) return;
+            if (await _openCachedChannel(channel)) return;
             _renderDialogEmptyState({
                 title: 'Не вдалося відкрити діалог',
                 hint: err && err.message ? err.message : 'Помилка завантаження повідомлень'
@@ -4721,14 +4753,17 @@
             msgEl.classList.add('msg-just-sent');
             setTimeout(function() { msgEl.classList.remove('msg-just-sent'); }, 600);
         }
+        var holdView = _shouldHoldView(container, msg);
         container.appendChild(msgEl);
-        container.scrollTop = container.scrollHeight;
+        if (holdView) _noteNewWhileAway();
+        else container.scrollTop = container.scrollHeight;
 
         _addLinkPreviews(msgEl);
         _noteChannelLastMessage(msg);
+        _rememberHistoryMessage(msg);
 
-        // Trim old messages to prevent DOM bloat
-        _trimOldMessages();
+        // Trim old messages to prevent DOM bloat (never under the reader's eyes)
+        if (!holdView) _trimOldMessages();
     }
 
     // ==========================================
@@ -5625,7 +5660,7 @@
                 _loadChannels();
                 break;
             case 'chat:message-edited':
-                _onMessageEdited(payload);
+                _onEditMessage(payload);
                 break;
             case 'chat:pin':
                 if (_currentChannel && String(payload.channelId) === String(_currentChannel.id)) {
@@ -5677,7 +5712,7 @@
     }
 
     function _onNewMessage(payload) {
-        var msg = payload.message;
+        var msg = payload && payload.message;
         if (!msg) return;
 
         var isOwnMsg = String(msg.userId) === String(_currentUserId);
@@ -5686,12 +5721,17 @@
             // from another tab/device still shows up here without duplicates.
             _appendMessage(msg);
             if (isOwnMsg) return;
-            _markChannelRead(msg.channelId, msg.seq);
+            _readUpTo(msg.channelId, msg.seq);
         } else {
-            var ch = _channels.find(function (c) { return String(c.id) === String(msg.channelId); });
-            if (ch) { if (!isOwnMsg) ch.unreadCount = (ch.unreadCount || 0) + 1; }
-            _noteChannelLastMessage(msg);
-            if (ch) _scheduleChannelsRender();
+            var ch = _findChannel(msg.channelId);
+            if (ch) {
+                if (!isOwnMsg) ch.unreadCount = (ch.unreadCount || 0) + 1;
+                _noteChannelLastMessage(msg);
+                _scheduleChannelsRender();
+            } else {
+                // A conversation we do not list yet (new DM, fresh invite).
+                _scheduleChannelListRefresh();
+            }
             if (isOwnMsg) return;
         }
 
@@ -5919,64 +5959,62 @@
         if (payload.emoji) _playSoundAlways('message-sent');
     }
 
+    // chat:edit (a person edited) and chat:message-edited (a bot reworded) update the same bubble.
     function _onEditMessage(payload) {
-        if (!_currentChannel || String(payload.channelId) !== String(_currentChannel.id)) return;
+        if (!payload) return;
+        var message = payload.message || null;
+        var channelId = payload.channelId != null ? payload.channelId : (message && message.channelId);
+        if (!_currentChannel || String(channelId) !== String(_currentChannel.id)) return;
+        if (message) _applyMessageEdit(message.id, message.content, message.editedAt);
+        else _applyMessageEdit(payload.messageId, payload.content, null);
+    }
 
-        // Guardian censor edit: payload has messageId + content + editedByGuardian
-        if (payload.editedByGuardian) {
-            var msgEl = document.querySelector('[data-message-id="' + payload.messageId + '"]');
-            if (!msgEl) return;
-            var contentEl = msgEl.querySelector('.chat-bubble-content');
-            if (contentEl) contentEl.innerHTML = _formatContent(payload.content);
-            // Add guardian-edited indicator if not already present
-            if (!msgEl.querySelector('.chat-bubble-guardian-edited')) {
-                var timeEl = msgEl.querySelector('.chat-bubble-time');
-                if (timeEl) {
-                    var badge = document.createElement('span');
-                    badge.className = 'chat-bubble-guardian-edited';
-                    badge.title = 'Відредаговано модерацією';
-                    badge.textContent = 'відредаговано';
-                    timeEl.insertAdjacentElement('beforebegin', badge);
-                }
-            }
-            return;
-        }
-
-        // Regular user edit: payload has message.id + message.content
-        var msgEl = document.querySelector('[data-message-id="' + payload.message.id + '"]');
-        if (!msgEl) return;
+    function _applyMessageEdit(messageId, content, editedAt) {
+        if (messageId == null || typeof content !== 'string') return;
+        _updateHistoryMessage(messageId, { content: content, editedAt: editedAt || new Date().toISOString() });
+        var msgEl = document.querySelector('.chat-message[data-message-id="' + String(messageId).replace(/"/g, '') + '"]');
+        if (!msgEl || msgEl.classList.contains('is-deleted')) return;
         var contentEl = msgEl.querySelector('.chat-bubble-content');
-        if (contentEl) contentEl.innerHTML = _formatContent(payload.message.content);
+        if (contentEl) {
+            var isBot = msgEl.classList.contains('bot') || msgEl.classList.contains('guardian');
+            contentEl.innerHTML = isBot ? _formatBotContent(content) : _formatContent(content);
+        }
         if (!msgEl.querySelector('.chat-bubble-edited')) {
             var timeEl = msgEl.querySelector('.chat-bubble-time');
             if (timeEl) timeEl.insertAdjacentHTML('beforebegin', '<span class="chat-bubble-edited">(ред.)</span>');
         }
     }
 
+    // One event keeps the bubble, the conversation preview and the unread badge in step.
     function _onDeleteMessage(payload) {
-        if (!_currentChannel || String(payload.channelId) !== String(_currentChannel.id)) return;
-        var msgEl = document.querySelector('.chat-message[data-message-id="' + String(payload.messageId).replace(/"/g, '') + '"]');
-        if (!msgEl) return;
-        _showMessageDeleted(msgEl);
+        if (!payload || payload.channelId == null) return;
+        var isOpen = _currentChannel && String(payload.channelId) === String(_currentChannel.id);
+        if (isOpen && payload.messageId != null) {
+            _updateHistoryMessage(payload.messageId, { deletedAt: new Date().toISOString() });
+            var msgEl = document.querySelector('.chat-message[data-message-id="' + String(payload.messageId).replace(/"/g, '') + '"]');
+            if (msgEl) _showMessageDeleted(msgEl);
+        }
+        var ch = _findChannel(payload.channelId);
+        if (!ch) return;
+        if (payload.preview && typeof payload.preview === 'object') _applyChannelPreview(ch, payload.preview);
+        else _scheduleChannelListRefresh();
+        var othersMessage = payload.userId != null && String(payload.userId) !== String(_currentUserId);
+        if (!isOpen && othersMessage && ch.unreadCount > 0) {
+            if (payload.seq != null && ch.lastReadSeq != null) {
+                if (Number(payload.seq) > Number(ch.lastReadSeq)) ch.unreadCount -= 1;
+            } else {
+                _scheduleChannelListRefresh();
+            }
+        }
+        _scheduleChannelsRender();
+        try { window.dispatchEvent(new CustomEvent('chat:unread-refresh')); } catch (_) { /* ignore */ }
     }
 
-    function _onMessageEdited(payload) {
-        if (!_currentChannel || payload.channelId !== _currentChannel.id) return;
-        var msgEl = document.querySelector('[data-message-id="' + payload.messageId + '"]');
-        if (!msgEl) return;
-        var contentEl = msgEl.querySelector('.chat-bubble-content');
-        if (contentEl) {
-            var isBot = msgEl.classList.contains('bot') || msgEl.classList.contains('guardian');
-            contentEl.innerHTML = isBot ? _formatBotContent(payload.content) : _formatContent(payload.content);
-        }
-        // Add edited indicator
-        var header = msgEl.querySelector('.chat-bubble-header');
-        if (header && !header.querySelector('.chat-bubble-edited')) {
-            var edited = document.createElement('span');
-            edited.className = 'chat-bubble-edited';
-            edited.textContent = '(ред.)';
-            header.insertBefore(edited, header.querySelector('.chat-bubble-time'));
-        }
+    function _applyChannelPreview(ch, preview) {
+        ['lastMessageContent', 'lastMessageContentType', 'lastMessageUsername', 'lastMessageDisplayName', 'lastMessageUserId', 'lastMessageAt']
+            .forEach(function (key) {
+                if (Object.prototype.hasOwnProperty.call(preview, key)) ch[key] = preview[key];
+            });
     }
 
     var _muteTimerInterval = null;
@@ -6188,6 +6226,382 @@
     };
     var OUTBOX_RATE_LIMIT_RETRY_MS = 1200;
     var OUTBOX_RATE_LIMIT_ATTEMPTS = 3;
+
+    // ==========================================
+    // RECEIVE: live feed, catch-up, unread, offline history
+    // ==========================================
+    function _findChannel(channelId) {
+        if (channelId == null) return null;
+        return (_channels || []).find(function (c) { return String(c.id) === String(channelId); }) || null;
+    }
+
+    function _joinChannelFeed(channelId) {
+        if (channelId == null || typeof ParkWS === 'undefined' || typeof ParkWS.joinChannel !== 'function') return;
+        ParkWS.joinChannel(channelId);
+        _joinedChannelIds.set(String(channelId), channelId);
+    }
+
+    function _leaveChannelUnlessListed(channelId) {
+        if (channelId == null || typeof ParkWS === 'undefined' || typeof ParkWS.leaveChannel !== 'function' || _findChannel(channelId)) return;
+        ParkWS.leaveChannel(_joinedChannelIds.has(String(channelId)) ? _joinedChannelIds.get(String(channelId)) : channelId);
+        _joinedChannelIds.delete(String(channelId));
+    }
+
+    // Every listed conversation stays on the live feed, so its badge and preview follow
+    // new and deleted messages; a conversation that left the list leaves the feed.
+    function _syncChannelSubscriptions() {
+        if (typeof ParkWS === 'undefined' || typeof ParkWS.joinChannel !== 'function' || typeof ParkWS.leaveChannel !== 'function') return;
+        var listed = new Set();
+        (_channels || []).forEach(function (ch) {
+            listed.add(String(ch.id));
+            if (!_joinedChannelIds.has(String(ch.id))) _joinChannelFeed(ch.id);
+        });
+        if (_currentChannel) listed.add(String(_currentChannel.id));
+        Array.from(_joinedChannelIds.keys()).forEach(function (key) {
+            if (listed.has(key)) return;
+            ParkWS.leaveChannel(_joinedChannelIds.get(key));
+            _joinedChannelIds.delete(key);
+        });
+    }
+
+    function _scheduleChannelListRefresh() {
+        if (_channelListRefreshTimer) return;
+        _channelListRefreshTimer = setTimeout(function () {
+            _channelListRefreshTimer = 0;
+            _refreshChannelList();
+        }, 400);
+    }
+
+    // Quiet refresh of the conversation list: no loading screen, and on failure
+    // the list on screen simply stays as it is.
+    function _refreshChannelList() {
+        if (_channelListRefresh) return _channelListRefresh;
+        var epoch = _chatContextEpoch;
+        _channelListRefresh = Promise.resolve()
+            .then(function () { return _api('GET', '/channels'); })
+            .then(function (fresh) {
+                if (!Array.isArray(fresh) || epoch !== _chatContextEpoch) return false;
+                var known = new Map();
+                (_channels || []).forEach(function (c) { known.set(String(c.id), c); });
+                _channels = fresh.map(function (next) {
+                    var prev = known.get(String(next.id));
+                    if (!prev) return next;
+                    Object.keys(next).forEach(function (key) { prev[key] = next[key]; });
+                    return prev;
+                });
+                var open = _currentChannel ? _findChannel(_currentChannel.id) : null;
+                if (open) open.unreadCount = 0;
+                _syncChannelSubscriptions();
+                _renderChannels();
+                _scheduleHistorySave();
+                return true;
+            })
+            .catch(function (err) {
+                console.warn('[Chat] Channel list refresh failed:', err);
+                return false;
+            })
+            .then(function (result) {
+                _channelListRefresh = null;
+                return result;
+            });
+        return _channelListRefresh;
+    }
+
+    // Catch-up after a gap (reconnect, back online, tab shown again): the list with its
+    // badges and previews, then the open conversation's new, edited and deleted messages.
+    function _catchUp(options) {
+        var withList = !(options && options.channels === false);
+        if (_catchUpRunning) {
+            _catchUpAgain = true;
+            return _catchUpRunning;
+        }
+        _lastCatchUpAt = Date.now();
+        _catchUpRunning = (async function () {
+            do {
+                _catchUpAgain = false;
+                try {
+                    await _catchUpOnce(withList);
+                } catch (err) {
+                    console.warn('[Chat] Catch-up failed:', err);
+                }
+                withList = true;
+            } while (_catchUpAgain);
+        })().then(function () { _catchUpRunning = null; });
+        return _catchUpRunning;
+    }
+
+    function _lastRenderedSeq() {
+        var container = document.getElementById('chatMessages');
+        if (!container) return 0;
+        var max = 0;
+        container.querySelectorAll('.chat-message[data-seq]').forEach(function (el) {
+            var seq = parseInt(el.dataset.seq, 10);
+            if (seq > max) max = seq;
+        });
+        return max;
+    }
+
+    async function _catchUpOnce(withList) {
+        if (_showingCachedHistory) {
+            // The saved copy is on screen: once the server answers, open everything afresh.
+            if (!await _refreshChannelList()) return;
+            _showingCachedHistory = false;
+            _showOfflineBanner(false);
+            if (_currentChannel) await _selectChannel(_currentChannel);
+            return;
+        }
+        if (withList) await _refreshChannelList();
+        var channel = _currentChannel;
+        if (!channel) return;
+        var afterSeq = _lastRenderedSeq();
+        var since = _changesCursor;
+        var cursor = null;
+        for (var page = 0; page < CATCH_UP_MAX_PAGES; page++) {
+            var url = '/channels/' + encodeURIComponent(channel.id) + '/changes?afterSeq=' + afterSeq +
+                (since ? '&since=' + encodeURIComponent(since) : '');
+            var res = await _api('GET', url);
+            if (!res || _currentChannel !== channel) return;
+            if (!cursor) cursor = res.cursor || null;
+            (res.changed || []).forEach(_applyChangedMessage);
+            var fresh = Array.isArray(res.messages) ? res.messages : [];
+            fresh.forEach(function (msg) { _appendMessage(msg); });
+            if (fresh.length) {
+                afterSeq = Math.max(afterSeq, Number(fresh[fresh.length - 1].seq) || 0);
+                _readUpTo(channel.id, afterSeq);
+            }
+            if (!res.hasMore) {
+                if (cursor) _changesCursor = cursor;
+                return;
+            }
+            since = null; // edits and deletions came with the first page
+        }
+        // Too far behind to page through: open the conversation afresh.
+        await _selectChannel(channel);
+    }
+
+    function _applyChangedMessage(row) {
+        if (!row || row.id == null) return;
+        if (row.deletedAt) {
+            _updateHistoryMessage(row.id, { deletedAt: row.deletedAt });
+            var el = document.querySelector('.chat-message[data-message-id="' + String(row.id).replace(/"/g, '') + '"]');
+            if (el) _showMessageDeleted(el);
+            return;
+        }
+        if (row.editedAt && typeof row.content === 'string') _applyMessageEdit(row.id, row.content, row.editedAt);
+    }
+
+    // ---- reading position: the "new messages" pill and the unread divider ----
+    function _isNearBottom(container) {
+        if (!container) return true;
+        return container.scrollHeight - container.scrollTop - container.clientHeight < NEAR_BOTTOM_PX;
+    }
+
+    // While the person reads above, someone else's new message must not move the view.
+    function _shouldHoldView(container, msg) {
+        return _chatFeatureOn('newMessagesPill') &&
+            String(msg.userId) !== String(_currentUserId) &&
+            !_isNearBottom(container);
+    }
+
+    // Mark read now when the newest message is in view, otherwise once the person gets there.
+    function _readUpTo(channelId, seq) {
+        if (seq == null) return;
+        var container = document.getElementById('chatMessages');
+        if (_isNearBottom(container)) {
+            _markChannelRead(channelId, seq);
+            return;
+        }
+        _pendingReadSeq = Math.max(_pendingReadSeq, Number(seq) || 0);
+    }
+
+    function _flushPendingRead() {
+        if (!_pendingReadSeq || !_currentChannel) return;
+        var seq = _pendingReadSeq;
+        _pendingReadSeq = 0;
+        _markChannelRead(_currentChannel.id, seq);
+    }
+
+    function _noteNewWhileAway() {
+        _newWhileAway += 1;
+        _renderNewMessagesPill();
+    }
+
+    function _resetNewMessagesPill() {
+        _newWhileAway = 0;
+        _renderNewMessagesPill();
+    }
+
+    function _renderNewMessagesPill() {
+        if (!_newWhileAway) {
+            if (_newMessagesPillEl) _newMessagesPillEl.hidden = true;
+            return;
+        }
+        if (!_newMessagesPillEl) {
+            var anchor = document.getElementById('chatScrollBottom') || document.getElementById('chatMessages');
+            if (!anchor || !anchor.parentNode) return;
+            _newMessagesPillEl = document.createElement('button');
+            _newMessagesPillEl.type = 'button';
+            _newMessagesPillEl.className = 'chat-new-messages-pill';
+            _newMessagesPillEl.addEventListener('click', _jumpToLatest);
+            anchor.parentNode.insertBefore(_newMessagesPillEl, anchor);
+        }
+        var label = _newWhileAway > 99 ? '99+' : String(_newWhileAway);
+        _newMessagesPillEl.textContent = '↓ Нові (' + label + ')';
+        _newMessagesPillEl.setAttribute('aria-label', 'Нові повідомлення: ' + label + '. Прокрутити донизу');
+        _newMessagesPillEl.hidden = false;
+    }
+
+    function _jumpToLatest() {
+        var container = document.getElementById('chatMessages');
+        if (container) container.scrollTop = container.scrollHeight;
+        _resetNewMessagesPill();
+        _flushPendingRead();
+    }
+
+    // The divider stays where it was put until the conversation is opened again.
+    function _placeUnreadDivider(messages, lastReadSeq, unreadCount) {
+        var container = document.getElementById('chatMessages');
+        if (!container || !unreadCount) return null;
+        var readSeq = Number(lastReadSeq) || 0;
+        var first = (messages || []).find(function (m) {
+            return m && Number(m.seq) > readSeq && !m.deletedAt && String(m.userId) !== String(_currentUserId);
+        });
+        if (!first) return null;
+        var el = container.querySelector('.chat-message[data-message-id="' + String(first.id).replace(/"/g, '') + '"]');
+        if (!el) return null;
+        var divider = document.createElement('div');
+        divider.className = 'chat-unread-divider';
+        divider.setAttribute('role', 'separator');
+        var label = document.createElement('span');
+        label.className = 'chat-unread-divider-label';
+        label.textContent = 'Непрочитані повідомлення';
+        divider.appendChild(label);
+        el.parentNode.insertBefore(divider, el);
+        return divider;
+    }
+
+    function _scrollToUnreadDivider(divider) {
+        var container = document.getElementById('chatMessages');
+        if (!container || !divider || !divider.isConnected) return;
+        var top = divider.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop - 12;
+        container.scrollTop = Math.max(0, top);
+    }
+
+    // ---- offline history (flag offlineHistory); logout deletes it (js/auth.js) ----
+    function _historyCache() {
+        if (typeof ChatHistoryCache === 'undefined' || !_currentUserId) return null;
+        if (!_historyCacheApi) {
+            var backend = null;
+            try { backend = ChatHistoryCache.indexedDbBackend(); } catch (_) { backend = null; }
+            _historyCacheApi = ChatHistoryCache.createHistoryCache({ backend: backend || ChatHistoryCache.memoryBackend() });
+            _historyCacheUser = null;
+        }
+        if (_historyCacheUser !== String(_currentUserId)) {
+            _historyCacheUser = String(_currentUserId);
+            _historyCacheApi.setUser(_historyCacheUser);
+        }
+        return _historyCacheApi;
+    }
+
+    function _forgetHistoryCache() {
+        _historyCacheApi = null;
+        _historyCacheUser = null;
+        _historyMessages = [];
+    }
+
+    function _rememberHistoryMessage(msg) {
+        if (!msg || msg.id == null || msg.seq == null || !_currentChannel) return;
+        if (String(msg.channelId) !== String(_currentChannel.id)) return;
+        if (_historyMessages.some(function (m) { return String(m.id) === String(msg.id); })) return;
+        _historyMessages.push(msg);
+        if (_historyMessages.length > 200) _historyMessages.splice(0, _historyMessages.length - 200);
+        _scheduleHistorySave();
+    }
+
+    function _updateHistoryMessage(messageId, patch) {
+        var found = _historyMessages.find(function (m) { return String(m.id) === String(messageId); });
+        if (!found) return;
+        Object.keys(patch).forEach(function (key) { found[key] = patch[key]; });
+        _scheduleHistorySave();
+    }
+
+    function _scheduleHistorySave() {
+        if (_historySaveTimer || _showingCachedHistory || !_chatFeatureOn('offlineHistory')) return;
+        _historySaveTimer = setTimeout(function () {
+            _historySaveTimer = 0;
+            _saveHistoryNow();
+        }, 1000);
+    }
+
+    function _saveHistoryNow() {
+        if (_showingCachedHistory || !_chatFeatureOn('offlineHistory')) return Promise.resolve();
+        var cache = _historyCache();
+        if (!cache) return Promise.resolve();
+        var jobs = [];
+        try {
+            jobs.push(cache.saveChannels(JSON.parse(JSON.stringify(_channels || []))));
+            if (_currentChannel && _historyMessages.length) {
+                jobs.push(cache.saveMessages(_currentChannel.id, JSON.parse(JSON.stringify(_historyMessages))));
+            }
+        } catch (err) {
+            return Promise.resolve();
+        }
+        return Promise.all(jobs).catch(function (err) { console.warn('[Chat] History save failed:', err); });
+    }
+
+    // No network: show the saved list and conversation instead of an error.
+    async function _openCachedChat() {
+        var cache = _historyCache();
+        if (!cache) return false;
+        var saved = null;
+        try { saved = await cache.loadChannels(); } catch (_) { saved = null; }
+        if (!saved || !saved.channels.length) return false;
+        _showingCachedHistory = true;
+        _channels = saved.channels;
+        _setChatActionError(null);
+        _renderChannels();
+        var target = _resolveInitialChannelTarget(_channels);
+        if (target) await _selectChannel(target);
+        _showingCachedHistory = true;
+        _showOfflineBanner(true);
+        return true;
+    }
+
+    async function _openCachedChannel(channel) {
+        var cache = _historyCache();
+        if (!cache) return false;
+        var saved = null;
+        try { saved = await cache.loadMessages(channel.id); } catch (_) { saved = null; }
+        if (!saved || _currentChannel !== channel) return false;
+        _showingCachedHistory = true;
+        _renderMessages(saved.messages);
+        _historyMessages = saved.messages.slice();
+        _oldestSeq = 0;
+        _hideDialogTransientStates();
+        _setChatComposerEnabled(true);
+        var container = document.getElementById('chatMessages');
+        if (container) container.classList.remove('switching', 'active');
+        _showOfflineBanner(true);
+        return true;
+    }
+
+    function _showOfflineBanner(show) {
+        var container = document.getElementById('chatMessages');
+        var banner = document.getElementById('chatOfflineBanner');
+        if (!show) {
+            if (banner) banner.remove();
+            return;
+        }
+        if (!container) return;
+        if (!banner) {
+            banner = document.createElement('div');
+            banner.id = 'chatOfflineBanner';
+            banner.className = 'chat-offline-banner';
+            banner.setAttribute('role', 'status');
+            banner.textContent = 'Офлайн: показано збережену історію. Нове підтягнеться, щойно з’явиться зв’язок.';
+        }
+        container.insertBefore(banner, container.firstChild);
+    }
 
     function _chatFeatureOn(name) {
         return !!(_chatFeatures && _chatFeatures.pilot && _chatFeatures.features && _chatFeatures.features[name]);
@@ -7188,57 +7602,13 @@
         }
     });
 
-    // ==========================================
-    // v22.1: SCROLL-TO-BOTTOM UNREAD BADGE
-    // ==========================================
-    var _unreadWhileScrolled = 0;
-    var _scrollBadgeEl = null;
-
-    function _updateScrollBadge() {
-        if (!_scrollBottomBtn) return;
-        if (_unreadWhileScrolled > 0 && _scrollBottomBtn.classList.contains('visible')) {
-            if (!_scrollBadgeEl) {
-                _scrollBadgeEl = document.createElement('span');
-                _scrollBadgeEl.className = 'chat-scroll-bottom-badge';
-                _scrollBottomBtn.style.position = 'relative';
-                _scrollBottomBtn.appendChild(_scrollBadgeEl);
-            }
-            _scrollBadgeEl.textContent = _unreadWhileScrolled > 99 ? '99+' : _unreadWhileScrolled;
-            _scrollBadgeEl.style.display = '';
-        } else if (_scrollBadgeEl) {
-            _scrollBadgeEl.style.display = 'none';
-        }
-    }
-
-    // Track new messages while scrolled up
-    var _origOnNewMsg = _onNewMessage;
-    _onNewMessage = function (payload) {
-        var wasAtBottom = _messagesEl && (_messagesEl.scrollHeight - _messagesEl.scrollTop - _messagesEl.clientHeight < 200);
-        _origOnNewMsg(payload);
-        if (!wasAtBottom && payload.message && String(payload.message.userId) !== _currentUserId) {
-            _unreadWhileScrolled++;
-            _updateScrollBadge();
-        }
-    };
-
-    // Reset badge when scrolling to bottom
-    if (_scrollBottomBtn) {
-        _scrollBottomBtn.addEventListener('click', function () {
-            _unreadWhileScrolled = 0;
-            _updateScrollBadge();
-        });
-    }
+    // Reaching the bottom reads what the "new messages" pill counted.
     if (_messagesEl) {
         _messagesEl.addEventListener('scroll', function () {
-            var distFromBottom = _messagesEl.scrollHeight - _messagesEl.scrollTop - _messagesEl.clientHeight;
-            if (distFromBottom < 50) {
-                _unreadWhileScrolled = 0;
-                _updateScrollBadge();
-                // Remove unread divider
-                var divider = document.querySelector('.chat-unread-divider');
-                if (divider) divider.remove();
-            }
-        });
+            if (!_isNearBottom(_messagesEl)) return;
+            if (_newWhileAway) _resetNewMessagesPill();
+            _flushPendingRead();
+        }, { passive: true });
     }
 
     // ==========================================

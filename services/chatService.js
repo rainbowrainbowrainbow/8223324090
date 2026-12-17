@@ -12,6 +12,17 @@ const {
 
 const log = createLogger('Chat');
 
+// Unread = messages after the member's read position that someone else wrote and
+// nobody deleted. `member` is the chat_channel_members alias, `userParam` the user.
+function unreadCountSql(member, userParam) {
+    return `(SELECT COUNT(*) FROM chat_messages ur
+            WHERE ur.channel_id = ${member}.channel_id
+              AND ur.seq > COALESCE(${member}.last_read_seq, 0)
+              AND ur.deleted_at IS NULL
+              AND ur.is_scheduled IS DISTINCT FROM TRUE
+              AND ur.user_id <> ${userParam})`;
+}
+
 function invalidateChannelsCache() {
     // Preserve the producer hook; channel lists no longer cache authorization or content.
 }
@@ -57,6 +68,7 @@ function mapChannelRow(row) {
         isDefault: row.is_default,
         createdBy: row.created_by == null ? null : Number(row.created_by),
         unreadCount: parseInt(row.unread_count || '0', 10),
+        lastReadSeq: row.last_read_seq == null ? null : Number(row.last_read_seq),
         lastMessageAt: row.last_message_at || null,
         lastMessageContent: row.last_message_content || null,
         lastMessageContentType: row.last_message_content_type || null,
@@ -74,7 +86,7 @@ async function getChannels(userId, allowedChannelIds = null) {
 
     const result = await pool.query(`
         SELECT c.*, m.last_read_seq, m.muted,
-            COALESCE((SELECT MAX(seq) FROM chat_messages WHERE channel_id = c.id AND is_scheduled IS DISTINCT FROM TRUE), 0) - COALESCE(m.last_read_seq, 0) AS unread_count,
+            ${unreadCountSql('m', '$1')} AS unread_count,
             COALESCE(lm.created_at, (SELECT created_at FROM chat_messages WHERE channel_id = c.id AND is_scheduled IS DISTINCT FROM TRUE ORDER BY seq DESC LIMIT 1)) AS last_message_at,
             lm.content AS last_message_content,
             lm.content_type AS last_message_content_type,
@@ -181,6 +193,94 @@ async function getChannelMessages(channelId, userId, { before, limit = 50 } = {}
     }));
 
     return messages.reverse(); // Return oldest-first for display
+}
+
+// --- Catch-up after a realtime gap -------------------------------------------
+// Edits and deletes are found by their timestamps; the cursor is the database's own
+// clock, so client clock skew never hides a change. A short overlap re-sends changes
+// that committed while the previous call ran; clients apply them idempotently.
+const CHANGES_OVERLAP = "interval '5 seconds'";
+const CHANGES_WINDOW_SEQ = 500;
+const CURSOR_PATTERN = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d{1,6})?$/;
+
+function parseChangesCursor(value) {
+    const text = String(value || '').trim();
+    return CURSOR_PATTERN.test(text) ? text : null;
+}
+
+// A deleted message travels without its content.
+function mapChangedRow(row) {
+    if (row.deleted_at) {
+        return { id: row.id, channelId: row.channel_id, seq: row.seq, userId: row.user_id, deletedAt: row.deleted_at };
+    }
+    return mapMessageRow(row);
+}
+
+const MESSAGE_SELECT = `
+        SELECT cm.*, u.username, u.name AS display_name,
+                   (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url,
+            rm.content AS reply_content, ru.username AS reply_username
+        FROM chat_messages cm
+        JOIN users u ON u.id = cm.user_id
+        LEFT JOIN chat_messages rm ON rm.id = cm.reply_to AND rm.channel_id = cm.channel_id AND rm.deleted_at IS NULL AND rm.is_scheduled IS DISTINCT FROM TRUE
+        LEFT JOIN users ru ON ru.id = rm.user_id`;
+
+/**
+ * New messages after `afterSeq` plus recent messages edited or deleted since `since`.
+ * Returns { messages, changed, cursor, hasMore }; pass `cursor` back as `since`.
+ */
+async function getChannelChanges(channelId, { afterSeq = 0, since = null, limit = 200 } = {}) {
+    const safeAfter = Math.max(0, Number.parseInt(afterSeq, 10) || 0);
+    const safeLimit = Math.min(Math.max(Number.parseInt(limit, 10) || 200, 1), 200);
+    const cursorResult = await pool.query('SELECT LOCALTIMESTAMP::text AS cursor');
+    const cursor = cursorResult.rows[0].cursor;
+
+    const fresh = await pool.query(`${MESSAGE_SELECT}
+        WHERE cm.channel_id = $1 AND cm.seq > $2 AND cm.is_scheduled IS DISTINCT FROM TRUE
+        ORDER BY cm.seq ASC
+        LIMIT $3`, [channelId, safeAfter, safeLimit + 1]);
+    const hasMore = fresh.rows.length > safeLimit;
+    const messages = fresh.rows.slice(0, safeLimit).map(mapChangedRow);
+
+    let changed = [];
+    const sinceCursor = parseChangesCursor(since);
+    if (sinceCursor && safeAfter > 0) {
+        const result = await pool.query(`${MESSAGE_SELECT}
+            WHERE cm.channel_id = $1
+              AND cm.seq <= $2 AND cm.seq > $2 - ${CHANGES_WINDOW_SEQ}
+              AND cm.is_scheduled IS DISTINCT FROM TRUE
+              AND (cm.edited_at > $3::timestamp - ${CHANGES_OVERLAP}
+                OR cm.deleted_at > $3::timestamp - ${CHANGES_OVERLAP})
+            ORDER BY cm.seq ASC
+            LIMIT 500`, [channelId, safeAfter, sinceCursor]);
+        changed = result.rows.map(mapChangedRow);
+    }
+    return { messages, changed, cursor, hasMore };
+}
+
+/**
+ * The latest visible message of a channel, in the channel list's preview fields.
+ */
+async function getChannelPreview(channelId) {
+    const result = await pool.query(`
+        SELECT cm.created_at, cm.content, cm.content_type, cm.user_id, u.username, u.name AS display_name
+        FROM chat_messages cm
+        JOIN users u ON u.id = cm.user_id
+        WHERE cm.channel_id = $1 AND cm.deleted_at IS NULL AND cm.is_scheduled IS DISTINCT FROM TRUE
+        ORDER BY cm.seq DESC
+        LIMIT 1`, [channelId]);
+    const row = result.rows[0];
+    if (!row) {
+        return { lastMessageAt: null, lastMessageContent: null, lastMessageContentType: null, lastMessageUserId: null, lastMessageUsername: null, lastMessageDisplayName: null };
+    }
+    return {
+        lastMessageAt: row.created_at,
+        lastMessageContent: row.content,
+        lastMessageContentType: row.content_type || 'text',
+        lastMessageUserId: row.user_id,
+        lastMessageUsername: row.username,
+        lastMessageDisplayName: row.display_name || row.username
+    };
 }
 
 // --- Idempotent sends -------------------------------------------------------
@@ -582,7 +682,7 @@ async function getMessageReactions(messageId) {
 async function getUnreadCounts(userId, allowedChannelIds = null) {
     const result = await pool.query(`
         SELECT m.channel_id, COALESCE(c.is_dm, false) AS is_dm, COALESCE(m.muted, false) AS muted,
-            GREATEST(COALESCE((SELECT MAX(seq) FROM chat_messages WHERE channel_id = m.channel_id AND is_scheduled IS DISTINCT FROM TRUE), 0) - COALESCE(m.last_read_seq, 0), 0) AS unread_count
+            ${unreadCountSql('m', '$1')} AS unread_count
         FROM chat_channel_members m
         JOIN chat_channels c ON c.id = m.channel_id
         WHERE m.user_id = $1
@@ -1355,6 +1455,9 @@ async function createBookingChannel(bookingId, bookingDate, memberIds) {
 module.exports = {
     getChannels,
     getChannelMessages,
+    getChannelChanges,
+    getChannelPreview,
+    parseChangesCursor,
     sendMessage,
     invalidateChannelsCache,
     markAsRead,

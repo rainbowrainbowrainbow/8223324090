@@ -1158,9 +1158,19 @@ router.delete('/messages/:id', async (req, res) => {
         const deleted = await chat.deleteMessage(messageId, userId, canModerateChatMessages(req.user));
         if (!deleted) return res.status(403).json({ error: 'Cannot delete this message' });
 
+        // One event updates the open conversation, the list preview and unread badges.
+        let preview = null;
+        try {
+            preview = await chat.getChannelPreview(deleted.channel_id);
+        } catch (previewErr) {
+            log.warn('Chat preview after delete failed', previewErr);
+        }
         broadcastToChannel(deleted.channel_id, 'chat:delete', {
             channelId: deleted.channel_id,
-            messageId: deleted.id
+            messageId: deleted.id,
+            seq: deleted.seq,
+            userId: deleted.user_id,
+            preview
         });
 
         res.json({ success: true });
@@ -2149,6 +2159,24 @@ router.get('/stats/leaderboard', async (req, res) => {
 // ==========================================
 // PRESENCE & LAST SEEN
 // ==========================================
+
+// GET /api/chat/channels/:id/changes?afterSeq=N&since=<cursor> — catch-up after a
+// realtime gap: new messages after N plus recent edits and deletes since the cursor.
+router.get('/channels/:id/changes', async (req, res) => {
+    try {
+        const channelId = parseInt(req.params.id, 10);
+        const afterSeq = parseInt(req.query.afterSeq, 10);
+        if (isNaN(channelId) || isNaN(afterSeq) || afterSeq < 0) return res.status(400).json({ error: 'Invalid params' });
+
+        if (!await canReadParkChatChannel(require('../db').pool, req.user, channelId)) {
+            return res.status(403).json({ error: 'Not a member' });
+        }
+        res.json(await chat.getChannelChanges(channelId, { afterSeq, since: req.query.since }));
+    } catch (err) {
+        log.error('Error fetching channel changes', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
 
 // GET /api/chat/channels/:id/messages/after/:seq — gap-fill after reconnect
 router.get('/channels/:id/messages/after/:seq', async (req, res) => {

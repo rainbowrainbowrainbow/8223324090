@@ -107,6 +107,7 @@ const PROTECTED_WORKFLOWS = Object.freeze({
     CERTIFICATE_QA_ISOLATION: 'certificate-qa-isolation',
     CERTIFICATE_CI_GATE: 'certificate-ci-gate',
     LEAD_UI_CI_GATE: 'lead-ui-ci-gate',
+    CI_COST_GATE: 'ci-cost-gate',
     TASK_CENTER_CI_BASE: 'task-center-ci-base-b25f79cb',
     PERFORMANCE_CI_RELEASE: 'performance-ci-release',
     STAFF_DELETION_CI: 'staff-deletion-ci',
@@ -608,6 +609,15 @@ const CERTIFICATE_CI_CHANGED_PATHS = Object.freeze([
     'tests/production-block-controller.test.js',
     'tests/scheduler-guard-contract.test.js',
     'tests/scheduler-notification-jobs-hardening.test.js'
+]);
+const CI_COST_GATE_RED_PATHS = Object.freeze(['.github/workflows/ci.yml']);
+const CI_COST_GATE_CHANGED_PATHS = Object.freeze([
+    '.github/workflows/ci.yml',
+    'AGENTS.md',
+    'docs/CODEX_PRODUCTION_AUTONOMY.md',
+    'docs/release-notes-ci-cost-gate.json',
+    'scripts/production-block-policy.js',
+    'tests/production-block-controller.test.js'
 ]);
 const LEAD_UI_CI_RED_PATHS = Object.freeze(['.github/workflows/ci.yml']);
 const LEAD_UI_CI_CHANGED_PATHS = Object.freeze([
@@ -1623,6 +1633,14 @@ function validateProtectedWorkflow(workflow, changedPaths = [], redPaths = []) {
         'Freelance release paths differ from the reviewed inventory', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
         return { enabled: true, kind: workflow, protectedChangedPaths: [...FREELANCE_RED_PATHS] };
     }
+    if (workflow === PROTECTED_WORKFLOWS.CI_COST_GATE) {
+        fail(stableJson(redPaths) === stableJson(CI_COST_GATE_RED_PATHS),
+            'CI cost gate permits only its approved Red path', 'PRODUCTION_BLOCK_RED_PATHS', { paths: redPaths });
+        fail(stableJson(normalizePathList(changedPaths)) === stableJson(normalizePathList(CI_COST_GATE_CHANGED_PATHS)),
+            'CI cost gate release paths differ from the reviewed inventory',
+            'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+        return { enabled: true, kind: workflow, protectedChangedPaths: [...CI_COST_GATE_RED_PATHS] };
+    }
     if (workflow === PROTECTED_WORKFLOWS.LEAD_UI_CI_GATE) {
         const changed = normalizePathList(changedPaths);
         fail(JSON.stringify(redPaths) === JSON.stringify(LEAD_UI_CI_RED_PATHS),
@@ -2003,6 +2021,11 @@ function buildManifest(facts, options = {}) {
             'Certificate CI release cannot include migrations or QA records',
             'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
     }
+    if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.CI_COST_GATE) {
+        fail(qaScope.enabled === false && migrations.length === 0,
+            'CI cost gate release cannot include migrations or production QA records',
+            'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+    }
     if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.LEAD_UI_CI_GATE) {
         fail(qaScope.enabled === false && migrations.length === 0,
             'Lead UI CI release cannot include migrations or production QA records',
@@ -2364,6 +2387,12 @@ function validateManifest(manifest, options = {}) {
         fail(qaScope.enabled === false && manifest.allowedMigrationFiles.length === 0
             && manifest.migrationClassifications.length === 0,
             'Certificate CI release cannot include migrations or QA records',
+            'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+    }
+    if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.CI_COST_GATE) {
+        fail(qaScope.enabled === false && manifest.allowedMigrationFiles.length === 0
+            && manifest.migrationClassifications.length === 0,
+            'CI cost gate release cannot include migrations or production QA records',
             'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
     }
     if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.LEAD_UI_CI_GATE) {

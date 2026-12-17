@@ -1,8 +1,15 @@
 name: CI
 
+# Work branches run only the fast baseline. The full suite runs for production,
+# for branches with "release" in the name, and when the head commit message
+# contains [full-ci]. Skipped jobs do not fail a run, so read the run title:
+# only "Full CI" is release evidence. Tags repeat a production SHA and do not run.
+run-name: "${{ (github.ref == 'refs/heads/codex/eventgenix-production' || contains(github.ref_name, 'release') || contains(github.event.head_commit.message, '[full-ci]')) && 'Full CI' || 'Fast CI' }} · ${{ github.ref_name }}"
+
 on:
   push:
-  pull_request:
+    branches:
+      - '**'
 
 permissions:
   contents: read
@@ -49,6 +56,7 @@ jobs:
 
   omni-browser:
     name: Omni browser regression
+    if: ${{ github.ref == 'refs/heads/codex/eventgenix-production' || contains(github.ref_name, 'release') || contains(github.event.head_commit.message, '[full-ci]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -134,6 +142,7 @@ jobs:
 
   hr-team-browser:
     name: HR Team browser smoke
+    if: ${{ github.ref == 'refs/heads/codex/eventgenix-production' || contains(github.ref_name, 'release') || contains(github.event.head_commit.message, '[full-ci]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
@@ -230,6 +239,7 @@ jobs:
 
   my-day-browser:
     name: My Day browser interactions
+    if: ${{ github.ref == 'refs/heads/codex/eventgenix-production' || contains(github.ref_name, 'release') || contains(github.event.head_commit.message, '[full-ci]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -352,6 +362,7 @@ jobs:
 
   certificate-regression:
     name: Certificate redemption regression
+    if: ${{ github.ref == 'refs/heads/codex/eventgenix-production' || contains(github.ref_name, 'release') || contains(github.event.head_commit.message, '[full-ci]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -434,6 +445,7 @@ jobs:
 
   hr-payroll-postgres:
     name: HR and payroll PostgreSQL integration
+    if: ${{ github.ref == 'refs/heads/codex/eventgenix-production' || contains(github.ref_name, 'release') || contains(github.event.head_commit.message, '[full-ci]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -575,6 +587,7 @@ jobs:
 
   my-day-postgres:
     name: My Day PostgreSQL integration
+    if: ${{ github.ref == 'refs/heads/codex/eventgenix-production' || contains(github.ref_name, 'release') || contains(github.event.head_commit.message, '[full-ci]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
@@ -617,6 +630,7 @@ jobs:
 
   checkbox-park-postgres:
     name: Checkbox park PostgreSQL mock integration
+    if: ${{ github.ref == 'refs/heads/codex/eventgenix-production' || contains(github.ref_name, 'release') || contains(github.event.head_commit.message, '[full-ci]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -695,6 +709,7 @@ jobs:
 
   education-regressions:
     name: Education shard ${{ matrix.shard }} (${{ matrix.engine }})
+    if: ${{ github.ref == 'refs/heads/codex/eventgenix-production' || contains(github.ref_name, 'release') || contains(github.event.head_commit.message, '[full-ci]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 95
     strategy:

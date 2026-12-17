@@ -1276,6 +1276,54 @@ test('certificate CI protected workflow signs only the expiry and booking preche
     } }, { changedPaths }), error => error.code === 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
 });
 
+test('CI runs the full suite only for production, release branches and [full-ci] commits', () => {
+    const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'ci.yml'), 'utf8').replaceAll('\r\n', '\n');
+    const [header, jobText] = workflow.split('\njobs:\n');
+    const jobs = jobText.split(/\n(?=  [a-z][a-z-]*:\n)/);
+    const full = "github.ref == 'refs/heads/codex/eventgenix-production' || contains(github.ref_name, 'release')"
+        + " || contains(github.event.head_commit.message, '[full-ci]')";
+    assert.equal(jobs.length, 9);
+    for (const job of jobs) {
+        const gate = job.match(/^    if: \$\{\{ (.+) \}\}$/m)?.[1];
+        assert.equal(gate, /^\s*fast-baseline:/.test(job) ? undefined : full, job.trim().split('\n')[0]);
+    }
+    assert.ok(header.includes(`\${{ (${full}) && 'Full CI' || 'Fast CI' }}`), 'The run title must tell full runs from fast ones');
+    assert.match(header, /\non:\n  push:\n    branches:\n      - '\*\*'\n/);
+    assert.doesNotMatch(header, /pull_request|tags:/);
+});
+
+test('CI cost gate signs only its exact reviewed inventory', () => {
+    const changedPaths = [
+        '.github/workflows/ci.yml', 'AGENTS.md', 'docs/CODEX_PRODUCTION_AUTONOMY.md',
+        'docs/release-notes-ci-cost-gate.json', 'scripts/production-block-policy.js',
+        'tests/production-block-controller.test.js'
+    ];
+    const options = { protectedWorkflow: 'ci-cost-gate' };
+    const value = manifest(options, { changedPaths });
+    assert.deepEqual(value.allowedProtectedWorkflow, {
+        enabled: true, kind: 'ci-cost-gate', protectedChangedPaths: ['.github/workflows/ci.yml']
+    });
+    assert.deepEqual(value.allowedMigrationFiles, []);
+    assert.deepEqual(value.allowedQaScope, { enabled: false });
+    assert.doesNotThrow(() => validateManifest(value));
+    assert.throws(() => manifest({}, { changedPaths }), error => error.code === 'PRODUCTION_BLOCK_RED_PATHS');
+    for (const extra of ['.github/workflows/runtime-artifact.yml', 'middleware/auth.js', 'railway.json']) {
+        assert.throws(() => manifest(options, { changedPaths: [...changedPaths, extra] }),
+            error => error.code === 'PRODUCTION_BLOCK_RED_PATHS', extra);
+    }
+    for (const paths of [[...changedPaths, 'server.js'], changedPaths.filter(file => file !== 'AGENTS.md')]) {
+        assert.throws(() => manifest(options, { changedPaths: paths }),
+            error => error.code === 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+    }
+    const qaScope = { enabled: true, kind: 'canary', date: '2026-12-16', ttlMinutes: 15, animators: '1', fixtureLimit: 1 };
+    assert.throws(() => manifest({ ...options, qaScope }, { changedPaths }),
+        error => error.code === 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+    const mutated = { ...value, allowedQaScope: qaScope };
+    mutated.manifestHash = manifestHash(mutated);
+    assert.throws(() => validateManifest(mutated),
+        error => error.code === 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+});
+
 test('lead UI CI protected workflow signs only the reviewed unified-card release', () => {
     const changedPaths = [
         '.github/workflows/ci.yml', 'js/leads-page.js', 'leads.html',

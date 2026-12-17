@@ -125,6 +125,8 @@ function markerHarness({ entry, staff, cell, pick }) {
             return deps.pick;
         };
         const scheduleMarkerProfessionChoices = new Map();
+        const scheduleMarkerConfig = marker => SCHEDULE_MARKERS[marker] || null;
+        ${extractFunction(pageSource, 'scheduleMarkerOtherSegments')}
         ${extractFunction(pageSource, 'scheduleMarkerTargetEntry')}
         return scheduleMarkerTargetEntry;`);
     const target = factory({ normalizeProfessionKey, StaffState: { shiftPreferences: { 7: [] } }, staff, asked, pick });

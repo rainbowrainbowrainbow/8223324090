@@ -44,6 +44,7 @@
                         <div id="scheduleStaffFilterInfo" class="staff-schedule-filter-info" aria-live="polite"></div>
                         <button type="button" id="scheduleMyRowBtn" class="schedule-toolbar-button" aria-controls="scheduleWrapper" hidden disabled>Мій рядок</button>
                         <button type="button" id="scheduleAddFreelanceBtn" class="btn-page-primary schedule-add-freelance" aria-haspopup="dialog" aria-label="Додати зміну" hidden><span aria-hidden="true">+</span><span class="schedule-toolbar-label">Додати зміну</span></button>
+                        <button type="button" id="scheduleBrushBtn" class="schedule-toolbar-button schedule-brush-toggle" aria-pressed="false" aria-label="Пензлик: заповнювати графік дотиком" title="Пензлик" hidden><span aria-hidden="true">✎</span></button>
                         <div class="schedule-more">
                             <button type="button" id="scheduleMoreBtn" class="schedule-toolbar-button" aria-haspopup="menu" aria-expanded="false" aria-controls="scheduleMoreMenu" aria-label="Ще дії графіка"><span class="schedule-toolbar-label">Ще</span><span class="schedule-more-icon" aria-hidden="true"></span></button>
                             <div id="scheduleMoreMenu" class="schedule-more-menu" role="menu" aria-label="Ще дії графіка" hidden>
@@ -126,8 +127,10 @@
                     </span>
                     <label class="schedule-marker-overwrite" title="Перезаписувати зміни"><input type="checkbox" data-marker-overwrite><i class="schedule-marker-icon" aria-hidden="true">⟳</i><span class="schedule-marker-text">Перезаписувати зміни</span></label>
                 </div>
+                <div class="schedule-brush-strip" data-brush-strip role="group" aria-label="Пензлик: оберіть зміну й торкайтеся клітинок" hidden></div>
                 <div class="schedule-marker-status" data-marker-status role="status" aria-live="polite" hidden>
                     <span data-marker-message></span>
+                    <button type="button" class="btn-page-secondary" data-marker-unlock disabled aria-disabled="true" title="Запит на відкриття періоду з'явиться згодом" hidden>🔒 Відкрити період</button>
                     <button type="button" class="btn-page-secondary" data-marker-undo hidden>Скасувати</button>
                     <button type="button" class="btn-page-secondary" data-marker-exit>Готово</button>
                 </div>

@@ -55,8 +55,6 @@ async function openPage(page,date,next) {
 
 async function openMobileScheduleControls(page) {
     await page.waitForFunction(() => document.querySelector('#staffScheduleShell')?.hasAttribute('data-mobile-schedule'));
-    const team = page.locator('#staffOpenTeamSchedule');
-    if (await team.isVisible()) await team.click();
     const week = page.locator('#scheduleDisplayMode [data-layout="week"]');
     if (await week.getAttribute('aria-pressed') !== 'true') await week.click();
     await page.locator('#scheduleWrapper table').waitFor({ state: 'visible' });

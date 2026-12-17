@@ -266,8 +266,6 @@ async function run() {
         const openStandaloneScheduleControls = async currentPage => {
             if (new URL(currentPage.url()).pathname !== '/staff' || currentPage.viewportSize().width > 700) return;
             await currentPage.waitForFunction(() => document.querySelector('#staffScheduleShell')?.hasAttribute('data-mobile-schedule'));
-            const team = currentPage.locator('#staffOpenTeamSchedule');
-            if (await team.isVisible()) await team.click();
         };
 
         const openSchedule = async (workDate = date, route = '/staff') => {

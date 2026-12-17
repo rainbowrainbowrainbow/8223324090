@@ -7232,21 +7232,6 @@ p.schedule-day-shift:focus-visible {
     font-variant-numeric: tabular-nums;
 }
 
-.staff-shift-attendance-help {
-    margin-block-start: .35rem;
-    font-size: .875rem;
-}
-
-.staff-shift-attendance-help summary {
-    min-block-size: 44px;
-    align-content: center;
-    cursor: pointer;
-}
-
-.staff-shift-attendance-help p {
-    margin: 0 0 .5rem;
-}
-
 .sch-modal .sch-paid-role-grid {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
 }
@@ -7319,52 +7304,10 @@ p.schedule-day-shift:focus-visible {
 }
 
 /* Standalone mobile schedule. The desktop and embedded HR views use the existing toolbar. */
-.staff-mobile-team-heading,
-.staff-mobile-team-toggle,
-.staff-personal-next {
-    display: none;
-}
-
-[data-mobile-schedule][data-team-schedule-open="false"] > #staffTeamSchedule,
-[data-mobile-schedule][data-team-schedule-open="true"] > .staff-personal-schedule,
-[data-mobile-schedule] .staff-personal-shift + .staff-personal-shift,
+[data-mobile-schedule] > .staff-personal-schedule,
 [data-mobile-schedule] #scheduleDayList [data-day-park] {
     display: none;
 }
-
-[data-mobile-schedule] .staff-personal-schedule h2,
-[data-mobile-schedule] .staff-mobile-team-heading h2 {
-    font-size: 1.45rem;
-}
-
-[data-mobile-schedule] .staff-personal-shift {
-    padding: .875rem;
-    border-inline-start: 4px solid var(--accent, #34b98a);
-}
-
-[data-mobile-schedule] .staff-personal-shift-hours { font-size: 1.85rem; }
-[data-mobile-schedule] .staff-personal-next { display: block; margin: .75rem 0; }
-
-[data-mobile-schedule] .staff-mobile-team-toggle {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    inline-size: 100%;
-    border-color: var(--accent, #34b98a);
-}
-
-[data-mobile-schedule] .staff-mobile-team-heading {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: .5rem;
-    margin-block-end: .625rem;
-}
-
-[data-mobile-schedule] .staff-mobile-team-heading { justify-content: space-between; }
-[data-mobile-schedule] .staff-mobile-team-heading h2 { margin: 0; }
-
-[data-mobile-schedule] :is(.staff-mobile-team-toggle, .staff-mobile-team-heading button) { min-block-size: 44px; }
 
 [data-mobile-schedule] :is(button, select, summary, h2[tabindex]):focus-visible {
     outline: 2px solid var(--accent, #34b98a);

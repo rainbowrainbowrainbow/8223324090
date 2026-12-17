@@ -1159,9 +1159,9 @@ async function openStaffPage(browser, base, viewport, options = {}) {
     return { context, page };
 }
 
+// The phone opens on the team table (Г7); these list checks switch to «Список» first.
 async function openStaffScheduleTeam(page) {
-    const teamToggle = page.locator('#staffOpenTeamSchedule');
-    if (await teamToggle.isVisible()) await teamToggle.click();
+    await page.locator('#staffTeamSchedule').waitFor({ state: 'visible' });
 }
 
 // Phone toolbar (K-2 A): rare actions and the «Мій рядок» jump live in the «⋯» menu.
@@ -5113,22 +5113,21 @@ async function runMobilePersonalScheduleFlow(browser, base) {
             }
         });
         try {
-            const openTeam = page.locator('#staffOpenTeamSchedule');
             const personal = page.locator('#staffPersonalSchedule');
             const roster = page.locator('#staffTeamSchedule');
-            await openTeam.waitFor();
-            await personal.getByText('10:00–18:00', { exact: true }).waitFor();
-            assert.match(await personal.locator('.staff-personal-next').innerText(), /12:00–20:00/);
-            assert.equal(await roster.isVisible(), false);
-            const button = await openTeam.boundingBox();
-            assert.ok(button.height >= 44 && button.y + button.height <= 844);
-            if (!manager) {
-                await page.screenshot({ path: path.join(OUTPUT_DIR, engine + '-mobile-my-shift.png'), animations: 'disabled' });
-            }
+            await roster.waitFor();
+            await page.locator('#scheduleWrapper table.schedule-table').waitFor();
+            assert.equal(await personal.isVisible(), false, 'the phone has no «Моя зміна» start screen');
+            assert.equal(await page.locator('#scheduleDisplayMode [data-layout="week"]').getAttribute('aria-pressed'), 'true');
             if (manager) assert.equal(await page.evaluate(() => canAccess('hr.schedule.scope.business')), true);
-            await openTeam.tap();
-            assert.equal(await page.evaluate(() => document.activeElement.id), 'staffTeamScheduleTitle');
-            assert.equal(await personal.isVisible(), false);
+            await openScheduleMoreMenu(page);
+            await page.getByRole('menuitem', { name: 'Як відмітити прихід і вихід', exact: true }).tap();
+            const help = page.locator('#scheduleAttendanceHelpDialog');
+            await help.waitFor();
+            assert.match(await help.innerText(), /Event Genix Check-in/);
+            await help.locator('[data-schedule-help-close]').tap();
+            await help.waitFor({ state: 'hidden' });
+            await page.locator('#scheduleDisplayMode [data-layout="day"]').tap();
             const add = page.locator('#scheduleAddFreelanceBtn');
             assert.equal(await add.isVisible(), manager, JSON.stringify(await page.evaluate(() => ({ manage: canAccess('hr.schedule.manage'), more: document.getElementById('scheduleMoreBtn').hidden, add: document.getElementById('scheduleAddFreelanceBtn').hidden, staff: document.querySelectorAll('[data-day-staff]').length, state: document.getElementById('scheduleDataRegion').dataset.scheduleState }))));
             assert.equal(await page.locator('#scheduleMoreBtn').isVisible(), true);
@@ -5165,13 +5164,11 @@ async function runMobilePersonalScheduleFlow(browser, base) {
                 await page.keyboard.press('Escape');
                 await dialog.waitFor({ state: 'hidden' });
             }
-            await page.locator('#staffOpenPersonalSchedule').tap();
-            assert.equal(await page.evaluate(() => document.activeElement.id), 'staffOpenTeamSchedule');
             await page.setViewportSize({ width: 320, height: 640 });
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
             await page.setViewportSize({ width: 1200, height: 900 });
             await roster.waitFor();
-            assert.equal(await openTeam.isVisible(), false);
+            await personal.getByText('10:00–18:00', { exact: true }).waitFor();
             await page.setViewportSize({ width: 390, height: 844 });
             const resizedFilters = page.locator('#scheduleFiltersBtn');
             await resizedFilters.waitFor();
@@ -5179,10 +5176,10 @@ async function runMobilePersonalScheduleFlow(browser, base) {
             assert.equal(await resizedFilters.isVisible(), true, 'the filters stay one tap away on the phone');
             if (!manager) {
                 withShifts = false;
-                await page.setViewportSize({ width: 390, height: 844 });
+                await page.setViewportSize({ width: 1200, height: 900 });
                 await page.reload();
                 await personal.getByText('Зміни в графіку немає.').waitFor();
-                assert.match(await personal.locator('.staff-personal-next').innerText(), /ще не заплановано/);
+                assert.match(await personal.innerText(), /ще не заплановано/);
             }
         } finally {
             await context.close();

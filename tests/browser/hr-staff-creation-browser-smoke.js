@@ -131,8 +131,6 @@ async function expectDelayedStaffSaveIgnored(page, staffId, switchContext) {
 }
 
 async function openMobileScheduleTeam(page) {
-    const team = page.locator('#staffOpenTeamSchedule');
-    if (await team.isVisible()) await team.click();
     const filters = page.locator('#staffMobileScheduleFilters');
     if (await filters.isVisible() && !await filters.evaluate(node => node.open)) {
         await filters.locator('summary').click();
@@ -189,7 +187,7 @@ async function verifyKitchenAccount(browser, managerPage, pool) {
         assert.ok(schedule, 'staff schedule should request data after login: ' + JSON.stringify(scheduleReads));
         assert.equal(schedule.status(), 200, 'the schedule starts with data for a kitchen account');
         assert.equal((await schedule.json()).success, true);
-        await page.locator('#staffPersonalSchedule').waitFor({ state: 'visible' });
+        await page.locator('#staffTeamSchedule').waitFor({ state: 'visible' });
         await openMobileScheduleTeam(page);
         await page.locator('#scheduleStaffSearch').waitFor({ state: 'visible' });
         assert.equal(await page.locator('#scheduleAddFreelanceBtn').isVisible(), false);

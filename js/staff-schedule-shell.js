@@ -16,11 +16,7 @@
             : '';
 
         return `
-            ${includePulseNav ? `<section id="staffTeamSchedule" aria-labelledby="staffTeamScheduleTitle">
-                <div class="staff-mobile-team-heading">
-                    <h2 id="staffTeamScheduleTitle" tabindex="-1">Графік команди</h2>
-                    <button type="button" id="staffOpenPersonalSchedule" class="btn-page-secondary">‹ Моя зміна</button>
-                </div>` : ''}
+            ${includePulseNav ? `<section id="staffTeamSchedule" aria-label="Графік команди">` : ''}
             ${nav}
             <h2 class="staff-schedule-table-caption">Графік роботи</h2>
 
@@ -55,6 +51,7 @@
                                 <button type="button" role="menuitem" id="printBtn" class="staff-schedule-action-button" title="Друк Excel-таблиці графіку" disabled aria-disabled="true">Друк</button>
                                 <button type="button" role="menuitem" id="scheduleOcrOpenBtn" class="staff-schedule-action-button" aria-haspopup="dialog" hidden>Розпізнати графік із фото<small>платно</small></button>
                                 <button type="button" role="menuitem" id="scheduleSubstitutionJournalBtn" class="staff-schedule-action-button" aria-haspopup="dialog" hidden>Журнал підмін<small>за період графіка</small></button>
+                                <button type="button" role="menuitem" id="scheduleAttendanceHelpBtn" class="staff-schedule-action-button" aria-haspopup="dialog">Як відмітити прихід і вихід</button>
                                 <a id="staffFreelanceFinanceLink" class="staff-schedule-action-button" href="/finance?mode=operations&amp;tab=freelance" hidden>Фріланс-розрахунки<small>Фінанси ↗</small></a>
                                 <div id="staffScheduleActions" class="schedule-more-section" data-schedule-more-section="view" role="none"></div>
                             </div>
@@ -307,6 +304,13 @@
                     <div id="managerAccountabilityPanel" class="manager-accountability-panel" aria-live="polite" hidden></div>
                 </section>
             </section>
+            <dialog id="scheduleAttendanceHelpDialog" class="schedule-legend-dialog" aria-labelledby="scheduleAttendanceHelpTitle">
+                <div class="schedule-legend-head">
+                    <h2 id="scheduleAttendanceHelpTitle">Як відмітити прихід і вихід</h2>
+                    <button type="button" class="schedule-legend-close" data-schedule-help-close aria-label="Закрити підказку">×</button>
+                </div>
+                <p>Попросіть відповідального за зміну відкрити «Event Genix Check-in» на робочому пристрої. На початку зміни перевірте напис «Режим: Check-in», після роботи — «Режим: Check-out». Станьте перед камерою й дочекайтеся підтвердження на екрані. Якщо відмітки немає, повідомте керівника зміни, щоб він звірив її в HR.</p>
+            </dialog>
             <dialog id="scheduleOcrDialog" class="schedule-freelance-dialog schedule-ocr-dialog" aria-labelledby="scheduleOcrDialogTitle">
             <div class="schedule-ocr-dialog-head">
                 <h2 id="scheduleOcrDialogTitle">Розпізнати графік із фото</h2>
@@ -339,14 +343,6 @@
             <section id="staffPersonalSchedule" class="staff-personal-schedule" aria-labelledby="staffPersonalScheduleTitle" hidden>
                 <h2 id="staffPersonalScheduleTitle">Моя зміна</h2>
                 <div id="staffPersonalScheduleContent" aria-live="polite"></div>
-                <button type="button" class="btn-page-secondary staff-mobile-team-toggle" id="staffOpenTeamSchedule" aria-controls="staffTeamSchedule" aria-expanded="false">Графік команди <span aria-hidden="true">›</span></button>
-                <details class="staff-shift-attendance-help">
-                    <summary>Як відмітити прихід і вихід</summary>
-                    <p>Попросіть відповідального за зміну відкрити «Event Genix Check-in» на робочому пристрої.
-                        На початку зміни перевірте напис «Режим: Check-in», після роботи — «Режим: Check-out».
-                        Станьте перед камерою й дочекайтеся підтвердження на екрані.
-                        Якщо відмітки немає, повідомте керівника зміни, щоб він звірив її в HR.</p>
-                </details>
             </section>` : ''}`;
     }
 

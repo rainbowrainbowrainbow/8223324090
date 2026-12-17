@@ -84,8 +84,10 @@ describe('chat render safety helpers', () => {
         assert.match(chatRouteSource, /preCheck\.publicMessage \|\| preCheck\.message/);
         assert.match(guardianSource, /privateDetails: \{ source, words: terms \}/);
         assert.match(guardianSource, /words: toxicWords/);
-        assert.match(chatSource, /guardianErrMsg/);
-        assert.match(chatSource, /replace\(\^?\//);
+        // Automatic moderation is gone from the client: a refused send keeps the text and
+        // re-checks for a manual admin block instead of matching moderation keywords.
+        assert.doesNotMatch(chatSource, /guardianErrMsg/);
+        assert.match(chatSource, /_checkAndShowMuteOverlay\(\);/);
     });
 
     it('escapes plain text while preserving safe http links', () => {

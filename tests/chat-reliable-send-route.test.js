@@ -209,15 +209,16 @@ describe('chat reliable send routes', () => {
         assert.deepEqual(state.addedMembers, []);
     });
 
-    it('serves the pilot flag', async () => {
+    it('serves the chat features on for everyone, listed or not', async () => {
         const pilot = await call('GET', '/api/chat/features', 6);
         const regular = await call('GET', '/api/chat/features', 9);
 
         assert.equal(pilot.status, 200);
         assert.equal(pilot.data.pilot, true);
         assert.equal(pilot.data.features.reliableSendUi, true);
-        assert.equal(regular.data.pilot, false);
-        assert.equal(regular.data.features.reliableSendUi, false);
+        assert.equal(regular.status, 200);
+        assert.equal(regular.data.pilot, true);
+        assert.equal(regular.data.features.reliableSendUi, true);
     });
 
     it('keeps guardian out of the chat route module', () => {
@@ -228,21 +229,34 @@ describe('chat reliable send routes', () => {
 });
 
 describe('chat pilot list', () => {
-    const { isChatPilotUser, PILOT_LOGINS } = require('../config/chatPilot');
+    const {
+        isChatPilotUser, isListedPilotLogin, getChatFeatures, PILOT_LOGINS, PILOT_FOR_EVERYONE, CHAT_PILOT_FEATURES
+    } = require('../config/chatPilot');
 
-    it('lists the QA test accounts and matches logins trimmed and case-insensitively', () => {
+    it('is on for everyone: any login gets pilot true and every feature on', () => {
+        assert.equal(PILOT_FOR_EVERYONE, true);
+        for (const user of [{ username: 'regular.staff' }, { username: 'sergey2' }, {}, null]) {
+            assert.equal(isChatPilotUser(user), true, JSON.stringify(user));
+            const result = getChatFeatures(user);
+            assert.equal(result.pilot, true);
+            assert.ok(CHAT_PILOT_FEATURES.length > 0);
+            for (const name of CHAT_PILOT_FEATURES) assert.equal(result.features[name], true, name);
+        }
+    });
+
+    it('keeps the list for a rollback: QA accounts matched trimmed and case-insensitively', () => {
         for (const login of ['codex_verifier', 'codex.qa', 'test.manager', 'test.animator', 'test.accountant', 'test.admin']) {
             assert.ok(PILOT_LOGINS.includes(login), login);
         }
-        assert.equal(isChatPilotUser({ username: '  Codex.QA ' }), true);
-        assert.equal(isChatPilotUser({ username: 'regular.staff' }), false);
-        assert.equal(isChatPilotUser({}), false);
+        assert.equal(isListedPilotLogin({ username: '  Codex.QA ' }), true);
+        assert.equal(isListedPilotLogin({ username: 'regular.staff' }), false);
+        assert.equal(isListedPilotLogin({}), false);
     });
 
-    it('includes the owner pilot staff whatever case the login is stored in', () => {
+    it('keeps the owner pilot staff in the list whatever case the login is stored in', () => {
         for (const login of ['Sergey', 'sergey', ' SERGEY ', 'Anna', 'anna', 'ANNA ']) {
-            assert.equal(isChatPilotUser({ username: login }), true, login);
+            assert.equal(isListedPilotLogin({ username: login }), true, login);
         }
-        assert.equal(isChatPilotUser({ username: 'sergey2' }), false);
+        assert.equal(isListedPilotLogin({ username: 'sergey2' }), false);
     });
 });

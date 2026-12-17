@@ -644,6 +644,13 @@ const CSS_SURFACE = [
         reason: 'Root shell side panel styles.'
     },
     {
+        file: 'css/pwa-hints.css',
+        owner: 'chat',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'PWA push-permission banner and install-the-app hint on the chat and profile pages.'
+    },
+    {
         file: 'css/responsive.css',
         owner: 'shared-ui',
         category: 'shared',

@@ -8,8 +8,8 @@
  * Registration is owned by the authenticated runtime in js/auth.js.
  */
 
-const CACHE_NAME = 'event-genix-v0.86.10';
-const API_CACHE_NAME = 'event-genix-api-v0.86.10';
+const CACHE_NAME = 'event-genix-v0.86.11';
+const API_CACHE_NAME = 'event-genix-api-v0.86.11';
 
 // Minimal offline shell. Large CRM modules and images use runtime cache only
 // after a client actually requests them.
@@ -682,59 +682,112 @@ async function clearPrivateCaches() {
 // ==========================================
 
 // ==========================================
-// PUSH NOTIFICATIONS (Chat messages)
+// PUSH NOTIFICATIONS (chat messages and task assignments)
 // ==========================================
+// Payloads carry routing ids and a who/where line only (services/chatPush.js).
+// A tap never trusts a URL from the payload: the target is rebuilt from ids,
+// and the page re-checks access (chat list) or task state before showing it.
+
+const PUSH_ICON = '/images/favicon-192.png?v=brand-07';
+const PUSH_BADGE = '/images/brand/event-genix-notification-badge.png';
+
+function pushPositiveId(value) {
+    const raw = String(value ?? '');
+    return /^[1-9]\d{0,15}$/.test(raw) && Number.isSafeInteger(Number(raw)) ? Number(raw) : null;
+}
+
+function pushNotificationContent(data) {
+    const payload = data && typeof data === 'object' ? data : {};
+    const kind = payload.kind === 'task' ? 'task' : 'chat';
+    const id = kind === 'task' ? pushPositiveId(payload.taskId) : pushPositiveId(payload.channelId);
+    // Payloads without a version come from a pre-privacy server and may hold message text: show nothing of them.
+    const trusted = payload.v === 1;
+    const title = trusted && payload.title ? String(payload.title) : (kind === 'task' ? 'Нова задача' : 'Нове повідомлення');
+    const body = trusted && payload.body ? String(payload.body) : '';
+    const routing = { kind, channelId: kind === 'chat' ? id : null, taskId: kind === 'task' ? id : null };
+    if (kind === 'task' && /^[a-z][a-z0-9_]{0,63}$/.test(payload.businessContext || '')) {
+        routing.businessContext = payload.businessContext;
+    }
+    return {
+        title,
+        options: {
+            body,
+            icon: PUSH_ICON,
+            badge: PUSH_BADGE,
+            tag: id ? `${kind}-${id}` : kind,
+            renotify: true,
+            vibrate: [100, 50, 100, 50, 200],
+            data: routing
+        }
+    };
+}
+
+function pushClickTarget(data) {
+    const d = data && typeof data === 'object' ? data : {};
+    if (d.kind === 'task') {
+        const taskId = pushPositiveId(d.taskId);
+        const query = new URLSearchParams({ tab: 'myday' });
+        if (taskId) query.set('pushTask', String(taskId));
+        if (/^[a-z][a-z0-9_]{0,63}$/.test(d.businessContext || '')) query.set('businessContext', d.businessContext);
+        return { kind: 'task', taskId, url: `/profile?${query}` };
+    }
+    const channelId = pushPositiveId(d.channelId);
+    return { kind: 'chat', channelId, url: channelId ? `/chat.html?channelId=${channelId}` : '/chat.html' };
+}
+
+// Pages that load js/push-client.js can take the tap in place (no reload, drafts kept).
+function pushClientHandlesTarget(clientUrl, target, origin) {
+    let pathname = '';
+    try {
+        const url = new URL(clientUrl);
+        if (origin && url.origin !== origin) return false;
+        pathname = url.pathname.replace(/\.html$/, '').replace(/\/$/, '');
+    } catch (e) {
+        return false;
+    }
+    if (target.kind === 'chat') return pathname === '/chat';
+    return pathname === '/profile' || pathname === '/chat';
+}
 
 self.addEventListener('push', (event) => {
-    if (!event.data) return;
-
-    let data;
-    try {
-        data = event.data.json();
-    } catch (e) {
-        data = { title: 'Нове повідомлення', body: event.data.text() };
+    let data = {};
+    if (event.data) {
+        try {
+            data = event.data.json();
+        } catch (e) {
+            data = {};
+        }
     }
-
-    const DINO_ICONS = ['🦕', '🦖', '🦎', '🐊', '🦴', '🌴'];
-    const dinoEmoji = DINO_ICONS[Math.floor(Math.random() * DINO_ICONS.length)];
-    const title = (data.title || 'Event Genix Chat') + ' ' + dinoEmoji;
-    const options = {
-        body: data.body || 'Нове повідомлення',
-        icon: '/images/favicon-192.png?v=brand-07',
-        badge: '/images/brand/event-genix-notification-badge.png',
-        tag: data.tag || 'chat-' + Date.now(),
-        renotify: true,
-        vibrate: [100, 50, 100, 50, 200],
-        data: {
-            url: data.url || '/chat.html',
-            channelId: data.channelId || null
-        },
-        actions: [
-            { action: 'open', title: 'Відкрити' },
-            { action: 'dismiss', title: 'Потім' }
-        ]
-    };
-
+    // iPhone requires every push to show a notification; relevance is checked on tap.
+    const { title, options } = pushNotificationContent(data);
     event.waitUntil(self.registration.showNotification(title, options));
 });
 
 self.addEventListener('notificationclick', (event) => {
     event.notification.close();
 
-    if (event.action === 'dismiss') return;
-
-    const url = event.notification.data?.url || '/chat.html';
-    event.waitUntil(
-        self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-            .then((clientList) => {
-                for (const client of clientList) {
-                    if (client.url.includes('/chat.html') && 'focus' in client) {
-                        return client.focus();
-                    }
-                }
-                return self.clients.openWindow(url);
-            })
-    );
+    const target = pushClickTarget(event.notification.data);
+    const origin = self.location.origin;
+    event.waitUntil((async () => {
+        const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        const handler = clientList.find((client) => pushClientHandlesTarget(client.url, target, origin));
+        if (handler) {
+            handler.postMessage({ type: 'crm:push-open', target });
+            return handler.focus();
+        }
+        const sameOrigin = clientList.find((client) => {
+            try { return new URL(client.url).origin === origin; } catch (e) { return false; }
+        });
+        if (sameOrigin && 'navigate' in sameOrigin) {
+            try {
+                const navigated = await sameOrigin.navigate(target.url);
+                if (navigated) return navigated.focus();
+            } catch (e) {
+                // Uncontrolled windows cannot be navigated; open a new one instead.
+            }
+        }
+        return self.clients.openWindow(target.url);
+    })());
 });
 
 // ==========================================

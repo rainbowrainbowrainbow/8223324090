@@ -460,6 +460,22 @@
     width: 100%;
 }
 
+/* Г29: «Показувати в графіку» — a whole-row tap target with the box on the left. */
+#staffEditModal .hr-staff-card-switch > label {
+    display: flex;
+    align-items: center;
+    gap: var(--ht-space-3);
+    min-height: var(--ht-control);
+    cursor: pointer;
+}
+
+#staffEditModal .hr-staff-card-switch input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+    flex: 0 0 auto;
+    margin: 0;
+}
+
 /* base.css sets the field frame; the card adds the inner gap for typed text. */
 #staffEditModal :is(.hr-staff-card-field, .hr-profession-picker) input:not([type="checkbox"], [type="radio"], [type="file"], [type="hidden"], .ht-date-text) {
     padding: 0 var(--ht-space-3);

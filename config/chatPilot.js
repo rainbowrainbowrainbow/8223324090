@@ -3,14 +3,15 @@
 /**
  * Chat pilot flag (package 2: chat and PWA).
  *
- * New chat behaviour ships first to the logins listed in PILOT_LOGINS. Bug and
- * security fixes never wait for this flag; it only gates visible behaviour changes.
- * Turning the pilot on for everyone is a later release that sets PILOT_FOR_EVERYONE.
+ * New chat behaviour is on for every user (owner decision, 2026-12-17): PILOT_FOR_EVERYONE
+ * is true. It stays as the rollback switch: set it to false to limit the new behaviour
+ * to the logins in PILOT_LOGINS again. Bug and security fixes never depend on it.
  * The flag is a UI rollout switch, never an access control: it must not decide what
  * a user may read or do.
  *
  * API (shared by chat streams):
- *   isChatPilotUser(user)  -> boolean; user is a req.user-like object with `username`.
+ *   isChatPilotUser(user)  -> boolean; true for everyone while PILOT_FOR_EVERYONE is on.
+ *   isListedPilotLogin(user) -> boolean; the login is in PILOT_LOGINS (used on rollback).
  *   getChatFeatures(user)  -> { pilot: boolean, features: { <name>: boolean } }
  *   CHAT_PILOT_FEATURES    -> the feature names; every one is on for pilot users.
  *
@@ -21,7 +22,7 @@
  * `features.<name>` on the client. To add a pilot user: add the login below.
  */
 
-const PILOT_FOR_EVERYONE = false;
+const PILOT_FOR_EVERYONE = true;
 
 // Logins (users.username), compared trimmed and case-insensitively.
 const PILOT_LOGINS = Object.freeze([
@@ -50,10 +51,14 @@ const CHAT_PILOT_FEATURES = Object.freeze([
 
 const pilotLoginSet = new Set(PILOT_LOGINS.map((login) => login.trim().toLowerCase()));
 
-function isChatPilotUser(user) {
-    if (PILOT_FOR_EVERYONE) return true;
+function isListedPilotLogin(user) {
     const login = String(user?.username || '').trim().toLowerCase();
     return Boolean(login) && pilotLoginSet.has(login);
+}
+
+function isChatPilotUser(user) {
+    if (PILOT_FOR_EVERYONE) return true;
+    return isListedPilotLogin(user);
 }
 
 function getChatFeatures(user) {
@@ -64,8 +69,10 @@ function getChatFeatures(user) {
 }
 
 module.exports = {
+    PILOT_FOR_EVERYONE,
     PILOT_LOGINS,
     CHAT_PILOT_FEATURES,
     isChatPilotUser,
+    isListedPilotLogin,
     getChatFeatures
 };

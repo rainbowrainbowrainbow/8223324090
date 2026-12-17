@@ -38,7 +38,7 @@ const STAFF_PROFILE_SCOPE_SELECTORS = {
     main: [
         '#editStaffName', '#editStaffFamilyName', '#editStaffGivenName', '#editPhone', '#editPhotoUrl',
         '#editBirthDate', '#editAddress', '#editEmergencyContact', '#editEmergencyPhone',
-        '#editTelegramId', '#editTelegramUsername'
+        '#editTelegramId', '#editTelegramUsername', '#editShowInSchedule'
     ],
     photoUpload: ['#editStaffPhotoFile'],
     work: [
@@ -1419,6 +1419,8 @@ async function openStaffEdit(staffId, options = {}) {
     syncStaffRateUnitUi(s);
     document.getElementById('editTelegramId').value = s.telegram_id || '';
     document.getElementById('editTelegramUsername').value = s.telegram_username || '';
+    const showInSchedule = document.getElementById('editShowInSchedule');
+    if (showInSchedule) showInSchedule.checked = s.show_in_schedule !== false;
     document.getElementById('editContractType').value = s.contract_type || 'parttime';
     const editHireDate = document.getElementById('editHireDate');
     if (editHireDate) editHireDate.value = s.hire_date ? String(s.hire_date).substring(0, 10) : '';

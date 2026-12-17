@@ -9,19 +9,21 @@
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
-    <link rel="stylesheet" href="css/base.css?v=0.86.10">
-    <link rel="stylesheet" href="css/layout.css?v=0.86.10">
-    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.10">
-    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.10">
-    <link rel="stylesheet" href="css/modals.css?v=0.86.10">
-    <link rel="stylesheet" href="css/chat.css?v=0.86.10">
-    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.10">
-    <link rel="stylesheet" href="css/responsive.css?v=0.86.10">
+    <link rel="stylesheet" href="css/base.css?v=0.86.11">
+    <link rel="stylesheet" href="css/layout.css?v=0.86.11">
+    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.11">
+    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.11">
+    <link rel="stylesheet" href="css/modals.css?v=0.86.11">
+    <link rel="stylesheet" href="css/chat.css?v=0.86.11">
+    <link rel="stylesheet" href="css/pwa-hints.css?v=0.86.11">
+    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.11">
+    <link rel="stylesheet" href="css/responsive.css?v=0.86.11">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
     <style>
         .main-content { padding: 0 !important; max-width: none !important; }
     </style>
+    <link rel="manifest" href="/manifest.json">
 </head>
 <body data-page-group="crm">
     <script>
@@ -263,14 +265,18 @@
                         </div>
                         <input type="file" id="chatFileInput" style="display:none" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip,.mp3,.mp4,.ogg,.wav,.webm">
                         <div class="chat-input-row">
+                            <div class="chat-plus-wrap" id="chatPlusWrap">
+                                <button type="button" class="chat-input-icon-btn chat-plus-btn" id="chatPlusBtn" title="Ще: стікери, GIF, відкласти" aria-label="Ще: стікери, GIF, відкласти" aria-haspopup="menu" aria-expanded="false" aria-controls="chatPlusMenu">
+                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                                </button>
+                                <div class="chat-plus-menu" id="chatPlusMenu" role="menu" aria-label="Ще для повідомлення" hidden>
+                                    <button type="button" role="menuitem" tabindex="-1" class="chat-input-icon-btn" id="chatStickerBtn" title="Стікери" aria-label="Стікери"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.5 3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h9l6-6V6a3 3 0 0 0-3-3z"/><path d="M15 21v-3a3 3 0 0 1 3-3h3"/><path d="M8.5 13.5s1.2 1.5 3.5 1.5"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg><span class="chat-plus-label">Стікери</span></button>
+                                    <button type="button" role="menuitem" tabindex="-1" class="chat-input-icon-btn chat-input-gif-btn" id="chatGifBtn" title="GIF-анімація" aria-label="GIF-анімація"><span class="chat-gif-label" aria-hidden="true">GIF</span><span class="chat-plus-label">GIF-анімація</span></button>
+                                    <button type="button" role="menuitem" tabindex="-1" class="chat-schedule-btn" id="chatScheduleBtn" title="Відкласти відправку"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg><span class="chat-plus-label">Відкласти відправку</span></button>
+                                </div>
+                            </div>
                             <button type="button" class="chat-input-icon-btn" id="chatFileBtn" title="Прикріпити файл" aria-label="Прикріпити файл">
                                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>
-                            </button>
-                            <button type="button" class="chat-input-icon-btn" id="chatStickerBtn" title="Стікери" aria-label="Стікери">
-                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.5 3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h9l6-6V6a3 3 0 0 0-3-3z"/><path d="M15 21v-3a3 3 0 0 1 3-3h3"/><path d="M8.5 13.5s1.2 1.5 3.5 1.5"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
-                            </button>
-                            <button type="button" class="chat-input-icon-btn chat-input-gif-btn" id="chatGifBtn" title="GIF" aria-label="GIF">
-                                <span class="chat-gif-label" aria-hidden="true">GIF</span>
                             </button>
                             <button type="button" class="chat-input-icon-btn" id="chatEmojiToggle" title="Емоджі" aria-label="Емоджі">
                                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
@@ -285,9 +291,6 @@
                                 <button type="button" class="chat-voice-cancel" id="chatVoiceCancel">Скасувати</button>
                                 <button type="button" class="chat-voice-send" id="chatVoiceSend">Надіслати</button>
                             </div>
-                            <button type="button" class="chat-schedule-btn" id="chatScheduleBtn" title="Відкласти відправку">
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                            </button>
                             <button type="button" class="chat-send-btn" id="chatSendBtn" disabled title="Надіслати" aria-label="Надіслати">
                                 <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
                             </button>
@@ -498,19 +501,22 @@
         <span id="notificationText"></span>
     </div>
 
-    <script src="js/config.js?v=0.86.10"></script>
-    <script src="js/notification.js?v=0.86.10"></script>
-    <script src="js/api.js?v=0.86.10"></script>
-    <script src="js/auth.js?v=0.86.10"></script>
-    <script src="js/components/sidebar.js?v=0.86.10"></script>
+    <script src="js/config.js?v=0.86.11"></script>
+    <script src="js/notification.js?v=0.86.11"></script>
+    <script src="js/api.js?v=0.86.11"></script>
+    <script src="js/auth.js?v=0.86.11"></script>
+    <script src="js/push-client.js?v=0.86.11" defer></script>
+    <script src="js/install-hint.js?v=0.86.11" defer></script>
+    <script src="js/components/sidebar.js?v=0.86.11"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
-    <script src="js/ws.js?v=0.86.10"></script>
-    <script src="js/sound-engine.js?v=0.86.10"></script>
-    <script src="js/chat-private-uploads.js?v=0.86.10" defer></script>
-    <script src="js/chat-outbox.js?v=0.86.10" defer></script>
-    <script src="js/chat-history-cache.js?v=0.86.10" defer></script>
-    <script src="js/chat-page.js?v=0.86.10" defer></script>
-    <script src="js/ui.js?v=0.86.10"></script>
+    <script src="js/ws.js?v=0.86.11"></script>
+    <script src="js/sound-engine.js?v=0.86.11"></script>
+    <script src="js/chat-private-uploads.js?v=0.86.11" defer></script>
+    <script src="js/chat-outbox.js?v=0.86.11" defer></script>
+    <script src="js/chat-composer.js?v=0.86.11" defer></script>
+    <script src="js/chat-history-cache.js?v=0.86.11" defer></script>
+    <script src="js/chat-page.js?v=0.86.11" defer></script>
+    <script src="js/ui.js?v=0.86.11"></script>
 <script>
     // Sound Settings Panel — v28.0.0
     (function () {
@@ -575,6 +581,6 @@
         }
     })();
     </script>
-    <script src="js/alerts.js?v=0.86.10"></script>
+    <script src="js/alerts.js?v=0.86.11"></script>
 </body>
 </html>

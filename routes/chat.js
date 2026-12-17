@@ -117,68 +117,9 @@ const _chatRateLimitCleanup = setInterval(() => {
 }, 300000);
 if (_chatRateLimitCleanup.unref) _chatRateLimitCleanup.unref();
 
-// Auto-generate VAPID keys if not set
-let _vapidReady = false;
-try {
-    const webpush = require('web-push');
-    if (!process.env.VAPID_PUBLIC_KEY || !process.env.VAPID_PRIVATE_KEY) {
-        const vapidKeys = webpush.generateVAPIDKeys();
-        process.env.VAPID_PUBLIC_KEY = vapidKeys.publicKey;
-        process.env.VAPID_PRIVATE_KEY = vapidKeys.privateKey;
-        log.info('VAPID keys auto-generated (set VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY env vars for persistence)');
-    }
-    webpush.setVapidDetails(
-        'mailto:' + (process.env.VAPID_EMAIL || 'admin@eventgenix.com'),
-        process.env.VAPID_PUBLIC_KEY,
-        process.env.VAPID_PRIVATE_KEY
-    );
-    _vapidReady = true;
-} catch (err) {
-    log.warn('web-push init failed:', err.message);
-}
-
-// Push notification helper (fire-and-forget)
-async function sendPushToChannel(channelId, senderUserId, title, body) {
-    if (!_vapidReady) return;
-    try {
-        const webpush = require('web-push');
-
-        const pool = require('../db').pool;
-        // Get push subscriptions for channel members (excluding sender and members who muted the channel)
-        const subs = await pool.query(`
-            SELECT ps.endpoint, ps.p256dh, ps.auth, ps.user_id
-            FROM push_subscriptions ps
-            JOIN chat_channel_members ccm ON ccm.user_id = ps.user_id
-            WHERE ccm.channel_id = $1 AND ps.user_id != $2 AND ccm.muted IS NOT TRUE
-        `, [channelId, senderUserId]);
-        const recipients = await loadParkWorkParticipants(pool, 'chat');
-
-        const payload = JSON.stringify({
-            title: title,
-            body: body.length > 100 ? body.slice(0, 100) + '…' : body,
-            tag: 'chat-' + channelId,
-            url: '/chat.html',
-            channelId: channelId
-        });
-
-        for (const sub of subs.rows) {
-            const recipient = recipients.get(Number(sub.user_id));
-            if (!recipient || !await canReadParkChatChannel(pool, recipient, channelId)) continue;
-            webpush.sendNotification({
-                endpoint: sub.endpoint,
-                keys: { p256dh: sub.p256dh, auth: sub.auth }
-            }, payload).catch(() => {
-                // Remove stale subscriptions
-                pool.query('DELETE FROM push_subscriptions WHERE endpoint = $1', [sub.endpoint]).catch(() => {});
-            });
-        }
-    } catch (err) {
-        // web-push not installed or VAPID not configured — skip silently
-        if (err.code !== 'MODULE_NOT_FOUND') {
-            log.error('Push notification error', err);
-        }
-    }
-}
+// Web Push (VAPID setup and privacy-safe payloads) lives in services/chatPush.js.
+const { sendPushToChannel, initChatPush } = require('../services/chatPush');
+initChatPush();
 
 // File upload config
 const chatUpload = multer({

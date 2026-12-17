@@ -2794,7 +2794,7 @@ const STAFF_SCHEDULE_BREAKPOINTS = Object.freeze({ phone: 768, narrow: 480 });
 const STAFF_SCHEDULE_PHONE_QUERY = [
     `(max-width: ${STAFF_SCHEDULE_BREAKPOINTS.phone}px)`,
     ...(shouldAutoInitStaffSchedulePage()
-        ? ['(pointer: coarse) and (max-width: 900px)', '(pointer: coarse) and (max-height: 500px)']
+        ? ['(pointer: coarse) and (max-height: 500px)']
         : [])
 ].join(', ');
 
@@ -2861,7 +2861,7 @@ function syncScheduleRangeLayout(wrapperId, dates = [], variant = 'schedule') {
     // 15+ day periods give the day columns room: a narrower name column (A-34).
     const denseRange = variant === 'schedule' && dayCount >= 15 && !fullRange;
     const config = denseRange
-        ? { ...baseConfig, stickyColumn: Math.min(baseConfig.stickyColumn, compactViewport ? 192 : 220) }
+        ? { ...baseConfig, stickyColumn: Math.min(baseConfig.stickyColumn, compactViewport ? 192 : 180) }
         : baseConfig;
     const longRange = dayCount > STAFF_SCHEDULE_LONG_RANGE_DAYS;
     const tableMinWidth = Math.max(

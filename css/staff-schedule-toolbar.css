@@ -185,9 +185,9 @@ body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-ba
 
 body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-bar .schedule-controls .staff-schedule-search-row {
     display: block;
-    flex: 1 1 200px;
+    flex: 1 1 120px;
     max-width: 260px;
-    min-width: 140px;
+    min-width: 120px;
     margin: 0 0 0 auto;
     padding: 0;
     border: 0;
@@ -1781,3 +1781,14 @@ body.staff-schedule-compact[data-page-group="hr"] #scheduleWrapper .dept-row > t
 body.staff-schedule-compact[data-page-group="hr"] #scheduleWrapper .dept-row .schedule-group-sticky-cell { min-block-size: 0; }
 body.staff-schedule-compact[data-page-group="hr"] #scheduleWrapper .dept-row,
 body.staff-schedule-compact[data-page-group="hr"] #scheduleWrapper .dept-row > td { height: 32px; }
+
+/* Г11: legend «?» and expand-all are icon buttons in the control row so the desktop toolbar stays one row;
+   the text stays available to screen readers. */
+body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-bar :is(#scheduleLegendBtn, #scheduleToggleAllGroupsBtn) .schedule-toolbar-label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}

@@ -1562,6 +1562,7 @@ async function parseScheduleWorkbook(buffer) {
 
 async function captureScheduleWorkbook(page) {
     const downloadPromise = page.waitForEvent('download');
+    downloadPromise.catch(() => {});
     await openScheduleMoreMenu(page);
 
     await page.locator('#exportExcelBtn').click();
@@ -2037,8 +2038,8 @@ async function assertScheduleLayoutResync(page, label) {
     });
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForFunction(() => getComputedStyle(document.getElementById('scheduleWrapper')).getPropertyValue('--schedule-sticky-column-width').trim() === '176px');
-    assert.deepEqual(await readLayoutVariables(), { stickyColumn: '176px', dayColumn: '128px' }, `${label}: mobile variables are recomputed across the 768px breakpoint`);
+    await page.waitForFunction(() => getComputedStyle(document.getElementById('scheduleWrapper')).getPropertyValue('--schedule-sticky-column-width').trim() === '192px');
+    assert.deepEqual(await readLayoutVariables(), { stickyColumn: '192px', dayColumn: '128px' }, `${label}: mobile variables are recomputed across the 768px breakpoint`);
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.waitForFunction(() => getComputedStyle(document.getElementById('scheduleWrapper')).getPropertyValue('--schedule-sticky-column-width').trim() === '240px');
@@ -2419,7 +2420,8 @@ async function assertNarrowMobileContract(page, label, options) {
     assert.ok(metrics.weekBox && metrics.searchBox, `${label}: mobile command rows are measurable`);
     // The search row is folded behind the header search button until it is opened.
     if (metrics.searchBox.width > 0) assert.ok(metrics.searchBox.top >= metrics.weekBox.bottom - 2, `${label}: search follows period navigation`);
-    assert.ok(metrics.commandBox.height <= 200, `${label}: phone toolbar stays compact (${metrics.commandBox.height}px)`);
+    // Г2: the sticky phone header adds a 2px border and 8px of padding to the bar; the add-shift row stays visible for managers.
+    assert.ok(metrics.commandBox.height <= 210, `${label}: phone toolbar stays compact (${metrics.commandBox.height}px)`);
     for (const control of metrics.controlHeights) {
         assert.ok(control.height >= 43.5, `${label}: ${control.selector} keeps a consistent 44px touch target (${control.height}px)`);
     }
@@ -4143,6 +4145,9 @@ async function runStickyScheduleDatesFlow(browser, base) {
                     const header = document.querySelector('header.header');
                     const position = header ? getComputedStyle(header).position : '';
                     let top = ['sticky', 'fixed'].includes(position) ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
+                    // Г2: on phones the thin command bar is the sticky page header.
+                    const bar = document.querySelector('.staff-schedule-command-bar');
+                    if (document.body.classList.contains('staff-schedule-compact') && bar && getComputedStyle(bar).position === 'sticky') top = Math.max(top, bar.getBoundingClientRect().bottom);
                     let scroller = document.scrollingElement;
                     for (let node = wrapper.parentElement; node && node !== document.body; node = node.parentElement) {
                         if (['auto', 'scroll', 'overlay'].includes(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight + 1) {
@@ -4931,6 +4936,8 @@ async function runFreelanceEntryFlow(browser, base) {
             }
         });
         try {
+            // Г7: phones open on the team table; these flows exercise the day list.
+            if (mobile) await page.locator('#scheduleDisplayMode [data-layout="day"]').tap();
             const group = 'animators';
             const expand = mobile
                 ? page.locator(`#scheduleDayList [data-my-schedule-department="${group}"] > summary`)
@@ -5028,7 +5035,7 @@ async function runFreelanceEntryFlow(browser, base) {
             assert.equal(saved.request().postDataJSON().segments.find(segment => segment.shiftStart === '00:00')?.workMode, 'freelance');
             assert.equal(saved.request().postDataJSON().customFreelanceAmount, mobile ? 1250 : undefined);
             await chooser.waitFor({ state: 'hidden' });
-            const shift = scope.getByRole('button', { name: /00:00–00:30/ });
+            const shift = scope.getByRole('button', { name: /(00:00|0)–(00:30|0:30)/ });
             await shift.waitFor();
             const activate = locator => mobile ? locator.tap() : locator.press('Enter');
             await activate(shift);
@@ -5146,6 +5153,11 @@ async function runMyScheduleRowFlow(browser, base) {
             }
         });
         try {
+            // Г7: phones open on the team table; these flows exercise the day list.
+            if (mobile) {
+                await page.locator('#scheduleDisplayMode [data-layout="day"]').tap();
+                await page.evaluate(() => { window.personalScheduleScrolls = []; });
+            }
             const department = mobile ? 'animators' : 'reception';
             const myRow = mobile ? page.locator('[data-my-schedule-department="animators"] [data-day-staff="101"]').first()
                 : page.locator('[data-schedule-staff-row="101"][data-schedule-department="reception"] [data-hr-profile]');

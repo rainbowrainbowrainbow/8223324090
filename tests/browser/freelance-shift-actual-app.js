@@ -274,6 +274,14 @@ async function run() {
             if (await dayButton.isVisible() && !await currentPage.locator('#scheduleDayList').isVisible()) await dayButton.click();
         };
 
+        // Г2: the phone search row is folded behind a header button until opened.
+        const fillScheduleSearch = async (currentPage, value) => {
+            const field = currentPage.locator('#scheduleStaffSearch');
+            const toggle = currentPage.locator('#scheduleSearchToggle');
+            if (await toggle.isVisible() && !await field.isVisible()) await toggle.dispatchEvent('click');
+            await field.fill(value);
+        };
+
         const openSchedule = async (workDate = date, route = '/staff') => {
             await page.goto(new URL(route, base).href, { waitUntil: 'domcontentloaded' });
             await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
@@ -855,7 +863,7 @@ async function run() {
         if (process.env.FREELANCE_FIRST_DATE_ONLY === '1') {
             stage = 'first-date validation from an empty department';
             await openSchedule(date, '/hr#schedule');
-            await page.locator('#scheduleStaffSearch').fill('Unmatched synthetic search');
+            await fillScheduleSearch(page, 'Unmatched synthetic search');
             await setWidth(320);
             await assertFits();
             await verifyInvalidFirstDate(date);
@@ -1218,10 +1226,10 @@ async function run() {
         await clickScheduleDept(page, 'animators');
         const trampolineRow = page.locator('#scheduleFreelance-trampoline');
         await setScheduleWorkMode(page, 'all');
-        await page.locator('#scheduleStaffSearch').fill(trampolineReserve.name);
+        await fillScheduleSearch(page, trampolineReserve.name);
         assert.equal(await page.locator('#scheduleBody [data-schedule-staff-row]').count(), 0);
         await emptyAdd.waitFor();
-        await page.locator('#scheduleStaffSearch').fill('');
+        await fillScheduleSearch(page, '');
         await clickScheduleDept(page, 'trampoline');
         await setWidth(320);
         await assertFits();
@@ -2024,7 +2032,7 @@ async function run() {
             await readerPage.locator('#scheduleFiltersBtn').click();
             await readerPage.locator('#scheduleWorkModeFilter').selectOption('freelance');
             await readerPage.locator('#scheduleFiltersPanel [data-schedule-popover-close]').click();
-            await readerPage.locator('#scheduleStaffSearch').fill('No matching synthetic employees');
+            await fillScheduleSearch(readerPage, 'No matching synthetic employees');
             assert.equal(await readerPage.locator('#scheduleAddFreelanceBtn').isVisible(), false);
             await readerPage.locator('#scheduleMoreBtn').click();
             assert.equal(await readerPage.locator('#copyWeekBtn').isVisible(), false);
@@ -2047,7 +2055,7 @@ async function run() {
         await page.locator('#printBtn').waitFor();
         await page.locator('#scheduleMoreBtn').click();
         await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
-        await page.locator('#scheduleStaffSearch').fill(staffName);
+        await fillScheduleSearch(page, staffName);
         // The isolated app can show a reconnect toast over the command bar.
         await page.locator('#hrStaffScheduleShell .staff-schedule-command-bar').screenshot({
             path: path.join(out, 'schedule-hr-320.png'), animations: 'disabled',
@@ -2354,7 +2362,7 @@ async function run() {
 
         await clickScheduleDept(page, 'animators');
         await setScheduleWorkMode(page, 'regular');
-        await page.locator('#scheduleStaffSearch').fill(staffName);
+        await fillScheduleSearch(page, staffName);
         await todayTab.click();
         await prepareToday();
         await historicalLink.press('Enter');
@@ -2390,7 +2398,7 @@ async function run() {
         assert.equal(removed.status, 200, await removed.text());
         await historicalLink.click();
         await page.getByText('Фріланс-вихід на цю дату більше недоступний або його видалено.').waitFor();
-        await page.locator('#scheduleStaffSearch').fill('');
+        await fillScheduleSearch(page, '');
         await setScheduleWorkMode(page, 'all');
         await page.locator('#hrNav [data-tab="today"]').click();
         await page.waitForFunction(() => Boolean(document.getElementById('todayDayToday')?.onclick));

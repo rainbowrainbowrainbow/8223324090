@@ -3709,7 +3709,8 @@ router.post('/professions/:professionKey/shift-templates', requireHrManage, asyn
     try {
         const item = await createProfessionShiftTemplate(pool, req.params.professionKey, req.body || {}, req.user?.username || null);
         await auditLog('profession_shift_template_create', null, req.user?.username, {
-            professionKey: item.professionKey, id: item.id, name: item.name, start: item.start, end: item.end, weekdays: item.weekdays
+            professionKey: item.professionKey, id: item.id, name: item.name, start: item.start, end: item.end, weekdays: item.weekdays,
+            payMode: item.payMode, payShare: item.payShare
         }, req.ip);
         res.json({ success: true, data: item });
     } catch (err) {
@@ -3722,7 +3723,7 @@ router.put('/professions/:professionKey/shift-templates/:templateId', requireHrM
         const item = await updateProfessionShiftTemplate(pool, req.params.professionKey, req.params.templateId, req.body || {}, req.user?.username || null);
         await auditLog('profession_shift_template_update', null, req.user?.username, {
             professionKey: item.professionKey, id: item.id, name: item.name, start: item.start, end: item.end,
-            weekdays: item.weekdays, isActive: item.isActive
+            weekdays: item.weekdays, isActive: item.isActive, payMode: item.payMode, payShare: item.payShare
         }, req.ip);
         res.json({ success: true, data: item });
     } catch (err) {

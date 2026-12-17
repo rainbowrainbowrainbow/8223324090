@@ -1384,7 +1384,7 @@ test('persists a mixed work day and returns the same mode on each saved segment'
     ]);
     const writes = state.calls.filter(call => /^UPDATE hr_shift_segments SET/.test(call.text));
     assert.equal(writes.length, 1);
-    assert.deepEqual(writes[0].params.slice(7), [72, 42, 'freelance', null, null]);
+    assert.deepEqual(writes[0].params.slice(7), [72, 42, 'freelance', null, null, null]); // + shift_template_id (Г20)
 });
 
 test('older schedule updates preserve an identified freelance block and reject implicit removal', async () => {

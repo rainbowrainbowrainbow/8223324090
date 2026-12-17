@@ -27,7 +27,9 @@ const SEGMENT_FIELDS = [
     'startDayOffset', 'start_day_offset', 'endDayOffset', 'end_day_offset',
     'workMode', 'work_mode',
     'breakMinutes', 'break_minutes', 'note', 'additionalProfessionKeys', 'additional_profession_keys',
-    'paidAdditionalProfessionKeys', 'paid_additional_profession_keys', 'countsAsPhysicalTime', 'physicalTimeSource'
+    'paidAdditionalProfessionKeys', 'paid_additional_profession_keys', 'countsAsPhysicalTime', 'physicalTimeSource',
+    // Г20: the template link keeps a fixed-share block paid as a share when it is saved again unchanged.
+    'shiftTemplateId', 'shift_template_id'
 ];
 const ROLE_IDENTITY_FIELDS = ['professionKey', 'profession_key', 'compensationMode', 'compensation_mode',
     'policyVersion', 'policy_version', 'countsAsPhysicalTime'];
@@ -46,7 +48,9 @@ const ATTENDANCE_FIELDS = [
     'attendance_state', 'hidden_zero_breaks', 'cancel_arrival_blocked_reason', 'cancel_arrival_blocked_text'
 ];
 // Г13: profession shift templates the cell dialog offers; no personal data.
-const SHIFT_TEMPLATE_FIELDS = ['id', 'professionKey', 'name', 'start', 'end', 'weekdays', 'sortOrder', 'isActive', 'isDefault'];
+const SHIFT_TEMPLATE_FIELDS = ['id', 'professionKey', 'name', 'start', 'end', 'weekdays', 'sortOrder', 'isActive', 'isDefault',
+    // Г20: the template's own pay rule (a share of the profession day rate), shown as «×0,5» on the chip.
+    'payMode', 'payShare'];
 const TYPICAL_PLAN_TIME_FIELDS = ['startTime', 'endTime'];
 const ATTENDANCE_RULE_RESULT_FIELDS = ['state', 'label', 'absent_marked', 'due_at_minutes', 'minutes_since_start'];
 const ATTENDANCE_RULE_FIELDS = ['version', 'time_zone', 'no_show_grace_minutes', 'excused_statuses',

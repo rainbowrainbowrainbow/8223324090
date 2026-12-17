@@ -270,6 +270,7 @@ function normalizeScheduleAuditPlan(plan = null) {
             endDayOffset: segment.endDayOffset,
             breakMinutes: Number(segment.breakMinutes || 0),
             note: segment.note || null,
+            shiftTemplateId: segment.shiftTemplateId ?? null,
             additionalRoles: (segment.additionalRoles || []).map(role => ({
                 professionKey: role.professionKey || null,
                 compensationMode: role.compensationMode || 'unpaid',

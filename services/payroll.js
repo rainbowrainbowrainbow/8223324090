@@ -957,6 +957,13 @@ function calculateMonthlyPayroll(staff, scheme, metrics, adjustments = {}, entri
         return !['PAYROLL_SCHEME_CHANGE_IN_PERIOD_UNSUPPORTED', 'PAYROLL_MONTHLY_NORM_REQUIRED',
             'PAYROLL_MONTHLY_NORM_INVALID'].includes(issue.code);
     });
+    if (!professionPay?.applies && metrics.fixedShareDays?.length) {
+        calculationBlockers.push(...metrics.fixedShareDays.map(day => payrollIssue(
+            'PAYROLL_FIXED_SHARE_PATH_UNSUPPORTED',
+            'Зміна з часткою денної ставки ще не підтримується для цієї схеми оплати',
+            { date: day.date, professionKey: day.professionKey, templateId: day.templateId }, 'error'
+        )));
+    }
     const baseLines = professionPay?.applies
         ? [
             ...professionPay.baseLines,
@@ -1290,8 +1297,66 @@ function payrollMetricBucket(staffId) {
         businessContexts: [],
         allocationIssues: [],
         payrollBlockingIssues: [],
+        fixedShareDays: [],
         reconciliation: { days: [], warnings: [] }
     };
+}
+
+// Г20: a planned segment linked to a fixed_share shift template is paid as a share of the
+// profession day rate (0.5 = half of the per-shift rate), not by its hours.
+function fixedShareOfAllocation(allocation = {}) {
+    const mode = String(allocation.payMode ?? allocation.pay_mode ?? '').trim();
+    const share = toNumber(allocation.payShare ?? allocation.pay_share, 0);
+    if (mode !== 'fixed_share' || !(share > 0) || share > 1) return null;
+    return {
+        templateId: nullableNumber(allocation.shiftTemplateId ?? allocation.shift_template_id),
+        templateName: allocation.templateName ?? allocation.template_name ?? null,
+        share
+    };
+}
+
+async function attachShiftTemplatePayToSegmentAllocations(db, rows = []) {
+    const ids = new Set();
+    const allocationsOf = row => (Array.isArray(row.segment_allocations) ? row.segment_allocations
+        : (Array.isArray(row.segmentAllocations) ? row.segmentAllocations : []));
+    for (const row of rows) {
+        for (const allocation of allocationsOf(row)) {
+            const id = Number(allocation.segmentId ?? allocation.segment_id);
+            if (Number.isInteger(id) && id > 0) ids.add(id);
+        }
+    }
+    if (!ids.size) return;
+    let result;
+    try {
+        result = await db.query(`
+            SELECT hss.id AS segment_id, hss.shift_template_id, t.name AS template_name, t.pay_mode, t.pay_share
+            FROM hr_shift_segments hss
+            JOIN profession_shift_templates t ON t.id = hss.shift_template_id
+            WHERE hss.id = ANY($1::bigint[]) AND t.pay_mode = 'fixed_share'
+        `, [[...ids]]);
+    } catch (err) {
+        if (err && (err.code === '42P01' || err.code === '42703')) return; // schema without migration 475
+        throw err;
+    }
+    const bySegment = new Map();
+    for (const item of (result?.rows || [])) {
+        if (item && item.segment_id !== undefined && item.pay_mode === 'fixed_share') bySegment.set(String(item.segment_id), item);
+    }
+    if (!bySegment.size) return;
+    for (const row of rows) {
+        const enriched = allocationsOf(row).map(allocation => {
+            const item = bySegment.get(String(allocation.segmentId ?? allocation.segment_id));
+            return item ? {
+                ...allocation,
+                shiftTemplateId: Number(item.shift_template_id),
+                templateName: item.template_name,
+                payMode: 'fixed_share',
+                payShare: toNumber(item.pay_share, 0)
+            } : allocation;
+        });
+        row.segment_allocations = enriched;
+        row.segmentAllocations = enriched;
+    }
 }
 
 function payrollIssue(code, message, details = {}, severity = 'warning') {
@@ -1421,6 +1486,7 @@ async function loadPayrollAttendanceMetrics(options = {}, db = pool) {
     `, params);
     const attendanceRows = await hydrateAttendanceRecords(db, result.rows);
     const freelanceConfirmations = await loadConfirmedFreelanceAllocations(db, attendanceRows);
+    await attachShiftTemplatePayToSegmentAllocations(db, attendanceRows);
     const buckets = new Map();
     const professionMaps = new Map();
     const overtimeMaps = new Map();
@@ -1540,14 +1606,37 @@ async function loadPayrollAttendanceMetrics(options = {}, db = pool) {
         bucket.plannedMinutes += plannedMinutes;
         bucket.paidPlannedMinutes += Math.round(plannedMinutes * leavePolicy.paidPlannedFactor);
 
+        const fixedByProfession = new Map();
         for (const allocation of segmentAllocations) {
             const professionKey = normalizeProfessionKey(allocation.professionKey || allocation.profession_key);
             const minutes = Math.max(0, toNumber(allocation.actualMinutes ?? allocation.actual_minutes, 0));
             if (!professionKey || minutes <= 0) continue;
+            const fixedShare = allocation.workMode === 'freelance' ? null : fixedShareOfAllocation(allocation);
+            if (!fixedByProfession.has(professionKey)) fixedByProfession.set(professionKey, { fixed: [], other: 0 });
+            if (fixedShare) {
+                // Paid as a share of the day rate below, so never as hourly minutes.
+                fixedByProfession.get(professionKey).fixed.push({ ...fixedShare, minutes });
+                continue;
+            }
+            fixedByProfession.get(professionKey).other += 1;
             if (!professionMap.has(professionKey)) professionMap.set(professionKey, { minutes: 0, sources: new Set() });
             const entry = professionMap.get(professionKey);
             entry.minutes += minutes;
             entry.sources.add(source);
+        }
+        for (const [professionKey, group] of fixedByProfession) {
+            if (!group.fixed.length) continue;
+            const first = group.fixed[0];
+            bucket.fixedShareDays.push({
+                date,
+                professionKey,
+                templateId: first.templateId,
+                templateName: first.templateName,
+                share: Math.min(1, group.fixed.reduce((sum, item) => sum + item.share, 0)),
+                minutes: group.fixed.reduce((sum, item) => sum + item.minutes, 0),
+                mixedWithOtherSegments: group.other > 0,
+                allocationSource: source
+            });
         }
 
         const additionalAllocations = compensationAllocations.filter(allocation => (
@@ -3236,6 +3325,79 @@ function configuredConditionDays(staff, scheme, metrics, rates, profiles) {
     return hasConfigured ? [...days.values()].sort((a, b) => a.date.localeCompare(b.date)) : metrics.conditionDays || [];
 }
 
+function fixedShareMinutes(metrics = {}) {
+    return (metrics.fixedShareDays || []).reduce((sum, day) => sum + toNumber(day.minutes, 0), 0);
+}
+
+function formatFixedShare(share) {
+    return String(Math.round(toNumber(share, 0) * 100) / 100).replace('.', ',');
+}
+
+// Г20: pays fixed-share template days as share x profession DAY rate. A missing day rate is a
+// blocking issue, never a silent 0.
+function buildFixedShareLines(staff, scheme, fixedDays, professionRateMap) {
+    const lines = [];
+    const summaryRows = [];
+    const issues = [];
+    const groups = new Map();
+    for (const day of fixedDays) {
+        const professionKey = normalizeProfessionKey(day.professionKey);
+        const key = `${professionKey}|${day.templateId ?? ''}|${day.share}`;
+        if (!groups.has(key)) groups.set(key, { professionKey, day, days: 0, minutes: 0, dates: [], sources: [] });
+        const group = groups.get(key);
+        group.days += day.share;
+        group.minutes += day.minutes || 0;
+        if (day.date) group.dates.push(day.date);
+        if (day.allocationSource) group.sources.push(day.allocationSource);
+    }
+    for (const group of groups.values()) {
+        const { professionKey, day } = group;
+        const resolved = resolveProfessionPayRate(staff, professionKey, scheme, professionRateMap, 'day');
+        if (!(resolved.rate > 0)) {
+            issues.push(payrollIssue(
+                'PAYROLL_FIXED_SHARE_DAY_RATE_MISSING',
+                `Для зміни з часткою денної ставки не задано денну ставку професії ${professionKey}`,
+                { professionKey, templateId: day.templateId, share: day.share, dates: group.dates }, 'error'
+            ));
+            continue;
+        }
+        const quantity = Math.round(group.days * 100) / 100;
+        const amount = roundMoney(group.days * resolved.rate);
+        const name = day.templateName ? `${day.templateName} зміна` : 'Зміна';
+        const formula = payrollFormula('day', quantity, resolved.rate);
+        lines.push(line('base', 'profession_fixed_share', `${name} ×${formatFixedShare(day.share)}: ${professionKey}`, amount, {
+            quantity,
+            rate: resolved.rate,
+            source: resolved.source,
+            meta: {
+                professionKey, rateUnit: 'day', formula, dates: group.dates,
+                templateId: day.templateId, share: day.share, payMode: 'fixed_share'
+            }
+        }));
+        summaryRows.push(professionSummaryRow({
+            professionKey, minutes: group.minutes, days: quantity, rate: resolved.rate, amount,
+            rateUnit: 'day', sources: group.sources, rateSource: resolved.source, formula
+        }));
+    }
+    return { lines, summaryRows, issues };
+}
+
+function blockFixedSharePath(result, metrics) {
+    const days = metrics.fixedShareDays || [];
+    if (!days.length) return result;
+    const issues = days.map(day => payrollIssue(
+        'PAYROLL_FIXED_SHARE_PATH_UNSUPPORTED',
+        'Зміна з часткою денної ставки ще не підтримується для цієї схеми оплати',
+        { date: day.date, professionKey: day.professionKey, templateId: day.templateId }, 'error'
+    ));
+    const blockingIssues = compactAllocationIssues([...(result.blockingIssues || []), ...issues]);
+    return {
+        ...result,
+        blockingIssues,
+        reconciliation: { ...(result.reconciliation || {}), blockingIssues }
+    };
+}
+
 function calculateProfessionPay(staff, scheme, metrics = payrollMetricBucket(staff?.id), professionRateMap = new Map(), payrollProfileContext = null) {
     const metricDefaults = payrollMetricBucket(staff?.id);
     metrics = { ...metricDefaults, ...(metrics || {}) };
@@ -3247,7 +3409,8 @@ function calculateProfessionPay(staff, scheme, metrics = payrollMetricBucket(sta
         'primaryDays',
         'attendanceDays',
         'allocationIssues',
-        'payrollBlockingIssues'
+        'payrollBlockingIssues',
+        'fixedShareDays'
     ]) {
         if (!Array.isArray(metrics[key])) metrics[key] = metricDefaults[key];
     }
@@ -3291,17 +3454,17 @@ function calculateProfessionPay(staff, scheme, metrics = payrollMetricBucket(sta
     const fallbackProfessionKey = normalizeProfessionKey(staff.roleType || staff.role_type);
     const datedDays = configuredConditionDays(staff, activeScheme, metrics, professionRateMap, payrollProfileContext);
     if (datedDays.some(day => day.snapshot?.compensationAllocations?.some(item => item.conditions?.payRules))) {
-        return require('./payrollConditionCalculation').calculateConditionSnapshots({ ...metrics, configuredEntitlementCoverage: true,
+        return blockFixedSharePath(require('./payrollConditionCalculation').calculateConditionSnapshots({ ...metrics, configuredEntitlementCoverage: true,
             periodFrom: metrics.periodFrom || payrollProfileContext?.from,
             periodTo: metrics.periodTo || payrollProfileContext?.to,
             hireDate: normalizeDateValue(staff.hireDate ?? staff.hire_date),
-            terminationDate: normalizeDateValue(staff.terminationDate ?? staff.termination_date), conditionDays: datedDays }, OVERTIME_MULTIPLIER);
+            terminationDate: normalizeDateValue(staff.terminationDate ?? staff.termination_date), conditionDays: datedDays }, OVERTIME_MULTIPLIER), metrics);
     }
     if (Array.isArray(metrics.conditionDays) && metrics.conditionDays.length) {
-        return require('./payrollConditionCalculation').calculateConditionSnapshots(metrics, OVERTIME_MULTIPLIER);
+        return blockFixedSharePath(require('./payrollConditionCalculation').calculateConditionSnapshots(metrics, OVERTIME_MULTIPLIER), metrics);
     }
     if (payrollProfileContextEnabled(payrollProfileContext)) {
-        return applySimultaneousAdditionalPayPolicy(calculateProfessionPayWithResolver(
+        return applySimultaneousAdditionalPayPolicy(blockFixedSharePath(calculateProfessionPayWithResolver(
             staff,
             activeScheme,
             metrics,
@@ -3309,8 +3472,9 @@ function calculateProfessionPay(staff, scheme, metrics = payrollMetricBucket(sta
             payrollProfileContext,
             rateUnit,
             fallbackProfessionKey
-        ), metrics, schemeType);
+        ), metrics), metrics, schemeType);
     }
+    const fixedShareIssues = [];
     const baseLines = [];
     const overtimeLines = [];
     const professionRateSummary = [];
@@ -3318,9 +3482,9 @@ function calculateProfessionPay(staff, scheme, metrics = payrollMetricBucket(sta
     if (rateUnit === 'hour') {
         const allocations = metrics.professionAllocations.length
             ? metrics.professionAllocations
-            : (metrics.allocatedMinutes > 0 ? [{
+            : (metrics.allocatedMinutes - fixedShareMinutes(metrics) > 0 ? [{
                 professionKey: fallbackProfessionKey,
-                minutes: metrics.allocatedMinutes,
+                minutes: metrics.allocatedMinutes - fixedShareMinutes(metrics),
                 allocationSources: ['legacy_single_role']
             }] : []);
         for (const allocation of allocations) {
@@ -3373,6 +3537,12 @@ function calculateProfessionPay(staff, scheme, metrics = payrollMetricBucket(sta
                 formula: payrollFormula('overtime', overtime.minutes / 60, resolved.rate, OVERTIME_MULTIPLIER)
             }));
         }
+        if (metrics.fixedShareDays.length) {
+            const fixed = buildFixedShareLines(staff, activeScheme, metrics.fixedShareDays, professionRateMap);
+            baseLines.push(...fixed.lines);
+            professionRateSummary.push(...fixed.summaryRows);
+            fixedShareIssues.push(...fixed.issues);
+        }
     } else if (rateUnit === 'day') {
         const dayMap = new Map();
         for (const day of buildPrimaryDayEntries(metrics, fallbackProfessionKey)) {
@@ -3387,7 +3557,29 @@ function calculateProfessionPay(staff, scheme, metrics = payrollMetricBucket(sta
                 dates: metrics.attendanceDays.map(day => day.date).filter(Boolean)
             });
         }
+        const fixedDays = [];
+        for (const fixedDay of metrics.fixedShareDays) {
+            const data = dayMap.get(normalizeProfessionKey(fixedDay.professionKey));
+            const dateIndex = data ? data.dates.indexOf(fixedDay.date) : -1;
+            if (dateIndex < 0 || fixedDay.mixedWithOtherSegments) {
+                // Not safely separable from the full-day count: stays a full day, flagged for review.
+                if (fixedDay.mixedWithOtherSegments) fixedShareIssues.push(payrollIssue(
+                    'PAYROLL_FIXED_SHARE_MIXED_DAY',
+                    'У день зі зміною за часткою ставки є інші сегменти цієї професії: день оплачено повністю',
+                    { date: fixedDay.date, professionKey: fixedDay.professionKey, templateId: fixedDay.templateId }, 'warning'
+                ));
+                continue;
+            }
+            data.dates.splice(dateIndex, 1);
+            data.days -= 1;
+            fixedDays.push(fixedDay);
+        }
+        const fixed = buildFixedShareLines(staff, activeScheme, fixedDays, professionRateMap);
+        baseLines.push(...fixed.lines);
+        professionRateSummary.push(...fixed.summaryRows);
+        fixedShareIssues.push(...fixed.issues);
         for (const [professionKey, dayData] of dayMap) {
+            if (!(dayData.days > 0)) continue;
             const resolved = resolveProfessionPayRate(staff, professionKey, activeScheme, professionRateMap, rateUnit);
             const amount = roundMoney(dayData.days * resolved.rate);
             const professionMinutes = metrics.professionAllocations
@@ -3447,6 +3639,7 @@ function calculateProfessionPay(staff, scheme, metrics = payrollMetricBucket(sta
         });
     }
     allocationIssues.push(...buildPayrollRateUnitWarnings(professionRateSummary));
+    allocationIssues.push(...fixedShareIssues.filter(issue => issue.severity !== 'error'));
     const reconciliation = {
         ...(metrics.reconciliation || {}),
         days: [...(metrics.reconciliation?.days || [])],
@@ -3470,6 +3663,8 @@ function calculateProfessionPay(staff, scheme, metrics = payrollMetricBucket(sta
         totalAmount: baseAmount + overtimeAmount,
         professionRateSummary,
         allocationIssues,
+        ...(fixedShareIssues.some(issue => issue.severity === 'error')
+            ? { blockingIssues: fixedShareIssues.filter(issue => issue.severity === 'error') } : {}),
         reconciliation
     }, metrics, schemeType);
 }

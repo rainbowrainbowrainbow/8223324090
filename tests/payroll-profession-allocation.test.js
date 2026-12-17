@@ -1455,6 +1455,7 @@ test('attendance metrics keep one staff day and allocate only paid segment profe
                     }
                 ] };
             }
+            if (/profession_shift_templates/.test(sql)) return { rows: [] }; // Г20: no fixed-share template links
             throw new Error(`Unexpected query: ${sql}`);
         }
     };
@@ -1589,6 +1590,7 @@ test('attendance metrics separate physical, base, and simultaneous additional al
                     }
                 ] };
             }
+            if (/profession_shift_templates/.test(sql)) return { rows: [] }; // Г20: no fixed-share template links
             throw new Error(`Unexpected query: ${sql}`);
         }
     };
@@ -1652,6 +1654,7 @@ test('payroll blocks post-activation attendance without immutable compensation s
                     additional_roles: []
                 }] };
             }
+            if (/profession_shift_templates/.test(sql)) return { rows: [] }; // Г20: no fixed-share template links
             throw new Error(`Unexpected query: ${sql}`);
         }
     };
@@ -1715,6 +1718,7 @@ test('payroll blocks paid simultaneous role without snapshot before it can settl
                     }]
                 }] };
             }
+            if (/profession_shift_templates/.test(sql)) return { rows: [] }; // Г20: no fixed-share template links
             throw new Error(`Unexpected query: ${sql}`);
         }
     };

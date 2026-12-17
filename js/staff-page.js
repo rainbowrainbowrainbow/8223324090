@@ -4727,7 +4727,7 @@ function bindScheduleMoreMenu() {
         const proxy = item.dataset.scheduleMoreProxy;
         if (proxy) document.getElementById(proxy)?.click();
         // Phones: the marker strip stays folded until it is asked for (it is an editing tool).
-        if (item.hasAttribute('data-schedule-marker-toggle')) document.body.classList.toggle('staff-schedule-marker-open');
+        if (item.hasAttribute('data-schedule-marker-toggle')) toggleScheduleBrush();
     });
     document.getElementById('scheduleOcrOpenBtn')?.addEventListener('click', openScheduleOcrDialog);
     const help = document.getElementById('scheduleAttendanceHelpDialog');
@@ -10975,8 +10975,49 @@ const ScheduleMarkerState = {
     undo: [],
     changed: 0,
     queue: Promise.resolve(),
-    message: ''
+    message: '',
+    locked: false,
+    rowProfessions: {}
 };
+
+// The version an undo step expects; an emptied cell has no entry, so it gets a fixed token.
+const SCHEDULE_MARKER_EMPTY_VERSION = 'empty';
+
+// Г23 brush markers next to the frozen desktop list: «template:<id>» (a profession shift template),
+// «off» (the day-off chip with D's remembered type) and «erase» (the guarded clear).
+function scheduleBrushTemplateById(id) {
+    for (const [professionKey, list] of Object.entries(StaffState.shiftTemplates || {})) {
+        const template = (Array.isArray(list) ? list : []).find(item => String(item?.id) === String(id));
+        if (template) return { ...template, professionKey: normalizeProfessionKey(template.professionKey || professionKey) };
+    }
+    return null;
+}
+
+function scheduleMarkerConfig(marker = '') {
+    if (SCHEDULE_MARKERS[marker]) return SCHEDULE_MARKERS[marker];
+    if (marker === 'erase') return { label: 'Гумка', status: '', erase: true };
+    if (marker === 'off') {
+        const type = scheduleQuickOffType();
+        return { label: SCHEDULE_QUICK_OFF_TYPES[type], status: type };
+    }
+    if (String(marker).startsWith('template:')) {
+        const template = scheduleBrushTemplateById(String(marker).slice('template:'.length));
+        return template ? { label: template.name, status: 'working', template } : null;
+    }
+    return null;
+}
+
+// Г16 placeholder: which profession a person's row paints with when several fit.
+// Chat D ships the real chooser; swap this one function for it.
+async function scheduleBrushChooseProfession(staffId, cell, candidates = []) {
+    if (candidates.length <= 1) return candidates[0] || '';
+    const remembered = ScheduleMarkerState.rowProfessions[staffId];
+    if (candidates.includes(remembered)) return remembered;
+    const row = normalizeProfessionKey(cell?.dataset.scheduleProfession);
+    const choice = candidates.includes(row) ? row : candidates[0];
+    ScheduleMarkerState.rowProfessions[staffId] = choice;
+    return choice;
+}
 
 function scheduleMarkerAvailable() {
     return Boolean(StaffState.canManageSchedule && !StaffState.recoveryReadOnly && !staffScheduleAccessBlocked
@@ -11073,17 +11114,37 @@ function scheduleMarkerCustomTimes() {
 }
 
 async function scheduleMarkerTargetEntry(marker, staffId, date, cell, entry) {
-    const config = SCHEDULE_MARKERS[marker];
+    const config = scheduleMarkerConfig(marker);
     if (!config) return { error: 'Оберіть маркер.' };
+    if (config.erase) {
+        if (!entry) return { error: 'тут порожньо.' };
+        return { entry: { staffId: Number(staffId), date, clear: true, ...scheduleMarkerClearGuard(entry) } };
+    }
     if (!schedulePlanIsWorkingStatus(config.status)) {
         return { entry: scheduleMarkerBulkEntry(staffId, date, config.status, [], entry?.note || null) };
     }
     const staff = scheduleStaffById(staffId);
+    let professionKey;
+    let times;
+    if (config.template) {
+        // A template paints only its own profession, never mapped onto another one.
+        const templateKey = config.template.professionKey;
+        const row = normalizeProfessionKey(cell?.dataset.scheduleProfession);
+        const candidates = staffProfessionKeys(staff).filter(key => key === templateKey && (!row || row === key));
+        professionKey = await scheduleBrushChooseProfession(staffId, cell, candidates);
+        if (!professionKey) return { error: 'шаблон іншої професії.' };
+        if (!scheduleShiftTemplatesForCell(professionKey, date).some(item => String(item.id) === String(config.template.id))) {
+            return { error: 'шаблон не для цього дня тижня.' };
+        }
+        times = { start: config.template.start, end: config.template.end };
+        const segment = normalizeScheduleSegmentForUi({ professionKey, workMode: 'regular', shiftStart: times.start, shiftEnd: times.end,
+            breakMinutes: 0, note: '', additionalRoles: [], additionalProfessionKeys: [] }, professionKey, { date });
+        return { entry: scheduleMarkerBulkEntry(staffId, date, 'working', [segment], entry?.note || null) };
+    }
     const currentSegments = scheduleEntrySegmentsForUi(entry);
-    const professionKey = normalizeProfessionKey(currentSegments[0]?.professionKey || cell?.dataset.scheduleProfession
+    professionKey = normalizeProfessionKey(currentSegments[0]?.professionKey || cell?.dataset.scheduleProfession
         || scheduleProfessionKeyForDepartment(staff, cell?.dataset.scheduleDepartment || '') || staff?.role_type);
     if (!professionKey) return { error: 'У картці працівника немає професії.' };
-    let times;
     if (marker === 'custom') {
         times = scheduleMarkerCustomTimes();
         if (!times) return { error: 'Вкажіть початок і завершення у форматі гг:хх.' };
@@ -11098,11 +11159,11 @@ async function scheduleMarkerTargetEntry(marker, staffId, date, cell, entry) {
     }
     const segment = normalizeScheduleSegmentForUi({ professionKey, workMode: 'regular', shiftStart: times.start, shiftEnd: times.end,
         breakMinutes: 0, note: '', additionalRoles: [], additionalProfessionKeys: [] }, professionKey, { date });
-    return { entry: scheduleMarkerBulkEntry(staffId, date, 'working', [segment], entry?.note || null) };
+    return { entry: scheduleMarkerBulkEntry(staffId, date, config.status, [segment], entry?.note || null) };
 }
 
 function scheduleMarkerSameAsCurrent(target, entry) {
-    if (!entry) return false;
+    if (!entry || target.clear) return false;
     const status = normalizeScheduleStatus(entry.status);
     if (status !== target.status) return false;
     if (!schedulePlanIsWorkingStatus(status)) return true;
@@ -11117,23 +11178,33 @@ function scheduleMarkerCellLabel(staffId, date) {
     return `${staff ? scheduleStaffDisplayName(staff) : 'Працівник'}, ${scheduleDayLabel(date)}`;
 }
 
-function setScheduleMarkerMessage(message) {
+function setScheduleMarkerMessage(message, options = {}) {
     ScheduleMarkerState.message = message || '';
+    ScheduleMarkerState.locked = Boolean(options.locked);
     renderScheduleMarkerStatus();
+}
+
+function scheduleBrushOpen() {
+    return document.body?.classList.contains('staff-schedule-brush') || false;
 }
 
 function renderScheduleMarkerStatus() {
     const status = document.querySelector('[data-marker-status]');
     if (!status) return;
-    const active = Boolean(ScheduleMarkerState.marker);
+    const config = scheduleMarkerConfig(ScheduleMarkerState.marker);
     const undo = status.querySelector('[data-marker-undo]');
     const text = status.querySelector('[data-marker-message]');
+    const unlock = status.querySelector('[data-marker-unlock]');
+    const brush = scheduleBrushOpen();
     const parts = [];
-    if (active) parts.push(`Маркер «${SCHEDULE_MARKERS[ScheduleMarkerState.marker].label}»: торкніться клітинки — збережеться одразу. Esc — вихід.`);
+    // The phone strip shows the chosen chip itself; the status line keeps only results and refusals.
+    if (config && !brush) parts.push(`Маркер «${config.label}»: торкніться клітинки — збережеться одразу. Esc — вихід.`);
     if (ScheduleMarkerState.changed) parts.push(`Змінено: ${ScheduleMarkerState.changed}.`);
     if (ScheduleMarkerState.message) parts.push(ScheduleMarkerState.message);
+    else if (brush && !config) parts.push('Оберіть зміну внизу й торкайтеся клітинок.');
     text.textContent = parts.join(' ');
     undo.hidden = !ScheduleMarkerState.undo.length;
+    if (unlock) unlock.hidden = !ScheduleMarkerState.locked;
     status.hidden = !parts.length;
 }
 
@@ -11162,7 +11233,7 @@ async function applyScheduleMarkerToCell(cell) {
     const entry = StaffState.schedule[`${staffId}_${date}`] || null;
     const protection = scheduleMarkerProtection(staffId, date, entry);
     if (protection) {
-        setScheduleMarkerMessage(`${label}: не змінено — ${protection}.`);
+        setScheduleMarkerMessage(`${label}: не змінено — ${protection}.`, { locked: scheduleDayLockedForClient(date) });
         return;
     }
     const target = await scheduleMarkerTargetEntry(marker, staffId, date, cell, entry);
@@ -11175,8 +11246,11 @@ async function applyScheduleMarkerToCell(cell) {
         return;
     }
     const overwrite = document.querySelector('#scheduleMarkerBar [data-marker-overwrite]')?.checked;
-    if (schedulePlanIsWorkingStatus(entry?.status) && scheduleEntrySegmentsForUi(entry).length && !overwrite) {
-        setScheduleMarkerMessage(`${label}: тут уже є зміна. Увімкніть «Перезаписувати зміни».`);
+    const currentSegments = schedulePlanIsWorkingStatus(entry?.status) ? scheduleEntrySegmentsForUi(entry) : [];
+    if (!target.entry.clear && currentSegments.length && !overwrite) {
+        setScheduleMarkerMessage(scheduleBrushOpen()
+            ? `${label}: тут уже ${currentSegments.map(scheduleSegmentTimeLabel).join(', ')} — увімкніть ⟳ «Перезаписувати зміни».`
+            : `${label}: тут уже є зміна. Увімкніть «Перезаписувати зміни».`);
         return;
     }
     const restore = scheduleMarkerRestoreEntry(staffId, date, entry);
@@ -11192,15 +11266,20 @@ async function applyScheduleMarkerToCell(cell) {
     if (!result?.success) {
         cell.classList.remove('is-marker-pending');
         cell.removeAttribute('aria-busy');
-        setScheduleMarkerMessage(`${label}: ${scheduleableStaffErrorMessage(result || {}, 'не вдалося зберегти')}`);
+        // The server day lock (SCHEDULE_DAY_LOCKED / SCHEDULE_PERIOD_LOCKED) is only shown, never re-checked here.
+        setScheduleMarkerMessage(`${label}: ${scheduleableStaffErrorMessage(result || {}, 'не вдалося зберегти')}`,
+            { locked: /LOCKED/.test(String(result?.code || '')) });
         return;
     }
     const fresh = await refreshScheduleMarkerCell(staffId, date);
-    ScheduleMarkerState.undo.push({ staffId, date, restore, after: scheduleMarkerVersion(fresh),
+    ScheduleMarkerState.undo.push({ staffId, date, restore, marker,
+        after: target.entry.clear && !fresh ? SCHEDULE_MARKER_EMPTY_VERSION : scheduleMarkerVersion(fresh),
         clearGuard: scheduleMarkerClearGuard(fresh), label });
     ScheduleMarkerState.changed += 1;
-    ScheduleMarkerState.message = `${label} → ${SCHEDULE_MARKERS[marker].label}`
-        + (target.entry.segments.length ? ` ${target.entry.segments.map(scheduleSegmentTimeLabel).join(', ')}` : '') + '.';
+    ScheduleMarkerState.locked = false;
+    const segments = target.entry.segments || [];
+    ScheduleMarkerState.message = `${label} → ${scheduleMarkerConfig(marker)?.label || 'змінено'}`
+        + (segments.length ? ` ${segments.map(scheduleSegmentTimeLabel).join(', ')}` : '') + '.';
     renderSchedule();
     document.querySelector(`#scheduleBody .sch-cell[data-staff="${staffId}"][data-date="${date}"]`)?.focus({ preventScroll: true });
 }
@@ -11209,7 +11288,7 @@ async function undoScheduleMarker() {
     const step = ScheduleMarkerState.undo.pop();
     if (!step) return;
     const current = StaffState.schedule[`${step.staffId}_${step.date}`] || null;
-    if (!step.after || scheduleMarkerVersion(current) !== step.after) {
+    if (!step.after || (scheduleMarkerVersion(current) || SCHEDULE_MARKER_EMPTY_VERSION) !== step.after) {
         setScheduleMarkerMessage(`${step.label}: клітинку вже змінили — скасування пропущено.`);
         return;
     }
@@ -11240,8 +11319,9 @@ function queueScheduleMarkerTask(task) {
 }
 
 function setScheduleMarker(marker) {
-    ScheduleMarkerState.marker = SCHEDULE_MARKERS[marker] ? marker : '';
+    ScheduleMarkerState.marker = scheduleMarkerConfig(marker) ? marker : '';
     ScheduleMarkerState.message = '';
+    ScheduleMarkerState.locked = false;
     const bar = document.getElementById('scheduleMarkerBar');
     if (bar) {
         bar.querySelectorAll('input[name="scheduleMarker"]').forEach(radio => {
@@ -11251,6 +11331,37 @@ function setScheduleMarker(marker) {
         if (custom) custom.hidden = ScheduleMarkerState.marker !== 'custom';
     }
     syncScheduleMarkerMode();
+}
+
+// Leaves marker mode: no marker, no undo stack, no remembered row professions; the phone brush closes.
+function exitScheduleMarkerMode() {
+    document.body.classList.remove('staff-schedule-marker-open');
+    ScheduleMarkerState.undo = [];
+    ScheduleMarkerState.changed = 0;
+    ScheduleMarkerState.rowProfessions = {};
+    setScheduleMarker('');
+}
+
+// Г23: the pencil and «Ще → Маркер змін» open and close the same phone brush.
+function toggleScheduleBrush(force) {
+    const open = typeof force === 'boolean' ? force : !document.body.classList.contains('staff-schedule-marker-open');
+    if (!open) {
+        exitScheduleMarkerMode();
+        return;
+    }
+    document.body.classList.add('staff-schedule-marker-open');
+    ScheduleMarkerState.message = '';
+    ScheduleMarkerState.locked = false;
+    syncScheduleMarkerMode();
+}
+
+// A second tap with the same chip on the cell the brush just filled takes that change back.
+function scheduleBrushSecondTap(cell) {
+    const step = ScheduleMarkerState.undo[ScheduleMarkerState.undo.length - 1];
+    if (!scheduleBrushOpen() || !step || step.marker !== ScheduleMarkerState.marker) return false;
+    if (step.staffId !== Number(cell?.dataset.staff) || step.date !== cell?.dataset.date) return false;
+    const current = StaffState.schedule[`${step.staffId}_${step.date}`] || null;
+    return (scheduleMarkerVersion(current) || SCHEDULE_MARKER_EMPTY_VERSION) === step.after;
 }
 
 function bindScheduleMarkerBar() {
@@ -11268,12 +11379,9 @@ function bindScheduleMarkerBar() {
     });
     const status = document.querySelector('[data-marker-status]');
     status?.querySelector('[data-marker-undo]')?.addEventListener('click', () => queueScheduleMarkerTask(undoScheduleMarker));
-    status?.querySelector('[data-marker-exit]')?.addEventListener('click', () => {
-        setScheduleMarker('');
-        ScheduleMarkerState.undo = [];
-        ScheduleMarkerState.changed = 0;
-        renderScheduleMarkerStatus();
-    });
+    status?.querySelector('[data-marker-exit]')?.addEventListener('click', exitScheduleMarkerMode);
+    document.getElementById('scheduleBrushBtn')?.addEventListener('click', () => toggleScheduleBrush());
+    bindScheduleBrushStrip(document.querySelector('[data-brush-strip]'));
     // Capture phase: in marker mode a cell tap saves instead of opening the shift dialog.
     const intercept = event => {
         if (!ScheduleMarkerState.marker) return;
@@ -11284,15 +11392,148 @@ function bindScheduleMarkerBar() {
         event.preventDefault();
         event.stopPropagation();
         if (cell.classList.contains('is-marker-pending')) return;
-        queueScheduleMarkerTask(() => applyScheduleMarkerToCell(cell));
+        queueScheduleMarkerTask(() => (scheduleBrushSecondTap(cell) ? undoScheduleMarker() : applyScheduleMarkerToCell(cell)));
     };
     wrapper.addEventListener('click', intercept, true);
     wrapper.addEventListener('keydown', intercept, true);
     document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && scheduleBrushOpen()
+            && !document.querySelector('dialog[open], .sch-modal-overlay.visible, .schedule-more-menu:not([hidden])')) {
+            exitScheduleMarkerMode();
+            return;
+        }
         if (event.key !== 'Escape' || !ScheduleMarkerState.marker) return;
         if (document.querySelector('dialog[open], .sch-modal-overlay.visible')) return;
         setScheduleMarker('');
     });
+}
+
+// ---------- Г23 phone brush strip ----------
+
+// Professions of the people now in the table that have shift templates.
+function scheduleBrushProfessionKeys() {
+    const ids = new Set([...document.querySelectorAll('#scheduleBody .sch-cell[data-staff]')].map(cell => Number(cell.dataset.staff)));
+    const keys = new Set();
+    ids.forEach(id => staffProfessionKeys(scheduleStaffById(id) || {}).forEach(key => keys.add(key)));
+    return [...keys].filter(key => Array.isArray(StaffState.shiftTemplates?.[key]) && StaffState.shiftTemplates[key].length);
+}
+
+function scheduleBrushChip(marker, title, detail = '', extraClass = '') {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `schedule-brush-chip ${extraClass}`.trim();
+    button.dataset.brushMarker = marker;
+    button.setAttribute('aria-pressed', 'false');
+    const strong = document.createElement('strong');
+    strong.textContent = title;
+    button.append(strong);
+    if (detail) {
+        const small = document.createElement('small');
+        small.textContent = detail;
+        button.append(small);
+    }
+    return button;
+}
+
+function renderScheduleBrushStrip(strip) {
+    const professions = scheduleBrushProfessionKeys();
+    const offType = scheduleQuickOffType();
+    const signature = JSON.stringify([offType, professions.map(key => [key, StaffState.shiftTemplates[key]
+        .map(item => [item?.id, item?.name, item?.start, item?.end])])]);
+    if (strip.dataset.signature !== signature) {
+        strip.dataset.signature = signature;
+        const chips = document.createElement('div');
+        chips.className = 'schedule-brush-chips';
+        chips.append(scheduleBrushChip('typical', 'Типова', 'з HR-картки', 'is-typical'));
+        for (const key of professions) {
+            const group = document.createElement('span');
+            group.className = 'schedule-brush-group';
+            group.setAttribute('role', 'group');
+            group.setAttribute('aria-label', professionLabel(key));
+            const label = document.createElement('span');
+            label.className = 'schedule-brush-group-label';
+            label.setAttribute('aria-hidden', 'true');
+            label.textContent = professionLabel(key);
+            group.append(label);
+            for (const template of StaffState.shiftTemplates[key]) {
+                if (!template?.start || !template?.end) continue;
+                group.append(scheduleBrushChip(`template:${template.id}`, template.name,
+                    scheduleShortTimeRange(template.start, template.end), 'is-template'));
+            }
+            chips.append(group);
+        }
+        const off = document.createElement('span');
+        off.className = 'schedule-brush-off';
+        const type = document.createElement('select');
+        type.className = 'schedule-brush-off-type';
+        type.dataset.brushOffType = '';
+        type.setAttribute('aria-label', 'Тип дня');
+        for (const [value, text] of Object.entries(SCHEDULE_QUICK_OFF_TYPES)) type.append(new Option(text, value));
+        type.value = offType;
+        off.append(scheduleBrushChip('off', SCHEDULE_QUICK_OFF_TYPES[offType], '', 'is-off'), type);
+        chips.append(off, scheduleBrushChip('erase', 'Гумка', 'очистити', 'is-erase'));
+        const overwrite = document.createElement('button');
+        overwrite.type = 'button';
+        overwrite.className = 'schedule-brush-chip schedule-brush-overwrite';
+        overwrite.dataset.brushOverwrite = '';
+        overwrite.title = 'Перезаписувати зміни';
+        overwrite.setAttribute('aria-label', 'Перезаписувати зміни');
+        overwrite.setAttribute('aria-pressed', 'false');
+        overwrite.textContent = '⟳';
+        chips.append(overwrite);
+        const done = document.createElement('button');
+        done.type = 'button';
+        done.className = 'btn-page-primary schedule-brush-done';
+        done.dataset.brushExit = '';
+        done.textContent = 'Готово';
+        strip.replaceChildren(chips, done);
+    }
+    strip.querySelectorAll('[data-brush-marker]').forEach(chip => {
+        chip.setAttribute('aria-pressed', String(chip.dataset.brushMarker === ScheduleMarkerState.marker));
+    });
+    const checkbox = document.querySelector('#scheduleMarkerBar [data-marker-overwrite]');
+    strip.querySelector('[data-brush-overwrite]')?.setAttribute('aria-pressed', String(Boolean(checkbox?.checked)));
+}
+
+function bindScheduleBrushStrip(strip) {
+    if (!strip) return;
+    strip.addEventListener('click', event => {
+        const chip = event.target.closest('[data-brush-marker]');
+        if (chip) {
+            // A second tap on the chosen chip puts the brush down again.
+            setScheduleMarker(chip.dataset.brushMarker === ScheduleMarkerState.marker ? '' : chip.dataset.brushMarker);
+            return;
+        }
+        if (event.target.closest('[data-brush-overwrite]')) {
+            const checkbox = document.querySelector('#scheduleMarkerBar [data-marker-overwrite]');
+            if (checkbox) checkbox.checked = !checkbox.checked;
+            renderScheduleBrushStrip(strip);
+            return;
+        }
+        if (event.target.closest('[data-brush-exit]')) exitScheduleMarkerMode();
+    });
+    strip.addEventListener('change', event => {
+        if (!event.target.matches('[data-brush-off-type]')) return;
+        rememberScheduleQuickOffType(event.target.value);
+        setScheduleMarker('off');
+    });
+}
+
+// The fixed strip must never cover the last row: the table gets its height as bottom room.
+let scheduleBrushObserver = null;
+function trackScheduleBrushHeight(open) {
+    const slot = document.getElementById('scheduleMarkerSlot');
+    if (!open || !slot || typeof ResizeObserver !== 'function') {
+        scheduleBrushObserver?.disconnect();
+        scheduleBrushObserver = null;
+        document.body.style.removeProperty('--schedule-brush-h');
+        return;
+    }
+    if (scheduleBrushObserver) return;
+    scheduleBrushObserver = new ResizeObserver(() => {
+        document.body.style.setProperty('--schedule-brush-h', `${Math.ceil(slot.getBoundingClientRect().height)}px`);
+    });
+    scheduleBrushObserver.observe(slot);
 }
 
 // Called after every table render: shows the bar, marks protected cells for the active marker.
@@ -11304,7 +11545,29 @@ function syncScheduleMarkerMode() {
     const dayList = document.getElementById('scheduleDayList');
     const available = scheduleMarkerAvailable() && (!dayList || dayList.hidden) && !wrapper.classList.contains('has-day-list');
     bar.hidden = !available;
-    if (!available && ScheduleMarkerState.marker) ScheduleMarkerState.marker = '';
+    const body = document.body;
+    if (!available && body.classList.contains('staff-schedule-marker-open')) {
+        body.classList.remove('staff-schedule-marker-open');
+        ScheduleMarkerState.undo = [];
+        ScheduleMarkerState.changed = 0;
+        ScheduleMarkerState.rowProfessions = {};
+    }
+    const compact = body.classList.contains('staff-schedule-compact');
+    const brushOpen = available && compact && body.classList.contains('staff-schedule-marker-open');
+    // Template, day-off-type and eraser chips live only in the phone strip.
+    if (!available || (!brushOpen && !SCHEDULE_MARKERS[ScheduleMarkerState.marker])) ScheduleMarkerState.marker = '';
+    body.classList.toggle('staff-schedule-brush', brushOpen);
+    const brushBtn = document.getElementById('scheduleBrushBtn');
+    if (brushBtn) {
+        brushBtn.hidden = !available;
+        brushBtn.setAttribute('aria-pressed', String(brushOpen));
+    }
+    const strip = document.querySelector('[data-brush-strip]');
+    if (strip) {
+        strip.hidden = !brushOpen;
+        if (brushOpen) renderScheduleBrushStrip(strip);
+    }
+    trackScheduleBrushHeight(brushOpen);
     const active = Boolean(ScheduleMarkerState.marker);
     wrapper.classList.toggle('is-marker-mode', active);
     if (active) wrapper.dataset.marker = ScheduleMarkerState.marker;

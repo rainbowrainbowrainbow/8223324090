@@ -29,9 +29,15 @@ function loadMarker(options = {}) {
             recoveryReadOnly: false,
             showLoadView: false,
             showLinkView: false,
-            shiftPreferences: options.shiftPreferences || {}
+            shiftPreferences: options.shiftPreferences || {},
+            shiftTemplates: options.shiftTemplates || {}
         },
         staffScheduleAccessBlocked: false,
+        staffProfessionKeys: item => (item ? [item.role_type, ...(item.secondary || [])] : []),
+        scheduleShiftTemplatesForCell: (professionKey, date) => (options.shiftTemplates?.[professionKey] || [])
+            .filter(item => !item.weekdays?.length || item.weekdays.includes(((new Date(date + 'T00:00:00Z').getUTCDay() + 6) % 7) + 1)),
+        SCHEDULE_QUICK_OFF_TYPES: { dayoff: 'Вихідний', vacation: 'Відпустка', sick: 'Лікарняний', remote: 'Віддалено' },
+        scheduleQuickOffType: () => options.offType || 'dayoff',
         document: { querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, addEventListener() {}, ...(options.document || {}) },
         scheduleStaffById: id => staff.find(item => item.id === Number(id)) || null,
         scheduleStaffDisplayName: item => item.name,
@@ -86,7 +92,8 @@ function loadMarker(options = {}) {
         replaceScheduleRawStateEntry: () => {},
         renderSchedule: () => {}
     };
-    const api = vm.runInNewContext(`${markerSource}\n({ ScheduleMarkerState, scheduleMarkerProtection, applyScheduleMarkerToCell, undoScheduleMarker, scheduleMarkerRestoreEntry })`, context);
+    const api = vm.runInNewContext(`${markerSource}\n({ ScheduleMarkerState, scheduleMarkerProtection, applyScheduleMarkerToCell, undoScheduleMarker, scheduleMarkerRestoreEntry,
+        scheduleMarkerConfig, scheduleBrushSecondTap })`, context);
     const cell = (staffId, date) => ({
         dataset: { staff: String(staffId), date, scheduleProfession: 'admin' },
         classList: { add() {}, remove() {}, contains: () => false },
@@ -232,4 +239,128 @@ test('«Типова зміна» uses the person typical shift; a failed save k
     assert.equal(failing.requests.length, 1);
     assert.equal(failing.api.ScheduleMarkerState.undo.length, 0);
     assert.match(failing.api.ScheduleMarkerState.message, /Сервер відмовив/);
+});
+
+// ---------- Г23 phone brush ----------
+
+const brushTemplates = {
+    admin: [
+        { id: 31, name: 'Ранок', start: '09:00', end: '15:00', weekdays: [] },
+        { id: 32, name: 'Вихідні', start: '10:00', end: '22:00', weekdays: [6, 7] }
+    ],
+    host: [{ id: 41, name: 'Ведучий', start: '12:00', end: '18:00', weekdays: [] }]
+};
+const brushBody = { classList: { contains: name => name === 'staff-schedule-brush' } };
+
+test('brush markup: phone pencil, bottom strip and a disabled «Відкрити період»', () => {
+    assert.match(shell, /id="scheduleBrushBtn"[^>]*aria-pressed="false"[^>]*hidden>/);
+    assert.match(shell, /class="schedule-brush-strip" data-brush-strip role="group"[^>]*hidden><\/div>/);
+    assert.match(shell, /data-marker-unlock disabled aria-disabled="true"[^>]*hidden>/);
+    const toolbarCss = fs.readFileSync(path.join(root, 'css', 'staff-schedule-toolbar.css'), 'utf8');
+    assert.match(toolbarCss, /\.schedule-brush-toggle \{ display: none; \}/, 'the desktop never shows the pencil');
+    assert.match(toolbarCss, /body\.staff-schedule-brush #scheduleWrapper \{ padding-bottom: calc\(var\(--schedule-brush-h/);
+    assert.match(toolbarCss, /\.schedule-brush-chip \{[^}]*min-block-size: 44px/);
+    assert.match(markerSource, /toggleScheduleBrush\(\)/);
+    assert.match(page, /data-schedule-marker-toggle'\)\) toggleScheduleBrush\(\);/, '«Ще → Маркер змін» is the same toggle');
+    assert.doesNotMatch(markerSource, /½/, 'no 0.5 badge yet');
+});
+
+test('brush markers: templates, the day-off type, the eraser; unknown markers are ignored', () => {
+    const { api } = loadMarker({ shiftTemplates: brushTemplates, offType: 'vacation' });
+    assert.equal(api.scheduleMarkerConfig('template:31').template.professionKey, 'admin');
+    assert.equal(api.scheduleMarkerConfig('template:31').status, 'working');
+    assert.equal(api.scheduleMarkerConfig('off').status, 'vacation');
+    assert.equal(api.scheduleMarkerConfig('off').label, 'Відпустка');
+    assert.equal(api.scheduleMarkerConfig('erase').erase, true);
+    assert.equal(api.scheduleMarkerConfig('template:999'), null);
+    assert.equal(api.scheduleMarkerConfig('nope'), null);
+});
+
+test('a template chip saves its own times through bulk; a template of another profession is refused', async () => {
+    const { api, requests, cell } = loadMarker({ shiftTemplates: brushTemplates });
+    api.ScheduleMarkerState.marker = 'template:31';
+    await api.applyScheduleMarkerToCell(cell(1, '2026-12-16'));
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0][0].status, 'working');
+    assert.equal(requests[0][0].segments[0].shiftStart, '09:00');
+    assert.equal(requests[0][0].segments[0].shiftEnd, '15:00');
+    assert.equal(requests[0][0].segments[0].professionKey, 'admin');
+
+    api.ScheduleMarkerState.marker = 'template:41';
+    await api.applyScheduleMarkerToCell(cell(2, '2026-12-16'));
+    assert.equal(requests.length, 1, 'a host template never lands on an admin row');
+    assert.match(api.ScheduleMarkerState.message, /іншої професії/);
+
+    api.ScheduleMarkerState.marker = 'template:32';
+    await api.applyScheduleMarkerToCell(cell(2, '2026-12-16'));
+    assert.equal(requests.length, 1, 'a weekend template is refused on a Wednesday');
+    assert.match(api.ScheduleMarkerState.message, /дня тижня/);
+});
+
+test('«Гумка» sends the guarded clear; undo puts the plan back through bulk', async () => {
+    const working = { staff_id: 1, date: '2026-12-17', status: 'working', note: null, primary_profession_key: 'admin',
+        segments: [segment('10:00', '19:00')], planUpdatedAt: 'v1' };
+    const { api, requests, cell, schedule } = loadMarker({ schedule: { '1_2026-12-17': working } });
+    api.ScheduleMarkerState.marker = 'erase';
+    await api.applyScheduleMarkerToCell(cell(1, '2026-12-18'));
+    assert.equal(requests.length, 0, 'nothing to erase on an empty cell');
+    await api.applyScheduleMarkerToCell(cell(1, '2026-12-17'));
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0][0].clear, true);
+    assert.equal(requests[0][0].expectedUpdatedAt, 'v1', 'the clear is guarded by the plan version');
+    assert.equal(schedule['1_2026-12-17'], undefined);
+    await api.undoScheduleMarker();
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1][0].status, 'working');
+    assert.equal(requests[1][0].segments[0].shiftStart, '10:00');
+});
+
+test('a brush cell with a saved shift asks for ⟳ instead of overwriting it', async () => {
+    const working = { staff_id: 1, date: '2026-12-17', status: 'working', segments: [segment('11:00', '20:00')], planUpdatedAt: 'v1' };
+    const { api, requests, cell } = loadMarker({ schedule: { '1_2026-12-17': working }, shiftTemplates: brushTemplates,
+        document: { body: brushBody } });
+    api.ScheduleMarkerState.marker = 'template:31';
+    await api.applyScheduleMarkerToCell(cell(1, '2026-12-17'));
+    assert.equal(requests.length, 0);
+    assert.match(api.ScheduleMarkerState.message, /тут уже 11:00–20:00 — увімкніть ⟳/);
+});
+
+test('a second tap on the cell the brush just filled is an undo; another cell or chip is not', async () => {
+    const { api, cell, schedule } = loadMarker({ shiftTemplates: brushTemplates, document: { body: brushBody } });
+    api.ScheduleMarkerState.marker = 'template:31';
+    await api.applyScheduleMarkerToCell(cell(1, '2026-12-16'));
+    assert.equal(api.scheduleBrushSecondTap(cell(1, '2026-12-16')), true);
+    assert.equal(api.scheduleBrushSecondTap(cell(1, '2026-12-17')), false);
+    api.ScheduleMarkerState.marker = 'off';
+    assert.equal(api.scheduleBrushSecondTap(cell(1, '2026-12-16')), false, 'another chip paints over instead');
+    api.ScheduleMarkerState.marker = 'template:31';
+    schedule['1_2026-12-16'] = { ...schedule['1_2026-12-16'], planUpdatedAt: 'someone-else' };
+    assert.equal(api.scheduleBrushSecondTap(cell(1, '2026-12-16')), false, 'a cell someone changed is not undone');
+
+    const desktop = loadMarker({ shiftTemplates: brushTemplates });
+    desktop.api.ScheduleMarkerState.marker = 'dayoff';
+    await desktop.api.applyScheduleMarkerToCell(desktop.cell(1, '2026-12-16'));
+    assert.equal(desktop.api.scheduleBrushSecondTap(desktop.cell(1, '2026-12-16')), false, 'the desktop marker keeps its behaviour');
+});
+
+test('an erased cell can be undone by version even though it is now empty', async () => {
+    const dayoff = { staff_id: 1, date: '2026-12-18', status: 'dayoff', note: null, segments: [], planUpdatedAt: null };
+    const { api, requests, cell } = loadMarker({ schedule: { '1_2026-12-18': dayoff }, document: { body: brushBody } });
+    api.ScheduleMarkerState.marker = 'erase';
+    await api.applyScheduleMarkerToCell(cell(1, '2026-12-18'));
+    assert.equal(api.scheduleBrushSecondTap(cell(1, '2026-12-18')), true);
+    await api.undoScheduleMarker();
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1][0].status, 'dayoff');
+});
+
+test('a locked past day is refused with the lock and shows «Відкрити період»', async () => {
+    const { api, requests, cell } = loadMarker({ shiftTemplates: brushTemplates, document: { body: brushBody } });
+    api.ScheduleMarkerState.marker = 'template:31';
+    await api.applyScheduleMarkerToCell(cell(1, '2026-12-10'));
+    assert.equal(requests.length, 0);
+    assert.equal(api.ScheduleMarkerState.locked, true);
+    assert.match(api.ScheduleMarkerState.message, /🔒/);
+    await api.applyScheduleMarkerToCell(cell(1, '2026-12-16'));
+    assert.equal(api.ScheduleMarkerState.locked, false);
 });

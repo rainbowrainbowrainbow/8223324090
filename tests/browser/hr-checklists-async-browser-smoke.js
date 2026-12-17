@@ -183,7 +183,8 @@ async function run() {
             record(theme, 'workspace_initial_focus', (await focused(page)).insideWorkspace, await focused(page));
             await page.locator('[data-profession-workspace-tab="checklist"]').focus();
             await page.keyboard.press('ArrowRight');
-            record(theme, 'workspace_tab_arrow_navigation', await page.locator('[data-profession-workspace-tab="usage"]').getAttribute('aria-selected') === 'true', await focused(page));
+            // Г13: «Зміни» (typical shifts) sits between «Чекліст» and «Використання».
+            record(theme, 'workspace_tab_arrow_navigation', await page.locator('[data-profession-workspace-tab="shifts"]').getAttribute('aria-selected') === 'true', await focused(page));
             await page.locator('#professionWorkspaceBack').focus();
             await page.keyboard.press('Shift+Tab');
             record(theme, 'workspace_focus_trap', (await focused(page)).insideWorkspace, await focused(page));

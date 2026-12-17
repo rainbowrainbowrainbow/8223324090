@@ -1473,12 +1473,19 @@ async function run() {
         const dualBlockAnywhere = page.locator(`[data-freelance-segment="${target.id}"], [data-schedule-freelance-ref="${target.id}"]`);
         // Г16: a second profession gives the worker their own trampoline row, so the block sits in that row.
         const dualTrampolineRef = page.locator(`#scheduleBody [data-schedule-staff-row="${dual.id}"][data-schedule-department="trampoline"] [data-schedule-freelance-ref="${target.id}"]`);
+        // The worker's trampoline row renders only while that department group is expanded.
+        const showDualTrampolineRef = async () => {
+            const toggle = page.locator('#scheduleBody [data-schedule-group-toggle="trampoline"]');
+            if (await toggle.count() && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+            await dualTrampolineRef.waitFor();
+        };
         for (const [route, width] of [['/staff', 1440], ['/staff', 320], ['/hr#schedule', 1440], ['/hr#schedule', 320]]) {
             await setWidth(width);
             await openSchedule(future, route);
             assert.equal(await page.locator('#scheduleBody .schedule-freelance-from-staff').count(), 0);
             await clickScheduleDept(page, 'all');
             assert.equal(await dualBlock.count(), 0);
+            await showDualTrampolineRef();
             assert.equal(await dualTrampolineRef.count(), 1);
             await dualTrampolineRef.click();
             await openFreelanceDayPlan();
@@ -1530,6 +1537,7 @@ async function run() {
         await page.waitForFunction(() => document.querySelector('#schModalOverlay')?.contains(document.activeElement));
         await page.keyboard.press('Escape');
         await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
+        await showDualTrampolineRef();
         await dualTrampolineRef.click();
         await openFreelanceDayPlan();
         const scheduleStatus = page.locator('#schStatus');
@@ -1565,6 +1573,7 @@ async function run() {
             (staff_id, record_date, clock_in, status, business_context)
             VALUES ($1, $2, ($2::date + time '09:00') AT TIME ZONE 'Europe/Kyiv', 'present', 'event_genix')`,
         [dual.id, future]);
+        await showDualTrampolineRef();
         await dualTrampolineRef.click();
         await openFreelanceDayPlan();
         await openPeriod(cards.nth(1));

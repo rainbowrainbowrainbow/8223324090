@@ -247,3 +247,19 @@ test('Park recovery preserves empty and error responses, supports static metadat
     assert.throws(() => project('staff', '/payroll', { success: true, data: [] }), /Unknown Park schedule/);
     assert.throws(() => project('hr', '/staff', { success: true, data: [] }), /Unknown Park schedule/);
 });
+
+test('Park schedule keeps the shift templates and typical plans the cell dialog needs (Г13, Г24)', () => {
+    const output = project('staff', '/schedule', { success: true, data: [],
+        typicalPlans: { 7: { professionKey: 'animator', weekday: { startTime: '10:00', endTime: '18:00', privateField: 'PRIVATE' },
+            weekend: { startTime: '09:00', endTime: '20:00' } } },
+        shiftTemplates: { wardrobe: [{ id: null, professionKey: 'wardrobe', name: 'Вечірня', start: '15:30', end: '20:00',
+            weekdays: [1, 2, 3, 4, 5, 6, 7], sortOrder: 10, isActive: true, isDefault: true, createdBy: 'PRIVATE' }] } });
+    assert.deepEqual(output.typicalPlans, { 7: { professionKey: 'animator',
+        weekday: { startTime: '10:00', endTime: '18:00' }, weekend: { startTime: '09:00', endTime: '20:00' } } });
+    assert.deepEqual(output.shiftTemplates.wardrobe[0], { id: null, professionKey: 'wardrobe', name: 'Вечірня',
+        start: '15:30', end: '20:00', weekdays: [1, 2, 3, 4, 5, 6, 7], sortOrder: 10, isActive: true, isDefault: true });
+    assert.equal(JSON.stringify(output).includes('PRIVATE'), false);
+    const bare = project('staff', '/schedule', { success: true, data: [] });
+    assert.equal(Object.hasOwn(bare, 'typicalPlans'), false);
+    assert.equal(Object.hasOwn(bare, 'shiftTemplates'), false);
+});

@@ -6657,9 +6657,10 @@ function openScheduleLegend(opener) {
     dialog.querySelector('[data-schedule-legend-close]')?.focus();
 }
 
-function bindScheduleLegend(thead) {
-    const button = thead?.querySelector('[data-schedule-legend]');
-    if (!button) return;
+function bindScheduleLegend() {
+    const button = document.getElementById('scheduleLegendBtn');
+    if (!button || button.dataset.scheduleLegendBound === 'true') return;
+    button.dataset.scheduleLegendBound = 'true';
     button.addEventListener('click', event => {
         event.preventDefault();
         openScheduleLegend(button);
@@ -6687,8 +6688,12 @@ function ensureScheduleGroupBulkToggles() {
     }
     const expand = toggles.some(toggle => toggle.getAttribute('aria-expanded') !== 'true');
     button.hidden = false;
-    button.textContent = expand ? 'Розгорнути всі' : 'Згорнути всі';
-    button.setAttribute('aria-label', expand ? 'Розгорнути всі відділи' : 'Згорнути всі відділи');
+    const label = expand ? 'Розгорнути всі' : 'Згорнути всі';
+    const labelNode = button.querySelector('.schedule-toolbar-label');
+    if (labelNode) labelNode.textContent = label;
+    else button.textContent = label;
+    button.title = expand ? 'Розгорнути всі відділи' : 'Згорнути всі відділи';
+    button.setAttribute('aria-label', button.title);
     button.onclick = () => setAllScheduleGroupsExpanded(expand);
 }
 
@@ -6775,9 +6780,7 @@ function renderSchedule() {
 
     // Header
     const thead = document.getElementById('scheduleHead');
-    let headHtml = `<tr><th scope="col"><span class="schedule-head-label">Співробітник</span>
-        <button type="button" class="schedule-legend-btn" data-schedule-legend aria-haspopup="dialog">Позначення</button>
-        <button type="button" class="schedule-legend-btn schedule-groups-toggle-btn" id="scheduleToggleAllGroupsBtn" data-schedule-groups-toggle>Усі відділи</button></th>`;
+    let headHtml = `<tr><th scope="col"><span class="schedule-head-label">Співробітник</span></th>`;
     for (const d of dates) {
         const ds = formatDateStr(d);
         const isToday = ds === today;
@@ -6966,7 +6969,7 @@ function renderSchedule() {
             else handleAttendanceAction(button);
         });
     });
-    bindScheduleLegend(thead);
+    bindScheduleLegend();
     ensureScheduleGroupBulkToggles();
     syncScheduleFreelanceFinanceLink(dates);
     bindScheduleStickyHead();

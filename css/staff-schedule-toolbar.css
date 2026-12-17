@@ -1616,3 +1616,59 @@ body.staff-schedule-compact #scheduleDayList { padding-top: 0; }
 body.staff-schedule-compact[data-page-group="hr"] #scheduleDayList .staff-schedule-day-chip.is-today strong::after { display: none; }
 body.staff-schedule-compact[data-page-group="hr"] #scheduleDayList .staff-schedule-day-chip { min-height: 44px; padding: 3px 6px; }
 body.staff-schedule-compact[data-page-group="hr"] #scheduleDayList .staff-schedule-day-chip.is-today { box-shadow: inset 0 -3px 0 var(--schedule-toolbar-accent); }
+
+/* Legend and «expand all» live in the control row beside «Фільтри» (Г11); the table corner holds only the label. */
+.schedule-legend-icon,
+.schedule-groups-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 16px;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.schedule-legend-icon {
+    width: 18px;
+    height: 18px;
+    border: 1.5px solid currentColor;
+    border-radius: 50%;
+    font-size: 11px;
+}
+
+.schedule-toolbar-row .schedule-groups-toggle-btn[hidden] {
+    display: none;
+}
+
+@media (max-width: 600px) {
+    .schedule-toolbar-row :is(.schedule-legend-trigger, .schedule-groups-toggle-btn) {
+        min-width: 44px;
+        padding-inline: 0;
+        justify-content: center;
+    }
+
+    .schedule-toolbar-row :is(.schedule-legend-trigger, .schedule-groups-toggle-btn) .schedule-toolbar-label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+    }
+}
+
+body.staff-schedule-compact[data-page-group="hr"] .schedule-toolbar-row > :is(.schedule-legend-trigger, .schedule-groups-toggle-btn) {
+    order: 4;
+    flex: 0 0 44px;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    justify-content: center;
+}
+
+/* Phones: the control row is full, so the legend and «expand all» live in «Ще» (Г11). */
+body.staff-schedule-compact[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-bar .schedule-controls .schedule-toolbar-row > :is(.schedule-legend-trigger, .schedule-groups-toggle-btn) {
+    display: none;
+}

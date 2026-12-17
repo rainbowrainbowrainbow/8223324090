@@ -39,6 +39,8 @@
                             <input type="search" id="scheduleStaffSearch" class="staff-schedule-search" aria-label="Пошук співробітників у графіку" placeholder="Пошук працівника" autocomplete="off">
                         </div>
                         <button type="button" id="scheduleFiltersBtn" class="schedule-toolbar-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="scheduleFiltersPanel" title="Фільтри"><span class="schedule-filters-icon" aria-hidden="true"></span><span class="schedule-filters-text">Фільтри</span><span id="scheduleFiltersCount" class="schedule-filters-count" hidden></span></button>
+                        <button type="button" id="scheduleLegendBtn" class="schedule-toolbar-button schedule-legend-trigger" data-schedule-legend aria-haspopup="dialog" aria-label="Позначення в графіку" title="Позначення в графіку"><span class="schedule-legend-icon" aria-hidden="true">?</span><span class="schedule-toolbar-label">Позначення</span></button>
+                        <button type="button" id="scheduleToggleAllGroupsBtn" class="schedule-toolbar-button schedule-groups-toggle-btn" data-schedule-groups-toggle hidden><span class="schedule-groups-icon" aria-hidden="true">⇅</span><span class="schedule-toolbar-label">Розгорнути всі</span></button>
                         <div id="scheduleStaffFilterInfo" class="staff-schedule-filter-info" aria-live="polite"></div>
                         <button type="button" id="scheduleMyRowBtn" class="schedule-toolbar-button" aria-controls="scheduleWrapper" hidden disabled>Мій рядок</button>
                         <button type="button" id="scheduleAddFreelanceBtn" class="btn-page-primary schedule-add-freelance" aria-haspopup="dialog" aria-label="Додати зміну" hidden><span aria-hidden="true">+</span><span class="schedule-toolbar-label">Додати зміну</span></button>
@@ -47,6 +49,8 @@
                             <div id="scheduleMoreMenu" class="schedule-more-menu" role="menu" aria-label="Ще дії графіка" hidden>
                                 <button type="button" role="menuitem" class="schedule-more-phone" data-schedule-more-proxy="todayWeekBtn">До сьогодні</button>
                                 <button type="button" role="menuitem" class="schedule-more-phone" data-schedule-more-proxy="scheduleMyRowBtn" hidden>Мій рядок</button>
+                                <button type="button" role="menuitem" class="schedule-more-compact" data-schedule-more-proxy="scheduleLegendBtn">Позначення в графіку</button>
+                                <button type="button" role="menuitem" class="schedule-more-compact" data-schedule-more-proxy="scheduleToggleAllGroupsBtn" hidden>Розгорнути / згорнути всі відділи</button>
                                 <button type="button" role="menuitem" class="schedule-more-compact" data-schedule-more-proxy="logoutBtn">Вийти з CRM</button>
                                 <button type="button" role="menuitem" id="copyWeekBtn" class="staff-schedule-action-button" disabled aria-disabled="true">Копіювати тиждень<small data-copy-week-hint></small></button>
                                 <button type="button" role="menuitem" id="exportExcelBtn" class="staff-schedule-action-button" title="Експорт графіку в Excel" hidden disabled aria-disabled="true">Експорт у Excel<small>.xlsx</small></button>

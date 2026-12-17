@@ -82,7 +82,7 @@ test('the sync never touches booking files and the migration is additive', () =>
     const root = path.join(__dirname, '..');
     const src = fs.readFileSync(path.join(root, 'services/eventChatSync.js'), 'utf8') + fs.readFileSync(path.join(root, 'services/bookingChatMembership.js'), 'utf8');
     assert.doesNotMatch(src, /UPDATE bookings|INSERT INTO bookings|DELETE FROM bookings/);
-    const sql = fs.readFileSync(path.join(root, 'db/migrations/477_chat_member_managed_by.sql'), 'utf8');
+    const sql = fs.readFileSync(path.join(root, 'db/migrations/481_chat_member_managed_by.sql'), 'utf8');
     for (const header of ['MIGRATION_KIND:', 'SAFETY:', 'ROLLBACK:']) assert.ok(sql.includes(header), header);
     assert.doesNotMatch(sql, /DROP TABLE|DELETE FROM|TRUNCATE/i);
 });

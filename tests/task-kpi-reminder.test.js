@@ -236,7 +236,7 @@ test('text helpers and migration headers', () => {
     assert.equal(LEAD_MINUTES, 60);
     assert.equal(buildReminderText({ title: 'Чек-лист', deadline: new Date('2026-12-17T08:00:00Z') }), 'Чек-лист · до 10:00');
     assert.equal(reminderUrl(5), '/profile?tab=myday&pushTask=5');
-    const sql = fs.readFileSync(path.join(__dirname, '..', 'db', 'migrations', '475_task_kpi_reminders.sql'), 'utf8');
+    const sql = fs.readFileSync(path.join(__dirname, '..', 'db', 'migrations', '479_task_kpi_reminders.sql'), 'utf8');
     for (const header of ['-- MIGRATION_KIND:', '-- SAFETY:', '-- ROLLBACK:']) assert.ok(sql.includes(header), header);
     assert.match(sql, /PRIMARY KEY \(task_id, due_at, recipient_user_id, kind, channel\)/);
 });

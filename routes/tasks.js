@@ -3,7 +3,6 @@
  */
 const router = require('express').Router();
 const crypto = require('crypto');
-const { getChatFeatures } = require('../config/chatPilot');
 const { isChatMessageSource, lockChatMessageTask } = require('../services/chatMessageTask');
 const { taskUrl } = require('../js/task-links');
 const { TASK_MODES: VALID_TASK_MODES, DEFAULT_TASK_MODE, normalizeExplicitTaskMode, effectiveTaskMode } = require('../js/task-mode-policy');
@@ -3873,9 +3872,8 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
         };
         let directCreateHistoryEvent = null, observerNotification = null;
         try {
-            // Pilot: a task from a chat message is one record per message and creator.
-            const chatMessageOnce = !force && isChatMessageSource(srcType, source_id)
-                && getChatFeatures(req.user).features.messageTaskOnce === true;
+            // A task from a chat message is one record per message and creator.
+            const chatMessageOnce = !force && isChatMessageSource(srcType, source_id);
             if (directIdempotencyKey || coAssigneeUserIds.length || bookingOperation || checklistItems.length || chatMessageOnce) {
                 client = await pool.connect();
                 query = client;

@@ -996,6 +996,8 @@ initializeRuntime().catch(err => {
         schedulerIntervals.push(setInterval(guardScheduler('checkLeadBookingStageSync', checkLeadBookingStageSync, { dedup: 'hourly' }), 60000));
         const { checkTaskKpiReminders } = require('./services/taskKpiReminder');
         schedulerIntervals.push(setInterval(guardScheduler('checkTaskKpiReminders', checkTaskKpiReminders, { dedup: null }), 60000));
+        const { checkEventChats } = require('./services/eventChatSync');
+        schedulerIntervals.push(setInterval(guardScheduler('checkEventChats', checkEventChats, { dedup: null }), 60000));
         // Private previous-day attendance review tasks own durable source/date/owner idempotency.
         checkAttendanceReviewTasks().catch(err => log.error('Attendance review startup catch-up error', err));
         schedulerIntervals.push(setInterval(guardScheduler('checkAttendanceReviewTasks', checkAttendanceReviewTasks, { dedup: null }), 60000));

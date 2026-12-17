@@ -760,22 +760,11 @@ function initLeadBusinessContext(user) {
     syncLeadReadOnlyUi();
 }
 
-// Pilot flag for «Беру» (config/chatPilot.js leadTake); a failed request means off.
-let leadTakeEnabled = false;
+// «Беру»: the server picks one owner; the button shows on every unassigned lead row.
 const leadTakeInFlight = new Set();
 
-async function loadLeadTakeFeature() {
-    try {
-        const res = await apiFetch('/api/chat/features');
-        const data = res && res.ok ? await res.json().catch(() => null) : null;
-        leadTakeEnabled = data?.features?.leadTake === true;
-    } catch (err) {
-        leadTakeEnabled = false;
-    }
-}
-
 function leadTakeButtonHtml(lead, name) {
-    if (!leadTakeEnabled || lead.assigned_to || lead.archived_at) return '';
+    if (lead.assigned_to || lead.archived_at) return '';
     return `<button type="button" class="btn-type" data-lead-take="${Number(lead.id)}" aria-label="${escapeHtml(`Беру: ${name}`)}">Беру</button>`;
 }
 
@@ -880,7 +869,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     bindKanbanBookingConversionMenuEvents();
     applyLeadQueryParams();
     await loadUsers();
-    await loadLeadTakeFeature();
     await maybeOpenLeadCreateFromUrl();
     await loadLeads();
     if (typeof showAuthenticatedPageShell === 'function') showAuthenticatedPageShell();

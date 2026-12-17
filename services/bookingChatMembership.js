@@ -1,5 +1,7 @@
 'use strict';
 
+const { MEMBER_MANAGED_BY } = require('../config/eventChat');
+
 /**
  * Event (booking) chat membership follows the staff on the event.
  *
@@ -50,7 +52,7 @@ async function syncBookingChatMembers(pool, { bookingId, bookingDate, staffUserI
 
         const found = await client.query(
             `SELECT id FROM chat_channels
-              WHERE linked_entity_type = 'booking' AND linked_entity_key = $1 AND is_archived = false
+              WHERE linked_entity_type = 'booking' AND linked_entity_key = $1 AND COALESCE(is_archived, false) = false
               ORDER BY id LIMIT 1`,
             [id]
         );
@@ -65,7 +67,8 @@ async function syncBookingChatMembers(pool, { bookingId, bookingDate, staffUserI
             const insert = await client.query(
                 `INSERT INTO chat_channels (slug, name, description, is_default, type, linked_entity_type, linked_entity_key, created_by)
                  VALUES ($1, $2, '', false, 'booking', 'booking', $3, $4)
-                 ON CONFLICT (slug) DO UPDATE SET updated_at = NOW()
+                 ON CONFLICT (slug) DO UPDATE SET updated_at = NOW(),
+                     linked_entity_key = COALESCE(chat_channels.linked_entity_key, EXCLUDED.linked_entity_key)
                  RETURNING id`,
                 [channelSlug(date, id), `#event-${date}-${id}`, id, actorUserId || desired[0]]
             );
@@ -74,25 +77,27 @@ async function syncBookingChatMembers(pool, { bookingId, bookingDate, staffUserI
         }
 
         const current = await client.query(
-            'SELECT user_id FROM chat_channel_members WHERE channel_id = $1',
+            'SELECT user_id, managed_by FROM chat_channel_members WHERE channel_id = $1',
             [channelId]
         );
         const currentIds = uniquePositiveIds(current.rows.map((row) => row.user_id));
+        // Only members this sync added are ever removed; people who joined by hand stay.
+        const managedIds = uniquePositiveIds(current.rows.filter((row) => row.managed_by === MEMBER_MANAGED_BY).map((row) => row.user_id));
         const added = desired.filter((userId) => !currentIds.includes(userId));
-        const removed = currentIds.filter((userId) => !desired.includes(userId));
+        const removed = managedIds.filter((userId) => !desired.includes(userId));
 
         if (removed.length) {
             await client.query(
-                'DELETE FROM chat_channel_members WHERE channel_id = $1 AND user_id = ANY($2::int[])',
-                [channelId, removed]
+                'DELETE FROM chat_channel_members WHERE channel_id = $1 AND managed_by = $3 AND user_id = ANY($2::int[])',
+                [channelId, removed, MEMBER_MANAGED_BY]
             );
         }
         if (added.length) {
             await client.query(
-                `INSERT INTO chat_channel_members (channel_id, user_id)
-                 SELECT $1, unnest($2::int[])
+                `INSERT INTO chat_channel_members (channel_id, user_id, managed_by)
+                 SELECT $1, unnest($2::int[]), $3
                  ON CONFLICT DO NOTHING`,
-                [channelId, added]
+                [channelId, added, MEMBER_MANAGED_BY]
             );
         }
 

@@ -7,4 +7,4 @@ ALTER TABLE chat_channels
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_chat_channels_entity_key
     ON chat_channels (linked_entity_type, linked_entity_key)
-    WHERE linked_entity_key IS NOT NULL AND is_archived = false;
+    WHERE linked_entity_key IS NOT NULL AND COALESCE(is_archived, false) = false;

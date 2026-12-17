@@ -2611,10 +2611,9 @@ router.patch('/users/me/status', async (req, res) => {
 // v33.7.0: MESSAGE REMINDERS
 // ==========================================
 
-// GET /api/chat/messages/:id/task-source — state of the task made from this message (pilot: messageTaskOnce)
+// GET /api/chat/messages/:id/task-source — state of the task made from this message
 router.get('/messages/:id/task-source', async (req, res) => {
     try {
-        if (getChatFeatures(req.user).features.messageTaskOnce !== true) return res.status(404).json({ error: 'Not found' });
         const messageId = parseInt(req.params.id, 10);
         if (!Number.isSafeInteger(messageId) || messageId <= 0) return res.status(400).json({ error: 'Invalid message ID' });
         const userId = getCurrentUserId(req);

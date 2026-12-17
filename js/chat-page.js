@@ -2802,10 +2802,10 @@
 
     var _taskFromMsgBusy = {};
 
-    // Pilot (messageTaskOnce): the server keeps one task per message and creator. Here we only
+    // The server keeps one task per message and creator. Here we only
     // stop a second press while the check runs and tell the person when the task already exists.
     async function _existingTaskForMessage(msg) {
-        if (!_chatFeatureOn('messageTaskOnce') || !msg || !msg.id) return null;
+        if (!msg || !msg.id) return null;
         try {
             var info = await _api('GET', '/messages/' + encodeURIComponent(msg.id) + '/task-source');
             return info && info.task ? info.task : null;
@@ -2815,7 +2815,7 @@
     }
 
     async function _createAITaskFromMsg(msg, element) {
-        if (msg && msg.id && _chatFeatureOn('messageTaskOnce')) {
+        if (msg && msg.id) {
             if (_taskFromMsgBusy[msg.id]) return;
             _taskFromMsgBusy[msg.id] = true;
             try {

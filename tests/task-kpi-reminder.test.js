@@ -191,12 +191,12 @@ test('the owner who set the task gets one reminder, no manager copy', async () =
     assert.equal(rec.sent[0].userId, 1);
 });
 
-test('people outside the pilot get nothing, on any channel', async () => {
+test('every person the task concerns gets the reminder, no pilot list', async () => {
     const { users, tasks } = fixture({ owner_user_id: 3, created_by_user_id: 3 });
     const rec = recorder();
     const stats = await runTaskKpiReminders(makeDb({ tasks, users }), { now: NOW, channelMode: 'both', deliverers: rec.deliverers });
-    assert.equal(stats.sent, 0);
-    assert.equal(rec.sent.length, 0);
+    assert.equal(stats.sent, 2);
+    assert.deepEqual(rec.sent.map((s) => s.channel).sort(), ['crm', 'telegram']);
 });
 
 test('the business setting picks CRM, Telegram or both', async () => {

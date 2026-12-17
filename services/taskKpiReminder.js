@@ -13,13 +13,10 @@
  * deadline moved in the meantime.
  *
  * Delivery channel is a business setting (settings key `kpi_reminder_channel`: crm | telegram |
- * both, default crm). The whole job is behind the chat pilot flag (`kpiChatReminder`): a
- * recipient who is not in the pilot gets nothing, on any channel.
+ * both, default crm). Everyone the task concerns gets the reminder; Telegram keeps working
+ * as before for the channels the setting selects.
  */
 
-const { getChatFeatures } = require('../config/chatPilot');
-
-const FEATURE = 'kpiChatReminder';
 const CHANNEL_SETTING_KEY = 'kpi_reminder_channel';
 const DEFAULT_CHANNEL_MODE = 'crm';
 const LEAD_MINUTES = 60;
@@ -180,7 +177,6 @@ async function runTaskKpiReminders(db, deps = {}) {
     for (const task of tasks) {
         stats.checked += 1;
         for (const recipient of recipientsFor(task)) {
-            if (!getChatFeatures({ username: recipient.username }).features[FEATURE]) continue;
             for (const channel of channels) {
                 if (channel === 'telegram' && !recipient.telegramChatId) continue;
                 if (!(await claimReminder(db, task, recipient.userId, recipient.kind, channel))) continue;
@@ -226,7 +222,6 @@ async function checkTaskKpiReminders() {
 
 module.exports = {
     checkTaskKpiReminders,
-    FEATURE,
     CHANNEL_SETTING_KEY,
     LEAD_MINUTES,
     normalizeChannelMode,

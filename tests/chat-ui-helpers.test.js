@@ -1,0 +1,102 @@
+'use strict';
+
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const path = require('node:path');
+
+const H = require('../js/chat-ui-helpers.js');
+
+describe('ChatUiHelpers: Kyiv time for "Свій час"', () => {
+    it('reads typed wall time as Europe/Kyiv winter time (UTC+2)', () => {
+        assert.equal(H.kyivWallToDate('2026-12-17T09:30').toISOString(), '2026-12-17T07:30:00.000Z');
+    });
+
+    it('reads typed wall time as Europe/Kyiv summer time (UTC+3)', () => {
+        assert.equal(H.kyivWallToDate('2026-07-01T09:30').toISOString(), '2026-07-01T06:30:00.000Z');
+    });
+
+    it('handles the day the clocks change (2026-03-29 03:00 -> 04:00 Kyiv)', () => {
+        assert.equal(H.kyivWallToDate('2026-03-29T02:30').toISOString(), '2026-03-29T00:30:00.000Z');
+        assert.equal(H.kyivWallToDate('2026-03-29T12:00').toISOString(), '2026-03-29T09:00:00.000Z');
+        assert.equal(H.kyivWallToDate('2026-10-25T12:00').toISOString(), '2026-10-25T10:00:00.000Z');
+    });
+
+    it('returns null for empty or broken input', () => {
+        assert.equal(H.kyivWallToDate(''), null);
+        assert.equal(H.kyivWallToDate('tomorrow'), null);
+        assert.equal(H.kyivWallToDate(null), null);
+    });
+
+    it('round-trips an instant through the Kyiv wall clock', () => {
+        const instant = new Date('2026-12-17T22:45:00Z');
+        assert.equal(H.dateToKyivWall(instant), '2026-12-18T00:45');
+        assert.equal(H.kyivWallToDate(H.dateToKyivWall(instant)).toISOString(), instant.toISOString());
+    });
+
+    it('"tomorrow at 9:00" is tomorrow in Kyiv, even late evening UTC', () => {
+        // 23:30 UTC on 17 Dec is already 01:30 on 18 Dec in Kyiv -> tomorrow is 19 Dec.
+        const result = H.kyivTomorrowAt(9, new Date('2026-12-17T23:30:00Z'));
+        assert.equal(result.toISOString(), '2026-12-19T07:00:00.000Z');
+        const earlier = H.kyivTomorrowAt(9, new Date('2026-12-17T10:00:00Z'));
+        assert.equal(earlier.toISOString(), '2026-12-18T07:00:00.000Z');
+    });
+
+    for (const tz of ['America/Los_Angeles', 'Asia/Tokyo', 'UTC']) {
+        it('gives the same instants when the device time zone is ' + tz, () => {
+            const script = [
+                "const H=require('./js/chat-ui-helpers.js');",
+                "console.log(JSON.stringify([",
+                "H.kyivWallToDate('2026-12-17T09:30').toISOString(),",
+                "H.dateToKyivWall(new Date('2026-12-17T22:45:00Z')),",
+                "H.kyivTomorrowAt(9,new Date('2026-12-17T23:30:00Z')).toISOString()]))"
+            ].join('');
+            const run = spawnSync(process.execPath, ['-e', script], {
+                cwd: path.join(__dirname, '..'),
+                env: { ...process.env, TZ: tz },
+                encoding: 'utf8'
+            });
+            assert.equal(run.status, 0, run.stderr);
+            assert.deepEqual(JSON.parse(run.stdout), [
+                '2026-12-17T07:30:00.000Z',
+                '2026-12-18T00:45',
+                '2026-12-19T07:00:00.000Z'
+            ]);
+        });
+    }
+});
+
+describe('ChatUiHelpers: file size', () => {
+    it('keeps bytes below 1 KB instead of "0.0 КБ"', () => {
+        assert.equal(H.formatFileSize(49), '49 Б');
+        assert.equal(H.formatFileSize(0), '0 Б');
+        assert.equal(H.formatFileSize(1023), '1023 Б');
+    });
+    it('uses КБ and МБ above', () => {
+        assert.equal(H.formatFileSize(1024), '1.0 КБ');
+        assert.equal(H.formatFileSize(1536), '1.5 КБ');
+        assert.equal(H.formatFileSize(5 * 1024 * 1024), '5.0 МБ');
+    });
+    it('returns empty text for unknown sizes', () => {
+        assert.equal(H.formatFileSize(undefined), '');
+        assert.equal(H.formatFileSize(-1), '');
+    });
+});
+
+describe('ChatUiHelpers: literal template placeholders', () => {
+    it('drops "| {label}" from old booking messages', () => {
+        assert.equal(H.stripPlaceholders('📅 17.12 15:00 | Квест | {label}'), '📅 17.12 15:00 | Квест');
+        assert.equal(H.stripPlaceholders('❌ Скасовано: 17.12 15:00 | {label}'), '❌ Скасовано: 17.12 15:00');
+        assert.equal(H.stripPlaceholders('📅 17.12 15:00 | {program_name} | {label}'), '📅 17.12 15:00');
+    });
+    it('drops a bare {label}', () => {
+        assert.equal(H.stripPlaceholders('{label}'), '');
+        assert.equal(H.stripPlaceholders('Бронь {label} підтверджена'), 'Бронь підтверджена');
+    });
+    it('leaves ordinary text and unrelated braces alone', () => {
+        assert.equal(H.stripPlaceholders('Привіт, як справи?'), 'Привіт, як справи?');
+        assert.equal(H.stripPlaceholders('const a = {x: 1}'), 'const a = {x: 1}');
+        assert.equal(H.stripPlaceholders(''), '');
+        assert.equal(H.stripPlaceholders(null), null);
+    });
+});

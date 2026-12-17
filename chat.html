@@ -140,11 +140,14 @@
                             <div class="chat-header-desc" id="chatHeaderDesc"></div>
                         </div>
                         <div class="chat-header-actions">
-                            <button type="button" class="chat-header-action-btn" id="chatSearchMsgBtn" title="Пошук повідомлень">
+                            <button type="button" class="chat-header-action-btn" id="chatSearchMsgBtn" title="Пошук повідомлень" aria-label="Пошук повідомлень">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                             </button>
-                            <button type="button" class="chat-header-action-btn" id="chatPinBtn" title="Закріплені повідомлення">
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2L12 12"/><path d="M18 8L18 12C18 15.31 15.31 18 12 18C8.69 18 6 15.31 6 12L6 8"/><path d="M12 18L12 22"/></svg>
+                            <button type="button" class="chat-header-action-btn" id="chatProfileBtn" data-kind-only="dm" title="Профіль співрозмовника" aria-label="Профіль співрозмовника">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                            </button>
+                            <button type="button" class="chat-header-action-btn" id="chatPinBtn" data-kind-only="channel" title="Закріплені повідомлення" aria-label="Закріплені повідомлення">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 3h6l-1 7 3 3v2H7v-2l3-3z"/></svg>
                             </button>
                             <button type="button" class="chat-header-action-btn chat-header-secondary" id="chatMuteBtn" title="Сповіщення каналу">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
@@ -152,16 +155,11 @@
                             <button type="button" class="chat-header-action-btn chat-header-secondary" id="chatWallpaperBtn" title="Фон чату">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
                             </button>
-                            <button type="button" class="chat-header-action-btn chat-header-secondary" id="chatSummaryBtn" title="Резюме розмови">
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-                            </button>
-                            <button type="button" class="chat-header-action-btn chat-header-secondary" id="chatStatsBtn" title="Статистика чату">
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="12" width="4" height="9"/><rect x="10" y="7" width="4" height="14"/><rect x="17" y="3" width="4" height="18"/></svg>
-                            </button>
+                            <!-- Summary (AI) and chat statistics are hidden until they are ready; server routes stay. -->
                             <a class="chat-header-action-btn chat-header-secondary" id="chatSettingsBtn" href="/chat-settings" data-page-access="/chat-settings" title="Налаштування чату">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.65 1.65 0 0 0 15 19.4a1.65 1.65 0 0 0-1 .6l-.09.09a2 2 0 1 1-3.82 0L10 20a1.65 1.65 0 0 0-1-.6 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-.6-1l-.09-.09a2 2 0 1 1 0-3.82L4 10a1.65 1.65 0 0 0 .6-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-.6l.09-.09a2 2 0 1 1 3.82 0L14 4a1.65 1.65 0 0 0 1 .6 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c.14.37.34.7.6 1l.09.09a2 2 0 1 1 0 3.82L20 14c-.26.3-.46.63-.6 1z"/></svg>
                             </a>
-                            <button type="button" class="chat-header-action-btn" id="chatInfoBtn" title="Учасники каналу">
+                            <button type="button" class="chat-header-action-btn" id="chatInfoBtn" data-kind-only="channel" title="Учасники каналу" aria-label="Учасники каналу">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
                             </button>
                             <!-- Sound settings toggle v28.0.0 -->
@@ -194,14 +192,13 @@
                                 </div>
                             </div>
                             <div class="chat-more-wrapper">
-                                <button type="button" class="chat-header-action-btn" id="chatMoreBtn" aria-haspopup="true" aria-expanded="false" aria-controls="chatMoreMenu" title="Ще" aria-label="Ще">
+                                <button type="button" class="chat-header-action-btn" id="chatMoreBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="chatMoreMenu" title="Ще" aria-label="Ще">
                                     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
                                 </button>
-                                <div class="chat-more-menu" id="chatMoreMenu" role="menu" hidden>
+                                <div class="chat-more-menu" id="chatMoreMenu" role="menu" aria-label="Ще" hidden>
                                     <button type="button" role="menuitem" data-chat-more-action="mute">Сповіщення</button>
                                     <button type="button" role="menuitem" data-chat-more-action="wallpaper">Фон чату</button>
-                                    <button type="button" role="menuitem" data-chat-more-action="summary">Резюме розмови</button>
-                                    <button type="button" role="menuitem" data-chat-more-action="stats">Статистика</button>
+                                    <button type="button" role="menuitem" data-chat-more-action="pins" data-kind-only="dm">Закріплені повідомлення</button>
                                     <button type="button" role="menuitem" data-chat-more-action="sound">Звуки</button>
                                     <button type="button" role="menuitem" data-chat-more-action="settings" data-page-access="/chat-settings">Налаштування</button>
                                 </div>
@@ -391,6 +388,10 @@
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="15 17 20 12 15 7"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/></svg>
                 Переслати
             </button>
+            <button type="button" class="chat-context-item" data-action="readers" style="display:none">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                Хто прочитав
+            </button>
             <button type="button" class="chat-context-item" data-action="bookmark">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
                 Зберегти
@@ -417,7 +418,7 @@
 
         <!-- Forward message modal -->
         <div class="chat-modal-overlay" id="chatForwardOverlay" style="display:none">
-            <div class="chat-modal">
+            <div class="chat-modal" role="dialog" aria-modal="true" aria-label="Переслати повідомлення">
                 <h3 class="chat-modal-title">Переслати повідомлення</h3>
                 <div id="chatForwardPreview" style="margin-bottom:12px;"></div>
                 <div class="chat-modal-field">
@@ -514,6 +515,7 @@
     <script src="js/chat-private-uploads.js?v=0.86.10" defer></script>
     <script src="js/chat-outbox.js?v=0.86.10" defer></script>
     <script src="js/chat-composer.js?v=0.86.10" defer></script>
+    <script src="js/chat-ui-helpers.js?v=0.86.10" defer></script>
     <script src="js/chat-page.js?v=0.86.10" defer></script>
     <script src="js/ui.js?v=0.86.10"></script>
 <script>

@@ -428,6 +428,7 @@ body.dark-mode {
 .chat-header-info {
     flex: 1;
     min-width: 0;
+    overflow: hidden;
 }
 
 .chat-header-name {
@@ -456,8 +457,29 @@ body.dark-mode {
 
 .chat-more-wrapper {
     position: relative;
+    display: block;
+}
+
+/* Secondary header actions (alerts, wallpaper, sound, settings) live only under «Ще»,
+   at every width. Summary and statistics are not offered until they are ready. */
+.chat-header-secondary {
     display: none;
 }
+
+/* DM and channel headers differ: pinned + members are for channels, profile is for DMs. */
+.chat-header:not([data-chat-kind="dm"]) [data-kind-only="dm"],
+.chat-header:not([data-chat-kind="channel"]) [data-kind-only="channel"] {
+    display: none;
+}
+
+/* 44x44 touch targets in the header; long names shrink with an ellipsis instead of
+   pushing the buttons off a 360px screen. */
+.chat-header .chat-header-action-btn,
+.chat-header .chat-header-toggle {
+    width: 44px;
+    height: 44px;
+}
+
 
 .chat-more-menu {
     position: absolute;
@@ -478,7 +500,7 @@ body.dark-mode {
 }
 
 .chat-more-menu button {
-    min-height: 40px;
+    min-height: 44px;
     padding: 0 var(--space-md);
     border: none;
     border-radius: var(--radius-xs);
@@ -991,16 +1013,6 @@ body.dark-mode .chat-bubble-username.role-cashier {
     max-width: 160px;
     max-height: 160px;
     object-fit: contain;
-}
-
-@media (max-width:1024px) {
-    .chat-header-secondary {
-        display: none;
-    }
-
-    .chat-more-wrapper {
-        display: block;
-    }
 }
 
 @media (max-width:768px) {
@@ -1723,6 +1735,21 @@ body.dark-mode .chat-dialog-hint {
 
 .chat-forward-item:hover {
     background: rgba(16,185,129,0.12);
+}
+
+.chat-forward-item {
+    min-height: 44px;
+    overflow-wrap: anywhere;
+}
+
+.chat-forward-item .chat-forward-verb {
+    color: var(--gray-500, #6b7280);
+    font-size: 12px;
+}
+
+.chat-forward-item:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
 }
 
 .chat-bookmark-toast {
@@ -3066,8 +3093,8 @@ body.dark-mode .chat-dialog-hint {
 }
 
 .chat-info-panel-close {
-    width: 28px;
-    height: 28px;
+    width: 44px;
+    height: 44px;
     border: none;
     background: none;
     border-radius: 6px;
@@ -5781,4 +5808,36 @@ body.dark-mode .chat-gif-search {
 .chat-message.media-video.media-only .chat-bubble-time {
     top: 8px;
     bottom: auto;
+}
+
+/* Pinned messages panel: each row jumps to the message, a separate button unpins. */
+.chat-pinned-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.chat-pinned-item { border: 1px solid var(--gray-100); border-radius: var(--radius-sm, 10px); overflow: hidden; background: var(--white); }
+.chat-pinned-jump {
+    display: flex; flex-direction: column; gap: 2px; width: 100%; min-height: 44px;
+    padding: 10px 12px; border: 0; background: transparent; color: inherit; font: inherit;
+    text-align: left; cursor: pointer;
+}
+.chat-pinned-jump:hover { background: var(--gray-50, rgba(0,0,0,.04)); }
+.chat-pinned-author { font-size: 12px; font-weight: 600; color: var(--gray-800); }
+.chat-pinned-date { font-weight: 400; color: var(--gray-400); font-size: 11px; }
+.chat-pinned-text { font-size: 13px; line-height: 1.4; color: var(--gray-600); overflow-wrap: anywhere; }
+.chat-pinned-unpin {
+    display: block; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-top: 1px solid var(--gray-100);
+    background: transparent; color: var(--danger, #dc2626); font: inherit; font-size: 12px; text-align: left; cursor: pointer;
+}
+.chat-pinned-unpin:hover { background: rgba(220, 38, 38, .06); }
+.chat-pinned-jump:focus-visible, .chat-pinned-unpin:focus-visible { outline: 2px solid var(--primary, #2563eb); outline-offset: -2px; }
+.chat-pinned-empty { padding: 24px 16px; text-align: center; color: var(--gray-400); font-size: 13px; }
+.chat-pinned-error { color: var(--danger, #dc2626); }
+
+/* «Хто прочитав» list (channels, author and management only) */
+.chat-readers { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.chat-readers-title { margin: 8px 0 2px; font-size: 13px; font-weight: 700; color: var(--gray-600, #4b5563); }
+.chat-readers-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.chat-readers-item { padding: 8px 10px; border-radius: 8px; background: rgba(0,0,0,0.03); font-size: 14px; overflow-wrap: anywhere; }
+.chat-message.own .chat-read-check.read { cursor: pointer; }
+
+.chat-info-panel--solo .chat-info-tabs {
+    display: none;
 }

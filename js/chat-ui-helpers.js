@@ -1,0 +1,120 @@
+/*
+ * ChatUiHelpers - small pure helpers for the chat page (package 2, stream C).
+ *
+ * - Kyiv time for "Свій час" (deferred send and reminders): the wall clock the
+ *   user types is always read as Europe/Kyiv, whatever the device time zone is.
+ * - File size text: bytes below 1 KB stay in bytes ("49 Б", never "0.0 КБ").
+ * - Unresolved template placeholders ("| {label}") are removed at render time;
+ *   stored rows are never rewritten.
+ *
+ * No DOM access, so it runs under `node --test`.
+ */
+(function (root, factory) {
+    'use strict';
+    var api = factory();
+    if (typeof module === 'object' && module.exports) module.exports = api;
+    else root.ChatUiHelpers = api;
+}(typeof self !== 'undefined' ? self : this, function () {
+    'use strict';
+
+    var KYIV_TZ = 'Europe/Kyiv';
+    var WALL_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
+    var formatter = null;
+
+    function getFormatter() {
+        if (!formatter) {
+            formatter = new Intl.DateTimeFormat('en-GB', {
+                timeZone: KYIV_TZ,
+                hourCycle: 'h23',
+                year: 'numeric', month: '2-digit', day: '2-digit',
+                hour: '2-digit', minute: '2-digit', second: '2-digit'
+            });
+        }
+        return formatter;
+    }
+
+    function pad(n) { return String(n).length < 2 ? '0' + n : String(n); }
+
+    /** Kyiv wall-clock parts of an instant. */
+    function kyivParts(date) {
+        var parts = {};
+        getFormatter().formatToParts(date).forEach(function (p) {
+            if (p.type !== 'literal') parts[p.type] = parseInt(p.value, 10);
+        });
+        return { year: parts.year, month: parts.month, day: parts.day, hour: parts.hour % 24, minute: parts.minute, second: parts.second };
+    }
+
+    /** Offset of Kyiv from UTC in ms at the given instant (+2h winter, +3h summer). */
+    function kyivOffsetMs(date) {
+        var p = kyivParts(date);
+        var asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+        return asUtc - Math.floor(date.getTime() / 1000) * 1000;
+    }
+
+    /** "2026-12-17T09:30" typed in Kyiv time -> Date (the real instant), or null. */
+    function kyivWallToDate(value) {
+        var m = WALL_RE.exec(String(value || '').trim());
+        if (!m) return null;
+        var wall = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], 0);
+        var utc = wall - kyivOffsetMs(new Date(wall));
+        utc = wall - kyivOffsetMs(new Date(utc));
+        var result = new Date(utc);
+        return isNaN(result.getTime()) ? null : result;
+    }
+
+    /** Date -> "YYYY-MM-DDTHH:mm" in Kyiv time, the format of <input type="datetime-local">. */
+    function dateToKyivWall(date) {
+        var p = kyivParts(date);
+        return p.year + '-' + pad(p.month) + '-' + pad(p.day) + 'T' + pad(p.hour) + ':' + pad(p.minute);
+    }
+
+    /** Tomorrow at `hour`:00 Kyiv time, counted from `now`. */
+    function kyivTomorrowAt(hour, now) {
+        var p = kyivParts(now || new Date());
+        var next = new Date(Date.UTC(p.year, p.month - 1, p.day + 1));
+        var wall = next.getUTCFullYear() + '-' + pad(next.getUTCMonth() + 1) + '-' + pad(next.getUTCDate()) + 'T' + pad(hour) + ':00';
+        return kyivWallToDate(wall);
+    }
+
+    /** Short "17 груд., 09:30" text in Kyiv time. */
+    function formatKyivShort(date) {
+        return date.toLocaleString('uk-UA', { timeZone: KYIV_TZ, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    }
+
+    function formatFileSize(bytes) {
+        var n = Number(bytes);
+        if (!isFinite(n) || n < 0) return '';
+        if (n < 1024) return Math.round(n) + ' Б';
+        if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' КБ';
+        return (n / (1024 * 1024)).toFixed(1) + ' МБ';
+    }
+
+    // Keys used by the automatic chat rule templates (db/migrations/098_chat_system_events.sql).
+    var PLACEHOLDER_KEYS = 'label|program_name|program|date|time|amount|description|title|name|customer_name|phone|room|guests|count|status';
+    var PLACEHOLDER_AFTER_SEPARATOR = new RegExp('\\s*[|·—-]\\s*\\{(?:' + PLACEHOLDER_KEYS + ')\\}', 'g');
+    var PLACEHOLDER_ANY = new RegExp('\\{(?:' + PLACEHOLDER_KEYS + ')\\}', 'g');
+
+    /** Removes "{label}" and the " | " that introduced it. Text without placeholders is returned as is. */
+    function stripPlaceholders(text) {
+        if (text == null) return text;
+        var source = String(text);
+        if (source.indexOf('{') === -1) return source;
+        return source
+            .replace(PLACEHOLDER_AFTER_SEPARATOR, '')
+            .replace(PLACEHOLDER_ANY, '')
+            .replace(/[ \t]{2,}/g, ' ')
+            .replace(/[ \t]+$/gm, '')
+            .replace(/^\s*[|·]\s+/gm, '')
+            .trim();
+    }
+
+    return {
+        KYIV_TZ: KYIV_TZ,
+        kyivWallToDate: kyivWallToDate,
+        dateToKyivWall: dateToKyivWall,
+        kyivTomorrowAt: kyivTomorrowAt,
+        formatKyivShort: formatKyivShort,
+        formatFileSize: formatFileSize,
+        stripPlaceholders: stripPlaceholders
+    };
+}));

@@ -1077,7 +1077,7 @@ async function run() {
                 expectedUpdatedAt: priorPlan.planUpdatedAt } });
         assert.equal(cancelAfterDismissal.status, 200, await cancelAfterDismissal.clone().text());
         assert.equal(await page.locator('[data-schedule-staff-row="' + reserve.id + '"]').count(), 0);
-        const reserveRecord = row.getByRole('button', { name: new RegExp(reserve.name) });
+        const reserveRecord = row.getByRole('button', { name: new RegExp(reserve.name) }).and(page.locator('[data-freelance-segment]'));
         await reserveRecord.waitFor();
         await setScheduleWorkMode(page, 'regular');
         await reserveRecord.waitFor({ state: 'hidden' });
@@ -1265,7 +1265,7 @@ async function run() {
         assert.equal(await page.locator('#scheduleWorkModeFilter').inputValue(), 'all');
         assert.equal(await page.locator('#scheduleStaffSearch').inputValue(), '');
         await clickScheduleDept(page, 'trampoline');
-        const trampolineRecord = trampolineRow.getByRole('button', { name: new RegExp(trampolineReserve.name) });
+        const trampolineRecord = trampolineRow.getByRole('button', { name: new RegExp(trampolineReserve.name) }).and(page.locator('[data-freelance-segment]'));
         await trampolineRecord.waitFor();
         assert.match(await trampolineRecord.textContent(), /12–14/);
         await page.locator('#scheduleRangeState').waitFor({ state: 'hidden' });

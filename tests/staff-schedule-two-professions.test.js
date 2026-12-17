@@ -70,6 +70,9 @@ test('Г16: «Усі» groups people by membership and rows pass their departmen
     assert.match(row, /staffScheduleDepartmentKeys\(emp\)\.length > 1 \? departmentKey : ''/);
     assert.match(row, /scheduleEntryForDepartmentRow\(dayEntry, emp, splitDepartmentKey\)/);
     assert.match(row, /overnightCarry \|\| busyElsewhere \? null/);
+    const count = extractFunction(pageSource, 'scheduleGroupDayCount');
+    assert.match(count, /scheduleEntryForDepartmentRow\(StaffState\.schedule\[`\$\{staff\.id\}_\$\{date\}`\], staff, splitDepartment\)/,
+        'group day counts agree with the filtered rows');
 });
 
 test('Г16: the shift role is chosen with pills, the hidden select stays the form field', () => {

@@ -5321,11 +5321,13 @@ function scheduleDayFillCells(dates = [], today = todayStr(), className = 'sched
 }
 
 // Per-day header of a group: «3/4» on shift out of planned (today and past), «4» planned for future days.
-function scheduleGroupDayCount(deptStaff = [], date, today = todayStr()) {
+function scheduleGroupDayCount(deptStaff = [], date, today = todayStr(), department = '') {
     let planned = 0;
     let present = 0;
     for (const staff of uniqueScheduleStaffById(deptStaff)) {
-        const entry = StaffState.schedule[`${staff.id}_${date}`];
+        // Г16: a person in two departments counts only where that day's blocks are.
+        const splitDepartment = department && staffScheduleDepartmentKeys(staff).length > 1 ? department : '';
+        const entry = scheduleEntryForDepartmentRow(StaffState.schedule[`${staff.id}_${date}`], staff, splitDepartment);
         if (!scheduleAttendanceIsWork(entry)) continue;
         planned += 1;
         if (date > today) continue;
@@ -5341,7 +5343,7 @@ function renderScheduleGroupDayCounts(department, deptStaff = [], dates = [], to
         const date = formatDateStr(day);
         const isToday = date === today;
         const isWeekend = day.getDay() === 0 || day.getDay() === 6;
-        const { planned, present, future } = scheduleGroupDayCount(deptStaff, date, today);
+        const { planned, present, future } = scheduleGroupDayCount(deptStaff, date, today, department);
         const classes = `schedule-group-fill-cell schedule-group-day-cell ${isToday ? 'today-col' : ''} ${isWeekend ? 'is-weekend' : ''}`;
         if (!planned) return `<td class="${classes}" aria-hidden="true"></td>`;
         const text = future ? String(planned) : `${present}/${planned}`;
@@ -13423,7 +13425,13 @@ window.StaffSchedulePage = {
     focusStaff: focusScheduleStaff,
     focusFreelance: focusScheduleFreelance,
     openDayPlan: openScheduleDayPlan,
-    renderSchedule
+    renderSchedule,
+    // Г16/Г25 entry points for the phone brush (pack 60).
+    markerTargetEntry: scheduleMarkerTargetEntry,
+    chooseProfession: chooseScheduleMarkerProfession,
+    quickOffTypes: SCHEDULE_QUICK_OFF_TYPES,
+    quickOffType: scheduleQuickOffType,
+    rememberQuickOffType: rememberScheduleQuickOffType
 };
 
 for (const eventName of ['app:user-changed', 'crmBusinessContextChanged', 'crmBusinessScopeChanged',

@@ -1132,6 +1132,9 @@ async function run() {
                 const managerPlan = JSON.parse(savedBody).data;
                 await managerPage.reload();
                 await managerPage.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
+                // Г7: a reload on a phone returns to the team table with the search folded.
+                if (await searchToggle.isVisible() && !await searchRoster.isVisible()) await searchToggle.dispatchEvent('click');
+                await showDayListLayout(managerPage);
                 await clickScheduleDept(managerPage, 'animators');
                 await searchRoster.fill('');
                 await dayList.locator('[data-day-strip] [data-day="' + managerDate + '"]').click();

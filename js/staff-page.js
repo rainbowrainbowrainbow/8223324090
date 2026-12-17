@@ -5006,8 +5006,53 @@ function syncScheduleCompactShell() {
     document.body.classList.toggle('staff-schedule-compact', compact);
     document.body.classList.remove('staff-schedule-tabs-hidden');
     bindScheduleCompactScroll();
+    trackScheduleBarHeight(compact);
     // The sidebar recalculates its drawer state on resize.
     window.dispatchEvent(new Event('resize'));
+}
+
+// The sticky day strip and department headers sit right under the command bar,
+// whose height changes when the tabs fold away.
+let scheduleBarObserver = null;
+function trackScheduleBarHeight(compact) {
+    scheduleBarObserver?.disconnect();
+    scheduleBarObserver = null;
+    const bar = document.querySelector('.staff-schedule-command-bar');
+    if (!compact || !bar) {
+        document.body.style.removeProperty('--schedule-bar-h');
+        return;
+    }
+    const apply = () => document.body.style.setProperty('--schedule-bar-h', Math.round(bar.getBoundingClientRect().height) + 'px');
+    apply();
+    if (typeof ResizeObserver === 'function') {
+        scheduleBarObserver = new ResizeObserver(apply);
+        scheduleBarObserver.observe(bar);
+    }
+}
+
+// Horizontal swipe on the day list moves to the previous / next day.
+// Vertical scrolling wins: a swipe must be mostly horizontal and at least 60px.
+function bindScheduleDaySwipe(list) {
+    if (list.dataset.daySwipeBound === 'true') return;
+    list.dataset.daySwipeBound = 'true';
+    let start = null;
+    list.addEventListener('pointerdown', event => {
+        start = event.pointerType === 'mouse' || event.target.closest('[data-day-strip]')
+            ? null : { x: event.clientX, y: event.clientY, id: event.pointerId };
+    });
+    const finish = event => {
+        const origin = start;
+        start = null;
+        if (!origin || origin.id !== event.pointerId || event.type === 'pointercancel') return;
+        const dx = event.clientX - origin.x;
+        const dy = event.clientY - origin.y;
+        if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+        const chips = [...list.querySelectorAll('[data-day-strip] [data-day]')];
+        const index = chips.findIndex(chip => chip.getAttribute('aria-pressed') === 'true');
+        chips[index + (dx < 0 ? 1 : -1)]?.click();
+    };
+    list.addEventListener('pointerup', finish);
+    list.addEventListener('pointercancel', finish);
 }
 
 // Tabs hide while scrolling down and return on the way up.
@@ -6410,6 +6455,7 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
     const date = scheduleDayListSelectedDate(list, days);
     list.dataset.selectedDate = date;
     renderScheduleDayStrip(list, dates, date);
+    bindScheduleDaySwipe(list);
     const sections = list.querySelector('[data-day-departments]');
     const dayGroups = { ...groups };
     const regularByDepartment = new Map();
@@ -6435,6 +6481,9 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
         records.sort((a,b) => (scheduleSegmentAbsoluteBounds(a.segment)?.start ?? Infinity)
             - (scheduleSegmentAbsoluteBounds(b.segment)?.start ?? Infinity) || a.staff.name.localeCompare(b.staff.name, 'uk'));
         const people = scheduleDayListPeople(records);
+        const manageGroup = StaffState.canManageSchedule && (!scopeLimited || Boolean(editableGroups[department]?.length));
+        // A department without shifts is noise for readers; managers keep one line to add a shift.
+        if (!people.length && !manageGroup) continue;
         const statuses = people.map(person => scheduleDayListPersonStatus(person.staff, date, person.reserve));
         const departmentLabel = scheduleDisplayDepartmentLabel(department);
         const section = document.createElement('details');
@@ -6451,10 +6500,11 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
         const late = statuses.filter(status => status?.status === 'late').length;
         const absent = statuses.filter(status => status?.status === 'absent').length;
         meta.textContent = people.length
-            ? [`${people.length} ${scheduleUkPlural(people.length, 'зміна', 'зміни', 'змін')}`,
-                late && `${late} запізн.`, absent && `${absent} не ${scheduleUkPlural(absent, 'прийшов', 'прийшли', 'прийшли')}`]
+            ? [String(people.length), late && `${late} запізн.`,
+                absent && `${absent} не ${scheduleUkPlural(absent, 'прийшов', 'прийшли', 'прийшли')}`]
                 .filter(Boolean).join(' · ')
             : 'немає змін';
+        meta.title = people.length ? `${people.length} ${scheduleUkPlural(people.length, 'зміна', 'зміни', 'змін')}` : '';
         heading.append(title, meta);
         section.append(heading);
         if (personalView) {
@@ -6504,7 +6554,8 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
             if (status) {
                 const badge = document.createElement('span');
                 badge.className = `schedule-day-status sch-attendance is-${status.status}`;
-                badge.textContent = status.label;
+                badge.title = status.label;
+                badge.innerHTML = `<span class="schedule-day-status-dot" aria-hidden="true"></span><span class="schedule-day-status-text">${escapeHtml(status.label)}</span>`;
                 row.append(badge);
             }
             if (canAct && status && !reserve) {

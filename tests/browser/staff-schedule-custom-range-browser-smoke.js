@@ -4408,6 +4408,47 @@ async function runDesktopFlow(browser, base) {
 }
 
 // Г2: phones get one thin sticky header row; tabs fold away on scroll; the CRM menu hides behind the ☰ button.
+// Г3: the date strip stays under the thin header while the list scrolls; a horizontal swipe changes the day.
+async function assertDayListDatesStickAndSwipe(page, label) {
+    await page.locator('#scheduleDisplayMode [data-layout="day"]').click();
+    const chips = page.locator('#scheduleDayList [data-day-strip] [data-day]');
+    await chips.first().waitFor();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const pressed = () => page.locator('#scheduleDayList [data-day-strip] [aria-pressed="true"]').getAttribute('data-day');
+    const before = await pressed();
+    const swipe = dx => page.evaluate(delta => {
+        const list = document.getElementById('scheduleDayList');
+        const box = list.getBoundingClientRect();
+        const x = box.left + box.width / 2;
+        const y = box.top + 220;
+        const fire = (type, clientX) => list.dispatchEvent(new PointerEvent(type, {
+            bubbles: true, pointerId: 7, pointerType: 'touch', clientX, clientY: y
+        }));
+        fire('pointerdown', x);
+        fire('pointerup', x + delta);
+    }, dx);
+    await swipe(-40);
+    assert.equal(await pressed(), before, label + ': a short swipe does not change the day');
+    await swipe(-100);
+    await page.waitForFunction(previous => document.querySelector('#scheduleDayList [data-day-strip] [aria-pressed="true"]')?.dataset.day !== previous, before);
+    const next = await pressed();
+    assert.ok(next > before, label + ': swipe left opens the next day');
+    await swipe(100);
+    await page.waitForFunction(previous => document.querySelector('#scheduleDayList [data-day-strip] [aria-pressed="true"]')?.dataset.day !== previous, next);
+    assert.equal(await pressed(), before, label + ': swipe right returns to the previous day');
+    await page.evaluate(() => { document.documentElement.style.minHeight = '3000px'; window.scrollTo(0, 300); });
+    await page.waitForTimeout(200);
+    const gap = await page.evaluate(() => {
+        const bar = document.querySelector('.staff-schedule-command-bar').getBoundingClientRect();
+        const strip = document.querySelector('#scheduleDayList [data-day-strip]').getBoundingClientRect();
+        return { barBottom: bar.bottom, stripTop: strip.top };
+    });
+    assert.ok(gap.stripTop >= gap.barBottom - 2 && gap.stripTop <= gap.barBottom + 12,
+        label + ': date strip sticks right under the header ' + JSON.stringify(gap));
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.locator('#scheduleDisplayMode [data-layout="week"]').click();
+}
+
 async function runCompactPhoneShellFlow(browser, base) {
     const measure = page => page.evaluate(() => {
         const box = selector => {
@@ -4452,6 +4493,7 @@ async function runCompactPhoneShellFlow(browser, base) {
                 assert.equal(scrolled.tabs, null, label + ': tabs fold away on scroll down');
                 await page.evaluate(() => window.scrollTo(0, 250));
                 await page.waitForFunction(() => !document.body.classList.contains('staff-schedule-tabs-hidden'));
+                await assertDayListDatesStickAndSwipe(page, label);
             }
         } finally {
             await context.close();

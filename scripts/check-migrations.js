@@ -26,7 +26,7 @@ const RESERVED_MIGRATIONS = new Map([
     // Access audit bundle (claude/access-bundle, AC-18); dashboard announcements took 469.
     [468, '468_park_schedule_supervise_right.sql'],
     // Schedule package wave 1: chat A (claude/sched-day-lock) owns 471; the task rule (Г15) took 472.
-    [471, '471_schedule_day_lock.sql']
+    [471, '471_schedule_day_lock_settings.sql']
 ]);
 const VERBOSE = process.argv.includes('--verbose');
 

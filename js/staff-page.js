@@ -943,17 +943,25 @@ function scheduleCompactSegmentTime(value) {
     return normalized.endsWith(':00') ? normalized.slice(0, 2) : normalized;
 }
 
-// Whole hours read short («11–20»); times with minutes stay full («15:30–20:00»). Same for staff and freelance (Г12).
+// Г12: «11–20» only when BOTH ends are whole hours; if either end has minutes both ends are written as ГГ:ХХ.
+function scheduleCompactTimePair(start, end) {
+    const from = normalizeSchedulePlanTime(start);
+    const to = normalizeSchedulePlanTime(end);
+    if (!from || !to) return [from ? scheduleCompactSegmentTime(from) : '', to ? scheduleCompactSegmentTime(to) : ''];
+    const wholeHours = from.endsWith(':00') && to.endsWith(':00');
+    return wholeHours ? [from.slice(0, 2), to.slice(0, 2)] : [from, to];
+}
+
 function scheduleShortTimeRange(start, end) {
-    const from = scheduleCompactSegmentTime(start);
-    const to = scheduleCompactSegmentTime(end);
+    const [from, to] = scheduleCompactTimePair(start, end);
     return from && to ? `${from}–${to}` : `${start || '…'}–${end || '…'}`;
 }
 
 // Segment label for people: short hours plus the «+1 день» markers of overnight blocks.
 function scheduleSegmentShortLabel(segment) {
     const nextDay = ' (+1 день)';
-    return `${scheduleCompactSegmentTime(segment.shiftStart) || segment.shiftStart}${segment.startDayOffset === 1 ? nextDay : ''}–${scheduleCompactSegmentTime(segment.shiftEnd) || segment.shiftEnd}${segment.endDayOffset === 1 ? nextDay : ''}`;
+    const [from, to] = scheduleCompactTimePair(segment.shiftStart, segment.shiftEnd);
+    return `${from || segment.shiftStart}${segment.startDayOffset === 1 ? nextDay : ''}–${to || segment.shiftEnd}${segment.endDayOffset === 1 ? nextDay : ''}`;
 }
 
 function renderScheduleCellSegments(entry, fallbackProfessionKey, sectionProfessionKey, fullRange = false, date = '') {
@@ -964,11 +972,12 @@ function renderScheduleCellSegments(entry, fallbackProfessionKey, sectionProfess
         // Month overview: start over end in two short lines; details live in the tooltip and aria-label.
         const first = segments[0];
         const last = segments.at(-1);
+        const [monthFrom, monthTo] = scheduleCompactTimePair(first.shiftStart, last.shiftEnd);
         const nextDay = segments.some(scheduleSegmentEndsNextDay) ? '<span class="sch-next-day" aria-hidden="true">+1</span>' : '';
         const freelanceMark = segments.some(segment => segment.workMode === 'freelance') ? freelanceMarkHtml : '';
         return `<span class="sch-month-summary" data-schedule-blocks="${segments.length}">
-            <span class="sch-month-time">${escapeHtml(scheduleCompactSegmentTime(first.shiftStart))}</span>
-            <span class="sch-month-time">${escapeHtml(scheduleCompactSegmentTime(last.shiftEnd))}${nextDay}</span>
+            <span class="sch-month-time">${escapeHtml(monthFrom)}</span>
+            <span class="sch-month-time">${escapeHtml(monthTo)}${nextDay}</span>
             ${freelanceMark}
         </span>`;
     }
@@ -983,7 +992,7 @@ function renderScheduleCellSegments(entry, fallbackProfessionKey, sectionProfess
     const hasHiddenSectionMatch = hiddenSegments.some(segmentMatchesSection);
     const gaps = scheduleSegmentGaps(segments);
     const segmentSummary = segment => {
-        const compactTime = `${scheduleCompactSegmentTime(segment.shiftStart)}–${scheduleCompactSegmentTime(segment.shiftEnd)}`;
+        const compactTime = scheduleShortTimeRange(segment.shiftStart, segment.shiftEnd);
         const roleSummary = [
             professionLabel(segment.professionKey),
             ...segment.additionalProfessionKeys.map(professionLabel)

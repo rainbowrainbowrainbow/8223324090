@@ -504,7 +504,7 @@ async function run() {
             await mobileEditor.locator('[name="shiftEnd"]').fill('20:30');
             await mobileEditor.getByRole('button', {name:'Зберегти зміну'}).click();
             await mobileEditor.waitFor({state:'hidden'});
-            assert.match(await receptionRow.innerText(), /16(:00)?–20:30/); // Г12: whole hours are shown short
+            assert.match(await receptionRow.innerText(), /16:00–20:30/);
             await receptionRow.press('Enter');
             await mobileEditor.press('Escape');
             assert.equal(await receptionRow.evaluate(node => node === document.activeElement),true);

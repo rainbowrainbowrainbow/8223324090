@@ -420,3 +420,22 @@ test('«План дня» P1: status switch, block rows, one day note, rare fiel
     assert.doesNotMatch(page, /— \$\{date\}`/);
     assert.match(css, /#schModalOverlay \.sch-modal label,[\s\S]*?text-transform: none/);
 });
+
+test('shift time is short only when both ends are whole hours (Г12)', () => {
+    const grab = name => {
+        const match = page.match(new RegExp('function ' + name + '\\([\\s\\S]*?\\n}\\n'));
+        assert.ok(match, name + ' exists');
+        return match[0];
+    };
+    const sandbox = { scheduleTimeToMinutes: value => {
+        const m = String(value || '').match(/^(\d{1,2}):(\d{2})/);
+        return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+    } };
+    vm.createContext(sandbox);
+    vm.runInContext([
+        'normalizeSchedulePlanTime', 'scheduleCompactSegmentTime', 'scheduleCompactTimePair', 'scheduleShortTimeRange'
+    ].map(grab).join('\n'), sandbox);
+    assert.equal(sandbox.scheduleShortTimeRange('11:00', '20:00'), '11–20');
+    assert.equal(sandbox.scheduleShortTimeRange('16:00', '20:30'), '16:00–20:30');
+    assert.equal(sandbox.scheduleShortTimeRange('15:30', '20:00'), '15:30–20:00');
+});

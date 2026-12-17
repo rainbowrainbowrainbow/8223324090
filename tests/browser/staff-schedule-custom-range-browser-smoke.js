@@ -1794,11 +1794,11 @@ async function assertShiftLoadClassesDoNotPaintScheduleCells(page) {
         long: '2026-07-13'
     };
     for (const date of Object.values(datesByBucket)) {
-        await page.locator(`[data-schedule-staff-row="101"][data-schedule-department="reception"] .sch-cell[data-date="${date}"]`).waitFor({ state: 'visible' });
+        await page.locator(`[data-schedule-staff-row="101"][data-schedule-department="animators"] .sch-cell[data-date="${date}"]`).waitFor({ state: 'visible' });
     }
     const metrics = await page.evaluate(dates => {
         const inspect = date => {
-            const cell = document.querySelector(`[data-schedule-staff-row="101"][data-schedule-department="reception"] .sch-cell[data-date="${date}"]`);
+            const cell = document.querySelector(`[data-schedule-staff-row="101"][data-schedule-department="animators"] .sch-cell[data-date="${date}"]`);
             if (!cell) return null;
             const after = getComputedStyle(cell, '::after');
             const cellStyle = getComputedStyle(cell);
@@ -2691,7 +2691,7 @@ async function runPeriodReliabilityFlow(browser, base) {
         assert.equal(navigationError.retryHidden, false, '500 exposes retry for the failed A range');
         assert.match(navigationError.statePanelText, /1\D+15\D+2026/, '500 error names the failed A range');
         assert.match(
-            await page.locator('#scheduleBody [data-schedule-staff-row="101"][data-schedule-department="reception"] .sch-cell[data-date="2026-07-31"]').innerText(),
+            await page.locator('#scheduleBody [data-schedule-staff-row="101"][data-schedule-department="animators"] .sch-cell[data-date="2026-07-31"]').innerText(),
             /10/,
             '500 preserves confirmed B schedule data'
         );
@@ -2812,9 +2812,10 @@ async function runScheduleHistoryIsolationFlow(browser, base) {
             marker: 'HISTORY-A-LATE',
             hold: true
         });
-        await page.locator('[data-schedule-staff-row="101"][data-schedule-department="reception"] .sch-cell[data-date="2026-07-11"]').click();
-        await delayedA.started.promise;
+        await page.locator('[data-schedule-staff-row="101"][data-schedule-department="animators"] .sch-cell[data-date="2026-07-11"]').click();
+        // Г8: the cell opens its quick dialog first; history loads only with the full day plan.
         await continueToFullDayPlan(page);
+        await delayedA.started.promise;
         await page.locator('#schModalOverlay.visible').waitFor({ state: 'visible' });
         await expandDaySettings(page);
         await page.locator('#schHistoryTitle').focus();
@@ -2832,9 +2833,9 @@ async function runScheduleHistoryIsolationFlow(browser, base) {
             marker: 'HISTORY-B'
         });
         await page.locator('[data-schedule-staff-row="108"][data-schedule-department="animators"] .sch-cell[data-date="2026-07-12"]').click();
+        await continueToFullDayPlan(page);
         await fastB.started.promise;
         await fastB.finished.promise;
-        await continueToFullDayPlan(page);
         await page.locator('#schModalOverlay.visible').waitFor({ state: 'visible' });
         await page.waitForFunction(marker => document.getElementById('schHistoryList')?.textContent?.includes(marker), fastB.marker);
         const fastBModal = await page.locator('#schModalOverlay').evaluate(modal => ({
@@ -2893,9 +2894,9 @@ async function runScheduleHistoryIsolationFlow(browser, base) {
                 return nativeFetch(input, init);
             };
         });
-        await page.locator('[data-schedule-staff-row="101"][data-schedule-department="reception"] .sch-cell[data-date="2026-07-11"]').click();
-        await closeBeforeResponse.started.promise;
+        await page.locator('[data-schedule-staff-row="101"][data-schedule-department="animators"] .sch-cell[data-date="2026-07-11"]').click();
         await continueToFullDayPlan(page);
+        await closeBeforeResponse.started.promise;
         await page.locator('#schModalOverlay.visible').waitFor({ state: 'visible' });
         assert.equal(await page.locator('#schHistoryList').getAttribute('aria-busy'), 'true', 'close-before-response starts with busy history');
 
@@ -2953,7 +2954,7 @@ async function runShiftProvenanceFlow(browser, base) {
         await applyManualRange(page, date, '2026-07-12');
         await expandAllScheduleGroups(page);
         const original = page.locator(`.sch-cell[data-staff="102"][data-date="${date}"]`);
-        const replacement = page.locator(`.sch-cell[data-staff="101"][data-date="${date}"]`);
+        const replacement = page.locator(`.sch-cell[data-staff="101"][data-date="${date}"][data-schedule-department="animators"]`);
         assert.equal(await original.locator('.sch-substitution-label').innerText(), originalLabel);
         assert.equal(await original.getAttribute('data-schedule-id'), '');
         assert.equal(await replacement.locator('.sch-substitution-label').innerText(), replacementLabel);
@@ -2973,6 +2974,7 @@ async function runShiftProvenanceFlow(browser, base) {
 
         await replacement.press('Enter');
         const dialog = page.getByRole('dialog', { name: /План дня · / });
+        await continueToFullDayPlan(page);
         await dialog.waitFor({ state:'visible' });
         await page.locator('#schCancelBtn').click();
         await dialog.waitFor({ state:'hidden' });
@@ -2992,7 +2994,7 @@ async function runShiftProvenanceFlow(browser, base) {
         workbook.eachSheet(sheet => {
             sheet.eachRow(row => {
                 const staffId = row.getCell(1).value;
-                if (staffId === 101 || staffId === 102) dateCells.set(staffId, String(row.getCell(7).value));
+                if (staffId === 101 || staffId === 102) dateCells.set(staffId, [dateCells.get(staffId), String(row.getCell(7).value)].filter(Boolean).join(" | "));
             });
         });
         assert.equal(dateCells.get(102), originalLabel);
@@ -3028,7 +3030,7 @@ async function runScheduleKeyboardAccessibilityFlow(browser, base) {
         assert.equal(await page.getByLabel('Від', { exact: true }).count(), 1, 'range start has an explicit label');
         assert.equal(await page.getByLabel('До', { exact: true }).count(), 1, 'range end has an explicit label');
 
-        const trigger = page.locator('[data-schedule-staff-row="101"][data-schedule-department="reception"] .sch-cell[data-date="2026-07-11"]');
+        const trigger = page.locator('[data-schedule-staff-row="101"][data-schedule-department="animators"] .sch-cell[data-date="2026-07-11"]');
         await trigger.evaluate(cell => { window.__scheduleKeyboardTrigger = cell; });
         await trigger.focus();
         assert.equal(
@@ -3091,17 +3093,17 @@ async function runScheduleKeyboardAccessibilityFlow(browser, base) {
 
         await page.evaluate(() => window.StaffSchedulePage.renderSchedule());
         await page.waitForFunction(() => window.__scheduleKeyboardTrigger?.isConnected === false);
-        await page.locator('[data-schedule-staff-row="101"][data-schedule-department="reception"] .sch-cell[data-date="2026-07-11"]').waitFor({ state: 'visible' });
+        await page.locator('[data-schedule-staff-row="101"][data-schedule-department="animators"] .sch-cell[data-date="2026-07-11"]').waitFor({ state: 'visible' });
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('#schModalOverlay')?.classList.contains('visible'));
         await page.waitForFunction(() => {
             const active = document.activeElement;
-            return active?.matches?.('.sch-cell[data-staff="101"][data-date="2026-07-11"][data-schedule-department="reception"]');
+            return active?.matches?.('.sch-cell[data-staff="101"][data-date="2026-07-11"][data-schedule-department="animators"]');
         });
         assert.equal(
             await page.evaluate(() => (
                 document.activeElement !== window.__scheduleKeyboardTrigger
-                && document.activeElement?.matches?.('.sch-cell[data-staff="101"][data-date="2026-07-11"][data-schedule-department="reception"]')
+                && document.activeElement?.matches?.('.sch-cell[data-staff="101"][data-date="2026-07-11"][data-schedule-department="animators"]')
             )),
             true,
             'Escape restores focus to the fresh matching cell after a schedule rerender'
@@ -3113,14 +3115,21 @@ async function runScheduleKeyboardAccessibilityFlow(browser, base) {
 
 async function runMembershipGroupingFlow(browser, base) {
     const expectedUniqueIds = [101, 102, 103, 104, 105, 106, 107, 108];
+    // Г16: «Усі» is the union of the department sections, so a person with professions in several
+    // departments has one row in each of them (and still counts once in the «Усі» chip).
     const expectedAllPlacements = [
+        { id: 101, department: 'animators' },
         { id: 108, department: 'animators' },
-        { id: 103, department: 'admin' },
-        { id: 104, department: 'cafe' },
-        { id: 107, department: 'cafe' },
+        { id: 104, department: 'trampoline' },
+        { id: 108, department: 'trampoline' },
         { id: 101, department: 'reception' },
         { id: 102, department: 'reception' },
+        { id: 103, department: 'reception' },
         { id: 106, department: 'reception' },
+        { id: 103, department: 'admin' },
+        { id: 103, department: 'cafe' },
+        { id: 104, department: 'cafe' },
+        { id: 107, department: 'cafe' },
         { id: 105, department: 'tech' }
     ];
     const expectedChipCounts = {
@@ -3146,15 +3155,14 @@ async function runMembershipGroupingFlow(browser, base) {
         const allIds = await scheduleStaffIdsFromDom(page);
         const allRows = await scheduleStaffRowsFromDom(page);
         assertUniqueScheduleStaffPlacements(allRows, 'All schedule table');
-        assertUniqueScheduleStaffIds(allIds, 'All schedule table');
-        assert.deepEqual(sortedScheduleStaffIds(allIds), expectedUniqueIds, 'All exposes every fixture exactly once');
+        assert.deepEqual(sortedScheduleStaffIds([...new Set(allIds)]), expectedUniqueIds, 'All exposes every fixture');
         const allStaffGroups = await scheduleStaffGroupsFromDom(page);
         assert.deepEqual(
             sortedScheduleStaffPlacements(allStaffGroups),
             sortedScheduleStaffPlacements(expectedAllPlacements),
-            'All renders each employee in one canonical category'
+            'All renders each employee once in every department of their professions'
         );
-        assert.equal(allStaffGroups.filter(row => row.id === 101).length, 1, 'shared employee has one canonical All placement');
+        assert.deepEqual(allStaffGroups.filter(row => row.id === 101).map(row => row.department).sort(), ['animators', 'reception'], 'shared employee has a row in each of her departments');
 
         const chipCounts = await page.locator('#deptFilter .dept-chip').evaluateAll(chips => Object.fromEntries(
             chips.map(chip => [
@@ -3166,7 +3174,8 @@ async function runMembershipGroupingFlow(browser, base) {
         const expectedVisibleChipCounts = Object.fromEntries(Object.entries(expectedChipCounts).filter(([key, count]) => key === 'all' || count > 0));
         assert.deepEqual(chipCounts, expectedVisibleChipCounts, 'department chips count unique membership staff IDs without phantom groups');
         assert.equal(chipCounts.all, expectedUniqueIds.length, 'All total counts Vitalina once across professional sections');
-        assert.equal(allIds.length, chipCounts.all, 'All row count matches the unique people counter');
+        assert.equal(new Set(allIds).size, chipCounts.all, 'All unique people match the unique people counter');
+        assert.equal(allIds.length, Object.entries(chipCounts).filter(([key]) => key !== 'all').reduce((sum, [, count]) => sum + count, 0), 'All rows are the sum of the department sections');
         await assertScheduleExportParity(page, allIds, 'All');
         await assertDepartmentFiltersRenderOnlyActiveGroup(page);
 
@@ -3330,18 +3339,20 @@ async function runMembershipGroupingFlow(browser, base) {
         await collapseAllScheduleGroups(page);
         assert.equal(await scheduleEmployeeRowCount(page), 0, 'canonical All search starts with every group collapsed');
         await page.locator('#scheduleStaffSearch').fill('Батутисти');
-        await page.waitForFunction(() => document.querySelectorAll('#scheduleBody [data-schedule-staff-row]').length === 2);
+        // Г16: a found person keeps a row in every department of their professions.
+        await page.waitForFunction(() => document.querySelectorAll('#scheduleBody [data-schedule-staff-row]').length === 4);
         const canonicalSearchRows = await scheduleStaffGroupsFromDom(page);
-        assertUniqueScheduleStaffPlacements(canonicalSearchRows, 'canonical All search');
-        assertUniqueScheduleStaffIds(canonicalSearchRows.map(row => row.id), 'canonical All search');
-        assert.deepEqual(sortedScheduleStaffIds(canonicalSearchRows.map(row => row.id)), [104, 108], 'canonical All search keeps the matching people set');
+        assertUniqueScheduleStaffPlacements(canonicalSearchRows, 'All search');
+        assert.deepEqual(sortedScheduleStaffIds([...new Set(canonicalSearchRows.map(row => row.id))]), [104, 108], 'All search keeps the matching people set');
         assert.deepEqual(
             sortedScheduleStaffPlacements(canonicalSearchRows),
             sortedScheduleStaffPlacements([
+                { id: 104, department: 'trampoline' },
                 { id: 104, department: 'cafe' },
-                { id: 108, department: 'animators' }
+                { id: 108, department: 'animators' },
+                { id: 108, department: 'trampoline' }
             ]),
-            'All search finds secondary professions but keeps canonical row ownership'
+            'All search finds secondary professions and shows each found person in all their departments'
         );
         assert.equal(
             await page.locator('[data-schedule-group-toggle="animators"]').getAttribute('aria-expanded'),
@@ -3354,9 +3365,9 @@ async function runMembershipGroupingFlow(browser, base) {
             'search auto-expands the cafe group'
         );
         assert.equal(
-            await page.locator('[data-schedule-group-toggle="trampoline"]').count(),
-            0,
-            'secondary-profession search does not add a duplicate trampoline group'
+            await page.locator('[data-schedule-group-toggle="trampoline"]').getAttribute('aria-expanded'),
+            'true',
+            'search auto-expands the trampoline group of the secondary profession'
         );
         await page.locator('#scheduleStaffSearch').fill('');
         await page.waitForFunction(() => document.querySelectorAll('#scheduleBody [data-schedule-staff-row]').length === 0);
@@ -3431,21 +3442,19 @@ async function runDeterministicSubgroupReadinessFlow(browser, base) {
             'explicit low readiness exposes the truthful low-readiness health detail'
         );
 
-        assert.equal(
-            await page.locator('#scheduleBody [data-schedule-staff-row="108"]').count(),
-            1,
-            'All renders the animator/trampoline employee once in the canonical section'
-        );
+        // Г16: the animator/trampoline employee has a row in each department; each row shows only its own shifts.
         assert.deepEqual(
-            await page.locator('.sch-cell[data-staff="108"][data-date="2026-07-11"] .sch-profession').evaluateAll(nodes => nodes.map(node => node.textContent?.trim() || '')),
-            ['Аніматор'],
-            'animator shift renders its saved profession in the canonical row'
+            await page.locator('#scheduleBody [data-schedule-staff-row="108"]').evaluateAll(rows => rows.map(row => row.getAttribute('data-schedule-department')).sort()),
+            ['animators', 'trampoline'],
+            'All renders the animator/trampoline employee once in each of their departments'
         );
-        assert.deepEqual(
-            await page.locator('.sch-cell[data-staff="108"][data-date="2026-07-12"] .sch-profession').evaluateAll(nodes => nodes.map(node => node.textContent?.trim() || '')),
-            ['Інструктор батутів'],
-            'trampoline shift keeps its saved profession in the canonical row'
-        );
+        const professionsIn = (department, date) => page
+            .locator(`.sch-cell[data-staff="108"][data-date="${date}"][data-schedule-department="${department}"] .sch-profession`)
+            .evaluateAll(nodes => nodes.map(node => node.textContent?.trim() || ''));
+        assert.deepEqual(await professionsIn('animators', '2026-07-11'), ['Аніматор'], 'animator shift renders its saved profession in the animators row');
+        assert.deepEqual(await professionsIn('trampoline', '2026-07-11'), [], 'animator shift is not repeated in the trampoline row');
+        assert.deepEqual(await professionsIn('trampoline', '2026-07-12'), ['Інструктор батутів'], 'trampoline shift keeps its saved profession in the trampoline row');
+        assert.deepEqual(await professionsIn('animators', '2026-07-12'), [], 'trampoline shift is not repeated in the animators row');
 
         await activateScheduleDepartment(page, 'reception');
         await expandScheduleGroup(page, 'reception');
@@ -3664,21 +3673,21 @@ async function expandDaySettings(page) {
 async function runMultiSegmentPersistenceFlow(browser, base) {
     const originalEntries = SCHEDULE_FIXTURE_ENTRIES.map(entry => structuredClone(entry));
     const { context, page } = await openStaffPage(browser, base, { width: 1440, height: 900 });
-    const targetCell = () => page.locator(
-        '#scheduleBody [data-schedule-staff-row="101"][data-schedule-department="animators"] .sch-cell[data-date="2026-07-11"]'
+    const targetCell = (department = 'animators') => page.locator(
+        `#scheduleBody [data-schedule-staff-row="101"][data-schedule-department="${department}"] .sch-cell[data-date="2026-07-11"]`
     );
-    const openTargetPlan = async () => {
+    const openTargetPlan = async (department = 'animators') => {
         await applyManualRange(page, '2026-07-11', '2026-07-12');
-        await activateScheduleDepartment(page, 'animators');
-        await expandScheduleGroup(page, 'animators');
-        await targetCell().click();
+        await activateScheduleDepartment(page, department);
+        await expandScheduleGroup(page, department);
+        await targetCell(department).click();
         await continueToFullDayPlan(page);
         await page.locator('#schModalOverlay.visible').waitFor({ state: 'visible' });
     };
-    const reloadAndOpenTargetPlan = async () => {
+    const reloadAndOpenTargetPlan = async (department = 'animators') => {
         await page.reload({ waitUntil: 'domcontentloaded' });
         await waitForDayColumns(page, 9);
-        await openTargetPlan();
+        await openTargetPlan(department);
     };
 
     try {
@@ -3698,14 +3707,13 @@ async function runMultiSegmentPersistenceFlow(browser, base) {
         await page.locator('#schSaveBtn').click();
         await page.waitForFunction(() => !document.querySelector('#schModalOverlay')?.classList.contains('visible'));
 
+        // Г16: each department row shows only the blocks of its own professions.
         const animatorOrder = await targetCell().locator('.sch-segment-line .sch-time').evaluateAll(nodes => nodes.map(node => node.textContent?.trim() || ''));
-        assert.deepEqual(animatorOrder, ['09–13', '13–20'], 'animator section keeps the canonical chronological segment order');
+        assert.deepEqual(animatorOrder, ['09–13'], 'animator row shows only the animator block');
         await activateScheduleDepartment(page, 'reception');
         await expandScheduleGroup(page, 'reception');
-        const receptionOrder = await page.locator(
-            '#scheduleBody [data-schedule-staff-row="101"][data-schedule-department="reception"] .sch-cell[data-date="2026-07-11"] .sch-segment-line .sch-time'
-        ).evaluateAll(nodes => nodes.map(node => node.textContent?.trim() || ''));
-        assert.deepEqual(receptionOrder, animatorOrder, 'profession highlighting never reorders the same day plan');
+        const receptionOrder = await targetCell('reception').locator('.sch-segment-line .sch-time').evaluateAll(nodes => nodes.map(node => node.textContent?.trim() || ''));
+        assert.deepEqual(receptionOrder, ['13–20'], 'reception row shows only the reception block');
         await activateScheduleDepartment(page, 'animators');
         await expandScheduleGroup(page, 'animators');
 
@@ -3736,7 +3744,7 @@ async function runMultiSegmentPersistenceFlow(browser, base) {
         assert.equal(await cards.count(), 1, 'first block can be removed without replacing the second block');
         await page.locator('#schSaveBtn').click();
         await page.waitForFunction(() => !document.querySelector('#schModalOverlay')?.classList.contains('visible'));
-        await reloadAndOpenTargetPlan();
+        await reloadAndOpenTargetPlan('reception');
         assert.equal(await cards.count(), 1, 'refresh keeps the deleted first block absent');
         assert.equal(await cards.first().locator('[data-segment-field="profession"]').inputValue(), 'reception');
         assert.equal(await cards.first().locator('[data-segment-field="start"]').inputValue(), '14:00');
@@ -3810,6 +3818,7 @@ async function runPaidAdditionalProfessionFlow(browser, base) {
         await cards.nth(0).locator('[data-segment-field="break"]').fill('30');
         await expandDayPeriod(page, 1);
         await cards.nth(1).locator('[data-segment-field="break"]').fill('30');
+        await openPlanNumbers(page);
         assert.match(
             await page.locator('#schPlanSummary').innerText(),
             /8 год 30 хв[\s\S]*Фізичний час[\s\S]*—[\s\S]*Оплачувані роль-години/,
@@ -3887,6 +3896,7 @@ async function runPaidAdditionalProfessionFlow(browser, base) {
             'animator',
             'conversion preserves the selected primary profession'
         );
+        await openPlanNumbers(page);
         assert.match(
             await page.locator('#schPlanSummary').innerText(),
             /9 год[\s\S]*Фізичний час[\s\S]*17 год 30 хв[\s\S]*Оплачувані роль-години/,
@@ -4359,7 +4369,7 @@ async function runDesktopFlow(browser, base) {
         await waitForDayColumns(page, secondHalfDays);
         assert.match(await page.locator('#weekLabel').innerText(), /16 .+31 .+20\d{2}/, 'visible label reflects 16-end-of-month range');
         await assertFittedScheduleLayout(page, 'desktop second-half', secondHalfDays);
-        assert.match(await page.locator('#scheduleBody [data-schedule-staff-row="101"][data-schedule-department="reception"] .sch-cell[data-date="2026-07-31"]').innerText(), /10/, 'second-half renders schedule data through the last day');
+        assert.match(await page.locator('#scheduleBody [data-schedule-staff-row="101"][data-schedule-department="animators"] .sch-cell[data-date="2026-07-31"]').innerText(), /10/, 'second-half renders schedule data through the last day');
 
         const scheduleCallsAfterSecondHalf = apiCalls.scheduleRanges.length;
         const tooLongEnd = new Date(`${firstHalfFrom}T00:00:00`);
@@ -4664,6 +4674,7 @@ async function runMobileFlow(browser, base, viewport = { width: 390, height: 844
         assert.match(await page.locator('#schPlanSummary').innerText(), /10 год/, `${label} simultaneous role does not add paid time`);
         await expandDayPeriod(page, 1);
         await page.locator('#schSegmentsList .sch-segment-card').nth(1).locator('[data-segment-field="start"]').fill('15:00');
+        await openPlanNumbers(page);
         assert.match(
             await page.locator('#schPlanSummary').innerText(),
             /9 год[\s\S]*Фізичний час[\s\S]*9 год[\s\S]*Оплачувані роль-години/,
@@ -5074,10 +5085,16 @@ async function runFreelanceEntryFlow(browser, base) {
             assert.equal(saved.request().postDataJSON().segments.find(segment => segment.shiftStart === '00:00')?.workMode, 'freelance');
             assert.equal(saved.request().postDataJSON().customFreelanceAmount, mobile ? 1250 : undefined);
             await chooser.waitFor({ state: 'hidden' });
-            const shift = scope.getByRole('button', { name: /(00:00|0)–(00:30|0:30)/ });
+            // Г16: the worker also has the animator profession, so the block sits in her own animators row
+            // instead of the group's «Фріланс» row; the block opens the same freelance card there.
+            const shift = mobile ? scope.getByRole('button', { name: /(00:00|0)–(00:30|0:30)/ })
+                : page.locator(`tr[data-schedule-staff-row][data-schedule-department="${group}"] [data-schedule-freelance-ref]`)
+                    .filter({ hasText: /(00:00|0)–(00:30|0:30)/ });
             await shift.waitFor();
+            if (!mobile) assert.equal(await page.locator('#scheduleFreelance-animators [data-freelance-segment]').count(), 0);
             const activate = locator => mobile ? locator.tap() : locator.press('Enter');
-            await activate(shift);
+            const openShift = () => mobile ? shift.tap() : shift.click();
+            await openShift();
             const card = page.getByRole('dialog', { name: 'Фріланс-зміна', exact: true });
             await card.waitFor();
             assert.equal(await card.getByText('Замінити працівника').count(), 0);
@@ -5112,7 +5129,7 @@ async function runFreelanceEntryFlow(browser, base) {
                 await page.unroute(scheduleWrite, refuseEdit);
             }
             await page.getByRole('dialog', { name: 'Редагувати фріланс' }).getByRole('button', { name: 'Закрити' }).click();
-            await activate(shift);
+            await openShift();
             const cancel = card.getByRole('button', { name: 'Скасувати зміну', exact: true });
             const cancelBounds = await cancel.boundingBox();
             assert.ok(cancelBounds.height >= 44);
@@ -5433,6 +5450,30 @@ if (require.main === module) (async () => {
         if (process.argv.includes('--pay-calculation-only')) {
             await runPaidAdditionalProfessionFlow(browser, base);
             console.log('Schedule paid calculation browser smoke passed');
+            return;
+        }
+        const onlyFlows = process.argv.find(arg => arg.startsWith('--flows='));
+        if (onlyFlows) {
+            const flows = { runInitialRangeFailureFlow, runPeriodReliabilityFlow, runScheduleHistoryIsolationFlow,
+                runScheduleKeyboardAccessibilityFlow, runShiftProvenanceFlow, runMembershipGroupingFlow,
+                runDeterministicSubgroupReadinessFlow, runSegmentCellPresentationFlow, runMultiSegmentPersistenceFlow,
+                runPaidAdditionalProfessionFlow, runStickyScheduleDatesFlow, runDesktopFlow, runTabletMonthFlow };
+            const failed = [];
+            for (const name of onlyFlows.slice('--flows='.length).split(',')) {
+                assert.ok(flows[name], `unknown flow ${name}`);
+                try {
+                    let timer = null;
+                    await Promise.race([
+                        flows[name](browser, base),
+                        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${name} timed out`)), 6 * 60 * 1000); })
+                    ]).finally(() => clearTimeout(timer));
+                    console.log(`${name} passed`);
+                } catch (err) {
+                    failed.push(name);
+                    console.error(`${name} failed: ${err.stack || err.message}`);
+                }
+            }
+            if (failed.length) throw new Error(`Failed flows: ${failed.join(', ')}`);
             return;
         }
         await runCompactPhoneShellFlow(browser, base);

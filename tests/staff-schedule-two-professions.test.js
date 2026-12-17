@@ -25,6 +25,7 @@ function rowFilter() {
         const { normalizeProfessionKey } = deps;
         const schedulePlanIsWorkingStatus = status => ['working', 'remote'].includes(status);
         const scheduleCanonicalDisplayGroupKey = () => 'hall';
+        const staffScheduleDepartmentKeys = () => ['hall', 'service'];
         const scheduleProfessionDisplayGroupKey = key => deps.GROUPS[normalizeProfessionKey(key)] || '';
         const scheduleEntrySegmentsForUi = entry => (entry.segments || [])
             .map(raw => deps.segment(normalizeProfessionKey(raw.profession_key), raw.shift_start, raw.shift_end));
@@ -70,6 +71,9 @@ test('Г16: «Усі» groups people by membership and rows pass their departmen
     assert.match(row, /staffScheduleDepartmentKeys\(emp\)\.length > 1 \? departmentKey : ''/);
     assert.match(row, /scheduleEntryForDepartmentRow\(dayEntry, emp, splitDepartmentKey\)/);
     assert.match(row, /overnightCarry \|\| busyElsewhere \? null/);
+    const count = extractFunction(pageSource, 'scheduleGroupDayCount');
+    assert.match(count, /scheduleEntryForDepartmentRow\(StaffState\.schedule\[`\$\{staff\.id\}_\$\{date\}`\], staff, splitDepartment\)/,
+        'group day counts agree with the filtered rows');
 });
 
 test('Г16: the shift role is chosen with pills, the hidden select stays the form field', () => {

@@ -73,5 +73,7 @@ test('Г10: undo is skipped when the cell changed after the save', async () => {
 
 test('Г10: the day plan numbers are collapsed under «Детальніше»', () => {
     assert.match(pageSource, /<details class="sch-plan-summary-numbers" data-plan-numbers/);
-    assert.match(pageSource, /<summary>Детальніше · \$\{escapeHtml\(formatScheduleMinutes\(metrics\.physicalMinutes\)\)\}<\/summary>/);
+    assert.match(pageSource, /textContent = `Детальніше · \$\{formatScheduleMinutes\(metrics\.physicalMinutes\)\}`/);
+    // The element survives updates, so a click that blurs a field still opens it.
+    assert.match(pageSource, /summary\.querySelector\(':scope > \[data-plan-numbers\]'\)/);
 });

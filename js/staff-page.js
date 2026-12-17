@@ -5163,7 +5163,8 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
         if (entry?.note) {
             metaContent.push(`<span class="sch-note">${escapeHtml(entry.note)}</span>`);
         }
-        const substitutionLabels = StaffState.shiftSubstitutionLabels?.[`${emp.id}_${ds}`] || [];
+        // The day's blocks are in another department row, and so is the substitution they cover.
+        const substitutionLabels = busyElsewhere ? [] : StaffState.shiftSubstitutionLabels?.[`${emp.id}_${ds}`] || [];
         const substitutionContent = substitutionLabels.map(label => `<span class="sch-substitution-label">${escapeHtml(label)}</span>`).join('');
         const attendanceIndicator = renderScheduleAttendanceIndicator(emp.id, ds, entry);
         // Line priority when space is short: time, attendance fact, role, then note/replacement (CSS clamps the rest).
@@ -5199,9 +5200,11 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
 function scheduleEntryForDepartmentRow(entry, staff = {}, departmentKey = '') {
     if (!entry || !departmentKey || !schedulePlanIsWorkingStatus(entry.status)) return entry;
     const canonical = scheduleCanonicalDisplayGroupKey(staff);
+    const ownDepartments = new Set(staffScheduleDepartmentKeys(staff));
+    // A block of a profession outside the person's departments has no row of its own: keep it in the main row.
     const belongsHere = professionKey => {
         const group = scheduleProfessionDisplayGroupKey(professionKey);
-        return group ? group === departmentKey : canonical === departmentKey;
+        return group && ownDepartments.has(group) ? group === departmentKey : canonical === departmentKey;
     };
     const segments = scheduleEntrySegmentsForUi(entry, staff.role_type);
     const kept = segments.filter(segment => belongsHere(segment.professionKey));
@@ -5323,11 +5326,13 @@ function scheduleDayFillCells(dates = [], today = todayStr(), className = 'sched
 }
 
 // Per-day header of a group: «3/4» on shift out of planned (today and past), «4» planned for future days.
-function scheduleGroupDayCount(deptStaff = [], date, today = todayStr()) {
+function scheduleGroupDayCount(deptStaff = [], date, today = todayStr(), department = '') {
     let planned = 0;
     let present = 0;
     for (const staff of uniqueScheduleStaffById(deptStaff)) {
-        const entry = StaffState.schedule[`${staff.id}_${date}`];
+        // Г16: a person in two departments counts only where that day's blocks are.
+        const splitDepartment = department && staffScheduleDepartmentKeys(staff).length > 1 ? department : '';
+        const entry = scheduleEntryForDepartmentRow(StaffState.schedule[`${staff.id}_${date}`], staff, splitDepartment);
         if (!scheduleAttendanceIsWork(entry)) continue;
         planned += 1;
         if (date > today) continue;
@@ -5343,7 +5348,7 @@ function renderScheduleGroupDayCounts(department, deptStaff = [], dates = [], to
         const date = formatDateStr(day);
         const isToday = date === today;
         const isWeekend = day.getDay() === 0 || day.getDay() === 6;
-        const { planned, present, future } = scheduleGroupDayCount(deptStaff, date, today);
+        const { planned, present, future } = scheduleGroupDayCount(deptStaff, date, today, department);
         const classes = `schedule-group-fill-cell schedule-group-day-cell ${isToday ? 'today-col' : ''} ${isWeekend ? 'is-weekend' : ''}`;
         if (!planned) return `<td class="${classes}" aria-hidden="true"></td>`;
         const text = future ? String(planned) : `${present}/${planned}`;
@@ -6597,17 +6602,19 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
     const sections = list.querySelector('[data-day-departments]');
     const dayGroups = { ...groups };
     const regularByDepartment = new Map();
-    if (StaffState.workModeFilter !== 'freelance') {
-        for (const staff of visibleStaff) {
-            const entry = StaffState.schedule[staff.id + '_' + date];
-            for (const segment of scheduleEntrySegmentsForUi(entry, staff.role_type)) {
-                if (segment.workMode !== 'regular') continue;
-                const department = scheduleFreelanceDepartment(staff, segment);
-                if (StaffState.activeDept !== 'all' && StaffState.activeDept !== department) continue;
-                dayGroups[department] ||= [];
-                if (!regularByDepartment.has(department)) regularByDepartment.set(department, []);
-                regularByDepartment.get(department).push({ staff, segment });
-            }
+    // A freelance block of a person who has a row in its department is not in `freelance` (the table shows it
+    // in that row), so the day list takes it from the person here (Г16: second-profession departments).
+    const hasRowIn = (department, staff) => (groups[department] || []).some(item => Number(item.id) === Number(staff.id));
+    for (const staff of visibleStaff) {
+        const entry = StaffState.schedule[staff.id + '_' + date];
+        for (const segment of scheduleEntrySegmentsForUi(entry, staff.role_type)) {
+            const department = scheduleFreelanceDepartment(staff, segment);
+            if (segment.workMode === 'regular' ? StaffState.workModeFilter === 'freelance'
+                : segment.workMode !== 'freelance' || StaffState.workModeFilter === 'regular' || !hasRowIn(department, staff)) continue;
+            if (StaffState.activeDept !== 'all' && StaffState.activeDept !== department) continue;
+            dayGroups[department] ||= [];
+            if (!regularByDepartment.has(department)) regularByDepartment.set(department, []);
+            regularByDepartment.get(department).push({ staff, segment });
         }
     }
 
@@ -8939,11 +8946,9 @@ function updateSchedulePlanSummary(scope, options) {
             : formatScheduleMinutes(metrics.paidRoleMinutes);
         summary.classList.toggle('has-error', !validation.valid);
         // Г10: the day numbers sit under «Детальніше»; warnings and actions below stay visible.
-        const numbersOpen = Boolean(summary.querySelector('[data-plan-numbers]')?.open);
-        summary.innerHTML = `
-            <details class="sch-plan-summary-numbers" data-plan-numbers ${numbersOpen ? 'open' : ''}>
-            <summary>Детальніше · ${escapeHtml(formatScheduleMinutes(metrics.physicalMinutes))}</summary>
-            <div class="sch-plan-summary-metrics">
+        // The «Детальніше» element is kept across updates: re-creating it while a field loses focus
+        // would swallow the click that was meant to open it.
+        const metricsHtml = `
                 <span><b>${escapeHtml(envelope)}</b> Період дня</span>
                 <span><b>${escapeHtml(formatScheduleMinutes(metrics.physicalMinutes))}</b> Фізичний час</span>
                 <span class="${hasOverlap || recoveryReadOnly ? 'is-unavailable' : ''}">
@@ -8952,8 +8957,8 @@ function updateSchedulePlanSummary(scope, options) {
                     ${recoveryReadOnly ? '<small>Дані оплати недоступні в режимі перегляду</small>' : (hasOverlap ? '<small>після нормалізації</small>' : '')}
                 </span>
                 <span><b>${metrics.roleCount}</b> Ролей</span>
-            </div>
-            </details>
+`;
+        const restHtml = `
             ${summaryErrors.length ? `<ul>${summaryErrors.map(error => `<li>${escapeHtml(error)}</li>`).join('')}</ul>` : ''}
             ${!recoveryReadOnly && validation.overlapCandidate ? (() => {
                 const candidate = validation.overlapCandidate;
@@ -8986,6 +8991,16 @@ function updateSchedulePlanSummary(scope, options) {
                     <span>${escapeHtml(validation.overlapConversionBlocker)}</span>
                 </div>`
                 : '')}`;
+        let numbers = summary.querySelector(':scope > [data-plan-numbers]');
+        let rest = summary.querySelector(':scope > [data-plan-rest]');
+        if (!numbers || !rest) {
+            summary.innerHTML = `<details class="sch-plan-summary-numbers" data-plan-numbers><summary></summary><div class="sch-plan-summary-metrics"></div></details><div class="sch-plan-summary-rest" data-plan-rest></div>`;
+            numbers = summary.querySelector(':scope > [data-plan-numbers]');
+            rest = summary.querySelector(':scope > [data-plan-rest]');
+        }
+        numbers.querySelector(':scope > summary').textContent = `Детальніше · ${formatScheduleMinutes(metrics.physicalMinutes)}`;
+        numbers.querySelector(':scope > .sch-plan-summary-metrics').innerHTML = metricsHtml;
+        rest.innerHTML = restHtml;
         bindScheduleOverlapConversionControls(scope, summary);
     }
     applySchedulePlanFieldErrors(scope, validation.fieldErrors);
@@ -12604,9 +12619,10 @@ function scheduleWorkbookSafeWorksheetName(label = '', usedNames = new Set()) {
 function buildScheduleWorkbookModel() {
     const dates = getScheduleDates();
     const exportStaff = uniqueScheduleStaffById(scheduleExportVisibleStaff());
+    // Г16: the workbook and print follow the table, a row per department of a person's professions.
     const grouped = groupStaffByScheduleDepartment(exportStaff, {
         department: StaffState.activeDept,
-        grouping: 'canonical'
+        grouping: 'membership'
     });
     const from = dates[0];
     const to = getScheduleRangeEnd(dates);
@@ -12632,10 +12648,13 @@ function buildScheduleWorkbookModel() {
             const subGroupIdentity = scheduleSubGroupIdentity(subGroup || {});
             const subGroupLabel = subGroup?.label || '';
             const cells = [];
+            const splitDepartment = staffScheduleDepartmentKeys(emp).length > 1 ? dept : '';
             for (const d of dates) {
                 const ds = formatDateStr(d);
-                const entry = StaffState.schedule[`${emp.id}_${ds}`];
-                cells.push(scheduleExportCell(entry, StaffState.shiftSubstitutionLabels?.[`${emp.id}_${ds}`], { staffId: emp.id, date: ds }));
+                const dayEntry = StaffState.schedule[`${emp.id}_${ds}`];
+                const entry = scheduleEntryForDepartmentRow(dayEntry, emp, splitDepartment);
+                const labels = dayEntry && !entry ? [] : StaffState.shiftSubstitutionLabels?.[`${emp.id}_${ds}`];
+                cells.push(scheduleExportCell(entry, labels, { staffId: emp.id, date: ds }));
             }
             rows.push({
                 staffId,
@@ -13438,7 +13457,13 @@ window.StaffSchedulePage = {
     focusStaff: focusScheduleStaff,
     focusFreelance: focusScheduleFreelance,
     openDayPlan: openScheduleDayPlan,
-    renderSchedule
+    renderSchedule,
+    // Г16/Г25 entry points for the phone brush (pack 60).
+    markerTargetEntry: scheduleMarkerTargetEntry,
+    chooseProfession: chooseScheduleMarkerProfession,
+    quickOffTypes: SCHEDULE_QUICK_OFF_TYPES,
+    quickOffType: scheduleQuickOffType,
+    rememberQuickOffType: rememberScheduleQuickOffType
 };
 
 for (const eventName of ['app:user-changed', 'crmBusinessContextChanged', 'crmBusinessScopeChanged',

@@ -890,7 +890,6 @@ describe('staff schedule safety guards', () => {
         assert.match(staffPage, /function scheduleHealthFilteredStaff/);
         [
             'missing_account',
-            'missing_face_descriptor',
             'low_readiness',
             'partial_readiness',
             'staff_inactive',
@@ -1037,7 +1036,7 @@ describe('staff schedule safety guards', () => {
         ]);
 
         assert.match(html, /schedule-health-badge[^>]*is-critical/);
-        assert.match(html, /aria-label="Schedule health critical, 1 issue:/);
+        assert.match(html, /aria-label="Стан графіка: критично, проблем: 1\./);
         assert.match(html, /Profession mismatch/);
     });
 

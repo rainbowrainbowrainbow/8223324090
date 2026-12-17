@@ -3411,7 +3411,7 @@ async function runDeterministicSubgroupReadinessFlow(browser, base) {
         assert.equal(lowReadiness.readinessText, '20%', 'explicit readiness renders the supplied percentage');
         assert.match(lowReadiness.rowClass, /\bhas-health-warning\b/, 'explicit low readiness creates a row health warning');
         assert.ok(
-            lowReadiness.healthDetails.some(detail => /Low readiness/.test(detail) && /20%/.test(detail)),
+            lowReadiness.healthDetails.some(detail => /Низька готовність/.test(detail) && /20%/.test(detail)),
             'explicit low readiness exposes the truthful low-readiness health detail'
         );
 

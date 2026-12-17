@@ -1187,27 +1187,24 @@ function buildScheduleHealth(dates = getScheduleDates(), visibleStaff = schedule
         const hasRole = Boolean(normalizeProfessionKey(staff.role_type) || staffSecondaryProfessions(staff).length);
 
         if (staff.is_active === false) {
-            addIssue(scheduleHealthIssue({ code: 'staff_inactive', severity: 'critical', scope: 'row', title: 'Staff inactive', detail: 'Працівник не активний, але присутній у видимому графіку.', staff, department }));
+            addIssue(scheduleHealthIssue({ code: 'staff_inactive', severity: 'critical', scope: 'row', title: 'Працівник неактивний', detail: 'Працівник не активний, але присутній у видимому графіку.', staff, department }));
         }
         if (pool === 'blacklisted' || pool === 'offboarded' || pool === 'dismissed' || staff.termination_date) {
-            addIssue(scheduleHealthIssue({ code: 'staff_blacklisted_or_offboarded', severity: 'critical', scope: 'row', title: 'Offboarded/blacklisted staff', detail: 'Працівник має HR-статус, який не має потрапляти в активний графік.', staff, department }));
+            addIssue(scheduleHealthIssue({ code: 'staff_blacklisted_or_offboarded', severity: 'critical', scope: 'row', title: 'Звільнений або у чорному списку', detail: 'Працівник звільнений або у чорному списку, але є в активному графіку.', staff, department }));
         }
         if (staff.is_freelance && !StaffState.includeFreelance) {
-            addIssue(scheduleHealthIssue({ code: 'freelance_without_explicit_mode', severity: 'critical', scope: 'row', title: 'Freelance without explicit mode', detail: 'Фріланс/placeholder рядок показаний без include_freelance=true.', staff, department }));
+            addIssue(scheduleHealthIssue({ code: 'freelance_without_explicit_mode', severity: 'critical', scope: 'row', title: 'Фріланс без явного режиму', detail: 'Рядок фрілансера показано без увімкненого режиму «Фріланс».', staff, department }));
         }
         if (staff.has_account !== true) {
-            addIssue(scheduleHealthIssue({ code: 'missing_account', severity: 'warning', scope: 'row', title: 'No CRM account', detail: 'Працівник не привʼязаний до CRM account.', staff, department }));
-        }
-        if (staff.has_face_descriptor !== true) {
-            addIssue(scheduleHealthIssue({ code: 'missing_face_descriptor', severity: 'warning', scope: 'row', title: 'No face descriptor', detail: 'Немає face descriptor для фактичної присутності.', staff, department }));
+            addIssue(scheduleHealthIssue({ code: 'missing_account', severity: 'warning', scope: 'row', title: 'Немає акаунта CRM', detail: 'Працівник не привʼязаний до акаунта CRM.', staff, department }));
         }
         if (readiness.hasData && readiness.total > 0 && readiness.percent < 45) {
-            addIssue(scheduleHealthIssue({ code: 'low_readiness', severity: 'warning', scope: 'row', title: 'Low readiness', detail: `Готовність навчання ${readiness.percent}%.`, staff, department }));
+            addIssue(scheduleHealthIssue({ code: 'low_readiness', severity: 'warning', scope: 'row', title: 'Низька готовність', detail: `Готовність навчання ${readiness.percent}%.`, staff, department }));
         } else if (readiness.hasData && readiness.total > 0 && readiness.percent < 85) {
-            addIssue(scheduleHealthIssue({ code: 'partial_readiness', severity: 'info', scope: 'row', title: 'Partial readiness', detail: `Готовність навчання ${readiness.percent}%.`, staff, department }));
+            addIssue(scheduleHealthIssue({ code: 'partial_readiness', severity: 'info', scope: 'row', title: 'Часткова готовність', detail: `Готовність навчання ${readiness.percent}%.`, staff, department }));
         }
         if (!hasRole) {
-            addIssue(scheduleHealthIssue({ code: 'staff_without_role', severity: 'warning', scope: 'row', title: 'No staff role', detail: 'У картці працівника не задана роль/професія.', staff, department }));
+            addIssue(scheduleHealthIssue({ code: 'staff_without_role', severity: 'warning', scope: 'row', title: 'Не задано роль', detail: 'У картці працівника не задана роль/професія.', staff, department }));
         }
 
         for (const date of dateKeys) {
@@ -1228,23 +1225,23 @@ function buildScheduleHealth(dates = getScheduleDates(), visibleStaff = schedule
             }
 
             if (staff.is_active === false || pool === 'blacklisted' || pool === 'offboarded' || staff.termination_date) {
-                addIssue(scheduleHealthIssue({ code: 'planned_inactive_staff', severity: 'critical', scope: 'cell', title: 'Inactive staff scheduled', detail: 'На зміну поставлений неактивний/offboarded працівник.', staff, date, department: issueDepartment }));
+                addIssue(scheduleHealthIssue({ code: 'planned_inactive_staff', severity: 'critical', scope: 'cell', title: 'У графіку неактивний працівник', detail: 'На зміну поставлений неактивний або звільнений працівник.', staff, date, department: issueDepartment }));
             }
 
             const professionKeys = [...new Set(segments.flatMap(scheduleHealthSegmentRoles))];
             if (!professionKeys.length) {
-                addIssue(scheduleHealthIssue({ code: 'shift_without_role', severity: 'warning', scope: 'cell', title: 'Shift without role', detail: 'Робоча зміна не має професії/ролі.', staff, date, department: issueDepartment }));
+                addIssue(scheduleHealthIssue({ code: 'shift_without_role', severity: 'warning', scope: 'cell', title: 'Зміна без ролі', detail: 'Робоча зміна не має професії/ролі.', staff, date, department: issueDepartment }));
             } else if (professionKeys.some(professionKey => !staffHasProfession(staff, professionKey))) {
-                addIssue(scheduleHealthIssue({ code: 'profession_mismatch', severity: 'critical', scope: 'cell', title: 'Profession mismatch', detail: 'Професія зміни не відповідає професіям у HR-картці працівника.', staff, date, department: issueDepartment }));
+                addIssue(scheduleHealthIssue({ code: 'profession_mismatch', severity: 'critical', scope: 'cell', title: 'Професія не збігається', detail: 'Професія зміни не відповідає професіям у HR-картці працівника.', staff, date, department: issueDepartment }));
             }
 
             const loadMeta = scheduleShiftLoadMeta({ ...entry, status, date });
             if (loadMeta.minutes > SCHEDULE_HEALTH_LONG_DAY_MINUTES) {
-                addIssue(scheduleHealthIssue({ code: 'long_total_day', severity: 'warning', scope: 'cell', title: 'Long total day', detail: `Сумарний оплачуваний план триває ${Math.round(loadMeta.minutes / 60)} годин.`, staff, date, department: issueDepartment }));
+                addIssue(scheduleHealthIssue({ code: 'long_total_day', severity: 'warning', scope: 'cell', title: 'Дуже довгий день', detail: `Сумарний оплачуваний план триває ${Math.round(loadMeta.minutes / 60)} годин.`, staff, date, department: issueDepartment }));
             }
             const ranges = segments.map(segment => ({ segment, range: scheduleHealthSegmentRange(segment) }));
             if (ranges.some(item => item.range && (item.range.end - item.range.start) > SCHEDULE_HEALTH_LONG_SHIFT_MINUTES)) {
-                addIssue(scheduleHealthIssue({ code: 'long_segment', severity: 'warning', scope: 'cell', title: 'Long segment', detail: 'Окремий часовий блок перевищує 12 годин.', staff, date, department: issueDepartment }));
+                addIssue(scheduleHealthIssue({ code: 'long_segment', severity: 'warning', scope: 'cell', title: 'Дуже довгий блок', detail: 'Окремий часовий блок перевищує 12 годин.', staff, date, department: issueDepartment }));
             }
             let segmentOverlap = false;
             for (let left = 0; left < ranges.length && !segmentOverlap; left += 1) {
@@ -1256,7 +1253,7 @@ function buildScheduleHealth(dates = getScheduleDates(), visibleStaff = schedule
                 }
             }
             if (segmentOverlap) {
-                addIssue(scheduleHealthIssue({ code: 'overlapping_segments', severity: 'critical', scope: 'cell', title: 'Overlapping segments', detail: 'Оплачувані часові блоки одного дня перетинаються.', staff, date, department: issueDepartment }));
+                addIssue(scheduleHealthIssue({ code: 'overlapping_segments', severity: 'critical', scope: 'cell', title: 'Блоки накладаються', detail: 'Оплачувані часові блоки одного дня перетинаються.', staff, date, department: issueDepartment }));
             }
             const animatorSegments = segments.filter(segment => scheduleHealthSegmentRoles(segment).includes('animator'));
             if (animatorSegments.length) {
@@ -1267,7 +1264,7 @@ function buildScheduleHealth(dates = getScheduleDates(), visibleStaff = schedule
                         && !scheduleHealthBookingFitsSegments(booking, animatorSegments, 'animator');
                 });
                 if (outsideBookings.length) {
-                    addIssue(scheduleHealthIssue({ code: 'booking_outside_availability', severity: 'critical', scope: 'cell', title: 'Booking outside availability', detail: `${outsideBookings.length} існуючих бронювань потрапили у прогалину; їх не видалено, потрібна ручна перевірка.`, staff, date, department: issueDepartment }));
+                    addIssue(scheduleHealthIssue({ code: 'booking_outside_availability', severity: 'critical', scope: 'cell', title: 'Бронювання поза доступністю', detail: `${outsideBookings.length} існуючих бронювань потрапили у прогалину; їх не видалено, потрібна ручна перевірка.`, staff, date, department: issueDepartment }));
                 }
             }
         }
@@ -1281,10 +1278,10 @@ function buildScheduleHealth(dates = getScheduleDates(), visibleStaff = schedule
         const department = scheduleHealthShiftDepartment(staff, first) || scheduleDisplayDepartmentKey(staff);
         const statuses = entries.map(entry => normalizeScheduleStatus(entry.status));
 
-        addIssue(scheduleHealthIssue({ code: 'duplicate_shift', severity: 'critical', scope: 'cell', title: 'Duplicate shift', detail: 'Для одного працівника в один день знайдено кілька рядків графіка.', staff, date: first.date, department }));
+        addIssue(scheduleHealthIssue({ code: 'duplicate_shift', severity: 'critical', scope: 'cell', title: 'Дубль зміни', detail: 'Для одного працівника в один день знайдено кілька рядків графіка.', staff, date: first.date, department }));
 
         if (statuses.some(scheduleHealthIsWorkStatus) && statuses.some(scheduleHealthIsOffStatus)) {
-            addIssue(scheduleHealthIssue({ code: 'planned_off_conflict', severity: 'critical', scope: 'cell', title: 'Planned shift on day off/vacation', detail: 'У той самий день є робоча зміна і day off/vacation/sick.', staff, date: first.date, department }));
+            addIssue(scheduleHealthIssue({ code: 'planned_off_conflict', severity: 'critical', scope: 'cell', title: 'Зміна у вихідний або відпустку', detail: 'У той самий день є робоча зміна і вихідний, відпустка або лікарняний.', staff, date: first.date, department }));
         }
 
         const workingEntries = entries.filter(entry => scheduleHealthIsWorkStatus(entry.status));
@@ -1298,7 +1295,7 @@ function buildScheduleHealth(dates = getScheduleDates(), visibleStaff = schedule
             }
         }
         if (hasOverlap) {
-            addIssue(scheduleHealthIssue({ code: 'overlapping_shift', severity: 'critical', scope: 'cell', title: 'Overlapping shifts', detail: 'Зміни одного працівника перетинаються по часу.', staff, date: first.date, department }));
+            addIssue(scheduleHealthIssue({ code: 'overlapping_shift', severity: 'critical', scope: 'cell', title: 'Зміни накладаються', detail: 'Зміни одного працівника перетинаються по часу.', staff, date: first.date, department }));
         }
     }
 
@@ -1318,7 +1315,7 @@ function buildScheduleHealth(dates = getScheduleDates(), visibleStaff = schedule
                     code: 'department_understaffed',
                     severity: 'warning',
                     scope: 'department',
-                    title: 'Department understaffed',
+                    title: 'У відділі бракує людей',
                     detail: `${scheduleDisplayDepartmentLabel(department)}: ${workingCount}/${minWorking} людей у роботі.`,
                     date,
                     department
@@ -1342,8 +1339,8 @@ function buildScheduleHealth(dates = getScheduleDates(), visibleStaff = schedule
                 code: 'no_responsible_manager',
                 severity: 'warning',
                 scope: 'department',
-                title: 'No responsible manager',
-                detail: 'На день є робочі зміни, але не знайдено відповідального manager у графіку.',
+                title: 'Немає відповідального менеджера',
+                detail: 'На день є робочі зміни, але не знайдено відповідального менеджера у графіку.',
                 date,
                 department: StaffState.activeDept === 'all' ? 'all' : StaffState.activeDept
             }));
@@ -1427,13 +1424,13 @@ function renderScheduleHealthBadges(issues = [], scope = 'cell') {
     const mark = severity === 'critical' ? '!' : (severity === 'warning' ? '!' : 'i');
     const countLabel = count > 9 ? '9+' : String(count);
     const countSummary = [
-        counts.critical ? `${counts.critical} critical` : '',
-        counts.warning ? `${counts.warning} warning` : '',
-        counts.info ? `${counts.info} info` : ''
+        counts.critical ? `критичних: ${counts.critical}` : '',
+        counts.warning ? `попереджень: ${counts.warning}` : '',
+        counts.info ? `підказок: ${counts.info}` : ''
     ].filter(Boolean).join(', ');
     const details = sorted.map(scheduleHealthIssueDetail).filter(Boolean);
-    const detail = [countSummary || `${count} issue${count === 1 ? '' : 's'}`, ...details].join(' | ');
-    const ariaLabel = `Schedule health ${severity}, ${count} issue${count === 1 ? '' : 's'}: ${details.join('; ') || countSummary}`;
+    const detail = [countSummary || `проблем: ${count}`, ...details].join(' | ');
+    const ariaLabel = `Стан графіка: ${({ critical: 'критично', warning: 'попередження', info: 'підказка' }[severity] || severity)}, проблем: ${count}. ${details.join('; ') || countSummary}`;
     return `<span class="schedule-health-badges schedule-health-badges-${scope}">
         <button type="button" class="schedule-health-badge schedule-health-badge-compact is-${severity}" data-health-detail="${escapeHtml(detail)}" title="${escapeHtml(detail)}" aria-label="${escapeHtml(ariaLabel)}">
             <span class="schedule-health-badge-mark" aria-hidden="true">${mark}</span>
@@ -1501,7 +1498,7 @@ function renderScheduleHealthPanel(health = null) {
                 <span class="is-warning">${counts.warning || 0} warnings</span>
                 <span class="is-info">${counts.info || 0} info</span>
             </div>
-            <div class="schedule-health-filter-bar" role="group" aria-label="Schedule health filter">
+            <div class="schedule-health-filter-bar" role="group" aria-label="Фільтр стану графіка">
                 ${SCHEDULE_HEALTH_FILTERS.map(key => `
                     <button type="button" class="schedule-health-filter ${StaffState.healthFilter === key ? 'active' : ''}" data-health-filter="${key}">
                         ${filterLabels[key]} <b>${filterCounts[key] || 0}</b>

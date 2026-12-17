@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Named shift templates per profession (migration 473).
+ * Named shift templates per profession (table from migration 473).
  * A template is a name, a start, an end and the ISO weekdays (1 = Monday) it
  * applies to. A template prefills the schedule. Pay stays hourly unless the
  * template is a fixed share (migration 475): pay_mode 'fixed_share' pays
@@ -15,6 +15,39 @@ const MAX_TEMPLATES_PER_PROFESSION = 12;
 const PAY_MODES = Object.freeze(['hourly', 'fixed_share']);
 const DEFAULT_PAY_SHARE = 0.5;
 const TEMPLATE_COLUMNS = 'id, profession_key, name, start_time, end_time, weekdays, sort_order, is_active, pay_mode, pay_share';
+
+/**
+ * Built-in templates a profession gets while it has no saved template rows at all.
+ * They live in code, not in a seed, so migration 473 stays schema-only. Saving or
+ * switching one off in HR writes a real row, and from then on only rows apply.
+ */
+// Г20 owner decision 2026-12-17: «Вечірня» pays half of the profession's fixed per-shift (day) rate.
+const EVENING_DEFAULT = Object.freeze({
+    name: 'Вечірня', start: '15:30', end: '20:00', weekdays: ALL_WEEKDAYS, sortOrder: 10,
+    payMode: 'fixed_share', payShare: 0.5
+});
+const DEFAULT_SHIFT_TEMPLATES = Object.freeze({
+    wardrobe: Object.freeze([EVENING_DEFAULT]),
+    waiter: Object.freeze([EVENING_DEFAULT])
+});
+/** Sentinel a schedule segment carries when it was picked from a built-in template that has no row yet. */
+const DEFAULT_TEMPLATE_REF = 'default';
+
+function defaultShiftTemplates(professionKey) {
+    return (DEFAULT_SHIFT_TEMPLATES[professionKey] || []).map(template => ({
+        id: null,
+        professionKey,
+        name: template.name,
+        start: template.start,
+        end: template.end,
+        weekdays: [...template.weekdays],
+        sortOrder: template.sortOrder,
+        isActive: true,
+        payMode: template.payMode,
+        payShare: template.payShare,
+        isDefault: true
+    }));
+}
 
 class ShiftTemplateError extends Error {
     constructor(message, statusCode = 400, code = 'INVALID_SHIFT_TEMPLATE') {
@@ -114,7 +147,10 @@ async function listProfessionShiftTemplates(db, professionKey, options = {}) {
          ORDER BY is_active DESC, sort_order ASC, start_time ASC, id ASC`,
         [key]
     );
-    return result.rows.map(normalizeShiftTemplateRow);
+    if (result.rows.length) return result.rows.map(normalizeShiftTemplateRow);
+    if (includeInactive) return defaultShiftTemplates(key);
+    const anyRow = await db.query('SELECT 1 FROM profession_shift_templates WHERE profession_key = $1 LIMIT 1', [key]);
+    return anyRow.rows.length ? [] : defaultShiftTemplates(key);
 }
 
 /** Active templates of every profession, keyed by profession key. */
@@ -123,19 +159,64 @@ async function loadActiveShiftTemplatesByProfession(db, professionKeys = null) {
         ? [...new Set(professionKeys.map(normalizeProfessionKey).filter(Boolean))]
         : null;
     if (keys && !keys.length) return {};
+    // Inactive rows are read too: any saved row, even a switched-off one, replaces the built-in defaults.
     const result = await db.query(
         `SELECT ${TEMPLATE_COLUMNS}
          FROM profession_shift_templates
-         WHERE is_active = true ${keys ? 'AND profession_key = ANY($1::text[])' : ''}
+         ${keys ? 'WHERE profession_key = ANY($1::text[])' : ''}
          ORDER BY profession_key, sort_order ASC, start_time ASC, id ASC`,
         keys ? [keys] : []
     );
     const byProfession = {};
+    const withRows = new Set();
     for (const row of result.rows) {
+        withRows.add(row.profession_key);
+        if (row.is_active === false) continue;
         const template = normalizeShiftTemplateRow(row);
         (byProfession[template.professionKey] ||= []).push(template);
     }
+    for (const key of Object.keys(DEFAULT_SHIFT_TEMPLATES)) {
+        if (withRows.has(key) || (keys && !keys.includes(key))) continue;
+        byProfession[key] = defaultShiftTemplates(key);
+    }
     return byProfession;
+}
+
+/**
+ * A segment picked from a built-in template needs a real row to link to, so payroll
+ * can read its pay rule. The row is written here, on that first save, not by a
+ * migration or at startup. It is written only while the profession still has no
+ * saved rows (so the built-in template is what HR shows) and the hours still match it.
+ * Returns the template id, or null when the block should be paid hourly.
+ */
+async function ensureDefaultShiftTemplate(db, professionKey, start, end, actor = 'schedule_default') {
+    const key = normalizeProfessionKey(professionKey);
+    const template = (DEFAULT_SHIFT_TEMPLATES[key] || [])
+        .find(item => item.start === normalizeTemplateTime(start) && item.end === normalizeTemplateTime(end));
+    if (!template) return null;
+    const existing = await db.query(
+        `SELECT ${TEMPLATE_COLUMNS} FROM profession_shift_templates WHERE profession_key = $1`,
+        [key]
+    );
+    const sameRow = rows => rows.map(normalizeShiftTemplateRow).find(row => row.isActive
+        && row.name === template.name && row.start === template.start && row.end === template.end);
+    if (existing.rows.length) return sameRow(existing.rows)?.id ?? null;
+    const inserted = await db.query(
+        `INSERT INTO profession_shift_templates
+            (profession_key, name, start_time, end_time, weekdays, sort_order, is_active, pay_mode, pay_share, created_by, updated_by)
+         VALUES ($1, $2, $3::time, $4::time, $5::smallint[], $6, true, $7, $8, $9, $9)
+         ON CONFLICT (profession_key, name) DO NOTHING
+         RETURNING ${TEMPLATE_COLUMNS}`,
+        [key, template.name, template.start, template.end, [...template.weekdays], template.sortOrder,
+            template.payMode, template.payShare, actor]
+    );
+    if (inserted.rows.length) return normalizeShiftTemplateRow(inserted.rows[0]).id;
+    // Another save created it a moment earlier.
+    const again = await db.query(
+        `SELECT ${TEMPLATE_COLUMNS} FROM profession_shift_templates WHERE profession_key = $1 AND name = $2`,
+        [key, template.name]
+    );
+    return sameRow(again.rows)?.id ?? null;
 }
 
 async function assertProfessionExists(db, key) {
@@ -199,8 +280,12 @@ async function updateProfessionShiftTemplate(db, professionKey, templateId, payl
 module.exports = {
     ALL_WEEKDAYS,
     DEFAULT_PAY_SHARE,
+    DEFAULT_SHIFT_TEMPLATES,
+    DEFAULT_TEMPLATE_REF,
     MAX_TEMPLATES_PER_PROFESSION,
     PAY_MODES,
+    defaultShiftTemplates,
+    ensureDefaultShiftTemplate,
     normalizePayShare,
     ShiftTemplateError,
     normalizeTemplateTime,

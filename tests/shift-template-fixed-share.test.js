@@ -9,7 +9,8 @@ const {
     normalizeShiftTemplatePayload,
     normalizePayShare,
     DEFAULT_PAY_SHARE,
-    createProfessionShiftTemplate
+    createProfessionShiftTemplate,
+    ensureDefaultShiftTemplate
 } = require('../services/professionShiftTemplates');
 const { normalizeHrShiftDayPlan } = require('../services/hrShiftSegments');
 const { calculateAttendanceClockIn, HR_ATTENDANCE_PLAN_SOURCES } = require('../services/hrAttendance');
@@ -28,7 +29,8 @@ test('Г20: migration 475 carries governance headers and is idempotent', () => {
     assert.match(code, /ADD COLUMN IF NOT EXISTS pay_share/);
     assert.match(code, /ADD COLUMN IF NOT EXISTS shift_template_id/);
     assert.match(code, /CREATE INDEX IF NOT EXISTS/);
-    assert.match(code, /pay_mode\s*=\s*'hourly'/, 'backfill only touches rows that are still hourly');
+    assert.match(migration, /^-- MIGRATION_KIND: schema/m);
+    assert.doesNotMatch(code, /\b(INSERT|UPDATE)\b/i, 'no seed or backfill: «Вечірня» 0.5 is a code default');
 });
 
 test('Г20: pay share accepts comma decimals and rejects values outside (0, 1]', () => {
@@ -79,6 +81,7 @@ test('Г20: schedule segment accepts an optional positive shiftTemplateId', () =
     assert.equal(plan(undefined).segments[0].shiftTemplateId, undefined);
     assert.throws(() => plan('x'), error => error.code === 'HR_SHIFT_SEGMENT_TEMPLATE_INVALID');
     assert.throws(() => plan(-3), error => error.code === 'HR_SHIFT_SEGMENT_TEMPLATE_INVALID');
+    assert.equal(plan('default').segments[0].shiftTemplateId, 'default', 'a built-in template is resolved on save');
 });
 
 test('Г20: lateness is measured from the template segment start (15:30), not a typical-hours fallback', () => {
@@ -90,4 +93,34 @@ test('Г20: lateness is measured from the template segment start (15:30), not a 
     const late = calculateAttendanceClockIn(plan, '2026-12-10T15:50:00+02:00', '2026-12-10');
     assert.equal(late.lateMinutes, 20);
     assert.equal(late.status, 'late');
+});
+
+test('Г20: a built-in «Вечірня» becomes a fixed_share 0.5 row only on the first schedule save', async () => {
+    const row = (id, extra = {}) => ({
+        id, profession_key: 'wardrobe', name: 'Вечірня', start_time: '15:30:00', end_time: '20:00:00',
+        weekdays: [1, 2, 3, 4, 5, 6, 7], sort_order: 10, is_active: true, pay_mode: 'fixed_share', pay_share: '0.50', ...extra
+    });
+    const calls = [];
+    const db = rows => ({ query: async (sql, params) => { calls.push({ sql, params }); return { rows: rows(sql) }; } });
+
+    // No saved rows yet: insert the default, with its pay rule, and link to it.
+    calls.length = 0;
+    const created = await ensureDefaultShiftTemplate(db(sql => /INSERT/.test(sql) ? [row(41)] : []), 'wardrobe', '15:30', '20:00');
+    assert.equal(created, 41);
+    const insert = calls.find(call => /INSERT INTO profession_shift_templates/.test(call.sql));
+    assert.match(insert.sql, /ON CONFLICT \(profession_key, name\) DO NOTHING/);
+    assert.deepEqual(insert.params.slice(0, 4), ['wardrobe', 'Вечірня', '15:30', '20:00']);
+    assert.deepEqual(insert.params.slice(6, 8), ['fixed_share', 0.5]);
+
+    // The profession already has rows: reuse the matching active one, never insert.
+    calls.length = 0;
+    assert.equal(await ensureDefaultShiftTemplate(db(() => [row(7)]), 'wardrobe', '15:30', '20:00'), 7);
+    assert.ok(!calls.some(call => /INSERT/.test(call.sql)));
+    assert.equal(await ensureDefaultShiftTemplate(db(() => [row(7, { is_active: false })]), 'wardrobe', '15:30', '20:00'), null);
+
+    // Hours that differ from the built-in template, or a profession without one, stay hourly.
+    calls.length = 0;
+    assert.equal(await ensureDefaultShiftTemplate(db(() => []), 'wardrobe', '15:00', '20:00'), null);
+    assert.equal(await ensureDefaultShiftTemplate(db(() => []), 'animator', '15:30', '20:00'), null);
+    assert.equal(calls.length, 0);
 });

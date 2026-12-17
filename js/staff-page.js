@@ -718,8 +718,7 @@ function normalizeScheduleSegmentForUi(segment = {}, fallbackProfessionKey = '',
         endDayOffset: segment.endDayOffset ?? segment.end_day_offset ?? undefined,
         breakMinutes: Math.max(0, Number.parseInt(segment.breakMinutes ?? segment.break_minutes ?? 0, 10) || 0),
         note: String(segment.note ?? segment.notes ?? '').trim(),
-        shiftTemplateId: Number(segment.shiftTemplateId ?? segment.shift_template_id) > 0
-            ? Number(segment.shiftTemplateId ?? segment.shift_template_id) : null,
+        shiftTemplateId: scheduleSegmentTemplateRef(segment.shiftTemplateId ?? segment.shift_template_id),
         additionalRoles,
         additionalProfessionKeys: [...new Set(additionalProfessionKeys)]
     };
@@ -5691,6 +5690,12 @@ function syncScheduleRolePills(form) {
 }
 
 // Г20: a fixed-share template is paid as a share of the day rate; show it next to the hours.
+// Г20: a saved template is its id; a built-in one without a row yet is 'default' until the save creates it.
+function scheduleSegmentTemplateRef(value) {
+    if (value === 'default') return 'default';
+    return Number(value) > 0 ? Number(value) : null;
+}
+
 function scheduleTemplatePayHint(template = {}) {
     if (template.payMode !== 'fixed_share' || !(Number(template.payShare) > 0)) return '';
     return ` · ×${String(Number(template.payShare)).replace('.', ',')}`;
@@ -6354,7 +6359,8 @@ async function chooseFreelanceStaff(button, fixed = null) {
                 const shiftTemplates = scheduleShiftTemplatesForCell(role, fixedDate);
                 if (shiftTemplates.length) {
                     const only = shiftTemplates.length === 1 ? shiftTemplates[0] : null;
-                    const pick = template => applyHours(template.start, template.end, template.id);
+                    const pick = template => applyHours(template.start, template.end,
+                        template.id ?? (template.isDefault ? 'default' : null));
                     const customChip = chip('Кастомна зміна', only
                         ? `${only.name} · ${scheduleShortTimeRange(only.start, only.end)}${scheduleTemplatePayHint(only)}`
                         : `${shiftTemplates.length} ${scheduleUkPlural(shiftTemplates.length, 'шаблон', 'шаблони', 'шаблонів')}`,

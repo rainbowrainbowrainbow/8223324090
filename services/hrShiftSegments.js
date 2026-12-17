@@ -9,6 +9,7 @@ const {
     staffProfessionKeys
 } = require('./professions');
 const { tryLockAttendanceWriteTarget } = require('./attendanceWriteLock');
+const { DEFAULT_TEMPLATE_REF, ensureDefaultShiftTemplate } = require('./professionShiftTemplates');
 
 // Product guardrail: a physical HR shift may contain at most 12 paid segments.
 // Raising this cap is a deliberate product decision, not a route-level override.
@@ -561,6 +562,9 @@ function normalizeSegment(segment = {}, segmentIndex = 0, options = {}) {
         const rawTemplateId = hasOwn(segment, 'shiftTemplateId') ? segment.shiftTemplateId : segment.shift_template_id;
         if (rawTemplateId === null || rawTemplateId === undefined || rawTemplateId === '') {
             shiftTemplateId = null;
+        } else if (rawTemplateId === DEFAULT_TEMPLATE_REF) {
+            // Picked from a built-in template that has no row yet; the save turns it into a row id.
+            shiftTemplateId = DEFAULT_TEMPLATE_REF;
         } else {
             shiftTemplateId = Number(rawTemplateId);
             if (!Number.isInteger(shiftTemplateId) || shiftTemplateId <= 0) {
@@ -1516,6 +1520,12 @@ function assertDbClient(client) {
  * survives only while the block still has the template's own start and end.
  */
 async function assertSegmentShiftTemplates(client, segments, existingRows = []) {
+    for (const segment of segments) {
+        if (segment.shiftTemplateId !== DEFAULT_TEMPLATE_REF) continue;
+        segment.shiftTemplateId = await ensureDefaultShiftTemplate(
+            client, segment.professionKey, segment.shiftStart, segment.shiftEnd
+        );
+    }
     const requested = segments.filter(segment => segment.shiftTemplateId != null);
     if (!requested.length) return;
     const ids = [...new Set(requested.map(segment => segment.shiftTemplateId))];

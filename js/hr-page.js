@@ -5962,13 +5962,17 @@ function renderProfessionShiftTemplates() {
         root.innerHTML = '<div class="hr-account-empty">Шаблонів ще немає. Додайте, наприклад, «Вечірня 15:30–20:00».</div>';
         return;
     }
-    root.innerHTML = state.items.map(item => {
+    root.innerHTML = state.items.map((item, index) => {
         const archived = item.isActive === false;
-        const summary = `<p class="hr-shift-template-summary"><strong>${escapeHtml(item.name)}</strong> · ${escapeHtml(item.start)}–${escapeHtml(item.end)} · ${escapeHtml(professionShiftTemplateDaysLabel(item.weekdays))} · ${escapeHtml(professionShiftTemplatePayLabel(item))}${archived ? ' · <span class="hr-shift-template-off">вимкнено</span>' : ''}</p>`;
-        if (!editable) return `<article class="hr-shift-template-row${archived ? ' is-archived' : ''}" data-shift-template-id="${item.id}">${summary}</article>`;
-        return `<article class="hr-shift-template-row${archived ? ' is-archived' : ''}" data-shift-template-id="${item.id}">
+        // A built-in default has no row yet: saving or switching it off creates one.
+        const rowId = item.id ? String(item.id) : `default-${index}`;
+        const defaultAttr = item.id ? '' : ` data-shift-template-default="${index}"`;
+        const defaultMark = item.id ? '' : ' · <span class="hr-shift-template-off">типова</span>';
+        const summary = `<p class="hr-shift-template-summary"><strong>${escapeHtml(item.name)}</strong> · ${escapeHtml(item.start)}–${escapeHtml(item.end)} · ${escapeHtml(professionShiftTemplateDaysLabel(item.weekdays))} · ${escapeHtml(professionShiftTemplatePayLabel(item))}${archived ? ' · <span class="hr-shift-template-off">вимкнено</span>' : ''}${defaultMark}</p>`;
+        if (!editable) return `<article class="hr-shift-template-row${archived ? ' is-archived' : ''}" data-shift-template-id="${escapeHtml(rowId)}"${defaultAttr}>${summary}</article>`;
+        return `<article class="hr-shift-template-row${archived ? ' is-archived' : ''}" data-shift-template-id="${escapeHtml(rowId)}"${defaultAttr}>
             ${summary}
-            ${archived ? '' : professionShiftTemplateFieldsHtml(item, String(item.id))}
+            ${archived ? '' : professionShiftTemplateFieldsHtml(item, rowId)}
             <div class="hr-shift-template-actions">
                 ${archived ? '' : '<button type="button" class="btn-secondary" data-shift-template-action="save">Зберегти</button>'}
                 <button type="button" class="btn-secondary${archived ? '' : ' is-danger'}" data-shift-template-action="${archived ? 'restore' : 'disable'}">${archived ? 'Увімкнути' : 'Вимкнути'}</button>
@@ -6034,9 +6038,21 @@ async function addProfessionShiftTemplate() {
 
 async function handleProfessionShiftTemplateAction(button) {
     const row = button.closest('[data-shift-template-id]');
+    const action = button.dataset.shiftTemplateAction;
+    if (row && row.dataset.shiftTemplateDefault !== undefined) {
+        const draft = readProfessionShiftTemplateDraft(row);
+        const error = action === 'save' ? validateProfessionShiftTemplateDraft(draft) : '';
+        if (error) {
+            setProfessionShiftTemplatesState(error, 'error');
+            return;
+        }
+        await mutateProfessionShiftTemplate('', 'POST', action === 'save' ? draft : { ...draft, isActive: false },
+            action === 'save' ? 'Шаблон зміни збережено.' : 'Шаблон зміни вимкнено. Записані зміни не змінились.');
+        document.querySelector('#professionShiftTemplates [data-shift-template-action]')?.focus();
+        return;
+    }
     const id = Number(row?.dataset.shiftTemplateId);
     if (!row || !id) return;
-    const action = button.dataset.shiftTemplateAction;
     if (action === 'save') {
         const draft = readProfessionShiftTemplateDraft(row);
         const error = validateProfessionShiftTemplateDraft(draft);

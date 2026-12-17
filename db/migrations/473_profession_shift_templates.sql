@@ -1,5 +1,5 @@
--- MIGRATION_KIND: mixed
--- SAFETY: Additive and idempotent. Creates profession_shift_templates (named shift templates per profession: name, start, end, ISO weekdays) and seeds «Вечірня 15:30–20:00» once for the wardrobe and waiter professions with ON CONFLICT DO NOTHING. No staff, schedule, hr_shift, attendance or payroll row is read for change or written; pay stays hourly from actual hours.
+-- MIGRATION_KIND: schema
+-- SAFETY: Additive and idempotent. Creates profession_shift_templates (named shift templates per profession: name, start, end, ISO weekdays) and its active-template index with IF NOT EXISTS. Writes no rows; the built-in «Вечірня 15:30–20:00» for wardrobe and waiter is a read-time default in services/professionShiftTemplates.js. No staff, schedule, hr_shift, attendance or payroll row is read for change or written; pay stays hourly from actual hours.
 -- ROLLBACK: Restore the previous application; the table can stay unused, or be exported and dropped with DROP TABLE profession_shift_templates once no release reads it.
 
 CREATE TABLE IF NOT EXISTS profession_shift_templates (
@@ -26,9 +26,3 @@ CREATE TABLE IF NOT EXISTS profession_shift_templates (
 CREATE INDEX IF NOT EXISTS idx_profession_shift_templates_active
     ON profession_shift_templates(profession_key, sort_order)
     WHERE is_active = true;
-
-INSERT INTO profession_shift_templates (profession_key, name, start_time, end_time, weekdays, sort_order, created_by)
-SELECT p.key, 'Вечірня', TIME '15:30', TIME '20:00', ARRAY[1,2,3,4,5,6,7]::smallint[], 10, 'migration_473'
-FROM hr_professions p
-WHERE p.key IN ('wardrobe', 'waiter')
-ON CONFLICT (profession_key, name) DO NOTHING;

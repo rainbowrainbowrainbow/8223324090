@@ -1787,6 +1787,7 @@
                     </div>
                     <div class="task-center-create-actions">
                         <button type="button" class="btn-primary" id="taskCenterCreateSchedule" hidden>Задача на графік</button>
+                        <button type="button" class="btn-secondary" id="taskCenterScheduleRule" aria-haspopup="dialog" hidden>Налаштування задачі на графік</button>
                         <a class="btn-primary" id="taskCenterCreateLink" href="/profile?tab=myday&amp;create=1" hidden>+ Нова задача</a>
                     </div>
                 </header>
@@ -1931,6 +1932,19 @@
         <div id="taskBookingRulesBody" class="booking-rules-body"></div>
     </dialog>
 
+    <dialog class="booking-rules-dialog park-schedule-rule-dialog" id="parkScheduleRuleDialog" aria-labelledby="parkScheduleRuleTitle">
+        <header class="booking-rules-header">
+            <div>
+                <h2 id="parkScheduleRuleTitle">Задача «Виставити графік»</h2>
+                <p>Коли створювати, дедлайн і групи для кожного відповідального.</p>
+            </div>
+            <form method="dialog">
+                <button type="submit" class="btn-secondary" aria-label="Закрити налаштування">Закрити</button>
+            </form>
+        </header>
+        <div id="parkScheduleRuleBody" class="booking-rules-body"></div>
+    </dialog>
+
     <!-- v10.4: Особистий кабінет -->
     <div id="profileModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Особистий кабінет">
         <div class="modal-content modal-medium" role="dialog" aria-modal="true">
@@ -1961,6 +1975,7 @@
     <script src="js/my-day-impact-icons.js?v=0.86.8"></script>
     <script src="js/task-ui.js?v=0.86.8"></script>
     <script src="js/booking-task-rules.js?v=0.86.8"></script>
+    <script src="js/park-schedule-rule.js?v=0.86.8"></script>
     <script src="js/tasks-page.js?v=0.86.8"></script>
     <script src="js/alerts.js?v=0.86.8"></script>
 <script src="js/ui.js?v=0.86.8"></script>

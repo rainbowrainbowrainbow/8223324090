@@ -14,7 +14,7 @@ const OWNER_TITLES = Object.freeze({
     head_chef: 'Старший кухар'
 });
 
-// Mirrors the seed in 472_park_schedule_rule.sql; tests keep both in step with the responsibility map.
+// The default rule; stored on the first save. Tests keep it in step with the responsibility map.
 const DEFAULT_PARK_SCHEDULE_GROUPS = Object.freeze([
     ['managers', 'менеджери', 'senior_manager', ['manager', 'senior_manager']],
     ['trampoline', 'батутисти', 'senior_instructor', ['trampoline_instructor', 'senior_instructor', 'instructor', 'senior_trampoline']],
@@ -70,10 +70,58 @@ function rowToRule(rule, groups) {
 async function loadParkScheduleRule(db, context = DEFAULT_BUSINESS_CONTEXT, { lock = false } = {}) {
     const { rows: [rule] } = await db.query(
         'SELECT * FROM park_schedule_task_rule WHERE business_context = $1' + (lock ? ' FOR UPDATE' : ''), [context]);
-    if (!rule) return null;
+    if (!rule) return context === DEFAULT_BUSINESS_CONTEXT ? defaultRule(context) : null;
     const { rows: groups } = await db.query(
         'SELECT * FROM park_schedule_task_rule_groups WHERE business_context = $1 ORDER BY sort_order, group_key', [context]);
     return rowToRule(rule, groups);
+}
+
+// Until the owner first saves, the rule lives only in code: reading never writes, and with no
+// stored groups park_schedule_filled() keeps each task's own evidence scope, which is the same answer.
+function defaultRule(context) {
+    return {
+        businessContext: context,
+        enabled: DEFAULT_PARK_SCHEDULE_RULE.enabled,
+        firstHalf: { ...DEFAULT_PARK_SCHEDULE_RULE.firstHalf },
+        secondHalf: { ...DEFAULT_PARK_SCHEDULE_RULE.secondHalf },
+        dueTime: DEFAULT_PARK_SCHEDULE_RULE.dueTime,
+        updatedAt: null,
+        updatedByUserId: null,
+        groups: DEFAULT_PARK_SCHEDULE_GROUPS.map(group => ({ ...group, professions: [...group.professions] }))
+    };
+}
+
+// Stores the default rule once, inside the save transaction; a concurrent save keeps the first copy.
+async function ensureDefaultParkScheduleRule(db, context = DEFAULT_BUSINESS_CONTEXT) {
+    if (context !== DEFAULT_BUSINESS_CONTEXT) return false;
+    const rule = DEFAULT_PARK_SCHEDULE_RULE;
+    const { rowCount } = await db.query(
+        `INSERT INTO park_schedule_task_rule
+            (business_context, enabled, first_half_create_day, first_half_due_day, second_half_create_day,
+             second_half_due_day, due_time)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::time)
+         ON CONFLICT (business_context) DO NOTHING`,
+        [context, rule.enabled, rule.firstHalf.createDay, rule.firstHalf.dueDay, rule.secondHalf.createDay,
+            rule.secondHalf.dueDay, rule.dueTime]
+    );
+    if (!rowCount) return false;
+    const groups = DEFAULT_PARK_SCHEDULE_GROUPS;
+    await db.query(
+        `INSERT INTO park_schedule_task_rule_groups
+            (business_context, group_key, label, owner_profession, professions, reception_position,
+             required, enabled, sort_order)
+         SELECT $1, g.group_key, g.label, g.owner_profession,
+                ARRAY(SELECT jsonb_array_elements_text(g.professions)), g.reception_position,
+                g.required, g.enabled, g.sort_order
+         FROM jsonb_to_recordset($2::jsonb) AS g(group_key text, label text, owner_profession text,
+              professions jsonb, reception_position text, required boolean, enabled boolean, sort_order smallint)
+         ON CONFLICT (business_context, group_key) DO NOTHING`,
+        [context, JSON.stringify(groups.map(group => ({ group_key: group.key, label: group.label,
+            owner_profession: group.ownerProfession, professions: group.professions,
+            reception_position: group.receptionPosition, required: group.required, enabled: group.enabled,
+            sort_order: group.sortOrder })))]
+    );
+    return true;
 }
 
 function lastDayOfMonth(year, monthIndex) {
@@ -161,6 +209,7 @@ async function saveParkScheduleRule(db, input, { actor, context = DEFAULT_BUSINE
     const client = await db.connect();
     try {
         await client.query('BEGIN');
+        await ensureDefaultParkScheduleRule(client, context);
         const current = await loadParkScheduleRule(client, context, { lock: true });
         if (!current) throw ruleError('Правило задачі на графік ще не створене.', 'PARK_SCHEDULE_RULE_MISSING', 404);
         if (input?.updatedAt && current.updatedAt && input.updatedAt !== current.updatedAt) {
@@ -203,4 +252,4 @@ async function saveParkScheduleRule(db, input, { actor, context = DEFAULT_BUSINE
 }
 
 module.exports = { DEFAULT_PARK_SCHEDULE_RULE, DEFAULT_PARK_SCHEDULE_GROUPS, OWNER_TITLES, loadParkScheduleRule,
-    saveParkScheduleRule, normalizeRuleInput, ownerScopes, firstHalfDueDay, lastDayOfMonth };
+    saveParkScheduleRule, ensureDefaultParkScheduleRule, normalizeRuleInput, ownerScopes, firstHalfDueDay, lastDayOfMonth };

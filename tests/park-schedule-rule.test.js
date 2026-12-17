@@ -6,7 +6,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { PARK_SCHEDULE_RESPONSIBILITIES } = require('../services/parkScheduleResponsibilities');
-const { DEFAULT_PARK_SCHEDULE_RULE, DEFAULT_PARK_SCHEDULE_GROUPS, normalizeRuleInput, ownerScopes } = require('../services/parkScheduleRule');
+const { DEFAULT_PARK_SCHEDULE_RULE, DEFAULT_PARK_SCHEDULE_GROUPS, normalizeRuleInput, ownerScopes, loadParkScheduleRule,
+    ensureDefaultParkScheduleRule } = require('../services/parkScheduleRule');
+const { classifyMigration } = require('../scripts/production-block-policy');
 const { parkScheduleDeadlineWindows, scheduleTaskDue } = require('../services/parkScheduleDeadlineTasks');
 
 const migration = fs.readFileSync(path.join(__dirname, '..', 'db', 'migrations', '472_park_schedule_rule.sql'), 'utf8');
@@ -72,28 +74,61 @@ test('Г15: optional and disabled groups never count towards completion', () => 
     assert.equal(moved.get('admin').professions.includes('barista'), false);
 });
 
-test('Г15: the seeded groups match the responsibility map they replace', () => {
+test('Г15: the default groups match the responsibility map they replace', () => {
     const scopes = ownerScopes(DEFAULT_PARK_SCHEDULE_RULE);
     assert.deepEqual([...scopes.keys()].sort(), Object.keys(PARK_SCHEDULE_RESPONSIBILITIES).sort());
     for (const [owner, responsibility] of Object.entries(PARK_SCHEDULE_RESPONSIBILITIES)) {
         assert.deepEqual([...scopes.get(owner).professions].sort(), [...responsibility.professions].sort(), owner);
         assert.equal(scopes.get(owner).receptionPosition, responsibility.receptionPosition || null, owner);
     }
-    for (const group of DEFAULT_PARK_SCHEDULE_GROUPS) {
-        const professions = group.professions.length ? `ARRAY[${group.professions.map(p => `'${p}'`).join(', ')}]` : 'ARRAY[]::text[]';
-        const seed = `('event_genix', '${group.key}', '${group.label}', '${group.ownerProfession}',`;
-        assert.ok(migration.replace(/\s+/g, ' ').includes(seed), group.key);
-        assert.ok(migration.replace(/\s+/g, ' ').includes(professions), group.key);
-    }
 });
 
-test('Г15: migration is additive, seeds once and keeps optional groups out of the deadline evidence', () => {
-    assert.match(migration, /^-- MIGRATION_KIND: mixed/m);
+test('Г15: without a stored rule the code default is read and nothing is written', async () => {
+    const queries = [];
+    const db = { async query(sql, params) { queries.push({ sql, params }); return { rows: [], rowCount: 0 }; } };
+    const loaded = await loadParkScheduleRule(db, 'event_genix');
+    assert.equal(loaded.updatedAt, null);
+    assert.equal(loaded.firstHalf.createDay, 21);
+    assert.equal(loaded.secondHalf.createDay, 4);
+    assert.deepEqual(loaded.groups.map(group => group.key), DEFAULT_PARK_SCHEDULE_GROUPS.map(group => group.key));
+    assert.ok(loaded.groups.every(group => group.required && group.enabled));
+    assert.equal(queries.length, 1);
+    assert.doesNotMatch(queries[0].sql, /INSERT|UPDATE|DELETE/i);
+    assert.equal(await loadParkScheduleRule(db, 'other_business'), null);
+});
+
+test('Г15: the first save stores the default rule once with ON CONFLICT DO NOTHING', async () => {
+    const queries = [];
+    let ruleInserted = false;
+    const db = { async query(sql, params) {
+        queries.push({ sql, params });
+        if (/INSERT INTO park_schedule_task_rule\s/.test(sql)) {
+            const rowCount = ruleInserted ? 0 : 1;
+            ruleInserted = true;
+            return { rows: [], rowCount };
+        }
+        return { rows: [], rowCount: DEFAULT_PARK_SCHEDULE_GROUPS.length };
+    } };
+    assert.equal(await ensureDefaultParkScheduleRule(db, 'event_genix'), true);
+    assert.equal(await ensureDefaultParkScheduleRule(db, 'event_genix'), false);
+    assert.equal(await ensureDefaultParkScheduleRule(db, 'other_business'), false);
+    assert.equal(queries.length, 3);
+    assert.ok(queries.every(query => /ON CONFLICT \([^)]*\) DO NOTHING/.test(query.sql)));
+    const groups = JSON.parse(queries[1].params[1]);
+    assert.deepEqual(groups.map(group => [group.group_key, group.owner_profession, group.professions, group.reception_position]),
+        DEFAULT_PARK_SCHEDULE_GROUPS.map(group => [group.key, group.ownerProfession, [...group.professions], group.receptionPosition]));
+    assert.deepEqual(queries[0].params, ['event_genix', true, 21, null, 4, 15, '23:59']);
+});
+
+test('Г15: migration is schema-only and keeps optional groups out of the deadline evidence', () => {
+    assert.match(migration, /^-- MIGRATION_KIND: schema/m);
     assert.match(migration, /^-- SAFETY: /m);
     assert.match(migration, /^-- ROLLBACK: /m);
     assert.doesNotMatch(migration, /^\s*(DROP|DELETE FROM|TRUNCATE|UPDATE)\b/im);
-    assert.match(migration, /INSERT INTO park_schedule_task_rule \(business_context\)[^;]*ON CONFLICT[^;]*DO NOTHING;/);
-    assert.match(migration, /ON CONFLICT \(business_context, group_key\) DO NOTHING;/);
+    assert.doesNotMatch(migration.replace(/--.*$/gm, ''), /\b(INSERT\s+INTO|DELETE\s+FROM|MERGE\s+INTO)\b/i);
+    const classified = classifyMigration('db/migrations/472_park_schedule_rule.sql', migration);
+    assert.equal(classified.kind, 'schema');
+    assert.equal(classified.red, false);
     assert.match(migration, /CREATE OR REPLACE FUNCTION park_schedule_filled/);
     assert.match(migration, /g\.enabled AND g\.required/);
     assert.match(migration, /ON park_schedule_task_rule_groups\s+FOR EACH STATEMENT EXECUTE FUNCTION seal_park_schedule_deadlines/);

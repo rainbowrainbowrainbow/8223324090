@@ -5292,7 +5292,7 @@ async function runMobilePersonalScheduleFlow(browser, base) {
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
             await page.setViewportSize({ width: 1200, height: 900 });
             await roster.waitFor();
-            await personal.getByText('10:00–18:00', { exact: true }).waitFor();
+            await personal.getByText('10–18', { exact: true }).waitFor();
             await page.setViewportSize({ width: 390, height: 844 });
             const resizedFilters = page.locator('#scheduleFiltersBtn');
             await resizedFilters.waitFor();

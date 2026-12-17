@@ -19,6 +19,7 @@ const { getChatFeatures } = require('../config/chatPilot');
 const linkPreview = require('../services/linkPreview');
 const { buildStickerPackList } = require('../services/chatStickerPacks');
 const { resolveClientMessageContentType } = require('../services/chatMessageContentType');
+const { resolveCatalogMessage } = require('../services/chatMediaCatalog');
 const { createLogger } = require('../utils/logger');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const dashboardAssistant = require('../services/dashboardAssistant');
@@ -556,18 +557,33 @@ router.post('/channels/:id/messages', async (req, res) => {
         const channelId = parseInt(req.params.id, 10);
         if (isNaN(channelId)) return res.status(400).json({ error: 'Invalid channel ID' });
 
-        const { content, replyTo, clientMessageId, metadata } = req.body;
+        const { replyTo, clientMessageId } = req.body;
+        let { content, metadata } = req.body;
         if (metadata !== undefined && metadata !== null && (typeof metadata !== 'object' || Array.isArray(metadata)
-            || Object.hasOwn(metadata, 'file') || Object.hasOwn(metadata, 'bookingPreview'))) {
+            || Object.hasOwn(metadata, 'file') || Object.hasOwn(metadata, 'bookingPreview')
+            || Object.hasOwn(metadata, 'catalogMedia'))) {
             return res.status(400).json({ error: 'Attachment and booking metadata are server-owned' });
         }
-        if (!content || !content.trim()) {
+        // Built-in sticker/GIF: the client names a catalog ID, the server decides the rest.
+        const catalogMediaId = req.body.catalogMediaId;
+        let catalogContentType = null;
+        if (catalogMediaId !== undefined && catalogMediaId !== null) {
+            const catalogMessage = resolveCatalogMessage(req.body.contentType, catalogMediaId);
+            if (!catalogMessage.ok) return res.status(400).json({ error: catalogMessage.error });
+            content = catalogMessage.content;
+            metadata = { ...(metadata || {}), catalogMedia: catalogMessage.catalogMedia };
+            catalogContentType = catalogMessage.contentType;
+        }
+        if (!content || typeof content !== 'string' || !content.trim()) {
             return res.status(400).json({ error: 'Message content is required' });
         }
         if (content.length > 4000) {
             return res.status(400).json({ error: 'Message too long (max 4000 chars)' });
         }
-        const contentType = resolveClientMessageContentType(req.body.contentType, content.trim());
+        // For everyone: a new sticker is a catalog ID or an emoji, never an outside image link.
+        // GIPHY GIF links stay valid for old clients; old messages keep rendering as stored.
+        const contentType = catalogContentType
+            || resolveClientMessageContentType(req.body.contentType, content.trim(), { allowExternalSticker: false });
         if (!contentType) {
             return res.status(400).json({ error: 'Invalid GIF or sticker content' });
         }

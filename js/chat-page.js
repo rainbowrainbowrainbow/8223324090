@@ -1692,6 +1692,18 @@
         '\u{1F3AE}': 'game гра', '\u{1F3B5}': 'music музика', '\u{1F3A4}': 'mic мікрофон karaoke'
     };
 
+    // Synonym search needs the media catalog JSON; it loads once, and `onReady` repaints the grid.
+    var _emojiSynonymIndex = null;
+    function _emojiSynonymMatches(query, onReady) {
+        if (!_mediaPickerEnabled()) return [];
+        if (_emojiSynonymIndex) return _emojiSynonymIndex.searchEmoji(query);
+        window.ChatMediaPicker.load().then(function (data) {
+            _emojiSynonymIndex = data.search;
+            onReady();
+        }).catch(function () { /* search keeps working with the built-in keywords */ });
+        return [];
+    }
+
     function _renderEmojiGrid(grid, category, search) {
         grid.innerHTML = '';
         var emojis = [];
@@ -1710,6 +1722,10 @@
                         emojis.push(e);
                     }
                 });
+            });
+            // Pilot picker: Ukrainian synonyms from emoji-uk.json (торт, дякую, кулька …) add to the old matches.
+            _emojiSynonymMatches(search, function () { _renderEmojiGrid(grid, category, search); }).forEach(function (e) {
+                if (emojis.indexOf(e) === -1) emojis.push(e);
             });
             if (emojis.length === 0) {
                 grid.innerHTML = '<div class="chat-emoji-panel-empty">Нічого не знайдено</div>';
@@ -2888,6 +2904,10 @@
                     fromMessageId: _contextMsg.id,
                     fromUsername: fromName
                 };
+                var forwardMedia = msgEl.dataset.catalogMedia ? {
+                    contentType: msgEl.dataset.catalogKind,
+                    catalogMediaId: msgEl.dataset.catalogMedia
+                } : null;
                 try {
                     if (msgEl.dataset.hasFile === '1') {
                         // A file message is copied on the server (the file itself moves with it); no caption is needed.
@@ -2897,10 +2917,10 @@
                             forwarded: { fromChannelName: forwarded.fromChannelName, fromUsername: fromName }
                         });
                     } else {
-                        await _api('POST', '/channels/' + ch.id + '/messages', {
-                            content: origText,
+                        await _api('POST', '/channels/' + ch.id + '/messages', Object.assign({
+                            content: origText || (forwardMedia && forwardMedia.contentType === 'gif' ? 'GIF' : 'Стікер'),
                             metadata: { forwarded: forwarded }
-                        });
+                        }, forwardMedia || {}));
                     }
                     closeForward();
                     if (typeof showNotification === 'function') showNotification('Переслано в ' + targetName, 'success');
@@ -3942,7 +3962,7 @@
         var type = ch.lastMessageContentType || '';
         var text = content;
         if (type === 'gif' || /^https:\/\/media\d*\.giphy\.com\//i.test(content)) text = 'GIF';
-        else if (type === 'sticker' && /^https?:/i.test(content)) text = 'Стікер';
+        else if (type === 'sticker' && (/^https?:/i.test(content) || /^Стікер «/.test(content))) text = 'Стікер';
         if (!text) {
             if (!ch.lastMessageAt) return ch.description || 'Ще немає повідомлень';
             text = 'Повідомлення';
@@ -4394,6 +4414,8 @@
             el.dataset.hasFile = '1';
             el.dataset.fileName = String(msg.metadata.file.name || '');
         }
+        var catalogMediaRef = msg.deletedAt ? null : _catalogMediaRef(msg);
+        if (catalogMediaRef) { el.dataset.catalogMedia = catalogMediaRef.id; el.dataset.catalogKind = catalogMediaRef.kind; }
         if (_isMessagePinned(msg.id)) el.classList.add('is-pinned');
 
         var messagePhoto = msg.avatarUrl || _chatUsers.find(user => String(user.id) === String(msg.userId))?.avatarUrl;
@@ -4646,6 +4668,8 @@
 
     // image | gif | sticker | voice | video | file | '' — drives the Telegram-like media bubble.
     function _chatMediaKind(msg) {
+        var catalogRef = _catalogMediaRef(msg);
+        if (catalogRef) return catalogRef.kind;
         if (msg.contentType === 'gif' && msg.content && /^https?:/.test(msg.content)) return 'gif';
         if (msg.contentType === 'sticker') return 'sticker';
         var f = msg.metadata && msg.metadata.file;
@@ -4768,6 +4792,8 @@
 
     /** Render file/image attachment from metadata */
     function _renderFileAttachment(msg) {
+        // Built-in catalog sticker / GIF: rendered from its stored ID, for every viewer.
+        if (_catalogMediaRef(msg)) return window.ChatMediaPicker.messageHtml(msg);
         // GIF content type
         if (msg.contentType === 'gif' && msg.content && msg.content.startsWith('http')) {
             var gifUrl = _safeUrl(msg.content, { allowRelative: false });
@@ -5567,6 +5593,114 @@
     }
 
     // ==========================================
+    // BUILT-IN STICKER / GIF CATALOG (pilot flag `mediaCatalog`; code in js/chat-media-picker.js)
+    // ==========================================
+    var _mediaPicker = null;
+    var _mediaPickerTab = '';
+
+    function _catalogMediaRef(msg) {
+        return window.ChatMediaPicker ? window.ChatMediaPicker.catalogRef(msg) : null;
+    }
+
+    function _mediaPickerEnabled() {
+        return !!(window.ChatMediaPicker && window.ChatMediaSearch && _chatFeatureOn('mediaCatalog'));
+    }
+
+    function _mediaPickerInstance() {
+        if (_mediaPicker) return _mediaPicker;
+        _mediaPicker = window.ChatMediaPicker.create({
+            host: document.querySelector('.chat-input-area'),
+            getUserId: function () { return _currentUserId; },
+            getScope: _chatScopeKey,
+            onPick: function (pick) { _sendCatalogMedia(pick); },
+            onClose: function (returnFocus) {
+                _mediaPickerTab = '';
+                if (_stickerBtn) _stickerBtn.classList.remove('active');
+                if (_gifBtn) _gifBtn.classList.remove('active');
+                if (returnFocus && _plusBtn) _plusBtn.focus();
+            },
+            // GIPHY is optional: the server answers with a provider only when it already has a key.
+            searchGiphy: function (query) { return _api('GET', '/gifs?q=' + encodeURIComponent(query)); },
+            onPickGiphy: function (url, preview) { _sendGif(url, preview); },
+            onUploadGif: function () {
+                if (!_gifFileInput) {
+                    _gifFileInput = document.createElement('input');
+                    _gifFileInput.type = 'file';
+                    _gifFileInput.accept = 'image/gif';
+                    _gifFileInput.hidden = true;
+                    document.body.appendChild(_gifFileInput);
+                    _gifFileInput.addEventListener('change', function () {
+                        var file = _gifFileInput.files && _gifFileInput.files[0];
+                        _gifFileInput.value = '';
+                        if (!file) return;
+                        if (file.type !== 'image/gif') { showNotification('Оберіть файл .gif', 'warning'); return; }
+                        _sendGifFile(file);
+                    });
+                }
+                _gifFileInput.click();
+            },
+            renderLegacyGifs: function () {
+                var list = _loadRecentGifs();
+                if (!list.length) return null;
+                var wrap = document.createElement('section');
+                wrap.className = 'chat-media-section chat-media-legacy';
+                wrap.innerHTML = '<h3 class="chat-media-section-title">Мої GIF</h3><div class="chat-media-grid"></div>';
+                var grid = wrap.querySelector('.chat-media-grid');
+                list.slice(0, 12).forEach(function (g) {
+                    var url = g.url ? _safeUrl(g.url, { allowRelative: false }) : '';
+                    var src = !g.url && g.src ? _safeUrl(g.src) : '';
+                    if (!url && !src) return;
+                    var preview = url ? (_safeUrl(g.preview || g.url, { allowRelative: false }) || url) : '';
+                    var cell = document.createElement('div');
+                    cell.className = 'chat-media-cell';
+                    var tile = document.createElement('button');
+                    tile.type = 'button';
+                    tile.className = 'chat-media-tile';
+                    tile.title = g.name || 'GIF';
+                    tile.setAttribute('aria-label', 'GIF: ' + (g.name || 'мій'));
+                    tile.innerHTML = url
+                        ? '<img src="' + _esc(preview) + '" alt="" loading="lazy">'
+                        : '<img data-chat-private-src="' + _esc(src) + '" alt="" loading="lazy">';
+                    tile.addEventListener('click', function () { if (url) _sendGif(url, preview); else _resendUploadedGif(g); });
+                    cell.appendChild(tile);
+                    grid.appendChild(cell);
+                });
+                return grid.children.length ? wrap : null;
+            }
+        });
+        return _mediaPicker;
+    }
+
+    function _toggleMediaPicker(tab) {
+        var picker = _mediaPickerInstance();
+        if (picker.isOpen() && _mediaPickerTab === tab) { picker.close(true); return; }
+        _closeComposerPickers('media');
+        _mediaPickerTab = tab;
+        picker.open(tab);
+        if (_stickerBtn) _stickerBtn.classList.toggle('active', tab === 'sticker');
+        if (_gifBtn) _gifBtn.classList.toggle('active', tab === 'gif');
+    }
+
+    // The server checks the ID against the catalog and stores it; no URL travels with the message.
+    async function _sendCatalogMedia(pick) {
+        if (!_currentChannel || !pick || !pick.id) return;
+        _closeComposerPickers();
+        var input = document.getElementById('chatInput');
+        if (input) input.focus();
+        var placeholder = (pick.kind === 'gif' ? 'GIF «' : 'Стікер «') + pick.title + '»';
+        await _sendThroughOutbox(_currentChannel,
+            { content: placeholder, contentType: pick.kind, catalogMediaId: pick.id },
+            pick.kind === 'gif' ? 'gif' : 'stk',
+            { content: placeholder, contentType: pick.kind, metadata: { catalogMedia: { id: pick.id, kind: pick.kind } } });
+    }
+
+    // «Недавні» change only after the server accepted the message.
+    function _rememberCatalogMedia(msg) {
+        var ref = _catalogMediaRef(msg);
+        if (ref && _mediaPicker) _mediaPicker.remember(ref.id);
+    }
+
+    // ==========================================
     // STICKERS
     // ==========================================
     var _stickerBtn = document.getElementById('chatStickerBtn');
@@ -5578,6 +5712,7 @@
     }
 
     function _toggleStickerPanel() {
+        if (_mediaPickerEnabled()) { _toggleMediaPicker('sticker'); return; }
         var willOpen = !_stickerPanelOpen;
         if (willOpen) _closeComposerPickers('sticker');
         _stickerPanelOpen = willOpen;
@@ -5720,6 +5855,7 @@
     }
 
     function _toggleGifPanel() {
+        if (_mediaPickerEnabled()) { _toggleMediaPicker('gif'); return; }
         var willOpen = !_gifPanelOpen;
         if (willOpen) _closeComposerPickers('gif');
         _gifPanelOpen = willOpen;
@@ -5958,6 +6094,7 @@
             if (_stickerBtn) _stickerBtn.classList.remove('active');
             closed = true;
         }
+        if (except !== 'media' && _mediaPicker && _mediaPicker.isOpen()) { _mediaPicker.close(false); closed = true; }
         if (except !== 'gif' && _gifPanelOpen) {
             _gifPanelOpen = false;
             if (_gifPanel) _gifPanel.style.display = 'none';
@@ -5971,7 +6108,7 @@
     document.addEventListener('click', function (e) {
         var t = e.target;
         if (!t || !t.isConnected) return; // picker re-rendered under the click
-        if (t.closest('#chatEmojiPanel, .chat-sticker-panel, .chat-gif-panel, #chatEmojiToggle, #chatPlusWrap')) return;
+        if (t.closest('#chatEmojiPanel, .chat-sticker-panel, .chat-gif-panel, .chat-media-panel, #chatEmojiToggle, #chatPlusWrap')) return;
         _closeComposerPickers();
     });
 
@@ -7545,6 +7682,7 @@
 
         if (!wasPending) return;
         _rememberSentGif(sent);
+        _rememberCatalogMedia(sent);
         _playSoundAlways('message-sent');
         if (typeof afterSend === 'function') afterSend(sent);
     }

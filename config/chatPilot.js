@@ -46,7 +46,10 @@ const CHAT_PILOT_FEATURES = Object.freeze([
     // Stream A: keep the reading position and show "New (N)" instead of jumping.
     'newMessagesPill',
     // Stream A: read recent channel history without a network.
-    'offlineHistory'
+    'offlineHistory',
+    // Stream G: built-in sticker/GIF catalog picker with Ukrainian search; sends catalog IDs
+    // and refuses outside sticker image links for new messages.
+    'mediaCatalog'
 ]);
 
 const pilotLoginSet = new Set(PILOT_LOGINS.map((login) => login.trim().toLowerCase()));

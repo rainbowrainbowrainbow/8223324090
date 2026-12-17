@@ -2810,16 +2810,16 @@ function isScheduleScreenPhone() {
 const STAFF_SCHEDULE_LAYOUT = {
     schedule: {
         desktop: { minWidth: 900, stickyColumn: 240, dayColumn: 144 },
-        mobile: { minWidth: 900, stickyColumn: 176, dayColumn: 128 },
+        mobile: { minWidth: 900, stickyColumn: 192, dayColumn: 128 },
         // A monthly view is an overview: keep every day visible on a standard
         // desktop workspace instead of making the user hunt through a long row.
         fullRange: {
             desktop: { minWidth: 900, stickyColumn: 220, dayColumn: 30 },
-            mobile: { minWidth: 900, stickyColumn: 160, dayColumn: 42 }
+            mobile: { minWidth: 900, stickyColumn: 192, dayColumn: 42 }
         },
         detailedMonth: {
             desktop: { minWidth: 900, stickyColumn: 240, dayColumn: 152 },
-            mobile: { minWidth: 900, stickyColumn: 176, dayColumn: 136 }
+            mobile: { minWidth: 900, stickyColumn: 192, dayColumn: 136 }
         }
     },
     load: {
@@ -2864,7 +2864,7 @@ function syncScheduleRangeLayout(wrapperId, dates = [], variant = 'schedule') {
     // 15+ day periods give the day columns room: a narrower name column (A-34).
     const denseRange = variant === 'schedule' && dayCount >= 15 && !fullRange;
     const config = denseRange
-        ? { ...baseConfig, stickyColumn: Math.min(baseConfig.stickyColumn, compactViewport ? 150 : 180) }
+        ? { ...baseConfig, stickyColumn: Math.min(baseConfig.stickyColumn, compactViewport ? 192 : 220) }
         : baseConfig;
     const longRange = dayCount > STAFF_SCHEDULE_LONG_RANGE_DAYS;
     const tableMinWidth = Math.max(

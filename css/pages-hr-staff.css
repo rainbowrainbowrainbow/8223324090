@@ -8459,3 +8459,31 @@ body[data-page-group="hr"] .schedule-marker-bar {
         min-height: 44px;
     }
 }
+
+/* Names stay whole (Г14): full names wrap to two lines without an ellipsis, and department names
+   break only between words, never inside one («Рецеп/шен»). */
+body[data-page-group="hr"] #scheduleWrapper .schedule-table .emp-name-text {
+    display: block;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: break-word;
+    word-break: normal;
+    line-height: 1.2;
+}
+
+#scheduleWrapper .schedule-table .schedule-group-head .schedule-group-label {
+    overflow-wrap: normal;
+    word-break: normal;
+    hyphens: manual;
+}
+
+#scheduleWrapper .schedule-table thead th:first-child,
+#scheduleWrapper .schedule-table .schedule-category-sticky-cell {
+    min-width: min(var(--schedule-sticky-column-width, 184px), 100%);
+}
+
+/* Phone: the 184px name column is for words, not for the department icon. */
+body.staff-schedule-compact #scheduleWrapper .schedule-table .schedule-group-head .schedule-group-toggle > :is(.schedule-crm-icon, [class*="dept-icon"], svg) {
+    display: none;
+}

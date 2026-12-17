@@ -1,5 +1,5 @@
--- MIGRATION_KIND: mixed
--- SAFETY: Additive and idempotent. Creates the editable rule for the recurring «Виставити графік» task (creation days, deadlines and per-group owner/required/enabled flags) and seeds it once for event_genix from the current hardcoded responsibility map with ON CONFLICT DO NOTHING. Replaces park_schedule_filled() so that disabled and optional groups never block the deadline evidence; with the seeded rule the answer is the same as before. No task, evidence, staff or schedule row is read for change or written.
+-- MIGRATION_KIND: schema
+-- SAFETY: Additive, schema-only and idempotent: creates the empty rule tables for the recurring «Виставити графік» task, a scope function and a statement trigger, and replaces park_schedule_filled(). No row is inserted, updated or deleted. With no stored rule groups park_schedule_filled() keeps each task's own evidence scope, which is the same answer as before; the application stores the default rule (the current responsibility map) only when the owner first saves the settings.
 -- ROLLBACK: Restore the previous application, then re-apply park_schedule_filled() from 448_park_schedule_deadline_tasks.sql. The rule tables, the scope function and the trigger can stay unused or be dropped later once no release reads them.
 
 CREATE TABLE IF NOT EXISTS park_schedule_task_rule (
@@ -29,27 +29,6 @@ CREATE TABLE IF NOT EXISTS park_schedule_task_rule_groups (
     sort_order smallint NOT NULL DEFAULT 0,
     PRIMARY KEY (business_context, group_key)
 );
-
-INSERT INTO park_schedule_task_rule (business_context) VALUES ('event_genix')
-ON CONFLICT (business_context) DO NOTHING;
-
-INSERT INTO park_schedule_task_rule_groups
-    (business_context, group_key, label, owner_profession, professions, reception_position, sort_order)
-VALUES
-    ('event_genix', 'managers', 'менеджери', 'senior_manager', ARRAY['manager', 'senior_manager'], NULL, 10),
-    ('event_genix', 'trampoline', 'батутисти', 'senior_instructor',
-        ARRAY['trampoline_instructor', 'senior_instructor', 'instructor', 'senior_trampoline'], NULL, 20),
-    ('event_genix', 'animators', 'аніматори', 'art_director', ARRAY['animator', 'host'], NULL, 30),
-    ('event_genix', 'dishwash', 'мийка', 'admin', ARRAY['dishwasher', 'dishwash'], NULL, 40),
-    ('event_genix', 'cleaning', 'господарочки', 'admin', ARRAY['cleaner', 'cleaning'], NULL, 50),
-    ('event_genix', 'waiters', 'офіціанти', 'admin', ARRAY['waiter'], NULL, 60),
-    ('event_genix', 'bar', 'бар', 'admin', ARRAY['barista', 'bartender'], NULL, 70),
-    ('event_genix', 'middle_cash', 'середня каса', 'admin', ARRAY[]::text[], 'середня каса', 80),
-    ('event_genix', 'wardrobe', 'гардероб', 'admin', ARRAY['wardrobe'], NULL, 90),
-    ('event_genix', 'technical', 'технічний директор', 'admin',
-        ARRAY['maintenance', 'technical_director', 'tech_director'], NULL, 100),
-    ('event_genix', 'kitchen', 'кухня і піца', 'head_chef', ARRAY['cook', 'head_chef', 'head_cook', 'pizzaiolo'], NULL, 110)
-ON CONFLICT (business_context, group_key) DO NOTHING;
 
 -- The required, enabled scope of a schedule task's owner under the stored rule.
 -- has_rule is false when the business has no rule groups; callers then keep the stored evidence scope.

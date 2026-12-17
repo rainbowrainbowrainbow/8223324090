@@ -315,7 +315,10 @@ test('Park schedule deadlines assign by profession and affect KPI once per perso
     const sharedProgress = () => loadParkScheduleTaskProgress(db, sharedManual);
     assert.equal((await sharedProgress()).complete, false);
     assert.equal(await filled(sharedManual.id), false);
+    // Migration 472 stores no rule; until the first save the code default is read and the evidence scope is kept.
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM park_schedule_task_rule_groups')).rows[0].n, 0);
     const seeded = await loadParkScheduleRule(db, 'event_genix');
+    assert.equal(seeded.updatedAt, null);
     const withWaiters = (rule, patch) => ({ ...rule, ...patch,
         groups: rule.groups.map(group => (group.key === 'waiters' ? { ...group, required: patch.waitersRequired } : group)) });
     const optional = await saveParkScheduleRule(db, withWaiters(seeded, { waitersRequired: false }), { actor: firstAdmin });
@@ -324,7 +327,9 @@ test('Park schedule deadlines assign by profession and affect KPI once per perso
     assert.equal(optionalProgress.complete, true);
     assert.deepEqual(optionalProgress.optionalLabels, ['офіціанти']);
     assert.equal(await filled(sharedManual.id), true);
-    await assert.rejects(saveParkScheduleRule(db, withWaiters(seeded, { waitersRequired: true }), { actor: firstAdmin }),
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM park_schedule_task_rule_groups')).rows[0].n, 11);
+    const stale = { ...withWaiters(optional, { waitersRequired: true }), updatedAt: '2000-01-01T00:00:00.000Z' };
+    await assert.rejects(saveParkScheduleRule(db, stale, { actor: firstAdmin }),
         { code: 'PARK_SCHEDULE_RULE_CHANGED' });
 
     // A disabled rule creates nothing; the stored creation day decides the window.

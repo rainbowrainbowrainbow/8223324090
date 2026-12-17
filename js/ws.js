@@ -419,7 +419,7 @@ var ParkWS = (function () {
                 var isOwnChatMsg = !!(chatMsgOwn && me && me.id != null && String(chatMsgOwn.userId) === String(me.id));
                 var chatMsgChannelId = message.payload && (message.payload.channelId != null
                     ? message.payload.channelId : (chatMsgOwn && chatMsgOwn.channelId));
-                if (window.location.pathname !== '/chat' && !isOwnChatMsg) {
+                if (!_isChatPagePath(window.location.pathname) && !isOwnChatMsg) {
                     _incrementChatBadge(chatMsgChannelId);
                     var chatMsg = message.payload && message.payload.message;
                     var chatMsgMuted = chatMsgChannelId != null && _chatState.muted.has(String(chatMsgChannelId));
@@ -933,6 +933,12 @@ var ParkWS = (function () {
                 _chatBadgeContext = null;
                 _setChatBadge(null, 'Не вдалося завантажити лічильник чату.');
             });
+    }
+
+    // The chat page is served at /chat and, as a static file, at /chat.html (push links use it).
+    function _isChatPagePath(pathname) {
+        var p = String(pathname || '').toLowerCase().replace(/\/+$/, '');
+        return p === '/chat' || p === '/chat.html';
     }
 
     function _incrementChatBadge(channelId) {

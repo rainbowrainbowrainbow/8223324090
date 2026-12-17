@@ -997,7 +997,7 @@ async function initProfilePage() {
     isOwnProfile = viewUserId === currentUserId;
     const authenticatedProfileUser = typeof AppState !== 'undefined' ? AppState.currentUser : null;
     if (isOwnProfile && authenticatedProfileUser?.accessContext && authenticatedProfileUser.accessContext.status !== 'ready') {
-        document.getElementById('main-content').innerHTML = '<div class="profile-page"><section class="profile-work-panel"><h1>Ваш акаунт</h1><p>Оберіть доступний бізнес, щоб відкрити робочий профіль. Якщо доступу немає, зверніться до власника організації.</p><div class="profile-avatar-action-row"><a href="/" class="profile-settings-primary">Вибрати бізнес</a><button type="button" onclick="window.location.reload()">Перевірити доступ</button><button type="button" onclick="logout()">Вийти</button></div></section></div>';
+        document.getElementById('main-content').innerHTML = '<div class="profile-page"><section class="profile-work-panel"><h1>Ваш акаунт</h1><p>Оберіть доступний бізнес, щоб відкрити робочий профіль. Якщо доступу немає, зверніться до власника організації.</p><div class="profile-avatar-action-row"><a href="/" class="profile-settings-primary">Вибрати бізнес</a><button type="button" onclick="window.location.reload()">Перевірити доступ</button><button type="button" onclick="profileSignOut()">Вийти</button></div></section></div>';
         if (canOpenOrganizationSettings(authenticatedProfileUser)) {
             const actions = document.querySelector('#main-content .profile-avatar-action-row');
             const button = document.createElement('button');
@@ -2037,10 +2037,21 @@ async function openProfilePasswordModal() {
     await refreshProfileSecurityPanel();
 }
 
+// Sign-out from a profile button: warns first about unsent chat messages (js/auth.js).
+function profileSignOut() {
+    if (typeof requestLogout === 'function') return requestLogout();
+    return logout();
+}
+
 async function revokeProfileSessions() {
     let confirmed = false;
+    // The server ends the sessions before sign-out, so the unsent warning is part of this confirmation.
+    const unsentChat = typeof readUnsentChatCount === 'function' ? readUnsentChatCount() : 0;
+    const unsentNote = unsentChat > 0
+        ? ' Також зникнуть ' + unsentChat + ' невідправлених повідомлень у чаті з цього пристрою.'
+        : '';
     if (typeof confirmModal === 'function') {
-        confirmed = await confirmModal('Завершити всі активні сесії? Поточний пристрій теж вийде з CRM.', {
+        confirmed = await confirmModal('Завершити всі активні сесії? Поточний пристрій теж вийде з CRM.' + unsentNote, {
             type: 'danger',
             okText: 'Завершити сесії',
             cancelText: 'Скасувати'

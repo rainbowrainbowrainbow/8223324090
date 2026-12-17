@@ -36,9 +36,12 @@ no production permission beyond `AGENTS.md`.
 
 **Work in progress**
 
-- At most three chats write code at the same time. Reading, research and review do not count.
-- When five branches are ready and waiting for a release, start no new coding task:
-  finish what is open, and save new requests as cards in `D:\Codex\EventGenix\BACKLOG\`.
+- At most five chats write code at the same time. Reading, research and review do not count.
+- Development does not wait for releases. Five ready branches are a signal to propose a
+  release to the owner, not a reason to stop coding.
+- A large pack has one lead chat. It merges its Yellow branches into one branch per wave,
+  which counts as one in the queue. Red work stays on its own branch.
+- Save requests that nobody starts now as cards in `D:\Codex\EventGenix\BACKLOG\`.
 - A task starts from a card with a "done when" line (the `task-card` skill writes it).
 
 **Releases**

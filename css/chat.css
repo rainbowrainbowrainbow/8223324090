@@ -5889,3 +5889,18 @@ body.dark-mode .chat-gif-search {
 .chat-info-panel--solo .chat-info-tabs {
     display: none;
 }
+
+/* Stream D: KPI reminder card action */
+.chat-task-reminder { margin-top: 8px; }
+.chat-task-reminder-open {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 16px;
+    border-radius: 10px;
+    background: var(--primary, #6366f1);
+    color: #fff;
+    font-weight: 600;
+    text-decoration: none;
+}
+.chat-task-reminder-open:focus-visible { outline: 2px solid var(--primary, #6366f1); outline-offset: 2px; }

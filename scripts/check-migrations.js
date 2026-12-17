@@ -19,6 +19,9 @@ const LEGACY_DUPLICATES = new Map([
 ]);
 
 const LEGACY_GAPS = new Set([55, 56, 57, 58, 59, 69, 70, 84, 85]);
+// Chat + PWA package 2: 473-474 are schedule wave 2 and streams A/E, 475-477 belong to other branches (e.g. the schedule red branch), stream G keeps 478, stream D uses 479-481. A gap here is
+// allowed while those branches are not merged yet; a file with this number is fine too.
+const PACKAGE2_RESERVED_GAPS = new Set([473, 474, 475, 476, 477, 478]);
 const RESERVED_MIGRATIONS = new Map([
     [428, '428_telegram_control_completion.sql'],
     [429, '429_freelance_cancellation_block_attendance.sql'],
@@ -170,7 +173,7 @@ const missing = [];
 for (let n = numbers[0]; n <= numbers[numbers.length - 1]; n += 1) {
     if (!byNumber.has(n)) missing.push(n);
 }
-const unexpectedMissing = missing.filter(n => !LEGACY_GAPS.has(n) && !RESERVED_MIGRATIONS.has(n));
+const unexpectedMissing = missing.filter(n => !LEGACY_GAPS.has(n) && !PACKAGE2_RESERVED_GAPS.has(n) && !RESERVED_MIGRATIONS.has(n));
 if (unexpectedMissing.length > 0) {
     failures.push(`missing migration numbers must be documented: ${unexpectedMissing.map(n => String(n).padStart(3, '0')).join(', ')}`);
 }

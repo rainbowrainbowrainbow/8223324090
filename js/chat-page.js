@@ -3089,7 +3089,41 @@
         }) || null;
     }
 
+    var _taskFromMsgBusy = {};
+
+    // The server keeps one task per message and creator. Here we only
+    // stop a second press while the check runs and tell the person when the task already exists.
+    async function _existingTaskForMessage(msg) {
+        if (!msg || !msg.id) return null;
+        try {
+            var info = await _api('GET', '/messages/' + encodeURIComponent(msg.id) + '/task-source');
+            return info && info.task ? info.task : null;
+        } catch (_) {
+            return null;
+        }
+    }
+
     async function _createAITaskFromMsg(msg, element) {
+        if (msg && msg.id) {
+            if (_taskFromMsgBusy[msg.id]) return;
+            _taskFromMsgBusy[msg.id] = true;
+            try {
+                var existing = await _existingTaskForMessage(msg);
+                if (existing) {
+                    var who = existing.ownerName ? ' · ' + existing.ownerName : '';
+                    if (typeof showNotification === 'function') showNotification('Задачу з цього повідомлення вже створено' + who, 'info');
+                    return;
+                }
+                await _openTaskComposerFromMsg(msg, element);
+            } finally {
+                delete _taskFromMsgBusy[msg.id];
+            }
+            return;
+        }
+        return _openTaskComposerFromMsg(msg, element);
+    }
+
+    async function _openTaskComposerFromMsg(msg, element) {
         const content = element?.querySelector('.chat-bubble-content')?.textContent.trim() || msg.content || '';
         const author = msg.displayName || msg.username || '';
         const owners = await _loadTaskOwnerCandidates();
@@ -4477,6 +4511,18 @@
                 '</div>';
         }
 
+        // Stream D: KPI reminder card. The open link re-reads the task state on the target page
+        // (a finished task shows «Вже виконано», never a repeated button).
+        var taskReminderHtml = '';
+        if (msg.metadata && msg.metadata.taskReminder && !msg.deletedAt) {
+            var tr = msg.metadata.taskReminder;
+            var trUrl = typeof tr.url === 'string' && tr.url.indexOf('/profile?') === 0 ? tr.url : '';
+            taskReminderHtml =
+                '<div class="chat-task-reminder">' +
+                (trUrl ? '<a class="chat-task-reminder-open" href="' + _esc(trUrl) + '">Відкрити чек-лист</a>' : '') +
+                '</div>';
+        }
+
         // v33.7.0: Important message class
         var importantClass = msg.isImportant ? ' important' : '';
 
@@ -4498,6 +4544,7 @@
                 _renderFileAttachment(msg) +
                 (hideContent ? '' : '<div class="chat-bubble-content">' + content + '</div>') +
                 bookingPreviewHtml +
+                taskReminderHtml +
                 _renderLinkPreview(msg) +
                 _renderGuardianActions(msg) +
                 (msg.threadReplyCount > 0 ? '<button class="chat-thread-badge" data-thread-id="' + msg.id + '">' + msg.threadReplyCount + ' відп.</button>' : '') +

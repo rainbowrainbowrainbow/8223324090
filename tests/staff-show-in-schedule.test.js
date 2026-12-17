@@ -85,3 +85,18 @@ test('the HR card saves the switch through the full profile lane only', () => {
     assert.match(core, /'#editTelegramId', '#editTelegramUsername', '#editShowInSchedule'/);
     assert.match(core, /showInSchedule\.checked = s\.show_in_schedule !== false;/);
 });
+
+test('Г29: park projections keep show_in_schedule so the schedule and card see the switch', () => {
+    const { projectParkStaffSchedulePayload } = require('../services/parkStaffScheduleProjection');
+    const { projectParkHrStaffCardPayload } = require('../services/parkHrStaffCardRead');
+    const roster = projectParkStaffSchedulePayload('staff', '/', {
+        success: true, data: [{ id: 7, name: 'QA', show_in_schedule: false, hourly_rate: 999 }]
+    }, { method: 'GET', includePayroll: false });
+    const rosterRow = (roster.data || [])[0];
+    assert.equal(rosterRow.show_in_schedule, false);
+    assert.equal(Object.hasOwn(rosterRow, 'hourly_rate'), false);
+    const list = projectParkHrStaffCardPayload('/staff', { success: true, data: [{ id: 7, show_in_schedule: false }] });
+    assert.equal(list.data[0].show_in_schedule, false);
+    const detail = projectParkHrStaffCardPayload('/staff/7', { success: true, data: { id: 7, show_in_schedule: false } });
+    assert.equal(detail.data.show_in_schedule, false);
+});

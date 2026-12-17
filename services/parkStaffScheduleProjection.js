@@ -9,7 +9,8 @@ const DISPLAY_FIELDS = [
 const ROSTER_FIELDS = [
     'id', 'name', 'display_name', 'department', 'position', 'role', 'role_type', 'secondary_professions',
     'professions', 'company_structure_node_id', 'photo_url', 'profile_avatar_url', 'color', 'is_active', 'is_freelance',
-    'hr_pool_status', 'termination_date', 'has_account', 'has_face_descriptor', 'card_source', ...DISPLAY_FIELDS
+    'hr_pool_status', 'termination_date', 'has_account', 'has_face_descriptor', 'card_source', 'show_in_schedule',
+    ...DISPLAY_FIELDS
 ];
 const SCHEDULE_FIELDS = [
     'id', 'staff_id', 'date', 'status', 'shift_start', 'shift_end', 'note', 'profession_key', 'break_minutes',

@@ -1672,7 +1672,7 @@ checkPage('staff.html', (doc, html) => {
     check('Staff employee cells are keyboard accessible links', staffCode.includes('role="link"') && staffCode.includes("e.key !== 'Enter'") && staffCode.includes("e.key !== ' '"));
     check('Staff employee cells have profile affordance styling', staffPagesCss.includes('.emp-cell:hover') && staffPagesCss.includes('.emp-cell:focus-visible'));
     check('Staff schedule exposes managed replacement controls and state', staffScheduleShellCode.includes('id="schReplaceBtn"') && staffScheduleShellCode.includes('id="schClearReplacementBtn"') && staffScheduleShellCode.includes('id="schReplacementDetails"') && staffCode.includes('async function replaceScheduleEntry') && staffCode.includes('async function clearScheduleReplacement') && staffCode.includes('function scheduleReplacementCandidates') && staffCode.includes('sch-replacement-badge') && staffPagesCss.includes('.sch-cell.is-replacement') && staffPagesCss.includes('.sch-replacement-details[hidden]'));
-    check('Staff schedule checks eligibility for rows, replacement preview and writes, fill, and attendance', staffCode.includes('function isScheduleableStaffForUi') && staffCode.includes('function scheduleableStaffErrorMessage') && staffCode.includes('StaffState.staff = scheduleableStaffForUi(data.data || [])') && staffCode.includes('function scheduleVisibleStaff(staffList = StaffState.staff)') && htmlContains('routes/staff.js', 'validateStaffScheduleabilityCardForDate(cards.get(id), date).ok') && htmlContains('routes/staff.js', 'validateScheduleWriteStaff(client, replacementStaffId, date') && staffCode.includes('targetStaff = uniqueScheduleStaffById(scheduleableStaffForUi(targetStaff));') && staffCode.includes("action === 'clock-in' && staff && !isScheduleableStaffForUi(staff, todayStr())") && staffCode.includes("scheduleableStaffErrorMessage(result, 'Помилка збереження')") && staffCode.includes("if (!result.success) throw new Error(result.error || 'Не вдалося зберегти заміну.');"));
+    check('Staff schedule checks eligibility for rows, replacement preview and writes, fill, and attendance', staffCode.includes('function isScheduleableStaffForUi') && staffCode.includes('function scheduleableStaffErrorMessage') && staffCode.includes('StaffState.staff = scheduleableStaffForUi(data.data || [])') && staffCode.includes('function scheduleVisibleStaff(staffList = StaffState.staff)') && htmlContains('routes/staff.js', 'validateStaffScheduleabilityCardForDate(cards.get(id), date).ok') && htmlContains('routes/staff.js', 'validateScheduleWriteStaff(client, replacementStaffId, date') && staffCode.includes('targetStaff = uniqueScheduleStaffById(scheduleableStaffForUi(targetStaff));') && staffCode.includes("scheduleableStaffErrorMessage(result, 'Помилка збереження')") && staffCode.includes("if (!result.success) throw new Error(result.error || 'Не вдалося зберегти заміну.');"));
     const staffPulseTabs = [...staffPulseDoc.querySelectorAll('.staff-pulse-tab')];
     const pulseSwitcherLightTokenBlock = sourceBlock(staffPagesCss, ':where(.hr-nav--pulse, .staff-pulse-nav) {', '.hr-nav--pulse {');
     const pulseSwitcherDarkTokenBlock = sourceBlock(staffPagesCss, 'body.dark-mode :where(.hr-nav--pulse, .staff-pulse-nav),', '/* v0.73.52: /staff keeps HR Pulse navigation');
@@ -2009,7 +2009,7 @@ checkPage('staff.html', (doc, html) => {
         && staffScheduleEmpRowBlock.includes('const cellAriaLabel = scheduleCellAriaLabel')
         && staffScheduleEmpRowBlock.includes('role="button" tabindex="0" aria-label="${escapeHtml(cellAriaLabel)}"')
         && staffScheduleCellActivationBlock.includes('function scheduleCellFromEvent')
-        && staffScheduleCellActivationBlock.includes("target.closest('button, a, input, select, textarea, [data-health-detail], [data-attendance-action]')")
+        && staffScheduleCellActivationBlock.includes("target.closest('button, a, input, select, textarea, [data-health-detail]')")
         && staffScheduleCellActivationBlock.includes('function bindScheduleCellActivation')
         && staffScheduleCellActivationBlock.includes("tbody.addEventListener('keydown'")
         && staffScheduleCellActivationBlock.includes("event.key !== 'Enter' && event.key !== ' '")
@@ -2179,10 +2179,10 @@ checkPage('staff.html', (doc, html) => {
         && staffCode.includes('const STAFF_SCHEDULE_LONG_RANGE_DAYS = 16')
         && staffCode.includes('const STAFF_SCHEDULE_LAYOUT = {')
         && staffCode.includes('desktop: { minWidth: 900, stickyColumn: 240, dayColumn: 144 }')
-        && staffCode.includes('mobile: { minWidth: 900, stickyColumn: 176, dayColumn: 128 }')
+        && staffCode.includes('mobile: { minWidth: 900, stickyColumn: 192, dayColumn: 128 }')
         && staffCode.includes('fullRange: {')
         && staffCode.includes('desktop: { minWidth: 900, stickyColumn: 220, dayColumn: 30 }')
-        && staffCode.includes('mobile: { minWidth: 900, stickyColumn: 160, dayColumn: 42 }')
+        && staffCode.includes('mobile: { minWidth: 900, stickyColumn: 192, dayColumn: 42 }')
         && staffCode.includes('function syncScheduleRangeLayout')
         && staffCode.includes("wrapper.classList.toggle('is-long-range', longRange)")
         && staffCode.includes("wrapper.classList.toggle('is-full-range', fullRange)")
@@ -2990,6 +2990,8 @@ const pagesWithLogoutButton = htmlFiles
     .map(file => ({ file, html: fs.readFileSync(path.join(ROOT, file), 'utf8') }))
     .filter(page => /id=["']logoutBtn["']/.test(page.html));
 const nonAuthJsLogoutOwners = walkFiles(path.join(ROOT, 'js'), file => file.endsWith('.js') && path.basename(file) !== 'auth.js')
+    // staff-schedule-shell.js only lists a «Ще» menu item that forwards the click to the shared button.
+    .filter(file => path.basename(file) !== 'staff-schedule-shell.js')
     .filter(file => fs.readFileSync(file, 'utf8').includes('logoutBtn'));
 const inlineLogoutOwners = pagesWithLogoutButton.filter(page => (
     getInlineScripts(page.html).some(code => code.includes('logoutBtn') && code.includes('addEventListener'))

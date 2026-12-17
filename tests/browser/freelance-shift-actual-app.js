@@ -273,8 +273,20 @@ async function run() {
         const openStandaloneScheduleControls = async currentPage => {
             if (new URL(currentPage.url()).pathname !== '/staff' || currentPage.viewportSize().width > 700) return;
             await currentPage.waitForFunction(() => document.querySelector('#staffScheduleShell')?.hasAttribute('data-mobile-schedule'));
-            const team = currentPage.locator('#staffOpenTeamSchedule');
-            if (await team.isVisible()) await team.click();
+        };
+
+        // Г7: phones open on the team table; the day list needs an explicit tap.
+        const showDayListLayout = async currentPage => {
+            const dayButton = currentPage.locator('#scheduleDisplayMode [data-layout="day"]');
+            if (await dayButton.isVisible() && !await currentPage.locator('#scheduleDayList').isVisible()) await dayButton.click();
+        };
+
+        // Г2: the phone search row is folded behind a header button until opened.
+        const fillScheduleSearch = async (currentPage, value) => {
+            const field = currentPage.locator('#scheduleStaffSearch');
+            const toggle = currentPage.locator('#scheduleSearchToggle');
+            if (await toggle.isVisible() && !await field.isVisible()) await toggle.dispatchEvent('click');
+            await field.fill(value);
         };
 
         const openSchedule = async (workDate = date, route = '/staff') => {
@@ -484,6 +496,7 @@ async function run() {
             await page.reload();
             await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
             await openStandaloneScheduleControls(page);
+            await showDayListLayout(page);
             const dayList = page.locator('#scheduleDayList');
             await dayList.waitFor();
             await clickScheduleDept(page, 'reception');
@@ -495,8 +508,8 @@ async function run() {
             }
             await dayList.locator('[data-day-strip] [data-day="' + saturday + '"]').click();
             const receptionRow = dayList.locator('[data-day-staff="' + desk.id + '"]');
-            // C1 day list: name first, then «Рецепція · план 16:00–20:00» on its own line.
-            assert.match(await receptionRow.innerText(), /Оля[\s\S]*план 16:00–20:00/);
+            // C1 day list: name first, then «Рецепція · план 16–20» on its own line.
+            assert.match(await receptionRow.innerText(), /Оля[\s\S]*план 16–20/);
             await receptionRow.scrollIntoViewIfNeeded();
             await page.screenshot({path:path.join(out,'admin-saturday-reception-390.png')});
             await receptionRow.press('Enter');
@@ -857,7 +870,7 @@ async function run() {
         if (process.env.FREELANCE_FIRST_DATE_ONLY === '1') {
             stage = 'first-date validation from an empty department';
             await openSchedule(date, '/hr#schedule');
-            await page.locator('#scheduleStaffSearch').fill('Unmatched synthetic search');
+            await fillScheduleSearch(page, 'Unmatched synthetic search');
             await setWidth(320);
             await assertFits();
             await verifyInvalidFirstDate(date);
@@ -1101,7 +1114,10 @@ async function run() {
                 await managerPage.goto(new URL('/hr#schedule', base).href);
                 await managerPage.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
                 const searchRoster = managerPage.locator('#scheduleStaffSearch');
+                const searchToggle = managerPage.locator('#scheduleSearchToggle');
+                if (await searchToggle.isVisible() && !await searchRoster.isVisible()) await searchToggle.dispatchEvent('click');
                 await searchRoster.waitFor();
+                await showDayListLayout(managerPage);
                 await clickScheduleDept(managerPage, 'animators');
                 const dayList = managerPage.locator('#scheduleDayList');
                 const dates = dayList.locator('[data-day-strip] [data-day]');
@@ -1131,13 +1147,16 @@ async function run() {
                 const managerPlan = JSON.parse(savedBody).data;
                 await managerPage.reload();
                 await managerPage.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
+                // Г7: a reload on a phone returns to the team table with the search folded.
+                if (await searchToggle.isVisible() && !await searchRoster.isVisible()) await searchToggle.dispatchEvent('click');
+                await showDayListLayout(managerPage);
                 await clickScheduleDept(managerPage, 'animators');
                 await searchRoster.fill('');
                 await dayList.locator('[data-day-strip] [data-day="' + managerDate + '"]').click();
                 if (await group.count() && !await group.evaluate(node => node.open)) await group.locator('summary').click();
                 const assignedRow = dayList.locator('[data-day-staff="' + reserve.id + '"]');
                 await assignedRow.waitFor();
-                assert.match(await assignedRow.innerText(), /18:00–19:00.*Фріланс/);
+                assert.match(await assignedRow.innerText(), /18–19.*Фріланс/);
                 await assignedRow.press('Enter');
                 await managerPage.locator('#scheduleFreelanceCard [data-card-edit]').click();
                 const reserveEditor = managerPage.locator('#scheduleFreelanceStaffDialog[open]');
@@ -1214,10 +1233,10 @@ async function run() {
         await clickScheduleDept(page, 'animators');
         const trampolineRow = page.locator('#scheduleFreelance-trampoline');
         await setScheduleWorkMode(page, 'all');
-        await page.locator('#scheduleStaffSearch').fill(trampolineReserve.name);
+        await fillScheduleSearch(page, trampolineReserve.name);
         assert.equal(await page.locator('#scheduleBody [data-schedule-staff-row]').count(), 0);
         await emptyAdd.waitFor();
-        await page.locator('#scheduleStaffSearch').fill('');
+        await fillScheduleSearch(page, '');
         await clickScheduleDept(page, 'trampoline');
         await setWidth(320);
         await assertFits();
@@ -1234,7 +1253,7 @@ async function run() {
         await clickScheduleDept(page, 'trampoline');
         const trampolineRecord = trampolineRow.getByRole('button', { name: new RegExp(trampolineReserve.name) });
         await trampolineRecord.waitFor();
-        assert.match(await trampolineRecord.textContent(), /12:00–14:00/);
+        assert.match(await trampolineRecord.textContent(), /12–14/);
         await page.locator('#scheduleRangeState').waitFor({ state: 'hidden' });
         await page.screenshot({ path: path.join(out, 'freelance-trampoline-320.png'), animations: 'disabled' });
         stage = 'return from pay conditions to the reserve draft';
@@ -1268,7 +1287,7 @@ async function run() {
         else await trampolineToggle.focus();
         assert.equal(await trampolineToggle.evaluate(button => button === document.activeElement), true);
         await trampolineRecord.waitFor();
-        assert.match(await trampolineRecord.textContent(), /12:00–14:00/);
+        assert.match(await trampolineRecord.textContent(), /12–14/);
         await setWidth(1440);
         await setScheduleWorkMode(page, 'all');
 
@@ -2003,6 +2022,7 @@ async function run() {
                 throw error;
             });
             await openStandaloneScheduleControls(readerPage);
+            await showDayListLayout(readerPage);
             if (await readerPage.locator('#weekLabel').getAttribute('aria-expanded') === 'false') await readerPage.locator('#weekLabel').click();
             await readerPage.locator('#scheduleDateFrom').fill(date);
             await readerPage.locator('#scheduleDateTo').fill(date);
@@ -2019,7 +2039,7 @@ async function run() {
             await readerPage.locator('#scheduleFiltersBtn').click();
             await readerPage.locator('#scheduleWorkModeFilter').selectOption('freelance');
             await readerPage.locator('#scheduleFiltersPanel [data-schedule-popover-close]').click();
-            await readerPage.locator('#scheduleStaffSearch').fill('No matching synthetic employees');
+            await fillScheduleSearch(readerPage, 'No matching synthetic employees');
             assert.equal(await readerPage.locator('#scheduleAddFreelanceBtn').isVisible(), false);
             await readerPage.locator('#scheduleMoreBtn').click();
             assert.equal(await readerPage.locator('#copyWeekBtn').isVisible(), false);
@@ -2042,7 +2062,7 @@ async function run() {
         await page.locator('#printBtn').waitFor();
         await page.locator('#scheduleMoreBtn').click();
         await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
-        await page.locator('#scheduleStaffSearch').fill(staffName);
+        await fillScheduleSearch(page, staffName);
         // The isolated app can show a reconnect toast over the command bar.
         await page.locator('#hrStaffScheduleShell .staff-schedule-command-bar').screenshot({
             path: path.join(out, 'schedule-hr-320.png'), animations: 'disabled',
@@ -2349,12 +2369,12 @@ async function run() {
 
         await clickScheduleDept(page, 'animators');
         await setScheduleWorkMode(page, 'regular');
-        await page.locator('#scheduleStaffSearch').fill(staffName);
+        await fillScheduleSearch(page, staffName);
         await todayTab.click();
         await prepareToday();
         await historicalLink.press('Enter');
         await page.waitForFunction(() => document.activeElement?.dataset.freelanceStaff
-            && document.activeElement.textContent.includes('09:00–10:00'));
+            && /09(:00)?–10(:00)?/.test(document.activeElement.textContent));
         assert.equal(await firstBlock.evaluate(button => button === document.activeElement), true);
         assert.equal(await firstBlock.getAttribute('data-freelance-date'), reviewDate);
         assert.equal(await page.locator('[data-schedule-group-toggle="trampoline"]').getAttribute('aria-expanded'), 'true');
@@ -2385,7 +2405,7 @@ async function run() {
         assert.equal(removed.status, 200, await removed.text());
         await historicalLink.click();
         await page.getByText('Фріланс-вихід на цю дату більше недоступний або його видалено.').waitFor();
-        await page.locator('#scheduleStaffSearch').fill('');
+        await fillScheduleSearch(page, '');
         await setScheduleWorkMode(page, 'all');
         await page.locator('#hrNav [data-tab="today"]').click();
         await page.waitForFunction(() => Boolean(document.getElementById('todayDayToday')?.onclick));

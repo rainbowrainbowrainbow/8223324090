@@ -16,11 +16,7 @@
             : '';
 
         return `
-            ${includePulseNav ? `<section id="staffTeamSchedule" aria-labelledby="staffTeamScheduleTitle">
-                <div class="staff-mobile-team-heading">
-                    <h2 id="staffTeamScheduleTitle" tabindex="-1">Графік команди</h2>
-                    <button type="button" id="staffOpenPersonalSchedule" class="btn-page-secondary">‹ Моя зміна</button>
-                </div>` : ''}
+            ${includePulseNav ? `<section id="staffTeamSchedule" aria-label="Графік команди">` : ''}
             ${nav}
             <h2 class="staff-schedule-table-caption">Графік роботи</h2>
 
@@ -38,10 +34,13 @@
                             <button type="button" data-layout="day" aria-pressed="false" title="Зміни за один день списком"><span class="schedule-layout-icon" aria-hidden="true">☰</span><span class="schedule-toolbar-label">Список</span></button>
                             <button type="button" data-layout="week" aria-pressed="true" title="Таблиця за весь період"><span class="schedule-layout-icon" aria-hidden="true">▦</span><span class="schedule-toolbar-label">Таблиця</span></button>
                         </div>
+                        <button type="button" id="scheduleSearchToggle" class="schedule-toolbar-button schedule-search-toggle" aria-label="Пошук працівника" aria-expanded="false"><span aria-hidden="true">🔍</span></button>
                         <div class="staff-schedule-search-row" role="search" aria-label="Пошук співробітників у графіку">
                             <input type="search" id="scheduleStaffSearch" class="staff-schedule-search" aria-label="Пошук співробітників у графіку" placeholder="Пошук працівника" autocomplete="off">
                         </div>
-                        <button type="button" id="scheduleFiltersBtn" class="schedule-toolbar-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="scheduleFiltersPanel">Фільтри<span id="scheduleFiltersCount" class="schedule-filters-count" hidden></span></button>
+                        <button type="button" id="scheduleFiltersBtn" class="schedule-toolbar-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="scheduleFiltersPanel" title="Фільтри"><span class="schedule-filters-icon" aria-hidden="true"></span><span class="schedule-filters-text">Фільтри</span><span id="scheduleFiltersCount" class="schedule-filters-count" hidden></span></button>
+                        <button type="button" id="scheduleLegendBtn" class="schedule-toolbar-button schedule-legend-trigger" data-schedule-legend aria-haspopup="dialog" aria-label="Позначення в графіку" title="Позначення в графіку"><span class="schedule-legend-icon" aria-hidden="true">?</span><span class="schedule-toolbar-label">Позначення</span></button>
+                        <button type="button" id="scheduleToggleAllGroupsBtn" class="schedule-toolbar-button schedule-groups-toggle-btn" data-schedule-groups-toggle title="Розгорнути / згорнути всі відділи" hidden><span class="schedule-groups-icon" aria-hidden="true">⇅</span><span class="schedule-toolbar-label">Розгорнути всі</span></button>
                         <div id="scheduleStaffFilterInfo" class="staff-schedule-filter-info" aria-live="polite"></div>
                         <button type="button" id="scheduleMyRowBtn" class="schedule-toolbar-button" aria-controls="scheduleWrapper" hidden disabled>Мій рядок</button>
                         <button type="button" id="scheduleAddFreelanceBtn" class="btn-page-primary schedule-add-freelance" aria-haspopup="dialog" aria-label="Додати зміну" hidden><span aria-hidden="true">+</span><span class="schedule-toolbar-label">Додати зміну</span></button>
@@ -50,11 +49,16 @@
                             <div id="scheduleMoreMenu" class="schedule-more-menu" role="menu" aria-label="Ще дії графіка" hidden>
                                 <button type="button" role="menuitem" class="schedule-more-phone" data-schedule-more-proxy="todayWeekBtn">До сьогодні</button>
                                 <button type="button" role="menuitem" class="schedule-more-phone" data-schedule-more-proxy="scheduleMyRowBtn" hidden>Мій рядок</button>
+                                <button type="button" role="menuitem" class="schedule-more-compact" data-schedule-marker-toggle aria-pressed="false" hidden>Маркер змін</button>
+                                <button type="button" role="menuitem" class="schedule-more-compact" data-schedule-more-proxy="scheduleLegendBtn">Позначення в графіку</button>
+                                <button type="button" role="menuitem" class="schedule-more-compact" data-schedule-more-proxy="scheduleToggleAllGroupsBtn" hidden>Розгорнути / згорнути всі відділи</button>
+                                <button type="button" role="menuitem" class="schedule-more-compact" data-schedule-more-proxy="logoutBtn">Вийти з CRM</button>
                                 <button type="button" role="menuitem" id="copyWeekBtn" class="staff-schedule-action-button" disabled aria-disabled="true">Копіювати тиждень<small data-copy-week-hint></small></button>
                                 <button type="button" role="menuitem" id="exportExcelBtn" class="staff-schedule-action-button" title="Експорт графіку в Excel" hidden disabled aria-disabled="true">Експорт у Excel<small>.xlsx</small></button>
                                 <button type="button" role="menuitem" id="printBtn" class="staff-schedule-action-button" title="Друк Excel-таблиці графіку" disabled aria-disabled="true">Друк</button>
                                 <button type="button" role="menuitem" id="scheduleOcrOpenBtn" class="staff-schedule-action-button" aria-haspopup="dialog" hidden>Розпізнати графік із фото<small>платно</small></button>
                                 <button type="button" role="menuitem" id="scheduleSubstitutionJournalBtn" class="staff-schedule-action-button" aria-haspopup="dialog" hidden>Журнал підмін<small>за період графіка</small></button>
+                                <button type="button" role="menuitem" id="scheduleAttendanceHelpBtn" class="staff-schedule-action-button" aria-haspopup="dialog">Як відмітити прихід і вихід</button>
                                 <a id="staffFreelanceFinanceLink" class="staff-schedule-action-button" href="/finance?mode=operations&amp;tab=freelance" hidden>Фріланс-розрахунки<small>Фінанси ↗</small></a>
                                 <div id="staffScheduleActions" class="schedule-more-section" data-schedule-more-section="view" role="none"></div>
                             </div>
@@ -107,19 +111,20 @@
             <div id="scheduleMarkerSlot" class="schedule-marker-slot">
                 <div id="scheduleMarkerBar" class="schedule-marker-bar" role="group" aria-labelledby="scheduleMarkerLabel" hidden>
                     <span id="scheduleMarkerLabel" class="schedule-marker-label">Маркер</span>
+                    <button type="button" class="schedule-marker-hint" data-marker-hint aria-expanded="false" aria-label="Що означають маркери" title="Що означають маркери">?</button>
                     <div class="schedule-marker-tools">
-                        <label class="schedule-marker-tool"><input type="radio" name="scheduleMarker" value="" checked><span>Звичайний клік</span></label>
-                        <label class="schedule-marker-tool" data-marker-kind="dayoff"><input type="radio" name="scheduleMarker" value="dayoff"><span>Вихідний</span></label>
-                        <label class="schedule-marker-tool" data-marker-kind="working"><input type="radio" name="scheduleMarker" value="typical"><span>Типова зміна</span></label>
-                        <label class="schedule-marker-tool" data-marker-kind="working"><input type="radio" name="scheduleMarker" value="custom"><span>Свій час…</span></label>
-                        <label class="schedule-marker-tool" data-marker-kind="vacation"><input type="radio" name="scheduleMarker" value="vacation"><span>Відпустка</span></label>
-                        <label class="schedule-marker-tool" data-marker-kind="sick"><input type="radio" name="scheduleMarker" value="sick"><span>Лікарняний</span></label>
+                        <label class="schedule-marker-tool"><input type="radio" name="scheduleMarker" value="" checked><span title="Звичайний клік"><i class="schedule-marker-icon" aria-hidden="true">↖</i><b class="schedule-marker-text">Звичайний клік</b></span></label>
+                        <label class="schedule-marker-tool" data-marker-kind="dayoff"><input type="radio" name="scheduleMarker" value="dayoff"><span title="Вихідний"><i class="schedule-marker-icon" aria-hidden="true">○</i><b class="schedule-marker-text">Вихідний</b></span></label>
+                        <label class="schedule-marker-tool" data-marker-kind="working"><input type="radio" name="scheduleMarker" value="typical"><span title="Типова зміна"><i class="schedule-marker-icon" aria-hidden="true">▣</i><b class="schedule-marker-text">Типова зміна</b></span></label>
+                        <label class="schedule-marker-tool" data-marker-kind="working"><input type="radio" name="scheduleMarker" value="custom"><span title="Свій час…"><i class="schedule-marker-icon" aria-hidden="true">◷</i><b class="schedule-marker-text">Свій час…</b></span></label>
+                        <label class="schedule-marker-tool" data-marker-kind="vacation"><input type="radio" name="scheduleMarker" value="vacation"><span title="Відпустка"><i class="schedule-marker-icon" aria-hidden="true">☂</i><b class="schedule-marker-text">Відпустка</b></span></label>
+                        <label class="schedule-marker-tool" data-marker-kind="sick"><input type="radio" name="scheduleMarker" value="sick"><span title="Лікарняний"><i class="schedule-marker-icon" aria-hidden="true">✚</i><b class="schedule-marker-text">Лікарняний</b></span></label>
                     </div>
                     <span class="schedule-marker-custom" data-marker-custom hidden>
                         <label>Початок <input type="text" inputmode="numeric" placeholder="гг:хх" autocomplete="off" spellcheck="false" data-plan-time data-marker-start></label>
                         <label>Завершення <input type="text" inputmode="numeric" placeholder="гг:хх" autocomplete="off" spellcheck="false" data-plan-time data-marker-end></label>
                     </span>
-                    <label class="schedule-marker-overwrite"><input type="checkbox" data-marker-overwrite> Перезаписувати зміни</label>
+                    <label class="schedule-marker-overwrite" title="Перезаписувати зміни"><input type="checkbox" data-marker-overwrite><i class="schedule-marker-icon" aria-hidden="true">⟳</i><span class="schedule-marker-text">Перезаписувати зміни</span></label>
                 </div>
                 <div class="schedule-marker-status" data-marker-status role="status" aria-live="polite" hidden>
                     <span data-marker-message></span>
@@ -307,6 +312,13 @@
                     <div id="managerAccountabilityPanel" class="manager-accountability-panel" aria-live="polite" hidden></div>
                 </section>
             </section>
+            <dialog id="scheduleAttendanceHelpDialog" class="schedule-legend-dialog" aria-labelledby="scheduleAttendanceHelpTitle">
+                <div class="schedule-legend-head">
+                    <h2 id="scheduleAttendanceHelpTitle">Як відмітити прихід і вихід</h2>
+                    <button type="button" class="schedule-legend-close" data-schedule-help-close aria-label="Закрити підказку">×</button>
+                </div>
+                <p>Попросіть відповідального за зміну відкрити «Event Genix Check-in» на робочому пристрої. На початку зміни перевірте напис «Режим: Check-in», після роботи — «Режим: Check-out». Станьте перед камерою й дочекайтеся підтвердження на екрані. Якщо відмітки немає, повідомте керівника зміни, щоб він звірив її в HR.</p>
+            </dialog>
             <dialog id="scheduleOcrDialog" class="schedule-freelance-dialog schedule-ocr-dialog" aria-labelledby="scheduleOcrDialogTitle">
             <div class="schedule-ocr-dialog-head">
                 <h2 id="scheduleOcrDialogTitle">Розпізнати графік із фото</h2>
@@ -339,14 +351,6 @@
             <section id="staffPersonalSchedule" class="staff-personal-schedule" aria-labelledby="staffPersonalScheduleTitle" hidden>
                 <h2 id="staffPersonalScheduleTitle">Моя зміна</h2>
                 <div id="staffPersonalScheduleContent" aria-live="polite"></div>
-                <button type="button" class="btn-page-secondary staff-mobile-team-toggle" id="staffOpenTeamSchedule" aria-controls="staffTeamSchedule" aria-expanded="false">Графік команди <span aria-hidden="true">›</span></button>
-                <details class="staff-shift-attendance-help">
-                    <summary>Як відмітити прихід і вихід</summary>
-                    <p>Попросіть відповідального за зміну відкрити «Event Genix Check-in» на робочому пристрої.
-                        На початку зміни перевірте напис «Режим: Check-in», після роботи — «Режим: Check-out».
-                        Станьте перед камерою й дочекайтеся підтвердження на екрані.
-                        Якщо відмітки немає, повідомте керівника зміни, щоб він звірив її в HR.</p>
-                </details>
             </section>` : ''}`;
     }
 

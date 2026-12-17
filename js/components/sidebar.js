@@ -4784,6 +4784,7 @@ const Sidebar = (() => {
             _setSidebarCollapsed(localStorage.getItem('pzp_sidebar_collapsed') === 'true', false);
         }
         const isMobileSidebar = () => document.body.classList.contains('timeline-phone-layout')
+            || document.body.classList.contains('staff-schedule-compact')
             || (window.matchMedia ? window.matchMedia('(max-width: 768px)').matches : window.innerWidth <= 768);
         const background = new Set();
         const setBackgroundInert = () => {

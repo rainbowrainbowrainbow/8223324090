@@ -250,7 +250,8 @@ async function run() {
                     await page.waitForURL(url => url.pathname === '/staff');
                     phase = 'schedule_loading';
                     await page.locator('#scheduleWrapper').waitFor({ state: 'visible' });
-                    await page.locator('#staffPersonalSchedule .staff-personal-shift').last().waitFor({ state: 'visible' });
+                    if (width >= 768) await page.locator('#staffPersonalSchedule .staff-personal-shift').last().waitFor({ state: 'visible' });
+                    else assert.equal(await page.locator('#staffPersonalSchedule').isVisible(), false);
                     if (width < 768) {
                         phase = 'mobile_drawer';
                         const toggle = page.locator('#sidebarToggle');

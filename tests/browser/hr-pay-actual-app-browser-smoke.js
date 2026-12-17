@@ -25,6 +25,12 @@ async function login(username,password) {
     const result=await request('/api/auth/login',null,{username,password},'POST');
     assert.equal(result.status,200); return result.body;
 }
+async function revealScheduleSearch(page) {
+    // Г2: on /staff phones the search row is folded behind the header search button.
+    const toggle = page.locator('#scheduleSearchToggle');
+    if (await toggle.isVisible() && !await page.locator('#scheduleStaffSearch').isVisible()) await toggle.dispatchEvent('click');
+}
+
 async function browserContext(browser,auth,viewport={width:1440,height:1000}) {
     const context=await browser.newContext({viewport,serviceWorkers:'block'});
     // Keep third-party telemetry out of synthetic payroll scenarios. Application
@@ -55,8 +61,6 @@ async function openPage(page,date,next) {
 
 async function openMobileScheduleControls(page) {
     await page.waitForFunction(() => document.querySelector('#staffScheduleShell')?.hasAttribute('data-mobile-schedule'));
-    const team = page.locator('#staffOpenTeamSchedule');
-    if (await team.isVisible()) await team.click();
     const week = page.locator('#scheduleDisplayMode [data-layout="week"]');
     if (await week.getAttribute('aria-pressed') !== 'true') await week.click();
     await page.locator('#scheduleWrapper table').waitFor({ state: 'visible' });
@@ -101,7 +105,7 @@ async function expandDayPeriod(page, index = 0) {
 }
 
 async function openCell(page,id,date) {
-    // Today's cell carries the «Прийшов» / «•••» buttons in its middle: open the editor from the corner.
+    // Open the editor from the cell corner.
     await page.locator(`.sch-cell[data-staff="${id}"][data-date="${date}"]`).first().click({ position: { x: 4, y: 4 } });
     const dayPlan = page.locator('#schModalOverlay.visible');
     const addShift = page.locator('#scheduleFreelanceStaffDialog[open] [data-full-day-editor]');
@@ -256,6 +260,7 @@ async function run() {
         await clickScheduleToday(page);
         await page.waitForFunction(()=>document.querySelector('#scheduleDataRegion')?.dataset.scheduleState==='ready');
         await selectScheduleDepartment(page, 'reception');
+        await revealScheduleSearch(page);
         await page.locator('#scheduleStaffSearch').fill('Synthetic pay '+stamp);
         await page.waitForFunction(()=>document.querySelector('#scheduleStaffFilterInfo')?.textContent?.startsWith('Показано 1 з '));
         await assertIsolatedVisibleScope({expandReception:true});
@@ -347,6 +352,7 @@ async function run() {
         await clickScheduleToday(page);assert.equal((await returnToSource).status(),200);
         await page.waitForFunction(()=>document.querySelector('#scheduleDataRegion')?.dataset.scheduleState==='ready');
         await selectScheduleDepartment(page, 'animators');
+        await revealScheduleSearch(page);
         await page.locator('#scheduleStaffSearch').fill('');
         await openCell(page,staffId,date);assert.match(await panel().innerText(),/260 грн/);
         // Keep a stale modal while a second authorized editor changes the same journal revision.
@@ -394,6 +400,7 @@ async function run() {
             await clickScheduleToday(page);
             await page.waitForFunction(() => document.querySelector('#scheduleDataRegion')?.dataset.scheduleState === 'ready');
             await selectScheduleDepartment(page, 'reception');
+            await revealScheduleSearch(page);
             await page.locator('#scheduleStaffSearch').fill('Synthetic pay ' + stamp);
             await page.waitForFunction(() => document.querySelector('#scheduleStaffFilterInfo')?.textContent?.startsWith('Показано 1 з '));
             await openScheduleMoreMenu(page);

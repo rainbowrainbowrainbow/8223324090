@@ -890,7 +890,6 @@ describe('staff schedule safety guards', () => {
         assert.match(staffPage, /function scheduleHealthFilteredStaff/);
         [
             'missing_account',
-            'missing_face_descriptor',
             'low_readiness',
             'partial_readiness',
             'staff_inactive',
@@ -1037,7 +1036,7 @@ describe('staff schedule safety guards', () => {
         ]);
 
         assert.match(html, /schedule-health-badge[^>]*is-critical/);
-        assert.match(html, /aria-label="Schedule health critical, 1 issue:/);
+        assert.match(html, /aria-label="Стан графіка: критично, проблем: 1\./);
         assert.match(html, /Profession mismatch/);
     });
 
@@ -1393,18 +1392,15 @@ describe('staff schedule safety guards', () => {
         assert.match(staffPage, /const range = arrival && leave \? `\$\{arrival\}–\$\{leave\}` : ''/);
         assert.match(staffPage, /const late = details\.isLate \? formatLatenessMinutes\(details\.lateMinutes, \{ plus: true \}\) : ''/);
         assert.doesNotMatch(renderEmpRowBlock, /attendanceClass|has-attendance-/);
-        assert.match(staffPage, /postAttendanceAction\(action, staffId\)/);
-        assert.match(staffPage, /\/api\/hr\/clock-in/);
-        assert.match(staffPage, /\/api\/hr\/clock-out/);
-        assert.match(staffPage, /\/api\/hr\/mark-absent/);
-        assert.match(staffPage, /data-attendance-action/);
+        assert.doesNotMatch(staffPage, /postAttendanceAction|\/api\/hr\/clock-(in|out)/); // Г22: the schedule only shows attendance, it does not mark it
+        assert.doesNotMatch(staffPage, /data-attendance-action|attendance-action-btn/); // Г22: no in-cell attendance buttons
         assert.match(staffPage, /event\.stopPropagation\(\)/);
         assert.match(staffPage, /renderScheduleAttendanceSummary\(dates, filtered\)/);
         assert.match(staffScheduleShell, /id="scheduleAttendanceSummary"/);
         assert.match(staffCss, /\.schedule-attendance-summary/);
         assert.match(staffCss, /\.sch-attendance\.is-late/);
         assert.match(staffCss, /\.sch-attendance\.is-absent/);
-        assert.match(staffCss, /\.attendance-action-btn/);
+        assert.doesNotMatch(staffCss, /\.attendance-action-btn/);
         assert.match(staffCss, /\.sch-cell\.has-attendance-late/);
     });
 
@@ -2581,7 +2577,6 @@ describe('staff schedule cell redesign (owner approval 2026-12-11)', () => {
         assert.equal(api.scheduleAttendanceDetails(shift('11:00', '20:00'), open, '2020-01-06').text, 'Не закрито · прийшов 10:41');
         const onBreak = { ...open, break_intervals: [{ startedAt: '2099-01-06T12:00:00+02:00' }] };
         assert.equal(api.scheduleAttendanceStatus(shift('11:00', '20:00'), onBreak, '2099-01-06'), 'on_break');
-        assert.match(staffPage, /No departure while a break is open/);
     });
 
     it('labels a night shift with the next weekday (A-43)', () => {

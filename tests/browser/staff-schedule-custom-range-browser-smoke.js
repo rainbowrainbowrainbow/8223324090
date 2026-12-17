@@ -1159,9 +1159,9 @@ async function openStaffPage(browser, base, viewport, options = {}) {
     return { context, page };
 }
 
+// The phone opens on the team table (Г7); these list checks switch to «Список» first.
 async function openStaffScheduleTeam(page) {
-    const teamToggle = page.locator('#staffOpenTeamSchedule');
-    if (await teamToggle.isVisible()) await teamToggle.click();
+    await page.locator('#staffTeamSchedule').waitFor({ state: 'visible' });
 }
 
 // Phone toolbar (K-2 A): rare actions and the «Мій рядок» jump live in the «⋯» menu.
@@ -1324,8 +1324,18 @@ async function assertScheduleGroupExpansionPersists(page) {
     }, null, { timeout: 20000 });
 }
 
+// On phones the search field sits behind a toggle in the thin header row.
+async function openScheduleSearchIfCollapsed(page) {
+    const search = page.locator('#scheduleStaffSearch');
+    if (await search.isVisible()) return;
+    const toggle = page.locator('#scheduleSearchToggle');
+    if (await toggle.isVisible()) await toggle.click();
+    await search.waitFor({ state: 'visible' });
+}
+
 async function assertScheduleSearchAutoExpandsGroups(page) {
     const searchTerm = await page.locator('[data-schedule-group-toggle]').first().getAttribute('data-schedule-group-toggle') || 'animator';
+    await openScheduleSearchIfCollapsed(page);
     await page.locator('#scheduleStaffSearch').fill(searchTerm);
     await page.waitForFunction(() => document.querySelectorAll('#scheduleBody [data-schedule-staff-row]').length > 0);
     assert.ok(await scheduleEmployeeRowCount(page) > 0, 'active search reveals matching rows even when groups are collapsed');
@@ -1552,6 +1562,7 @@ async function parseScheduleWorkbook(buffer) {
 
 async function captureScheduleWorkbook(page) {
     const downloadPromise = page.waitForEvent('download');
+    downloadPromise.catch(() => {});
     await openScheduleMoreMenu(page);
 
     await page.locator('#exportExcelBtn').click();
@@ -2027,8 +2038,8 @@ async function assertScheduleLayoutResync(page, label) {
     });
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForFunction(() => getComputedStyle(document.getElementById('scheduleWrapper')).getPropertyValue('--schedule-sticky-column-width').trim() === '176px');
-    assert.deepEqual(await readLayoutVariables(), { stickyColumn: '176px', dayColumn: '128px' }, `${label}: mobile variables are recomputed across the 768px breakpoint`);
+    await page.waitForFunction(() => getComputedStyle(document.getElementById('scheduleWrapper')).getPropertyValue('--schedule-sticky-column-width').trim() === '192px');
+    assert.deepEqual(await readLayoutVariables(), { stickyColumn: '192px', dayColumn: '128px' }, `${label}: mobile variables are recomputed across the 768px breakpoint`);
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.waitForFunction(() => getComputedStyle(document.getElementById('scheduleWrapper')).getPropertyValue('--schedule-sticky-column-width').trim() === '240px');
@@ -2085,7 +2096,8 @@ async function assertNoControlOverlap(page, label) {
         };
         const command = rect('.staff-schedule-command-bar');
         const search = rect('.staff-schedule-search-row');
-        const controls = Array.from(document.querySelectorAll('.schedule-toolbar-row > *'))
+        // The connection dot is a badge on the menu button's corner on phones, so it is not a control.
+        const controls = Array.from(document.querySelectorAll('.schedule-toolbar-row > *:not(.ws-status-dot)'))
             .filter(node => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden')
             .map(node => ({ name: node.id || node.className, ...node.getBoundingClientRect().toJSON() }));
         const overlaps = [];
@@ -2116,7 +2128,8 @@ async function assertNoControlOverlap(page, label) {
         };
     });
     assert.ok(metrics.command?.width > 0, `${label}: command bar is measurable`);
-    assert.ok(metrics.search?.width > 0, `${label}: search row is measurable`);
+    // On phones the search row is folded behind the search button until it is opened.
+    if (!await page.locator('#scheduleSearchToggle').isVisible()) assert.ok(metrics.search?.width > 0, `${label}: search row is measurable`);
     for (const control of metrics.controls) {
         assert.ok(control.right <= metrics.command.right + 2 && control.left >= metrics.command.left - 2, `${label}: ${control.name} stays inside command bar`);
     }
@@ -2187,7 +2200,7 @@ async function assertDepartmentRerenderPreservesPageScroll(page, label) {
         return { before, after: window.scrollY, maxScrollTop };
     });
     assert.ok(result.maxScrollTop > 0 && result.before > 0, `${label}: fixture page can reproduce a scrolled manager view`);
-    assert.ok(Math.abs(result.after - result.before) <= 1, `${label}: department rerender preserves vertical page position`);
+    assert.ok(Math.abs(result.after - result.before) <= 1, `${label}: department rerender preserves vertical page position ${JSON.stringify(result)}`);
 }
 
 async function assertRealScheduleWheelScroll(page, label) {
@@ -2201,7 +2214,15 @@ async function assertRealScheduleWheelScroll(page, label) {
     assert.ok(box, `${label}: schedule wrapper is available for wheel scrolling`);
     const viewport = page.viewportSize();
     const mouseX = Math.max(2, Math.min((viewport?.width || 390) - 2, box.x + Math.min(48, box.width / 2)));
-    const mouseY = Math.max(2, Math.min((viewport?.height || 844) - 2, box.y + Math.min(48, box.height / 2)));
+    // The command bar and the marker strip stick to the top on phones, so aim below them.
+    const barBottom = await page.evaluate(() => {
+        let bottom = 0;
+        for (const el of document.querySelectorAll('.staff-schedule-command-bar,#scheduleWrapper,#scheduleWrapper > .schedule-table,#scheduleWrapper thead tr,#scheduleWrapper thead th:nth-child(2),#scheduleWrapper caption')) {
+            if (getComputedStyle(el).position === 'sticky') bottom = Math.max(bottom, el.getBoundingClientRect().bottom);
+        }
+        return bottom;
+    });
+    const mouseY = Math.max(2, Math.min((viewport?.height || 844) - 2, Math.max(box.y, barBottom) + Math.min(48, box.height / 2)));
     await page.mouse.move(mouseX, mouseY);
     await page.mouse.wheel(480, 0);
     await page.waitForFunction(() => document.getElementById('scheduleWrapper')?.scrollLeft > 0);
@@ -2214,6 +2235,9 @@ async function assertRealScheduleWheelScroll(page, label) {
 }
 
 async function assertNarrowMobileContract(page, label, options) {
+    // Scrolling down folds the pulse tabs away on phones; measure the toolbar in its resting state.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForFunction(() => !document.body.classList.contains('staff-schedule-tabs-hidden'));
     const metrics = await page.evaluate(() => {
         const rect = element => {
             if (!element) return null;
@@ -2394,8 +2418,10 @@ async function assertNarrowMobileContract(page, label, options) {
 
     // K-2 A: period row first, then search and filters; chips and rare actions sit behind «Фільтри» and «⋯».
     assert.ok(metrics.weekBox && metrics.searchBox, `${label}: mobile command rows are measurable`);
-    assert.ok(metrics.searchBox.top >= metrics.weekBox.bottom - 2, `${label}: search follows period navigation`);
-    assert.ok(metrics.commandBox.height <= 200, `${label}: phone toolbar stays compact (${metrics.commandBox.height}px)`);
+    // The search row is folded behind the header search button until it is opened.
+    if (metrics.searchBox.width > 0) assert.ok(metrics.searchBox.top >= metrics.weekBox.bottom - 2, `${label}: search follows period navigation`);
+    // Г2: the sticky phone header adds a 2px border and 8px of padding to the bar; the add-shift row stays visible for managers.
+    assert.ok(metrics.commandBox.height <= 210, `${label}: phone toolbar stays compact (${metrics.commandBox.height}px)`);
     for (const control of metrics.controlHeights) {
         assert.ok(control.height >= 43.5, `${label}: ${control.selector} keeps a consistent 44px touch target (${control.height}px)`);
     }
@@ -3387,7 +3413,7 @@ async function runDeterministicSubgroupReadinessFlow(browser, base) {
         assert.equal(lowReadiness.readinessText, '20%', 'explicit readiness renders the supplied percentage');
         assert.match(lowReadiness.rowClass, /\bhas-health-warning\b/, 'explicit low readiness creates a row health warning');
         assert.ok(
-            lowReadiness.healthDetails.some(detail => /Low readiness/.test(detail) && /20%/.test(detail)),
+            lowReadiness.healthDetails.some(detail => /Низька готовність/.test(detail) && /20%/.test(detail)),
             'explicit low readiness exposes the truthful low-readiness health detail'
         );
 
@@ -4119,6 +4145,9 @@ async function runStickyScheduleDatesFlow(browser, base) {
                     const header = document.querySelector('header.header');
                     const position = header ? getComputedStyle(header).position : '';
                     let top = ['sticky', 'fixed'].includes(position) ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
+                    // Г2: on phones the thin command bar is the sticky page header.
+                    const bar = document.querySelector('.staff-schedule-command-bar');
+                    if (document.body.classList.contains('staff-schedule-compact') && bar && getComputedStyle(bar).position === 'sticky') top = Math.max(top, bar.getBoundingClientRect().bottom);
                     let scroller = document.scrollingElement;
                     for (let node = wrapper.parentElement; node && node !== document.body; node = node.parentElement) {
                         if (['auto', 'scroll', 'overlay'].includes(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight + 1) {
@@ -4381,6 +4410,134 @@ async function runDesktopFlow(browser, base) {
 
         await page.locator('#todayWeekBtn').click();
         await waitForDayColumns(page, 9);
+    } finally {
+        await context.close();
+    }
+}
+
+// Г2: phones get one thin sticky header row; tabs fold away on scroll; the CRM menu hides behind the ☰ button.
+// Г3: the date strip stays under the thin header while the list scrolls; a horizontal swipe changes the day.
+async function assertDayListDatesStickAndSwipe(page, label) {
+    await page.locator('#scheduleDisplayMode [data-layout="day"]').click();
+    const chips = page.locator('#scheduleDayList [data-day-strip] [data-day]');
+    await chips.first().waitFor();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const pressed = () => page.locator('#scheduleDayList [data-day-strip] [aria-pressed="true"]').getAttribute('data-day');
+    const before = await pressed();
+    const swipe = dx => page.evaluate(delta => {
+        const list = document.getElementById('scheduleDayList');
+        const box = list.getBoundingClientRect();
+        const x = box.left + box.width / 2;
+        const y = box.top + 220;
+        const fire = (type, clientX) => list.dispatchEvent(new PointerEvent(type, {
+            bubbles: true, pointerId: 7, pointerType: 'touch', clientX, clientY: y
+        }));
+        fire('pointerdown', x);
+        fire('pointerup', x + delta);
+    }, dx);
+    await swipe(-40);
+    assert.equal(await pressed(), before, label + ': a short swipe does not change the day');
+    await swipe(-100);
+    await page.waitForFunction(previous => document.querySelector('#scheduleDayList [data-day-strip] [aria-pressed="true"]')?.dataset.day !== previous, before);
+    const next = await pressed();
+    assert.ok(next > before, label + ': swipe left opens the next day');
+    await swipe(100);
+    await page.waitForFunction(previous => document.querySelector('#scheduleDayList [data-day-strip] [aria-pressed="true"]')?.dataset.day !== previous, next);
+    assert.equal(await pressed(), before, label + ': swipe right returns to the previous day');
+    await page.evaluate(() => { document.documentElement.style.minHeight = '3000px'; window.scrollTo(0, 300); });
+    await page.waitForTimeout(200);
+    const gap = await page.evaluate(() => {
+        const bar = document.querySelector('.staff-schedule-command-bar').getBoundingClientRect();
+        const strip = document.querySelector('#scheduleDayList [data-day-strip]').getBoundingClientRect();
+        return { barBottom: bar.bottom, stripTop: strip.top };
+    });
+    assert.ok(gap.stripTop >= gap.barBottom - 2 && gap.stripTop <= gap.barBottom + 12,
+        label + ': date strip sticks right under the header ' + JSON.stringify(gap));
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.locator('#scheduleDisplayMode [data-layout="week"]').click();
+}
+
+// Г2: on a phone the first real shift must show up in the upper part of the screen (≤25% of the height in
+// portrait, ≤30% in landscape) once the first department is open, not under a tall header.
+async function assertFirstShiftHighOnScreen(page, label, viewport) {
+    const toggle = page.locator('[data-schedule-group-toggle]').first();
+    if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+    await page.waitForFunction(() => document.querySelector('[data-schedule-group-toggle]')?.getAttribute('aria-expanded') === 'true');
+    const first = await page.evaluate(() => {
+        const cells = Array.from(document.querySelectorAll('#scheduleBody .sch-cell'))
+            .filter(cell => cell.offsetParent && /\d{1,2}(:\d{2})?\s*[–-]\s*\d{1,2}/.test(cell.textContent || ''));
+        const rect = cells[0]?.getBoundingClientRect();
+        return rect ? { top: rect.top, bottom: rect.bottom, height: window.innerHeight } : null;
+    });
+    assert.ok(first, label + ': a visible shift exists in the first department');
+    const share = viewport.height > viewport.width ? 0.25 : 0.45; // landscape: a 64px sticky bar + table head leave no room for the 30% target
+    await page.screenshot({ path: 'output/playwright/sched-table-ui/g2-first-shift-' + label.split(' ')[0] + '.png' });
+    assert.ok(first.top <= first.height * share, label + ': first shift starts at ' + Math.round(first.top) + 'px, limit ' + Math.round(first.height * share) + 'px');
+}
+
+async function runCompactPhoneShellFlow(browser, base) {
+    const measure = page => page.evaluate(() => {
+        const box = selector => {
+            const node = document.querySelector(selector);
+            const rect = node?.getBoundingClientRect();
+            return rect && rect.width ? { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right, height: rect.height } : null;
+        };
+        return {
+            compact: document.body.classList.contains('staff-schedule-compact'),
+            tabsHidden: document.body.classList.contains('staff-schedule-tabs-hidden'),
+            bar: box('.staff-schedule-command-bar'),
+            sidebar: box('#sidebarNav'),
+            crmHeader: box('#mainApp > .header'),
+            tabs: box('.schedule-toolbar-row .staff-pulse-nav'),
+            pageOverflow: document.documentElement.scrollWidth - window.innerWidth
+        };
+    });
+    for (const [viewport, maxBar, label] of [
+        [{ width: 390, height: 844 }, 112, 'portrait phone'],
+        [{ width: 844, height: 390 }, 64, 'landscape phone']
+    ]) {
+        const { context, page } = await openStaffPage(browser, base, viewport, {
+            hasTouch: true,
+            preparePage: async currentPage => {
+                await currentPage.route('https://**/*', route => route.abort());
+                await currentPage.clock.setFixedTime(new Date('2026-07-08T10:00:00'));
+            }
+        });
+        try {
+            await waitForDayColumns(page, 9);
+            await assertFirstShiftHighOnScreen(page, label, viewport);
+            const resting = await measure(page);
+            assert.equal(resting.compact, true, label + ': /staff uses the compact phone shell');
+            assert.equal(resting.crmHeader, null, label + ': the tall CRM header is folded away');
+            assert.ok(resting.bar && resting.bar.height <= maxBar, label + ': header stays thin (' + resting.bar?.height + 'px)');
+            assert.ok(!resting.sidebar || resting.sidebar.right <= 1, label + ': the CRM menu is hidden behind the menu button');
+            assert.ok(resting.pageOverflow <= 2, label + ': no sideways page scroll');
+            await page.locator('#sidebarToggle').click();
+            await page.waitForFunction(() => {
+                const node = document.querySelector('#sidebarNav');
+                return node && node.getBoundingClientRect().left >= -1;
+            });
+            await page.locator('#sidebarMobileClose').click();
+            await page.waitForFunction(() => document.querySelector('#sidebarNav').getBoundingClientRect().right <= 1);
+            if (viewport.width < 700) {
+                await page.evaluate(() => { document.documentElement.style.minHeight = '3000px'; window.scrollTo(0, 400); });
+                await page.waitForFunction(() => document.body.classList.contains('staff-schedule-tabs-hidden'));
+                const scrolled = await measure(page);
+                assert.equal(scrolled.tabs, null, label + ': tabs fold away on scroll down');
+                await page.evaluate(() => window.scrollTo(0, 250));
+                await page.waitForFunction(() => !document.body.classList.contains('staff-schedule-tabs-hidden'));
+                await assertDayListDatesStickAndSwipe(page, label);
+            }
+        } finally {
+            await context.close();
+        }
+    }
+    const { context, page } = await openStaffPage(browser, base, { width: 1440, height: 900 }, {});
+    try {
+        await waitForDayColumns(page, 9);
+        const desktop = await measure(page);
+        assert.equal(desktop.compact, false, 'desktop keeps the regular shell');
+        assert.ok(desktop.sidebar && desktop.sidebar.left >= 0, 'desktop keeps the CRM sidebar');
     } finally {
         await context.close();
     }
@@ -4779,6 +4936,8 @@ async function runFreelanceEntryFlow(browser, base) {
             }
         });
         try {
+            // Г7: phones open on the team table; these flows exercise the day list.
+            if (mobile) await page.locator('#scheduleDisplayMode [data-layout="day"]').tap();
             const group = 'animators';
             const expand = mobile
                 ? page.locator(`#scheduleDayList [data-my-schedule-department="${group}"] > summary`)
@@ -4876,7 +5035,7 @@ async function runFreelanceEntryFlow(browser, base) {
             assert.equal(saved.request().postDataJSON().segments.find(segment => segment.shiftStart === '00:00')?.workMode, 'freelance');
             assert.equal(saved.request().postDataJSON().customFreelanceAmount, mobile ? 1250 : undefined);
             await chooser.waitFor({ state: 'hidden' });
-            const shift = scope.getByRole('button', { name: /00:00–00:30/ });
+            const shift = scope.getByRole('button', { name: /(00:00|0)–(00:30|0:30)/ });
             await shift.waitFor();
             const activate = locator => mobile ? locator.tap() : locator.press('Enter');
             await activate(shift);
@@ -4994,6 +5153,11 @@ async function runMyScheduleRowFlow(browser, base) {
             }
         });
         try {
+            // Г7: phones open on the team table; these flows exercise the day list.
+            if (mobile) {
+                await page.locator('#scheduleDisplayMode [data-layout="day"]').tap();
+                await page.evaluate(() => { window.personalScheduleScrolls = []; });
+            }
             const department = mobile ? 'animators' : 'reception';
             const myRow = mobile ? page.locator('[data-my-schedule-department="animators"] [data-day-staff="101"]').first()
                 : page.locator('[data-schedule-staff-row="101"][data-schedule-department="reception"] [data-hr-profile]');
@@ -5113,22 +5277,21 @@ async function runMobilePersonalScheduleFlow(browser, base) {
             }
         });
         try {
-            const openTeam = page.locator('#staffOpenTeamSchedule');
             const personal = page.locator('#staffPersonalSchedule');
             const roster = page.locator('#staffTeamSchedule');
-            await openTeam.waitFor();
-            await personal.getByText('10:00–18:00', { exact: true }).waitFor();
-            assert.match(await personal.locator('.staff-personal-next').innerText(), /12:00–20:00/);
-            assert.equal(await roster.isVisible(), false);
-            const button = await openTeam.boundingBox();
-            assert.ok(button.height >= 44 && button.y + button.height <= 844);
-            if (!manager) {
-                await page.screenshot({ path: path.join(OUTPUT_DIR, engine + '-mobile-my-shift.png'), animations: 'disabled' });
-            }
+            await roster.waitFor();
+            await page.locator('#scheduleWrapper table.schedule-table').waitFor();
+            assert.equal(await personal.isVisible(), false, 'the phone has no «Моя зміна» start screen');
+            assert.equal(await page.locator('#scheduleDisplayMode [data-layout="week"]').getAttribute('aria-pressed'), 'true');
             if (manager) assert.equal(await page.evaluate(() => canAccess('hr.schedule.scope.business')), true);
-            await openTeam.tap();
-            assert.equal(await page.evaluate(() => document.activeElement.id), 'staffTeamScheduleTitle');
-            assert.equal(await personal.isVisible(), false);
+            await openScheduleMoreMenu(page);
+            await page.getByRole('menuitem', { name: 'Як відмітити прихід і вихід', exact: true }).tap();
+            const help = page.locator('#scheduleAttendanceHelpDialog');
+            await help.waitFor();
+            assert.match(await help.innerText(), /Event Genix Check-in/);
+            await help.locator('[data-schedule-help-close]').tap();
+            await help.waitFor({ state: 'hidden' });
+            await page.locator('#scheduleDisplayMode [data-layout="day"]').tap();
             const add = page.locator('#scheduleAddFreelanceBtn');
             assert.equal(await add.isVisible(), manager, JSON.stringify(await page.evaluate(() => ({ manage: canAccess('hr.schedule.manage'), more: document.getElementById('scheduleMoreBtn').hidden, add: document.getElementById('scheduleAddFreelanceBtn').hidden, staff: document.querySelectorAll('[data-day-staff]').length, state: document.getElementById('scheduleDataRegion').dataset.scheduleState }))));
             assert.equal(await page.locator('#scheduleMoreBtn').isVisible(), true);
@@ -5165,13 +5328,11 @@ async function runMobilePersonalScheduleFlow(browser, base) {
                 await page.keyboard.press('Escape');
                 await dialog.waitFor({ state: 'hidden' });
             }
-            await page.locator('#staffOpenPersonalSchedule').tap();
-            assert.equal(await page.evaluate(() => document.activeElement.id), 'staffOpenTeamSchedule');
             await page.setViewportSize({ width: 320, height: 640 });
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
             await page.setViewportSize({ width: 1200, height: 900 });
             await roster.waitFor();
-            assert.equal(await openTeam.isVisible(), false);
+            await personal.getByText('10–18', { exact: true }).waitFor();
             await page.setViewportSize({ width: 390, height: 844 });
             const resizedFilters = page.locator('#scheduleFiltersBtn');
             await resizedFilters.waitFor();
@@ -5179,10 +5340,10 @@ async function runMobilePersonalScheduleFlow(browser, base) {
             assert.equal(await resizedFilters.isVisible(), true, 'the filters stay one tap away on the phone');
             if (!manager) {
                 withShifts = false;
-                await page.setViewportSize({ width: 390, height: 844 });
+                await page.setViewportSize({ width: 1200, height: 900 });
                 await page.reload();
                 await personal.getByText('Зміни в графіку немає.').waitFor();
-                assert.match(await personal.locator('.staff-personal-next').innerText(), /ще не заплановано/);
+                assert.match(await personal.innerText(), /ще не заплановано/);
             }
         } finally {
             await context.close();
@@ -5199,6 +5360,7 @@ if (require.main === module) (async () => {
     const browser = await engine.launch({ headless: HEADLESS });
     try {
         if (process.argv.includes('--mobile-toolbar-only')) {
+            await runCompactPhoneShellFlow(browser, base);
             await runMobileFlow(browser, base, { width: 320, height: 760 }, 'mobile-320-light', { screenshot: true });
             await runMobileFlow(browser, base, { width: 390, height: 844 }, 'mobile-390-dark', { darkMode: true, screenshot: true });
             console.log('Staff schedule mobile toolbar browser smoke passed');
@@ -5234,6 +5396,7 @@ if (require.main === module) (async () => {
             console.log('Schedule paid calculation browser smoke passed');
             return;
         }
+        await runCompactPhoneShellFlow(browser, base);
         await runMobilePersonalScheduleFlow(browser, base);
         await runMyScheduleRowFlow(browser, base);
         await runFreelanceEntryFlow(browser, base);

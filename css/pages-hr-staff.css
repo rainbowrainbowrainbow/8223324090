@@ -4445,6 +4445,15 @@ body.dark-mode .staff-schedule-range-retry:focus-visible,
     font-size: 16px;
     opacity: 0.4;
 }
+.sch-cell.status-unset .sch-typical-plan {
+    color: var(--gray-400);
+    font-style: italic;
+    opacity: 0.75;
+}
+.sch-cell.status-unset .sch-typical-tag {
+    font-size: 0.75em;
+    letter-spacing: 0.02em;
+}
 .sch-cell.status-unset:hover {
     background: rgba(148,163,184,0.08);
 }
@@ -5072,6 +5081,20 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
 .sch-plan-summary.has-error {
     border-color: rgba(239, 68, 68, 0.36);
     background: rgba(239, 68, 68, 0.06);
+}
+
+.sch-plan-summary-numbers > summary {
+    min-height: 32px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--gray-600);
+}
+
+.sch-plan-summary-numbers[open] > summary {
+    margin-bottom: 7px;
 }
 
 .sch-plan-summary-metrics {

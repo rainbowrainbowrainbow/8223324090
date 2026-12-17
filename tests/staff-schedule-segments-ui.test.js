@@ -357,7 +357,7 @@ test('quick «Додати зміну» dialog: template chips, «гг:хх» pl
     assert.match(page, /chip\('Інше…', 'свій час'/);
     // Г9: no autofocus on the start field; time fields stay hidden until «Інше…».
     assert.doesNotMatch(page, /form\.elements\.shiftStart\.focus\(\);/);
-    assert.match(page, /setTimeFieldsHidden\(mode\.value === 'regular'\)/);
+    assert.match(page, /setTimeFieldsHidden\(!original && mode\.value === 'regular'\)/);
     assert.match(shell, /data-quick-time-fields/);
     assert.match(page, /Блок \$\{position \+ 1\} з \$\{daySegments\.length\}/);
     assert.match(page, /saveScheduleEntry\(staff\.id, date, null, null, offStatus,/);

@@ -418,6 +418,60 @@ async function loadPrimaryStaffShiftPreference(db, staffId, dayType) {
     };
 }
 
+// Bulk form of loadPrimaryStaffShiftPreference for the schedule grid: the same primary profession and the same
+// active staff_shift_preferences rows, keyed by staff id. Lateness reads this source for a day without a shift.
+async function loadPrimaryStaffShiftPreferencesBulk(db, staffIds = []) {
+    if (!db || typeof db.query !== 'function') {
+        throw new TypeError('loadPrimaryStaffShiftPreferencesBulk requires a database client');
+    }
+    const ids = [...new Set((Array.isArray(staffIds) ? staffIds : []).map(Number))]
+        .filter(id => Number.isInteger(id) && id > 0);
+    if (!ids.length) return {};
+    const staffResult = await db.query(
+        `SELECT s.id, s.role_type,
+                (
+                    SELECT sra.profession_key
+                    FROM staff_role_assignments sra
+                    WHERE sra.staff_id = s.id
+                      AND COALESCE(sra.is_primary, false) = true
+                      AND COALESCE(sra.status, 'active') = 'active'
+                    ORDER BY sra.id DESC
+                    LIMIT 1
+                ) AS assigned_primary_profession_key
+         FROM staff s
+         WHERE s.id = ANY($1::int[])
+           AND COALESCE(s.is_active, true) = true`,
+        [ids]
+    );
+    const primaryByStaff = new Map();
+    for (const staff of safeRows(staffResult)) {
+        const professionKey = normalizeProfessionKey(staff.assigned_primary_profession_key)
+            || normalizeProfessionKey(staff.role_type);
+        if (professionKey) primaryByStaff.set(Number(staff.id), professionKey);
+    }
+    if (!primaryByStaff.size) return {};
+    const preferenceResult = await db.query(
+        `SELECT staff_id, profession_key, day_type, start_time, end_time
+         FROM staff_shift_preferences
+         WHERE staff_id = ANY($1::int[])
+           AND is_active IS DISTINCT FROM false`,
+        [[...primaryByStaff.keys()]]
+    );
+    const plans = {};
+    for (const row of safeRows(preferenceResult)) {
+        const staffId = Number(row.staff_id);
+        const professionKey = primaryByStaff.get(staffId);
+        if (!professionKey || row.profession_key !== professionKey) continue;
+        const dayType = String(row.day_type || '').trim().toLowerCase();
+        const startTime = normalizeProfessionConditionTime(row.start_time);
+        const endTime = normalizeProfessionConditionTime(row.end_time);
+        if (!PROFESSION_CONDITION_DAY_TYPES.includes(dayType) || !startTime || !endTime || startTime === endTime) continue;
+        const plan = plans[staffId] || (plans[staffId] = { professionKey });
+        plan[dayType] = { startTime, endTime };
+    }
+    return plans;
+}
+
 function normalizeProfessionConditionPayload(payload = {}, current = {}) {
     const rateMode = String(payload.rateMode ?? payload.rate_mode ?? payload.rate?.mode ?? '').trim().toLowerCase() || 'explicit';
     if (!['explicit', 'fallback', 'unchanged'].includes(rateMode)) {
@@ -1018,6 +1072,7 @@ module.exports = {
     loadProfessionWorkspace,
     normalizeProfessionConditionPayload,
     loadPrimaryStaffShiftPreference,
+    loadPrimaryStaffShiftPreferencesBulk,
     loadStaffProfessionCondition,
     saveStaffProfessionCondition,
     professionCatalogActiveKeySet,

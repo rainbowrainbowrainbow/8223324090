@@ -259,7 +259,7 @@
                             <input type="text" id="scheduleQuickShiftNote" name="segmentNote">
                         </div>
                         <p data-existing-shifts role="status"></p>
-                        <button type="button" data-full-day-editor class="btn-page-secondary" hidden>План дня</button>
+                        <button type="button" data-full-day-editor class="btn-page-secondary" hidden>Детальніше</button>
                         <p data-shift-error role="alert" tabindex="-1"></p>
                         <div class="schedule-freelance-dialog-actions">
                             <button type="button" class="btn-page-secondary" onclick="this.closest('dialog').close()">Закрити</button>

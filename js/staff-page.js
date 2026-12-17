@@ -82,6 +82,7 @@ const StaffState = {
     scheduleLoadedRange: null,
     scheduleRawEntries: [], // raw rows for health duplicate/overlap checks
     shiftSubstitutionLabels: {},
+    typicalPlans: {},    // { staffId: { professionKey, weekday?, weekend? } } — Г24 pale typical plan
     attendance: {},      // { staffId_date: payroll-ready hr_time_records/staff_checkins row }
     attendanceSummary: null,
     attendanceUnavailable: false,
@@ -3916,6 +3917,7 @@ async function fetchSchedule(from, to, options = {}) {
             freelanceReserveSchedule,
             scheduleRawEntries,
             shiftSubstitutionLabels,
+            typicalPlans: parsed.data.typicalPlans && typeof parsed.data.typicalPlans === 'object' ? parsed.data.typicalPlans : {},
             displayGroups: normalizeScheduleDisplayGroups(
                 parsed.data.displayGroups || parsed.data.display_groups || StaffState.displayGroups
             ),
@@ -5140,7 +5142,10 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
         } else if (status === 'working') {
             primaryContent = `<span class="sch-label"><span class="sch-icon">${icon}</span> Роб.</span>`;
         } else if (status === 'unset') {
-            primaryContent = overnightCarry ? '' : `<span class="sch-label sch-unset"><span class="sch-icon">${icon}</span></span>`;
+            const typicalPlan = overnightCarry ? null : scheduleTypicalPlanForCell(emp.id, ds, scheduleProfessionKey);
+            primaryContent = overnightCarry ? '' : typicalPlan
+                ? `<span class="sch-label sch-typical-plan" title="Типовий план, ще не підтверджено"><span class="sch-time">${escapeHtml(scheduleShortTimeRange(typicalPlan.startTime, typicalPlan.endTime))}</span> <span class="sch-typical-tag">типова</span></span>`
+                : `<span class="sch-label sch-unset"><span class="sch-icon">${icon}</span></span>`;
         } else {
             primaryContent = `<span class="sch-label"><span class="sch-icon">${icon}</span> ${STAFF_SCHEDULE_STATUS_LABELS[status] || status}</span>`;
         }
@@ -5208,13 +5213,37 @@ function openScheduleCell(cell, target = null) {
     }
     const freelanceSegmentId = Number(target?.closest('[data-schedule-freelance-ref]')?.dataset.scheduleFreelanceRef);
     if (freelanceSegmentId && openSavedFreelanceCard(cell, staffId, cell.dataset.date, freelanceSegmentId, cell.dataset.scheduleDepartment)) return;
+    const selectedSegmentId = Number(target?.closest('[data-schedule-segment-ref]')?.dataset.scheduleSegmentRef) || undefined;
+    // Г8: a manager gets the same cell dialog for a filled day as for an empty one; «Детальніше» opens the day plan.
+    const quickTarget = staff && scheduleCellQuickDialogTarget(staff, entry, cell, selectedSegmentId);
+    if (quickTarget) {
+        chooseFreelanceStaff(cell, quickTarget);
+        return;
+    }
     openEditModal(staffId, cell.dataset.date, {
-        selectedSegmentId: Number(target?.closest('[data-schedule-segment-ref]')?.dataset.scheduleSegmentRef) || undefined,
+        selectedSegmentId,
         freelanceSegmentId,
         trigger: cell,
         department: cell.dataset.scheduleDepartment || '',
         professionKey: cell.dataset.scheduleProfession || ''
     });
+}
+
+// The quick cell dialog edits one regular block or sets the day type; replacements, freelance blocks,
+// extra paid roles and closed past days stay in the full day plan.
+function scheduleCellQuickDialogTarget(staff, entry, cell, selectedSegmentId) {
+    const date = cell.dataset.date;
+    if (!entry || !canManageStaffScheduleRecord(staff.id, date)) return null;
+    if (entry.original_staff_id || entry.replaced_by) return null;
+    const department = cell.dataset.scheduleDepartment || '';
+    const rowProfession = cell.dataset.scheduleProfession || scheduleProfessionKeyForDepartment(staff, department);
+    const segments = scheduleEntrySegmentsForUi(entry, rowProfession);
+    if (segments.some(segment => segment.workMode === 'freelance' || (segment.additionalRoles || []).length)) return null;
+    const segment = selectedSegmentId
+        ? segments.find(item => Number(item.id) === Number(selectedSegmentId))
+        : (segments.length === 1 ? segments[0] : null);
+    if (selectedSegmentId && !segment) return null;
+    return { staff, date, department, professionKey: segment?.professionKey || rowProfession, ...(segment ? { segment } : {}) };
 }
 
 function bindScheduleCellActivation(tbody) {
@@ -5491,6 +5520,48 @@ function scheduleSavedToastText(staff, status, segments = []) {
         ? segments.map(scheduleSegmentTimeLabel).join(', ')
         : (STAFF_SCHEDULE_STATUS_LABELS[normalizeScheduleStatus(status)] || '');
     return ['Зміну збережено', name, detail].filter(Boolean).join(' · ');
+}
+
+// Г10: the save toast offers «Скасувати» for 7 s. Undo goes back through the same bulk API and only
+// when nobody has changed the cell since; an empty cell is emptied again by the guarded server «clear».
+function showScheduleSavedUndoToast(text, staffId, date, before, after) {
+    const afterVersion = scheduleMarkerVersion(after);
+    if (!afterVersion) {
+        showNotification(text);
+        return;
+    }
+    const restore = scheduleMarkerRestoreEntry(staffId, date, before);
+    const clearGuard = scheduleMarkerClearGuard(after);
+    const rangeKey = scheduleCommittedRangeKey();
+    let used = false;
+    showNotification(text, '', {
+        durationMs: 7000,
+        actions: [{
+            label: 'Скасувати',
+            onClick: async () => {
+                if (used) return;
+                used = true;
+                const current = StaffState.schedule[`${staffId}_${date}`] || null;
+                if (rangeKey !== scheduleCommittedRangeKey() || scheduleMarkerVersion(current) !== afterVersion) {
+                    showNotification('Клітинку вже змінили — скасування пропущено.', 'error');
+                    return;
+                }
+                let result;
+                try {
+                    result = await bulkSaveSchedule([restore || { staffId, date, clear: true, ...clearGuard }]);
+                } catch {
+                    result = { success: false };
+                }
+                if (!result?.success) {
+                    showNotification(scheduleableStaffErrorMessage(result || {}, 'Не вдалося скасувати.'), 'error');
+                    return;
+                }
+                await refreshScheduleMarkerCell(staffId, date);
+                if (rangeKey === scheduleCommittedRangeKey()) renderSchedule();
+                showNotification('Скасовано — клітинку повернуто.');
+            }
+        }]
+    });
 }
 
 // «Вихідний» chip type switch: the last chosen type is remembered on this device.
@@ -5929,7 +6000,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
                 dialog.close();
                 renderSchedule();
                 scheduleCellFocusTarget(staff.id, date, button, freelanceDepartment)?.focus();
-                showNotification(scheduleSavedToastText(staff, offStatus));
+                showScheduleSavedUndoToast(scheduleSavedToastText(staff, offStatus), staff.id, date, entry, result.data);
             } catch {
                 if (isCurrent()) error.textContent = 'Не вдалося підтвердити збереження. Перевірте з’єднання й повторіть спробу.';
             } finally {
@@ -6027,7 +6098,9 @@ async function chooseFreelanceStaff(button, fixed = null) {
             dialog.close();
             renderSchedule();
             scheduleCellFocusTarget(staff.id, date, button, group)?.focus();
-            showNotification(scheduleSavedToastText(staff, 'working', [segment]));
+            const savedText = scheduleSavedToastText(staff, 'working', [segment]);
+            if (isReserve) showNotification(savedText);
+            else showScheduleSavedUndoToast(savedText, staff.id, date, entry, result.data);
         } catch {
             if (isCurrent()) {
                 const refreshed = await refreshSavedHours().catch(() => false);
@@ -6054,8 +6127,9 @@ async function chooseFreelanceStaff(button, fixed = null) {
         if (original?.professionKey) form.elements.profession.value = original.professionKey;
         // No autofocus on the time field: on a phone it opens the keyboard over the one-tap chips.
         dialog.querySelector('h2').focus({ preventScroll: true });
-        if (!original && !pinned.isReserve) {
-            setTimeFieldsHidden(mode.value === 'regular');
+        if (!pinned.isReserve) {
+            // Adding: time fields wait behind «Інше…». Editing a block keeps its hours visible.
+            setTimeFieldsHidden(!original && mode.value === 'regular');
             // One-tap templates: «Вихідний», the person's typical shifts, «Інше…» for custom hours.
             const renderTemplates = (preferences = null) => {
                 if (mode.value !== 'regular') return;
@@ -6126,7 +6200,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
             if (!isCurrent() || !result.success) return;
             const applyHours = () => {
                 renderTemplates(result.data);
-                if (hoursEdited || saving || mode.value !== 'regular') return;
+                if (original || hoursEdited || saving || mode.value !== 'regular') return;
                 const role = form.elements.profession.value || pinned.professionKey;
                 const preference = scheduleShiftPreferenceForProfessionDate(result.data, role, fixedDate);
                 form.elements.shiftStart.value = preference.startTime;
@@ -8684,7 +8758,11 @@ function updateSchedulePlanSummary(scope, options) {
             ? '—'
             : formatScheduleMinutes(metrics.paidRoleMinutes);
         summary.classList.toggle('has-error', !validation.valid);
+        // Г10: the day numbers sit under «Детальніше»; warnings and actions below stay visible.
+        const numbersOpen = Boolean(summary.querySelector('[data-plan-numbers]')?.open);
         summary.innerHTML = `
+            <details class="sch-plan-summary-numbers" data-plan-numbers ${numbersOpen ? 'open' : ''}>
+            <summary>Детальніше · ${escapeHtml(formatScheduleMinutes(metrics.physicalMinutes))}</summary>
             <div class="sch-plan-summary-metrics">
                 <span><b>${escapeHtml(envelope)}</b> Період дня</span>
                 <span><b>${escapeHtml(formatScheduleMinutes(metrics.physicalMinutes))}</b> Фізичний час</span>
@@ -8695,6 +8773,7 @@ function updateSchedulePlanSummary(scope, options) {
                 </span>
                 <span><b>${metrics.roleCount}</b> Ролей</span>
             </div>
+            </details>
             ${summaryErrors.length ? `<ul>${summaryErrors.map(error => `<li>${escapeHtml(error)}</li>`).join('')}</ul>` : ''}
             ${!recoveryReadOnly && validation.overlapCandidate ? (() => {
                 const candidate = validation.overlapCandidate;
@@ -9241,6 +9320,16 @@ const SCHEDULE_SHIFT_PREFERENCE_DEFAULTS = Object.freeze({
         weekend: Object.freeze({ startTime: '09:00', endTime: '20:00' })
     })
 });
+
+// Г24: an unfilled cell from today on shows the person's typical plan pale. It is the same source attendance
+// reads for a day without a shift (the primary profession's shift preference); nothing is saved until a tap confirms.
+function scheduleTypicalPlanForCell(staffId, date, professionKey = '') {
+    const plan = StaffState.typicalPlans?.[staffId] || StaffState.typicalPlans?.[String(staffId)];
+    if (!plan || !date || date < todayStr()) return null;
+    if (professionKey && plan.professionKey && plan.professionKey !== professionKey) return null;
+    const range = plan[scheduleShiftPreferenceDayType(date)];
+    return range?.startTime && range?.endTime ? range : null;
+}
 
 function scheduleShiftPreferenceDayType(date) {
     const parsed = new Date(`${date}T00:00:00`);
@@ -10237,10 +10326,13 @@ async function handleSave() {
                 }
                 renderSchedule();
             }
+            const undoable = !editingSession.reserveStaff && !editingSession.cancelFreelanceSegmentIds.size
+                && !addedGroups.length && editingRangeKey === scheduleCommittedRangeKey();
             if (scheduleModalSessionIsCurrent(editingSession)) {
                 await closeEditModal(true, editingSession);
             }
-            showNotification(message);
+            if (undoable) showScheduleSavedUndoToast(message, staffId, date, previousEntry, result.data);
+            else showNotification(message);
         } else if (['HR_SHIFT_PLAN_STALE', 'HR_SHIFT_PLAN_VERSION_REQUIRED', 'FREELANCE_CANCELLATION_STALE'].includes(result.code)) {
             editingSession.staleConflict = result.details || {};
             showNotification('Цей план уже змінив інший менеджер. Ваші поля не перезаписані.', 'error');
@@ -10585,6 +10677,7 @@ async function goToScheduleRange(startValue, endValue, mode = 'custom', options 
         StaffState.freelanceReserveSchedule = scheduleResult.freelanceReserveSchedule;
         StaffState.scheduleRawEntries = scheduleResult.scheduleRawEntries;
         StaffState.shiftSubstitutionLabels = scheduleResult.shiftSubstitutionLabels;
+        StaffState.typicalPlans = scheduleResult.typicalPlans || {};
         StaffState.displayGroups = scheduleResult.displayGroups;
         StaffState.scheduleCategoryContract = scheduleResult.scheduleCategoryContract;
         StaffState.attendance = attendanceResult.attendance;
@@ -12702,7 +12795,7 @@ function clearStaffScheduleAccessState() {
     closeLinkModal();
     Object.assign(StaffState, {
         staff: [], professions: [], departments: {}, displayGroups: [], scheduleCategoryContract: null,
-        schedule: {}, freelanceReserveSchedule: {}, scheduleRawEntries: [], shiftSubstitutionLabels: {}, scheduleLoadedRange: null, attendance: {}, attendanceSummary: null,
+        schedule: {}, freelanceReserveSchedule: {}, scheduleRawEntries: [], shiftSubstitutionLabels: {}, typicalPlans: {}, scheduleLoadedRange: null, attendance: {}, attendanceSummary: null,
         attendanceUnavailable: true, hoursData: null, scheduleHistory: {}, shiftPreferences: {},
         linkData: [], linkStats: null, allUsers: [],
         staffingForecast: null, staffingForecastBookings: {}, staffingForecastAvailable: false,

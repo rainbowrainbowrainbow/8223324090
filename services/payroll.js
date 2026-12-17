@@ -32,7 +32,8 @@ const {
 
 const log = createLogger('Payroll');
 const OVERTIME_MULTIPLIER = 1.5;
-const WORKED_ATTENDANCE_STATUSES = new Set(['present', 'late', 'early_leave', 'auto_closed', 'unscheduled', 'clocked_in']);
+// after_shift / after_shift_ok: a mark after the planned end (Г26) is still a worked day.
+const WORKED_ATTENDANCE_STATUSES = new Set(['present', 'late', 'early_leave', 'auto_closed', 'unscheduled', 'clocked_in', 'after_shift', 'after_shift_ok']);
 const OPEN_ATTENDANCE_STATUSES = new Set(['clocked_in']);
 const LEAVE_ATTENDANCE_STATUSES_REQUIRING_POLICY = new Set([
     'absent',

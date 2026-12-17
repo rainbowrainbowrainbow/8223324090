@@ -16,6 +16,8 @@
     // Explicitly recorded absences (manual mark or the legacy 13:00 scheduler).
     const MARKED_ABSENT_STATUSES = Object.freeze(['absent', 'no_show']);
     const CANCELLED_STATUSES = Object.freeze(['arrival_cancelled', 'cancelled_arrival']);
+    // A clock-in at or after the planned end that no manager has confirmed yet (Г26). Not lateness.
+    const AFTER_SHIFT_PENDING_STATUSES = Object.freeze(['after_shift']);
 
     const STATES = Object.freeze({
         PLANNED: 'planned', // the shift day has not come yet
@@ -24,7 +26,8 @@
         EXCUSED: 'excused', // sick / vacation / day off / unpaid leave
         ON_SHIFT: 'on_shift', // arrived, not left, plan end not passed yet
         UNCLOSED: 'unclosed', // arrived, no departure, plan end already passed (or a past day)
-        LEFT: 'left' // arrived and left
+        LEFT: 'left', // arrived and left
+        AFTER_SHIFT: 'after_shift' // marked after the planned end, waits for a manager
     });
 
     const LABELS = Object.freeze({
@@ -34,7 +37,8 @@
         excused: 'Поважна причина',
         on_shift: 'На зміні',
         unclosed: 'Не закрито',
-        left: 'Пішов'
+        left: 'Пішов',
+        after_shift: 'Відмічено після зміни'
     });
 
     let formatter = null;
@@ -167,6 +171,7 @@
         });
 
         if (clockIn) {
+            if (AFTER_SHIFT_PENDING_STATUSES.includes(recordStatus)) return result(STATES.AFTER_SHIFT);
             if (clockOut) return result(STATES.LEFT);
             const endOffset = plannedEndOffset(plannedStart, plannedEnd);
             if (elapsed === null) return result(STATES.ON_SHIFT);
@@ -191,7 +196,7 @@
     }
 
     function emptyCounts() {
-        return { planned: 0, expected: 0, absent: 0, absent_marked: 0, excused: 0, on_shift: 0, unclosed: 0, left: 0 };
+        return { planned: 0, expected: 0, absent: 0, absent_marked: 0, excused: 0, on_shift: 0, unclosed: 0, left: 0, after_shift: 0 };
     }
 
     function countStates(results = []) {
@@ -213,6 +218,7 @@
             no_show_grace_minutes: NO_SHOW_GRACE_MINUTES,
             excused_statuses: EXCUSED_STATUSES.slice(),
             marked_absent_statuses: MARKED_ABSENT_STATUSES.slice(),
+            after_shift_pending_statuses: AFTER_SHIFT_PENDING_STATUSES.slice(),
             kyiv_today: current ? current.date : null,
             kyiv_now_minutes: current ? current.minutes : null
         };
@@ -223,6 +229,7 @@
         NO_SHOW_GRACE_MINUTES,
         EXCUSED_STATUSES,
         MARKED_ABSENT_STATUSES,
+        AFTER_SHIFT_PENDING_STATUSES,
         STATES,
         LABELS,
         kyivNow,

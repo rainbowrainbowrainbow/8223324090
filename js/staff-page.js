@@ -233,8 +233,10 @@ const SCHEDULE_ATTENDANCE_LABELS = {
     manual_review: 'Перевірити відмітку',
     excused: 'Поважна причина',
     open_past: 'Зміну не закрито',
-    on_break: 'На перерві'
+    on_break: 'На перерві',
+    after_shift: 'Відмічено після зміни'
 };
+const SCHEDULE_ATTENDANCE_AFTER_SHIFT_STATUSES = new Set(['after_shift', 'after_shift_ok']);
 const SCHEDULE_ATTENDANCE_EXCUSED_LABELS = {
     sick: 'Лікарняний',
     vacation: 'Відпустка'
@@ -4198,6 +4200,8 @@ function scheduleAttendanceStatus(entry = null, record = null, date = '') {
     // Only an attendance mark means "excused"; a planned day off is not an attendance fact.
     if (record && scheduleAttendanceIsExcusedStatus(rawStatus)) return 'excused';
     if (!clockIn && ['absent', 'no_show'].includes(rawStatus)) return 'absent';
+    // Г26: a clock-in at or after the planned end is its own state, never lateness.
+    if (clockIn && SCHEDULE_ATTENDANCE_AFTER_SHIFT_STATUSES.has(rawStatus)) return 'after_shift';
     if (clockIn && !clockOut) {
         if (scheduleAttendanceOpenBreak(record)) return 'on_break';
         if (date && date < todayStr()) return 'open_past';
@@ -4246,6 +4250,9 @@ function scheduleAttendanceFactText(details = {}) {
             return { text: details.label, shortText: details.label === 'Поважна причина' ? 'Поважна' : details.label, tone: 'off' };
         case 'manual_review':
             return { text: 'Перевірити відмітку', shortText: 'Перевір.', tone: 'info' };
+        case 'after_shift':
+            return { text: details.afterShiftConfirmed ? 'Відмічено після зміни · підтверджено' : 'Відмічено після зміни · чекає підтвердження',
+                shortText: 'Після зміни', tone: details.afterShiftConfirmed ? 'off' : 'info' };
         default:
             return { text: details.label || '', shortText: details.label || '', tone: 'off' };
     }
@@ -4256,7 +4263,7 @@ function scheduleAttendanceMiniText(details = {}) {
     if (details.isLate && ['late', 'left_early'].includes(details.status)) return formatLatenessMinutes(details.lateMinutes, { compact: true });
     return {
         planned: '·', checked_in: '✓', completed: '✓', on_break: '‖', left_early: '↓',
-        open_past: '!', absent: '✕', excused: 'П', manual_review: '?'
+        open_past: '!', absent: '✕', excused: 'П', manual_review: '?', after_shift: '»'
     }[details.status] || '';
 }
 
@@ -4287,7 +4294,8 @@ function scheduleAttendanceDetails(entry = null, record = null, date = '') {
         actualLeave,
         lateMinutes,
         earlyLeaveMinutes,
-        isLate: lateMinutes > SCHEDULE_ATTENDANCE_LATE_GRACE_MINUTES || rawStatus === 'late',
+        isLate: status !== 'after_shift' && (lateMinutes > SCHEDULE_ATTENDANCE_LATE_GRACE_MINUTES || rawStatus === 'late'),
+        afterShiftConfirmed: rawStatus === 'after_shift_ok',
         isEarlyLeave: earlyLeaveMinutes > 0 || rawStatus === 'early_leave',
         onBreak: Boolean(openBreak),
         breakStartedAt: openBreak ? (openBreak.startedAt || openBreak.started_at) : null,

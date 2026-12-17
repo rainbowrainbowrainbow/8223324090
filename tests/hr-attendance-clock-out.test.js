@@ -339,7 +339,11 @@ test('clock-out keeps attendance overtime separate from allocation overtime', ()
         settlementMode: 'actual_time'
     });
 
-    assert.equal(shortIntervalAfterShift.overtimeMinutes, 40);
+    // Г26: a clock-in after the planned end is "marked after the shift", not attendance overtime;
+    // the manager confirms it. The allocation still pays the real interval outside the plan.
+    assert.equal(shortIntervalAfterShift.overtimeMinutes, 0);
+    assert.equal(shortIntervalAfterShift.lateMinutes, 0);
+    assert.equal(shortIntervalAfterShift.status, 'after_shift');
     assert.equal(shortIntervalAfterShift.allocation.overtimeMinutes, 10);
     assert.equal(shortIntervalAfterShift.actualWorkedMinutes, 10);
 });

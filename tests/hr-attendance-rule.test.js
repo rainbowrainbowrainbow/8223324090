@@ -94,7 +94,8 @@ test('countStates and describeRule give one vocabulary to every screen', () => {
         rule.classifyAttendance({ date: '2026-12-11', plannedStart: '09:00', scheduled: true, record: { status: 'sick' }, now })
     ];
     assert.deepEqual(rule.countStates(results), {
-        planned: 0, expected: 1, absent: 2, absent_marked: 1, excused: 1, on_shift: 0, unclosed: 0, left: 0
+        planned: 0, expected: 1, absent: 2, absent_marked: 1, excused: 1, on_shift: 0, unclosed: 0, left: 0,
+        after_shift: 0
     });
     const description = rule.describeRule('2026-12-11T10:00:00Z');
     assert.equal(description.no_show_grace_minutes, 5);

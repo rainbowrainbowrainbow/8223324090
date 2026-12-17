@@ -9,6 +9,7 @@ const chat = require('../services/chatService');
 const { broadcastToChannel, sendToUser } = require('../services/websocket');
 const {
     prepareChatUploadBlob,
+    readChatUploadBlobByPath,
     validateChatUploadFile,
     buildChatUploadBlobFallbackHandler,
     MAX_CHAT_VIDEO_UPLOAD_BYTES
@@ -765,6 +766,134 @@ router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, asyn
             return res.status(err.statusCode).json({ error: err.message });
         }
         log.error('Error uploading file', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// POST /api/chat/messages/:id/forward — forward a file message into another channel.
+// The file is copied into a new upload blob owned by the new message: access to an upload follows
+// the message that holds it, so a bare reference to the source file would stay unreadable for
+// members of the target channel who are not in the source channel.
+router.post('/messages/:id/forward', async (req, res) => {
+    try {
+        const userId = getCurrentUserId(req);
+        const messageId = parseInt(req.params.id, 10);
+        const targetChannelId = positiveId(req.body && req.body.channelId);
+        if (isNaN(messageId) || !targetChannelId) {
+            return res.status(400).json({ error: 'Invalid message or channel ID' });
+        }
+        const source = await getMessageForChannelMember(messageId, userId, res);
+        if (!source) return;
+        const sourceFile = source.metadata && source.metadata.file;
+        if (!sourceFile || typeof sourceFile !== 'object') {
+            return res.status(400).json({ error: 'Only file messages can be forwarded here', code: 'not_a_file_message' });
+        }
+        if (Number(source.channel_id) === targetChannelId) {
+            return res.status(400).json({ error: 'Choose another channel' });
+        }
+        const clientKey = readClientMessageId(req.body.clientMessageId, res);
+        if (clientKey === undefined) return;
+
+        const pool = require('../db').pool;
+        if (!await canReadParkChatChannel(pool, req.user, targetChannelId)) {
+            return res.status(403).json({ error: 'Not a member of this channel' });
+        }
+        const existing = await findDuplicateClientMessage(targetChannelId, userId, clientKey);
+        if (existing) return res.status(200).json(existing);
+        if (await respondIfChatBlocked(targetChannelId, userId, res)) return;
+
+        const announce = await pool.query('SELECT is_announce FROM chat_channels WHERE id = $1', [targetChannelId]);
+        if (announce.rows[0]?.is_announce === true && !canPostChatAnnouncements(req.user)) {
+            return res.status(403).json({ error: '📢 Цей канал тільки для оголошень. Тільки адміністратори можуть писати.' });
+        }
+
+        // The blob must belong to the very message being forwarded; metadata alone proves nothing.
+        const blob = await readChatUploadBlobByPath(pool, sourceFile.storageKey || sourceFile.storagePath || sourceFile.url || '');
+        if (!blob || Number(blob.message_id) !== Number(source.id) || Number(blob.channel_id) !== Number(source.channel_id)) {
+            return res.status(409).json({ error: 'Цей файл більше не можна переслати', code: 'file_not_forwardable' });
+        }
+        const rateLimitMsg = _checkChatRateLimit(userId, targetChannelId);
+        if (rateLimitMsg) return res.status(429).json({ error: rateLimitMsg, code: 'rate_limited' });
+
+        const upload = {
+            buffer: blob.data,
+            originalname: blob.original_name,
+            mimetype: blob.content_type,
+            size: Number(blob.file_size) || (blob.data ? blob.data.length : 0)
+        };
+        const stored = prepareChatUploadBlob(upload, { channelId: targetChannelId });
+        const duration = parseInt(sourceFile.duration, 10) || 0;
+        const forwardedBy = {
+            fromChannelId: Number(source.channel_id),
+            fromMessageId: Number(source.id)
+        };
+        const fromMeta = req.body.forwarded && typeof req.body.forwarded === 'object' ? req.body.forwarded : {};
+        ['fromChannelName', 'fromUsername'].forEach(key => {
+            if (typeof fromMeta[key] === 'string') forwardedBy[key] = fromMeta[key].slice(0, 120);
+        });
+        const metadata = {
+            file: {
+                url: stored.publicUrl,
+                name: upload.originalname,
+                size: upload.size,
+                mimeType: stored.contentType || upload.mimetype,
+                type: stored.kind,
+                duration,
+                storageProvider: stored.provider,
+                storageBucket: stored.bucket,
+                storageKey: stored.key,
+                storagePath: stored.path,
+                storageUrl: stored.publicUrl
+            },
+            duration,
+            forwarded: forwardedBy
+        };
+        const caption = typeof source.content === 'string' ? source.content : '';
+        const content = caption || (stored.kind === 'image' ? '📷 Фото' : stored.kind === 'video' ? '🎬 Відео' : '📎 ' + upload.originalname);
+        const sendFile = typeof chat.sendFileMessageWithUpload === 'function'
+            ? chat.sendFileMessageWithUpload.bind(chat)
+            : chat.sendFileMessage.bind(chat);
+        const result = await sendFile(targetChannelId, userId, content, stored.kind, metadata, {
+            file: upload, storage: stored, clientMessageId: clientKey
+        });
+        if (result.duplicate) return res.status(200).json(result.message);
+        broadcastToChannel(targetChannelId, 'chat:message', { channelId: targetChannelId, message: result.message });
+        res.status(201).json(result.message);
+    } catch (err) {
+        if (err && (err.statusCode === 400 || err.statusCode === 413)) {
+            return res.status(err.statusCode).json({ error: err.message });
+        }
+        log.error('Error forwarding file message', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// GET /api/chat/messages/:id/readers — «Хто прочитав». Only the author of the message and users
+// with the existing message-moderation capability may see it; everyone else gets 403.
+router.get('/messages/:id/readers', async (req, res) => {
+    try {
+        const userId = getCurrentUserId(req);
+        const messageId = parseInt(req.params.id, 10);
+        if (isNaN(messageId)) return res.status(400).json({ error: 'Invalid message ID' });
+        const msg = await getMessageForChannelMember(messageId, userId, res);
+        if (!msg) return;
+        if (Number(msg.user_id) !== Number(userId) && !canModerateChatMessages(req.user)) {
+            return res.status(403).json({ error: 'Only the author or a moderator can see who read this' });
+        }
+        const members = await chat.getMessageReaders(Number(msg.channel_id), Number(msg.user_id));
+        const eligible = members.length ? await loadParkWorkParticipantIds(require('../db').pool, 'chat') : new Set();
+        const people = members.filter(member => eligible.has(Number(member.userId)));
+        const seq = Number(msg.seq) || 0;
+        res.json({
+            messageId: Number(msg.id),
+            total: people.length,
+            readBy: people.filter(member => member.lastReadSeq >= seq)
+                .map(({ userId: id, username, displayName }) => ({ userId: id, username, displayName })),
+            unreadBy: people.filter(member => member.lastReadSeq < seq)
+                .map(({ userId: id, username, displayName }) => ({ userId: id, username, displayName }))
+        });
+    } catch (err) {
+        log.error('Error getting message readers', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });

@@ -448,8 +448,9 @@
         _contextMenu.style.visibility = 'hidden';
 
         var menuRect = _contextMenu.getBoundingClientRect();
-        var menuW = Math.min(menuRect.width || _contextMenu.offsetWidth || 180, Math.max(140, viewportW - padding * 2));
-        var menuH = Math.min(menuRect.height || _contextMenu.offsetHeight || 220, Math.max(80, viewportH - padding * 2));
+        // offsetWidth/Height ignore the chatPop scale(0.6) start frame that shrinks getBoundingClientRect.
+        var menuW = Math.min(_contextMenu.offsetWidth || menuRect.width || 180, Math.max(140, viewportW - padding * 2));
+        var menuH = Math.min(_contextMenu.offsetHeight || menuRect.height || 220, Math.max(80, viewportH - padding * 2));
         var preferredX = Number(event.clientX || 0);
         var preferredY = Number(event.clientY || 0);
         var placementX = 'right';
@@ -558,7 +559,7 @@
         var textEl = document.getElementById('chatPinnedText');
         if (latest && textEl) {
             var author = latest.displayName || latest.username || 'користувач';
-            textEl.textContent = '@' + author + ': ' + _truncate(latest.content || '', 120);
+            textEl.textContent = '@' + author + ': ' + _truncate(_pinnedItemText(latest), 120);
             bar.classList.add('visible');
         } else {
             bar.classList.remove('visible');
@@ -654,13 +655,22 @@
         }) || null;
     }
 
+    // The AI assistant dialog is not offered in the chat list until the assistant ships;
+    // it still opens when the assistant itself sends the user here (assistantReturn=1).
+    function _listedChannels(channels) {
+        var list = channels || [];
+        if (_isAssistantReturnRequest()) return list;
+        return list.filter(function (c) { return !_isAssistantDialogChannel(c); });
+    }
+
     function _resolveInitialChannelTarget(channels) {
         var list = channels || [];
         var urlChannelId = _getUrlChannelId();
         if (urlChannelId) return _findChannelById(list, urlChannelId);
-        return _findChannelById(list, window.__chatPendingOpenChannelId)
-            || _findChannelById(list, _getLastActiveChannelId())
-            || list[0]
+        var listed = _listedChannels(list);
+        return _findChannelById(listed, window.__chatPendingOpenChannelId)
+            || _findChannelById(listed, _getLastActiveChannelId())
+            || listed[0]
             || null;
     }
 
@@ -734,6 +744,9 @@
         var headerDesc = document.getElementById('chatHeaderDesc');
         if (headerName) headerName.textContent = title;
         if (headerDesc) headerDesc.textContent = hint;
+        _headerRequest++;
+        var emptyHeader = document.querySelector('.chat-header');
+        if (emptyHeader) emptyHeader.removeAttribute('data-chat-kind');
         if (_currentChannel) _leaveChannelUnlessListed(_currentChannel.id);
         _currentChannel = null;
         _setChatComposerEnabled(false);
@@ -877,43 +890,88 @@
                 _handleChatAction(actionEl.dataset.chatAction);
             }
         });
+        _initChatMoreMenu();
+    }
+
+    // «Ще» menu: opens by tap/click (no hover), moves focus into the menu, supports
+    // arrows/Home/End, closes on Escape / Tab / outside click and returns focus to «Ще».
+    function _initChatMoreMenu() {
         var moreBtn = document.getElementById('chatMoreBtn');
         var moreMenu = document.getElementById('chatMoreMenu');
-        if (moreBtn && moreMenu) {
-            moreBtn.addEventListener('click', function (event) {
-                event.stopPropagation();
-                var isHidden = moreMenu.hasAttribute('hidden');
-                if (isHidden) {
-                    moreMenu.removeAttribute('hidden');
-                    moreBtn.setAttribute('aria-expanded', 'true');
-                } else {
-                    moreMenu.setAttribute('hidden', '');
-                    moreBtn.setAttribute('aria-expanded', 'false');
-                }
-            });
-            moreMenu.addEventListener('click', function (event) {
-                var btn = event.target.closest('[data-chat-more-action]');
-                if (!btn) return;
-                var map = {
-                    mute: 'chatMuteBtn',
-                    wallpaper: 'chatWallpaperBtn',
-                    summary: 'chatSummaryBtn',
-                    stats: 'chatStatsBtn',
-                    sound: 'soundToggleBtn',
-                    settings: 'chatSettingsBtn'
-                };
-                var target = document.getElementById(map[btn.dataset.chatMoreAction] || '');
-                moreMenu.setAttribute('hidden', '');
-                moreBtn.setAttribute('aria-expanded', 'false');
-                if (target) target.click();
-            });
-            document.addEventListener('click', function (event) {
-                if (!moreMenu.hasAttribute('hidden') && !event.target.closest('.chat-more-wrapper')) {
-                    moreMenu.setAttribute('hidden', '');
-                    moreBtn.setAttribute('aria-expanded', 'false');
-                }
+        if (!moreBtn || !moreMenu) return;
+        var actionTargets = {
+            mute: 'chatMuteBtn',
+            wallpaper: 'chatWallpaperBtn',
+            pins: 'chatPinBtn',
+            sound: 'soundToggleBtn',
+            settings: 'chatSettingsBtn'
+        };
+        function items() {
+            return Array.prototype.filter.call(moreMenu.querySelectorAll('[role="menuitem"]'), function (el) {
+                return el.getClientRects().length > 0;
             });
         }
+        function isOpen() { return !moreMenu.hasAttribute('hidden'); }
+        function openMenu(focusIndex) {
+            moreMenu.removeAttribute('hidden');
+            moreBtn.setAttribute('aria-expanded', 'true');
+            var list = items();
+            if (list.length) {
+                var idx = focusIndex === 'last' ? list.length - 1 : 0;
+                list[idx].focus();
+            }
+        }
+        function closeMenu(returnFocus) {
+            if (!isOpen()) return false;
+            moreMenu.setAttribute('hidden', '');
+            moreBtn.setAttribute('aria-expanded', 'false');
+            if (returnFocus) moreBtn.focus();
+            return true;
+        }
+        _closeChatMoreMenu = closeMenu;
+        moreBtn.addEventListener('click', function (event) {
+            event.stopPropagation();
+            if (isOpen()) closeMenu(true); else openMenu();
+        });
+        moreBtn.addEventListener('keydown', function (event) {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                if (!isOpen()) openMenu(event.key === 'ArrowUp' ? 'last' : 0);
+            }
+        });
+        moreMenu.addEventListener('keydown', function (event) {
+            var list = items();
+            var idx = list.indexOf(document.activeElement);
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                closeMenu(true);
+            } else if (event.key === 'ArrowDown') {
+                event.preventDefault();
+                if (list.length) list[(idx + 1) % list.length].focus();
+            } else if (event.key === 'ArrowUp') {
+                event.preventDefault();
+                if (list.length) list[(idx - 1 + list.length) % list.length].focus();
+            } else if (event.key === 'Home') {
+                event.preventDefault();
+                if (list.length) list[0].focus();
+            } else if (event.key === 'End') {
+                event.preventDefault();
+                if (list.length) list[list.length - 1].focus();
+            } else if (event.key === 'Tab') {
+                closeMenu(false);
+            }
+        });
+        moreMenu.addEventListener('click', function (event) {
+            var btn = event.target.closest('[data-chat-more-action]');
+            if (!btn) return;
+            var target = document.getElementById(actionTargets[btn.dataset.chatMoreAction] || '');
+            closeMenu(true);
+            if (target) target.click();
+        });
+        document.addEventListener('click', function (event) {
+            if (isOpen() && !event.target.closest('.chat-more-wrapper')) closeMenu(false);
+        });
     }
 
     function _isAssistantReturnRequest() {
@@ -1373,6 +1431,8 @@
     }
 
     function _formatFileSize(bytes) {
+        // Bytes stay bytes below 1 KB ("49 Б", never "0.0 КБ").
+        if (typeof ChatUiHelpers !== 'undefined') return ChatUiHelpers.formatFileSize(bytes);
         if (bytes < 1024) return bytes + ' B';
         if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' КБ';
         return (bytes / (1024 * 1024)).toFixed(1) + ' МБ';
@@ -1999,6 +2059,8 @@
     }
 
     var _chatPanelState = { active: null };
+    var _closeChatMoreMenu = function () { return false; };
+    var _panelOpener = null;
 
     function _closeAllChatPanels() {
         _chatPanelState.active = null;
@@ -2014,11 +2076,37 @@
 
     function _activateChatPanel(panelName) {
         _chatPanelState.active = panelName;
+        var infoPanelEl = document.getElementById('chatInfoPanel');
+        var focused = document.activeElement;
+        if (focused && focused !== document.body && !(infoPanelEl && infoPanelEl.contains(focused))) {
+            _panelOpener = focused;
+        }
+        var closeEl = document.getElementById('chatInfoPanelClose');
+        if (closeEl) setTimeout(function () { if (_chatPanelState.active === panelName) closeEl.focus(); }, 0);
 
         var infoPanel = document.getElementById('chatInfoPanel');
-        if (infoPanel) infoPanel.classList.add('open');
+        if (infoPanel) {
+            infoPanel.classList.add('open');
+            // The Учасники / Закріплені / Нотатки tabs belong to the channel info panel only.
+            infoPanel.classList.toggle('chat-info-panel--solo', panelName !== 'info');
+        }
+        // Every panel renders into the members tab; a tab left on Закріплені/Нотатки must not hide it.
+        if (typeof window._switchInfoTab === 'function') window._switchInfoTab('members');
         if (panelName === 'info') document.getElementById('chatInfoBtn')?.classList.add('active');
         if (panelName === 'pins') document.getElementById('chatPinBtn')?.classList.add('active');
+    }
+
+    // Closing a panel by the user (close button, Escape) puts focus back on what opened it.
+    function _closeChatPanelsFromUser() {
+        var opener = _panelOpener;
+        _panelOpener = null;
+        _closeAllChatPanels();
+        if (opener && opener.isConnected && opener.getClientRects().length) {
+            opener.focus();
+        } else {
+            var fallback = document.getElementById('chatMoreBtn');
+            if (fallback) fallback.focus();
+        }
     }
 
     function _toggleChatPanel(panelName, renderFn) {
@@ -2129,6 +2217,52 @@
         }
     }
 
+    // «Хто прочитав» for one message in a channel. The server answers only the author and moderators.
+    function _readerListHtml(title, people, emptyText) {
+        var html = '<h4 class="chat-readers-title">' + _esc(title) + ' (' + people.length + ')</h4>';
+        if (!people.length) return html + '<div class="chat-pinned-empty">' + _esc(emptyText) + '</div>';
+        html += '<ul class="chat-readers-list" role="list">';
+        people.forEach(function (p) {
+            html += '<li class="chat-readers-item">' + _esc(p.displayName || p.username || '') + '</li>';
+        });
+        return html + '</ul>';
+    }
+
+    async function _showMessageReaders(messageId) {
+        if (!_infoPanel || !_currentChannel || _currentChannel.isDm) return;
+        try {
+            var data = await _api('GET', '/messages/' + encodeURIComponent(messageId) + '/readers');
+            if (!data) return;
+            _closeAllChatPanels();
+            _setInfoPanelTitle('Хто прочитав');
+            var body = document.getElementById('chatInfoPanelBody');
+            body.innerHTML = '<div class="chat-readers">' +
+                _readerListHtml('Прочитали', data.readBy || [], 'Поки ніхто не прочитав') +
+                _readerListHtml('Ще не прочитали', data.unreadBy || [], 'Усі прочитали') +
+                '</div>';
+            _activateChatPanel('readers');
+        } catch (err) {
+            console.error('[Chat] Readers error:', err);
+            if (typeof showNotification === 'function') {
+                showNotification(err && err.status === 403 ? 'Список доступний лише автору та керівництву' : 'Не вдалося завантажити список', 'error');
+            }
+        }
+    }
+
+    // In channels the author taps the double checkmark to see who read the message.
+    (function _bindReadCheckTap() {
+        var container = document.getElementById('chatMessages');
+        if (!container) return;
+        container.addEventListener('click', function (e) {
+            var check = e.target.closest && e.target.closest('.chat-read-check');
+            if (!check || !_currentChannel || _currentChannel.isDm) return;
+            var msgEl = check.closest('.chat-message.own');
+            if (!msgEl || !msgEl.dataset.messageId || msgEl.dataset.messageId === 'null') return;
+            if (check.classList.contains('failed') || check.classList.contains('pending')) return;
+            _showMessageReaders(msgEl.dataset.messageId);
+        });
+    })();
+
     // Pin button — show pinned messages in right panel
     var _pinBtn = document.getElementById('chatPinBtn');
     if (_pinBtn) {
@@ -2141,40 +2275,108 @@
         });
     }
 
-    async function _renderPinnedPanel() {
-        var body = document.getElementById('chatInfoPanelBody');
-        if (!body || !_currentChannel) return;
-        body.innerHTML = '<div style="padding:16px;text-align:center;color:var(--gray-400);font-size:13px">Завантаження...</div>';
+    function _pinnedItemText(msg) {
+        var text = _clean(String(msg.content || '')).trim();
+        if (text) return _truncate(text, 100);
+        var file = msg.metadata && msg.metadata.file;
+        if (file && file.name) return '\uD83D\uDCCE ' + file.name;
+        return 'Повідомлення без тексту';
+    }
+
+    // Jump to a message. If it is older than what is on screen, page back until it appears.
+    async function _jumpToMessage(messageId, seq) {
+        var container = document.getElementById('chatMessages');
+        if (!container) return false;
+        var find = function () {
+            return container.querySelector('.chat-message[data-message-id="' + String(messageId).replace(/"/g, '') + '"]');
+        };
+        var el = find();
+        var guard = 0;
+        while (!el && guard < 40 && _currentChannel && _oldestSeq > 1 && (!seq || _oldestSeq > seq)) {
+            if (_loadingMore) { await new Promise(function (r) { setTimeout(r, 80); }); guard++; continue; }
+            var before = _oldestSeq;
+            await _loadOlderMessages();
+            guard++;
+            el = find();
+            if (_oldestSeq === before) break;
+        }
+        if (!el) return false;
+        document.querySelectorAll('.chat-message.search-highlight').forEach(function (m) { m.classList.remove('search-highlight'); });
+        el.classList.add('search-highlight');
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setTimeout(function () { el.classList.remove('search-highlight'); }, 3500);
+        return true;
+    }
+
+    async function _unpinFromPanel(messageId) {
+        if (!_currentChannel) return;
         try {
-            var pinned = await _refreshPinnedMessages();
-            if (!pinned || pinned.length === 0) {
-                body.innerHTML = '<div style="padding:24px;text-align:center;color:var(--gray-400);font-size:13px">Немає закріплених повідомлень</div>';
-                return;
-            }
-            var html = '';
-            pinned.forEach(function (msg) {
-                var time = new Date(msg.createdAt).toLocaleDateString('uk-UA', { day: 'numeric', month: 'short' });
-                html += '<div class="chat-pinned-item" data-message-id="' + msg.id + '">' +
-                    '<div class="chat-info-member-name">' + _esc(msg.displayName || msg.username) + ' <span style="font-weight:400;color:var(--gray-400);font-size:11px">' + time + '</span></div>' +
-                    '<div style="font-size:13px;color:var(--gray-600);margin:2px 0 6px;line-height:1.4">' + _esc(_truncate(msg.content, 100)) + '</div>' +
-                    '<button class="chat-context-item chat-context-danger" onclick="document.dispatchEvent(new CustomEvent(\'chat:unpin\',{detail:{messageId:' + msg.id + '}}))" style="padding:4px 8px;font-size:11px">Відкріпити</button>' +
-                '</div>';
-            });
-            body.innerHTML = html;
+            await _api('DELETE', '/channels/' + _currentChannel.id + '/pinned/' + messageId);
+            await _refreshPinnedMessages();
+            if (_chatPanelState.active === 'pins') await _renderPinnedPanel(); else await _loadPinnedInPanel();
         } catch (err) {
-            body.innerHTML = '<div style="padding:16px;color:var(--danger);font-size:13px">Помилка завантаження</div>';
+            console.error('[Chat] Unpin error:', err);
+            if (typeof showNotification === 'function') {
+                showNotification(err && err.status === 403 ? 'Немає прав відкріпити це повідомлення' : 'Не вдалося відкріпити повідомлення', 'error');
+            }
         }
     }
 
-    document.addEventListener('chat:unpin', async function (e) {
-        if (!_currentChannel) return;
+    function _pinnedListHtml(pinned) {
+        var html = '<ul class="chat-pinned-list" role="list">';
+        pinned.forEach(function (msg) {
+            var time = new Date(msg.createdAt).toLocaleDateString('uk-UA', { day: 'numeric', month: 'short' });
+            html += '<li class="chat-pinned-item" data-message-id="' + _esc(String(msg.id)) + '" data-seq="' + _esc(String(msg.seq || '')) + '">' +
+                '<button type="button" class="chat-pinned-jump" data-pinned-jump aria-label="Перейти до повідомлення">' +
+                    '<span class="chat-pinned-author">' + _esc(msg.displayName || msg.username || '') + ' <span class="chat-pinned-date">' + _esc(time) + '</span></span>' +
+                    '<span class="chat-pinned-text">' + _esc(_pinnedItemText(msg)) + '</span>' +
+                '</button>' +
+                '<button type="button" class="chat-pinned-unpin" data-pinned-unpin aria-label="Відкріпити повідомлення">Відкріпити</button>' +
+            '</li>';
+        });
+        return html + '</ul>';
+    }
+
+    async function _renderPinnedPanel() {
+        var body = document.getElementById('chatInfoPanelBody');
+        if (!body || !_currentChannel) return;
+        body.innerHTML = '<div class="chat-pinned-empty">Завантаження...</div>';
         try {
-            await _api('DELETE', '/channels/' + _currentChannel.id + '/pinned/' + e.detail.messageId);
-            await _refreshPinnedMessages();
-            _renderPinnedPanel();
+            var pinned = await _refreshPinnedMessages();
+            if (!pinned || pinned.length === 0) {
+                body.innerHTML = '<div class="chat-pinned-empty">Немає закріплених повідомлень</div>';
+                return;
+            }
+            body.innerHTML = _pinnedListHtml(pinned);
         } catch (err) {
-            console.error('[Chat] Unpin error:', err);
+            body.innerHTML = '<div class="chat-pinned-empty chat-pinned-error">Помилка завантаження</div>';
         }
+    }
+
+    (function _bindPinnedPanelActions() {
+        var onClick = async function (e) {
+            var item = e.target.closest && e.target.closest('.chat-pinned-item');
+            if (!item) return;
+            var id = item.dataset.messageId;
+            if (e.target.closest('[data-pinned-unpin]')) {
+                await _unpinFromPanel(id);
+                return;
+            }
+            if (e.target.closest('[data-pinned-jump]')) {
+                var ok = await _jumpToMessage(id, parseInt(item.dataset.seq, 10) || 0);
+                if (!ok && typeof showNotification === 'function') showNotification('Повідомлення не знайдено в історії', 'error');
+                // On a phone the panel covers the chat: close it so the jump is visible.
+                if (ok && window.matchMedia && window.matchMedia('(max-width: 768px)').matches) _closeChatPanelsFromUser();
+            }
+        };
+        ['chatInfoPanelBody', 'chatPinnedList'].forEach(function (id) {
+            var el = document.getElementById(id);
+            if (el) el.addEventListener('click', onClick);
+        });
+    })();
+
+    document.addEventListener('chat:unpin', function (e) {
+        if (e && e.detail) _unpinFromPanel(e.detail.messageId);
     });
 
     // Wallpaper: one calm set, stored in the user's chat preferences (server) with a local cache.
@@ -2416,6 +2618,10 @@
         var dmItem = _contextMenu.querySelector('[data-action="dm"]');
         if (dmItem) dmItem.style.display = isOwn ? 'none' : 'flex';
 
+        // «Хто прочитав»: channels only (DMs keep the checkmarks); the author and moderators.
+        var readersItem = _contextMenu.querySelector('[data-action="readers"]');
+        if (readersItem) readersItem.style.display = (!_currentChannel.isDm && (isOwn || canModerate)) ? 'flex' : 'none';
+
         // Mark-important is a moderation action (chat.messages.moderate, AC-20).
         var impItem = _contextMenu.querySelector('[data-action="mark-important"]');
         if (impItem) impItem.style.display = canModerate ? 'flex' : 'none';
@@ -2487,6 +2693,9 @@
                     break;
                 case 'bookmark':
                     _bookmarkFromContext();
+                    break;
+                case 'readers':
+                    _showMessageReaders(_contextMsg.id);
                     break;
                 case 'create-task':
                     if (_contextMsg) _createAITaskFromMsg(_contextMsg, _contextMsg.el);
@@ -2646,54 +2855,85 @@
         if (preview) {
             var preContentEl = _contextMsg.el.querySelector('.chat-bubble-content');
             var preUserEl = _contextMsg.el.querySelector('.chat-bubble-username');
+            var preText = preContentEl ? preContentEl.textContent.slice(0, 200) : '';
+            if (_contextMsg.el.dataset.hasFile === '1') {
+                preText = '📎 ' + (_contextMsg.el.dataset.fileName || 'Файл') + (preText && preText.indexOf(_contextMsg.el.dataset.fileName || '\u0000') === -1 ? ' — ' + preText : '');
+            }
             preview.innerHTML =
                 '<div style="font-size:11px;color:var(--gray-400);margin-bottom:4px;">Переслати повідомлення від <b>' + _esc(preUserEl ? preUserEl.textContent : '?') + '</b>:</div>' +
                 '<div style="padding:8px 12px;background:var(--glass-bg);border-left:3px solid var(--primary);border-radius:0 8px 8px 0;font-size:13px;max-height:80px;overflow:hidden;">' +
-                _esc(preContentEl ? preContentEl.textContent.slice(0, 200) : '') + '</div>';
+                _esc(preText) + '</div>';
         }
 
         // Load channels
         var channels = await _api('GET', '/channels');
         list.innerHTML = '';
-        (channels || []).forEach(function (ch) {
+        _listedChannels(channels || []).forEach(function (ch) {
             if (ch.id === (_currentChannel ? _currentChannel.id : -1)) return;
             var item = document.createElement('button');
             item.className = 'chat-forward-item';
-            item.innerHTML = (ch.isDm ? '' : '# ') + _esc(ch.name.replace(/^#/, ''));
+            var targetName = String(ch.name || '').replace(/^#/, '');
+            item.type = 'button';
+            item.innerHTML = '<span class="chat-forward-verb">Переслати в</span> ' + _esc((ch.isDm ? '' : '# ') + targetName);
+            item.setAttribute('aria-label', 'Переслати в ' + (ch.isDm ? '' : 'канал ') + targetName);
             item.addEventListener('click', async function () {
-                var contentEl = _contextMsg.el.querySelector('.chat-bubble-content');
-                var usernameEl = _contextMsg.el.querySelector('.chat-bubble-username');
+                var msgEl = _contextMsg.el;
+                var contentEl = msgEl.querySelector('.chat-bubble-content');
+                var usernameEl = msgEl.querySelector('.chat-bubble-username');
                 var fromName = usernameEl ? usernameEl.textContent : '?';
                 var origText = contentEl ? contentEl.textContent : '';
+                var forwarded = {
+                    fromChannelId: _currentChannel ? _currentChannel.id : null,
+                    fromChannelName: _currentChannel ? _currentChannel.name : null,
+                    fromMessageId: _contextMsg.id,
+                    fromUsername: fromName
+                };
                 try {
-                    await _api('POST', '/channels/' + ch.id + '/messages', {
-                        content: origText,
-                        metadata: {
-                            forwarded: {
-                                fromChannelId: _currentChannel ? _currentChannel.id : null,
-                                fromChannelName: _currentChannel ? _currentChannel.name : null,
-                                fromMessageId: _contextMsg.id,
-                                fromUsername: fromName
-                            }
-                        }
-                    });
-                    overlay.style.display = 'none';
-                    if (typeof showNotification === 'function') showNotification('Переслано в ' + ch.name, 'success');
+                    if (msgEl.dataset.hasFile === '1') {
+                        // A file message is copied on the server (the file itself moves with it); no caption is needed.
+                        await _api('POST', '/messages/' + _contextMsg.id + '/forward', {
+                            channelId: ch.id,
+                            clientMessageId: _newClientMessageId('fwd'),
+                            forwarded: { fromChannelName: forwarded.fromChannelName, fromUsername: fromName }
+                        });
+                    } else {
+                        await _api('POST', '/channels/' + ch.id + '/messages', {
+                            content: origText,
+                            metadata: { forwarded: forwarded }
+                        });
+                    }
+                    closeForward();
+                    if (typeof showNotification === 'function') showNotification('Переслано в ' + targetName, 'success');
                 } catch (err) {
                     console.error('[Chat] Forward error:', err);
-                    if (typeof showNotification === 'function') showNotification('Помилка пересилання', 'error');
+                    var text = err && err.code === 'file_not_forwardable'
+                        ? 'Цей файл не можна переслати: він надто старий. Завантажте його знову.'
+                        : (err && err.status === 403 ? 'Немає прав писати в цей чат' : 'Не вдалося переслати');
+                    if (typeof showNotification === 'function') showNotification(text, 'error');
                 }
             });
             list.appendChild(item);
         });
 
+        var forwardOpener = document.activeElement;
+        var closeForward = function () {
+            overlay.style.display = 'none';
+            overlay.removeEventListener('keydown', onForwardKey);
+            if (forwardOpener && typeof forwardOpener.focus === 'function' && document.contains(forwardOpener)) forwardOpener.focus();
+        };
+        var onForwardKey = function (e) {
+            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeForward(); }
+        };
+        overlay.addEventListener('keydown', onForwardKey);
         overlay.style.display = 'flex';
+        var firstForwardItem = list.querySelector('.chat-forward-item');
+        if (firstForwardItem) firstForwardItem.focus();
         if (cancelBtn) {
-            cancelBtn.onclick = function () { overlay.style.display = 'none'; };
+            cancelBtn.onclick = closeForward;
         }
-        overlay.addEventListener('click', function (e) {
-            if (e.target === overlay) overlay.style.display = 'none';
-        });
+        overlay.onclick = function (e) {
+            if (e.target === overlay) closeForward();
+        };
     }
 
     // Bookmark message
@@ -2732,13 +2972,19 @@
             '<button class="chat-modal-btn" onclick="_doRemind(\'tomorrow\')">Завтра вранці (9:00)</button>' +
             '<button class="chat-modal-btn" onclick="_doRemind(\'week\')">За тиждень</button>' +
             '</div>' +
-            '<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px">' +
+            '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px">' +
+            '<label for="remindCustomTime" style="font-size:11px;color:var(--gray-400);flex-basis:100%">Свій час (за київським часом)</label>' +
             '<input type="datetime-local" id="remindCustomTime" style="flex:1;padding:7px 10px;border:1px solid var(--border-color);border-radius:8px;font-size:13px">' +
             '<button class="chat-modal-btn chat-modal-btn-primary" onclick="_doRemind(\'custom\')">✓</button>' +
             '</div>' +
             '<button onclick="document.getElementById(\'chatRemindPicker\')?.remove()" style="width:100%;padding:7px;border:1px solid var(--border-color);border-radius:8px;background:none;cursor:pointer;font-size:13px">Скасувати</button>' +
             '</div>';
         document.body.appendChild(picker);
+        var remindInput = picker.querySelector('#remindCustomTime');
+        if (remindInput) {
+            remindInput.min = _kyivWall(new Date(Date.now() + 60000));
+            remindInput.value = _kyivWall(new Date(Date.now() + 3600000));
+        }
         picker.addEventListener('click', function(e) { if (e.target === picker) picker.remove(); });
         window._remindMsgId = _contextMsg.id;
     }
@@ -2749,20 +2995,24 @@
         if (type === '1h') remindAt = new Date(now.getTime() + 3600000);
         else if (type === '3h') remindAt = new Date(now.getTime() + 10800000);
         else if (type === 'tomorrow') {
-            var t = new Date(now); t.setDate(t.getDate() + 1); t.setHours(9, 0, 0, 0); remindAt = t;
+            remindAt = _kyivTomorrowAt(9);
         }
         else if (type === 'week') remindAt = new Date(now.getTime() + 7 * 86400000);
         else if (type === 'custom') {
             var val = document.getElementById('remindCustomTime')?.value;
             if (!val) { if (typeof showNotification === 'function') showNotification('Оберіть час', 'error'); return; }
-            remindAt = new Date(val);
+            remindAt = _kyivWallToDate(val);
+            if (!remindAt || remindAt.getTime() <= Date.now()) {
+                if (typeof showNotification === 'function') showNotification('Оберіть майбутній час за київським часом', 'error');
+                return;
+            }
         }
         if (!remindAt || isNaN(remindAt.getTime())) return;
         try {
             await _api('POST', '/messages/' + window._remindMsgId + '/remind', { remindAt: remindAt.toISOString() });
             var picker = document.getElementById('chatRemindPicker');
             if (picker) picker.remove();
-            if (typeof showNotification === 'function') showNotification('⏰ ' + remindAt.toLocaleString('uk-UA', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }), 'success');
+            if (typeof showNotification === 'function') showNotification('⏰ ' + _kyivShort(remindAt) + ' (Київ)', 'success');
         } catch (e) {
             if (typeof showNotification === 'function') showNotification('Помилка: ' + e.message, 'error');
         }
@@ -3108,9 +3358,16 @@
             });
         });
     }
+    var _profileBtn = document.getElementById('chatProfileBtn');
+    if (_profileBtn) {
+        _profileBtn.addEventListener('click', function () {
+            if (!_currentChannel || !_currentChannel.isDm || _currentChannel.dmOtherUserId == null) return;
+            _showUserProfile(_currentChannel.dmOtherUserId);
+        });
+    }
     if (_infoPanelClose) {
         _infoPanelClose.addEventListener('click', function () {
-            _closeAllChatPanels();
+            _closeChatPanelsFromUser();
         });
     }
 
@@ -3219,8 +3476,7 @@
                     });
                     _currentChannel.name = '#' + newName.trim();
                     _currentChannel.description = newDesc.trim();
-                    document.getElementById('chatHeaderName').textContent = '#' + newName.trim();
-                    document.getElementById('chatHeaderDesc').textContent = newDesc.trim();
+                    _renderChatHeader(_currentChannel);
                     _setInfoPanelTitle('#' + newName.trim());
                     _loadChannels();
                     if (typeof showNotification === 'function') showNotification('Канал оновлено', 'success');
@@ -3371,6 +3627,8 @@
     if (window.__EVENT_GENIX_CHAT_RENDER_TEST__) {
         window.__chatRenderSafetyHooks = Object.freeze({
             formatContent: _formatContent,
+            channelPreviewText: _channelPreviewText,
+            formatFileSize: _formatFileSize,
             formatBotContent: _formatBotContent,
             renderFileAttachment: _renderFileAttachment,
             renderLinkPreview: _renderLinkPreview,
@@ -3555,11 +3813,7 @@
         try {
             var pinned = await _refreshPinnedMessages();
             if (!pinned?.length) { container.innerHTML = '<p style="color:var(--gray-400);font-size:12px">Немає закріплених</p>'; return; }
-            container.innerHTML = pinned.map(function(m) {
-                return '<div style="padding:6px;border-bottom:1px solid var(--border-color)">' +
-                    '<div style="font-size:11px;color:var(--gray-400);margin-bottom:2px">@' + _esc(m.username || '') + '</div>' +
-                    '<div style="font-size:13px">' + _esc((m.content || '').slice(0, 80)) + '</div></div>';
-            }).join('');
+            container.innerHTML = _pinnedListHtml(pinned);
         } catch { container.innerHTML = '<p style="color:var(--gray-400);font-size:12px">Помилка</p>'; }
     }
 
@@ -3638,10 +3892,11 @@
         list.innerHTML = '';
 
         // v33.9.0: Group channels by type
-        var regularChannels = _channels.filter(function(c) { return c.type !== 'room' && c.type !== 'booking' && !c.isDm; });
-        var roomChannels = _channels.filter(function(c) { return c.type === 'room'; });
-        var dmChannels = _channels.filter(function(c) { return c.isDm; });
-        var bookingChannels = _channels.filter(function(c) { return c.type === 'booking'; });
+        var shownChannels = _listedChannels(_channels);
+        var regularChannels = shownChannels.filter(function(c) { return c.type !== 'room' && c.type !== 'booking' && !c.isDm; });
+        var roomChannels = shownChannels.filter(function(c) { return c.type === 'room'; });
+        var dmChannels = shownChannels.filter(function(c) { return c.isDm; });
+        var bookingChannels = shownChannels.filter(function(c) { return c.type === 'booking'; });
 
         function addSection(label) {
             var lbl = document.createElement('div');
@@ -3666,7 +3921,7 @@
             addSection('ОСОБИСТІ');
             dmChannels.forEach(function(ch, idx) { list.appendChild(_createChannelEl(ch, idx)); });
         }
-        if (!_channels.length) {
+        if (!shownChannels.length) {
             list.innerHTML = '<div class="chat-list-empty">Доступних розмов поки немає.</div>';
         }
         _applyInboxFilters();
@@ -3683,7 +3938,7 @@
     }
 
     function _channelPreviewText(ch) {
-        var content = ch.lastMessageContent || '';
+        var content = _clean(ch.lastMessageContent || '');
         var type = ch.lastMessageContentType || '';
         var text = content;
         if (type === 'gif' || /^https:\/\/media\d*\.giphy\.com\//i.test(content)) text = 'GIF';
@@ -3789,6 +4044,63 @@
         return el;
     }
 
+    // DM header: name, presence/status, search, profile. Channel header: name, member
+    // count, search, pinned, members. Everything else sits under «Ще» (see chat.css).
+    var _headerRequest = 0;
+
+    function _dmPresenceText(channel) {
+        var otherId = channel && channel.dmOtherUserId != null ? String(channel.dmOtherUserId) : '';
+        if (!otherId) return '';
+        var status = _chatUserStatus(otherId);
+        var online = Boolean(_onlineUsers[otherId]);
+        return (online ? 'у мережі' : '') + (online && status ? ' · ' : '') + status;
+    }
+
+    function _setHeaderDescText(text, title) {
+        var desc = document.getElementById('chatHeaderDesc');
+        if (!desc) return;
+        desc.textContent = text || '';
+        if (title) desc.title = title; else desc.removeAttribute('title');
+    }
+
+    function _renderChatHeader(channel) {
+        var header = document.querySelector('.chat-header');
+        var nameEl = document.getElementById('chatHeaderName');
+        if (!channel) {
+            if (header) header.removeAttribute('data-chat-kind');
+            return;
+        }
+        var request = ++_headerRequest;
+        var isDm = Boolean(channel.isDm);
+        if (header) header.setAttribute('data-chat-kind', isDm ? 'dm' : 'channel');
+        if (nameEl) {
+            nameEl.textContent = channel.name || '';
+            nameEl.title = channel.name || '';
+        }
+        var isCurrent = function () {
+            return request === _headerRequest && _currentChannel && String(_currentChannel.id) === String(channel.id);
+        };
+        if (isDm) {
+            _setHeaderDescText(_dmPresenceText(channel));
+            var otherId = channel.dmOtherUserId;
+            if (otherId != null && !_onlineUsers[String(otherId)]) {
+                _api('GET', '/users/' + otherId + '/profile').then(function (profile) {
+                    if (!isCurrent() || !profile || !profile.lastSeenAt || _onlineUsers[String(otherId)]) return;
+                    var status = _chatUserStatus(otherId);
+                    _setHeaderDescText(_formatLastSeen(profile.lastSeenAt) + (status ? ' · ' + status : ''));
+                }).catch(function () { /* presence is optional */ });
+            }
+            return;
+        }
+        _setHeaderDescText(channel.description || '', channel.description || '');
+        _api('GET', '/channels/' + channel.id + '/members').then(function (members) {
+            if (!isCurrent() || !Array.isArray(members)) return;
+            var count = members.length;
+            var label = count + ' ' + _pluralize(count, 'учасник', 'учасники', 'учасників');
+            _setHeaderDescText(label + (channel.description ? ' · ' + channel.description : ''), channel.description || '');
+        }).catch(function () { /* the count is optional */ });
+    }
+
     async function _selectChannel(channel) {
         if (!channel) return;
         // Keep the unfinished draft, attachment, reply and edit of the chat we leave.
@@ -3811,8 +4123,7 @@
         } catch (e) { /* ignore storage errors */ }
 
         // Update header
-        document.getElementById('chatHeaderName').textContent = channel.name;
-        document.getElementById('chatHeaderDesc').textContent = channel.description || '';
+        _renderChatHeader(channel);
 
         // Apply wallpaper
         _applyWallpaper();
@@ -4078,6 +4389,11 @@
         el.dataset.seq = msg.seq;
         el.dataset.userId = msg.userId;
         el.dataset.createdAt = msg.createdAt || '';
+        if (!msg.deletedAt && msg.metadata && msg.metadata.file && typeof msg.metadata.file === 'object') {
+            // The forward dialog needs to know this is a file message and what to call it.
+            el.dataset.hasFile = '1';
+            el.dataset.fileName = String(msg.metadata.file.name || '');
+        }
         if (_isMessagePinned(msg.id)) el.classList.add('is-pinned');
 
         var messagePhoto = msg.avatarUrl || _chatUsers.find(user => String(user.id) === String(msg.userId))?.avatarUrl;
@@ -4099,7 +4415,7 @@
         if (msg.replyTo && msg.replyContent) {
             replyHtml = '<div class="chat-reply-block">' +
                 '<div class="chat-reply-block-user">' + _esc(msg.replyUsername || '') + '</div>' +
-                '<div class="chat-reply-block-text">' + _esc(_truncate(msg.replyContent, 60)) + '</div>' +
+                '<div class="chat-reply-block-text">' + _esc(_truncate(_clean(msg.replyContent), 60)) + '</div>' +
                 '</div>';
         }
 
@@ -4133,8 +4449,8 @@
                 '<div class="chat-booking-preview">' +
                 '<div class="chat-bp-header"><span class="chat-bp-id">' + _esc(bk.id) + '</span><span class="chat-bp-status">' + bkSt + '</span></div>' +
                 '<div class="chat-bp-row">' + _esc(bk.date) + ' о ' + _esc(bk.time || '') + '</div>' +
-                '<div class="chat-bp-row">' + _esc(bk.programName || '') + '</div>' +
-                '<div class="chat-bp-row">' + _esc(bk.label || '') + '</div>' +
+                _bookingRow(bk.programName) +
+                _bookingRow(bk.label) +
                 (bk.price ? '<div class="chat-bp-price">' + _esc(bk.price) + ' ₴</div>' : '') +
                 '</div>';
         }
@@ -4383,6 +4699,7 @@
     }
 
     function _formatContent(text) {
+        text = _clean(text);
         // v33.7.0: Extract checklist items BEFORE escaping
         var _clMap = {};
         var _clIdx = 0;
@@ -4513,7 +4830,7 @@
         else if (/\.(mp3|wav|ogg)$/i.test(f.name)) icon = 'AUDIO';
         else if (/\.(mp4|webm)$/i.test(f.name)) icon = 'VIDEO';
 
-        var sizeStr = f.size ? ' (' + (f.size < 1024*1024 ? (f.size/1024).toFixed(1)+' КБ' : (f.size/(1024*1024)).toFixed(1)+' МБ') + ')' : '';
+        var sizeStr = f.size ? _formatFileSize(f.size) : '';
         var fileUrl = _safeUrl(f.url);
         var privateFile = typeof ChatPrivateUploads !== 'undefined' && ChatPrivateUploads.apiPath(fileUrl);
         return '<a class="chat-file-attachment" href="' + _esc(fileUrl) + '"' +
@@ -4521,7 +4838,7 @@
             '<span class="chat-file-icon">' + icon + '</span>' +
             '<div class="chat-file-info">' +
                 '<div class="chat-file-name">' + _esc(f.name) + '</div>' +
-                '<div class="chat-file-size">' + sizeStr + '</div>' +
+                '<div class="chat-file-size">' + _esc(sizeStr) + '</div>' +
             '</div>' +
         '</a>';
     }
@@ -4983,7 +5300,7 @@
         var replyUser = document.getElementById('chatReplyUser');
         if (replyUser) replyUser.textContent = msg.displayName || msg.username;
         var replyContent = document.getElementById('chatReplyContent');
-        if (replyContent) replyContent.textContent = _truncate(msg.content, 100);
+        if (replyContent) replyContent.textContent = _truncate(_clean(msg.content), 100);
         var input = document.getElementById('chatInput');
         if (input) input.focus();
     }
@@ -5145,7 +5462,7 @@
             var btn = document.createElement('button');
             btn.className = 'chat-schedule-option';
             btn.innerHTML = opt.label + '<span class="chat-schedule-time">' +
-                opt.time.toLocaleString('uk-UA', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + '</span>';
+                _kyivShort(opt.time) + '</span>';
             btn.addEventListener('click', function () {
                 _scheduleMessage(content, opt.time.toISOString());
                 popup.remove();
@@ -5156,7 +5473,7 @@
         // Custom datetime — inline input instead of prompt()
         var customDiv = document.createElement('div');
         customDiv.style.cssText = 'padding:6px 12px;border-top:1px solid var(--border-color,#e5e7eb);margin-top:4px;';
-        customDiv.innerHTML = '<label style="font-size:11px;color:var(--gray-400);display:block;margin-bottom:4px;">Свій час:</label>' +
+        customDiv.innerHTML = '<label for="_schedCustomTime" style="font-size:11px;color:var(--gray-400);display:block;margin-bottom:4px;">Свій час (за київським часом):</label>' +
             '<div style="display:flex;gap:6px;align-items:center;">' +
                 '<input type="datetime-local" id="_schedCustomTime" style="flex:1;padding:6px 8px;border:1px solid var(--border-color,#ddd);border-radius:8px;font-size:13px;font-family:Nunito,sans-serif;">' +
                 '<button id="_schedCustomSend" style="padding:6px 12px;background:var(--primary,#6366f1);color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:13px;font-weight:600;">OK</button>' +
@@ -5166,19 +5483,21 @@
             var dtInput = popup.querySelector('#_schedCustomTime');
             var sendBtn = popup.querySelector('#_schedCustomSend');
             if (dtInput) {
-                var minDate = new Date(now.getTime() + 60000);
-                dtInput.min = minDate.toISOString().slice(0, 16);
-                dtInput.value = new Date(now.getTime() + 3600000).toISOString().slice(0, 16);
+                // The field is read as Kyiv time, whatever the device clock says.
+                dtInput.min = _kyivWall(new Date(now.getTime() + 60000));
+                dtInput.value = _kyivWall(new Date(now.getTime() + 3600000));
             }
             if (sendBtn) {
                 sendBtn.addEventListener('click', function() {
                     var val = dtInput ? dtInput.value : '';
                     if (val) {
-                        var date = new Date(val);
-                        if (!isNaN(date.getTime())) {
-                            _scheduleMessage(content, date.toISOString());
-                            popup.remove();
+                        var date = _kyivWallToDate(val);
+                        if (!date || date.getTime() <= Date.now()) {
+                            showNotification('Оберіть майбутній час за київським часом', 'error');
+                            return;
                         }
+                        _scheduleMessage(content, date.toISOString());
+                        popup.remove();
                     }
                 });
             }
@@ -5200,10 +5519,30 @@
     }
 
     function _nextDayAt(hour) {
+        return _kyivTomorrowAt(hour);
+    }
+
+    // Kyiv time helpers (js/chat-ui-helpers.js). Fallbacks keep the old device-time
+    // behaviour only if the helper script failed to load.
+    function _kyivWall(date) {
+        if (typeof ChatUiHelpers !== 'undefined') return ChatUiHelpers.dateToKyivWall(date);
+        return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    }
+    function _kyivWallToDate(value) {
+        if (typeof ChatUiHelpers !== 'undefined') return ChatUiHelpers.kyivWallToDate(value);
+        var d = new Date(value);
+        return isNaN(d.getTime()) ? null : d;
+    }
+    function _kyivTomorrowAt(hour) {
+        if (typeof ChatUiHelpers !== 'undefined') return ChatUiHelpers.kyivTomorrowAt(hour);
         var d = new Date();
         d.setDate(d.getDate() + 1);
         d.setHours(hour, 0, 0, 0);
         return d;
+    }
+    function _kyivShort(date) {
+        if (typeof ChatUiHelpers !== 'undefined') return ChatUiHelpers.formatKyivShort(date);
+        return date.toLocaleString('uk-UA', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
     }
 
     async function _scheduleMessage(content, scheduledAt) {
@@ -5980,8 +6319,8 @@
                         var html = '<div class="chat-booking-preview">' +
                             '<div class="chat-bp-header"><span class="chat-bp-id">' + _esc(bk.id) + '</span><span class="chat-bp-status">' + bkSt + '</span></div>' +
                             '<div class="chat-bp-row">' + _esc(bk.date) + ' о ' + _esc(bk.time || '') + '</div>' +
-                            '<div class="chat-bp-row">' + _esc(bk.programName || '') + '</div>' +
-                            '<div class="chat-bp-row">' + _esc(bk.label || '') + '</div>' +
+                            _bookingRow(bk.programName) +
+                            _bookingRow(bk.label) +
                             (bk.price ? '<div class="chat-bp-price">' + _esc(bk.price) + ' ₴</div>' : '') +
                             '</div>';
                         bubble.insertAdjacentHTML('afterend', html);
@@ -7404,6 +7743,17 @@
         }
     };
 
+    // Old booking system rows were stored with a literal "{label}"; hide it at render time.
+    function _clean(text) {
+        if (typeof ChatUiHelpers !== 'undefined') return ChatUiHelpers.stripPlaceholders(text);
+        return text;
+    }
+
+    function _bookingRow(text) {
+        var clean = _clean(text == null ? '' : String(text));
+        return clean ? '<div class="chat-bp-row">' + _esc(clean) + '</div>' : '';
+    }
+
     function _esc(str) {
         if (!str) return '';
         var div = document.createElement('div');
@@ -7730,10 +8080,12 @@
         if (e.detail && e.detail.eventType === 'user:online') {
             _onlineUsers[e.detail.payload.userId] = true;
             _updateOnlineDots();
+            if (_currentChannel && _currentChannel.isDm) _setHeaderDescText(_dmPresenceText(_currentChannel));
         }
         if (e.detail && e.detail.eventType === 'user:offline') {
             delete _onlineUsers[e.detail.payload.userId];
             _updateOnlineDots();
+            if (_currentChannel && _currentChannel.isDm) _renderChatHeader(_currentChannel);
         }
     });
 
@@ -7916,6 +8268,7 @@
     document.addEventListener('keydown', function (e) {
         if (e.key !== 'Escape') return;
         if (_closeChatModalOverlays()) return;
+        if (_closeChatMoreMenu(true)) return;
         if (_closeChatTransientPanels()) return;
         var lightbox = document.querySelector('.chat-lightbox-overlay');
         if (lightbox) { lightbox.remove(); return; }
@@ -7926,7 +8279,7 @@
             return;
         }
         if (_chatPanelState && _chatPanelState.active) {
-            _closeAllChatPanels();
+            _closeChatPanelsFromUser();
             return;
         }
         var infoPanel = document.getElementById('chatInfoPanel');
@@ -7944,7 +8297,7 @@
     });
 
     // Add aria-labels to header buttons
-    ['chatSearchMsgBtn', 'chatPinBtn', 'chatMuteBtn', 'chatWallpaperBtn', 'chatSummaryBtn', 'chatStatsBtn', 'chatSettingsBtn', 'chatInfoBtn'].forEach(function (id) {
+    ['chatSearchMsgBtn', 'chatProfileBtn', 'chatPinBtn', 'chatMuteBtn', 'chatWallpaperBtn', 'chatSettingsBtn', 'chatInfoBtn', 'soundToggleBtn'].forEach(function (id) {
         var btn = document.getElementById(id);
         if (btn && !btn.getAttribute('aria-label')) btn.setAttribute('aria-label', btn.title || '');
     });

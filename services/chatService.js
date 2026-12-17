@@ -642,6 +642,26 @@ async function getReadReceipts(channelId) {
 }
 
 /**
+ * Members of a channel with their read position, for the «Хто прочитав» list of one message.
+ * The author is never listed; the caller decides who may see the answer.
+ */
+async function getMessageReaders(channelId, authorId) {
+    const result = await pool.query(
+        `SELECT m.user_id, m.last_read_seq, u.username, u.name AS display_name
+         FROM chat_channel_members m
+         JOIN users u ON u.id = m.user_id
+         WHERE m.channel_id = $1 AND m.user_id <> $2`,
+        [channelId, authorId]
+    );
+    return result.rows.map(r => ({
+        userId: r.user_id,
+        username: r.username,
+        displayName: r.display_name || r.username,
+        lastReadSeq: Number(r.last_read_seq) || 0
+    }));
+}
+
+/**
  * Add a reaction to a message.
  */
 async function addReaction(messageId, userId, emoji) {
@@ -1496,6 +1516,7 @@ module.exports = {
     findChannelByEntity,
     createBookingChannel,
     getReadReceipts,
+    getMessageReaders,
     sendFileMessage,
     sendFileMessageWithUpload,
     normalizeClientMessageId,

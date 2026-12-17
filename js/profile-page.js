@@ -6042,6 +6042,11 @@ function myDayTaskDetailActions(taskId) {
         status: status => mutate(apiPatch(taskPath + '/status', { status, sourceSurface: 'profile_my_cabinet' }), 'Стан задачі збережено'),
         pinataOrdered: () => mutate(apiPost(taskPath + '/pinata-ordered', { sourceSurface: 'profile_my_cabinet' }), 'Замовлення друку підтверджено'),
         bookingOutcome: outcome => mutate(apiPost(taskPath + '/booking-outcome', { outcome, sourceSurface: 'profile_my_cabinet' }), 'Результат перевірки збережено'),
+        // «Відкрити період» (Г21): the first approver's decision wins; the server closes the other tasks.
+        scheduleUnlockDecision(requestId, decision) {
+            return mutate(apiPost('/schedule-unlock/requests/' + encodeURIComponent(requestId) + '/decision', { decision }),
+                decision === 'approve' ? 'Період відкрито на 24 години' : 'Запит відхилено');
+        },
         async reassign(ownerUserId, dialog) {
             const result = await window.TaskUiShared.executePrivateTaskHandoff(confirmed =>
                 apiPost(taskPath + '/reassign', {

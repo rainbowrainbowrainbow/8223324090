@@ -1900,7 +1900,10 @@ async function showSettings() {
     const scheduleDayLockSection = document.getElementById('settingsScheduleDayLockSection');
     if (scheduleDayLockSection) {
         scheduleDayLockSection.hidden = !canManageSettings;
-        if (canManageSettings) await loadScheduleDayLockSettingIntoModal();
+        if (canManageSettings) {
+            await loadScheduleDayLockSettingIntoModal();
+            await loadScheduleUnlockApproversIntoModal();
+        }
     }
 
     // v12.6: Load contractors
@@ -1968,6 +1971,63 @@ async function saveScheduleDayLockSetting(toggle, status) {
         showNotification(err.message || 'Не вдалося зберегти налаштування', 'error');
     } finally {
         toggle.disabled = false;
+    }
+}
+
+// Г21: who gets the «Відкрити період» task. Only holders of hr.schedule.supervise are offered.
+function describeScheduleUnlockApprovers(settings) {
+    if (!settings) return 'Не вдалося прочитати погоджувачів.';
+    if (!settings.candidates?.length) return 'Ніхто не контролює графік: запит на відкриття не буде кому надіслати.';
+    return settings.userIds?.length
+        ? `Запит отримають обрані: ${settings.userIds.length}.`
+        : `Нікого не обрано: запит отримають усі, хто контролює графік (${settings.candidates.length}).`;
+}
+
+async function loadScheduleUnlockApproversIntoModal() {
+    const list = document.getElementById('settingsScheduleUnlockApproverList');
+    const status = document.getElementById('settingsScheduleUnlockApproverStatus');
+    const save = document.getElementById('settingsScheduleUnlockApproversSave');
+    if (!list || !save) return;
+    let settings = null;
+    try {
+        const response = await fetch(`${API_BASE}/settings/schedule-unlock-approvers`, { headers: getAuthHeaders(false) });
+        if (response.ok) settings = await response.json();
+    } catch (err) {
+        console.warn('[ScheduleUnlock] approvers load failed', err);
+    }
+    const chosen = new Set((settings?.userIds || []).map(Number));
+    list.replaceChildren(...(settings?.candidates || []).map(candidate => {
+        const label = document.createElement('label');
+        label.className = 'tg-inline-group';
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.value = String(candidate.id);
+        input.checked = chosen.has(Number(candidate.id));
+        label.append(input, document.createTextNode(` ${candidate.name || `#${candidate.id}`}`));
+        return label;
+    }));
+    save.disabled = !settings || !settings.candidates?.length;
+    if (status) status.textContent = describeScheduleUnlockApprovers(settings);
+    save.onclick = () => saveScheduleUnlockApprovers(list, status, save, settings);
+}
+
+async function saveScheduleUnlockApprovers(list, status, save, previous) {
+    const userIds = Array.from(list.querySelectorAll('input[type="checkbox"]:checked')).map(input => Number(input.value));
+    save.disabled = true;
+    try {
+        const response = await fetch(`${API_BASE}/settings/schedule-unlock-approvers`, {
+            method: 'PUT',
+            headers: getAuthHeaders(),
+            body: JSON.stringify({ userIds })
+        });
+        const result = await response.json().catch(() => null);
+        if (!response.ok || !result) throw new Error(result?.error || 'Не вдалося зберегти погоджувачів');
+        if (status) status.textContent = describeScheduleUnlockApprovers({ ...result, candidates: previous?.candidates || [] });
+        showNotification('Погоджувачів збережено', 'success');
+    } catch (err) {
+        showNotification(err.message || 'Не вдалося зберегти погоджувачів', 'error');
+    } finally {
+        save.disabled = false;
     }
 }
 

@@ -10,6 +10,10 @@ const { settingsCache } = require('../services/cache');
 const {
     SCHEDULE_DAY_LOCK_SETTINGS_KEY, loadScheduleDayLockSettings, saveScheduleDayLockSettings
 } = require('../services/scheduleDayLock');
+const {
+    SCHEDULE_UNLOCK_APPROVERS_KEY, ScheduleUnlockError, loadScheduleUnlockApproverSettings,
+    loadScheduleUnlockApproverCandidates, saveScheduleUnlockApproverSettings
+} = require('../services/scheduleUnlockRequests');
 const { normalizeBookingTaskRule, BOOKING_DAY_OPERATION } = require('../services/bookingTaskRuleDecision');
 const { listBookingDayTaskRuns } = require('../services/bookingDayTaskRuns');
 const { checkLegacyRuleScope, legacyConfigBusinessSql } = require('../services/legacyBookingRuleScope');
@@ -640,6 +644,45 @@ router.put('/settings/schedule-day-lock', requireSettingsManagement, async (req,
         res.json(payload);
     } catch (err) {
         log.error('PUT /settings/schedule-day-lock error', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// «Відкрити період»: who is asked to reopen past days. Only holders of hr.schedule.supervise can
+// be chosen; an empty list asks all of them (Г21).
+router.get('/settings/schedule-unlock-approvers', requireSettingsManagement, async (req, res) => {
+    try {
+        const [settings, candidates] = await Promise.all([
+            loadScheduleUnlockApproverSettings(pool),
+            loadScheduleUnlockApproverCandidates(pool, businessContextFromRequest(req))
+        ]);
+        res.json({ ...settings, candidates });
+    } catch (err) {
+        log.error('GET /settings/schedule-unlock-approvers error', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+router.put('/settings/schedule-unlock-approvers', requireSettingsManagement, async (req, res) => {
+    try {
+        if (!Array.isArray(req.body?.userIds)) {
+            return res.status(400).json({ error: 'Вкажіть список погоджувачів.' });
+        }
+        const before = await loadScheduleUnlockApproverSettings(pool);
+        const payload = await saveScheduleUnlockApproverSettings(pool, req.body.userIds, req.user?.username || req.user?.id || null, businessContextFromRequest(req));
+        logAdminAction('schedule_unlock_approvers_update', 'settings', {
+            username: req.user?.username,
+            target: SCHEDULE_UNLOCK_APPROVERS_KEY,
+            details: { userIds: payload.userIds, previousUserIds: before.userIds },
+            ip: req.ip,
+            requestId: req.headers['x-request-id']
+        });
+        res.json(payload);
+    } catch (err) {
+        if (err instanceof ScheduleUnlockError) {
+            return res.status(err.status).json({ error: err.message, code: err.code, details: err.details });
+        }
+        log.error('PUT /settings/schedule-unlock-approvers error', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });

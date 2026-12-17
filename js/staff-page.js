@@ -3742,12 +3742,50 @@ function scheduleDayPlanCanEdit(staffId, date) {
         notice.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0;padding:8px 12px;'
             + 'border-radius:10px;border:1px solid var(--border, rgba(148,163,184,.35));font-size:13px';
         notice.innerHTML = '<span aria-hidden="true">🔒</span><span>День минув — зміни закрито.</span>'
-            + '<button type="button" class="btn btn-secondary btn-sm" disabled aria-disabled="true"'
-            + ' title="Запит на відкриття періоду з\'явиться згодом">Відкрити період</button>';
+            + '<button type="button" class="btn btn-secondary btn-sm" data-schedule-unlock-request>Відкрити період</button>';
+        notice.querySelector('[data-schedule-unlock-request]').addEventListener('click', event => {
+            void requestScheduleDayUnlock(notice.dataset.date, event.currentTarget);
+        });
         title.parentNode.insertBefore(notice, title.nextSibling);
     }
-    if (notice) notice.hidden = !locked;
+    if (notice) {
+        notice.hidden = !locked;
+        notice.dataset.date = date || '';
+    }
     return canManageStaffScheduleRecord(staffId, date);
+}
+
+// «Відкрити період» (Г21): asks the approvers from settings to reopen a past day for 24 hours.
+async function requestScheduleDayUnlock(date, button) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) || button?.disabled) return;
+    const reason = await promptModal(`Чому потрібно змінити графік за ${date}? Погоджувачі отримають задачу в «Мій день».`, {
+        placeholder: 'Причина', okText: 'Надіслати запит'
+    });
+    if (reason === null || reason === undefined) return;
+    if (!String(reason).trim()) {
+        showNotification('Вкажіть причину запиту.', 'warning');
+        return;
+    }
+    if (button) { button.disabled = true; button.setAttribute('aria-busy', 'true'); }
+    try {
+        const res = await staffApiFetch('/api/schedule-unlock/requests', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ dateFrom: date, dateTo: date, reason: String(reason).trim() })
+        });
+        const data = res ? await res.json().catch(() => null) : null;
+        if (!res?.ok || !data?.success) {
+            showNotification(data?.error || 'Не вдалося надіслати запит на відкриття періоду.', 'error');
+            return;
+        }
+        showNotification(data.existing
+            ? 'Запит на цей день уже чекає рішення.'
+            : 'Запит надіслано. Після погодження день відкриється на 24 години.', 'success');
+    } catch (error) {
+        showNotification('Не вдалося надіслати запит на відкриття періоду.', 'error');
+    } finally {
+        if (button) { button.disabled = false; button.removeAttribute('aria-busy'); }
+    }
 }
 
 async function fetchHrProfessions() {

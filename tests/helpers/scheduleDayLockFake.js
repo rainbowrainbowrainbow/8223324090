@@ -13,6 +13,7 @@ function scheduleDayLockQueryResult(sql, { today = SCHEDULE_DAY_LOCK_FAKE_TODAY,
     }
     if (/FROM settings WHERE key = \$1/.test(text) && params[0] === 'schedule_day_lock') return { rows: [] };
     if (/AS today$/.test(text.trim()) && /Europe\/Kyiv/.test(text)) return { rows: [{ today }] };
+    if (/FROM schedule_unlock_requests/.test(text) && /status = 'approved'/.test(text)) return { rows: [] };
     return null;
 }
 

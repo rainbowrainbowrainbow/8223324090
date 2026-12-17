@@ -4141,6 +4141,18 @@
                 '</div>';
         }
 
+        // Stream D: KPI reminder card. The open link re-reads the task state on the target page
+        // (a finished task shows «Вже виконано», never a repeated button).
+        var taskReminderHtml = '';
+        if (msg.metadata && msg.metadata.taskReminder && !msg.deletedAt) {
+            var tr = msg.metadata.taskReminder;
+            var trUrl = typeof tr.url === 'string' && tr.url.indexOf('/profile?') === 0 ? tr.url : '';
+            taskReminderHtml =
+                '<div class="chat-task-reminder">' +
+                (trUrl ? '<a class="chat-task-reminder-open" href="' + _esc(trUrl) + '">Відкрити чек-лист</a>' : '') +
+                '</div>';
+        }
+
         // v33.7.0: Important message class
         var importantClass = msg.isImportant ? ' important' : '';
 
@@ -4162,6 +4174,7 @@
                 _renderFileAttachment(msg) +
                 (hideContent ? '' : '<div class="chat-bubble-content">' + content + '</div>') +
                 bookingPreviewHtml +
+                taskReminderHtml +
                 _renderLinkPreview(msg) +
                 _renderGuardianActions(msg) +
                 (msg.threadReplyCount > 0 ? '<button class="chat-thread-badge" data-thread-id="' + msg.id + '">' + msg.threadReplyCount + ' відп.</button>' : '') +

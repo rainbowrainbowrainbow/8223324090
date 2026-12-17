@@ -994,6 +994,8 @@ initializeRuntime().catch(err => {
         // X-07: leads follow their booking after the event date / cancellations from other paths.
         const { checkLeadBookingStageSync } = require('./services/leadBookingStageSync');
         schedulerIntervals.push(setInterval(guardScheduler('checkLeadBookingStageSync', checkLeadBookingStageSync, { dedup: 'hourly' }), 60000));
+        const { checkTaskKpiReminders } = require('./services/taskKpiReminder');
+        schedulerIntervals.push(setInterval(guardScheduler('checkTaskKpiReminders', checkTaskKpiReminders, { dedup: null }), 60000));
         // Private previous-day attendance review tasks own durable source/date/owner idempotency.
         checkAttendanceReviewTasks().catch(err => log.error('Attendance review startup catch-up error', err));
         schedulerIntervals.push(setInterval(guardScheduler('checkAttendanceReviewTasks', checkAttendanceReviewTasks, { dedup: null }), 60000));

@@ -71,6 +71,7 @@ These jobs are wrapped with `guardScheduler` and are tracked in
 | `checkGraduationOpsAutomation` | `checkGraduationOpsAutomation` | `services/scheduler.js` | graduation | `60000` | `hourly` |
 | `checkSecretSantaDraws` | `checkSecretSantaDraws` | `services/secretSanta.js` | tasks | `60000` | none |
 | `checkLeadBookingStageSync` | `checkLeadBookingStageSync` | `services/leadBookingStageSync.js` | leads | `60000` | `hourly` |
+| `checkTaskKpiReminders` | `checkTaskKpiReminders` | `services/taskKpiReminder.js` | tasks | `60000` | none |
 | `checkAttendanceReviewTasks` | `checkAttendanceReviewTasks` | `services/scheduler.js` | hr | `60000` | none |
 | `checkTrainingPrompts` | `checkTrainingPrompts` | `server.js:inline` | training | `60000` | `daily` |
 | `checkTrainingSummary` | `checkTrainingSummary` | `server.js:inline` | training | `60000` | `daily` |
@@ -125,6 +126,8 @@ through another path (banquet set, lesson series) returns a booked lead to
 `transitionLeadStage` with a drift guard; older leads are never realigned here
 (see `scripts/lead-stage-sync.js`, Red block LEAD-STAGE-SYNC). Coverage lives in
 `tests/lead-booking-stage-sync.test.js`.
+
+`checkTaskKpiReminders` sends one reminder an hour before the deadline of an open checklist task, to the owner and, once, to the person who set it. The trigger is derived every minute from the current deadline, so a moved deadline never fires the old one; each (task, deadline, person, channel) is claimed in `task_kpi_reminders` before sending, and the task is re-checked as open right before delivery. Only chat pilot users receive it (`kpiChatReminder`); the channel (CRM, Telegram or both) is the `kpi_reminder_channel` setting. Coverage lives in `tests/task-kpi-reminder.test.js`.
 
 `checkAttendanceReviewTasks` performs an immediate startup catch-up and then
 runs every minute. Before 08:30 Europe/Kyiv it returns without scheduler

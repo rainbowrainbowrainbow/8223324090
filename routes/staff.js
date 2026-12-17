@@ -65,8 +65,10 @@ const {
     normalizeSecondaryProfessions,
     staffProfessionKeys,
     loadProfessionWorkspaceCatalog,
-    loadAssignedStaffProfessionKeys
+    loadAssignedStaffProfessionKeys,
+    loadPrimaryStaffShiftPreferencesBulk
 } = require('../services/professions');
+const { loadActiveShiftTemplatesByProfession } = require('../services/professionShiftTemplates');
 const { hasCurrentParkScheduleMembership } = require('../services/parkStaffScheduleAccess');
 const { loadParkProfessionDepartmentOverrides, applyParkProfessionDepartment } = require('../services/parkProfessionDepartments');
 const {
@@ -947,9 +949,26 @@ router.get('/schedule', requireStaffScheduleRead, async (req, res) => {
         const displayGroupContext = await loadStaffDisplayGroupContext(pool);
         const rowsWithPlans = await attachScheduleDayPlans(result.rows);
         const rows = decorateStaffRowsWithDisplayGroups(rowsWithPlans, { displayGroupContext });
+        // Г24: the typical plan an unfilled cell shows pale; the same source attendance uses for a day without a shift.
+        let typicalPlans = {};
+        try {
+            const activeStaff = await pool.query('SELECT id FROM staff WHERE COALESCE(is_active, true) = true');
+            typicalPlans = await loadPrimaryStaffShiftPreferencesBulk(pool, activeStaff.rows.map(row => row.id));
+        } catch (err) {
+            log.warn('GET /staff/schedule typical plans unavailable', { error: err.message });
+        }
+        // Г13: named shift templates per profession, offered under «Кастомна зміна» in the cell dialog.
+        let shiftTemplates = {};
+        try {
+            shiftTemplates = await loadActiveShiftTemplatesByProfession(pool);
+        } catch (err) {
+            log.warn('GET /staff/schedule shift templates unavailable', { error: err.message });
+        }
         res.json({
             success: true,
             data: rows,
+            typicalPlans,
+            shiftTemplates,
             shiftSubstitutions: shiftSubstitutions.rows,
             displayGroups: listStaffDisplayGroups(),
             scheduleCategoryContract: listStaffScheduleCategoryContract()

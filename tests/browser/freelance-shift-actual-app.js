@@ -13,6 +13,16 @@ const { chromium, webkit } = require('../helpers/playwright')();
 const { assertSafeIsolatedTestUrl, assertSafeTestDatabaseUrl } = require('../../scripts/test-db-safety');
 
 // Toolbar (K-2 A): on the phone the department chips live in the «Фільтри» sheet.
+// Г8: a filled cell opens the same quick dialog as an empty one; «Детальніше» leads to the full day plan.
+async function continueToFullDayPlan(page) {
+    const quick = page.locator('#scheduleFreelanceStaffDialog[open]');
+    const overlay = page.locator('#schModalOverlay.visible');
+    await quick.or(overlay).first().waitFor({ state: 'visible' });
+    if (await overlay.isVisible()) return;
+    await quick.locator('[data-full-day-editor]').click();
+    await overlay.waitFor({ state: 'visible' });
+}
+
 async function clickScheduleDept(page, department) {
     const chip = page.locator(`#deptFilter [data-dept="${department}"]`);
     const inSheet = !await chip.isVisible() && await page.locator('#scheduleFiltersBtn').isVisible();
@@ -334,6 +344,7 @@ async function run() {
             await cell.scrollIntoViewIfNeeded();
             await page.screenshot({ path: path.join(out, 'replacement-before.png') });
             await cell.press('Enter');
+            await continueToFullDayPlan(page);
             const extra = page.locator('#schPlanMore');
             if (!await extra.evaluate(el => el.open)) await extra.locator(':scope > summary').click();
             const availability = page.waitForResponse(res => res.url().endsWith('/replace') && res.request().postDataJSON()?.preview === true);
@@ -421,6 +432,7 @@ async function run() {
             }
             const originalCell = await openSchedule(transferDate);
             await originalCell.click();
+            await continueToFullDayPlan(page);
             const expandBlock = async index => {
                 const card = page.locator('#schSegmentsList .sch-segment-card').nth(index);
                 if (!await card.evaluate(node => node.open)) await card.locator(':scope > summary').click();
@@ -460,10 +472,12 @@ async function run() {
             await modal.waitFor({state:'hidden'});
             await openSchedule(transferDate);
             await originalCell.click();
+            await continueToFullDayPlan(page);
             const verifiedHours = () => page.locator('#schSegmentsList [data-period-title]').allTextContents();
             assert.deepEqual(await verifiedHours(), ['09:00–12:00','14:00–18:00']);
             await page.locator('#schCancelBtn').click();
             await page.locator('.sch-cell[data-staff="' + replacement.id + '"][data-date="' + transferDate + '"]').first().click();
+            await continueToFullDayPlan(page);
             assert.deepEqual(await verifiedHours(), ['08:15–10:00','12:00–14:00']);
             assert.equal(await page.locator('#schSegmentsList .sch-segment-card').first().getAttribute('data-segment-id'),
                 String(candidatePlan.segments[0].id));
@@ -473,6 +487,7 @@ async function run() {
 
             stage = 'move just the second remaining block';
             await originalCell.click();
+            await continueToFullDayPlan(page);
             await expandBlock(1);
             await openDayReplacement(page);
             await modal.getByLabel('Кого поставити').selectOption(String(replacement.id));
@@ -485,6 +500,7 @@ async function run() {
             await modal.waitFor({state:'hidden'});
             await openSchedule(transferDate);
             await originalCell.click();
+            await continueToFullDayPlan(page);
             assert.deepEqual(await verifiedHours(), ['09:00–12:00']);
             await page.locator('#schCancelBtn').click();
             stage = 'find the Saturday reception shift on the phone';
@@ -1363,6 +1379,7 @@ async function run() {
             await setWidth(width);
             await openSchedule(paidDate, route);
             await page.locator(`.sch-cell[data-staff="${dual.id}"][data-date="${paidDate}"]`).first().press('Enter');
+            await continueToFullDayPlan(page);
             const paidCard = cards.first();
             await openPeriod(paidCard);
             await paidCard.locator('.sch-paid-role-editor > summary').press('Enter');
@@ -1394,6 +1411,8 @@ async function run() {
             await saveButton.waitFor({ state: 'visible' });
             await page.waitForFunction(() => !document.getElementById('schSaveBtn').disabled);
             if (width === 1440) {
+                const planNumbers = page.locator('#schPlanSummary [data-plan-numbers]');
+                if (!(await planNumbers.evaluate(node => node.open))) await planNumbers.locator('> summary').click();
                 assert.match(await page.locator('#schPlanSummary').innerText(), /4 год 30 хв\s+Фізичний час/);
                 await page.locator('#schAddSegmentBtn').click();
                 const separate = cards.nth(1);
@@ -1499,6 +1518,10 @@ async function run() {
         assert.equal(await page.locator(`[data-freelance-segment="${addedDualId}"]`).count(), 0);
         const dualCell = page.locator(`.sch-cell[data-staff="${dual.id}"][data-date="${future}"]`).first();
         await dualCell.click({ position: { x: 4, y: 4 } });
+        // Г8: a plain shift opens the quick cell dialog first; «Детальніше» leads to the full day plan.
+        const dualQuick = page.locator('#scheduleFreelanceStaffDialog[open] [data-full-day-editor]');
+        await page.locator('#schModalOverlay.visible').or(dualQuick).first().waitFor();
+        if (await dualQuick.isVisible()) await dualQuick.click();
         await page.locator('#schModalOverlay.visible').waitFor();
         assert.equal(await page.locator(`#schSegmentsList [data-segment-id="${addedDualId}"]`).count(), 1);
         await page.waitForFunction(() => document.querySelector('#schModalOverlay')?.contains(document.activeElement));
@@ -1664,6 +1687,7 @@ async function run() {
         await cell.locator('.sch-freelance-mark').waitFor();
         await setScheduleWorkMode(page, 'freelance');
         await cell.press('Enter');
+        await continueToFullDayPlan(page);
         assert.equal(await cards.nth(1).locator('[data-segment-field="work-mode"]').inputValue(), 'freelance');
         assert.equal(await cards.nth(1).locator('[data-day-pay-slot]').count(), 0);
         assert.match(await cards.first().locator('[data-day-pay-preview]').textContent(), /240 хв/);
@@ -1672,6 +1696,7 @@ async function run() {
         await page.locator('#schCancelBtn').click();
         await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
         await cell.press('Enter');
+        await continueToFullDayPlan(page);
         assert.equal(await cards.nth(1).locator('[data-segment-field="work-mode"]').inputValue(), 'freelance');
         await cards.nth(1).locator(':scope > summary').scrollIntoViewIfNeeded();
         await page.screenshot({ path: path.join(out, 'schedule-mobile.png') });
@@ -2071,6 +2096,7 @@ async function run() {
         assert.equal(nightFixture.status, 200, await nightFixture.text());
         cell = await openSchedule(nightDate);
         await cell.press('Enter');
+        await continueToFullDayPlan(page);
         await openPeriod(cards.nth(1));
         await setTime(cards.nth(1), '01:00', '03:15');
         for (const width of [390, 360, 1440]) {
@@ -2091,6 +2117,7 @@ async function run() {
         await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
         cell = await openSchedule(nightDate);
         await cell.press('Enter');
+        await continueToFullDayPlan(page);
         assert.equal(await cards.first().getByLabel('День зміни').inputValue(), '01');
         assert.equal(await cards.nth(1).getByLabel('День зміни').inputValue(), '11');
         assert.equal(await cards.nth(1).locator('[data-segment-field="work-mode"]').inputValue(), 'freelance');
@@ -2299,6 +2326,7 @@ async function run() {
         const animators = page.locator('[data-schedule-group-toggle="animators"]');
         if (await animators.getAttribute('aria-expanded') !== 'true') await animators.click();
         await page.locator(`.sch-cell[data-staff="${staff.id}"][data-date="${reviewDate}"]`).first().click();
+        await continueToFullDayPlan(page);
         await openPeriod(cards.first());
         await cards.first().locator('.sch-paid-role-editor > summary').click();
         await cards.first().locator('[data-segment-field="paid-profession"]').selectOption('reception');

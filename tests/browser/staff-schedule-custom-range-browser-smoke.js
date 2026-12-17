@@ -1772,6 +1772,7 @@ async function assertScheduleShiftPreferenceQuickLabels(page) {
     await page.locator('.sch-cell[data-staff="101"]').first().click();
     const fullDay = page.locator('#scheduleFreelanceStaffDialog[open] [data-full-day-editor]');
     if (await fullDay.isVisible()) await fullDay.click();
+    await continueToFullDayPlan(page);
     await page.locator('#schModalOverlay.visible').waitFor({ state: 'visible' });
     await expandDaySettings(page);
     await page.locator('#schShiftPreferencePanel .sch-shift-preference-option').nth(1).waitFor({ state: 'visible' });
@@ -1966,6 +1967,7 @@ async function assertDetailedMonthLayout(page, label, expectedDays, minDayWidth,
         const shift = page.locator(`#scheduleBody .sch-cell[data-staff="101"][data-date="${shiftDate}"]`).first();
         assert.match(await shift.innerText(), /10.*20/, `${label}: the day shows shift times instead of a monthly count`);
         await shift.click();
+        await continueToFullDayPlan(page);
         await page.locator('#schModalOverlay.visible').waitFor({ state: 'visible' });
         assert.equal(await page.locator('#schSegmentsList [data-segment-field="start"]').first().inputValue(), '10:00', `${label}: click opens full shift start`);
         assert.equal(await page.locator('#schSegmentsList [data-segment-field="end"]').first().inputValue(), '20:00', `${label}: click opens full shift end`);
@@ -2812,6 +2814,7 @@ async function runScheduleHistoryIsolationFlow(browser, base) {
         });
         await page.locator('[data-schedule-staff-row="101"][data-schedule-department="reception"] .sch-cell[data-date="2026-07-11"]').click();
         await delayedA.started.promise;
+        await continueToFullDayPlan(page);
         await page.locator('#schModalOverlay.visible').waitFor({ state: 'visible' });
         await expandDaySettings(page);
         await page.locator('#schHistoryTitle').focus();
@@ -2831,6 +2834,7 @@ async function runScheduleHistoryIsolationFlow(browser, base) {
         await page.locator('[data-schedule-staff-row="108"][data-schedule-department="animators"] .sch-cell[data-date="2026-07-12"]').click();
         await fastB.started.promise;
         await fastB.finished.promise;
+        await continueToFullDayPlan(page);
         await page.locator('#schModalOverlay.visible').waitFor({ state: 'visible' });
         await page.waitForFunction(marker => document.getElementById('schHistoryList')?.textContent?.includes(marker), fastB.marker);
         const fastBModal = await page.locator('#schModalOverlay').evaluate(modal => ({
@@ -2891,6 +2895,7 @@ async function runScheduleHistoryIsolationFlow(browser, base) {
         });
         await page.locator('[data-schedule-staff-row="101"][data-schedule-department="reception"] .sch-cell[data-date="2026-07-11"]').click();
         await closeBeforeResponse.started.promise;
+        await continueToFullDayPlan(page);
         await page.locator('#schModalOverlay.visible').waitFor({ state: 'visible' });
         assert.equal(await page.locator('#schHistoryList').getAttribute('aria-busy'), 'true', 'close-before-response starts with busy history');
 
@@ -3032,6 +3037,12 @@ async function runScheduleKeyboardAccessibilityFlow(browser, base) {
             'keyboard scenario starts on the schedule cell'
         );
         await trigger.press('Enter');
+        // Г8: Enter opens the cell dialog; «Детальніше» is the keyboard path to the full day plan.
+        const quickDialog = page.locator('#scheduleFreelanceStaffDialog[open]');
+        await quickDialog.waitFor({ state: 'visible' });
+        const moreButton = quickDialog.getByRole('button', { name: 'Детальніше', exact: true });
+        await moreButton.focus();
+        await moreButton.press('Enter');
 
         const dialog = page.getByRole('dialog', { name: /План дня · / });
         await dialog.waitFor({ state: 'visible' });
@@ -3163,6 +3174,7 @@ async function runMembershipGroupingFlow(browser, base) {
         await expandScheduleGroup(page, 'reception');
         const existingReceptionCell = page.locator('#scheduleBody [data-schedule-staff-row="101"][data-schedule-department="reception"] .sch-cell[data-date="2026-07-13"]');
         await existingReceptionCell.click();
+        await continueToFullDayPlan(page);
         await page.locator('#schModalOverlay.visible').waitFor({ state: 'visible' });
         assert.equal(await page.locator('#schProfession').inputValue(), 'animator', 'saved profession_key wins over the reception section context');
         assert.equal(await page.locator('#schStart').inputValue(), '10:00', 'saved shift start remains unchanged');
@@ -3176,7 +3188,7 @@ async function runMembershipGroupingFlow(browser, base) {
         await emptyAnimatorCell.click();
         const quickShift = page.locator('#scheduleFreelanceStaffDialog[open]');
         await page.waitForFunction(() => document.querySelector('#scheduleFreelanceStaffDialog [name="shiftStart"]').value === '12:00');
-        await quickShift.getByRole('button', {name:'План дня', exact:true}).click();
+        await quickShift.getByRole('button', {name:'Детальніше', exact:true}).click();
         await page.waitForFunction(() => document.getElementById('schProfession')?.value === 'animator' && document.getElementById('schStart')?.value === '12:00');
         assert.equal(await page.locator('#schEnd').inputValue(), '20:00', 'animator section loads animator shift preference times');
         assert.ok(
@@ -3214,6 +3226,7 @@ async function runMembershipGroupingFlow(browser, base) {
         await expandScheduleGroup(page, 'reception');
         const savedAnimatorFromReception = page.locator('#scheduleBody [data-schedule-staff-row="101"][data-schedule-department="reception"] .sch-cell[data-date="2026-07-14"]');
         await savedAnimatorFromReception.click();
+        await continueToFullDayPlan(page);
         await page.waitForFunction(() => document.getElementById('schProfession')?.value === 'animator');
         await page.waitForFunction(() => document.getElementById('schSaveBtn')?.disabled === false);
         assert.equal(await page.locator('#schSaveBtn').isDisabled(), false, 'next modal re-enables save after the prior successful save');
@@ -3224,7 +3237,7 @@ async function runMembershipGroupingFlow(browser, base) {
 
         const emptyReceptionCell = page.locator('#scheduleBody [data-schedule-staff-row="101"][data-schedule-department="reception"] .sch-cell[data-date="2026-07-15"]');
         await emptyReceptionCell.click();
-        await quickShift.getByRole('button', {name:'План дня', exact:true}).click();
+        await quickShift.getByRole('button', {name:'Детальніше', exact:true}).click();
         await page.waitForFunction(() => document.getElementById('schProfession')?.value === 'senior_manager');
         await page.waitForFunction(() => document.getElementById('schSaveBtn')?.disabled === false);
         await page.locator('#schProfession').selectOption('reception');
@@ -3241,6 +3254,7 @@ async function runMembershipGroupingFlow(browser, base) {
         await expandScheduleGroup(page, 'animators');
         const savedReceptionFromAnimator = page.locator('#scheduleBody [data-schedule-staff-row="101"][data-schedule-department="animators"] .sch-cell[data-date="2026-07-15"]');
         await savedReceptionFromAnimator.click();
+        await continueToFullDayPlan(page);
         await page.waitForFunction(() => document.getElementById('schProfession')?.value === 'reception');
         await page.waitForFunction(() => document.getElementById('schSaveBtn')?.disabled === false);
         assert.equal(await page.locator('#schStart').inputValue(), '08:00', 'reopened reception shift keeps its saved start time');
@@ -3618,7 +3632,24 @@ async function runSegmentCellPresentationFlow(browser, base) {
 }
 
 
+// Г8: a filled cell opens the same quick dialog as an empty one; «Детальніше» leads to the full day plan.
+// Г10: the day numbers are collapsed under «Детальніше» in the plan summary.
+async function openPlanNumbers(page) {
+    const numbers = page.locator('#schPlanSummary [data-plan-numbers]');
+    if (!(await numbers.evaluate(node => node.open))) await numbers.locator('> summary').click();
+}
+
+async function continueToFullDayPlan(page) {
+    const quick = page.locator('#scheduleFreelanceStaffDialog[open]');
+    const overlay = page.locator('#schModalOverlay.visible');
+    await quick.or(overlay).first().waitFor({ state: 'visible' });
+    if (await overlay.isVisible()) return;
+    await quick.locator('[data-full-day-editor]').click();
+    await overlay.waitFor({ state: 'visible' });
+}
+
 async function expandDayPeriod(page, index = 0) {
+    await continueToFullDayPlan(page);
     const period = page.locator('#schSegmentsList > details').nth(index);
     if (!await period.evaluate(element => element.open)) await period.locator(':scope > summary').click();
     const more = period.locator('[data-segment-more]');
@@ -3641,6 +3672,7 @@ async function runMultiSegmentPersistenceFlow(browser, base) {
         await activateScheduleDepartment(page, 'animators');
         await expandScheduleGroup(page, 'animators');
         await targetCell().click();
+        await continueToFullDayPlan(page);
         await page.locator('#schModalOverlay.visible').waitFor({ state: 'visible' });
     };
     const reloadAndOpenTargetPlan = async () => {
@@ -3726,6 +3758,7 @@ async function runPaidAdditionalProfessionFlow(browser, base) {
         await activateScheduleDepartment(page, 'animators');
         await expandScheduleGroup(page, 'animators');
         await targetCell().click();
+        await continueToFullDayPlan(page);
         await page.locator('#schModalOverlay.visible').waitFor({ state: 'visible' });
     };
     const discardTargetPlan = async () => {
@@ -4082,10 +4115,12 @@ async function runRecoveryReadOnlyFlow(browser, base) {
         const cell = page.locator('#scheduleBody [data-schedule-staff-row="101"][data-schedule-department="animators"] .sch-cell[data-date="2026-07-16"]');
         assert.equal(await cell.getAttribute('aria-readonly'), 'true');
         await cell.click();
+        await continueToFullDayPlan(page);
         await page.locator('#schModalOverlay.visible').waitFor();
         assert.match(await page.locator('#schModalTitle').innerText(), /Перегляд плану/);
         await expandDayPeriod(page);
         await expandDaySettings(page);
+        await openPlanNumbers(page);
         assert.match(await page.locator('#schPlanSummary').innerText(), /9 год[\s\S]*Фізичний час/);
         assert.equal(await page.locator('[data-schedule-save-validation]').isVisible(), false);
         assert.match(await page.locator('[data-paid-role-preview]').innerText(), /Дані оплати недоступні в режимі перегляду/);
@@ -4189,6 +4224,7 @@ async function runStickyScheduleDatesFlow(browser, base) {
                     await captureStableScheduleScreenshot(page, `sticky-dates-${browser.browserType().name()}-${viewport.width}.png`);
                     const shift = page.locator('#scheduleBody .sch-cell[data-staff="101"][data-date="2026-07-11"]').first();
                     await shift.click();
+                    await continueToFullDayPlan(page);
                     await page.locator('#schModalOverlay.visible').waitFor({ state: 'visible' });
                     await page.locator('#schCancelBtn').click();
                 }
@@ -4601,6 +4637,7 @@ async function runMobileFlow(browser, base, viewport = { width: 390, height: 844
 
         const editableCell = page.locator('#scheduleBody .sch-cell.status-working[data-schedule-id]:not([data-schedule-id=""]):visible').first();
         await editableCell.click();
+        await continueToFullDayPlan(page);
         await page.locator('#schModalOverlay.visible').waitFor({ state: 'visible' });
         const modalBounds = await page.locator('#schModalOverlay .sch-modal--schedule').boundingBox();
         assert.ok(modalBounds, `${label} opens the day-plan modal`);
@@ -4834,6 +4871,7 @@ async function runPayConditionsDraftFlow(browser, base) {
         await activateScheduleDepartment(page, 'animators');
         await expandScheduleGroup(page, 'animators');
         await page.locator('#scheduleBody [data-schedule-staff-row="101"][data-schedule-department="animators"] .sch-cell[data-date="2026-07-16"]').click();
+        await continueToFullDayPlan(page);
         await page.locator('#schModalOverlay.visible').waitFor();
         await expandDayPeriod(page);
         const card = () => page.locator('#schSegmentsList .sch-segment-card').first();
@@ -4867,6 +4905,7 @@ async function runPayConditionsDraftFlow(browser, base) {
             'failed range load retains the pending draft');
         await context.unroute('**/api/staff/schedule?**');
         await page.locator('#scheduleRangeRetryBtn').click();
+        await continueToFullDayPlan(page);
         await page.locator('#schModalOverlay.visible').waitFor();
         assert.equal(await page.locator('#scheduleDateFrom').inputValue(), '2026-07-16');
         assert.equal(await page.locator('#scheduleDateTo').inputValue(), '2026-07-17');

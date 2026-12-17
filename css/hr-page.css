@@ -8944,6 +8944,65 @@ body[data-page-group="hr"] .page-container .hr-org-chart-card #btnSaveCompanyStr
 .hr-checklist-template-state[data-state="error"] { color: var(--danger-600); }
 .hr-checklist-template-state[data-state="saved"] { color: #047857; }
 .hr-checklist-template-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+/* Г13: profession shift templates */
+.hr-shift-template-list { display: grid; gap: 10px; margin-bottom: 10px; }
+.hr-shift-template-row {
+    display: grid;
+    gap: 10px;
+    margin: 0;
+    padding: 12px;
+    border: 1px solid var(--gray-200);
+    border-radius: 12px;
+    background: var(--white);
+    min-width: 0;
+}
+.hr-shift-template-row[hidden] { display: none; }
+.hr-shift-template-row.is-archived { background: var(--gray-50); color: var(--gray-500); }
+.hr-shift-template-add legend { padding: 0 4px; font-weight: 600; color: var(--gray-700); }
+.hr-shift-template-summary { margin: 0; color: var(--gray-700); font-variant-numeric: tabular-nums; }
+.hr-shift-template-off { color: var(--gray-500); }
+.hr-shift-template-fields { display: grid; grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); gap: 8px; }
+.hr-shift-template-fields label { display: grid; gap: 4px; font-size: 12px; color: var(--gray-600); min-width: 0; }
+.hr-shift-template-fields input {
+    min-width: 0;
+    min-height: 40px;
+    border: 1px solid var(--gray-200);
+    border-radius: 9px;
+    background: var(--white);
+    color: var(--gray-900);
+    padding: 8px 10px;
+    font: inherit;
+}
+.hr-shift-template-days { display: flex; flex-wrap: wrap; gap: 6px; }
+.hr-shift-template-day { position: relative; display: inline-flex; }
+.hr-shift-template-day input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.hr-shift-template-day span {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 36px;
+    padding: 0 10px;
+    border: 1px solid var(--gray-300);
+    border-radius: 999px;
+    color: var(--gray-700);
+    font-size: 13px;
+}
+.hr-shift-template-day input:checked + span { background: var(--primary); border-color: var(--primary); color: #fff; }
+.hr-shift-template-day input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: 2px; }
+.hr-shift-template-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.hr-shift-template-actions .is-danger { color: var(--danger-600); }
+body.dark-mode .hr-shift-template-row { background: var(--surface, #1f2937); border-color: var(--border-color, #374151); }
+body.dark-mode .hr-shift-template-row.is-archived { background: transparent; }
+body.dark-mode .hr-shift-template-fields input { background: var(--input-bg, #111827); color: var(--text-primary, #f9fafb); border-color: var(--border-color, #374151); }
+body.dark-mode .hr-shift-template-summary, body.dark-mode .hr-shift-template-add legend { color: var(--text-primary, #f9fafb); }
+body.dark-mode .hr-shift-template-day span { color: var(--text-primary, #f9fafb); border-color: var(--border-color, #4b5563); }
+@media (max-width: 640px) {
+    .hr-shift-template-fields { grid-template-columns: 1fr 1fr; }
+    .hr-shift-template-fields label:first-child { grid-column: 1 / -1; }
+    .hr-shift-template-actions { justify-content: stretch; }
+    .hr-shift-template-actions button { flex: 1 1 auto; min-height: 44px; }
+}
 .hr-checklist-template-add input {
     min-width: 0;
     border: 1px solid var(--gray-200);

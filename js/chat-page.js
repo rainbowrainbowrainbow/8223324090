@@ -2800,7 +2800,41 @@
         }) || null;
     }
 
+    var _taskFromMsgBusy = {};
+
+    // Pilot (messageTaskOnce): the server keeps one task per message and creator. Here we only
+    // stop a second press while the check runs and tell the person when the task already exists.
+    async function _existingTaskForMessage(msg) {
+        if (!_chatFeatureOn('messageTaskOnce') || !msg || !msg.id) return null;
+        try {
+            var info = await _api('GET', '/messages/' + encodeURIComponent(msg.id) + '/task-source');
+            return info && info.task ? info.task : null;
+        } catch (_) {
+            return null;
+        }
+    }
+
     async function _createAITaskFromMsg(msg, element) {
+        if (msg && msg.id && _chatFeatureOn('messageTaskOnce')) {
+            if (_taskFromMsgBusy[msg.id]) return;
+            _taskFromMsgBusy[msg.id] = true;
+            try {
+                var existing = await _existingTaskForMessage(msg);
+                if (existing) {
+                    var who = existing.ownerName ? ' · ' + existing.ownerName : '';
+                    if (typeof showNotification === 'function') showNotification('Задачу з цього повідомлення вже створено' + who, 'info');
+                    return;
+                }
+                await _openTaskComposerFromMsg(msg, element);
+            } finally {
+                delete _taskFromMsgBusy[msg.id];
+            }
+            return;
+        }
+        return _openTaskComposerFromMsg(msg, element);
+    }
+
+    async function _openTaskComposerFromMsg(msg, element) {
         const content = element?.querySelector('.chat-bubble-content')?.textContent.trim() || msg.content || '';
         const author = msg.displayName || msg.username || '';
         const owners = await _loadTaskOwnerCandidates();

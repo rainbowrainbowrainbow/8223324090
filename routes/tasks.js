@@ -3,6 +3,8 @@
  */
 const router = require('express').Router();
 const crypto = require('crypto');
+const { getChatFeatures } = require('../config/chatPilot');
+const { isChatMessageSource, lockChatMessageTask } = require('../services/chatMessageTask');
 const { taskUrl } = require('../js/task-links');
 const { TASK_MODES: VALID_TASK_MODES, DEFAULT_TASK_MODE, normalizeExplicitTaskMode, effectiveTaskMode } = require('../js/task-mode-policy');
 const { effectiveTaskModeSql, taskIsPersonalSql } = require('../services/taskModeSql');
@@ -3871,7 +3873,10 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
         };
         let directCreateHistoryEvent = null, observerNotification = null;
         try {
-            if (directIdempotencyKey || coAssigneeUserIds.length || bookingOperation || checklistItems.length) {
+            // Pilot: a task from a chat message is one record per message and creator.
+            const chatMessageOnce = !force && isChatMessageSource(srcType, source_id)
+                && getChatFeatures(req.user).features.messageTaskOnce === true;
+            if (directIdempotencyKey || coAssigneeUserIds.length || bookingOperation || checklistItems.length || chatMessageOnce) {
                 client = await pool.connect();
                 query = client;
                 await client.query('BEGIN');
@@ -3897,6 +3902,25 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
                     await client.query('COMMIT');
                     transactionCommitted = true;
                     return res.json(directTaskCreateReplayPayload(existing));
+                }
+            }
+
+            if (chatMessageOnce) {
+                const existingFromMessage = await lockChatMessageTask(client, {
+                    actorUserId, sourceId: source_id, businessContext
+                });
+                if (existingFromMessage) {
+                    await client.query('COMMIT');
+                    transactionCommitted = true;
+                    return res.json({
+                        success: true,
+                        replayed: true,
+                        task: normalizeTaskPayload(existingFromMessage),
+                        postCreateWarnings: [],
+                        schedule: null,
+                        historyEvent: null,
+                        meta: { chatMessageReplay: true, canonicalOwnerField: 'tasks.owner_user_id' }
+                    });
                 }
             }
 

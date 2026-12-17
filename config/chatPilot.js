@@ -45,7 +45,13 @@ const CHAT_PILOT_FEATURES = Object.freeze([
     // Stream A: keep the reading position and show "New (N)" instead of jumping.
     'newMessagesPill',
     // Stream A: read recent channel history without a network.
-    'offlineHistory'
+    'offlineHistory',
+    // Stream D: «Беру» button on a lead; the database picks one owner.
+    'leadTake',
+    // Stream D: a task made from a chat message is one record per message and creator.
+    'messageTaskOnce',
+    // Stream D: KPI reminder one hour before the deadline as a chat card.
+    'kpiChatReminder'
 ]);
 
 const pilotLoginSet = new Set(PILOT_LOGINS.map((login) => login.trim().toLowerCase()));

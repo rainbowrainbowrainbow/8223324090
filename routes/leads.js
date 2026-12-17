@@ -24,6 +24,7 @@ const crypto = require('crypto');
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
 const { notifyNewLead } = require('../services/leadNotifier');
+const { takeLead, takeLoserMessage, TAKE_RESULT } = require('../services/leadTake');
 const { authenticateToken, canUseAction, requireAction, requirePageCapability } = require('../middleware/auth');
 const { resolveCapability } = require('../services/accountAccessPolicy');
 const { resolveLeadConversationContext } = require('../services/leadConversationResolver');
@@ -2841,6 +2842,39 @@ async function queryLeadAssignees(user, businessScope, { ids = null } = {}) {
         params
     );
 }
+
+// POST /api/leads/:id/take — «Беру»: the database picks one owner (services/leadTake.js).
+// The loser sees who was first; they already passed the sales page and business checks above.
+router.post('/:id/take', async (req, res) => {
+    try {
+        const businessContext = ensureBusinessContext(req, res);
+        if (!businessContext) return;
+        const leadId = Number.parseInt(req.params.id, 10);
+        if (!Number.isSafeInteger(leadId) || leadId <= 0) {
+            return res.status(400).json({ success: false, error: 'Некоректний лід' });
+        }
+        if (!(await ensureAssignableUser(req.user.id, req.user, businessContext))) {
+            return res.status(403).json({ success: false, code: 'lead_take_not_allowed', error: 'Ви не можете бути відповідальним за ліди' });
+        }
+        const outcome = await takeLead(pool, { leadId, userId: req.user.id, businessContext });
+        if (outcome.result === TAKE_RESULT.NOT_FOUND) {
+            return res.status(404).json({ success: false, error: 'Лід не знайдено' });
+        }
+        if (outcome.result === TAKE_RESULT.TAKEN_BY_OTHER) {
+            return res.status(409).json({
+                success: false,
+                code: 'lead_already_taken',
+                error: takeLoserMessage(outcome),
+                ownerId: outcome.ownerId,
+                ownerName: outcome.ownerName || null
+            });
+        }
+        res.json({ success: true, result: outcome.result, leadId, ownerId: outcome.ownerId });
+    } catch (err) {
+        log.error('POST /leads/:id/take error', err);
+        res.status(500).json({ success: false, error: 'Не вдалося взяти лід' });
+    }
+});
 
 // GET /api/leads/assignees — active users that can own leads
 router.get('/assignees', async (req, res) => {

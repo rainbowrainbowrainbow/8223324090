@@ -760,6 +760,48 @@ function initLeadBusinessContext(user) {
     syncLeadReadOnlyUi();
 }
 
+// Pilot flag for «Беру» (config/chatPilot.js leadTake); a failed request means off.
+let leadTakeEnabled = false;
+const leadTakeInFlight = new Set();
+
+async function loadLeadTakeFeature() {
+    try {
+        const res = await apiFetch('/api/chat/features');
+        const data = res && res.ok ? await res.json().catch(() => null) : null;
+        leadTakeEnabled = data?.features?.leadTake === true;
+    } catch (err) {
+        leadTakeEnabled = false;
+    }
+}
+
+function leadTakeButtonHtml(lead, name) {
+    if (!leadTakeEnabled || lead.assigned_to || lead.archived_at) return '';
+    return `<button type="button" class="btn-type" data-lead-take="${Number(lead.id)}" aria-label="${escapeHtml(`Беру: ${name}`)}">Беру</button>`;
+}
+
+async function takeLeadFromBoard(leadId, button) {
+    if (leadTakeInFlight.has(leadId)) return;
+    leadTakeInFlight.add(leadId);
+    if (button) button.disabled = true;
+    try {
+        const res = await apiFetch(`/api/leads/${leadId}/take`, { method: 'POST', body: JSON.stringify({}) });
+        const data = res ? await res.json().catch(() => ({})) : {};
+        if (res?.ok && data.success) {
+            if (typeof showNotification === 'function') showNotification('Лід ваш', 'success');
+        } else if (typeof showNotification === 'function') {
+            showNotification(data.error || 'Не вдалося взяти лід', res?.status === 409 ? 'warning' : 'error');
+        }
+        await loadLeads({ preservePosition: true });
+    } catch (err) {
+        if (button) button.disabled = false;
+        if (err?.message !== 'Unauthorized' && typeof showNotification === 'function') {
+            showNotification('Не вдалося взяти лід', 'error');
+        }
+    } finally {
+        leadTakeInFlight.delete(leadId);
+    }
+}
+
 async function apiFetch(url, opts = {}) {
     const method = String(opts.method || 'GET').toUpperCase();
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !guardLeadWrite('змінювати ліди')) {
@@ -838,6 +880,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     bindKanbanBookingConversionMenuEvents();
     applyLeadQueryParams();
     await loadUsers();
+    await loadLeadTakeFeature();
     await maybeOpenLeadCreateFromUrl();
     await loadLeads();
     if (typeof showAuthenticatedPageShell === 'function') showAuthenticatedPageShell();
@@ -1901,7 +1944,7 @@ function renderTable() {
             <td class="lead-col-assignee">${escapeHtml(assigned)}</td>
             <td class="lead-actions">
                 <button class="btn-workspace" onclick="openLeadWorkspace(${l.id}, { tab: 'overview' })">${maysternyaMode ? 'Відкрити заявку' : 'Відкрити лід'}</button>
-                ${l.archived_at ? leadArchivedActionsHtml(l, name) : `<button class="btn-type" onclick="showTypeMenu(${l.id}, event)">${maysternyaMode ? 'Запит' : 'Тип'}</button>
+                ${l.archived_at ? leadArchivedActionsHtml(l, name) : `${leadTakeButtonHtml(l, name)}<button class="btn-type" onclick="showTypeMenu(${l.id}, event)">${maysternyaMode ? 'Запит' : 'Тип'}</button>
                 ${convertBtn}
                 ${leadRowMoreMenuHtml(l, name)}`}
             </td>
@@ -2350,6 +2393,13 @@ function setupLeadBoardControls() {
             event.preventDefault();
             const id = leadStageMoveId(open.dataset.leadOpen);
             if (id) openLeadWorkspace(id, { tab: 'overview' });
+            return;
+        }
+        const take = event.target.closest?.('[data-lead-take]');
+        if (take) {
+            event.preventDefault();
+            const id = leadStageMoveId(take.dataset.leadTake);
+            if (id) void takeLeadFromBoard(id, take);
             return;
         }
         const move = event.target.closest?.('[data-lead-move]');

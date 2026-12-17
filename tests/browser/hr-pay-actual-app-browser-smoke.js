@@ -25,6 +25,12 @@ async function login(username,password) {
     const result=await request('/api/auth/login',null,{username,password},'POST');
     assert.equal(result.status,200); return result.body;
 }
+async function revealScheduleSearch(page) {
+    // Г2: on /staff phones the search row is folded behind the header search button.
+    const toggle = page.locator('#scheduleSearchToggle');
+    if (await toggle.isVisible() && !await page.locator('#scheduleStaffSearch').isVisible()) await toggle.dispatchEvent('click');
+}
+
 async function browserContext(browser,auth,viewport={width:1440,height:1000}) {
     const context=await browser.newContext({viewport,serviceWorkers:'block'});
     // Keep third-party telemetry out of synthetic payroll scenarios. Application
@@ -254,6 +260,7 @@ async function run() {
         await clickScheduleToday(page);
         await page.waitForFunction(()=>document.querySelector('#scheduleDataRegion')?.dataset.scheduleState==='ready');
         await selectScheduleDepartment(page, 'reception');
+        await revealScheduleSearch(page);
         await page.locator('#scheduleStaffSearch').fill('Synthetic pay '+stamp);
         await page.waitForFunction(()=>document.querySelector('#scheduleStaffFilterInfo')?.textContent?.startsWith('Показано 1 з '));
         await assertIsolatedVisibleScope({expandReception:true});
@@ -345,6 +352,7 @@ async function run() {
         await clickScheduleToday(page);assert.equal((await returnToSource).status(),200);
         await page.waitForFunction(()=>document.querySelector('#scheduleDataRegion')?.dataset.scheduleState==='ready');
         await selectScheduleDepartment(page, 'animators');
+        await revealScheduleSearch(page);
         await page.locator('#scheduleStaffSearch').fill('');
         await openCell(page,staffId,date);assert.match(await panel().innerText(),/260 грн/);
         // Keep a stale modal while a second authorized editor changes the same journal revision.
@@ -392,6 +400,7 @@ async function run() {
             await clickScheduleToday(page);
             await page.waitForFunction(() => document.querySelector('#scheduleDataRegion')?.dataset.scheduleState === 'ready');
             await selectScheduleDepartment(page, 'reception');
+            await revealScheduleSearch(page);
             await page.locator('#scheduleStaffSearch').fill('Synthetic pay ' + stamp);
             await page.waitForFunction(() => document.querySelector('#scheduleStaffFilterInfo')?.textContent?.startsWith('Показано 1 з '));
             await openScheduleMoreMenu(page);

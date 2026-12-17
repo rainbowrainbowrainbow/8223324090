@@ -158,6 +158,12 @@ const {
     loadProfessionChecklistDashboard
 } = require('../services/professionChecklists');
 const {
+    ShiftTemplateError,
+    listProfessionShiftTemplates,
+    createProfessionShiftTemplate,
+    updateProfessionShiftTemplate
+} = require('../services/professionShiftTemplates');
+const {
     activeStaffWhere,
     loadStaffScheduleabilityCards,
     reserveFreelanceOnDateWhere,
@@ -3678,6 +3684,49 @@ router.put('/professions/:id', requireHrManage, async (req, res) => {
         }
         log.error('PUT /hr/professions/:id error', err);
         res.status(500).json({ success: false, error: 'Помилка сервера' });
+    }
+});
+
+function sendShiftTemplateFailure(res, err, label) {
+    if (err instanceof ShiftTemplateError) {
+        return res.status(err.statusCode || 400).json({ success: false, error: err.message, code: err.code });
+    }
+    log.error(label, err);
+    return res.status(500).json({ success: false, error: 'Помилка сервера' });
+}
+
+router.get('/professions/:professionKey/shift-templates', async (req, res) => {
+    try {
+        const includeInactive = req.query.include_inactive === 'true' || req.query.includeInactive === 'true';
+        const items = await listProfessionShiftTemplates(pool, req.params.professionKey, { includeInactive });
+        res.json({ success: true, data: items });
+    } catch (err) {
+        sendShiftTemplateFailure(res, err, 'GET /hr/professions/:professionKey/shift-templates error');
+    }
+});
+
+router.post('/professions/:professionKey/shift-templates', requireHrManage, async (req, res) => {
+    try {
+        const item = await createProfessionShiftTemplate(pool, req.params.professionKey, req.body || {}, req.user?.username || null);
+        await auditLog('profession_shift_template_create', null, req.user?.username, {
+            professionKey: item.professionKey, id: item.id, name: item.name, start: item.start, end: item.end, weekdays: item.weekdays
+        }, req.ip);
+        res.json({ success: true, data: item });
+    } catch (err) {
+        sendShiftTemplateFailure(res, err, 'POST /hr/professions/:professionKey/shift-templates error');
+    }
+});
+
+router.put('/professions/:professionKey/shift-templates/:templateId', requireHrManage, async (req, res) => {
+    try {
+        const item = await updateProfessionShiftTemplate(pool, req.params.professionKey, req.params.templateId, req.body || {}, req.user?.username || null);
+        await auditLog('profession_shift_template_update', null, req.user?.username, {
+            professionKey: item.professionKey, id: item.id, name: item.name, start: item.start, end: item.end,
+            weekdays: item.weekdays, isActive: item.isActive
+        }, req.ip);
+        res.json({ success: true, data: item });
+    } catch (err) {
+        sendShiftTemplateFailure(res, err, 'PUT /hr/professions/:professionKey/shift-templates/:templateId error');
     }
 });
 

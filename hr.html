@@ -440,6 +440,7 @@
                             <button type="button" data-profession-workspace-tab="main" role="tab">Основне</button>
                             <button type="button" data-profession-workspace-tab="people" role="tab">Люди та умови</button>
                             <button type="button" data-profession-workspace-tab="checklist" role="tab">Чекліст</button>
+                            <button type="button" data-profession-workspace-tab="shifts" role="tab">Зміни</button>
                             <button type="button" data-profession-workspace-tab="usage" role="tab">Використання</button>
                         </nav>
                         <form id="professionWorkspaceForm" novalidate>
@@ -495,6 +496,18 @@
                                         <button type="button" id="professionWorkspaceChecklistAddButton" class="btn-add">Додати пункт</button>
                                     </div>
                                 </div>
+                            </section>
+                            <section data-profession-workspace-panel="shifts" class="hr-profession-workspace-panel" hidden>
+                                <div id="professionShiftTemplatesSummary" class="hr-profession-workspace-summary">Шаблони змін з'являються в графіку під кнопкою «Кастомна зміна» у дні, які ви відмітите.</div>
+                                <div id="professionShiftTemplates" class="hr-shift-template-list" aria-live="polite"></div>
+                                <div id="professionShiftTemplatesState" class="hr-checklist-template-state" role="status" aria-live="polite"></div>
+                                <fieldset id="professionShiftTemplateAdd" class="hr-shift-template-row hr-shift-template-add">
+                                    <legend>Новий шаблон</legend>
+                                    <div data-shift-template-fields></div>
+                                    <div class="hr-shift-template-actions">
+                                        <button type="button" id="professionShiftTemplateAddButton" class="btn-add">Додати шаблон</button>
+                                    </div>
+                                </fieldset>
                             </section>
                             <section data-profession-workspace-panel="usage" class="hr-profession-workspace-panel" hidden>
                                 <div id="professionWorkspaceUsage" class="hr-profession-usage-grid"></div>

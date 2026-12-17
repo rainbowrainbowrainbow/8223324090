@@ -2082,7 +2082,7 @@ checkPage('staff.html', (doc, html) => {
         && staffFunctionBlock('scheduleVisibleStaff').includes('visible.filter(staff => scheduleStaffSearchHaystack(staff).includes(query))')
         && staffCode.includes('renderScheduleStaffFilterInfo(baseFiltered, visibleReserveIds.size)')
         && staffCode.includes('if (StaffState.showLoadView) renderLoadView();')
-        && staffScheduleRenderBlock.includes("grouping: 'canonical'"));
+        && staffScheduleRenderBlock.includes("grouping: 'membership'"));
     check('Staff schedule subgroup ownership is deterministic while duplicate-label headers stay suppressed',
         staffCode.includes('function staffProfessionKeys(staff = {})')
         && staffCode.includes('function staffScheduleDepartmentKeys(staff = {})')
@@ -2239,7 +2239,7 @@ checkPage('staff.html', (doc, html) => {
         && staffPagesCss.includes('.staff-schedule-range-state')
         && staffPagesCss.includes('[data-schedule-state="loading"]')
         && staffPagesCss.includes('[data-schedule-state="error"]'));
-    check('Staff schedule keeps membership filters while All and export use one canonical row',
+    check('Staff schedule keeps membership filters; All counts people and export follows the table rows (Г16)',
         staffScheduleNormalizeStaffIdBlock.includes('Number(')
         && /Number\.is(?:SafeInteger|Integer|Finite)/.test(staffScheduleNormalizeStaffIdBlock)
         && staffScheduleUniqueStaffBlock.includes('normalizeScheduleStaffId')
@@ -2254,7 +2254,7 @@ checkPage('staff.html', (doc, html) => {
         && staffScheduleGroupingKeysBlock.includes('staffMatchesScheduleDepartment(staff, activeDepartment) ? [activeDepartment] : []')
         && staffScheduleGroupingKeysBlock.includes('return [scheduleCanonicalDisplayGroupKey(staff)]')
         && staffScheduleGroupingKeysBlock.includes("options.grouping === 'membership'")
-        && staffScheduleRenderBlock.includes("grouping: 'canonical'")
+        && staffScheduleRenderBlock.includes("grouping: 'membership'")
         && staffScheduleDepartmentCountBlock.includes('uniqueScheduleStaffById(')
         && staffScheduleVisibleWithoutSearchBlock.includes('uniqueScheduleStaffById(')
         && staffScheduleGroupStaffBlock.includes('uniqueScheduleStaffById(')
@@ -2271,7 +2271,7 @@ checkPage('staff.html', (doc, html) => {
         && staffScheduleDisplayNameBlock.includes('staff.display_name || staff.displayName || staff.name')
         && staffScheduleWorkbookBlock.includes('data-schedule-export-staff-id=')
         && staffScheduleWorkbookBlock.includes('data-schedule-export-department=')
-        && staffScheduleWorkbookModelBlock.includes("grouping: 'canonical'")
+        && staffScheduleWorkbookModelBlock.includes("grouping: 'membership'")
         && staffScheduleWorkbookModelBlock.includes('scheduleStaffDisplayName(emp)')
         && staffScheduleBrowserSmokeCode.includes('const STAFF_API_ROWS =')
         && /secondary_professions:\s*\['reception',\s*'reception',\s*'animator'\]/.test(staffScheduleBrowserSmokeCode)

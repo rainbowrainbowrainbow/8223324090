@@ -129,8 +129,20 @@ test('every schedule writer goes through the shared guard', () => {
     assert.match(mutations, /refuseLockedScheduleDay\(client, date, options\.actor\)/);
     assert.match(mutations, /checkScheduleDayWritable\(client, \{\s*date, user: options\.actor\?\.user \|\| null, lockPayroll: false/);
     const hr = read('routes', 'hr.js');
-    assert.equal((hr.match(/assertScheduleDayWritable\(client/g) || []).length, 2, 'shift delete and replace');
+    assert.equal((hr.match(/assertScheduleDayWritable\(client/g) || []).length, 5, 'update, delete, replace, bulk, copy-week');
     assert.equal((hr.match(/dayLockUser: req\.user/g) || []).length, 4, 'create, update, bulk, copy-week');
+    // The payroll month lock comes before any hr_shifts row lock, the order staffScheduleMutations uses;
+    // the inverse order deadlocked concurrent HR and staff schedule writers.
+    const route = (marker, end) => hr.slice(hr.indexOf(marker), hr.indexOf(end, hr.indexOf(marker)));
+    for (const [name, body] of [
+        ['update', route("router.put('/shifts/:id'", 'mirrorHrDayPlanToStaffSchedule')],
+        ['delete', route("router.delete('/shifts/:id'", 'DELETE FROM')],
+        ['replace', route("router.post('/shifts/:id/replace'", 'validateShiftWriteStaff(client, replacementStaffId')]
+    ]) {
+        const guard = body.indexOf('assertScheduleDayWritable(client');
+        const rowLock = Math.max(body.indexOf('{ forUpdate: true }'), body.indexOf('FOR UPDATE'));
+        assert.ok(guard !== -1 && rowLock !== -1 && guard < rowLock, `${name}: payroll month before the shift row`);
+    }
     const staff = read('routes', 'staff.js');
     assert.equal((staff.match(/await rejectLockedScheduleDay\(res, client, req, date,/g) || []).length, 2, 'replace and replacement-clear');
 });

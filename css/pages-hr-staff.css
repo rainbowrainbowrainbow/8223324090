@@ -8072,6 +8072,11 @@ body.dark-mode #scheduleWrapper .schedule-table tbody tr.is-schedule-focus td.to
 .schedule-quick-template strong { font-variant-numeric: tabular-nums; }
 .schedule-quick-template small { color: var(--gray-600); font-size: .8125rem; }
 .schedule-quick-template.is-dayoff { border-style: dashed; }
+.schedule-quick-off { position: relative; display: grid; }
+.schedule-quick-off > .schedule-quick-template { padding-inline-end: 2.25rem; }
+.schedule-quick-off-type { position: absolute; inset-block-start: .25rem; inset-inline-end: .25rem; inline-size: 2rem; min-block-size: 44px; opacity: .001; cursor: pointer; }
+.schedule-quick-off::after { content: "\25BE"; position: absolute; inset-block-start: .6rem; inset-inline-end: .75rem; color: var(--gray-600); pointer-events: none; }
+.schedule-quick-off:has(.schedule-quick-off-type:focus-visible)::after { color: var(--primary); outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
 .schedule-quick-template.is-typical { border-color: var(--primary); }
 .schedule-quick-template-tag { margin-inline-start: .25rem; color: var(--primary); font-size: .75rem; font-weight: 600; }
 #scheduleQuickTimeHint[hidden] { display: none; }

@@ -351,21 +351,26 @@ test('quick «Додати зміну» dialog: template chips, «гг:хх» pl
     assert.match(shell, /data-quick-templates role="group"/);
     assert.match(shell, /data-quick-block hidden/);
     assert.match(shell, /data-quick-night-hint aria-live="polite" hidden/);
-    assert.match(page, /chip\('Вихідний', 'одразу зберегти'/);
+    // Г25: one day-off chip with a type switch; the chosen type becomes the day status.
+    assert.match(page, /chip\(SCHEDULE_QUICK_OFF_TYPES\[offType\], 'одразу зберегти'/);
+    assert.match(page, /setAttribute\('aria-label', 'Тип дня'\)/);
     assert.match(page, /chip\('Інше…', 'свій час'/);
     // Г9: no autofocus on the start field; time fields stay hidden until «Інше…».
     assert.doesNotMatch(page, /form\.elements\.shiftStart\.focus\(\);/);
     assert.match(page, /setTimeFieldsHidden\(mode\.value === 'regular'\)/);
     assert.match(shell, /data-quick-time-fields/);
     assert.match(page, /Блок \$\{position \+ 1\} з \$\{daySegments\.length\}/);
-    assert.match(page, /saveScheduleEntry\(staff\.id, date, null, null, 'dayoff'/);
+    assert.match(page, /saveScheduleEntry\(staff\.id, date, null, null, offStatus,/);
+    assert.match(page, /remoteDay \? 'remote'/);
+    assert.match(page, /Натисніть «\$\{offLabel\}» ще раз, щоб підтвердити\./);
 
     const source = (start, next) => page.slice(page.indexOf(`function ${start}(`), page.indexOf(`function ${next}(`));
     const helpers = vm.runInNewContext([
         source('scheduleTimeToMinutes', 'normalizeSchedulePlanTimeInput'),
         page.slice(page.indexOf('function scheduleDayLabel('), page.indexOf('async function chooseFreelanceStaff(')),
-        '({ scheduleNightHintText, scheduleSavedToastText, scheduleTypicalShiftChoices })'
+        '({ scheduleNightHintText, scheduleSavedToastText, scheduleTypicalShiftChoices, scheduleQuickOffType, rememberScheduleQuickOffType })'
     ].join('\n'), {
+        localStorage: (() => { const store = new Map(); return { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, String(value)) }; })(),
         parseScheduleDateInput: value => new Date(`${value}T00:00:00`),
         STAFF_SCHEDULE_STATUS_LABELS: { dayoff: 'Вихідний', vacation: 'Відпустка' },
         SCHEDULE_SHIFT_PREFERENCE_DAY_LABELS: { weekday: 'ПН-ПТ', weekend: 'СБ-НД' },
@@ -388,6 +393,11 @@ test('quick «Додати зміну» dialog: template chips, «гг:хх» pl
     assert.equal(helpers.scheduleSavedToastText(person, 'working', [{ shiftStart: '22:00', shiftEnd: '06:00' }]),
         'Зміну збережено · Шарлай Сергій · 22:00–06:00');
     assert.equal(helpers.scheduleSavedToastText(person, 'dayoff'), 'Зміну збережено · Шарлай Сергій · Вихідний');
+    assert.equal(helpers.scheduleQuickOffType(), 'dayoff');
+    assert.equal(helpers.rememberScheduleQuickOffType('sick'), 'sick');
+    assert.equal(helpers.scheduleQuickOffType(), 'sick');
+    assert.equal(helpers.rememberScheduleQuickOffType('bogus'), 'dayoff');
+    assert.equal(helpers.scheduleQuickOffType(), 'dayoff');
     const weekend = helpers.scheduleTypicalShiftChoices([], 'admin', '2026-12-19');
     assert.deepEqual(Array.from(weekend, choice => `${choice.label} ${choice.tag} ${choice.hint}`),
         ['09–20 типова одразу зберегти', '11–20 ПН-ПТ одразу зберегти']);

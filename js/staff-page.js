@@ -5493,6 +5493,30 @@ function scheduleSavedToastText(staff, status, segments = []) {
     return ['Зміну збережено', name, detail].filter(Boolean).join(' · ');
 }
 
+// «Вихідний» chip type switch: the last chosen type is remembered on this device.
+const SCHEDULE_QUICK_OFF_TYPES = Object.freeze({
+    dayoff: 'Вихідний',
+    vacation: 'Відпустка',
+    sick: 'Лікарняний',
+    remote: 'Віддалено'
+});
+const SCHEDULE_QUICK_OFF_STORAGE_KEY = 'eventgenix.schedule.quickOffType';
+
+function scheduleQuickOffType() {
+    try {
+        const stored = localStorage.getItem(SCHEDULE_QUICK_OFF_STORAGE_KEY);
+        return SCHEDULE_QUICK_OFF_TYPES[stored] ? stored : 'dayoff';
+    } catch {
+        return 'dayoff';
+    }
+}
+
+function rememberScheduleQuickOffType(value) {
+    const type = SCHEDULE_QUICK_OFF_TYPES[value] ? value : 'dayoff';
+    try { localStorage.setItem(SCHEDULE_QUICK_OFF_STORAGE_KEY, type); } catch { /* private mode */ }
+    return type;
+}
+
 function scheduleTypicalShiftChoices(preferences = [], professionKey = '', date = '') {
     const dayType = scheduleShiftPreferenceDayType(date);
     const rows = scheduleShiftPreferencesForProfession(preferences, professionKey)
@@ -5566,6 +5590,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
     expandList(!fixed && !disclosure);
     let hoursEdited = false;
     let quickStatus = '';
+    let offConfirmArmed = '';
     const { shiftStart: startInput, shiftEnd: endInput } = form.elements;
     const nightHint = form.querySelector('[data-quick-night-hint]');
     const timeFields = [form.querySelector('[data-quick-time-fields]'), form.querySelector('#scheduleQuickTimeHint')];
@@ -5826,7 +5851,9 @@ async function chooseFreelanceStaff(button, fixed = null) {
         if (!isCurrent() || !candidate) return;
         validateDate();
         if (!dateInput.reportValidity()) return;
-        const dayOff = quickStatus === 'dayoff';
+        const offStatus = ['dayoff', 'vacation', 'sick'].includes(quickStatus) ? quickStatus : '';
+        const dayOff = Boolean(offStatus);
+        const remoteDay = quickStatus === 'remote';
         quickStatus = '';
         const shiftStart = normalizeSchedulePlanTimeInput(startInput);
         const shiftEnd = normalizeSchedulePlanTimeInput(endInput);
@@ -5852,27 +5879,49 @@ async function chooseFreelanceStaff(button, fixed = null) {
             reportError('План уже змінився. Закрийте форму та відкрийте актуальний вихід.');
             return;
         }
-        if (entry && ['vacation', 'sick'].includes(normalizeScheduleStatus(entry.status))) {
+        if (isReserve && entry && ['vacation', 'sick'].includes(normalizeScheduleStatus(entry.status))) {
             reportError('На цей день у працівника відмічена відсутність.');
             return;
         }
         if (dayOff) {
-            if (original || isReserve || scheduleEntrySegmentsForUi(entry, professionKey).length) {
-                reportError('Вихідний ставиться лише на день без змін. Для цього дня відкрийте «План дня».');
+            const daySegments = scheduleEntrySegmentsForUi(entry, professionKey);
+            const offLabel = SCHEDULE_QUICK_OFF_TYPES[offStatus];
+            if (isReserve) {
+                reportError('Для резерву можна планувати тільки фріланс.');
                 return;
             }
+            if (daySegments.some(segment => segment.workMode === 'freelance')) {
+                reportError('На цей день є фріланс-вихід. Спершу скасуйте його в картці виходу.');
+                return;
+            }
+            if (normalizeScheduleStatus(entry?.status) === offStatus && !daySegments.length) {
+                reportError(`На цей день уже стоїть «${offLabel}».`);
+                return;
+            }
+            // A day with an arrival mark or another profession's shift needs a second tap (the dialog is modal,
+            // so the confirmation lives inside it).
+            const otherProfessions = daySegments.some(segment => segment.professionKey !== professionKey);
+            const attendanceFact = scheduleMarkerAttendanceFact(staff.id, date);
+            if ((attendanceFact || otherProfessions) && offConfirmArmed !== offStatus) {
+                offConfirmArmed = offStatus;
+                reportError((attendanceFact ? 'На цей день уже є відмітка приходу.'
+                    : 'На цей день є зміни в іншій професії — вони теж приберуться.')
+                    + ` Натисніть «${offLabel}» ще раз, щоб підтвердити.`);
+                return;
+            }
+            offConfirmArmed = '';
             saving = true;
             submitButton.disabled = true;
             form.inert = true;
             dialog.oncancel = event => event.preventDefault();
             error.textContent = '';
             try {
-                const result = await saveScheduleEntry(staff.id, date, null, null, 'dayoff', entry?.note || null, null, {
+                const result = await saveScheduleEntry(staff.id, date, null, null, offStatus, entry?.note || null, null, {
                     segments: [], primaryProfessionKey: null, expectedUpdatedAt: scheduleEntryPlanUpdatedAt(entry)
                 });
                 if (!isCurrent()) return;
                 if (!result.success) {
-                    error.textContent = scheduleableStaffErrorMessage(result, 'Не вдалося зберегти вихідний.');
+                    error.textContent = scheduleableStaffErrorMessage(result, `Не вдалося зберегти «${offLabel}».`);
                     return;
                 }
                 replaceScheduleStateEntry(entry, result.data);
@@ -5880,7 +5929,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
                 dialog.close();
                 renderSchedule();
                 scheduleCellFocusTarget(staff.id, date, button, freelanceDepartment)?.focus();
-                showNotification(scheduleSavedToastText(staff, 'dayoff'));
+                showNotification(scheduleSavedToastText(staff, offStatus));
             } catch {
                 if (isCurrent()) error.textContent = 'Не вдалося підтвердити збереження. Перевірте з’єднання й повторіть спробу.';
             } finally {
@@ -5949,7 +5998,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
         error.textContent = '';
         try {
             const result = await saveScheduleEntry(staff.id, date, metrics.envelopeStart, metrics.envelopeEnd,
-                schedulePlanIsWorkingStatus(entry?.status) ? entry.status : 'working', entry?.note || null, primary, {
+                remoteDay ? 'remote' : (schedulePlanIsWorkingStatus(entry?.status) ? entry.status : 'working'), entry?.note || null, primary, {
                     segments, primaryProfessionKey: primary, reserveFreelance: isReserve,
                     ...(!customFreelanceAmount.disabled && { customFreelanceAmount: customFreelanceAmount.valueAsNumber }),
                     expectedUpdatedAt: scheduleEntryPlanUpdatedAt(entry)
@@ -6034,12 +6083,27 @@ async function chooseFreelanceStaff(button, fixed = null) {
                 };
                 const quickSubmit = () => submit({ preventDefault() {} });
                 const chips = [];
-                if (!scheduleEntrySegmentsForUi(currentEntry(pinned), role).length) {
-                    chips.push(chip('Вихідний', 'одразу зберегти', () => {
-                        quickStatus = 'dayoff';
-                        quickSubmit();
-                    }, 'is-dayoff'));
-                }
+                // One day-off chip with a small type switch: вихідний / відпустка / лікарняний / віддалено.
+                let offType = scheduleQuickOffType();
+                const offChip = chip(SCHEDULE_QUICK_OFF_TYPES[offType], 'одразу зберегти', () => {
+                    quickStatus = offType;
+                    quickSubmit();
+                }, 'is-dayoff');
+                const offTypeSelect = document.createElement('select');
+                offTypeSelect.className = 'schedule-quick-off-type';
+                offTypeSelect.setAttribute('aria-label', 'Тип дня');
+                for (const [value, label] of Object.entries(SCHEDULE_QUICK_OFF_TYPES)) offTypeSelect.append(new Option(label, value));
+                offTypeSelect.value = offType;
+                offTypeSelect.onchange = () => {
+                    offConfirmArmed = '';
+                    offType = rememberScheduleQuickOffType(offTypeSelect.value);
+                    offChip.querySelector('strong').textContent = SCHEDULE_QUICK_OFF_TYPES[offType];
+                    offChip.setAttribute('aria-label', SCHEDULE_QUICK_OFF_TYPES[offType] + ', одразу зберегти');
+                };
+                const offGroup = document.createElement('span');
+                offGroup.className = 'schedule-quick-off';
+                offGroup.append(offChip, offTypeSelect);
+                chips.push(offGroup);
                 for (const choice of preferences ? scheduleTypicalShiftChoices(preferences, role, fixedDate) : []) {
                     chips.push(chip(choice.label, choice.hint, () => {
                         startInput.value = choice.startTime;

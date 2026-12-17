@@ -155,3 +155,47 @@ test('attendance writers and the nightly auto-close stay outside the schedule gu
     }
     assert.doesNotMatch(read('services', 'hr.js'), /saveHrShiftDayPlan|mutateStaffScheduleEntry/);
 });
+
+test('scheduleAccess carries the lock state only for a successful answer; a failed read falls back to locked', async () => {
+    const { buildScheduleAccess, scheduleAccessResponse } = require('../services/staffScheduleScope');
+    const user = { id: 1, role: 'director' };
+    const scope = { scope: 'business' };
+    assert.equal('dayLock' in buildScheduleAccess(user, scope), false, 'the two-argument form is unchanged');
+    const lock = { enabled: false, today: '2026-12-17', grants: [] };
+    assert.deepEqual(buildScheduleAccess(user, scope, lock).dayLock, lock);
+
+    const send = (db, payload) => new Promise(resolve => {
+        const req = { user, staffScheduleScope: scope };
+        const res = { json: body => { resolve(body); return res; } };
+        scheduleAccessResponse(req, res, db);
+        res.json(payload);
+    });
+    let queries = 0;
+    const refused = await send({ query: async () => { queries += 1; return { rows: [] }; } }, { success: false });
+    assert.equal(refused.scheduleAccess, undefined);
+    assert.equal(queries, 0, 'a refused read makes no lock query');
+    settingsCache.invalidate?.('schedule_day_lock');
+    const failing = await send({ query: async () => { throw new Error('db down'); } }, { success: true, data: [] });
+    assert.equal(failing.scheduleAccess.dayLock.enabled, true);
+    assert.match(failing.scheduleAccess.dayLock.today, /^\d{4}-\d{2}-\d{2}$/);
+    assert.deepEqual(failing.scheduleAccess.dayLock.grants, []);
+});
+
+test('the schedule page reads the server lock state, not only the browser clock', () => {
+    const page = read('js', 'staff-page.js');
+    const start = page.indexOf('function scheduleDayLockedForClient(');
+    const source = page.slice(start, page.indexOf('\n}', start) + 2);
+    const vm = require('node:vm');
+    const locked = (dayLock, date) => vm.runInNewContext(`${source}\nscheduleDayLockedForClient(${JSON.stringify(date)})`, {
+        StaffState: { scheduleAccess: { dayLock } }, todayStr: () => '2030-01-01', Date
+    });
+    const lock = { enabled: true, today: '2026-12-17', grants: [] };
+    assert.equal(locked(lock, '2026-12-16'), true);
+    assert.equal(locked(lock, '2026-12-17'), false, 'the server today wins over the browser clock');
+    assert.equal(locked({ ...lock, enabled: false }, '2026-12-16'), false);
+    assert.equal(locked({ ...lock, grants: [{ dateFrom: '2026-12-10', dateTo: '2026-12-16', expiresAt: '2999-01-01T00:00:00Z' }] }, '2026-12-16'), false);
+    assert.equal(locked({ ...lock, grants: [{ dateFrom: '2026-12-10', dateTo: '2026-12-16', expiresAt: '2000-01-01T00:00:00Z' }] }, '2026-12-16'), true);
+    assert.match(page, /const canEdit = scheduleDayPlanCanEdit\(staffId, date\);/);
+    assert.match(page, /if \(scheduleDayLockedForClient\(date\)\) return '🔒 минулий день закрито';/);
+    assert.match(page, /disabled aria-disabled="true"[^>]*>Відкрити період</);
+});

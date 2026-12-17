@@ -3711,10 +3711,43 @@ function scheduleAccessAllowsEditing() {
         && access.editableStaffIds.length > 0;
 }
 
-function canManageStaffScheduleRecord(staffId = StaffState.editingCell?.staffId) {
+// The server sends {enabled, today, grants} with scheduleAccess, so the lock survives a reload (Г21).
+function scheduleDayLockedForClient(date) {
+    const lock = StaffState.scheduleAccess?.dayLock;
+    if (!date || !lock || lock.enabled === false) return false;
+    const today = /^\d{4}-\d{2}-\d{2}$/.test(String(lock.today || '')) ? lock.today : todayStr();
+    if (date >= today) return false;
+    const grants = Array.isArray(lock.grants) ? lock.grants : [];
+    return !grants.some(grant => grant && grant.dateFrom <= date && date <= grant.dateTo
+        && (!grant.expiresAt || Date.parse(grant.expiresAt) > Date.now()));
+}
+
+function canManageStaffScheduleRecord(staffId = StaffState.editingCell?.staffId, date = null) {
     if (!StaffState.canManageSchedule || StaffState.scheduleScope === 'read') return false;
+    if (date && scheduleDayLockedForClient(date)) return false;
     if (canManageBusinessSchedule()) return true;
     return StaffState.scheduleEditableStaffIds.includes(Number(staffId));
+}
+
+// Edit right for the «План дня» modal; a closed past day shows why it is read-only.
+function scheduleDayPlanCanEdit(staffId, date) {
+    const locked = canManageStaffScheduleRecord(staffId) && scheduleDayLockedForClient(date);
+    const title = document.getElementById('schModalTitle');
+    let notice = document.getElementById('schDayLockNotice');
+    if (!notice && title?.parentNode) {
+        notice = document.createElement('div');
+        notice.id = 'schDayLockNotice';
+        notice.className = 'sch-day-lock-notice';
+        notice.setAttribute('role', 'note');
+        notice.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0;padding:8px 12px;'
+            + 'border-radius:10px;border:1px solid var(--border, rgba(148,163,184,.35));font-size:13px';
+        notice.innerHTML = '<span aria-hidden="true">🔒</span><span>День минув — зміни закрито.</span>'
+            + '<button type="button" class="btn btn-secondary btn-sm" disabled aria-disabled="true"'
+            + ' title="Запит на відкриття періоду з\'явиться згодом">Відкрити період</button>';
+        title.parentNode.insertBefore(notice, title.nextSibling);
+    }
+    if (notice) notice.hidden = !locked;
+    return canManageStaffScheduleRecord(staffId, date);
 }
 
 async function fetchHrProfessions() {
@@ -9539,7 +9572,7 @@ function openEditModal(staffId, date, options = {}) {
         staleConflict: null
     };
 
-    const canEdit = canManageStaffScheduleRecord(staffId);
+    const canEdit = scheduleDayPlanCanEdit(staffId, date);
     document.getElementById('schModalTitle').textContent = `${canEdit ? 'План дня' : 'Перегляд плану'} · ${emp.name}`;
 
     document.getElementById('schStatus').value = entry?.status || 'working';
@@ -10756,7 +10789,7 @@ function scheduleMarkerProtection(staffId, date, entry = StaffState.schedule[`${
     const staff = scheduleStaffById(staffId);
     if (!staff || !canManageStaffScheduleRecord(staffId)) return 'немає права змінювати цей рядок';
     if (!isScheduleableStaffForUi(staff, date)) return 'працівник недоступний на цю дату';
-    if (date < todayStr()) return 'минулий день';
+    if (scheduleDayLockedForClient(date)) return '🔒 минулий день закрито';
     if (scheduleMarkerAttendanceFact(staffId, date)) return 'вже є відмітка приходу';
     if (isReplacementEntry(entry)) return 'на день є підміна';
     const segments = scheduleEntrySegmentsForUi(entry);

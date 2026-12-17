@@ -17,6 +17,7 @@ const { isDeepStrictEqual } = require('node:util');
 const { combineParkScheduleResponsibilities, isStaffInParkScheduleResponsibility,
     isMiddleCashier } = require('./parkScheduleResponsibilities');
 const { normalizeStaffCompanyStructurePayload } = require('./staffDisplayGroups');
+const { loadScheduleDayLockState, kyivDateString } = require('./scheduleDayLock');
 
 const SCHEDULE_SCOPES = Object.freeze(['business', 'profession', 'team']);
 const WRITABLE_SCOPES = new Set(SCHEDULE_SCOPES);
@@ -227,8 +228,9 @@ function canWriteScheduleTargets(scope, staffIds) {
 }
 
 // The schedule access contract every schedule read returns (AC-07). The UI builds editing,
-// copy/fill week and export only from it.
-function buildScheduleAccess(user, scope) {
+// copy/fill week and export only from it. With dayLock it also carries the past-day lock (Г21):
+// the server's today, whether past days are closed and the caller's open grants.
+function buildScheduleAccess(user, scope, dayLock = null) {
     const resolved = scope || readScope();
     const writable = WRITABLE_SCOPES.has(resolved.scope);
     return {
@@ -237,18 +239,37 @@ function buildScheduleAccess(user, scope) {
             : (Array.isArray(resolved.editableStaffIds) ? resolved.editableStaffIds.map(Number) : []),
         canExport: canExportStaffSchedule(user),
         canCopyAll: writable && resolved.scope === 'business',
-        ...(resolved.scope === 'profession' ? { scheduleProfessions: resolved.scheduleProfessions || [] } : {})
+        ...(resolved.scope === 'profession' ? { scheduleProfessions: resolved.scheduleProfessions || [] } : {}),
+        ...(dayLock ? { dayLock } : {})
     };
 }
 
-function scheduleAccessResponse(req, res) {
+// When the lock state cannot be read, the page shows past days as closed: the server refuses them anyway.
+function failSafeScheduleDayLock() {
+    return { enabled: true, today: kyivDateString(), grants: [] };
+}
+
+async function loadScheduleDayLockOrFailSafe(db, user) {
+    if (!db) return failSafeScheduleDayLock();
+    try {
+        return await loadScheduleDayLockState(db, user);
+    } catch {
+        return failSafeScheduleDayLock();
+    }
+}
+
+// The lock state is read only for a successful schedule answer, so refused reads still make no query.
+function scheduleAccessResponse(req, res, db = null) {
     const sendJson = res.json.bind(res);
     res.json = payload => {
         if (payload && typeof payload === 'object' && payload.success === true && req.staffScheduleScope) {
-            const access = buildScheduleAccess(req.user, req.staffScheduleScope);
-            const previous = payload.scheduleAccess && typeof payload.scheduleAccess === 'object' ? payload.scheduleAccess : {};
-            return sendJson({ ...payload, scheduleAccess: { ...previous, ...access,
-                ...(previous.readOnly === true ? { canExport: false, canCopyAll: false } : {}) } });
+            loadScheduleDayLockOrFailSafe(db, req.user).then(dayLock => {
+                const access = buildScheduleAccess(req.user, req.staffScheduleScope, dayLock);
+                const previous = payload.scheduleAccess && typeof payload.scheduleAccess === 'object' ? payload.scheduleAccess : {};
+                sendJson({ ...payload, scheduleAccess: { ...previous, ...access,
+                    ...(previous.readOnly === true ? { canExport: false, canCopyAll: false } : {}) } });
+            }).catch(() => {});
+            return res;
         }
         return sendJson(payload);
     };
@@ -269,7 +290,7 @@ function createStaffScheduleScopeGuard(db) {
             const scope = await loadStaffScheduleScope(db, req.user);
             req.staffScheduleScope = scope;
             if (read) {
-                if (path === '/' || path === '/schedule') scheduleAccessResponse(req, res);
+                if (path === '/' || path === '/schedule') scheduleAccessResponse(req, res, db);
                 return next();
             }
             if (scope.scope === 'business') return next();
@@ -309,7 +330,7 @@ function createStaffScheduleScopeGuard(db) {
 
 module.exports = { SCHEDULE_SCOPES, resolveScheduleScopeRight, canExportStaffSchedule, buildScheduleAccess,
     loadStaffScheduleScope, loadWritableStaffScheduleScope, createStaffScheduleScopeGuard,
-    canWriteScheduleTargets, loadLockedStaffScheduleScope,
+    canWriteScheduleTargets, loadLockedStaffScheduleScope, scheduleAccessResponse,
     // Older name kept for callers that are wired by other streams (routes/hr.js).
     loadLockedTeamScheduleScope: loadLockedStaffScheduleScope,
     canWriteScheduleSegments, preservesOtherScheduleSegments, schedulePlanWithLegacyFallback,

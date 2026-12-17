@@ -39,6 +39,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/catalog.css` | catalogs | `feature-shared` | active | Catalog viewer and print/public catalog styles used by designs and catalog routes. |
 | `css/certificate-image-export.css` | certificates | `feature-shared` | active | Shared in-page certificate PNG preview and save/share controls for standalone and legacy CRM flows. |
 | `css/chat.css` | chat | `page-scoped-large` | active-large | Team messenger (/chat) styles in one file: chat tokens, layout, messages, attachments, panels, popups, dark mode, and responsive rules. |
+| `css/chat-media.css` | chat | `page-scoped` | active | Built-in sticker/GIF picker panel and catalog sticker/GIF message styles, linked directly by `chat.html`. |
 | `css/chat-settings.css` | chat | `page-scoped` | active | Chat settings page (/chat-settings) styles, linked directly by `chat-settings.html`. |
 | `css/timeline-settings.css` | timeline | `page-scoped` | active | Standalone timeline settings center shell, block registry, preset, inspector, and responsive layout styles. |
 | `css/content.css` | content | `page-scoped` | active | Content matrix page styles. |

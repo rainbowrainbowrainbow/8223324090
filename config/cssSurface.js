@@ -158,6 +158,13 @@ const CSS_SURFACE = [
         reason: 'Team messenger (/chat) styles in one file: chat tokens, layout, messages, attachments, panels, popups, dark mode, and responsive rules.'
     },
     {
+        file: 'css/chat-media.css',
+        owner: 'chat',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Built-in sticker/GIF picker panel and catalog sticker/GIF message styles, linked directly by chat.html.'
+    },
+    {
         file: 'css/chat-settings.css',
         owner: 'chat',
         category: 'page-scoped',

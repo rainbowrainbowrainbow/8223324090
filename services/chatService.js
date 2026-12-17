@@ -832,6 +832,7 @@ async function editMessage(messageId, userId, newContent) {
     const result = await pool.query(`
         UPDATE chat_messages SET content = $1, edited_at = NOW()
         WHERE id = $2 AND user_id = $3 AND deleted_at IS NULL
+          AND COALESCE(content_type, 'text') NOT IN ('gif', 'sticker')
         RETURNING *
     `, [newContent, messageId, userId]);
     if (result.rows.length === 0) return null;

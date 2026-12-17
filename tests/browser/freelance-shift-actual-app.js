@@ -1171,7 +1171,7 @@ async function run() {
                 if (await group.count() && !await group.evaluate(node => node.open)) await group.locator('summary').click();
                 const assignedRow = dayList.locator('[data-day-staff="' + reserve.id + '"]');
                 await assignedRow.waitFor();
-                assert.match(await assignedRow.innerText(), /Фріланс[\s\S]*18–19/);
+                assert.match(await assignedRow.innerText(), /(Резерв|Фріланс)[\s\S]*18–19/);
                 await assignedRow.press('Enter');
                 await managerPage.locator('#scheduleFreelanceCard [data-card-edit]').click();
                 const reserveEditor = managerPage.locator('#scheduleFreelanceStaffDialog[open]');

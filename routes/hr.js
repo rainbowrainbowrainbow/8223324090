@@ -71,6 +71,8 @@ const {
 } = require('../services/attendanceWriteLock');
 const {
     HR_ATTENDANCE_GRACE_MINUTES,
+    HR_ATTENDANCE_AFTER_SHIFT_STATUS,
+    HR_ATTENDANCE_AFTER_SHIFT_CONFIRMED_STATUS,
     attendancePlanFromCompensationSnapshot,
     buildLegacyAttendanceCompensationSnapshot,
     calculateAttendanceClockIn,
@@ -1261,7 +1263,7 @@ async function loadStaffLifecycleChecklist(staffId, db = pool, options = {}) {
              WHERE staff_id = $1
                AND clock_in IS NOT NULL
                AND clock_out IS NULL
-               AND COALESCE(status, 'present') IN ('present','late','clocked_in','unscheduled')`,
+               AND COALESCE(status, 'present') IN ('present','late','clocked_in','unscheduled','after_shift','after_shift_ok')`,
             [id]
         ),
         db.query(
@@ -3131,8 +3133,12 @@ async function loadKpiSnapshot(monthValue, businessScope, db = pool) {
         time_stats AS (
             SELECT tr.staff_id,
                    COUNT(*) FILTER (WHERE tr.clock_in IS NOT NULL)::int AS days_worked,
-                   COUNT(*) FILTER (WHERE COALESCE(tr.late_minutes, 0) > 5)::int AS late_count,
-                   COALESCE(SUM(tr.late_minutes) FILTER (WHERE COALESCE(tr.late_minutes, 0) > 5), 0)::int AS total_late_minutes,
+                   -- A mark after the planned end is not lateness (Г26), even on older rows.
+                   COUNT(*) FILTER (WHERE COALESCE(tr.late_minutes, 0) > 5
+                       AND COALESCE(tr.status, '') NOT IN ('after_shift', 'after_shift_ok'))::int AS late_count,
+                   COALESCE(SUM(tr.late_minutes) FILTER (WHERE COALESCE(tr.late_minutes, 0) > 5
+                       AND COALESCE(tr.status, '') NOT IN ('after_shift', 'after_shift_ok')), 0)::int AS total_late_minutes,
+                   COUNT(*) FILTER (WHERE tr.status = 'after_shift')::int AS after_shift_pending_count,
                    COALESCE(SUM(tr.total_worked_minutes), 0)::numeric AS total_worked_minutes,
                    COALESCE(SUM(${attendanceKpiOvertimeMinutesSql('tr')}), 0)::numeric AS total_overtime_minutes
             FROM hr_time_records tr
@@ -3236,6 +3242,7 @@ async function loadKpiSnapshot(monthValue, businessScope, db = pool) {
                    COALESCE(ts.late_count, 0)::int AS late_count,
                    COALESCE(abs_stats.days_absent, 0)::int AS days_absent,
                    COALESCE(ts.total_late_minutes, 0)::int AS total_late_minutes,
+                   COALESCE(ts.after_shift_pending_count, 0)::int AS after_shift_pending_count,
                    ROUND(COALESCE(ts.total_worked_minutes, 0) / 60.0, 1)::numeric AS total_worked_hours,
                    ROUND(COALESCE(ts.total_overtime_minutes, 0) / 60.0, 1)::numeric AS total_overtime_hours,
                    COALESCE(tks.tasks_assigned, 0)::int AS tasks_assigned,
@@ -3299,6 +3306,7 @@ async function loadKpiSnapshot(monthValue, businessScope, db = pool) {
         late_count: Number(row.late_count || 0),
         days_absent: Number(row.days_absent || 0),
         total_late_minutes: Number(row.total_late_minutes || 0),
+        after_shift_pending_count: Number(row.after_shift_pending_count || 0),
         total_worked_hours: Number(row.total_worked_hours || 0),
         total_overtime_hours: Number(row.total_overtime_hours || 0),
         attendance_rate: row.attendance_rate === null ? null : Number(row.attendance_rate),
@@ -7595,6 +7603,63 @@ router.post('/records/:id/cancel-absence', requireHrManage, async (req, res) => 
         await client.query('ROLLBACK').catch(() => {});
         if (sendAttendanceScopeFailure(res, err)) return;
         log.error('POST /hr/records/:id/cancel-absence error', err);
+        if (err?.statusCode === 423) return res.status(423).json({ success: false, error: err.message });
+        if (sendHrMutationFailure(res, err)) return;
+        res.status(500).json({ success: false, error: 'Помилка сервера' });
+    } finally {
+        client.release();
+    }
+});
+
+// Г26: a clock-in after the planned end waits as «відмічено після зміни» until a manager confirms it.
+// Confirmation changes only the status: no lateness, no minutes and no pay are recalculated.
+router.post('/records/:id/confirm-after-shift', requireHrManage, async (req, res) => {
+    const recordId = parsePositiveSafeInteger(req.params.id);
+    const staffId = parsePositiveSafeInteger(req.body?.staff_id);
+    if (!recordId || !staffId) {
+        return res.status(400).json({ success: false, error: 'Потрібні запис і працівник' });
+    }
+    const context = hrBusinessContextFromRequest(req);
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const target = await client.query(
+            `SELECT staff_id, record_date::text AS record_date FROM hr_time_records
+              WHERE id = $1 AND staff_id = $2 AND COALESCE(business_context, 'event_genix') = $3`,
+            [recordId, staffId, context]
+        );
+        if (!target.rows.length) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ success: false, error: 'Відмітку не знайдено' });
+        }
+        const recordDate = target.rows[0].record_date;
+        await lockHrAbsenceMonth(client, recordDate);
+        await lockAttendanceWriteTarget(client, { staffId, date: recordDate });
+        await assertAttendanceStaffScope(client, req, staffId, context);
+        const { rows: [record] } = await client.query(
+            'SELECT * FROM hr_time_records WHERE id = $1 AND staff_id = $2 FOR UPDATE',
+            [recordId, staffId]
+        );
+        if (!record || record.status !== HR_ATTENDANCE_AFTER_SHIFT_STATUS) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({ success: false, code: 'ATTENDANCE_NOT_AFTER_SHIFT',
+                error: 'Ця відмітка вже не чекає підтвердження.' });
+        }
+        const { rows: [updated] } = await client.query(
+            `UPDATE hr_time_records SET status = $2, updated_at = NOW()
+              WHERE id = $1 RETURNING id, staff_id, record_date::text AS record_date, status`,
+            [recordId, HR_ATTENDANCE_AFTER_SHIFT_CONFIRMED_STATUS]
+        );
+        await auditLog('attendance_after_shift_confirmed', staffId, req.user?.username, {
+            record_id: recordId, record_date: recordDate,
+            old_status: record.status, new_status: updated.status
+        }, req.ip, client);
+        await client.query('COMMIT');
+        res.json({ success: true, data: updated });
+    } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        if (sendAttendanceScopeFailure(res, err)) return;
+        log.error('POST /hr/records/:id/confirm-after-shift error', err);
         if (err?.statusCode === 423) return res.status(423).json({ success: false, error: err.message });
         if (sendHrMutationFailure(res, err)) return;
         res.status(500).json({ success: false, error: 'Помилка сервера' });

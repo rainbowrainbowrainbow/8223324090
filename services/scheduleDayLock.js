@@ -88,9 +88,19 @@ async function loadScheduleServerToday(db) {
     return normalizeLockDate(result?.rows?.[0]?.today) || kyivDateString();
 }
 
-// Open grants come with «Відкрити період»; until then no past day is unlocked by a grant.
-async function loadActiveScheduleUnlockGrants(_db, _user, _dates = []) {
-    return [];
+// «Відкрити період» grants: approved requests of this user that have not expired yet (24h).
+// A grant belongs to the person who asked; nobody else edits those days through it.
+async function loadActiveScheduleUnlockGrants(db, user, _dates = []) {
+    const userId = Number(user?.id ?? user?.userId ?? 0);
+    if (!Number.isInteger(userId) || userId <= 0) return [];
+    const result = await db.query(
+        `SELECT id, date_from::text AS date_from, date_to::text AS date_to, expires_at
+         FROM schedule_unlock_requests
+         WHERE requester_user_id = $1 AND status = 'approved' AND expires_at > NOW()
+         ORDER BY date_from, id`,
+        [userId]
+    );
+    return result?.rows || [];
 }
 
 function grantCoversDate(grants, date) {

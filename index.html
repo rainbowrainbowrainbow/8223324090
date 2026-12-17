@@ -1553,6 +1553,13 @@
                         <label for="settingsScheduleDayLockEnabled">Закривати минулі дні</label>
                     </div>
                     <p class="digest-hint" id="settingsScheduleDayLockStatus" role="status" aria-live="polite"></p>
+                    <fieldset class="form-group" id="settingsScheduleUnlockApprovers">
+                        <legend>Хто погоджує «Відкрити період»</legend>
+                        <p class="digest-hint">Можна обрати лише тих, хто контролює графік. Якщо нікого не обрано, запит отримають усі вони.</p>
+                        <div id="settingsScheduleUnlockApproverList" role="group" aria-describedby="settingsScheduleUnlockApproverStatus"></div>
+                        <button type="button" class="btn btn-secondary btn-sm" id="settingsScheduleUnlockApproversSave">Зберегти погоджувачів</button>
+                        <p class="digest-hint" id="settingsScheduleUnlockApproverStatus" role="status" aria-live="polite"></p>
+                    </fieldset>
                 </section>
                 <!-- v12.6: Contractors Management -->
                 <div class="settings-section" id="settingsContractorsSection">

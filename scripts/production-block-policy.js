@@ -610,15 +610,32 @@ const CERTIFICATE_CI_CHANGED_PATHS = Object.freeze([
     'tests/scheduler-guard-contract.test.js',
     'tests/scheduler-notification-jobs-hardening.test.js'
 ]);
-const CI_COST_GATE_RED_PATHS = Object.freeze(['.github/workflows/ci.yml']);
-const CI_COST_GATE_CHANGED_PATHS = Object.freeze([
-    '.github/workflows/ci.yml',
-    'AGENTS.md',
-    'docs/CODEX_PRODUCTION_AUTONOMY.md',
-    'docs/release-notes-ci-cost-gate.json',
-    'scripts/production-block-policy.js',
-    'tests/production-block-controller.test.js'
-]);
+// 2026-12-17: one pack on the exact live base. PR 83 (CI cost gate, the only Red path),
+// PR 82 (working agreement and agent permission settings), PR 81 (skill texts) and the
+// Secret Santa canonical domain. No migration and no QA records.
+const CI_COST_GATE = Object.freeze({
+    baseSha: '376a2c46d2a156197c446523b16c0dc58523d0d3',
+    baseVersion: '0.86.7',
+    redPaths: Object.freeze(['.github/workflows/ci.yml']),
+    paths: Object.freeze([
+        '.claude/commands/code-review.md',
+        '.claude/settings.json',
+        '.claude/skills/frontend-design/SKILL.md',
+        '.github/workflows/ci.yml',
+        'AGENTS.md',
+        'CLAUDE.md',
+        'docs/CODEX_PRODUCTION_AUTONOMY.md',
+        'docs/release-notes-ci-cost-gate.json',
+        'js/secret-santa.js',
+        'scripts/production-block-policy.js',
+        'services/secretSanta.js',
+        'services/secretSantaHttp.js',
+        'services/secretSantaTelegram.js',
+        'tests/production-block-controller.test.js',
+        'tests/secret-santa.test.js',
+        'tests/static-doc-guard.test.js'
+    ])
+});
 const LEAD_UI_CI_RED_PATHS = Object.freeze(['.github/workflows/ci.yml']);
 const LEAD_UI_CI_CHANGED_PATHS = Object.freeze([
     '.github/workflows/ci.yml',
@@ -1634,12 +1651,12 @@ function validateProtectedWorkflow(workflow, changedPaths = [], redPaths = []) {
         return { enabled: true, kind: workflow, protectedChangedPaths: [...FREELANCE_RED_PATHS] };
     }
     if (workflow === PROTECTED_WORKFLOWS.CI_COST_GATE) {
-        fail(stableJson(redPaths) === stableJson(CI_COST_GATE_RED_PATHS),
+        fail(stableJson(redPaths) === stableJson(CI_COST_GATE.redPaths),
             'CI cost gate permits only its approved Red path', 'PRODUCTION_BLOCK_RED_PATHS', { paths: redPaths });
-        fail(stableJson(normalizePathList(changedPaths)) === stableJson(normalizePathList(CI_COST_GATE_CHANGED_PATHS)),
+        fail(stableJson(normalizePathList(changedPaths)) === stableJson(normalizePathList(CI_COST_GATE.paths)),
             'CI cost gate release paths differ from the reviewed inventory',
             'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
-        return { enabled: true, kind: workflow, protectedChangedPaths: [...CI_COST_GATE_RED_PATHS] };
+        return { enabled: true, kind: workflow, protectedChangedPaths: [...CI_COST_GATE.redPaths] };
     }
     if (workflow === PROTECTED_WORKFLOWS.LEAD_UI_CI_GATE) {
         const changed = normalizePathList(changedPaths);
@@ -2022,8 +2039,9 @@ function buildManifest(facts, options = {}) {
             'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
     }
     if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.CI_COST_GATE) {
-        fail(qaScope.enabled === false && migrations.length === 0,
-            'CI cost gate release cannot include migrations or production QA records',
+        fail(baseLiveSha === CI_COST_GATE.baseSha && facts.live?.version === CI_COST_GATE.baseVersion
+            && qaScope.enabled === false && migrations.length === 0,
+            'CI cost gate release requires its exact production base, no migrations and no QA records',
             'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
     }
     if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.LEAD_UI_CI_GATE) {
@@ -2390,9 +2408,9 @@ function validateManifest(manifest, options = {}) {
             'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
     }
     if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.CI_COST_GATE) {
-        fail(qaScope.enabled === false && manifest.allowedMigrationFiles.length === 0
-            && manifest.migrationClassifications.length === 0,
-            'CI cost gate release cannot include migrations or production QA records',
+        fail(manifest.baseLiveSha === CI_COST_GATE.baseSha && qaScope.enabled === false
+            && manifest.allowedMigrationFiles.length === 0 && manifest.migrationClassifications.length === 0,
+            'CI cost gate release requires its exact production base, no migrations and no QA records',
             'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
     }
     if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.LEAD_UI_CI_GATE) {
@@ -2645,6 +2663,7 @@ module.exports = {
     AUDIT_RED_2B,
     ACCESS_AUDIT_BUNDLE,
     ACCESS_LEGACY_ROLES,
+    CI_COST_GATE,
     KLESHNYA_TABLES_DROP,
     PASSWORD_RULES_CI_RECOVERY,
     assertPasswordRulesFailedCi,

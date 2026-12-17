@@ -155,11 +155,12 @@ The normal delivery path is:
 `implement -> commit -> push -> exact-SHA CI -> deploy -> live-site QA`
 
 - Every push to a work branch runs only the fast baseline ("Fast CI" in the run title).
-  Before handing a branch over as ready, push a head commit whose message contains
-  `[full-ci]` (`git commit --allow-empty -m "ci: [full-ci] <topic>"`) and wait for a green
-  "Full CI" run. Branches with `release` in the name and the production branch always run it.
+  A branch is ready for the release chat when "Fast CI" is green. For migrations, payments,
+  access, bookings or browser-heavy changes, also push a head commit whose message contains
+  `[full-ci]` (`git commit --allow-empty -m "ci: [full-ci] <topic>"`) and wait for "Full CI".
+  Branches with `release` in the name and the production branch always run the full suite.
   "Fast CI" is green with skipped jobs; it is never release evidence.
-- Push the work branch and wait for green full CI before preparing a production block. Prepare the block only when CI is green and the production queue is free (live `/api/version` equals the remote production tip and no parallel release is in flight). The production push and deploy still need the owner's block approval.
+- Push the release branch and wait for green "Full CI" before preparing a production block. Prepare the block only when CI is green and the production queue is free (live `/api/version` equals the remote production tip and no parallel release is in flight). The production push and deploy still need the owner's block approval.
 - The controller runs `npm test` once per attempt; locally run only focused tests before it instead of a duplicate full run.
 
 - For a long unattended EventGenix task explicitly launched with

@@ -1293,13 +1293,18 @@ test('CI runs the full suite only for production, release branches and [full-ci]
 });
 
 test('CI cost gate signs only its exact reviewed inventory', () => {
-    const changedPaths = [
-        '.github/workflows/ci.yml', 'AGENTS.md', 'docs/CODEX_PRODUCTION_AUTONOMY.md',
-        'docs/release-notes-ci-cost-gate.json', 'scripts/production-block-policy.js',
-        'tests/production-block-controller.test.js'
-    ];
+    const { CI_COST_GATE } = require('../scripts/production-block-policy');
+    const changedPaths = [...CI_COST_GATE.paths];
+    const live = { commitSha: CI_COST_GATE.baseSha, version: CI_COST_GATE.baseVersion,
+        sourceBranch: 'codex/eventgenix-production', deploymentMetadata: { complete: true } };
+    const base = { live, remoteSha: CI_COST_GATE.baseSha, releaseVersion: CI_COST_GATE.baseVersion };
     const options = { protectedWorkflow: 'ci-cost-gate' };
-    const value = manifest(options, { changedPaths });
+    const value = manifest(options, { ...base, changedPaths });
+    assert.equal(value.baseLiveSha, CI_COST_GATE.baseSha);
+    for (const drift of [{ ...live, version: '0.0.1' }, { ...live, commitSha: HEAD_SHA }]) {
+        assert.throws(() => manifest(options, { ...base, live: drift, remoteSha: drift.commitSha, changedPaths }),
+            error => error.code === 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+    }
     assert.deepEqual(value.allowedProtectedWorkflow, {
         enabled: true, kind: 'ci-cost-gate', protectedChangedPaths: ['.github/workflows/ci.yml']
     });
@@ -1308,15 +1313,15 @@ test('CI cost gate signs only its exact reviewed inventory', () => {
     assert.doesNotThrow(() => validateManifest(value));
     assert.throws(() => manifest({}, { changedPaths }), error => error.code === 'PRODUCTION_BLOCK_RED_PATHS');
     for (const extra of ['.github/workflows/runtime-artifact.yml', 'middleware/auth.js', 'railway.json']) {
-        assert.throws(() => manifest(options, { changedPaths: [...changedPaths, extra] }),
+        assert.throws(() => manifest(options, { ...base, changedPaths: [...changedPaths, extra] }),
             error => error.code === 'PRODUCTION_BLOCK_RED_PATHS', extra);
     }
     for (const paths of [[...changedPaths, 'server.js'], changedPaths.filter(file => file !== 'AGENTS.md')]) {
-        assert.throws(() => manifest(options, { changedPaths: paths }),
+        assert.throws(() => manifest(options, { ...base, changedPaths: paths }),
             error => error.code === 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
     }
     const qaScope = { enabled: true, kind: 'canary', date: '2026-12-16', ttlMinutes: 15, animators: '1', fixtureLimit: 1 };
-    assert.throws(() => manifest({ ...options, qaScope }, { changedPaths }),
+    assert.throws(() => manifest({ ...options, qaScope }, { ...base, changedPaths }),
         error => error.code === 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
     const mutated = { ...value, allowedQaScope: qaScope };
     mutated.manifestHash = manifestHash(mutated);

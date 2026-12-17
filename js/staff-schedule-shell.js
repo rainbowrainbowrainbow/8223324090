@@ -110,19 +110,20 @@
             <div id="scheduleMarkerSlot" class="schedule-marker-slot">
                 <div id="scheduleMarkerBar" class="schedule-marker-bar" role="group" aria-labelledby="scheduleMarkerLabel" hidden>
                     <span id="scheduleMarkerLabel" class="schedule-marker-label">Маркер</span>
+                    <button type="button" class="schedule-marker-hint" data-marker-hint aria-expanded="false" aria-label="Що означають маркери" title="Що означають маркери">?</button>
                     <div class="schedule-marker-tools">
-                        <label class="schedule-marker-tool"><input type="radio" name="scheduleMarker" value="" checked><span>Звичайний клік</span></label>
-                        <label class="schedule-marker-tool" data-marker-kind="dayoff"><input type="radio" name="scheduleMarker" value="dayoff"><span>Вихідний</span></label>
-                        <label class="schedule-marker-tool" data-marker-kind="working"><input type="radio" name="scheduleMarker" value="typical"><span>Типова зміна</span></label>
-                        <label class="schedule-marker-tool" data-marker-kind="working"><input type="radio" name="scheduleMarker" value="custom"><span>Свій час…</span></label>
-                        <label class="schedule-marker-tool" data-marker-kind="vacation"><input type="radio" name="scheduleMarker" value="vacation"><span>Відпустка</span></label>
-                        <label class="schedule-marker-tool" data-marker-kind="sick"><input type="radio" name="scheduleMarker" value="sick"><span>Лікарняний</span></label>
+                        <label class="schedule-marker-tool"><input type="radio" name="scheduleMarker" value="" checked><span title="Звичайний клік"><i class="schedule-marker-icon" aria-hidden="true">↖</i><b class="schedule-marker-text">Звичайний клік</b></span></label>
+                        <label class="schedule-marker-tool" data-marker-kind="dayoff"><input type="radio" name="scheduleMarker" value="dayoff"><span title="Вихідний"><i class="schedule-marker-icon" aria-hidden="true">○</i><b class="schedule-marker-text">Вихідний</b></span></label>
+                        <label class="schedule-marker-tool" data-marker-kind="working"><input type="radio" name="scheduleMarker" value="typical"><span title="Типова зміна"><i class="schedule-marker-icon" aria-hidden="true">▣</i><b class="schedule-marker-text">Типова зміна</b></span></label>
+                        <label class="schedule-marker-tool" data-marker-kind="working"><input type="radio" name="scheduleMarker" value="custom"><span title="Свій час…"><i class="schedule-marker-icon" aria-hidden="true">◷</i><b class="schedule-marker-text">Свій час…</b></span></label>
+                        <label class="schedule-marker-tool" data-marker-kind="vacation"><input type="radio" name="scheduleMarker" value="vacation"><span title="Відпустка"><i class="schedule-marker-icon" aria-hidden="true">☂</i><b class="schedule-marker-text">Відпустка</b></span></label>
+                        <label class="schedule-marker-tool" data-marker-kind="sick"><input type="radio" name="scheduleMarker" value="sick"><span title="Лікарняний"><i class="schedule-marker-icon" aria-hidden="true">✚</i><b class="schedule-marker-text">Лікарняний</b></span></label>
                     </div>
                     <span class="schedule-marker-custom" data-marker-custom hidden>
                         <label>Початок <input type="text" inputmode="numeric" placeholder="гг:хх" autocomplete="off" spellcheck="false" data-plan-time data-marker-start></label>
                         <label>Завершення <input type="text" inputmode="numeric" placeholder="гг:хх" autocomplete="off" spellcheck="false" data-plan-time data-marker-end></label>
                     </span>
-                    <label class="schedule-marker-overwrite"><input type="checkbox" data-marker-overwrite> Перезаписувати зміни</label>
+                    <label class="schedule-marker-overwrite" title="Перезаписувати зміни"><input type="checkbox" data-marker-overwrite><i class="schedule-marker-icon" aria-hidden="true">⟳</i><span class="schedule-marker-text">Перезаписувати зміни</span></label>
                 </div>
                 <div class="schedule-marker-status" data-marker-status role="status" aria-live="polite" hidden>
                     <span data-marker-message></span>

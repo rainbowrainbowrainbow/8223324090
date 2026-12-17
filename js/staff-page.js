@@ -6670,7 +6670,21 @@ function openScheduleLegend(opener) {
     dialog.querySelector('[data-schedule-legend-close]')?.focus();
 }
 
+// Phone marker strip shows icons only; «?» toggles the text names under it (Г19).
+function bindScheduleMarkerHint() {
+    const hint = document.querySelector('#scheduleMarkerBar [data-marker-hint]');
+    if (!hint || hint.dataset.hintBound === 'true') return;
+    hint.dataset.hintBound = 'true';
+    hint.addEventListener('click', () => {
+        const bar = hint.closest('.schedule-marker-bar');
+        const open = !bar.classList.contains('is-hint-open');
+        bar.classList.toggle('is-hint-open', open);
+        hint.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+}
+
 function bindScheduleLegend() {
+    bindScheduleMarkerHint();
     const button = document.getElementById('scheduleLegendBtn');
     if (!button || button.dataset.scheduleLegendBound === 'true') return;
     button.dataset.scheduleLegendBound = 'true';

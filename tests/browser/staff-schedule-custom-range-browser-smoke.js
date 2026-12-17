@@ -2213,10 +2213,13 @@ async function assertRealScheduleWheelScroll(page, label) {
     assert.ok(box, `${label}: schedule wrapper is available for wheel scrolling`);
     const viewport = page.viewportSize();
     const mouseX = Math.max(2, Math.min((viewport?.width || 390) - 2, box.x + Math.min(48, box.width / 2)));
-    // The command bar sticks to the top on phones, so aim below it.
+    // The command bar and the marker strip stick to the top on phones, so aim below them.
     const barBottom = await page.evaluate(() => {
-        const bar = document.querySelector('.staff-schedule-command-bar');
-        return bar && getComputedStyle(bar).position === 'sticky' ? bar.getBoundingClientRect().bottom : 0;
+        let bottom = 0;
+        for (const el of document.querySelectorAll('.staff-schedule-command-bar, #scheduleMarkerSlot')) {
+            if (getComputedStyle(el).position === 'sticky') bottom = Math.max(bottom, el.getBoundingClientRect().bottom);
+        }
+        return bottom;
     });
     const mouseY = Math.max(2, Math.min((viewport?.height || 844) - 2, Math.max(box.y, barBottom) + Math.min(48, box.height / 2)));
     await page.mouse.move(mouseX, mouseY);

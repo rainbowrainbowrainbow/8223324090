@@ -1672,3 +1672,114 @@ body.staff-schedule-compact[data-page-group="hr"] .schedule-toolbar-row > :is(.s
 body.staff-schedule-compact[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-bar .schedule-controls .schedule-toolbar-row > :is(.schedule-legend-trigger, .schedule-groups-toggle-btn) {
     display: none;
 }
+
+/* ---------- Marker panel (Г19) ---------- */
+
+/* No blank band when the marker bar is hidden (read-only roles, day list). */
+.schedule-marker-slot:not(:has(> :not([hidden]))) { display: none; }
+
+/* Desktop keeps the text panel exactly as it was: icons and the «?» hint are phone-only. */
+.schedule-marker-icon,
+.schedule-marker-hint { display: none; }
+.schedule-marker-text { font-weight: inherit; }
+
+/* Phone: one icon strip glued under the thin header; «?» shows the names. */
+body.staff-schedule-compact #scheduleMarkerSlot {
+    position: sticky;
+    top: var(--schedule-bar-h, 54px);
+    z-index: 38;
+    margin: 0 0 6px;
+    gap: 4px;
+    background: var(--schedule-toolbar-surface, var(--surface, #fff));
+}
+
+body.staff-schedule-compact .schedule-marker-bar {
+    flex-wrap: nowrap;
+    gap: 4px;
+    padding: 4px;
+    overflow-x: auto;
+}
+
+body.staff-schedule-compact .schedule-marker-label { display: none; }
+
+body.staff-schedule-compact .schedule-marker-hint {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    inline-size: 36px;
+    block-size: 36px;
+    border: 1px solid var(--gray-300, #d1d5db);
+    border-radius: 50%;
+    background: transparent;
+    color: var(--gray-600);
+    font-weight: 700;
+    cursor: pointer;
+}
+
+body.staff-schedule-compact .schedule-marker-tools { flex-wrap: nowrap; gap: 4px; }
+
+body.staff-schedule-compact .schedule-marker-icon {
+    display: inline-block;
+    font-style: normal;
+    font-size: 18px;
+    line-height: 1;
+}
+
+body.staff-schedule-compact .schedule-marker-tool span {
+    min-inline-size: 44px;
+    min-block-size: 40px;
+    padding: 0 10px;
+    justify-content: center;
+}
+
+body.staff-schedule-compact .schedule-marker-tool[data-marker-kind] span::before { display: none; }
+
+body.staff-schedule-compact .schedule-marker-tool[data-marker-kind="working"] .schedule-marker-icon { color: #059669; }
+body.staff-schedule-compact .schedule-marker-tool[data-marker-kind="vacation"] .schedule-marker-icon { color: #3b82f6; }
+body.staff-schedule-compact .schedule-marker-tool[data-marker-kind="sick"] .schedule-marker-icon { color: #ef4444; }
+
+body.staff-schedule-compact .schedule-marker-bar:not(.is-hint-open) .schedule-marker-text {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+body.staff-schedule-compact .schedule-marker-bar.is-hint-open { flex-wrap: wrap; }
+body.staff-schedule-compact .schedule-marker-bar.is-hint-open .schedule-marker-tools { flex-wrap: wrap; }
+
+/* Overwrite: a small icon toggle; the checkbox stays the real control. */
+body.staff-schedule-compact .schedule-marker-overwrite {
+    position: relative;
+    flex: none;
+    justify-content: center;
+    inline-size: 44px;
+    margin: 0;
+    gap: 2px;
+}
+
+body.staff-schedule-compact .schedule-marker-overwrite input {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+
+body.staff-schedule-compact .schedule-marker-overwrite:has(input:checked) .schedule-marker-icon {
+    color: var(--primary);
+    outline: 2px solid var(--primary);
+    outline-offset: 4px;
+    border-radius: 50%;
+}
+
+body.staff-schedule-compact .schedule-marker-overwrite:has(input:focus-visible) .schedule-marker-icon { outline: 2px solid var(--primary); outline-offset: 4px; }
+
+body.staff-schedule-compact .schedule-marker-bar.is-hint-open .schedule-marker-overwrite { inline-size: auto; }
+body.staff-schedule-compact .schedule-marker-bar.is-hint-open .schedule-marker-overwrite input { position: static; inline-size: 1.125rem; block-size: 1.125rem; opacity: 1; }
+body.staff-schedule-compact .schedule-marker-bar.is-hint-open .schedule-marker-overwrite .schedule-marker-icon { display: none; }

@@ -1537,6 +1537,19 @@
                             <input type="number" id="settingsAutoDeleteHours" value="10" min="1" max="48" class="input-hours"> год
                         </div>
                     </div>
+                    <!-- Checklist KPI reminder: where the personal reminder arrives -->
+                    <div class="telegram-setup digest-section tg-subsection">
+                        <h4>✅ Нагадування про чек-лист за годину до дедлайну</h4>
+                        <p class="digest-hint">Отримують виконавець і керівник, який поставив задачу.</p>
+                        <div class="form-group">
+                            <label for="settingsKpiReminderChannel">Куди надсилати:</label>
+                            <select id="settingsKpiReminderChannel">
+                                <option value="crm">Лише в CRM (особистий чат-помічник)</option>
+                                <option value="telegram">Лише в Telegram</option>
+                                <option value="both">І в CRM, і в Telegram</option>
+                            </select>
+                        </div>
+                    </div>
                     <div class="tg-footer">
                         <button type="button" id="saveDigestTimeBtn" class="btn-submit btn-full">💾 Зберегти налаштування сповіщень</button>
                     </div>

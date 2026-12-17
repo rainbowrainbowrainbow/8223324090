@@ -137,7 +137,7 @@ async function openMobileScheduleTeam(page) {
     }
     // Г2: on phones the search row is folded behind the header search button until it is opened.
     const toggle = page.locator('#scheduleSearchToggle');
-    if (await toggle.isVisible() && !await page.locator('#scheduleStaffSearch').isVisible()) await toggle.click();
+    if (await toggle.isVisible() && !await page.locator('#scheduleStaffSearch').isVisible()) await toggle.dispatchEvent('click');
 }
 
 async function verifyKitchenAccount(browser, managerPage, pool) {

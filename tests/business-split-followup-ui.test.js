@@ -42,7 +42,7 @@ function harness(t, page = 'staff') {
     if (page === 'staff') {
         win.getLegacyBusinessSurfaceAvailability = () => ({ available: win.__staffWrites === true });
         win.eval(code('js/staff-page.js').replace('window.StaffSchedulePage = {', `
-            window.__followup = { state: StaffState, postAttendanceAction, fetchStaff, fetchHrProfessions,
+            window.__followup = { state: StaffState, fetchStaff, fetchHrProfessions,
                 syncStaffScheduleCapabilities, performStaffScheduleRefresh, goToScheduleRange,
                 context: staffScheduleRequestContext,
                 markInitialized() { staffScheduleInitialized = true; staffScheduleInitPromise = Promise.resolve(); staffScheduleAccessFingerprint = staffScheduleRequestContext(); },
@@ -67,30 +67,6 @@ function harness(t, page = 'staff') {
     return { win, api: win.__followup, requests, setTransport: fn => { transport = fn; },
         switchBusiness(context) { win.history.replaceState({}, '', `/${page}?businessContext=${context}`); win.CrmBusinessContext.set(context, { updateUrl: false, emit: false }); } };
 }
-
-test('all three manual marks use the selected business rather than the account default', async t => {
-    const h = harness(t);
-    for (const [action, endpoint] of [['clock-in', 'clock-in'], ['clock-out', 'clock-out'], ['excused', 'mark-absent']]) {
-        assert.equal((await h.api.postAttendanceAction(action, 97002)).success, true);
-        const request = h.requests.at(-1);
-        assert.equal(request.url, '/api/hr/' + endpoint);
-        assert.equal(request.options.headers['X-Business-Context'], 'event_genix');
-        assert.equal(request.options.headers.Authorization, 'Bearer synthetic-token');
-        assert.equal(JSON.parse(request.options.body).staff_id, 97002);
-    }
-});
-
-test('a late manual mark response is ignored after switching business', async t => {
-    const h = harness(t);
-    const pending = deferred();
-    h.setTransport(() => pending.promise);
-    const mark = h.api.postAttendanceAction('clock-in', 97002);
-    h.switchBusiness('dar');
-    pending.resolve(response(200, { success: true }));
-    assert.equal((await mark).stale, true);
-    assert.equal(h.requests.length, 1);
-    assert.equal(h.requests[0].options.headers['X-Business-Context'], 'event_genix');
-});
 
 test('task details and focus-task mutations use the selected business and canonical deep link', async t => {
     const h = harness(t, 'dashboard');

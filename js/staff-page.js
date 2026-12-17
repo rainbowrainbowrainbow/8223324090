@@ -7073,7 +7073,7 @@ function renderSchedule() {
             </button>
             ${showFreelanceAdd ? `<button type="button" class="schedule-freelance-action schedule-freelance-add" id="scheduleFreelanceAdd-${deptKey}"
                 data-add-freelance data-freelance-department="${deptKey}" title="Додати фрілансера на тиждень"
-                aria-label="${escapeHtml('Додати фрілансера на тиждень · ' + deptLabel)}">+ фріланс</button>` : ''}
+                aria-label="${escapeHtml('Додати фрілансера на тиждень · ' + deptLabel)}">+<span class="schedule-freelance-add-text"> фріланс</span></button>` : ''}
             </span>
         </td>${renderScheduleGroupDayCounts(dept, deptStaff, dates, today)}</tr>`;
 

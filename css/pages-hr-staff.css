@@ -8543,3 +8543,30 @@ body.staff-schedule-compact #scheduleWrapper .schedule-table .schedule-group-hea
     padding: 0 6px;
     font-size: 11px;
 }
+
+/* The department row keeps its single-line height: the button shows only «+» (name in aria-label/title)
+   and spells out «фріланс» on hover or keyboard focus. */
+#scheduleWrapper .schedule-table .schedule-group-head {
+    flex-wrap: nowrap;
+}
+
+#scheduleWrapper .schedule-table .schedule-group-head .schedule-freelance-add {
+    min-height: 28px;
+    min-width: 28px;
+    padding: 0 7px;
+    flex: 0 0 auto;
+}
+
+#scheduleWrapper .schedule-table .schedule-group-head .schedule-freelance-add .schedule-freelance-add-text {
+    display: inline-block;
+    max-width: 0;
+    overflow: hidden;
+    vertical-align: bottom;
+    white-space: pre;
+    transition: max-width 0.15s ease;
+}
+
+body:not(.staff-schedule-compact) #scheduleWrapper .schedule-table .schedule-group-head .schedule-freelance-add:hover .schedule-freelance-add-text,
+#scheduleWrapper .schedule-table .schedule-group-head .schedule-freelance-add:focus-visible .schedule-freelance-add-text {
+    max-width: 80px;
+}

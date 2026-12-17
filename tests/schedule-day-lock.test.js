@@ -145,6 +145,15 @@ test('every schedule writer goes through the shared guard', () => {
     }
     const staff = read('routes', 'staff.js');
     assert.equal((staff.match(/await rejectLockedScheduleDay\(res, client, req, date,/g) || []).length, 2, 'replace and replacement-clear');
+    // Shared order: staff row, payroll month, shift row. The staff writer took the payroll month before the
+    // staff row and deadlocked against DELETE /hr/shifts/:id, which locks the staff row first.
+    const mutate = mutations.slice(mutations.indexOf('async function mutateStaffScheduleEntry('),
+        mutations.indexOf('syncHrShiftFromScheduleEntry(client, normalizedEntry'));
+    assert.ok(mutate.indexOf('validateScheduleWriteStaff(client') < mutate.indexOf('refuseLockedScheduleDay(client'),
+        'mutateStaffScheduleEntry: staff row before the payroll month');
+    const del = route("router.delete('/shifts/:id'", 'DELETE FROM');
+    assert.ok(del.indexOf('lockScheduleStaffRows(client') < del.indexOf('assertScheduleDayWritable(client'),
+        'delete: staff row before the payroll month');
 });
 
 test('the «Закривати минулі дні» switch is changed only through manage_settings and is audited', () => {

@@ -560,8 +560,6 @@ async function mutateStaffScheduleEntry(client, entry, options = {}) {
             return { ok: false, status: 403, code: 'schedule_team_scope_required', error: 'Працівник поза дозволеною областю графіка.' };
         }
     }
-    const dayLockRefusal = await refuseLockedScheduleDay(client, date, options.actor);
-    if (dayLockRefusal) return dayLockRefusal;
     const segmentId = options.cancelFreelanceSegmentId;
     let status = normalizeScheduleStatus(entry?.status, 'working');
     if (!status) {
@@ -576,6 +574,10 @@ async function mutateStaffScheduleEntry(client, entry, options = {}) {
     if (!validation.ok) {
         return { ok: false, status: validation.status || 400, code: validation.code, error: validation.error, validation };
     }
+    // Lock order shared with the HR shift routes and clearStaffScheduleDay: staff row (validation above),
+    // then the payroll month (inside this guard), then the shift row. Any other order can deadlock.
+    const dayLockRefusal = await refuseLockedScheduleDay(client, date, options.actor);
+    if (dayLockRefusal) return dayLockRefusal;
     const previousPlan = Object.prototype.hasOwnProperty.call(options, 'previousPlan')
         ? options.previousPlan
         : await loadHrShiftDayPlan(client, { staffId, shiftDate: date });

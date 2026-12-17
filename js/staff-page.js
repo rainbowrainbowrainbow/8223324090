@@ -6584,17 +6584,19 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
     const sections = list.querySelector('[data-day-departments]');
     const dayGroups = { ...groups };
     const regularByDepartment = new Map();
-    if (StaffState.workModeFilter !== 'freelance') {
-        for (const staff of visibleStaff) {
-            const entry = StaffState.schedule[staff.id + '_' + date];
-            for (const segment of scheduleEntrySegmentsForUi(entry, staff.role_type)) {
-                if (segment.workMode !== 'regular') continue;
-                const department = scheduleFreelanceDepartment(staff, segment);
-                if (StaffState.activeDept !== 'all' && StaffState.activeDept !== department) continue;
-                dayGroups[department] ||= [];
-                if (!regularByDepartment.has(department)) regularByDepartment.set(department, []);
-                regularByDepartment.get(department).push({ staff, segment });
-            }
+    // A freelance block of a person who has a row in its department is not in `freelance` (the table shows it
+    // in that row), so the day list takes it from the person here (Г16: second-profession departments).
+    const hasRowIn = (department, staff) => (groups[department] || []).some(item => Number(item.id) === Number(staff.id));
+    for (const staff of visibleStaff) {
+        const entry = StaffState.schedule[staff.id + '_' + date];
+        for (const segment of scheduleEntrySegmentsForUi(entry, staff.role_type)) {
+            const department = scheduleFreelanceDepartment(staff, segment);
+            if (segment.workMode === 'regular' ? StaffState.workModeFilter === 'freelance'
+                : segment.workMode !== 'freelance' || StaffState.workModeFilter === 'regular' || !hasRowIn(department, staff)) continue;
+            if (StaffState.activeDept !== 'all' && StaffState.activeDept !== department) continue;
+            dayGroups[department] ||= [];
+            if (!regularByDepartment.has(department)) regularByDepartment.set(department, []);
+            regularByDepartment.get(department).push({ staff, segment });
         }
     }
 

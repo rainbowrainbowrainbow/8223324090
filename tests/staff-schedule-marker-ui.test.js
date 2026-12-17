@@ -35,6 +35,7 @@ function loadMarker(options = {}) {
         document: { querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, addEventListener() {}, ...(options.document || {}) },
         scheduleStaffById: id => staff.find(item => item.id === Number(id)) || null,
         scheduleStaffDisplayName: item => item.name,
+        staffProfessionKeys: item => (options.professions || {})[item.id] || [item.role_type],
         canManageStaffScheduleRecord: id => !(options.readOnlyStaff || []).includes(Number(id)),
         isScheduleableStaffForUi: () => true,
         todayStr: () => '2026-12-14',

@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const { scheduleDayLockQueryResult } = require('./helpers/scheduleDayLockFake');
 
 function loadServiceWithMocks(state) {
     const servicePath = require.resolve('../services/staffScheduleMutations');
@@ -91,6 +92,8 @@ test('canonical mutation performs validation, HR sync, mirror upsert and audit w
     const queries = [];
     const client = {
         async query(sql, params) {
+            const dayLock = scheduleDayLockQueryResult(sql, {}, params);
+            if (dayLock) return dayLock;
             queries.push({ sql, params });
             if (/FROM staff_schedule[\s\S]*FOR UPDATE/.test(sql)) {
                 state.calls.push('lock-current-schedule');
@@ -151,6 +154,8 @@ test('batch mutation locks staff deterministically and reconciles each unique da
     let nextScheduleId = 100;
     const client = {
         async query(sql, params = []) {
+            const dayLock = scheduleDayLockQueryResult(sql, {}, params);
+            if (dayLock) return dayLock;
             queries.push({ sql, params });
             if (/SELECT id FROM staff[\s\S]*FOR UPDATE/.test(sql)) return { rows: [] };
             if (/FROM staff_schedule[\s\S]*FOR UPDATE/.test(sql)) return { rows: [] };

@@ -377,7 +377,11 @@ test('Park schedule ownership through the actual Express staff and HR routers', 
             const roster = responses.get(READ_PATHS[0]);
             assert.equal(roster.data[0].id, STAFF_ID);
             assert.equal(roster.data[0].display_group, 'animators');
-            assert.deepEqual(roster.scheduleAccess, {
+            const { dayLock, ...rosterAccess } = roster.scheduleAccess;
+            assert.equal(dayLock.enabled, true, 'past days stay closed by default');
+            assert.match(dayLock.today, /^\d{4}-\d{2}-\d{2}$/);
+            assert.deepEqual(dayLock.grants, []);
+            assert.deepEqual(rosterAccess, {
                 scope: 'business',
                 editableStaffIds: null,
                 canExport: true,
@@ -398,7 +402,9 @@ test('Park schedule ownership through the actual Express staff and HR routers', 
             assert.deepEqual(schedule.shiftSubstitutions, [
                 { id:'42', date:'2026-09-14', staff_id:STAFF_ID, role:'replacement', partial:true }
             ]);
-            assert.deepEqual(schedule.scheduleAccess, {
+            const { dayLock: scheduleDayLock, ...scheduleAccess } = schedule.scheduleAccess;
+            assert.deepEqual(scheduleDayLock, dayLock, 'roster and schedule share one lock state');
+            assert.deepEqual(scheduleAccess, {
                 scope: 'business',
                 editableStaffIds: null,
                 canExport: true,

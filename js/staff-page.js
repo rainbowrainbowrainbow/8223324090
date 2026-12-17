@@ -3711,10 +3711,43 @@ function scheduleAccessAllowsEditing() {
         && access.editableStaffIds.length > 0;
 }
 
-function canManageStaffScheduleRecord(staffId = StaffState.editingCell?.staffId) {
+// The server sends {enabled, today, grants} with scheduleAccess, so the lock survives a reload (Г21).
+function scheduleDayLockedForClient(date) {
+    const lock = StaffState.scheduleAccess?.dayLock;
+    if (!date || !lock || lock.enabled === false) return false;
+    const today = /^\d{4}-\d{2}-\d{2}$/.test(String(lock.today || '')) ? lock.today : todayStr();
+    if (date >= today) return false;
+    const grants = Array.isArray(lock.grants) ? lock.grants : [];
+    return !grants.some(grant => grant && grant.dateFrom <= date && date <= grant.dateTo
+        && (!grant.expiresAt || Date.parse(grant.expiresAt) > Date.now()));
+}
+
+function canManageStaffScheduleRecord(staffId = StaffState.editingCell?.staffId, date = null) {
     if (!StaffState.canManageSchedule || StaffState.scheduleScope === 'read') return false;
+    if (date && scheduleDayLockedForClient(date)) return false;
     if (canManageBusinessSchedule()) return true;
     return StaffState.scheduleEditableStaffIds.includes(Number(staffId));
+}
+
+// Edit right for the «План дня» modal; a closed past day shows why it is read-only.
+function scheduleDayPlanCanEdit(staffId, date) {
+    const locked = canManageStaffScheduleRecord(staffId) && scheduleDayLockedForClient(date);
+    const title = document.getElementById('schModalTitle');
+    let notice = document.getElementById('schDayLockNotice');
+    if (!notice && title?.parentNode) {
+        notice = document.createElement('div');
+        notice.id = 'schDayLockNotice';
+        notice.className = 'sch-day-lock-notice';
+        notice.setAttribute('role', 'note');
+        notice.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0;padding:8px 12px;'
+            + 'border-radius:10px;border:1px solid var(--border, rgba(148,163,184,.35));font-size:13px';
+        notice.innerHTML = '<span aria-hidden="true">🔒</span><span>День минув — зміни закрито.</span>'
+            + '<button type="button" class="btn btn-secondary btn-sm" disabled aria-disabled="true"'
+            + ' title="Запит на відкриття періоду з\'явиться згодом">Відкрити період</button>';
+        title.parentNode.insertBefore(notice, title.nextSibling);
+    }
+    if (notice) notice.hidden = !locked;
+    return canManageStaffScheduleRecord(staffId, date);
 }
 
 async function fetchHrProfessions() {
@@ -4148,7 +4181,7 @@ function scheduleAttendanceFactText(details = {}) {
     const arrival = details.actualArrival ? scheduleAttendanceFormatTime(details.actualArrival) : '';
     const leave = details.actualLeave ? scheduleAttendanceFormatTime(details.actualLeave) : '';
     const plannedStart = details.plannedStart ? String(details.plannedStart).slice(0, 5) : '';
-    const late = details.isLate ? `+${details.lateMinutes} хв` : '';
+    const late = details.isLate ? formatLatenessMinutes(details.lateMinutes, { plus: true }) : '';
     const range = arrival && leave ? `${arrival}–${leave}` : '';
     switch (details.status) {
         case 'planned':
@@ -4182,7 +4215,7 @@ function scheduleAttendanceFactText(details = {}) {
 
 // One or two glyphs for the 31-day overview, where a day column is ~30 px wide.
 function scheduleAttendanceMiniText(details = {}) {
-    if (details.isLate && ['late', 'left_early'].includes(details.status)) return `+${details.lateMinutes}`;
+    if (details.isLate && ['late', 'left_early'].includes(details.status)) return formatLatenessMinutes(details.lateMinutes, { compact: true });
     return {
         planned: '·', checked_in: '✓', completed: '✓', on_break: '‖', left_early: '↓',
         open_past: '!', absent: '✕', excused: 'П', manual_review: '?'
@@ -4261,7 +4294,7 @@ function scheduleAttendanceTooltip(details = {}, entry = null) {
         arrival ? `Прихід: ${arrival}` : '',
         leave ? `Вихід: ${leave}` : '',
         details.onBreak && details.breakStartedAt ? `Перерва з ${scheduleAttendanceFormatTime(details.breakStartedAt)}` : '',
-        details.isLate ? `Запізнення ${details.lateMinutes} хв` : '',
+        details.isLate && details.lateMinutes > 0 ? `Запізнення ${formatLatenessMinutes(details.lateMinutes)}` : '',
         details.isEarlyLeave && details.earlyLeaveMinutes ? `Ранній вихід ${details.earlyLeaveMinutes} хв` : '',
         details.overtimeMinutes ? `Понаднормово ${formatScheduleMinutes(details.overtimeMinutes)}` : '',
         details.actualMinutes > 0 ? `Відпрацьовано ${formatScheduleMinutes(details.actualMinutes)}` : '',
@@ -6256,7 +6289,7 @@ function scheduleDayListPersonStatus(staff, date, reserve) {
     const leave = details.actualLeave ? scheduleAttendanceFormatTime(details.actualLeave) : '';
     const facts = [];
     if (arrival) facts.push(`прихід ${arrival}`);
-    if (details.lateMinutes > SCHEDULE_ATTENDANCE_LATE_GRACE_MINUTES) facts.push(`запізн. +${details.lateMinutes} хв`);
+    if (details.lateMinutes > SCHEDULE_ATTENDANCE_LATE_GRACE_MINUTES) facts.push(`запізн. ${formatLatenessMinutes(details.lateMinutes, { plus: true })}`);
     if (leave) facts.push(`пішов ${leave}`);
     if (!arrival && details.status === 'absent' && details.plannedStart) facts.push(`не прийшов з ${String(details.plannedStart).slice(0, 5)}`);
     return { ...details, label, facts };
@@ -9539,7 +9572,7 @@ function openEditModal(staffId, date, options = {}) {
         staleConflict: null
     };
 
-    const canEdit = canManageStaffScheduleRecord(staffId);
+    const canEdit = scheduleDayPlanCanEdit(staffId, date);
     document.getElementById('schModalTitle').textContent = `${canEdit ? 'План дня' : 'Перегляд плану'} · ${emp.name}`;
 
     document.getElementById('schStatus').value = entry?.status || 'working';
@@ -10756,7 +10789,7 @@ function scheduleMarkerProtection(staffId, date, entry = StaffState.schedule[`${
     const staff = scheduleStaffById(staffId);
     if (!staff || !canManageStaffScheduleRecord(staffId)) return 'немає права змінювати цей рядок';
     if (!isScheduleableStaffForUi(staff, date)) return 'працівник недоступний на цю дату';
-    if (date < todayStr()) return 'минулий день';
+    if (scheduleDayLockedForClient(date)) return '🔒 минулий день закрито';
     if (scheduleMarkerAttendanceFact(staffId, date)) return 'вже є відмітка приходу';
     if (isReplacementEntry(entry)) return 'на день є підміна';
     const segments = scheduleEntrySegmentsForUi(entry);

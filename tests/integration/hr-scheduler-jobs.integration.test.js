@@ -631,6 +631,49 @@ describe('HR scheduler jobs on isolated PostgreSQL', { skip: !enabled, concurren
         assert.equal(autoAudit[1].was_queued_for_review, true);
     });
 
+    // Г21: closing past days to schedule edits must not stop the nightly close of a past day's attendance.
+    test('the past-day schedule lock refuses a plan edit but the plan close still closes that day', async () => {
+        const { rows: [{ date }] } = await pool.query(
+            "SELECT ((NOW() AT TIME ZONE 'Europe/Kyiv')::date - 3)::text AS date"
+        );
+        const staffId = await createStaff(pool, 'past-day-lock');
+        await createShift(pool, staffId, date, '09:00', '18:00');
+        await pool.query("DELETE FROM settings WHERE key = 'schedule_day_lock'");
+        require('../../services/cache').settingsCache.invalidate('schedule_day_lock');
+        const { rows: [row] } = await pool.query(`INSERT INTO hr_time_records
+            (business_context, staff_id, record_date, clock_in, planned_start, planned_end, status)
+            VALUES ('event_genix', $1, $2::date, ($2::date + time '09:00') AT TIME ZONE 'Europe/Kyiv', '09:00', '18:00', 'present')
+            RETURNING id`, [staffId, date]);
+
+        const { saveHrShiftDayPlan } = require('../../services/hrShiftSegments');
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            await assert.rejects(
+                saveHrShiftDayPlan(client, {
+                    staffId, shiftDate: date,
+                    payload: { status: 'working', segments: [{ professionKey: 'wardrobe', shiftStart: '10:00', shiftEnd: '18:00' }] }
+                }, { actor: 'isolated_scheduler_test', ignoreExpectedUpdatedAt: true }),
+                err => err.code === 'SCHEDULE_DAY_LOCKED' && err.status === 409
+            );
+        } finally {
+            await client.query('ROLLBACK').catch(() => {});
+            client.release();
+        }
+
+        const { rows: [{ instant }] } = await pool.query(
+            "SELECT (($1::date + time '23:50:30') AT TIME ZONE 'Europe/Kyiv') AS instant", [date]
+        );
+        assert.equal((await checkHrAutoClose({ db: pool, now: instant })).closed, 1);
+        const stored = (await pool.query('SELECT clock_out, auto_closed FROM hr_time_records WHERE id = $1', [row.id])).rows[0];
+        assert.equal(stored.auto_closed, true);
+        assert.notEqual(stored.clock_out, null);
+        const plan = (await pool.query(
+            'SELECT planned_start::text AS planned_start FROM hr_shifts WHERE staff_id = $1 AND shift_date = $2::date', [staffId, date]
+        )).rows[0];
+        assert.equal(plan.planned_start, '09:00:00', 'the refused edit left the plan unchanged');
+    });
+
     test('a plan that ends after 23:50 closes at 23:50 of the shift day', async () => {
         const date = '2099-11-15';
         const staffId = await createStaff(pool, 'plan-close-overnight');

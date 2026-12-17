@@ -1541,6 +1541,19 @@
                         <button type="button" id="saveDigestTimeBtn" class="btn-submit btn-full">💾 Зберегти налаштування сповіщень</button>
                     </div>
                 </div>
+                <!-- Г21: past schedule days lock -->
+                <section class="settings-section" id="settingsScheduleDayLockSection" hidden>
+                    <h4>🔒 Графік: минулі дні</h4>
+                    <p class="digest-hint">Коли увімкнено, у минулих днях графік не можна змінити — ні вручну, ні масово. Закритий зарплатний період закритий завжди. Відмітки приходу й нічне автозакриття змін працюють як раніше.</p>
+                    <div class="form-group tg-inline-group">
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="settingsScheduleDayLockEnabled" aria-describedby="settingsScheduleDayLockStatus" checked>
+                            <span class="toggle-slider"></span>
+                        </label>
+                        <label for="settingsScheduleDayLockEnabled">Закривати минулі дні</label>
+                    </div>
+                    <p class="digest-hint" id="settingsScheduleDayLockStatus" role="status" aria-live="polite"></p>
+                </section>
                 <!-- v12.6: Contractors Management -->
                 <div class="settings-section" id="settingsContractorsSection">
                     <h4>🤝 Підрядники</h4>

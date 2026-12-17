@@ -22,6 +22,7 @@ const {
     validatePaidAdditionalRoles
 } = require('../services/hrShiftSegments');
 const { resolveStaffProfessionAssignments } = require('../services/professions');
+const { scheduleDayLockQueryResult } = require('./helpers/scheduleDayLockFake');
 
 const STAFF_PROFESSIONS = ['reception', 'manager', 'animator'];
 
@@ -62,6 +63,8 @@ function createExistingMultiSegmentClient(shiftType = 'regular', segmentRows = n
     const client = {
         async query(sql, params = []) {
             const text = String(sql).replace(/\s+/g, ' ').trim();
+            const dayLock = scheduleDayLockQueryResult(text, {}, params);
+            if (dayLock) return dayLock;
             calls.push({ text, params });
             if (/^SELECT .* FROM hr_shifts WHERE id = \$1(?: FOR UPDATE)?$/.test(text)) {
                 return { rows: [parent()] };
@@ -617,6 +620,8 @@ test('update by hrShiftId cannot validate against a different staff card', async
     const client = {
         async query(sql, params) {
             const text = String(sql);
+            const dayLock = scheduleDayLockQueryResult(text, {}, params);
+            if (dayLock) return dayLock;
             if (/FROM staff/.test(text)) {
                 assert.deepEqual(params, [17]);
                 return {

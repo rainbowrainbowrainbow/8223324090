@@ -38,6 +38,7 @@ function loadMarker(options = {}) {
         canManageStaffScheduleRecord: id => !(options.readOnlyStaff || []).includes(Number(id)),
         isScheduleableStaffForUi: () => true,
         todayStr: () => '2026-12-14',
+        scheduleDayLockedForClient: date => date < '2026-12-14',
         scheduleAttendanceRecord: (staffId, date) => (options.attendance || {})[`${staffId}_${date}`] || null,
         isReplacementEntry: entry => Boolean(entry?.original_staff_id),
         normalizeScheduleStatus: status => (status === 'day_off' ? 'dayoff' : status),
@@ -128,7 +129,7 @@ test('protected cells refuse: past day, attendance fact, freelance, paid role, s
     });
     const protect = (staffId, date, entry = null) => api.scheduleMarkerProtection(staffId, date, entry);
     assert.equal(protect(1, '2026-12-14'), '');
-    assert.equal(protect(1, '2026-12-13'), 'минулий день');
+    assert.equal(protect(1, '2026-12-13'), '🔒 минулий день закрито');
     assert.equal(protect(1, '2026-12-15'), 'вже є відмітка приходу');
     assert.equal(protect(2, '2026-12-16'), 'немає права змінювати цей рядок');
     assert.equal(protect(1, '2026-12-16', { status: 'working', segments: [segment('10:00', '14:00', { workMode: 'freelance' })] }), 'фріланс-зміна');

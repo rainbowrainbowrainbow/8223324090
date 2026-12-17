@@ -256,6 +256,7 @@ const {
     saveHrShiftDayPlan,
     validateHrShiftDayPlanProfessions
 } = require('../services/hrShiftSegments');
+const { assertScheduleDayWritable } = require('../services/scheduleDayLock');
 const {
     lockScheduleStaffRows,
     normalizeScheduleDate,
@@ -5954,7 +5955,8 @@ router.post('/shifts', requireHrManage, async (req, res) => {
             actor: req.user?.username || null,
             ipAddress: req.ip,
             auditSource: 'hr.shift.create',
-            requireExpectedUpdatedAt: true
+            requireExpectedUpdatedAt: true,
+            dayLockUser: req.user
         });
         await mirrorHrDayPlanToStaffSchedule(
             saved,
@@ -6020,6 +6022,8 @@ router.put('/shifts/:id', requireHrManage, async (req, res) => {
                 entry: { staff_id: observedShift.staff_id, shift_date: toDateOnly(observedShift.shift_date), shift_id: req.params.id }
             });
         }
+        // Payroll month before the shift row, in the order the schedule writers use, so writers cannot deadlock.
+        await assertScheduleDayWritable(client, { date: observedShift.shift_date, user: req.user });
         const lockedCurrent = await loadHrShiftDayPlan(client, { hrShiftId: req.params.id }, { forUpdate: true });
         if (!lockedCurrent
             || Number(lockedCurrent.shift.staff_id) !== Number(observedShift.staff_id)
@@ -6041,7 +6045,9 @@ router.put('/shifts/:id', requireHrManage, async (req, res) => {
             actor: req.user?.username || null,
             ipAddress: req.ip,
             auditSource: 'hr.shift.update',
-            requireExpectedUpdatedAt: true
+            requireExpectedUpdatedAt: true,
+            dayLockUser: req.user,
+            dayLockVerifiedDate: toDateOnly(currentShift.shift_date)
         });
         await mirrorHrDayPlanToStaffSchedule(
             saved,
@@ -6098,12 +6104,15 @@ router.delete('/shifts/:id', requireHrManage, async (req, res) => {
             return res.status(404).json({ success: false, error: 'Не знайдено' });
         }
         await lockScheduleStaffRows(client, [observed.rows[0].staff_id]);
+        // Payroll month before the shift row, in the order the schedule writers use, so writers cannot deadlock.
+        await assertScheduleDayWritable(client, { date: observed.rows[0].shift_date, user: req.user });
         const existing = await client.query('SELECT * FROM hr_shifts WHERE id = $1 FOR UPDATE', [req.params.id]);
         if (existing.rows.length === 0) {
             await client.query('ROLLBACK');
             return res.status(404).json({ success: false, error: 'Не знайдено' });
         }
-        if (Number(existing.rows[0].staff_id) !== Number(observed.rows[0].staff_id)) {
+        if (Number(existing.rows[0].staff_id) !== Number(observed.rows[0].staff_id)
+            || toDateOnly(existing.rows[0].shift_date) !== toDateOnly(observed.rows[0].shift_date)) {
             await client.query('ROLLBACK');
             return res.status(409).json({
                 success: false,
@@ -6168,8 +6177,11 @@ router.post('/shifts/:id/replace', requireHrManage, async (req, res) => {
         }
 
         await lockScheduleStaffRows(client, [observedShift.staff_id, replacementStaffId]);
+        // Payroll month before the shift row, in the order the schedule writers use, so writers cannot deadlock.
+        await assertScheduleDayWritable(client, { date: observedShift.shift_date, user: req.user });
         const loaded = await loadHrShiftDayPlan(client, { hrShiftId: req.params.id }, { forUpdate: true });
-        if (!loaded || Number(loaded.shift.staff_id) !== Number(observedShift.staff_id)) {
+        if (!loaded || Number(loaded.shift.staff_id) !== Number(observedShift.staff_id)
+            || toDateOnly(loaded.shift.shift_date) !== toDateOnly(observedShift.shift_date)) {
             await client.query('ROLLBACK');
             return res.status(409).json({ success: false, error: 'Зміна була оновлена паралельно; повторіть запит' });
         }
@@ -6328,6 +6340,8 @@ router.post('/shifts/bulk', requireHrManage, async (req, res) => {
         try {
             await client.query('BEGIN');
             await lockScheduleStaffRows(client, orderedStaffIds);
+            // Every target month before any shift row, so concurrent schedule writers cannot deadlock.
+            await assertScheduleDayWritable(client, { dates: orderedDates, user: req.user });
             const targetEntries = orderedStaffIds.flatMap(staffId => orderedDates.map(date => ({ staffId, date })));
             const staffCards = await loadStaffScheduleabilityCards(client, orderedStaffIds);
             const previousPlans = await loadHrShiftDayPlansForStaffDates(client, targetEntries);
@@ -6362,6 +6376,8 @@ router.post('/shifts/bulk', requireHrManage, async (req, res) => {
                         ipAddress: req.ip,
                         auditSource: 'hr.shift.bulk',
                         ignoreExpectedUpdatedAt: true,
+                        dayLockUser: req.user,
+                        dayLockVerifiedDate: d,
                         professionCard: professionCardFromStaff(staffRow),
                         paidRoleValidationContext
                     });
@@ -6484,6 +6500,8 @@ router.post('/shifts/copy-week', requireHrManage, async (req, res) => {
                 const dayIndex = srcDates.indexOf(sourceDate);
                 return { staffId: Number(loaded.shift.staff_id), date: dayIndex === -1 ? null : tgtDates[dayIndex] };
             }).filter(entry => entry.date);
+            // Every target month before any shift row, so concurrent schedule writers cannot deadlock.
+            await assertScheduleDayWritable(client, { dates: targetEntries.map(entry => entry.date), user: req.user });
             const staffCards = await loadStaffScheduleabilityCards(client, sourceStaffIds);
             const previousPlans = await loadHrShiftDayPlansForStaffDates(client, targetEntries);
             for (const loaded of sourcePlans) {
@@ -6514,6 +6532,8 @@ router.post('/shifts/copy-week', requireHrManage, async (req, res) => {
                     ipAddress: req.ip,
                     auditSource: 'hr.shift.copy_week',
                     ignoreExpectedUpdatedAt: true,
+                    dayLockUser: req.user,
+                    dayLockVerifiedDate: targetDate,
                     professionCard: professionCardFromStaff(staffRow),
                     paidRoleValidationContext
                 });

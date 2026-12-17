@@ -7,6 +7,9 @@ const { validateDate, validateTime, validateSettingKey, mapBookingRow, timeToMin
 const { createLogger } = require('../utils/logger');
 const { logAdminAction } = require('../services/adminAudit');
 const { settingsCache } = require('../services/cache');
+const {
+    SCHEDULE_DAY_LOCK_SETTINGS_KEY, loadScheduleDayLockSettings, saveScheduleDayLockSettings
+} = require('../services/scheduleDayLock');
 const { normalizeBookingTaskRule, BOOKING_DAY_OPERATION } = require('../services/bookingTaskRuleDecision');
 const { listBookingDayTaskRuns } = require('../services/bookingDayTaskRuns');
 const { checkLegacyRuleScope, legacyConfigBusinessSql } = require('../services/legacyBookingRuleScope');
@@ -606,6 +609,37 @@ router.put('/settings/timeline-display', requireSettingsManagement, async (req, 
         res.json(payload);
     } catch (err) {
         log.error('PUT /settings/timeline-display error', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// «Закривати минулі дні»: the switch for the shared past-day schedule guard (Г21).
+router.get('/settings/schedule-day-lock', async (req, res) => {
+    try {
+        res.json(await loadScheduleDayLockSettings(pool));
+    } catch (err) {
+        log.error('GET /settings/schedule-day-lock error', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+router.put('/settings/schedule-day-lock', requireSettingsManagement, async (req, res) => {
+    try {
+        if (typeof req.body?.enabled !== 'boolean') {
+            return res.status(400).json({ error: 'Вкажіть, чи закривати минулі дні.' });
+        }
+        const before = await loadScheduleDayLockSettings(pool);
+        const payload = await saveScheduleDayLockSettings(pool, { enabled: req.body.enabled }, req.user?.username || req.user?.id || null);
+        logAdminAction('schedule_day_lock_update', 'settings', {
+            username: req.user?.username,
+            target: SCHEDULE_DAY_LOCK_SETTINGS_KEY,
+            details: { enabled: payload.enabled, previousEnabled: before.enabled },
+            ip: req.ip,
+            requestId: req.headers['x-request-id']
+        });
+        res.json(payload);
+    } catch (err) {
+        log.error('PUT /settings/schedule-day-lock error', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });

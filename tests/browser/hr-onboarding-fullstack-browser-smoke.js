@@ -321,13 +321,9 @@ async function readDisposableProcesses(staffId) {
     }
 }
 
+// The CRM day is the Kyiv day: the past-day lock compares against it, while the CI clock runs in UTC.
 function localDate() {
-    const now = new Date();
-    return [
-        now.getFullYear(),
-        String(now.getMonth() + 1).padStart(2, '0'),
-        String(now.getDate()).padStart(2, '0')
-    ].join('-');
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv' }).format(new Date());
 }
 
 async function run() {

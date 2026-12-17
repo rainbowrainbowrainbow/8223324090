@@ -1,0 +1,68 @@
+/* Push permission banner and "install the app" hint (js/push-client.js, js/install-hint.js). */
+.pwa-hint-slot {
+    position: fixed;
+    left: 50%;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    width: min(440px, calc(100vw - 24px));
+    z-index: 9000;
+    pointer-events: none;
+}
+
+.pwa-hint {
+    pointer-events: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 16px;
+    border-radius: var(--radius-card, 12px);
+    background: var(--white, #fff);
+    color: var(--gray-800, #1e293b);
+    border: 1px solid var(--gray-200, #e2e8f0);
+    box-shadow: var(--shadow-lg, 0 20px 25px -5px rgba(0, 0, 0, 0.08));
+}
+
+.pwa-hint__text {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.45;
+}
+
+.pwa-hint__actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.pwa-hint__btn {
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: var(--radius-sm, 10px);
+    border: 1px solid var(--gray-200, #e2e8f0);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.pwa-hint__btn--primary {
+    background: var(--primary, #10b981);
+    border-color: var(--primary, #10b981);
+    color: var(--white, #fff);
+}
+
+.pwa-hint__btn:focus-visible {
+    outline: 2px solid var(--primary, #10b981);
+    outline-offset: 2px;
+}
+
+body.dark-mode .pwa-hint {
+    background: var(--gray-800, #1e293b);
+    color: var(--gray-100, #f1f5f9);
+    border-color: rgba(255, 255, 255, 0.08);
+}
+
+body.dark-mode .pwa-hint__btn:not(.pwa-hint__btn--primary) {
+    border-color: rgba(255, 255, 255, 0.16);
+}

@@ -1,0 +1,204 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { describe, it } = require('node:test');
+
+const {
+    createChatPush,
+    buildChatPushPayload,
+    buildTaskPushPayload,
+    CHAT_PUSH_TITLE,
+    TASK_PUSH_TITLE
+} = require('../services/chatPush');
+
+const SECRET_TEXT = 'Пароль від сейфу 4815 і адреса клієнта';
+
+function fakePool({ subs = [], channel = null } = {}) {
+    const queries = [];
+    return {
+        queries,
+        async query(sql, params) {
+            queries.push({ sql, params });
+            if (/FROM push_subscriptions ps/.test(sql)) return { rows: subs };
+            if (/FROM chat_channels/.test(sql)) return { rows: channel ? [channel] : [] };
+            if (/FROM push_subscriptions WHERE user_id/.test(sql)) return { rows: subs };
+            return { rows: [] };
+        }
+    };
+}
+
+function fakeWebpush() {
+    const sent = [];
+    return {
+        sent,
+        generateVAPIDKeys: () => ({ publicKey: 'pub', privateKey: 'priv' }),
+        setVapidDetails() {},
+        async sendNotification(sub, payload, options) {
+            sent.push({ sub, payload: JSON.parse(payload), options });
+        }
+    };
+}
+
+function silentLog() {
+    return { warn() {}, error() {}, info() {} };
+}
+
+describe('chat push payload privacy', () => {
+    it('never puts message content into a channel push', () => {
+        const payload = buildChatPushPayload({
+            channelId: 12,
+            channel: { id: 12, name: 'Адміни', is_dm: false },
+            senderName: 'Олена'
+        });
+        assert.equal(payload.title, CHAT_PUSH_TITLE);
+        assert.equal(payload.body, 'від Олена у #Адміни');
+        assert.equal(payload.tag, 'chat-12');
+        assert.equal(payload.renotify, true);
+        assert.equal(payload.url, '/chat.html?channelId=12');
+        assert.equal(payload.v, 1);
+        assert.ok(!('content' in payload));
+        assert.ok(!('preview' in payload));
+    });
+
+    it('says only who wrote for a direct message', () => {
+        const payload = buildChatPushPayload({ channelId: 7, channel: { id: 7, name: 'dm-1-2', is_dm: true }, senderName: 'Іван' });
+        assert.equal(payload.body, 'Особисте повідомлення від Іван');
+        assert.equal(payload.tag, 'chat-7');
+    });
+
+    it('hides the name of a channel linked to a client record', () => {
+        const payload = buildChatPushPayload({
+            channelId: 9,
+            channel: { id: 9, name: 'Бронь Петренко 12.01', is_dm: false, linked_entity_type: 'booking' },
+            senderName: 'Олена'
+        });
+        assert.equal(payload.body, 'від Олена у робочому чаті');
+        assert.ok(!JSON.stringify(payload).includes('Петренко'));
+    });
+
+    it('gives every conversation its own tag', () => {
+        const a = buildChatPushPayload({ channelId: 1, senderName: 'A' });
+        const b = buildChatPushPayload({ channelId: 2, senderName: 'A' });
+        assert.notEqual(a.tag, b.tag);
+    });
+
+    it('builds a task push without the task title', () => {
+        const payload = buildTaskPushPayload({ taskId: 55, actorName: 'Марія', businessContext: 'park' });
+        assert.equal(payload.title, TASK_PUSH_TITLE);
+        assert.equal(payload.body, 'Нова задача від Марія');
+        assert.equal(payload.tag, 'task-55');
+        assert.equal(payload.url, '/profile?tab=myday&pushTask=55&businessContext=park');
+        assert.equal(payload.taskId, 55);
+    });
+
+    it('drops an unsafe business context from the task url', () => {
+        const payload = buildTaskPushPayload({ taskId: 3, actorName: 'X', businessContext: 'park&evil=1' });
+        assert.equal(payload.url, '/profile?tab=myday&pushTask=3');
+    });
+});
+
+describe('task assignment push', () => {
+    it('asks chatPush for a task push to the new owner with id and actor only', () => {
+        const chatPushPath = require.resolve('../services/chatPush');
+        const websocketPath = require.resolve('../services/websocket');
+        const notificationsPath = require.resolve('../services/taskNotifications');
+        const saved = [chatPushPath, websocketPath, notificationsPath].map((p) => [p, require.cache[p]]);
+        const pushes = [];
+        try {
+            require.cache[chatPushPath] = { id: chatPushPath, filename: chatPushPath, loaded: true, exports: {
+                isPushReady: () => true,
+                sendTaskAssignedPush: async (args) => { pushes.push(args); return { sent: 1 }; }
+            } };
+            require.cache[websocketPath] = { id: websocketPath, filename: websocketPath, loaded: true, exports: { sendToUser() {} } };
+            delete require.cache[notificationsPath];
+            const { emitTaskAssignedToOwner } = require('../services/taskNotifications');
+            const result = emitTaskAssignedToOwner(
+                { id: 41, title: 'Секретна задача', owner_user_id: 6, business_context: 'park' },
+                { id: 2, displayName: 'Марія' }
+            );
+            assert.equal(result.sent, true);
+            assert.deepEqual(pushes, [{ recipientUserId: 6, taskId: 41, actorName: 'Марія', businessContext: 'park' }]);
+        } finally {
+            for (const [p, mod] of saved) {
+                if (mod) require.cache[p] = mod; else delete require.cache[p];
+            }
+        }
+    });
+});
+
+describe('sendPushToChannel', () => {
+    function setup({ subs, channel, canRead = () => true } = {}) {
+        const webpush = fakeWebpush();
+        const pool = fakePool({ subs, channel });
+        const push = createChatPush({
+            env: { VAPID_PUBLIC_KEY: 'pub', VAPID_PRIVATE_KEY: 'priv' },
+            getWebpush: () => webpush,
+            getPool: () => pool,
+            log: silentLog(),
+            loadRecipients: async () => new Map([[2, { id: 2 }], [3, { id: 3 }]]),
+            canReadChannel: async (_pool, recipient) => canRead(recipient)
+        });
+        push.initChatPush();
+        return { push, webpush, pool };
+    }
+
+    it('sends no message text even when the call site passes it', async () => {
+        const { push, webpush } = setup({
+            subs: [{ endpoint: 'https://push.test/2', p256dh: 'k', auth: 'a', user_id: 2 }],
+            channel: { id: 5, name: 'Загальний', is_dm: false }
+        });
+        const result = await push.sendPushToChannel(5, 1, 'Олена', SECRET_TEXT);
+        assert.equal(result.sent, 1);
+        assert.equal(webpush.sent.length, 1);
+        const raw = JSON.stringify(webpush.sent[0].payload);
+        assert.ok(!raw.includes('сейфу'), 'payload must not contain message text');
+        assert.ok(!raw.includes('4815'));
+        assert.equal(webpush.sent[0].payload.body, 'від Олена у #Загальний');
+        assert.equal(webpush.sent[0].payload.tag, 'chat-5');
+    });
+
+    it('skips recipients who can no longer read the channel', async () => {
+        const { push, webpush } = setup({
+            subs: [
+                { endpoint: 'https://push.test/2', p256dh: 'k', auth: 'a', user_id: 2 },
+                { endpoint: 'https://push.test/3', p256dh: 'k', auth: 'a', user_id: 3 },
+                { endpoint: 'https://push.test/4', p256dh: 'k', auth: 'a', user_id: 4 }
+            ],
+            channel: { id: 5, name: 'Загальний', is_dm: false },
+            canRead: (recipient) => recipient.id === 2
+        });
+        const result = await push.sendPushToChannel(5, 1, 'Олена', 'hi');
+        assert.equal(result.sent, 1);
+        assert.deepEqual(webpush.sent.map((s) => s.sub.endpoint), ['https://push.test/2']);
+    });
+
+    it('does nothing before init', async () => {
+        const push = createChatPush({ env: {}, getWebpush: fakeWebpush, getPool: fakePool, log: silentLog() });
+        const result = await push.sendPushToChannel(5, 1, 'X', 'text');
+        assert.equal(result.sent, 0);
+    });
+
+    it('reports ephemeral VAPID keys when env has none', () => {
+        const env = {};
+        const push = createChatPush({ env, getWebpush: fakeWebpush, getPool: fakePool, log: silentLog() });
+        assert.equal(push.initChatPush(), true);
+        assert.equal(push.usesEphemeralVapidKeys(), true);
+    });
+
+    it('sends a task push only to the assignee', async () => {
+        const webpush = fakeWebpush();
+        const pool = fakePool({ subs: [{ endpoint: 'https://push.test/9', p256dh: 'k', auth: 'a', user_id: 9 }] });
+        const push = createChatPush({
+            env: { VAPID_PUBLIC_KEY: 'pub', VAPID_PRIVATE_KEY: 'priv' },
+            getWebpush: () => webpush,
+            getPool: () => pool,
+            log: silentLog()
+        });
+        push.initChatPush();
+        const result = await push.sendTaskAssignedPush({ recipientUserId: 9, taskId: 77, actorName: 'Марія' });
+        assert.equal(result.sent, 1);
+        assert.deepEqual(pool.queries.at(-1).params, [9]);
+        assert.equal(webpush.sent[0].payload.body, 'Нова задача від Марія');
+        assert.equal(webpush.sent[0].payload.tag, 'task-77');
+    });
+});

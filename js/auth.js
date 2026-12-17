@@ -1147,6 +1147,34 @@ function logout() {
     showLoginScreen();
 }
 
+// Chat messages that are saved but not yet sent; the chat outbox (js/chat-outbox.js) keeps the count.
+function readUnsentChatCount() {
+    try {
+        const raw = JSON.parse(localStorage.getItem('eg_chat_outbox_pending') || 'null');
+        const count = Number(raw?.count) || 0;
+        const userId = AppState.currentUser?.id;
+        if (count <= 0) return 0;
+        if (raw?.userId != null && userId != null && String(raw.userId) !== String(userId)) return 0;
+        return count;
+    } catch (err) {
+        return 0;
+    }
+}
+
+// Sign-out from a button: warns first when unsent chat messages would be erased.
+async function requestLogout() {
+    const unsent = readUnsentChatCount();
+    if (unsent > 0 && typeof window.confirmModal === 'function') {
+        const confirmed = await window.confirmModal(
+            'Є ' + unsent + ' невідправлених повідомлень у чаті. Після виходу вони зникнуть з цього пристрою.',
+            { okText: 'Вийти', cancelText: 'Залишитися', type: 'warning' }
+        );
+        if (!confirmed) return false;
+    }
+    logout();
+    return true;
+}
+
 function bindLogoutButton() {
     const btn = document.getElementById('logoutBtn');
     if (!btn || btn.dataset.logoutBound === '1') return;
@@ -1154,7 +1182,7 @@ function bindLogoutButton() {
     btn.dataset.logoutBound = '1';
     btn.addEventListener('click', (event) => {
         event.preventDefault();
-        logout();
+        requestLogout();
     });
 }
 
@@ -1473,7 +1501,7 @@ function renderBusinessAccessSelection(user) {
         }
     });
     target.querySelector('[data-business-access-retry]')?.addEventListener('click', () => checkSession());
-    target.querySelector('[data-business-access-logout]')?.addEventListener('click', () => logout());
+    target.querySelector('[data-business-access-logout]')?.addEventListener('click', () => requestLogout());
     if (organizations.some(organization => ['owner', 'admin'].includes(organization.role))) {
         const link = document.createElement('a');
         link.className = 'btn btn-secondary';
@@ -2456,6 +2484,15 @@ if (typeof window !== 'undefined' && window.addEventListener) {
 
 function clearPrivateClientCaches() {
     window.CrmBusinessContext?.clearProfile?.();
+    // Chat outbox and offline history belong to the signed-in user.
+    try {
+        ['pzp_chat_queue', 'eg_chat_outbox_pending'].forEach((key) => localStorage.removeItem(key));
+    } catch (err) {}
+    try {
+        if (typeof indexedDB !== 'undefined' && indexedDB.deleteDatabase) {
+            ['eg-chat-outbox', 'eg-chat-history'].forEach((name) => indexedDB.deleteDatabase(name));
+        }
+    } catch (err) {}
     try {
         if (typeof OfflineQueue !== 'undefined' && OfflineQueue.clearQueue) {
             OfflineQueue.clearQueue().catch(() => {});
@@ -4467,7 +4504,7 @@ function _profileTabSettings(data) {
             </div>
         </div>
         <div class="prof-section">
-            <button class="btn-profile-action prof-logout-btn" onclick="logout()">Вийти з акаунту</button>
+            <button class="btn-profile-action prof-logout-btn" onclick="requestLogout()">Вийти з акаунту</button>
         </div>`;
 }
 

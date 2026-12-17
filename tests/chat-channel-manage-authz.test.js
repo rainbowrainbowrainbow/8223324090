@@ -2,7 +2,7 @@
 
 // AC-19 (access audit 2026-12-11): channel membership and settings need
 // chat.channels.manage or channel ownership. Plain membership only allows
-// leaving the channel and inviting the guardian moderation bot.
+// leaving the channel. The guardian moderation bot is no longer invited.
 const { describe, it, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
@@ -201,10 +201,11 @@ describe('AC-19 chat channel management authorization', () => {
         assert.equal((await request(20, 'POST', '/api/chat/channels/3/members', { userId: 22 })).status, 403);
     });
 
-    it('any member may invite the guardian moderation bot by username', async () => {
+    it('the guardian moderation bot is no longer invited: automatic moderation is off', async () => {
         const res = await request(21, 'POST', '/api/chat/channels/2/members', { username: 'guardian' });
-        assert.equal(res.status, 200);
-        assert.deepEqual(state.calls, [['addMember', 2, 40]]);
+        assert.equal(res.status, 409);
+        assert.equal(res.data.code, 'guardian_disabled');
+        assert.deepEqual(state.calls, []);
     });
 
     it('the channel creator manages their own channel without the registry right', async () => {

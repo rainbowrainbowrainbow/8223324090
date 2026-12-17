@@ -267,6 +267,12 @@ describe('static-only scheduler job behavior coverage', () => {
         onQuery('no preexisting task', queryIncludes('SELECT id FROM tasks', 'template_id'), () => rows());
         onQuery('task receipt', queryIncludes('UPDATE recurring_task_occurrences'), () => rows([], 1));
         onQuery('commit', text => text === 'COMMIT', () => rows());
+        // The park schedule rule is read on every tick; switched off here so this test covers templates only.
+        onQuery('park schedule rule', queryIncludes('FROM park_schedule_task_rule WHERE'), () => rows([{
+            business_context: 'event_genix', enabled: false, first_half_create_day: 21, first_half_due_day: null,
+            second_half_create_day: 4, second_half_due_day: 15, due_time: '23:59:00', updated_at: null
+        }]), { once: false });
+        onQuery('park schedule groups', queryIncludes('FROM park_schedule_task_rule_groups'), () => rows(), { once: false });
         const scheduler = loadScheduler();
 
         await scheduler.checkRecurringTasks({ now: state.kyivDate.getTime() });

@@ -1324,8 +1324,18 @@ async function assertScheduleGroupExpansionPersists(page) {
     }, null, { timeout: 20000 });
 }
 
+// On phones the search field sits behind a toggle in the thin header row.
+async function openScheduleSearchIfCollapsed(page) {
+    const search = page.locator('#scheduleStaffSearch');
+    if (await search.isVisible()) return;
+    const toggle = page.locator('#scheduleSearchToggle');
+    if (await toggle.isVisible()) await toggle.click();
+    await search.waitFor({ state: 'visible' });
+}
+
 async function assertScheduleSearchAutoExpandsGroups(page) {
     const searchTerm = await page.locator('[data-schedule-group-toggle]').first().getAttribute('data-schedule-group-toggle') || 'animator';
+    await openScheduleSearchIfCollapsed(page);
     await page.locator('#scheduleStaffSearch').fill(searchTerm);
     await page.waitForFunction(() => document.querySelectorAll('#scheduleBody [data-schedule-staff-row]').length > 0);
     assert.ok(await scheduleEmployeeRowCount(page) > 0, 'active search reveals matching rows even when groups are collapsed');
@@ -2085,7 +2095,8 @@ async function assertNoControlOverlap(page, label) {
         };
         const command = rect('.staff-schedule-command-bar');
         const search = rect('.staff-schedule-search-row');
-        const controls = Array.from(document.querySelectorAll('.schedule-toolbar-row > *'))
+        // The connection dot is a badge on the menu button's corner on phones, so it is not a control.
+        const controls = Array.from(document.querySelectorAll('.schedule-toolbar-row > *:not(.ws-status-dot)'))
             .filter(node => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden')
             .map(node => ({ name: node.id || node.className, ...node.getBoundingClientRect().toJSON() }));
         const overlaps = [];
@@ -2116,7 +2127,8 @@ async function assertNoControlOverlap(page, label) {
         };
     });
     assert.ok(metrics.command?.width > 0, `${label}: command bar is measurable`);
-    assert.ok(metrics.search?.width > 0, `${label}: search row is measurable`);
+    // On phones the search row is folded behind the search button until it is opened.
+    if (!await page.locator('#scheduleSearchToggle').isVisible()) assert.ok(metrics.search?.width > 0, `${label}: search row is measurable`);
     for (const control of metrics.controls) {
         assert.ok(control.right <= metrics.command.right + 2 && control.left >= metrics.command.left - 2, `${label}: ${control.name} stays inside command bar`);
     }
@@ -2187,7 +2199,7 @@ async function assertDepartmentRerenderPreservesPageScroll(page, label) {
         return { before, after: window.scrollY, maxScrollTop };
     });
     assert.ok(result.maxScrollTop > 0 && result.before > 0, `${label}: fixture page can reproduce a scrolled manager view`);
-    assert.ok(Math.abs(result.after - result.before) <= 1, `${label}: department rerender preserves vertical page position`);
+    assert.ok(Math.abs(result.after - result.before) <= 1, `${label}: department rerender preserves vertical page position ${JSON.stringify(result)}`);
 }
 
 async function assertRealScheduleWheelScroll(page, label) {
@@ -2201,7 +2213,12 @@ async function assertRealScheduleWheelScroll(page, label) {
     assert.ok(box, `${label}: schedule wrapper is available for wheel scrolling`);
     const viewport = page.viewportSize();
     const mouseX = Math.max(2, Math.min((viewport?.width || 390) - 2, box.x + Math.min(48, box.width / 2)));
-    const mouseY = Math.max(2, Math.min((viewport?.height || 844) - 2, box.y + Math.min(48, box.height / 2)));
+    // The command bar sticks to the top on phones, so aim below it.
+    const barBottom = await page.evaluate(() => {
+        const bar = document.querySelector('.staff-schedule-command-bar');
+        return bar && getComputedStyle(bar).position === 'sticky' ? bar.getBoundingClientRect().bottom : 0;
+    });
+    const mouseY = Math.max(2, Math.min((viewport?.height || 844) - 2, Math.max(box.y, barBottom) + Math.min(48, box.height / 2)));
     await page.mouse.move(mouseX, mouseY);
     await page.mouse.wheel(480, 0);
     await page.waitForFunction(() => document.getElementById('scheduleWrapper')?.scrollLeft > 0);
@@ -2214,6 +2231,9 @@ async function assertRealScheduleWheelScroll(page, label) {
 }
 
 async function assertNarrowMobileContract(page, label, options) {
+    // Scrolling down folds the pulse tabs away on phones; measure the toolbar in its resting state.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForFunction(() => !document.body.classList.contains('staff-schedule-tabs-hidden'));
     const metrics = await page.evaluate(() => {
         const rect = element => {
             if (!element) return null;
@@ -2394,7 +2414,8 @@ async function assertNarrowMobileContract(page, label, options) {
 
     // K-2 A: period row first, then search and filters; chips and rare actions sit behind «Фільтри» and «⋯».
     assert.ok(metrics.weekBox && metrics.searchBox, `${label}: mobile command rows are measurable`);
-    assert.ok(metrics.searchBox.top >= metrics.weekBox.bottom - 2, `${label}: search follows period navigation`);
+    // The search row is folded behind the header search button until it is opened.
+    if (metrics.searchBox.width > 0) assert.ok(metrics.searchBox.top >= metrics.weekBox.bottom - 2, `${label}: search follows period navigation`);
     assert.ok(metrics.commandBox.height <= 200, `${label}: phone toolbar stays compact (${metrics.commandBox.height}px)`);
     for (const control of metrics.controlHeights) {
         assert.ok(control.height >= 43.5, `${label}: ${control.selector} keeps a consistent 44px touch target (${control.height}px)`);
@@ -4386,6 +4407,67 @@ async function runDesktopFlow(browser, base) {
     }
 }
 
+// Г2: phones get one thin sticky header row; tabs fold away on scroll; the CRM menu hides behind the ☰ button.
+async function runCompactPhoneShellFlow(browser, base) {
+    const measure = page => page.evaluate(() => {
+        const box = selector => {
+            const node = document.querySelector(selector);
+            const rect = node?.getBoundingClientRect();
+            return rect && rect.width ? { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right, height: rect.height } : null;
+        };
+        return {
+            compact: document.body.classList.contains('staff-schedule-compact'),
+            tabsHidden: document.body.classList.contains('staff-schedule-tabs-hidden'),
+            bar: box('.staff-schedule-command-bar'),
+            sidebar: box('#sidebarNav'),
+            crmHeader: box('#mainApp > .header'),
+            tabs: box('.schedule-toolbar-row .staff-pulse-nav'),
+            pageOverflow: document.documentElement.scrollWidth - window.innerWidth
+        };
+    });
+    for (const [viewport, maxBar, label] of [
+        [{ width: 390, height: 844 }, 112, 'portrait phone'],
+        [{ width: 844, height: 390 }, 64, 'landscape phone']
+    ]) {
+        const { context, page } = await openStaffPage(browser, base, viewport, { hasTouch: true });
+        try {
+            await waitForDayColumns(page, 9);
+            const resting = await measure(page);
+            assert.equal(resting.compact, true, label + ': /staff uses the compact phone shell');
+            assert.equal(resting.crmHeader, null, label + ': the tall CRM header is folded away');
+            assert.ok(resting.bar && resting.bar.height <= maxBar, label + ': header stays thin (' + resting.bar?.height + 'px)');
+            assert.ok(!resting.sidebar || resting.sidebar.right <= 1, label + ': the CRM menu is hidden behind the menu button');
+            assert.ok(resting.pageOverflow <= 2, label + ': no sideways page scroll');
+            await page.locator('#sidebarToggle').click();
+            await page.waitForFunction(() => {
+                const node = document.querySelector('#sidebarNav');
+                return node && node.getBoundingClientRect().left >= -1;
+            });
+            await page.locator('#sidebarMobileClose').click();
+            await page.waitForFunction(() => document.querySelector('#sidebarNav').getBoundingClientRect().right <= 1);
+            if (viewport.width < 700) {
+                await page.evaluate(() => { document.documentElement.style.minHeight = '3000px'; window.scrollTo(0, 400); });
+                await page.waitForFunction(() => document.body.classList.contains('staff-schedule-tabs-hidden'));
+                const scrolled = await measure(page);
+                assert.equal(scrolled.tabs, null, label + ': tabs fold away on scroll down');
+                await page.evaluate(() => window.scrollTo(0, 250));
+                await page.waitForFunction(() => !document.body.classList.contains('staff-schedule-tabs-hidden'));
+            }
+        } finally {
+            await context.close();
+        }
+    }
+    const { context, page } = await openStaffPage(browser, base, { width: 1440, height: 900 }, {});
+    try {
+        await waitForDayColumns(page, 9);
+        const desktop = await measure(page);
+        assert.equal(desktop.compact, false, 'desktop keeps the regular shell');
+        assert.ok(desktop.sidebar && desktop.sidebar.left >= 0, 'desktop keeps the CRM sidebar');
+    } finally {
+        await context.close();
+    }
+}
+
 async function runMobileFlow(browser, base, viewport = { width: 390, height: 844 }, label = 'mobile', options = {}) {
     const { context, page } = await openStaffPage(browser, base, viewport, {
         darkMode: Boolean(options.darkMode),
@@ -5196,6 +5278,7 @@ if (require.main === module) (async () => {
     const browser = await engine.launch({ headless: HEADLESS });
     try {
         if (process.argv.includes('--mobile-toolbar-only')) {
+            await runCompactPhoneShellFlow(browser, base);
             await runMobileFlow(browser, base, { width: 320, height: 760 }, 'mobile-320-light', { screenshot: true });
             await runMobileFlow(browser, base, { width: 390, height: 844 }, 'mobile-390-dark', { darkMode: true, screenshot: true });
             console.log('Staff schedule mobile toolbar browser smoke passed');
@@ -5231,6 +5314,7 @@ if (require.main === module) (async () => {
             console.log('Schedule paid calculation browser smoke passed');
             return;
         }
+        await runCompactPhoneShellFlow(browser, base);
         await runMobilePersonalScheduleFlow(browser, base);
         await runMyScheduleRowFlow(browser, base);
         await runFreelanceEntryFlow(browser, base);

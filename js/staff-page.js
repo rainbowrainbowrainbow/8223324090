@@ -2780,7 +2780,13 @@ const STAFF_SCHEDULE_BULK_CONFIRM_ENTRY_THRESHOLD = 40;
 let staffScheduleMonthDensity = 'compact';
 // One set of breakpoints for the schedule; css/staff-schedule-toolbar.css uses the same two values.
 const STAFF_SCHEDULE_BREAKPOINTS = Object.freeze({ phone: 768, narrow: 480 });
-const STAFF_SCHEDULE_PHONE_QUERY = `(max-width: ${STAFF_SCHEDULE_BREAKPOINTS.phone}px)`;
+// /staff treats a phone as a phone in both orientations; the schedule embedded in HR keeps the width rule.
+const STAFF_SCHEDULE_PHONE_QUERY = [
+    `(max-width: ${STAFF_SCHEDULE_BREAKPOINTS.phone}px)`,
+    ...(shouldAutoInitStaffSchedulePage()
+        ? ['(pointer: coarse) and (max-width: 900px)', '(pointer: coarse) and (max-height: 500px)']
+        : [])
+].join(', ');
 
 function isScheduleScreenPhone() {
     return typeof window !== 'undefined'
@@ -2880,6 +2886,7 @@ function bindScheduleLayoutViewportSync() {
     if (staffScheduleLayoutMediaQuery || typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
     staffScheduleLayoutMediaQuery = window.matchMedia(STAFF_SCHEDULE_PHONE_QUERY);
     const handleViewportClassChange = () => {
+        syncScheduleCompactShell();
         syncScheduleToolbarPlacement();
         syncScheduleLayoutsForCurrentViewport();
     };
@@ -4958,8 +4965,99 @@ function focusScheduleDataStart() {
     target?.focus({ preventScroll: false });
 }
 
+// Phone shell of /staff (Г2): the CRM header goes away, ☰ and the pulse tabs join the toolbar,
+// and the rest of the header moves into the drawer.
+let scheduleCompactMoves = [];
+let scheduleCompactScrollBound = false;
+let scheduleCompactScrollY = 0;
+
+function syncScheduleCompactShell() {
+    const compact = shouldAutoInitStaffSchedulePage() && isScheduleScreenPhone();
+    if (document.body.classList.contains('staff-schedule-compact') === compact) return;
+    const row = document.querySelector('.schedule-toolbar-row');
+    const toggle = document.getElementById('sidebarToggle');
+    const sidebar = document.getElementById('sidebarNav');
+    if (!row || !toggle || !sidebar) return;
+    if (compact) {
+        const move = (node, parent, before = null) => {
+            if (!node) return;
+            const mark = document.createComment('staff-compact');
+            node.before(mark);
+            parent.insertBefore(node, before);
+            scheduleCompactMoves.push([node, mark]);
+        };
+        const headerContent = toggle.parentElement;
+        const tools = document.createElement('div');
+        tools.id = 'staffDrawerTools';
+        tools.className = 'staff-drawer-tools';
+        sidebar.append(tools);
+        const dot = headerContent.querySelector('[data-ws-status-dot]');
+        move(toggle, row, row.firstChild);
+        move(dot, row, toggle.nextSibling);
+        [...headerContent.children].forEach(node => move(node, tools));
+        move(document.querySelector('.staff-pulse-nav'), row);
+        // The drawer closes before the tool opens its own dialog.
+        tools.addEventListener('click', () => sidebar.querySelector('#sidebarMobileClose')?.click(), true);
+    } else {
+        for (const [node, mark] of scheduleCompactMoves.reverse()) mark.replaceWith(node);
+        scheduleCompactMoves = [];
+        document.getElementById('staffDrawerTools')?.remove();
+    }
+    document.body.classList.toggle('staff-schedule-compact', compact);
+    document.body.classList.remove('staff-schedule-tabs-hidden');
+    bindScheduleCompactScroll();
+    // The sidebar recalculates its drawer state on resize.
+    window.dispatchEvent(new Event('resize'));
+}
+
+// Tabs hide while scrolling down and return on the way up.
+function bindScheduleCompactScroll() {
+    if (scheduleCompactScrollBound) return;
+    scheduleCompactScrollBound = true;
+    window.addEventListener('scroll', event => {
+        if (!document.body.classList.contains('staff-schedule-compact')) return;
+        const node = event.target === document ? document.scrollingElement : event.target;
+        const wrapper = document.getElementById('scheduleWrapper');
+        if (!wrapper || !node || node === wrapper || !node.contains(wrapper)) return;
+        const y = node.scrollTop;
+        const delta = y - scheduleCompactScrollY;
+        if (y > 40 && Math.abs(delta) < 12) return;
+        scheduleCompactScrollY = y;
+        document.body.classList.toggle('staff-schedule-tabs-hidden', y > 80 && delta > 0);
+    }, { passive: true, capture: true });
+}
+
+function bindScheduleSearchToggle() {
+    const button = document.getElementById('scheduleSearchToggle');
+    const row = button?.closest('.schedule-toolbar-row');
+    const search = document.getElementById('scheduleStaffSearch');
+    if (!button || !row || !search || button.dataset.scheduleSearchToggleBound === 'true') return;
+    button.dataset.scheduleSearchToggleBound = 'true';
+    const set = open => {
+        row.classList.toggle('is-search-open', open);
+        button.setAttribute('aria-expanded', String(open));
+    };
+    button.addEventListener('click', () => {
+        const open = !row.classList.contains('is-search-open');
+        set(open);
+        if (open) search.focus();
+        else if (search.value) {
+            search.value = '';
+            search.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+    });
+    search.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || search.value) return;
+        set(false);
+        button.focus();
+    });
+    if (StaffState.searchQuery) set(true);
+}
+
 function bindScheduleToolbar() {
     bindScheduleToolbarDismiss();
+    syncScheduleCompactShell();
+    bindScheduleSearchToggle();
     bindScheduleMoreMenu();
     bindScheduleToolbarPopover(document.getElementById('scheduleFiltersBtn'), document.getElementById('scheduleFiltersPanel'));
     const reset = document.getElementById('scheduleFiltersResetBtn');
@@ -6564,6 +6662,10 @@ function scheduleStickyHeadTop(wrapper) {
     const header = document.querySelector('header.header');
     const headerPosition = header ? getComputedStyle(header).position : '';
     let top = ['sticky', 'fixed'].includes(headerPosition) ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
+    if (document.body.classList.contains('staff-schedule-compact')) {
+        const bar = wrapper.closest('#main-content')?.querySelector('.staff-schedule-command-bar');
+        if (bar) top = Math.max(top, bar.getBoundingClientRect().bottom);
+    }
     for (let node = wrapper.parentElement; node && node !== document.body; node = node.parentElement) {
         const overflowY = getComputedStyle(node).overflowY;
         if (['auto', 'scroll', 'overlay'].includes(overflowY) && node.scrollHeight > node.clientHeight + 1) {

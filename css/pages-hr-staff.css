@@ -8596,3 +8596,35 @@ body:not(.staff-schedule-compact) #scheduleWrapper .schedule-table .schedule-gro
 #scheduleWrapper .schedule-table .schedule-group-head .schedule-freelance-add:focus-visible .schedule-freelance-add-text {
     max-width: 80px;
 }
+
+/* Desktop: the department «+ фріланс» button takes no room from the department name. It floats over the
+   right edge of the header and appears on hover or keyboard focus; the name is never narrowed or clipped. */
+body:not(.staff-schedule-compact) #scheduleWrapper .schedule-table .schedule-group-head {
+    position: relative;
+}
+
+body:not(.staff-schedule-compact) #scheduleWrapper .schedule-table .schedule-group-head .schedule-freelance-add {
+    position: absolute;
+    inset-inline-end: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+    opacity: 0;
+    pointer-events: none;
+    background: var(--surface, #fff);
+    transition: opacity 0.15s ease;
+}
+
+body:not(.staff-schedule-compact) #scheduleWrapper .schedule-table .schedule-group-head:hover .schedule-freelance-add,
+body:not(.staff-schedule-compact) #scheduleWrapper .schedule-table .schedule-group-head:focus-within .schedule-freelance-add {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+@media (hover: none) {
+    body:not(.staff-schedule-compact) #scheduleWrapper .schedule-table .schedule-group-head .schedule-freelance-add {
+        position: static;
+        transform: none;
+        opacity: 1;
+        pointer-events: auto;
+    }
+}

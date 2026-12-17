@@ -268,6 +268,12 @@ async function run() {
             await currentPage.waitForFunction(() => document.querySelector('#staffScheduleShell')?.hasAttribute('data-mobile-schedule'));
         };
 
+        // Г7: phones open on the team table; the day list needs an explicit tap.
+        const showDayListLayout = async currentPage => {
+            const dayButton = currentPage.locator('#scheduleDisplayMode [data-layout="day"]');
+            if (await dayButton.isVisible() && !await currentPage.locator('#scheduleDayList').isVisible()) await dayButton.click();
+        };
+
         const openSchedule = async (workDate = date, route = '/staff') => {
             await page.goto(new URL(route, base).href, { waitUntil: 'domcontentloaded' });
             await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
@@ -475,6 +481,7 @@ async function run() {
             await page.reload();
             await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
             await openStandaloneScheduleControls(page);
+            await showDayListLayout(page);
             const dayList = page.locator('#scheduleDayList');
             await dayList.waitFor();
             await clickScheduleDept(page, 'reception');
@@ -1092,7 +1099,10 @@ async function run() {
                 await managerPage.goto(new URL('/hr#schedule', base).href);
                 await managerPage.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
                 const searchRoster = managerPage.locator('#scheduleStaffSearch');
+                const searchToggle = managerPage.locator('#scheduleSearchToggle');
+                if (await searchToggle.isVisible() && !await searchRoster.isVisible()) await searchToggle.dispatchEvent('click');
                 await searchRoster.waitFor();
+                await showDayListLayout(managerPage);
                 await clickScheduleDept(managerPage, 'animators');
                 const dayList = managerPage.locator('#scheduleDayList');
                 const dates = dayList.locator('[data-day-strip] [data-day]');
@@ -1994,6 +2004,7 @@ async function run() {
                 throw error;
             });
             await openStandaloneScheduleControls(readerPage);
+            await showDayListLayout(readerPage);
             if (await readerPage.locator('#weekLabel').getAttribute('aria-expanded') === 'false') await readerPage.locator('#weekLabel').click();
             await readerPage.locator('#scheduleDateFrom').fill(date);
             await readerPage.locator('#scheduleDateTo').fill(date);

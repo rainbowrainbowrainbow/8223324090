@@ -1471,15 +1471,16 @@ async function run() {
         const dualBlock = page.locator(`[data-freelance-segment="${target.id}"]`);
         // A-28: when the worker's own row is in the shown group, the block is listed in their cell instead.
         const dualBlockAnywhere = page.locator(`[data-freelance-segment="${target.id}"], [data-schedule-freelance-ref="${target.id}"]`);
+        // Г16: a second profession gives the worker their own trampoline row, so the block sits in that row.
+        const dualTrampolineRef = page.locator(`#scheduleBody [data-schedule-staff-row="${dual.id}"][data-schedule-department="trampoline"] [data-schedule-freelance-ref="${target.id}"]`);
         for (const [route, width] of [['/staff', 1440], ['/staff', 320], ['/hr#schedule', 1440], ['/hr#schedule', 320]]) {
             await setWidth(width);
             await openSchedule(future, route);
             assert.equal(await page.locator('#scheduleBody .schedule-freelance-from-staff').count(), 0);
             await clickScheduleDept(page, 'all');
-            if (await trampolineToggle.getAttribute('aria-expanded') !== 'true') await trampolineToggle.press('Space');
-            assert.equal(await dualBlock.count(), 1);
-            assert.equal(await dualBlock.evaluate(button => button.closest('tr').id), 'scheduleFreelance-trampoline');
-            await dualBlock.press('Enter');
+            assert.equal(await dualBlock.count(), 0);
+            assert.equal(await dualTrampolineRef.count(), 1);
+            await dualTrampolineRef.click();
             await openFreelanceDayPlan();
             assert.equal(await page.locator('#schSegmentsList .is-active').getAttribute('data-segment-id'), String(target.id));
             await assertFits();
@@ -1487,7 +1488,8 @@ async function run() {
             await page.waitForFunction(() => document.querySelector('#schModalOverlay')?.contains(document.activeElement));
             await page.keyboard.press('Escape');
             await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
-            await page.waitForFunction(id => document.activeElement?.dataset.freelanceSegment === String(id), target.id);
+            await page.waitForFunction(([staffId, date]) => Boolean(document.activeElement
+                ?.closest(`.sch-cell[data-staff="${staffId}"][data-date="${date}"]`)), [dual.id, future]);
             await clickScheduleDept(page, 'trampoline');
             assert.equal(await dualBlockAnywhere.count(), 1);
         }
@@ -1528,7 +1530,7 @@ async function run() {
         await page.waitForFunction(() => document.querySelector('#schModalOverlay')?.contains(document.activeElement));
         await page.keyboard.press('Escape');
         await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
-        await dualBlock.click();
+        await dualTrampolineRef.click();
         await openFreelanceDayPlan();
         const scheduleStatus = page.locator('#schStatus');
         await selectScheduleStatus(page, 'dayoff');
@@ -1563,7 +1565,7 @@ async function run() {
             (staff_id, record_date, clock_in, status, business_context)
             VALUES ($1, $2, ($2::date + time '09:00') AT TIME ZONE 'Europe/Kyiv', 'present', 'event_genix')`,
         [dual.id, future]);
-        await dualBlock.click();
+        await dualTrampolineRef.click();
         await openFreelanceDayPlan();
         await openPeriod(cards.nth(1));
         await cancelButton.press('Enter');
@@ -1574,7 +1576,7 @@ async function run() {
         assert.equal(cancellationResponse.status(), 200, await cancellationResponse.text());
         const cancellation = cancellationResponse.request().postDataJSON();
         assert.deepEqual(cancellation.cancelFreelanceSegmentIds, [String(target.id)]);
-        await dualBlock.waitFor({ state: 'detached' });
+        await dualTrampolineRef.waitFor({ state: 'detached' });
         const listed = (await (await request(auth, '/api/staff/schedule?from=' + future + '&to=' + future)).json()).data
             .find(plan => plan.staff_id === dual.id);
         assert.deepEqual(listed.segments.map(block => block.shiftStart), ['09:00', '16:00']);

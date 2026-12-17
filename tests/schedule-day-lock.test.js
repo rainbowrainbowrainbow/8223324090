@@ -135,6 +135,20 @@ test('every schedule writer goes through the shared guard', () => {
     assert.equal((staff.match(/await rejectLockedScheduleDay\(res, client, req, date,/g) || []).length, 2, 'replace and replacement-clear');
 });
 
+test('the «Закривати минулі дні» switch is changed only through manage_settings and is audited', () => {
+    const settings = read('routes', 'settings.js');
+    assert.match(settings, /router\.get\('\/settings\/schedule-day-lock'/);
+    assert.match(settings, /router\.put\('\/settings\/schedule-day-lock', requireSettingsManagement, /);
+    assert.match(settings, /logAdminAction\('schedule_day_lock_update'/);
+    assert.ok(
+        settings.indexOf("'/settings/schedule-day-lock'") < settings.indexOf("router.get('/settings/:key'"),
+        'the named route answers before the generic key reader'
+    );
+    const html = read('index.html');
+    assert.match(html, /id="settingsScheduleDayLockEnabled"/);
+    assert.match(read('js', 'settings.js'), /\/settings\/schedule-day-lock/);
+});
+
 test('attendance writers and the nightly auto-close stay outside the schedule guard', () => {
     for (const file of ['services/hr.js', 'services/hrAttendance.js', 'services/attendanceWriteLock.js']) {
         assert.doesNotMatch(read(...file.split('/')), /scheduleDayLock|assertScheduleDayWritable|checkScheduleDayWritable/, file);

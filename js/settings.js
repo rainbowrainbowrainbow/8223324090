@@ -1897,6 +1897,12 @@ async function showSettings() {
     }
     }
 
+    const scheduleDayLockSection = document.getElementById('settingsScheduleDayLockSection');
+    if (scheduleDayLockSection) {
+        scheduleDayLockSection.hidden = !canManageSettings;
+        if (canManageSettings) await loadScheduleDayLockSettingIntoModal();
+    }
+
     // v12.6: Load contractors
     const contractorsSection = document.getElementById('settingsContractorsSection');
     if (contractorsSection) {
@@ -1916,6 +1922,53 @@ async function showSettings() {
     // v8.4: Certificates moved to timeline panel (see openCertificatesPanel)
 
     openModal(document.getElementById('settingsModal'));
+}
+
+// Г21: «Закривати минулі дні» saves on change; the server decides, the switch only mirrors it.
+function describeScheduleDayLockSetting(settings) {
+    if (!settings) return 'Не вдалося прочитати налаштування. Минулі дні лишаються закритими.';
+    return settings.enabled
+        ? 'Увімкнено: минулі дні закриті для змін графіка.'
+        : 'Вимкнено: минулі дні відкритого зарплатного періоду можна змінювати.';
+}
+
+async function loadScheduleDayLockSettingIntoModal() {
+    const toggle = document.getElementById('settingsScheduleDayLockEnabled');
+    const status = document.getElementById('settingsScheduleDayLockStatus');
+    if (!toggle) return;
+    let settings = null;
+    try {
+        const response = await fetch(`${API_BASE}/settings/schedule-day-lock`, { headers: getAuthHeaders(false) });
+        if (response.ok) settings = await response.json();
+    } catch (err) {
+        console.warn('[ScheduleDayLock] settings load failed', err);
+    }
+    toggle.checked = settings ? settings.enabled !== false : true;
+    toggle.disabled = !settings;
+    if (status) status.textContent = describeScheduleDayLockSetting(settings);
+    toggle.onchange = () => saveScheduleDayLockSetting(toggle, status);
+}
+
+async function saveScheduleDayLockSetting(toggle, status) {
+    const enabled = Boolean(toggle.checked);
+    toggle.disabled = true;
+    try {
+        const response = await fetch(`${API_BASE}/settings/schedule-day-lock`, {
+            method: 'PUT',
+            headers: getAuthHeaders(),
+            body: JSON.stringify({ enabled })
+        });
+        const result = await response.json().catch(() => null);
+        if (!response.ok || !result) throw new Error(result?.error || 'Не вдалося зберегти налаштування');
+        toggle.checked = result.enabled !== false;
+        if (status) status.textContent = describeScheduleDayLockSetting(result);
+        showNotification(result.enabled ? 'Минулі дні графіка закрито' : 'Минулі дні графіка відкрито', 'success');
+    } catch (err) {
+        toggle.checked = !enabled;
+        showNotification(err.message || 'Не вдалося зберегти налаштування', 'error');
+    } finally {
+        toggle.disabled = false;
+    }
 }
 
 // v5.11: Save all notification settings (digest + reminder + auto-delete)

@@ -99,7 +99,7 @@ async function expandDayPeriod(page, index = 0) {
 }
 
 async function openCell(page,id,date) {
-    // Today's cell carries the «Прийшов» / «•••» buttons in its middle: open the editor from the corner.
+    // Open the editor from the cell corner.
     await page.locator(`.sch-cell[data-staff="${id}"][data-date="${date}"]`).first().click({ position: { x: 4, y: 4 } });
     const dayPlan = page.locator('#schModalOverlay.visible');
     const addShift = page.locator('#scheduleFreelanceStaffDialog[open] [data-full-day-editor]');

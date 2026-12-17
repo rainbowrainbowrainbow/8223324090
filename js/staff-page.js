@@ -3966,25 +3966,6 @@ async function fetchStaffingForecastBookings(from, to) {
     return { success: successCount > 0, dates, successCount };
 }
 
-async function postAttendanceAction(action, staffId, extra = {}) {
-    const context = staffScheduleRequestContext();
-    const endpoints = {
-        'clock-in': ['/api/hr/clock-in', { staff_id: staffId }],
-        'clock-out': ['/api/hr/clock-out', { staff_id: staffId }],
-        excused: ['/api/hr/mark-absent', { staff_id: staffId, status: 'day_off', notes: 'Поважна причина — позначено в графіку' }],
-        'cancel-clock-in': ['/api/hr/clock-in/cancel', { staff_id: staffId, record_id: extra.recordId, clock_in: extra.clockIn }]
-    };
-    const target = endpoints[action];
-    if (!target) return { success: false, error: 'Невідома дія з відміткою' };
-    const res = await staffApiFetch(target[0], {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(target[1])
-    });
-    const data = res ? await res.json() : null;
-    return context === staffScheduleRequestContext() && data ? data : { success: false, stale: true };
-}
-
 async function saveScheduleEntry(staffId, date, shiftStart, shiftEnd, status, note, professionKey = null, dayPlan = null) {
     const payload = { staffId, date, shiftStart, shiftEnd, status, note, professionKey };
     if (dayPlan) {
@@ -4292,34 +4273,6 @@ function scheduleAttendanceTooltip(details = {}, entry = null) {
     ].filter(Boolean).join('\n');
 }
 
-function scheduleAttendanceActions(staffId, date, details = {}) {
-    if (!StaffState.canManageSchedule || date !== todayStr()) return [];
-    if (!SCHEDULE_ATTENDANCE_STATUSES.has(details.status)) return [];
-    if (['planned', 'absent', 'manual_review'].includes(details.status)) {
-        return [
-            { action: 'clock-in', label: 'Прийшов' },
-            { action: 'excused', label: 'Поважна причина' }
-        ];
-    }
-    // No departure while a break is open: Today closes the break first.
-    if (['checked_in', 'late'].includes(details.status)) return [{ action: 'clock-out', label: 'Пішов' }];
-    return [];
-}
-
-function scheduleAttendanceActionButtons(staffId, date, details = {}) {
-    const actions = scheduleAttendanceActions(staffId, date, details);
-    if (!actions.length) return '';
-    const staff = scheduleStaffById(staffId);
-    const name = staff ? scheduleStaffDisplayName(staff) : 'працівника';
-    const [primary] = actions;
-    const primaryButton = `<button type="button" class="attendance-action-btn is-primary" data-attendance-action="${primary.action}" data-staff="${Number(staffId)}"
-        aria-label="${escapeHtml(`${primary.label}: ${name}`)}">${escapeHtml(primary.label)}</button>`;
-    const menuButton = `<button type="button" class="attendance-action-btn is-menu" data-attendance-menu="${Number(staffId)}"
-        data-attendance-actions="${escapeHtml(actions.map(item => item.action).join(' '))}" aria-haspopup="menu" aria-expanded="false"
-        aria-label="${escapeHtml(`Відмітка: ${name}`)}" title="Відмітка"><span aria-hidden="true">•••</span></button>`;
-    return `<span class="attendance-actions">${primaryButton}${menuButton}</span>`;
-}
-
 function renderScheduleAttendanceIndicator(staffId, date, entry = null) {
     const record = scheduleAttendanceRecord(staffId, date);
     const details = scheduleAttendanceDetails(entry, record, date);
@@ -4339,216 +4292,6 @@ function renderScheduleAttendanceSummary(dates = [], staffList = []) {
     if (!container) return;
     container.innerHTML = '';
     container.hidden = true;
-}
-
-function scheduleAttendanceToast(message, type = '', options = {}) {
-    if (window.CrmToast?.show) return window.CrmToast.show(message, type, options);
-    showNotification(message, type);
-    return null;
-}
-
-function notifyScheduleAttendanceChanged(staffId, action) {
-    try {
-        window.dispatchEvent(new CustomEvent(SCHEDULE_ATTENDANCE_CHANGED_EVENT, {
-            detail: { staffId: Number(staffId), action, source: 'schedule' }
-        }));
-    } catch {
-        // Older browsers without CustomEvent still get the reloaded grid.
-    }
-}
-
-async function confirmScheduleAttendanceAction(action, staff, details) {
-    const name = staff ? scheduleStaffDisplayName(staff) : 'працівника';
-    const now = scheduleKyivNow();
-    const nowLabel = `${String(Math.floor(now.minutes / 60)).padStart(2, '0')}:${String(now.minutes % 60).padStart(2, '0')}`;
-    const plan = [details.plannedStart, details.plannedEnd].filter(Boolean).map(value => String(value).slice(0, 5)).join('–');
-    const confirmations = {
-        'clock-out': {
-            message: `Завершити зміну для ${name}?\nВихід буде записано зараз, о ${nowLabel}.`,
-            okText: 'Завершити'
-        },
-        excused: {
-            message: `Позначити поважну причину для ${name}?\n${plan ? `Зміну ${plan} буде знято з «не вийшов».` : 'Сьогоднішній день не рахуватиметься як невихід.'}`,
-            okText: 'Позначити'
-        }
-    };
-    const config = confirmations[action];
-    if (!config) return true;
-    if (typeof confirmModal === 'function') {
-        return confirmModal(config.message, { type: 'warning', okText: config.okText, cancelText: 'Назад' });
-    }
-    showNotification('Не вдалося відкрити підтвердження. Оновіть сторінку й спробуйте ще раз.', 'error');
-    return false;
-}
-
-async function reloadScheduleAfterAttendance() {
-    const range = scheduleCurrentRange();
-    return goToScheduleRange(range.start, range.end, StaffState.rangeMode || 'custom');
-}
-
-function offerScheduleArrivalUndo(staff, result) {
-    const record = result?.data;
-    const name = staff ? scheduleStaffDisplayName(staff) : 'Працівник';
-    const time = scheduleAttendanceFormatTime(record?.clock_in);
-    const message = `Прихід відмічено: ${name}${time ? `, ${time}` : ''}`;
-    if (!record?.id || !record?.clock_in || record.can_cancel_arrival === false || result.alreadyClockedIn) {
-        scheduleAttendanceToast(message, 'success');
-        return;
-    }
-    let secondsLeft = SCHEDULE_ATTENDANCE_UNDO_SECONDS;
-    let timer = null;
-    const toast = scheduleAttendanceToast(message, 'success', {
-        durationMs: SCHEDULE_ATTENDANCE_UNDO_SECONDS * 1000,
-        pauseOnInteract: false,
-        actions: [{
-            label: `Скасувати · ${secondsLeft}`,
-            onClick: async () => {
-                clearInterval(timer);
-                if (secondsLeft <= 0) return;
-                const undo = await postAttendanceAction('cancel-clock-in', Number(staff?.id ?? record.staff_id), {
-                    recordId: record.id, clockIn: record.clock_in
-                }).catch(() => ({ success: false }));
-                if (undo.stale) return;
-                if (undo.success) {
-                    notifyScheduleAttendanceChanged(staff?.id ?? record.staff_id, 'cancel-clock-in');
-                    await reloadScheduleAfterAttendance();
-                    scheduleAttendanceToast('Прихід скасовано', 'success');
-                } else {
-                    scheduleAttendanceToast(scheduleableStaffErrorMessage(undo, 'Не вдалося скасувати прихід'), 'error');
-                }
-            }
-        }]
-    });
-    const button = toast?.querySelector?.('.toast-action-btn');
-    if (!button) return;
-    timer = setInterval(() => {
-        secondsLeft -= 1;
-        if (secondsLeft <= 0 || !button.isConnected) {
-            clearInterval(timer);
-            button.disabled = true;
-            return;
-        }
-        button.textContent = `Скасувати · ${secondsLeft}`;
-    }, 1000);
-}
-
-async function handleAttendanceAction(button) {
-    const action = button?.dataset?.attendanceAction;
-    const staffId = Number(button?.dataset?.staff);
-    if (!action || !Number.isFinite(staffId)) return;
-    if (!scheduleRangeDataReady()) {
-        showNotification('Спочатку дочекайтеся підтвердженого періоду графіка', 'error');
-        return;
-    }
-    const date = todayStr();
-    const staff = StaffState.staff.find(item => Number(item.id) === staffId);
-    if (action === 'clock-in' && staff && !isScheduleableStaffForUi(staff, todayStr())) {
-        showNotification(scheduleableStaffErrorMessage({ code: 'STAFF_NOT_SCHEDULEABLE' }, 'Працівник недоступний для відмітки приходу'), 'error');
-        return;
-    }
-    const entry = StaffState.schedule[`${staffId}_${date}`] || null;
-    const details = scheduleAttendanceDetails(entry, scheduleAttendanceRecord(staffId, date), date);
-    if (!await confirmScheduleAttendanceAction(action, staff, details)) return;
-    button.disabled = true;
-    let result;
-    try {
-        result = await postAttendanceAction(action, staffId);
-    } catch (error) {
-        button.disabled = false;
-        showNotification('Не вдалося зберегти відмітку. Оновіть дані та спробуйте ще раз.', 'error');
-        return;
-    }
-    if (result.stale) { button.disabled = false; return; }
-    if (!result.success) {
-        button.disabled = false;
-        showNotification(scheduleableStaffErrorMessage(result, 'Не вдалося зберегти відмітку'), 'error');
-        return;
-    }
-    notifyScheduleAttendanceChanged(staffId, action);
-    const reloaded = await reloadScheduleAfterAttendance();
-    if (!reloaded) {
-        showNotification('Відмітку збережено, але графік не вдалося оновити. Оновіть сторінку.', 'error');
-        return;
-    }
-    if (action === 'clock-in') {
-        offerScheduleArrivalUndo(staff, result);
-    } else if (action === 'clock-out') {
-        const time = scheduleAttendanceFormatTime(result.data?.clock_out);
-        scheduleAttendanceToast(time ? `Зміну завершено о ${time}` : 'Зміну завершено', 'success');
-    } else {
-        scheduleAttendanceToast('Відмітку оновлено: поважна причина', 'success');
-    }
-}
-
-function closeScheduleAttendanceMenu(options = {}) {
-    const menu = document.getElementById('scheduleAttendanceMenu');
-    if (!menu) return;
-    const opener = menu._opener;
-    menu.remove();
-    if (opener?.isConnected) {
-        opener.setAttribute('aria-expanded', 'false');
-        if (options.restoreFocus) opener.focus();
-    }
-}
-
-function openScheduleAttendanceMenu(opener) {
-    closeScheduleAttendanceMenu();
-    const staffId = Number(opener.dataset.attendanceMenu);
-    const labels = { 'clock-in': 'Прийшов', 'clock-out': 'Пішов', excused: 'Поважна причина' };
-    const actions = String(opener.dataset.attendanceActions || '').split(' ').filter(action => labels[action]);
-    if (!actions.length) return;
-    const staff = scheduleStaffById(staffId);
-    const menu = document.createElement('div');
-    menu.id = 'scheduleAttendanceMenu';
-    menu.className = 'schedule-attendance-menu';
-    menu.setAttribute('role', 'menu');
-    menu.setAttribute('aria-label', `Відмітка: ${staff ? scheduleStaffDisplayName(staff) : 'працівник'}`);
-    for (const action of actions) {
-        const item = document.createElement('button');
-        item.type = 'button';
-        item.setAttribute('role', 'menuitem');
-        item.dataset.attendanceAction = action;
-        item.dataset.staff = String(staffId);
-        item.textContent = labels[action];
-        menu.append(item);
-    }
-    menu._opener = opener;
-    document.body.append(menu);
-    const rect = opener.getBoundingClientRect();
-    const width = menu.offsetWidth;
-    const height = menu.offsetHeight;
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
-    const top = rect.bottom + height + 8 > window.innerHeight ? Math.max(8, rect.top - height - 4) : rect.bottom + 4;
-    menu.style.left = `${left}px`;
-    menu.style.top = `${top}px`;
-    opener.setAttribute('aria-expanded', 'true');
-    menu.querySelector('button')?.focus();
-    menu.addEventListener('click', event => {
-        const item = event.target.closest('[data-attendance-action]');
-        if (!item) return;
-        closeScheduleAttendanceMenu();
-        handleAttendanceAction(item);
-    });
-    menu.addEventListener('keydown', event => {
-        const items = [...menu.querySelectorAll('button')];
-        const index = items.indexOf(document.activeElement);
-        if (event.key === 'Escape' || event.key === 'Tab') {
-            event.preventDefault();
-            closeScheduleAttendanceMenu({ restoreFocus: true });
-        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-            event.preventDefault();
-            const step = event.key === 'ArrowDown' ? 1 : -1;
-            items[(index + step + items.length) % items.length]?.focus();
-        }
-    });
-    setTimeout(() => {
-        const outside = event => {
-            if (menu.contains(event.target)) return;
-            document.removeEventListener('pointerdown', outside, true);
-            closeScheduleAttendanceMenu();
-        };
-        document.addEventListener('pointerdown', outside, true);
-    });
 }
 
 // ==========================================
@@ -5364,9 +5107,8 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
         const substitutionLabels = StaffState.shiftSubstitutionLabels?.[`${emp.id}_${ds}`] || [];
         const substitutionContent = substitutionLabels.map(label => `<span class="sch-substitution-label">${escapeHtml(label)}</span>`).join('');
         const attendanceIndicator = renderScheduleAttendanceIndicator(emp.id, ds, entry);
-        const attendanceActions = scheduleAttendanceActionButtons(emp.id, ds, attendanceDetails);
         // Line priority when space is short: time, attendance fact, role, then note/replacement (CSS clamps the rest).
-        const cellContent = `${carryContent}<span class="sch-cell-main">${primaryContent}</span>${attendanceIndicator ? `<span class="sch-cell-attendance">${attendanceIndicator}</span>` : ''}${metaContent.length ? `<span class="sch-cell-meta">${metaContent.join('')}</span>` : ''}${substitutionContent}${attendanceActions}`;
+        const cellContent = `${carryContent}<span class="sch-cell-main">${primaryContent}</span>${attendanceIndicator ? `<span class="sch-cell-attendance">${attendanceIndicator}</span>` : ''}${metaContent.length ? `<span class="sch-cell-meta">${metaContent.join('')}</span>` : ''}${substitutionContent}`;
 
         const cellTitle = [
             scheduleEntryTitle(emp, ds, entry, shiftStart, shiftEnd),
@@ -5375,7 +5117,7 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
             scheduleHealthIssueSummary(cellHealthIssues)
         ].filter(Boolean).join('\n');
         const cellAriaLabel = scheduleCellAriaLabel(emp, ds, entry, status, shiftStart, shiftEnd, attendanceDetails, cellHealthIssues, substitutionLabels, overnightCarry);
-        const dayClasses = `${isToday ? 'today-col' : ''} ${isWeekend ? 'is-weekend' : ''} ${isReplacement ? 'is-replacement' : ''}${attendanceActions ? ' has-today-actions' : ''}`;
+        const dayClasses = `${isToday ? 'today-col' : ''} ${isWeekend ? 'is-weekend' : ''} ${isReplacement ? 'is-replacement' : ''}`;
 
         html += `<td class="schedule-day-cell status-${status} ${dayClasses} ${cellHealthClass}">
             <div class="sch-cell status-${status} ${loadClass} ${dayClasses} ${cellHealthClass}"
@@ -5396,7 +5138,7 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
 function scheduleCellFromEvent(event, tbody) {
     const target = event.target;
     if (!target || typeof target.closest !== 'function') return null;
-    if (target.closest('button, a, input, select, textarea, [data-health-detail], [data-attendance-action]')) return null;
+    if (target.closest('button, a, input, select, textarea, [data-health-detail]')) return null;
     const cell = target.closest('.sch-cell');
     if (!cell || (tbody && !tbody.contains(cell))) return null;
     return cell;
@@ -6488,7 +6230,6 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
 
     const fragment = document.createDocumentFragment();
     const personalView = Boolean(StaffState.self);
-    const canAct = StaffState.canManageSchedule && date === todayStr();
     for (const department of scheduleDepartmentRenderOrder(dayGroups)) {
         const records = [...(freelance.get(department + '_' + date) || []), ...(regularByDepartment.get(department) || [])];
         records.sort((a,b) => (scheduleSegmentAbsoluteBounds(a.segment)?.start ?? Infinity)
@@ -6571,10 +6312,6 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
                 badge.innerHTML = `<span class="schedule-day-status-dot" aria-hidden="true"></span><span class="schedule-day-status-text">${escapeHtml(status.label)}</span>`;
                 row.append(badge);
             }
-            if (canAct && status && !reserve) {
-                const actions = scheduleAttendanceActionButtons(staff.id, date, status);
-                if (actions) row.insertAdjacentHTML('beforeend', actions);
-            }
             section.append(row);
         });
         const canManageGroup = StaffState.canManageSchedule && (!scopeLimited || Boolean(editableGroups[department]?.length));
@@ -6601,15 +6338,6 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
         fragment.append(section);
     }
     sections.replaceChildren(fragment);
-    if (sections.dataset.dayListActionsBound !== 'true') {
-        sections.dataset.dayListActionsBound = 'true';
-        sections.addEventListener('click', event => {
-            const button = event.target.closest('[data-attendance-action]');
-            if (!button) return;
-            event.preventDefault();
-            handleAttendanceAction(button);
-        });
-    }
     if (personalView && StaffState.initialSelfScrollPending) {
         const targetGroup = myScheduleDayTarget(list)?.closest('details');
         if (targetGroup) {
@@ -6638,8 +6366,6 @@ const SCHEDULE_LEGEND_ITEMS = [
     { sample: '<span class="sch-attendance tone-off">Поважна причина</span>', text: 'Відсутність з поважної причини (відмітка за день)' },
     { sample: '<span class="sch-label">○ Вихідний</span>', text: 'Вихідний за графіком — це не відсутність' },
     { sample: '<span class="schedule-group-day-count is-partial">3/4</span>', text: 'У заголовку відділу: на зміні / у плані (майбутні дні — лише план)' },
-    { sample: '<span class="attendance-action-btn is-primary">Прийшов</span>', text: 'Відмітити прихід зараз; 8 секунд можна скасувати' },
-    { sample: '<span class="attendance-action-btn is-menu">•••</span>', text: 'Інші дії: «Пішов», «Поважна причина» — з підтвердженням' },
     { sample: '<span class="schedule-legend-today">сьогодні</span>', text: 'Колонка сьогоднішнього дня обведена' },
     { sample: '<span class="schedule-legend-weekend">сб, нд</span>', text: 'Субота і неділя мають теплий фон' }
 ];
@@ -6988,14 +6714,6 @@ function renderSchedule() {
     bindScheduleGroupToggles(tbody);
     bindFreelanceScheduleActions(tbody);
 
-    tbody.querySelectorAll('[data-attendance-action], [data-attendance-menu]').forEach(button => {
-        button.addEventListener('click', (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            if (button.dataset.attendanceMenu) openScheduleAttendanceMenu(button);
-            else handleAttendanceAction(button);
-        });
-    });
     bindScheduleLegend();
     ensureScheduleGroupBulkToggles();
     syncScheduleFreelanceFinanceLink(dates);

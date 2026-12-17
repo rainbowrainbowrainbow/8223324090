@@ -2009,7 +2009,7 @@ checkPage('staff.html', (doc, html) => {
         && staffScheduleEmpRowBlock.includes('const cellAriaLabel = scheduleCellAriaLabel')
         && staffScheduleEmpRowBlock.includes('role="button" tabindex="0" aria-label="${escapeHtml(cellAriaLabel)}"')
         && staffScheduleCellActivationBlock.includes('function scheduleCellFromEvent')
-        && staffScheduleCellActivationBlock.includes("target.closest('button, a, input, select, textarea, [data-health-detail], [data-attendance-action]')")
+        && staffScheduleCellActivationBlock.includes("target.closest('button, a, input, select, textarea, [data-health-detail]')")
         && staffScheduleCellActivationBlock.includes('function bindScheduleCellActivation')
         && staffScheduleCellActivationBlock.includes("tbody.addEventListener('keydown'")
         && staffScheduleCellActivationBlock.includes("event.key !== 'Enter' && event.key !== ' '")

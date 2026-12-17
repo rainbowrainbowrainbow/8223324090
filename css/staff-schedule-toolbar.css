@@ -858,19 +858,6 @@ body[data-page-group="hr"] #scheduleDayList .schedule-day-status.is-absent {
     color: #EF4444;
 }
 
-body[data-page-group="hr"] #scheduleDayList .schedule-day-person .attendance-actions {
-    grid-area: auto;
-    grid-column: 1 / -1;
-    order: 0;
-    display: flex;
-    gap: 6px;
-}
-
-body[data-page-group="hr"] #scheduleDayList .schedule-day-person .attendance-action-btn {
-    min-width: 52px;
-    min-height: 40px;
-}
-
 body[data-page-group="hr"] #scheduleDayList .schedule-day-department > :is(.schedule-day-add, .schedule-freelance-action) {
     margin: 6px 6px 8px 12px;
     min-height: 44px;

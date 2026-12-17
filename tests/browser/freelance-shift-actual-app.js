@@ -146,6 +146,7 @@ async function run() {
             'X-Business-Scope': scope, ...(body && { 'Content-Type': 'application/json' }) }
     });
     let browser;
+    let restoreDayLock = null;
     let stage = 'fixture';
     try {
         if (membership) {
@@ -164,6 +165,12 @@ async function run() {
         }
         const auth = await login('creator');
         const viewer = await login('animator');
+        // The journey plans days that are already past; the past-day lock (Г21) has its own tests.
+        const dayLockRoute = '/api/settings/schedule-day-lock';
+        const dayLockBefore = await (await request(auth, dayLockRoute)).json();
+        const dayLockOff = await request(auth, dayLockRoute, { method: 'PUT', body: { enabled: false } });
+        assert.equal(dayLockOff.status, 200, await dayLockOff.clone().text());
+        restoreDayLock = () => request(auth, dayLockRoute, { method: 'PUT', body: { enabled: dayLockBefore.enabled !== false } });
         if (membership) assert.equal(auth.user.membershipMode, 'membership');
         const endpoint = `/api/payroll/freelance/day?date=${date}`;
         assert.equal((await request(viewer, endpoint)).status, 403, 'Schedule user cannot read rates');
@@ -2395,6 +2402,7 @@ async function run() {
         throw new Error(`Freelance browser stage failed: ${stage}: ${error.message}`, { cause: error });
     } finally {
         await browser?.close();
+        if (restoreDayLock) await restoreDayLock();
         await db.end();
     }
 }

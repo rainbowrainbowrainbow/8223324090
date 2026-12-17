@@ -1792,3 +1792,13 @@ body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-ba
     clip-path: inset(50%);
     white-space: nowrap;
 }
+
+body[data-page-group="hr"] #scheduleDayList .schedule-day-department > .schedule-day-add-group {
+    margin: 6px 6px 8px 12px;
+}
+
+body[data-page-group="hr"] #scheduleDayList .schedule-day-add-group :is(.schedule-day-add, .schedule-freelance-action) {
+    margin: 0;
+    min-height: 44px;
+    width: auto;
+}

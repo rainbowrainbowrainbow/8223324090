@@ -5245,7 +5245,6 @@ function bindScheduleGroupToggles(tbody) {
     tbody.dataset.scheduleGroupToggleBound = 'true';
 }
 
-const collapsedFreelanceDepartments = new Set();
 
 function scheduleDayCellClasses(date) {
     const day = parseScheduleDateInput(date);
@@ -5299,26 +5298,68 @@ function scheduleFreelanceDepartment(staff, segment) {
     return scheduleProfessionDisplayGroupKey(segment.professionKey) || scheduleDisplayDepartmentKey(staff);
 }
 
-function renderFreelanceScheduleRow(department, days) {
-    return `<tr class="schedule-freelance-row" id="scheduleFreelance-${escapeHtml(department)}" ${collapsedFreelanceDepartments.has(department) ? 'hidden' : ''}>
-        <th scope="row" class="schedule-category-sticky-cell">Фріланс</th>
-        ${days.map(({ date, records }) => `<td class="${scheduleDayCellClasses(date)}">
-            ${records.map(({ staff, segment, reserve }) => {
+// Г18: every freelancer gets an own row in the department (like staff): name, profession, badge.
+// Rows are listed only for people with a freelance shift in the period; there is no shared «Фріланс» row.
+const scheduleFreelancerRowStaff = new Map();
+
+function scheduleFreelancerRowKey(department, staffId) {
+    return department + '_' + Number(staffId);
+}
+
+function renderFreelancerRows(department, days) {
+    const people = new Map();
+    for (const { date, records } of days) {
+        for (const record of records) {
+            const id = Number(record.staff.id);
+            if (!people.has(id)) people.set(id, { staff: record.staff, reserve: false, professionKey: record.segment.professionKey, byDate: new Map() });
+            const person = people.get(id);
+            person.reserve = person.reserve || Boolean(record.reserve);
+            if (!person.byDate.has(date)) person.byDate.set(date, []);
+            person.byDate.get(date).push(record);
+        }
+    }
+    const rows = [...people.values()].sort((left, right) => scheduleStaffDisplayName(left.staff)
+        .localeCompare(scheduleStaffDisplayName(right.staff), 'uk'));
+    return rows.map(({ staff, reserve, professionKey, byDate }) => {
+        const id = Number(staff.id);
+        const name = scheduleStaffDisplayName(staff);
+        const initials = name.split(' ').map(word => word[0]).join('').slice(0, 2);
+        const profession = professionLabel(professionKey || staff.role_type) || '';
+        const badge = reserve ? 'Резерв' : 'Фріланс';
+        const departmentLabel = scheduleDisplayDepartmentLabel(department);
+        const canAdd = StaffState.canManageSchedule && canManageStaffScheduleRecord(id);
+        scheduleFreelancerRowStaff.set(scheduleFreelancerRowKey(department, id), { staff, reserve, professionKey });
+        const attributes = `data-freelance-staff="${id}" data-schedule-department="${escapeHtml(department)}" data-schedule-profession="${escapeHtml(professionKey || '')}"`;
+        return `<tr class="schedule-freelancer-row" data-schedule-freelancer="${id}" data-schedule-department="${escapeHtml(department)}" data-schedule-profession="${escapeHtml(professionKey || '')}">
+        <td>
+            <div class="emp-cell" data-hr-profile="${id}" role="link" tabindex="0"
+                 title="Відкрити HR профіль: ${escapeHtml(name)}" aria-label="Відкрити HR профіль: ${escapeHtml(name)}">
+                ${renderStaffCardAvatar(staff, initials, staff.color || '#94A3B8')}
+                <div class="emp-info">
+                    <span class="emp-name"><span class="emp-name-text" title="${escapeHtml(name)}">${escapeHtml(name)}</span></span>
+                    <span class="emp-position" title="${escapeHtml(profession)}">${escapeHtml(profession)}</span>
+                    <span class="emp-readiness"><span class="schedule-freelancer-badge${reserve ? ' is-reserve' : ''}" title="${escapeHtml(badge + ' · ' + departmentLabel)}">${badge}</span></span>
+                </div>
+            </div>
+        </td>
+        ${days.map(({ date }) => {
+            const records = byDate.get(date) || [];
+            const blocks = records.map(({ segment }) => {
                 const interval = scheduleShortTimeRange(segment.shiftStart, segment.shiftEnd);
-                const name = scheduleStaffDisplayName(staff);
                 const label = [scheduleSegmentTimeLabel(segment), name, date, reserve ? 'резерв' : ''].filter(Boolean).join(' · ');
                 const day = segment.startDayOffset === 1 ? '+1 день' : segment.endDayOffset === 1 ? 'Кінець +1 день' : '';
-                return `<button type="button" class="schedule-freelance-action" data-freelance-staff="${Number(staff.id)}"
+                return `<button type="button" class="schedule-freelance-action" ${attributes}
                     data-freelance-date="${date}" data-freelance-segment="${Number(segment.id)}"
-                    data-schedule-department="${escapeHtml(department)}" data-schedule-profession="${escapeHtml(segment.professionKey)}"
-                    aria-label="${escapeHtml(label)}"><span>${escapeHtml(interval)}</span>${day ? '<small>' + day + '</small>' : ''}
-                    <small>${escapeHtml(name)}${reserve ? ' · резерв' : ''}</small></button>`;
-            }).join('')}
-            ${StaffState.canManageSchedule ? '<button type="button" class="schedule-freelance-action" data-add-freelance data-freelance-department="' + escapeHtml(department)
-                + '" data-freelance-date="' + date + '" aria-label="' + escapeHtml('+ Додати фріланс · ' + date + ' · '
-                    + scheduleDisplayDepartmentLabel(department)) + '">+ Додати</button>' : ''}
-        </td>`).join('')}
+                    aria-label="${escapeHtml(label)}"><span>${escapeHtml(interval)}</span>${day ? '<small>' + day + '</small>' : ''}</button>`;
+            }).join('');
+            const empty = !records.length && canAdd
+                ? `<button type="button" class="schedule-freelance-action schedule-freelancer-empty" ${attributes}
+                    data-freelance-date="${date}" aria-label="${escapeHtml('Додати зміну · ' + name + ' · ' + date)}">+</button>`
+                : '';
+            return `<td class="schedule-day-cell ${scheduleDayCellClasses(date)}">${blocks}${empty}</td>`;
+        }).join('')}
     </tr>`;
+    }).join('');
 }
 
 function openSavedFreelanceCard(trigger, staffId, date, segmentId, department) {
@@ -5960,7 +6001,6 @@ async function chooseFreelanceStaff(button, fixed = null) {
                 replaceScheduleRawStateEntry(entry, result.data);
             }
             const group = scheduleFreelanceDepartment(staff, segment);
-            if (segment.workMode === 'freelance') collapsedFreelanceDepartments.delete(group);
             setScheduleGroupExpanded(group, true);
             if (StaffState.rangeLoadState === 'empty') setScheduleRangeLoadState('ready');
             const dayPicker = document.querySelector('#scheduleDayList select');
@@ -6093,25 +6133,21 @@ function bindFreelanceScheduleActions(tbody) {
     tbody.addEventListener('click', event => {
         const button = event.target.closest('button');
         if (!button) return;
-        const { freelanceToggle, freelanceDate, freelanceStaff, freelanceSegment } = button.dataset;
-        if (freelanceToggle) {
-            // «Фріланс · N» shows or hides the freelance row; when it shows it, the row is scrolled to and flashed (A-9).
-            const expanded = button.getAttribute('aria-expanded') !== 'true';
-            if (expanded) collapsedFreelanceDepartments.delete(freelanceToggle);
-            else collapsedFreelanceDepartments.add(freelanceToggle);
-            const row = document.getElementById(button.getAttribute('aria-controls'));
-            if (expanded && !isScheduleGroupExpandedForRender(freelanceToggle)) {
-                setScheduleGroupExpanded(freelanceToggle, true);
-                renderSchedule();
-                document.getElementById(button.id)?.focus();
-                highlightScheduleFreelanceRow(document.getElementById(button.getAttribute('aria-controls')));
-            } else if (row) {
-                row.hidden = !expanded;
-                button.setAttribute('aria-expanded', String(expanded));
-                if (expanded) highlightScheduleFreelanceRow(row);
-            }
+        const { freelanceDate, freelanceStaff, freelanceSegment } = button.dataset;
+        if (button.hasAttribute('data-add-freelance') && !freelanceDate) {
+            // «+ фріланс» next to the department name: pick the person and the date in the dialog.
+            if (scheduleRangeDataReady() && StaffState.canManageSchedule) chooseFreelanceStaff(button);
         } else if (freelanceDate && scheduleRangeDataReady()) {
-            if (freelanceStaff) {
+            if (freelanceStaff && !freelanceSegment) {
+                // Empty day of a freelancer's own row: add a shift for this exact person.
+                const known = scheduleFreelancerRowStaff.get(scheduleFreelancerRowKey(button.dataset.scheduleDepartment, freelanceStaff));
+                if (known && StaffState.canManageSchedule) {
+                    chooseFreelanceStaff(button, {
+                        staff: known.staff, date: freelanceDate, department: button.dataset.scheduleDepartment,
+                        professionKey: known.professionKey, reserve: known.reserve
+                    });
+                }
+            } else if (freelanceStaff) {
                 if (openSavedFreelanceCard(button, Number(freelanceStaff), freelanceDate, Number(freelanceSegment),
                     button.dataset.scheduleDepartment)) return;
                 const reserveEntry = StaffState.freelanceReserveSchedule[`${freelanceStaff}_${freelanceDate}`];
@@ -6221,6 +6257,57 @@ function scheduleDayListPeople(records) {
         people.get(key).segments.push(record.segment);
     }
     return [...people.values()];
+}
+
+// Phone day list: one «+ Додати» per department; when both a regular shift and a freelance one are possible it opens a two-choice group.
+function buildScheduleDayAddControl({ date, department, departmentLabel, allowRegular, allowFreelance }) {
+    const wrap = document.createElement('div');
+    wrap.className = 'schedule-day-add-group';
+    const makeRegular = () => {
+        const add = document.createElement('button');
+        add.type = 'button';
+        add.className = 'btn-page-secondary schedule-day-add';
+        add.textContent = 'Додати зміну';
+        add.setAttribute('aria-label', 'Додати зміну · ' + departmentLabel);
+        Object.assign(add.dataset, { freelanceDate: date, freelanceDepartment: department });
+        add.onclick = () => chooseFreelanceStaff(add);
+        return add;
+    };
+    const makeFreelance = () => {
+        const add = document.createElement('button');
+        add.type = 'button';
+        add.className = 'schedule-freelance-action schedule-day-add-freelance';
+        add.textContent = '+ Додати фріланс';
+        add.setAttribute('aria-label', '+ Додати фріланс · ' + date + ' · ' + departmentLabel);
+        Object.assign(add.dataset, { addFreelance: '', freelanceDate: date, freelanceDepartment: department });
+        add.onclick = () => chooseFreelanceStaff(add);
+        return add;
+    };
+    if (!(allowRegular && allowFreelance)) {
+        const only = allowRegular ? makeRegular() : makeFreelance();
+        only.classList.add('schedule-day-add-main');
+        only.textContent = '+ Додати';
+        wrap.append(only);
+        return wrap;
+    }
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'btn-page-secondary schedule-day-add schedule-day-add-main';
+    toggle.textContent = '+ Додати';
+    toggle.setAttribute('aria-label', 'Додати · ' + departmentLabel);
+    toggle.setAttribute('aria-expanded', 'false');
+    const choices = document.createElement('div');
+    choices.className = 'schedule-day-add-choices';
+    choices.hidden = true;
+    choices.append(makeRegular(), makeFreelance());
+    toggle.onclick = () => {
+        const open = choices.hidden;
+        choices.hidden = !open;
+        toggle.setAttribute('aria-expanded', String(open));
+        if (open) choices.querySelector('button')?.focus();
+    };
+    wrap.append(toggle, choices);
+    return wrap;
 }
 
 function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
@@ -6333,11 +6420,16 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
             const name = document.createElement('strong');
             name.className = 'schedule-day-person-name';
             name.textContent = [scheduleStaffDisplayName(staff), Number(staff.id) === StaffState.self?.staffId && 'Ви'].filter(Boolean).join(' · ');
+            if (segment.workMode === 'freelance') {
+                const mark = document.createElement('span');
+                mark.className = 'schedule-freelancer-badge' + (reserve ? ' is-reserve' : '');
+                mark.textContent = reserve ? 'Резерв' : 'Фріланс';
+                name.append(' ', mark);
+            }
             const plan = document.createElement('span');
             plan.className = 'schedule-day-person-plan';
             plan.textContent = [professionLabel(segment.professionKey || staff.role_type) || '',
                 'план ' + segments.map(scheduleSegmentShortLabel).join(', '),
-                segment.workMode === 'freelance' && 'Фріланс',
                 readOnly && ['team', 'profession'].includes(StaffState.scheduleScope) && 'Поза зоною редагування'].filter(Boolean).join(' · ');
             main.append(name, plan);
             if (status?.facts.length) {
@@ -6362,25 +6454,10 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
             section.append(row);
         });
         const canManageGroup = StaffState.canManageSchedule && (!scopeLimited || Boolean(editableGroups[department]?.length));
-        if (canManageGroup && StaffState.workModeFilter !== 'freelance') {
-            const add = document.createElement('button');
-            add.type = 'button';
-            add.className = 'btn-page-secondary schedule-day-add';
-            add.textContent = 'Додати зміну';
-            add.setAttribute('aria-label', 'Додати зміну · ' + departmentLabel);
-            Object.assign(add.dataset, { freelanceDate: date, freelanceDepartment: department });
-            add.onclick = () => chooseFreelanceStaff(add);
-            section.append(add);
-        }
-        if (canManageGroup && StaffState.workModeFilter !== 'regular') {
-            const add = document.createElement('button');
-            add.type = 'button';
-            add.className = 'schedule-freelance-action';
-            add.textContent = '+ Додати фріланс';
-            add.setAttribute('aria-label', '+ Додати фріланс · ' + date + ' · ' + departmentLabel);
-            Object.assign(add.dataset, { addFreelance: '', freelanceDate: date, freelanceDepartment: department });
-            add.onclick = () => chooseFreelanceStaff(add);
-            section.append(add);
+        const allowRegular = StaffState.workModeFilter !== 'freelance';
+        const allowFreelance = StaffState.workModeFilter !== 'regular';
+        if (canManageGroup && (allowRegular || allowFreelance)) {
+            section.append(buildScheduleDayAddControl({ date, department, departmentLabel, allowRegular, allowFreelance }));
         }
         fragment.append(section);
     }
@@ -6472,7 +6549,6 @@ function setAllScheduleGroupsExpanded(expanded) {
         .map(button => button.dataset.scheduleGroupToggle)
         .filter(Boolean);
     for (const key of keys) setScheduleGroupExpanded(key, expanded);
-    if (!expanded) collapsedFreelanceDepartments.clear();
     renderSchedule();
     showNotification(expanded ? 'Усі відділи розгорнуто' : 'Усі відділи згорнуто');
 }
@@ -6560,15 +6636,6 @@ function bindScheduleStickyHead() {
         window.addEventListener('resize', requestScheduleStickyHeadSync, { passive: true });
     }
     requestScheduleStickyHeadSync();
-}
-
-function highlightScheduleFreelanceRow(row) {
-    if (!row || row.hidden) return;
-    row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    row.classList.remove('is-flash');
-    void row.offsetWidth;
-    row.classList.add('is-flash');
-    setTimeout(() => row.classList.remove('is-flash'), 1800);
 }
 
 function renderSchedule() {
@@ -6664,6 +6731,7 @@ function renderSchedule() {
     }
 
     let bodyHtml = '';
+    scheduleFreelancerRowStaff.clear();
 
     if (!Object.keys(grouped).length) {
         bodyHtml = `<tr class="schedule-health-empty-row"><td colspan="${dates.length + 1}">${renderScheduleEmptyFilterState(scheduleStaffVisibleWithoutSearch().length)}</td></tr>`;
@@ -6692,10 +6760,8 @@ function renderSchedule() {
                     - (scheduleSegmentAbsoluteBounds(right.segment)?.start ?? Infinity));
             return { date, records };
         });
-        const count = freelanceDays.reduce((total, day) => total + day.records.length, 0);
-        const freelanceCount = ' · ' + count;
         const deptKey = escapeHtml(dept);
-        const showFreelanceToggle = StaffState.workModeFilter !== 'regular' && count > 0;
+        const showFreelanceAdd = StaffState.workModeFilter !== 'regular' && StaffState.canManageSchedule;
 
         // Department header: one line, per-day «на зміні / у плані» in the day columns.
         bodyHtml += `<tr class="dept-row ${groupStateClass}" data-dept="${escapeHtml(dept)}"><td class="schedule-category-sticky-cell schedule-group-sticky-cell">
@@ -6706,17 +6772,13 @@ function renderSchedule() {
                 <span class="schedule-group-label">${escapeHtml(deptLabel)}</span>
                 <span class="dept-count">${deptStaff.length}</span>
             </button>
-            ${showFreelanceToggle ? `<button type="button" class="schedule-freelance-action schedule-freelance-toggle" id="scheduleFreelanceToggle-${deptKey}"
-                data-freelance-toggle="${deptKey}" aria-controls="scheduleFreelance-${deptKey}"
-                aria-label="${escapeHtml('Фріланс' + freelanceCount + ' · ' + deptLabel)}"
-                aria-expanded="${groupExpanded && !collapsedFreelanceDepartments.has(dept)}"><span class="schedule-freelance-word">Фріланс</span><span class="schedule-freelance-abbr" aria-hidden="true">ФР</span>${freelanceCount}</button>` : ''}
+            ${showFreelanceAdd ? `<button type="button" class="schedule-freelance-action schedule-freelance-add" id="scheduleFreelanceAdd-${deptKey}"
+                data-add-freelance data-freelance-department="${deptKey}" title="Додати фрілансера на тиждень"
+                aria-label="${escapeHtml('Додати фрілансера на тиждень · ' + deptLabel)}">+ фріланс</button>` : ''}
             </span>
         </td>${renderScheduleGroupDayCounts(dept, deptStaff, dates, today)}</tr>`;
 
-        if (!groupExpanded) {
-            if (StaffState.workModeFilter !== 'regular') bodyHtml += `<tr hidden id="scheduleFreelance-${deptKey}"></tr>`;
-            continue;
-        }
+        if (!groupExpanded) continue;
 
         const renderedStaffIds = new Set();
         for (const group of renderableSubGroups) {
@@ -6745,7 +6807,7 @@ function renderSchedule() {
                 department: dept
             });
         }
-        if (StaffState.workModeFilter !== 'regular') bodyHtml += renderFreelanceScheduleRow(dept, freelanceDays);
+        if (StaffState.workModeFilter !== 'regular') bodyHtml += renderFreelancerRows(dept, freelanceDays);
     }
 
     tbody.innerHTML = bodyHtml;
@@ -9126,6 +9188,7 @@ function scheduleCellFocusTarget(staffId, date, fallback = null, departmentKey =
         return dayList.querySelector('select');
     }
     return document.querySelector(selector)
+        || document.querySelector(`[data-freelance-staff="${Number(staffId)}"][data-freelance-date="${String(date || '')}"]`)
         || (fallback?.isConnected ? fallback : null)
         || document.getElementById('scheduleStaffSearch')
         || document.getElementById('scheduleWrapper');
@@ -9588,10 +9651,11 @@ function openEditModal(staffId, date, options = {}) {
             restoreFocus: () => {
                 if (trigger?.isConnected && trigger.dataset.freelanceDate) return trigger;
                 if (trigger?.dataset.freelanceDate && sectionDepartment) {
-                    const row = document.getElementById('scheduleFreelance-' + sectionDepartment);
-                    const block = options.freelanceSegmentId && row?.querySelector(`[data-freelance-segment="${options.freelanceSegmentId}"]`);
-                    const add = row?.querySelector(`[data-freelance-date="${date}"][data-freelance-department]`);
-                    const target = (!row?.hidden && (block || add)) || document.getElementById('scheduleFreelanceToggle-' + sectionDepartment);
+                    const rows = Array.from(document.querySelectorAll('tr.schedule-freelancer-row'))
+                        .filter(row => row.dataset.scheduleDepartment === sectionDepartment);
+                    const block = options.freelanceSegmentId && rows.map(row => row.querySelector(`[data-freelance-segment="${options.freelanceSegmentId}"]`)).find(Boolean);
+                    const cell = rows.map(row => row.querySelector(`[data-freelance-staff="${staffId}"][data-freelance-date="${date}"]`)).find(Boolean);
+                    const target = block || cell || document.getElementById('scheduleFreelanceAdd-' + sectionDepartment);
                     if (target) return target;
                 }
                 return scheduleCellFocusTarget(staffId, date, trigger, sectionDepartment);
@@ -10143,14 +10207,13 @@ async function handleSave() {
                 if (!editingSession.reserveStaff) replaceScheduleRawStateEntry(previousEntry, result.data);
                 if (showTime && StaffState.rangeLoadState === 'empty') setScheduleRangeLoadState('ready');
                 for (const group of addedGroups) {
-                    collapsedFreelanceDepartments.delete(group);
                     setScheduleGroupExpanded(group, true);
                 }
                 if (addedGroups.length) {
                     const departments = addedGroups.map(scheduleDisplayDepartmentLabel).join(', ');
                     const hidden = StaffState.workModeFilter === 'regular' || StaffState.searchQuery || StaffState.healthFilter !== 'all'
                         || (StaffState.activeDept !== 'all' && addedGroups.some(group => group !== StaffState.activeDept));
-                    if (hidden) message = `Фріланс збережено. Щоб знайти вихід, скиньте фільтри й відкрийте рядок «Фріланс» у відділі «${departments}».`;
+                    if (hidden) message = `Фріланс збережено. Щоб знайти вихід, скиньте фільтри й знайдіть рядок фрілансера у відділі «${departments}».`;
                 }
                 renderSchedule();
             }
@@ -10594,7 +10657,6 @@ async function focusScheduleFreelance(staffId, date, { rangeLoaded = false } = {
     revealScheduleFreelanceStaff(staff);
     StaffState.focusedStaffId = null;
     StaffState.focusScrollPending = false;
-    collapsedFreelanceDepartments.delete(department);
     setScheduleGroupExpanded(department, true);
     if (StaffState.showLoadView) resetSchedulePrimaryViewMode();
     document.getElementById('scheduleDisplayMode').dataset.selected = 'week';

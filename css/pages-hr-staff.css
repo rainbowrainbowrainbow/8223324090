@@ -8148,6 +8148,28 @@ body.dark-mode #scheduleWrapper .schedule-table tbody tr.is-schedule-focus td.to
     }
     .schedule-template-menu-cancel { justify-self: stretch; }
 }
+/* Г16: shift role pills and the marker's profession picker */
+.schedule-role-choice[hidden] { display: none; }
+.schedule-role-choice .sch-status-switch label { position: relative; display: inline-flex; margin: 0; }
+.schedule-profession-picker {
+    inline-size: min(22rem, calc(100vw - 2rem));
+    padding: 1rem;
+    border: 1px solid var(--gray-200, #e5e7eb);
+    border-radius: var(--radius-md, 12px);
+    background: var(--surface, #fff);
+    color: inherit;
+}
+.schedule-profession-picker::backdrop { background: rgb(15 23 42 / .35); }
+.schedule-profession-picker h2 { margin: 0 0 .25rem; font-size: 1rem; }
+.schedule-profession-picker p { margin: 0 0 .75rem; color: var(--gray-600); }
+.schedule-profession-picker-options { display: grid; gap: .5rem; margin-bottom: .75rem; }
+.schedule-profession-picker .schedule-template-option { font-weight: 600; }
+.schedule-profession-picker .schedule-template-menu-cancel { display: block; margin-inline-start: auto; }
+@media (max-width: 640px) {
+    .schedule-profession-picker { margin: auto auto 0; inline-size: 100vw; max-inline-size: 100vw; border-radius: var(--radius-md, 12px) var(--radius-md, 12px) 0 0; padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); }
+    .schedule-profession-picker .schedule-template-menu-cancel { inline-size: 100%; }
+}
+body.dark-mode .schedule-profession-picker, [data-theme="dark"] .schedule-profession-picker { background: #0f172a; border-color: #334155; }
 #scheduleQuickTimeHint[hidden] { display: none; }
 #scheduleFreelanceStaffTitle:focus { outline: none; }
 .schedule-quick-template:hover, .schedule-quick-template:focus-visible { border-color: var(--primary); }

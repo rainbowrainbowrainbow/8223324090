@@ -111,7 +111,7 @@ test('a returning private Telegram participant receives a personal form without 
     const { createHash } = require('node:crypto');
     const { handleStart } = require('../services/secretSantaTelegram');
     const previous = process.env.PUBLIC_BASE_URL;
-    process.env.PUBLIC_BASE_URL = 'https://santa.example.org';
+    process.env.PUBLIC_BASE_URL = 'https://8223324090-production.up.railway.app';
     t.after(() => {
         if (previous === undefined) delete process.env.PUBLIC_BASE_URL;
         else process.env.PUBLIC_BASE_URL = previous;
@@ -128,6 +128,7 @@ test('a returning private Telegram participant receives a personal form without 
     assert.equal(await handleStart(client, message, async (_, reply) => {
         const button = reply.reply_markup.inline_keyboard[0][0];
         assert.equal(button.text, 'Моя анкета');
+        assert.equal(new URL(button.url).origin, 'https://eventgenix.app');
         const hash = new URLSearchParams(new URL(button.url).hash.slice(1));
         assert.equal(hash.get('join'), invite);
         assert.equal(createHash('sha256').update(hash.get('form')).digest('hex'), stored);
@@ -211,4 +212,12 @@ test('postal pickup is validated against the directory and shown only for postal
     available = false;
     await assert.rejects(shipping({ postal: true }, input), { status: 400 });
     await assert.rejects(shipping({ postal: true }, { ...input, shippingPhone: 'abc' }), { status: 400 });
+});
+
+test('new Santa links use the custom domain for both production hosts and preserve the QA origin', () => {
+    const { santaPublicOrigin } = require('../services/secretSanta');
+    assert.equal(santaPublicOrigin({ RAILWAY_PUBLIC_DOMAIN: '8223324090-production.up.railway.app' }), 'https://eventgenix.app');
+    assert.equal(santaPublicOrigin({ PUBLIC_BASE_URL: 'https://eventgenix.app/' }), 'https://eventgenix.app');
+    assert.equal(santaPublicOrigin({ RAILWAY_PUBLIC_DOMAIN: 'santa-qa-app-santa-qa.up.railway.app' }), 'https://santa-qa-app-santa-qa.up.railway.app');
+    assert.equal(santaPublicOrigin({ PUBLIC_BASE_URL: 'http://127.0.0.1:8080' }), null);
 });

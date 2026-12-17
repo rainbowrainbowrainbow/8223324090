@@ -521,7 +521,7 @@
                 copy.addEventListener('click', () => runAction(copy, async () => {
                     if (!fallback.value) {
                         const result = await request('/' + eventId + '/participants/' + person.id + '/envelope', 'POST');
-                        fallback.value = new URL(guestUrl(event.invite, result.key), location.origin).href;
+                        fallback.value = new URL(guestUrl(event.invite, result.key), event.publicOrigin || location.origin).href;
                     }
                     await copyLink(fallback, 'Конверт скопійовано. Надішліть його особисто: ' + person.full_name + '.');
                 }));
@@ -565,7 +565,7 @@
             renderRoster(event);
             show('settings', !event.drawn);
             show('invitePanel', event.guestRegistration && event.registration_open);
-            if (event.guestRegistration) $('inviteLink').value = new URL('/santa#join=' + event.invite, location.origin).href;
+            if (event.guestRegistration) $('inviteLink').value = new URL('/santa#join=' + event.invite, event.publicOrigin || location.origin).href;
             window.SantaInvitation.render(event, $('inviteLink').value);
             show('openRegistration', !event.drawn && !event.guestRegistration && event.registration_open);
             if (fillForms) {

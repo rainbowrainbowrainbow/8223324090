@@ -1,7 +1,7 @@
 'use strict';
 
 const { createHash, randomBytes } = require('node:crypto');
-const { envelopeDetails } = require('./secretSanta');
+const { envelopeDetails, santaPublicOrigin } = require('./secretSanta');
 const hash = value => createHash('sha256').update(value).digest('hex');
 const BOT_NAME = 'EventGenixSantaPostBot';
 async function dedicatedRequest(method, body = {}) {
@@ -25,8 +25,7 @@ async function handleStart(pool, message, send) {
         return true;
     }
     const code = randomBytes(6).toString('hex').toUpperCase();
-    const base = process.env.PUBLIC_BASE_URL || process.env.CRM_PUBLIC_URL || process.env.APP_URL ||
-        (process.env.RAILWAY_PUBLIC_DOMAIN && 'https://' + process.env.RAILWAY_PUBLIC_DOMAIN);
+    const base = santaPublicOrigin();
     const key = randomBytes(32).toString('hex');
     const url = base && new URL('/santa', base);
     if (url) url.hash = new URLSearchParams({ join: match[1], form: key }).toString();

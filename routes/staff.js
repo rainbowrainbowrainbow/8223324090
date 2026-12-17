@@ -47,6 +47,7 @@ const {
 const { DEFAULT_BUSINESS_CONTEXT } = require('../services/businessContext');
 const { lockAttendanceWriteTarget, lockAttendanceWriteTargets } = require('../services/attendanceWriteLock');
 const { lockPayrollPeriodMutation, acquirePayrollPeriodMutationLock, assertPayrollPeriodOpen } = require('../services/hrPayrollPeriod');
+const { checkScheduleDayWritable } = require('../services/scheduleDayLock');
 const {
     attendanceFactMinutes,
     hydrateAttendanceRecords,
@@ -352,6 +353,17 @@ function activeOperationalStaffForDateWhere(alias = 's') {
 async function rejectUnscheduleableStaff(res, client, validation, extra = {}) {
     await client.query('ROLLBACK').catch(() => {});
     return res.status(validation.status || 400).json(scheduleableStaffErrorPayload(validation, extra));
+}
+
+// Г21: refuses a write into a past or payroll-closed day; returns true when it answered.
+async function rejectLockedScheduleDay(res, client, req, date, extra = {}) {
+    const refusal = await checkScheduleDayWritable(client, { date, user: req.user || null });
+    if (!refusal) return false;
+    await client.query('ROLLBACK').catch(() => {});
+    res.status(refusal.status).json({
+        success: false, code: refusal.code, error: refusal.error, details: refusal.details, ...extra
+    });
+    return true;
 }
 
 const STAFF_SHIFT_PREFERENCE_DAY_TYPE_KEYS = ['weekday', 'weekend'];
@@ -1220,6 +1232,7 @@ router.post('/schedule/:id/replace', requireAction('hr.schedule.manage'), async 
             await client.query('ROLLBACK');
             return res.status(409).json({ success: false, error: 'Підміна на того самого працівника не потрібна' });
         }
+        if (await rejectLockedScheduleDay(res, client, req, date, { entry: { staffId: schedule.staff_id, date, scheduleId } })) return;
         const replacementValidation = await validateScheduleWriteStaff(client, replacementStaffId, date, {
             forUpdate: false
         });
@@ -1476,6 +1489,7 @@ router.post('/schedule/:id/replacement-clear', requireAction('hr.schedule.manage
         schedule = freshSchedule;
         date = normalizeScheduleDate(schedule.date);
         originalStaffId = Number(schedule.original_staff_id);
+        if (await rejectLockedScheduleDay(res, client, req, date, { entry: { staffId: schedule.staff_id, date, scheduleId } })) return;
         const originalValidation = await validateScheduleWriteStaff(client, originalStaffId, date, {
             forUpdate: false
         });
@@ -1971,7 +1985,8 @@ router.post('/schedule/copy-week', requireAction('hr.schedule.manage'), async (r
                     requireExpectedUpdatedAt: false,
                     ignoreExpectedUpdatedAt: true,
                     professionCard: professionCardFromStaff(staffRow),
-                    paidRoleValidationContext
+                    paidRoleValidationContext,
+                    dayLockUser: req.user
                 });
                 if (hrSync?.ok === false) {
                     await client.query('ROLLBACK');

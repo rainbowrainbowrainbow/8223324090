@@ -8,6 +8,7 @@ const {
     hrShiftPlanErrorPayload
 } = require('./hrShiftSegments');
 const { validateStaffScheduleableForDate } = require('./staffOperationalFilters');
+const { checkScheduleDayWritable, SCHEDULE_PERIOD_LOCKED } = require('./scheduleDayLock');
 
 const SCHEDULE_STATUS_VALUES = new Set(['working', 'remote', 'dayoff', 'vacation', 'sick']);
 
@@ -515,7 +516,9 @@ async function syncHrShiftFromScheduleEntry(client, entry, actor = null, options
             ignoreExpectedUpdatedAt: options.ignoreExpectedUpdatedAt === true,
             requireActiveStaff: options.requireActiveStaff,
             professionCard: options.professionCard || null,
-            paidRoleValidationContext: options.paidRoleValidationContext
+            paidRoleValidationContext: options.paidRoleValidationContext,
+            dayLockUser: options.dayLockUser || actor?.user || null,
+            dayLockVerifiedDate: options.dayLockVerifiedDate
         });
         return { ok: true, shift: saved.shift || null, plan: saved.plan };
     } catch (error) {
@@ -529,6 +532,14 @@ async function syncHrShiftFromScheduleEntry(client, entry, actor = null, options
             details: payload.details
         };
     }
+}
+
+// Г21: the shared past-day guard as a mutation result, so callers keep their result handling.
+async function refuseLockedScheduleDay(client, date, actor = null) {
+    if (!date) return null;
+    const refusal = await checkScheduleDayWritable(client, { date, user: actor?.user || null });
+    if (!refusal) return null;
+    return { ok: false, status: refusal.status, code: refusal.code, error: refusal.error, details: refusal.details };
 }
 
 async function mutateStaffScheduleEntry(client, entry, options = {}) {
@@ -549,6 +560,8 @@ async function mutateStaffScheduleEntry(client, entry, options = {}) {
             return { ok: false, status: 403, code: 'schedule_team_scope_required', error: 'Працівник поза дозволеною областю графіка.' };
         }
     }
+    const dayLockRefusal = await refuseLockedScheduleDay(client, date, options.actor);
+    if (dayLockRefusal) return dayLockRefusal;
     const segmentId = options.cancelFreelanceSegmentId;
     let status = normalizeScheduleStatus(entry?.status, 'working');
     if (!status) {
@@ -613,7 +626,8 @@ async function mutateStaffScheduleEntry(client, entry, options = {}) {
         ignoreExpectedUpdatedAt: options.ignoreExpectedUpdatedAt === true,
         requireActiveStaff: !reserveFreelance,
         professionCard: options.professionCard || null,
-        paidRoleValidationContext: options.paidRoleValidationContext
+        paidRoleValidationContext: options.paidRoleValidationContext,
+        dayLockVerifiedDate: date
     });
     if (hrSync?.ok === false) return hrSync;
     const previous = reserveFreelance || segmentId !== undefined || Object.prototype.hasOwnProperty.call(options, 'previousScheduleEntry')
@@ -707,7 +721,7 @@ async function clearStaffScheduleDay(client, entry, options = {}) {
     const validation = options.staffValidation || await validateScheduleWriteStaff(client, staffId, date, { forUpdate: true });
     if (!validation.ok) return { ok: false, status: validation.status || 400, code: validation.code, error: validation.error };
 
-    const { lockPayrollPeriodMutation, loadPayrollPeriodLock } = require('./hrPayrollPeriod');
+    const { lockPayrollPeriodMutation } = require('./hrPayrollPeriod');
     await lockPayrollPeriodMutation(date.slice(0, 7), client);
     const previous = await loadScheduleEntryForUpdate(client, staffId, date);
     const shiftResult = await client.query(
@@ -730,9 +744,15 @@ async function clearStaffScheduleDay(client, entry, options = {}) {
                         WHERE hr_shift_id = $3) AS has_freelance_fact`,
         [staffId, date, shift?.id ?? null]
     )).rows[0];
+    // Marker undo never clears a past day, even inside an open-period grant (owner decision 2026-12-11).
     if (facts.is_past) return refuse('SCHEDULE_CLEAR_PAST_DAY', 'Минулий день не очищається — змініть його у «Плані дня».');
-    const lock = await loadPayrollPeriodLock(date.slice(0, 7), client);
-    if (lock?.is_locked) return refuse('SCHEDULE_CLEAR_PERIOD_LOCKED', 'Зарплатний період закрито — клітинку не очищено.', 423);
+    const dayLock = await checkScheduleDayWritable(client, {
+        date, user: options.actor?.user || null, lockPayroll: false
+    });
+    if (dayLock?.code === SCHEDULE_PERIOD_LOCKED) {
+        return refuse('SCHEDULE_CLEAR_PERIOD_LOCKED', 'Зарплатний період закрито — клітинку не очищено.', 423);
+    }
+    if (dayLock) return refuse(dayLock.code, dayLock.error, dayLock.status);
     if (facts.has_time_record) {
         return refuse('SCHEDULE_CLEAR_ATTENDANCE', 'На цей день уже є відмітка часу або поважна причина — клітинку не очищено.');
     }

@@ -1,0 +1,143 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const { settingsCache } = require('../services/cache');
+const {
+    SCHEDULE_DAY_LOCKED,
+    SCHEDULE_PERIOD_LOCKED,
+    checkScheduleDayWritable,
+    assertScheduleDayWritable,
+    loadScheduleDayLockState,
+    saveScheduleDayLockSettings
+} = require('../services/scheduleDayLock');
+const { saveHrShiftDayPlan } = require('../services/hrShiftSegments');
+const { mutateStaffScheduleEntry } = require('../services/staffScheduleMutations');
+
+const ROOT = path.join(__dirname, '..');
+const read = (...parts) => fs.readFileSync(path.join(ROOT, ...parts), 'utf8');
+
+function fakeDb({ today = '2026-12-17', settings = null, lockedMonths = [] } = {}) {
+    const queries = [];
+    return {
+        queries,
+        async query(sql, params = []) {
+            const text = String(sql);
+            queries.push({ text, params });
+            if (/pg_advisory_xact_lock/.test(text)) return { rows: [{}] };
+            if (/FROM payroll_period_locks/.test(text)) {
+                return lockedMonths.includes(params[0])
+                    ? { rows: [{ period_month: params[0], is_locked: true }] }
+                    : { rows: [] };
+            }
+            if (/FROM settings WHERE key/.test(text)) {
+                return { rows: settings === null ? [] : [{ value: JSON.stringify(settings) }] };
+            }
+            if (/INSERT INTO settings/.test(text)) return { rows: [] };
+            if (/AT TIME ZONE 'Europe\/Kyiv'\)::date\)::text AS today/.test(text)) return { rows: [{ today }] };
+            throw new Error(`unexpected query: ${text.slice(0, 80)}`);
+        }
+    };
+}
+
+test.beforeEach(() => settingsCache.invalidate('schedule_day_lock'));
+
+test('a write into a day before the server date is refused with 409 by default', async () => {
+    const db = fakeDb();
+    const refusal = await checkScheduleDayWritable(db, { date: '2026-12-16' });
+    assert.equal(refusal.status, 409);
+    assert.equal(refusal.code, SCHEDULE_DAY_LOCKED);
+    assert.match(refusal.error, /День минув/);
+    assert.deepEqual(refusal.details, { today: '2026-12-17', dates: ['2026-12-16'] });
+    assert.ok(db.queries.some(query => /pg_advisory_xact_lock/.test(query.text)), 'the payroll month is locked first');
+});
+
+test('today and future days stay writable', async () => {
+    const db = fakeDb();
+    assert.equal(await checkScheduleDayWritable(db, { dates: ['2026-12-17', '2027-01-04'] }), null);
+});
+
+test('a closed payroll period refuses with 423 even when the toggle is off', async () => {
+    const db = fakeDb({ settings: { enabled: false }, lockedMonths: ['2026-12'] });
+    const refusal = await checkScheduleDayWritable(db, { date: '2026-12-20' });
+    assert.equal(refusal.status, 423);
+    assert.equal(refusal.code, SCHEDULE_PERIOD_LOCKED);
+});
+
+test('turning «Закривати минулі дні» off lets past open-period days through', async () => {
+    const db = fakeDb({ settings: { enabled: false } });
+    assert.equal(await checkScheduleDayWritable(db, { date: '2026-11-03' }), null);
+});
+
+test('lockPayroll false skips only the advisory lock, not the period check', async () => {
+    const db = fakeDb({ lockedMonths: ['2026-12'] });
+    const refusal = await checkScheduleDayWritable(db, { date: '2026-12-20', lockPayroll: false });
+    assert.equal(refusal.code, SCHEDULE_PERIOD_LOCKED);
+    assert.equal(db.queries.some(query => /pg_advisory_xact_lock/.test(query.text)), false);
+});
+
+test('assert form throws an HrShiftPlanError with the refusal status', async () => {
+    await assert.rejects(
+        assertScheduleDayWritable(fakeDb(), { date: '2026-12-01' }),
+        err => err.name === 'HrShiftPlanError' && err.code === SCHEDULE_DAY_LOCKED && err.status === 409
+    );
+});
+
+test('settings save stores typed JSON and the state reports server today', async () => {
+    const db = fakeDb({ settings: { enabled: false } });
+    const saved = await saveScheduleDayLockSettings(db, { enabled: false, extra: 'ignored' }, 'tester');
+    assert.equal(saved.enabled, false);
+    assert.equal(saved.updatedBy, 'tester');
+    const insert = db.queries.find(query => /INSERT INTO settings/.test(query.text));
+    assert.equal(insert.params[0], 'schedule_day_lock');
+    assert.equal(JSON.parse(insert.params[1]).extra, undefined);
+    assert.deepEqual(await loadScheduleDayLockState(db), { enabled: false, today: '2026-12-17', grants: [] });
+});
+
+test('saveHrShiftDayPlan refuses a past day before it touches the shift row', async () => {
+    const db = fakeDb();
+    const guarded = {
+        queries: db.queries,
+        async query(sql, params) {
+            if (/FROM hr_shifts/.test(String(sql))) return { rows: [] };
+            return db.query(sql, params);
+        }
+    };
+    await assert.rejects(
+        saveHrShiftDayPlan(guarded, { staffId: 7, shiftDate: '2026-12-10', payload: { status: 'working' } }, {}),
+        err => err.code === SCHEDULE_DAY_LOCKED
+    );
+    assert.equal(db.queries.some(query => /FOR UPDATE/.test(query.text) && /hr_shifts/.test(query.text)), false);
+});
+
+test('mutateStaffScheduleEntry returns the refusal as a mutation result', async () => {
+    const result = await mutateStaffScheduleEntry(fakeDb(), {
+        staffId: 7, date: '2026-12-10', status: 'working', shiftStart: '10:00', shiftEnd: '18:00'
+    }, { staffValidation: { ok: true, staff: { id: 7 } } });
+    assert.equal(result.ok, false);
+    assert.equal(result.status, 409);
+    assert.equal(result.code, SCHEDULE_DAY_LOCKED);
+});
+
+test('every schedule writer goes through the shared guard', () => {
+    const segments = read('services', 'hrShiftSegments.js');
+    assert.match(segments, /require\('\.\/scheduleDayLock'\)/);
+    const mutations = read('services', 'staffScheduleMutations.js');
+    assert.match(mutations, /refuseLockedScheduleDay\(client, date, options\.actor\)/);
+    assert.match(mutations, /checkScheduleDayWritable\(client, \{\s*date, user: options\.actor\?\.user \|\| null, lockPayroll: false/);
+    const hr = read('routes', 'hr.js');
+    assert.equal((hr.match(/assertScheduleDayWritable\(client/g) || []).length, 2, 'shift delete and replace');
+    assert.equal((hr.match(/dayLockUser: req\.user/g) || []).length, 4, 'create, update, bulk, copy-week');
+    const staff = read('routes', 'staff.js');
+    assert.equal((staff.match(/await rejectLockedScheduleDay\(res, client, req, date,/g) || []).length, 2, 'replace and replacement-clear');
+});
+
+test('attendance writers and the nightly auto-close stay outside the schedule guard', () => {
+    for (const file of ['services/hr.js', 'services/hrAttendance.js', 'services/attendanceWriteLock.js']) {
+        assert.doesNotMatch(read(...file.split('/')), /scheduleDayLock|assertScheduleDayWritable|checkScheduleDayWritable/, file);
+    }
+    assert.doesNotMatch(read('services', 'hr.js'), /saveHrShiftDayPlan|mutateStaffScheduleEntry/);
+});

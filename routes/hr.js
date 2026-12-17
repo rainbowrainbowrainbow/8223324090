@@ -256,6 +256,7 @@ const {
     saveHrShiftDayPlan,
     validateHrShiftDayPlanProfessions
 } = require('../services/hrShiftSegments');
+const { assertScheduleDayWritable } = require('../services/scheduleDayLock');
 const {
     lockScheduleStaffRows,
     normalizeScheduleDate,
@@ -5954,7 +5955,8 @@ router.post('/shifts', requireHrManage, async (req, res) => {
             actor: req.user?.username || null,
             ipAddress: req.ip,
             auditSource: 'hr.shift.create',
-            requireExpectedUpdatedAt: true
+            requireExpectedUpdatedAt: true,
+            dayLockUser: req.user
         });
         await mirrorHrDayPlanToStaffSchedule(
             saved,
@@ -6041,7 +6043,8 @@ router.put('/shifts/:id', requireHrManage, async (req, res) => {
             actor: req.user?.username || null,
             ipAddress: req.ip,
             auditSource: 'hr.shift.update',
-            requireExpectedUpdatedAt: true
+            requireExpectedUpdatedAt: true,
+            dayLockUser: req.user
         });
         await mirrorHrDayPlanToStaffSchedule(
             saved,
@@ -6110,6 +6113,7 @@ router.delete('/shifts/:id', requireHrManage, async (req, res) => {
                 error: 'Зміна була оновлена паралельно; повторіть запит'
             });
         }
+        await assertScheduleDayWritable(client, { date: existing.rows[0].shift_date, user: req.user });
         const beforeDelete = await loadHrShiftDayPlan(client, { hrShiftId: req.params.id });
         await recordPaidRoleAuditEvents(client, {
             staffId: existing.rows[0].staff_id,
@@ -6174,6 +6178,7 @@ router.post('/shifts/:id/replace', requireHrManage, async (req, res) => {
             return res.status(409).json({ success: false, error: 'Зміна була оновлена паралельно; повторіть запит' });
         }
         const oldShift = loaded.shift;
+        await assertScheduleDayWritable(client, { date: oldShift.shift_date, user: req.user });
         const replacementValidation = await validateShiftWriteStaff(client, replacementStaffId, oldShift.shift_date, {
             forUpdate: false
         });
@@ -6362,6 +6367,7 @@ router.post('/shifts/bulk', requireHrManage, async (req, res) => {
                         ipAddress: req.ip,
                         auditSource: 'hr.shift.bulk',
                         ignoreExpectedUpdatedAt: true,
+                        dayLockUser: req.user,
                         professionCard: professionCardFromStaff(staffRow),
                         paidRoleValidationContext
                     });
@@ -6514,6 +6520,7 @@ router.post('/shifts/copy-week', requireHrManage, async (req, res) => {
                     ipAddress: req.ip,
                     auditSource: 'hr.shift.copy_week',
                     ignoreExpectedUpdatedAt: true,
+                    dayLockUser: req.user,
                     professionCard: professionCardFromStaff(staffRow),
                     paidRoleValidationContext
                 });

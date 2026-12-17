@@ -1941,6 +1941,14 @@ async function saveHrShiftDayPlan(client, input = {}, options = {}) {
     if (selector.hrShiftId && !observedShift) {
         fail('HR_SHIFT_NOT_FOUND', 'HR-зміну не знайдено', { hrShiftId: selector.hrShiftId }, 404);
     }
+    const guardedShiftDate = normalizeShiftDate(
+        observedShift?.shift_date ?? firstDefined(input.shiftDate, input.shift_date, input.date) ?? selector.shiftDate
+    );
+    if (guardedShiftDate && options.dayLockVerifiedDate !== guardedShiftDate) {
+        // Lazy: scheduleDayLock requires this module when it throws.
+        const { assertScheduleDayWritable } = require('./scheduleDayLock');
+        await assertScheduleDayWritable(client, { date: guardedShiftDate, user: options.dayLockUser || null });
+    }
     const expectedStaffId = Number(
         observedShift?.staff_id
         ?? firstDefined(input.staffId, input.staff_id)

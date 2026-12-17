@@ -1759,7 +1759,7 @@ describe('staff schedule safety guards', () => {
         assert.match(displayNameBlock, /staff\.display_name \|\| staff\.displayName \|\| staff\.name/);
         assert.match(workbookBlock, /data-schedule-export-staff-id=/);
         assert.match(workbookBlock, /data-schedule-export-department=/);
-        assert.match(workbookModelBlock, /grouping:\s*'canonical'/);
+        assert.match(workbookModelBlock, /grouping:\s*'membership'/);
         assert.match(workbookModelBlock, /scheduleStaffDisplayName\(emp\)/);
 
         assert.match(staffScheduleBrowserSmoke, /const STAFF_API_ROWS\s*=/);
@@ -1799,7 +1799,7 @@ describe('staff schedule safety guards', () => {
         assert.doesNotMatch(liveStaffScheduleSmoke, /qualification filters expose a shared animator\/reception staff member/);
     });
 
-    it('keeps category membership complete while All and export contain one canonical row per person', () => {
+    it('keeps category membership complete while All counts people and export follows the table rows (Г16)', () => {
         const api = loadStaffScheduleBehaviorApi();
         const common = {
             is_active: true,
@@ -1943,19 +1943,20 @@ describe('staff schedule safety guards', () => {
         const workbookRows = allWorkbookPayload.sheets.flatMap(sheet => sheet.rows);
         const workbookIds = workbookRows.map(row => Number(row.staffId));
         const printIds = exportedIds(allPrintHtml);
-        const expectedCanonicalPlacements = Object.entries(canonicalGrouped)
+        // Г16: the workbook and print follow the table, a row per department of a person's professions.
+        const expectedMembershipPlacements = Object.entries(allGrouped)
             .flatMap(([department, ids]) => ids.map(id => `${department}:${id}`))
             .sort();
-        assert.deepEqual(allWorkbookPayload.sheets.map(sheet => sheet.name), ['Reception', 'Admin', 'Cafe']);
+        assert.deepEqual(allWorkbookPayload.sheets.map(sheet => sheet.name), ['Animators', 'Trampoline', 'Reception', 'Admin', 'Cafe']);
         assert.deepEqual(
             workbookRows.map(row => `${row.department}:${Number(row.staffId)}`).sort(),
-            expectedCanonicalPlacements
+            expectedMembershipPlacements
         );
-        assert.deepEqual(exportedPlacements(allPrintHtml), expectedCanonicalPlacements);
+        assert.deepEqual(exportedPlacements(allPrintHtml), expectedMembershipPlacements);
         assert.equal(new Set(workbookIds).size, allVisibleIds.length, 'workbook contains the unique visible staff set');
         assert.equal(new Set(printIds).size, allVisibleIds.length, 'print contains the unique visible staff set');
-        assert.equal(workbookIds.length, allVisibleIds.length, 'All workbook contains one canonical row per person');
-        assert.equal(printIds.length, allVisibleIds.length, 'All print contains one canonical row per person');
+        assert.equal(workbookIds.length, expectedMembershipPlacements.length, 'All workbook has the same rows as the table');
+        assert.equal(printIds.length, expectedMembershipPlacements.length, 'All print has the same rows as the table');
 
         api.setState({ activeDept: 'reception', searchQuery: 'віталіна' });
         const receptionVisibleIds = Array.from(api.visibleStaffIds());
@@ -2601,7 +2602,8 @@ describe('staff schedule cell redesign (owner approval 2026-12-11)', () => {
         assert.match(cell.text, /11:00-20:00 · .* · ФР/);
         assert.match(cell.text, /Факт: \+47 хв · 11:47–20:00/);
         assert.equal(cell.attendanceTone, 'late');
-        assert.match(staffPage, /scheduleExportCell\(entry, StaffState\.shiftSubstitutionLabels\?\.\[[^\]]+\], \{ staffId: emp\.id, date: ds \}\)/);
+        assert.match(staffPage, /const labels = dayEntry && !entry \? \[\] : StaffState\.shiftSubstitutionLabels\?\.\[[^\]]+\];/);
+        assert.match(staffPage, /scheduleExportCell\(entry, labels, \{ staffId: emp\.id, date: ds \}\)/);
     });
 
     it('does not show a salaried worker\'s freelance shift twice in the same group (A-28)', () => {

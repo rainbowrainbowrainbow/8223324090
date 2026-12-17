@@ -5097,6 +5097,10 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
     margin-bottom: 7px;
 }
 
+.sch-plan-summary-rest {
+    display: contents;
+}
+
 .sch-plan-summary-metrics {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));

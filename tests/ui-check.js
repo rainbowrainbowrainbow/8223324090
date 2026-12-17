@@ -2239,7 +2239,7 @@ checkPage('staff.html', (doc, html) => {
         && staffPagesCss.includes('.staff-schedule-range-state')
         && staffPagesCss.includes('[data-schedule-state="loading"]')
         && staffPagesCss.includes('[data-schedule-state="error"]'));
-    check('Staff schedule keeps membership filters while All and export use one canonical row',
+    check('Staff schedule keeps membership filters; All counts people and export follows the table rows (Г16)',
         staffScheduleNormalizeStaffIdBlock.includes('Number(')
         && /Number\.is(?:SafeInteger|Integer|Finite)/.test(staffScheduleNormalizeStaffIdBlock)
         && staffScheduleUniqueStaffBlock.includes('normalizeScheduleStaffId')
@@ -2271,7 +2271,7 @@ checkPage('staff.html', (doc, html) => {
         && staffScheduleDisplayNameBlock.includes('staff.display_name || staff.displayName || staff.name')
         && staffScheduleWorkbookBlock.includes('data-schedule-export-staff-id=')
         && staffScheduleWorkbookBlock.includes('data-schedule-export-department=')
-        && staffScheduleWorkbookModelBlock.includes("grouping: 'canonical'")
+        && staffScheduleWorkbookModelBlock.includes("grouping: 'membership'")
         && staffScheduleWorkbookModelBlock.includes('scheduleStaffDisplayName(emp)')
         && staffScheduleBrowserSmokeCode.includes('const STAFF_API_ROWS =')
         && /secondary_professions:\s*\['reception',\s*'reception',\s*'animator'\]/.test(staffScheduleBrowserSmokeCode)

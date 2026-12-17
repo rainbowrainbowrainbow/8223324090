@@ -342,9 +342,13 @@ function activeOperationalStaffWhere(alias = 's', options = {}) {
 function activeScheduleStaffWhere(alias = 's', dateExpression = 'CURRENT_DATE', options = {}) {
     return scheduleableStaffWhere(alias, {
         dateExpression,
-        includeFreelance: options.includeFreelance === true
+        includeFreelance: options.includeFreelance === true,
+        scheduleVisibleOnly: options.scheduleVisibleOnly === true
     });
 }
+
+// Г29: schedule rows, hours and week copies skip people hidden with «Показувати в графіку».
+const SCHEDULE_VIEW = Object.freeze({ scheduleVisibleOnly: true });
 
 function activeOperationalStaffForDateWhere(alias = 's') {
     return activeScheduleStaffWhere(alias, 'CURRENT_DATE');
@@ -919,7 +923,7 @@ router.get('/schedule', requireStaffScheduleRead, async (req, res) => {
              LEFT JOIN hr_shifts hs ON hs.staff_id = ss.staff_id AND hs.shift_date::text = LEFT(ss.date::text, 10)
              LEFT JOIN staff original_staff ON original_staff.id = hs.original_staff_id
              WHERE ss.date >= $1 AND ss.date <= $2
-               AND (${activeScheduleStaffWhere('s', 'ss.date')}
+               AND (${activeScheduleStaffWhere('s', 'ss.date', SCHEDULE_VIEW)}
                     ${includeFreelanceReserve ? `OR (
                         s.hr_pool_status = 'reserve' AND NOT COALESCE(s.is_freelance, false)
                         AND EXISTS (SELECT 1 FROM hr_shift_segments block
@@ -940,7 +944,7 @@ router.get('/schedule', requireStaffScheduleRead, async (req, res) => {
                JOIN staff s ON s.id = participant.staff_id
               WHERE agreement.business_context = $3 AND agreement.source_type = 'hr_shift'
                 AND agreement.state IN ('active', 'completed') AND participant.work_date BETWEEN $1::date AND $2::date
-                AND ${activeScheduleStaffWhere('s', 'participant.work_date')}
+                AND ${activeScheduleStaffWhere('s', 'participant.work_date', SCHEDULE_VIEW)}
               ORDER BY participant.work_date, agreement.id`,
             [from, to, DEFAULT_BUSINESS_CONTEXT]
         );
@@ -1822,7 +1826,7 @@ router.post('/schedule/copy-week', requireAction('hr.schedule.manage'), async (r
         // Fetch source week schedule
         let sql = `SELECT ss.*, ss.date::text AS date FROM staff_schedule ss JOIN staff s ON s.id = ss.staff_id
                     WHERE ss.date >= $1 AND ss.date <= $2
-                      AND ${activeScheduleStaffWhere('s', 'ss.date')}`;
+                      AND ${activeScheduleStaffWhere('s', 'ss.date', SCHEDULE_VIEW)}`;
         const params = [fromDates[0], fromDates[6]];
         if (staffIds.length) {
             params.push(staffIds);
@@ -2080,7 +2084,7 @@ router.get('/schedule/hours', requireStaffScheduleRead, async (req, res) => {
                ON hs.staff_id = ss.staff_id
               AND hs.shift_date::text = LEFT(ss.date::text, 10)
              WHERE ss.date >= $1 AND ss.date <= $2
-               AND ${activeScheduleStaffWhere('s', 'ss.date')}
+               AND ${activeScheduleStaffWhere('s', 'ss.date', SCHEDULE_VIEW)}
              ORDER BY s.department, s.name`,
             [from, to]
         );
@@ -2413,6 +2417,7 @@ router.get('/', async (req, res) => {
             staff.color,
             staff.is_active,
             staff.is_freelance,
+            COALESCE(staff.show_in_schedule, true) AS show_in_schedule,
             COALESCE(staff.hr_pool_status, 'core') AS hr_pool_status,
             (EXISTS(SELECT 1 FROM staff_face_descriptors sfd WHERE sfd.staff_id = staff.id)) AS has_face_descriptor,
             (EXISTS(SELECT 1 FROM employee_profiles ep WHERE ep.staff_id = staff.id AND ep.is_active = true)) AS has_account,

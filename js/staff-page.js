@@ -540,6 +540,8 @@ function isScheduleableStaffForUi(staff = {}, date = '') {
     if (!staffUiBoolean(staff.is_active ?? staff.isActive, true)) return false;
     if (staffPoolStatusForSchedule(staff) !== 'core') return false;
     if (staffUiBoolean(staff.is_freelance ?? staff.isFreelance, false)) return false;
+    // Г29: «Показувати в графіку» off in the person card hides the row and its counts.
+    if (!staffUiBoolean(staff.show_in_schedule ?? staff.showInSchedule, true)) return false;
     const targetDate = staffUiDate(date) || todayStr();
     const terminationDate = staffUiDate(staff.termination_date || staff.terminationDate);
     if (terminationDate && targetDate && terminationDate <= targetDate) return false;

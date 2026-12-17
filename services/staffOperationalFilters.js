@@ -26,12 +26,21 @@ function activeStaffWhere(alias = 's', options = {}) {
     return clauses.join('\n        AND ');
 }
 
+// Г29: the card switch «Показувати в графіку». Only schedule views opt in;
+// payroll, attendance and booking checks keep counting the person.
+function scheduleVisibleStaffWhere(alias = 's') {
+    return `COALESCE(${normalizeAlias(alias)}.show_in_schedule, true) = true`;
+}
+
 function scheduleableStaffWhere(alias = 's', options = {}) {
-    return activeStaffWhere(alias, {
+    const where = activeStaffWhere(alias, {
         ...options,
         poolMode: 'core',
         includeFreelance: options.includeFreelance === true
     });
+    return options.scheduleVisibleOnly === true
+        ? `${where}\n        AND ${scheduleVisibleStaffWhere(alias)}`
+        : where;
 }
 
 function reserveFreelanceOnDateWhere(alias, dateExpression) {
@@ -215,6 +224,7 @@ module.exports = {
     reserveFreelanceOnDateWhere,
     scheduleableStaffErrorPayload,
     scheduleableStaffWhere,
+    scheduleVisibleStaffWhere,
     terminationDateWhere,
     validateStaffScheduleabilityCardForDate,
     validateStaffScheduleableForDate

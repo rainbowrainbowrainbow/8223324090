@@ -51,8 +51,9 @@ describe('message menu on touch screens', () => {
 
 describe('failed sends', () => {
     it('keeps failed messages with a retry instead of losing them', () => {
-        assert.match(chatPage, /function _markMessageFailed\(el, channelId, msgData\)/);
+        assert.match(chatPage, /function _markMessageFailed\(el, entry\)/);
         assert.match(chatPage, /Не надіслано/);
-        assert.match(chatPage, /_markMessageFailed\(failedEl, queue\[i\]\.channelId, queue\[i\]\.data\)/);
+        assert.match(chatPage, /_markMessageFailed\(el, entry\)/);
+        assert.match(chatPage, /_retryOutboxEntry\(clientMessageId\)/);
     });
 });

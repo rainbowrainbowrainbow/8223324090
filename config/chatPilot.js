@@ -23,14 +23,16 @@
 
 const PILOT_FOR_EVERYONE = false;
 
-// Logins (users.username), compared case-insensitively. QA test accounts only until
-// the owner names real pilot users.
+// Logins (users.username), compared trimmed and case-insensitively.
 const PILOT_LOGINS = Object.freeze([
+    // QA test accounts (the *_USER values of the local QA secrets file).
     'codex_verifier',
+    'codex.qa',
     'test.manager',
     'test.animator',
     'test.accountant',
     'test.admin'
+    // Owner's pilot staff: their own logins are added here in a one-line follow-up.
 ]);
 
 const CHAT_PILOT_FEATURES = Object.freeze([
@@ -44,7 +46,7 @@ const CHAT_PILOT_FEATURES = Object.freeze([
     'offlineHistory'
 ]);
 
-const pilotLoginSet = new Set(PILOT_LOGINS.map((login) => login.toLowerCase()));
+const pilotLoginSet = new Set(PILOT_LOGINS.map((login) => login.trim().toLowerCase()));
 
 function isChatPilotUser(user) {
     if (PILOT_FOR_EVERYONE) return true;

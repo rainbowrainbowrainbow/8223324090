@@ -1562,6 +1562,19 @@ function addMinutesToTime(time, minutes) {
     return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
+// One lateness text for every screen (Г27): under an hour «+N хв» (plus: true) or «N хв»,
+// from an hour «8 год 4 хв». compact: true is for small grid cells: «+N» under an hour.
+function formatLatenessMinutes(value, options = {}) {
+    const minutes = Math.round(Number(value));
+    if (!Number.isFinite(minutes) || minutes <= 0) return '';
+    if (minutes < 60) return `${options.plus || options.compact ? '+' : ''}${minutes}${options.compact ? '' : ' хв'}`;
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    return rest ? `${hours} год ${rest} хв` : `${hours} год`;
+}
+
+window.formatLatenessMinutes = formatLatenessMinutes;
+
 // ==========================================
 // FOCUS TRAP FOR MODALS (#21)
 // ==========================================

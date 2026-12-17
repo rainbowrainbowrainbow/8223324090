@@ -4181,7 +4181,7 @@ function scheduleAttendanceFactText(details = {}) {
     const arrival = details.actualArrival ? scheduleAttendanceFormatTime(details.actualArrival) : '';
     const leave = details.actualLeave ? scheduleAttendanceFormatTime(details.actualLeave) : '';
     const plannedStart = details.plannedStart ? String(details.plannedStart).slice(0, 5) : '';
-    const late = details.isLate ? `+${details.lateMinutes} хв` : '';
+    const late = details.isLate ? formatLatenessMinutes(details.lateMinutes, { plus: true }) : '';
     const range = arrival && leave ? `${arrival}–${leave}` : '';
     switch (details.status) {
         case 'planned':
@@ -4215,7 +4215,7 @@ function scheduleAttendanceFactText(details = {}) {
 
 // One or two glyphs for the 31-day overview, where a day column is ~30 px wide.
 function scheduleAttendanceMiniText(details = {}) {
-    if (details.isLate && ['late', 'left_early'].includes(details.status)) return `+${details.lateMinutes}`;
+    if (details.isLate && ['late', 'left_early'].includes(details.status)) return formatLatenessMinutes(details.lateMinutes, { compact: true });
     return {
         planned: '·', checked_in: '✓', completed: '✓', on_break: '‖', left_early: '↓',
         open_past: '!', absent: '✕', excused: 'П', manual_review: '?'
@@ -4294,7 +4294,7 @@ function scheduleAttendanceTooltip(details = {}, entry = null) {
         arrival ? `Прихід: ${arrival}` : '',
         leave ? `Вихід: ${leave}` : '',
         details.onBreak && details.breakStartedAt ? `Перерва з ${scheduleAttendanceFormatTime(details.breakStartedAt)}` : '',
-        details.isLate ? `Запізнення ${details.lateMinutes} хв` : '',
+        details.isLate && details.lateMinutes > 0 ? `Запізнення ${formatLatenessMinutes(details.lateMinutes)}` : '',
         details.isEarlyLeave && details.earlyLeaveMinutes ? `Ранній вихід ${details.earlyLeaveMinutes} хв` : '',
         details.overtimeMinutes ? `Понаднормово ${formatScheduleMinutes(details.overtimeMinutes)}` : '',
         details.actualMinutes > 0 ? `Відпрацьовано ${formatScheduleMinutes(details.actualMinutes)}` : '',
@@ -6289,7 +6289,7 @@ function scheduleDayListPersonStatus(staff, date, reserve) {
     const leave = details.actualLeave ? scheduleAttendanceFormatTime(details.actualLeave) : '';
     const facts = [];
     if (arrival) facts.push(`прихід ${arrival}`);
-    if (details.lateMinutes > SCHEDULE_ATTENDANCE_LATE_GRACE_MINUTES) facts.push(`запізн. +${details.lateMinutes} хв`);
+    if (details.lateMinutes > SCHEDULE_ATTENDANCE_LATE_GRACE_MINUTES) facts.push(`запізн. ${formatLatenessMinutes(details.lateMinutes, { plus: true })}`);
     if (leave) facts.push(`пішов ${leave}`);
     if (!arrival && details.status === 'absent' && details.plannedStart) facts.push(`не прийшов з ${String(details.plannedStart).slice(0, 5)}`);
     return { ...details, label, facts };

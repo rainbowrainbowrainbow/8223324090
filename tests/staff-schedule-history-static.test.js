@@ -1391,7 +1391,7 @@ describe('staff schedule safety guards', () => {
         // Redesign 2026-12-11 (A-1, A-3): one Ukrainian fact line with lateness next to the plan.
         assert.match(staffPage, /function scheduleAttendanceFactText/);
         assert.match(staffPage, /const range = arrival && leave \? `\$\{arrival\}–\$\{leave\}` : ''/);
-        assert.match(staffPage, /const late = details\.isLate \? `\+\$\{details\.lateMinutes\} хв` : ''/);
+        assert.match(staffPage, /const late = details\.isLate \? formatLatenessMinutes\(details\.lateMinutes, \{ plus: true \}\) : ''/);
         assert.doesNotMatch(renderEmpRowBlock, /attendanceClass|has-attendance-/);
         assert.match(staffPage, /postAttendanceAction\(action, staffId\)/);
         assert.match(staffPage, /\/api\/hr\/clock-in/);

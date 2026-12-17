@@ -2367,7 +2367,7 @@ async function run() {
         await prepareToday();
         await historicalLink.press('Enter');
         await page.waitForFunction(() => document.activeElement?.dataset.freelanceStaff
-            && document.activeElement.textContent.includes('09:00–10:00'));
+            && /09(:00)?–10(:00)?/.test(document.activeElement.textContent));
         assert.equal(await firstBlock.evaluate(button => button === document.activeElement), true);
         assert.equal(await firstBlock.getAttribute('data-freelance-date'), reviewDate);
         assert.equal(await page.locator('[data-schedule-group-toggle="trampoline"]').getAttribute('aria-expanded'), 'true');

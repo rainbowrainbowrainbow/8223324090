@@ -352,7 +352,11 @@ test('quick «Додати зміну» dialog: template chips, «гг:хх» pl
     assert.match(shell, /data-quick-block hidden/);
     assert.match(shell, /data-quick-night-hint aria-live="polite" hidden/);
     assert.match(page, /chip\('Вихідний', 'одразу зберегти'/);
-    assert.match(page, /chip\('Інше…', 'свій час нижче'/);
+    assert.match(page, /chip\('Інше…', 'свій час'/);
+    // Г9: no autofocus on the start field; time fields stay hidden until «Інше…».
+    assert.doesNotMatch(page, /form\.elements\.shiftStart\.focus\(\);/);
+    assert.match(page, /setTimeFieldsHidden\(mode\.value === 'regular'\)/);
+    assert.match(shell, /data-quick-time-fields/);
     assert.match(page, /Блок \$\{position \+ 1\} з \$\{daySegments\.length\}/);
     assert.match(page, /saveScheduleEntry\(staff\.id, date, null, null, 'dayoff'/);
 
@@ -368,6 +372,8 @@ test('quick «Додати зміну» dialog: template chips, «гг:хх» pl
         normalizeScheduleStatus: status => status,
         schedulePlanIsWorkingStatus: status => ['working', 'remote'].includes(status),
         scheduleSegmentTimeLabel: segment => `${segment.shiftStart}–${segment.shiftEnd}`,
+        scheduleShortTimeRange: (start, end) => (start.endsWith(':00') && end.endsWith(':00')
+            ? `${start.slice(0, 2)}–${end.slice(0, 2)}` : `${start}–${end}`),
         scheduleStaffDisplayName: staff => staff.name,
         scheduleShiftPreferenceDayType: date => (new Date(`${date}T00:00:00`).getDay() % 6 === 0 ? 'weekend' : 'weekday'),
         scheduleShiftPreferencesForProfession: () => [
@@ -383,8 +389,11 @@ test('quick «Додати зміну» dialog: template chips, «гг:хх» pl
         'Зміну збережено · Шарлай Сергій · 22:00–06:00');
     assert.equal(helpers.scheduleSavedToastText(person, 'dayoff'), 'Зміну збережено · Шарлай Сергій · Вихідний');
     const weekend = helpers.scheduleTypicalShiftChoices([], 'admin', '2026-12-19');
-    assert.deepEqual(Array.from(weekend, choice => `${choice.startTime}–${choice.endTime} ${choice.hint}`),
-        ['09:00–20:00 звичайна СБ-НД', '11:00–20:00 типова ПН-ПТ']);
+    assert.deepEqual(Array.from(weekend, choice => `${choice.label} ${choice.tag} ${choice.hint}`),
+        ['09–20 типова одразу зберегти', '11–20 ПН-ПТ одразу зберегти']);
+    const weekday = helpers.scheduleTypicalShiftChoices([], 'admin', '2026-12-17');
+    assert.equal(weekday[0].typical, true);
+    assert.equal(weekday[0].label, '11–20');
     // One toast format for the quick dialog and «План дня».
     assert.doesNotMatch(page, /showNotification\('Зміну збережено · ' \+/);
     assert.match(page, /: scheduleSavedToastText\(worker, status, showTime \? validation\.segments : \[\]\)/);

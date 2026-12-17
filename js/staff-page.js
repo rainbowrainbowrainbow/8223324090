@@ -5506,7 +5506,11 @@ function scheduleTypicalShiftChoices(preferences = [], professionKey = '', date 
     }).map(row => ({
         startTime: row.startTime,
         endTime: row.endTime,
-        hint: `${row.source === 'saved' ? 'типова' : 'звичайна'} ${SCHEDULE_SHIFT_PREFERENCE_DAY_LABELS[row.dayType] || ''}`.trim()
+        label: scheduleShortTimeRange(row.startTime, row.endTime),
+        // The shift for this day's type is «типова»; the other day type keeps its day label.
+        tag: row.dayType === dayType ? 'типова' : (SCHEDULE_SHIFT_PREFERENCE_DAY_LABELS[row.dayType] || ''),
+        typical: row.dayType === dayType,
+        hint: 'одразу зберегти'
     }));
 }
 
@@ -5564,6 +5568,11 @@ async function chooseFreelanceStaff(button, fixed = null) {
     let quickStatus = '';
     const { shiftStart: startInput, shiftEnd: endInput } = form.elements;
     const nightHint = form.querySelector('[data-quick-night-hint]');
+    const timeFields = [form.querySelector('[data-quick-time-fields]'), form.querySelector('#scheduleQuickTimeHint')];
+    const setTimeFieldsHidden = hidden => {
+        for (const field of timeFields) field.hidden = hidden;
+    };
+    setTimeFieldsHidden(false);
     const blockHint = form.querySelector('[data-quick-block]');
     const templates = form.querySelector('[data-quick-templates]');
     blockHint.hidden = templates.hidden = true;
@@ -5821,6 +5830,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
         quickStatus = '';
         const shiftStart = normalizeSchedulePlanTimeInput(startInput);
         const shiftEnd = normalizeSchedulePlanTimeInput(endInput);
+        if (!dayOff && !(shiftStart && shiftEnd)) setTimeFieldsHidden(false);
         for (const [input, time] of dayOff ? [] : [[startInput, shiftStart], [endInput, shiftEnd]]) {
             input.setCustomValidity(time ? '' : 'Вкажіть час у 24-годинному форматі, наприклад 18:30.');
             if (!input.reportValidity()) return;
@@ -5993,22 +6003,30 @@ async function chooseFreelanceStaff(button, fixed = null) {
     dialog.showModal();
     if (pinned) {
         if (original?.professionKey) form.elements.profession.value = original.professionKey;
-        form.elements.shiftStart.focus();
+        // No autofocus on the time field: on a phone it opens the keyboard over the one-tap chips.
+        dialog.querySelector('h2').focus({ preventScroll: true });
         if (!original && !pinned.isReserve) {
+            setTimeFieldsHidden(mode.value === 'regular');
             // One-tap templates: «Вихідний», the person's typical shifts, «Інше…» for custom hours.
             const renderTemplates = (preferences = null) => {
                 if (mode.value !== 'regular') return;
                 const role = form.elements.profession.value || pinned.professionKey;
-                const chip = (label, hint, onClick, className = '') => {
+                const chip = (label, hint, onClick, className = '', tag = '') => {
                     const chipButton = document.createElement('button');
                     chipButton.type = 'button';
                     chipButton.className = ('schedule-quick-template ' + className).trim();
                     const main = document.createElement('strong');
                     main.textContent = label;
+                    if (tag) {
+                        const tagLabel = document.createElement('span');
+                        tagLabel.className = 'schedule-quick-template-tag';
+                        tagLabel.textContent = tag;
+                        main.append(' ', tagLabel);
+                    }
                     const small = document.createElement('small');
                     small.textContent = hint;
                     chipButton.append(main, small);
-                    chipButton.setAttribute('aria-label', `${label}, ${hint}`);
+                    chipButton.setAttribute('aria-label', [label, tag, hint].filter(Boolean).join(', '));
                     chipButton.onclick = () => {
                         if (!saving) onClick();
                     };
@@ -6023,15 +6041,16 @@ async function chooseFreelanceStaff(button, fixed = null) {
                     }, 'is-dayoff'));
                 }
                 for (const choice of preferences ? scheduleTypicalShiftChoices(preferences, role, fixedDate) : []) {
-                    chips.push(chip(`${choice.startTime}–${choice.endTime}`, choice.hint, () => {
+                    chips.push(chip(choice.label, choice.hint, () => {
                         startInput.value = choice.startTime;
                         endInput.value = choice.endTime;
                         hoursEdited = true;
                         updateNightHint();
                         quickSubmit();
-                    }));
+                    }, choice.typical ? 'is-typical' : '', choice.tag));
                 }
-                chips.push(chip('Інше…', 'свій час нижче', () => {
+                chips.push(chip('Інше…', 'свій час', () => {
+                    setTimeFieldsHidden(false);
                     startInput.focus();
                     startInput.select?.();
                 }, 'is-custom'));
@@ -9349,14 +9368,14 @@ function renderScheduleShiftPreferencePanel(preferences = [], options = {}) {
     panel.innerHTML = `
         <div class="sch-shift-preferences-head">
             <strong>Типові зміни з картки</strong>
-            <span>${escapeHtml(professionLabel(professionKey))} · ${usesFallback ? 'є fallback' : 'збережено'}</span>
+            <span>${escapeHtml(professionLabel(professionKey))} · ${usesFallback ? 'типові години професії' : 'збережено'}</span>
         </div>
         <div class="sch-shift-preference-options">
             ${current.map(row => `
                 <button type="button" class="sch-shift-preference-option ${row.dayType === activeDayType ? 'is-recommended' : ''}" data-shift-pref-day="${escapeHtml(row.dayType)}" data-shift-pref-start="${escapeHtml(row.startTime)}" data-shift-pref-end="${escapeHtml(row.endTime)}" data-shift-pref-source="${escapeHtml(row.source)}" aria-pressed="${row.dayType === activeDayType ? 'true' : 'false'}" ${StaffState.canManageSchedule ? '' : 'disabled'}>
                     <strong>${escapeHtml(SCHEDULE_SHIFT_PREFERENCE_DAY_LABELS[row.dayType] || row.dayType)}</strong>
                     <span>${escapeHtml(row.startTime)}-${escapeHtml(row.endTime)}</span>
-                    <small>${row.source === 'fallback' ? 'Fallback' : 'Збережено'}</small>
+                    <small>${row.source === 'fallback' ? 'Типова' : 'Збережено'}</small>
                 </button>
             `).join('')}
         </div>

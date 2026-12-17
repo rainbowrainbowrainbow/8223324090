@@ -205,7 +205,7 @@
                     </form>
                 </dialog>
                 <dialog id="scheduleFreelanceStaffDialog" class="schedule-freelance-dialog" aria-labelledby="scheduleFreelanceStaffTitle">
-                    <h2 id="scheduleFreelanceStaffTitle">Додати зміну</h2>
+                    <h2 id="scheduleFreelanceStaffTitle" tabindex="-1">Додати зміну</h2>
                     <p class="schedule-freelance-dialog-context" data-freelance-date-label></p>
                     <form aria-labelledby="scheduleFreelanceStaffTitle">
                         <div class="form-group" data-freelance-date-field hidden>
@@ -215,7 +215,7 @@
                         </div>
                         <p class="schedule-quick-block" data-quick-block hidden></p>
                         <div class="schedule-quick-templates" data-quick-templates role="group" aria-label="Швидкий вибір — зберігає одним натиском" hidden></div>
-                        <div class="schedule-shift-fields">
+                        <div class="schedule-shift-fields" data-quick-time-fields>
                             <input type="hidden" name="workMode" value="regular">
                             <label>Початок<input type="text" inputmode="numeric" placeholder="гг:хх" autocomplete="off" spellcheck="false" data-plan-time name="shiftStart" aria-describedby="scheduleQuickTimeHint" required></label>
                             <label>Завершення<input type="text" inputmode="numeric" placeholder="гг:хх" autocomplete="off" spellcheck="false" data-plan-time name="shiftEnd" aria-describedby="scheduleQuickTimeHint" required></label>

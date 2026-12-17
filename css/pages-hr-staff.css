@@ -8072,6 +8072,10 @@ body.dark-mode #scheduleWrapper .schedule-table tbody tr.is-schedule-focus td.to
 .schedule-quick-template strong { font-variant-numeric: tabular-nums; }
 .schedule-quick-template small { color: var(--gray-600); font-size: .8125rem; }
 .schedule-quick-template.is-dayoff { border-style: dashed; }
+.schedule-quick-template.is-typical { border-color: var(--primary); }
+.schedule-quick-template-tag { margin-inline-start: .25rem; color: var(--primary); font-size: .75rem; font-weight: 600; }
+#scheduleQuickTimeHint[hidden] { display: none; }
+#scheduleFreelanceStaffTitle:focus { outline: none; }
 .schedule-quick-template:hover, .schedule-quick-template:focus-visible { border-color: var(--primary); }
 .schedule-quick-template:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .schedule-quick-block { margin: 0 0 .75rem; padding: .5rem .75rem; border-radius: var(--radius-sm, 8px); background: var(--gray-50, #f8fafc); color: var(--gray-700); }

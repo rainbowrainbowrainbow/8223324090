@@ -83,6 +83,7 @@ const StaffState = {
     scheduleRawEntries: [], // raw rows for health duplicate/overlap checks
     shiftSubstitutionLabels: {},
     typicalPlans: {},    // { staffId: { professionKey, weekday?, weekend? } } — Г24 pale typical plan
+    shiftTemplates: {},  // { professionKey: [{ id, name, start, end, weekdays }] } — Г13 «Кастомна зміна»
     attendance: {},      // { staffId_date: payroll-ready hr_time_records/staff_checkins row }
     attendanceSummary: null,
     attendanceUnavailable: false,
@@ -3918,6 +3919,7 @@ async function fetchSchedule(from, to, options = {}) {
             scheduleRawEntries,
             shiftSubstitutionLabels,
             typicalPlans: parsed.data.typicalPlans && typeof parsed.data.typicalPlans === 'object' ? parsed.data.typicalPlans : {},
+            shiftTemplates: parsed.data.shiftTemplates && typeof parsed.data.shiftTemplates === 'object' ? parsed.data.shiftTemplates : {},
             displayGroups: normalizeScheduleDisplayGroups(
                 parsed.data.displayGroups || parsed.data.display_groups || StaffState.displayGroups
             ),
@@ -5609,6 +5611,71 @@ function scheduleTypicalShiftChoices(preferences = [], professionKey = '', date 
     }));
 }
 
+// Г13: ISO weekday (1 = Monday … 7 = Sunday) of a YYYY-MM-DD date; 0 when the date is unknown.
+function scheduleIsoWeekday(date = '') {
+    const parsed = parseScheduleDateInput(date);
+    return parsed ? (parsed.getDay() || 7) : 0;
+}
+
+// Г13: the profession's named shift templates that apply on the date's weekday.
+function scheduleShiftTemplatesForCell(professionKey = '', date = '') {
+    const key = normalizeProfessionKey(professionKey);
+    const list = key && Array.isArray(StaffState.shiftTemplates?.[key]) ? StaffState.shiftTemplates[key] : [];
+    const weekday = scheduleIsoWeekday(date);
+    return list.filter(template => template?.start && template?.end && (!weekday
+        || !Array.isArray(template.weekdays) || !template.weekdays.length || template.weekdays.includes(weekday)));
+}
+
+// Г13: several templates open a small chooser under the chips (a bottom sheet on a phone, see CSS).
+function openScheduleTemplateMenu(anchor, templates, onPick) {
+    const container = anchor.closest('[data-quick-templates]');
+    if (!container) return;
+    container.querySelector('.schedule-template-menu')?.remove();
+    const menu = document.createElement('div');
+    menu.className = 'schedule-template-menu';
+    menu.setAttribute('role', 'group');
+    menu.setAttribute('aria-label', 'Кастомна зміна');
+    const title = document.createElement('p');
+    title.className = 'schedule-template-menu-title';
+    title.textContent = 'Кастомна зміна';
+    menu.append(title);
+    const close = (focusAnchor = true) => {
+        menu.remove();
+        anchor.setAttribute('aria-expanded', 'false');
+        if (focusAnchor && anchor.isConnected) anchor.focus();
+    };
+    for (const template of templates) {
+        const option = document.createElement('button');
+        option.type = 'button';
+        option.className = 'schedule-template-option';
+        const name = document.createElement('strong');
+        name.textContent = template.name;
+        const time = document.createElement('span');
+        time.textContent = scheduleShortTimeRange(template.start, template.end);
+        option.append(name, time);
+        option.onclick = () => {
+            close(false);
+            onPick(template);
+        };
+        menu.append(option);
+    }
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'btn btn-secondary schedule-template-menu-cancel';
+    cancel.textContent = 'Скасувати';
+    cancel.onclick = () => close();
+    menu.append(cancel);
+    menu.onkeydown = event => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+    };
+    container.append(menu);
+    anchor.setAttribute('aria-expanded', 'true');
+    menu.querySelector('.schedule-template-option')?.focus();
+}
+
 async function chooseFreelanceStaff(button, fixed = null) {
     if (!scheduleRangeDataReady() || !StaffState.canManageSchedule) return;
     const dialog = document.getElementById('scheduleFreelanceStaffDialog');
@@ -5766,6 +5833,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
         }
     }
     updateNightHint();
+    let prefilledFor = '';
     const updateSelection = () => {
         const candidate = selectedCandidate();
         const profession = form.elements.profession;
@@ -5782,7 +5850,22 @@ async function chooseFreelanceStaff(button, fixed = null) {
         const segments = candidate ? scheduleEntrySegmentsForUi(currentEntry(candidate), candidate.professionKey) : [];
         existing.textContent = candidate ? (segments.length ? 'У графіку: ' + segments.map(scheduleSegmentTimeLabel).join(', ') : 'На цей день виходів ще немає.') : '';
         submitButton.disabled = saving || !candidate;
+        // Г13: the header «Додати зміну» fills in the person's typical shift once they are picked.
+        if (!pinned && candidate && !candidate.isReserve && !original && !hoursEdited && mode.value === 'regular') {
+            const prefillKey = `${selectedValue}:${profession.value}:${dateInput.value}`;
+            if (prefillKey !== prefilledFor) {
+                prefilledFor = prefillKey;
+                const typical = scheduleTypicalPlanForCell(candidate.staff.id, dateInput.value,
+                    profession.value || candidate.professionKey);
+                if (typical) {
+                    startInput.value = typical.startTime;
+                    endInput.value = typical.endTime;
+                    updateNightHint();
+                }
+            }
+        }
     };
+    if (!pinned) form.elements.profession.onchange = updateSelection;
     dateInput.onchange = () => { validateDate(); updateSelection(); };
     const groups = [];
     const coreGroup = { label: department ? 'Основна команда · ' + scheduleDisplayDepartmentLabel(department) : 'Основна команда', options: [] };
@@ -6177,15 +6260,39 @@ async function chooseFreelanceStaff(button, fixed = null) {
                 const offGroup = document.createElement('span');
                 offGroup.className = 'schedule-quick-off';
                 offGroup.append(offChip, offTypeSelect);
-                chips.push(offGroup);
+                const applyHours = (shiftStart, shiftEnd) => {
+                    startInput.value = shiftStart;
+                    endInput.value = shiftEnd;
+                    hoursEdited = true;
+                    updateNightHint();
+                    quickSubmit();
+                };
+                // The person's typical shift comes first: one tap saves it (Г13).
                 for (const choice of preferences ? scheduleTypicalShiftChoices(preferences, role, fixedDate) : []) {
-                    chips.push(chip(choice.label, choice.hint, () => {
-                        startInput.value = choice.startTime;
-                        endInput.value = choice.endTime;
-                        hoursEdited = true;
-                        updateNightHint();
-                        quickSubmit();
-                    }, choice.typical ? 'is-typical' : '', choice.tag));
+                    chips.push(chip(choice.label, choice.hint, () => applyHours(choice.startTime, choice.endTime),
+                        choice.typical ? 'is-typical' : '', choice.tag));
+                }
+                chips.push(offGroup);
+                // Г13: the profession's other named shifts. One applies at once; several open a chooser.
+                const shiftTemplates = scheduleShiftTemplatesForCell(role, fixedDate);
+                if (shiftTemplates.length) {
+                    const only = shiftTemplates.length === 1 ? shiftTemplates[0] : null;
+                    const pick = template => applyHours(template.start, template.end);
+                    const customChip = chip('Кастомна зміна', only
+                        ? `${only.name} · ${scheduleShortTimeRange(only.start, only.end)}`
+                        : `${shiftTemplates.length} ${scheduleUkPlural(shiftTemplates.length, 'шаблон', 'шаблони', 'шаблонів')}`,
+                    () => {
+                        if (only) pick(only);
+                        else if (customChip.getAttribute('aria-expanded') === 'true') {
+                            templates.querySelector('.schedule-template-menu')?.remove();
+                            customChip.setAttribute('aria-expanded', 'false');
+                        } else openScheduleTemplateMenu(customChip, shiftTemplates, pick);
+                    }, 'is-template');
+                    if (!only) {
+                        customChip.setAttribute('aria-haspopup', 'true');
+                        customChip.setAttribute('aria-expanded', 'false');
+                    }
+                    chips.push(customChip);
                 }
                 chips.push(chip('Інше…', 'свій час', () => {
                     setTimeFieldsHidden(false);
@@ -10678,6 +10785,7 @@ async function goToScheduleRange(startValue, endValue, mode = 'custom', options 
         StaffState.scheduleRawEntries = scheduleResult.scheduleRawEntries;
         StaffState.shiftSubstitutionLabels = scheduleResult.shiftSubstitutionLabels;
         StaffState.typicalPlans = scheduleResult.typicalPlans || {};
+        StaffState.shiftTemplates = scheduleResult.shiftTemplates || {};
         StaffState.displayGroups = scheduleResult.displayGroups;
         StaffState.scheduleCategoryContract = scheduleResult.scheduleCategoryContract;
         StaffState.attendance = attendanceResult.attendance;
@@ -12795,7 +12903,7 @@ function clearStaffScheduleAccessState() {
     closeLinkModal();
     Object.assign(StaffState, {
         staff: [], professions: [], departments: {}, displayGroups: [], scheduleCategoryContract: null,
-        schedule: {}, freelanceReserveSchedule: {}, scheduleRawEntries: [], shiftSubstitutionLabels: {}, typicalPlans: {}, scheduleLoadedRange: null, attendance: {}, attendanceSummary: null,
+        schedule: {}, freelanceReserveSchedule: {}, scheduleRawEntries: [], shiftSubstitutionLabels: {}, typicalPlans: {}, shiftTemplates: {}, scheduleLoadedRange: null, attendance: {}, attendanceSummary: null,
         attendanceUnavailable: true, hoursData: null, scheduleHistory: {}, shiftPreferences: {},
         linkData: [], linkStats: null, allUsers: [],
         staffingForecast: null, staffingForecastBookings: {}, staffingForecastAvailable: false,

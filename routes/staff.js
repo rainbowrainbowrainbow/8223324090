@@ -68,6 +68,7 @@ const {
     loadAssignedStaffProfessionKeys,
     loadPrimaryStaffShiftPreferencesBulk
 } = require('../services/professions');
+const { loadActiveShiftTemplatesByProfession } = require('../services/professionShiftTemplates');
 const { hasCurrentParkScheduleMembership } = require('../services/parkStaffScheduleAccess');
 const { loadParkProfessionDepartmentOverrides, applyParkProfessionDepartment } = require('../services/parkProfessionDepartments');
 const {
@@ -956,10 +957,18 @@ router.get('/schedule', requireStaffScheduleRead, async (req, res) => {
         } catch (err) {
             log.warn('GET /staff/schedule typical plans unavailable', { error: err.message });
         }
+        // Г13: named shift templates per profession, offered under «Кастомна зміна» in the cell dialog.
+        let shiftTemplates = {};
+        try {
+            shiftTemplates = await loadActiveShiftTemplatesByProfession(pool);
+        } catch (err) {
+            log.warn('GET /staff/schedule shift templates unavailable', { error: err.message });
+        }
         res.json({
             success: true,
             data: rows,
             typicalPlans,
+            shiftTemplates,
             shiftSubstitutions: shiftSubstitutions.rows,
             displayGroups: listStaffDisplayGroups(),
             scheduleCategoryContract: listStaffScheduleCategoryContract()

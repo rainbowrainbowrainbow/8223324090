@@ -4556,7 +4556,7 @@ async function copyWeek() {
 // TAB 3: TEAM
 // ==========================================
 
-const PROFESSION_WORKSPACE_TABS = new Set(['main', 'people', 'checklist', 'usage']);
+const PROFESSION_WORKSPACE_TABS = new Set(['main', 'people', 'checklist', 'shifts', 'usage']);
 
 function normalizeProfessionTextList(value) {
     if (Array.isArray(value)) return value.map(String).map(v => v.trim()).filter(Boolean);
@@ -4664,6 +4664,8 @@ function closeProfessionWorkspaceUi() {
     professionConditionRowStates.clear();
     professionChecklistShowArchived = false;
     professionWorkspaceState = { open: false, loadState: 'idle', data: null, tab: 'main', isNew: false, returnContext: null, error: '' };
+    professionShiftTemplatesSeq += 1;
+    professionShiftTemplatesState = { professionKey: '', loadState: 'idle', items: [], busy: false };
     const overlay = document.getElementById('professionWorkspaceOverlay');
     closeModal(overlay);
     overlay?.classList.add('hidden');
@@ -4774,6 +4776,7 @@ function bindProfessionWorkspaceControls() {
         if (button) handleProfessionChecklistItemAction(button);
     });
     document.getElementById('professionWorkspaceChecklistAddButton')?.addEventListener('click', addProfessionChecklistItem);
+    bindProfessionShiftTemplateEditor();
     document.getElementById('professionWorkspaceChecklistNewTitle')?.addEventListener('input', rememberProfessionChecklistDraft);
     document.getElementById('professionWorkspaceChecklistNewTitle')?.addEventListener('keydown', event => {
         if (event.key !== 'Enter') return;
@@ -5864,6 +5867,189 @@ function renderProfessionWorkspaceChecklist() {
     setProfessionChecklistBusy(Boolean(professionChecklistMutationPromise));
 }
 
+// Г13: named shift templates of a profession («Вечірня 15:30–20:00»), offered in the schedule cell dialog.
+const SHIFT_TEMPLATE_WEEKDAYS = [[1, 'Пн'], [2, 'Вт'], [3, 'Ср'], [4, 'Чт'], [5, 'Пт'], [6, 'Сб'], [7, 'Нд']];
+let professionShiftTemplatesState = { professionKey: '', loadState: 'idle', items: [], busy: false };
+let professionShiftTemplatesSeq = 0;
+
+function professionShiftTemplateFieldsHtml(template = {}, idPrefix = 'new') {
+    const weekdays = new Set(Array.isArray(template.weekdays) && template.weekdays.length ? template.weekdays : [1, 2, 3, 4, 5, 6, 7]);
+    const id = `professionShiftTemplate-${idPrefix}`;
+    return `<div class="hr-shift-template-fields">
+        <label for="${id}-name">Назва<input type="text" id="${id}-name" maxlength="80" value="${escapeHtml(template.name || '')}" placeholder="Напр. Вечірня" data-shift-template-name></label>
+        <label for="${id}-start">Початок<input type="time" id="${id}-start" value="${escapeHtml(template.start || '')}" data-shift-template-start></label>
+        <label for="${id}-end">Кінець<input type="time" id="${id}-end" value="${escapeHtml(template.end || '')}" data-shift-template-end></label>
+    </div>
+    <div class="hr-shift-template-days" role="group" aria-label="Дні тижня">
+        ${SHIFT_TEMPLATE_WEEKDAYS.map(([day, label]) => `<label class="hr-shift-template-day"><input type="checkbox" value="${day}" data-shift-template-day${weekdays.has(day) ? ' checked' : ''}><span>${label}</span></label>`).join('')}
+    </div>`;
+}
+
+function readProfessionShiftTemplateDraft(root) {
+    return {
+        name: root.querySelector('[data-shift-template-name]')?.value.trim() || '',
+        start: root.querySelector('[data-shift-template-start]')?.value || '',
+        end: root.querySelector('[data-shift-template-end]')?.value || '',
+        weekdays: Array.from(root.querySelectorAll('[data-shift-template-day]:checked')).map(input => Number(input.value))
+    };
+}
+
+function validateProfessionShiftTemplateDraft(draft) {
+    if (!draft.name) return 'Вкажіть назву зміни.';
+    if (!draft.start || !draft.end) return 'Вкажіть початок і кінець зміни.';
+    if (draft.start === draft.end) return 'Початок і кінець зміни мають відрізнятися.';
+    if (!draft.weekdays.length) return 'Виберіть хоча б один день тижня.';
+    return '';
+}
+
+function setProfessionShiftTemplatesState(message = '', state = '') {
+    const node = document.getElementById('professionShiftTemplatesState');
+    if (!node) return;
+    node.textContent = message;
+    node.dataset.state = state;
+}
+
+function professionShiftTemplateDaysLabel(weekdays = []) {
+    if (!weekdays.length || weekdays.length === 7) return 'щодня';
+    return SHIFT_TEMPLATE_WEEKDAYS.filter(([day]) => weekdays.includes(day)).map(([, label]) => label).join(', ');
+}
+
+function renderProfessionShiftTemplates() {
+    const root = document.getElementById('professionShiftTemplates');
+    const add = document.getElementById('professionShiftTemplateAdd');
+    if (!root) return;
+    const state = professionShiftTemplatesState;
+    const editable = !professionWorkspaceReadOnly() && !professionWorkspaceState.isNew && canEditProfessionCatalog();
+    if (add) {
+        add.hidden = !editable || state.loadState !== 'ready';
+        const fields = add.querySelector('[data-shift-template-fields]');
+        if (fields && !fields.childElementCount) fields.innerHTML = professionShiftTemplateFieldsHtml({}, 'new');
+        add.querySelectorAll('input, button').forEach(control => { control.disabled = state.busy; });
+    }
+    if (professionWorkspaceState.isNew) {
+        root.innerHTML = '<div class="hr-account-empty">Спочатку створіть професію, після цього додайте її шаблони змін.</div>';
+        return;
+    }
+    if (state.loadState === 'loading' || state.loadState === 'idle') {
+        root.innerHTML = '<div class="hr-account-empty">Завантаження шаблонів…</div>';
+        return;
+    }
+    if (state.loadState === 'error') {
+        root.innerHTML = `<div class="hr-account-empty">${escapeHtml(state.error || 'Не вдалося завантажити шаблони змін.')}</div>`;
+        return;
+    }
+    if (!state.items.length) {
+        root.innerHTML = '<div class="hr-account-empty">Шаблонів ще немає. Додайте, наприклад, «Вечірня 15:30–20:00».</div>';
+        return;
+    }
+    root.innerHTML = state.items.map(item => {
+        const archived = item.isActive === false;
+        const summary = `<p class="hr-shift-template-summary"><strong>${escapeHtml(item.name)}</strong> · ${escapeHtml(item.start)}–${escapeHtml(item.end)} · ${escapeHtml(professionShiftTemplateDaysLabel(item.weekdays))}${archived ? ' · <span class="hr-shift-template-off">вимкнено</span>' : ''}</p>`;
+        if (!editable) return `<article class="hr-shift-template-row${archived ? ' is-archived' : ''}" data-shift-template-id="${item.id}">${summary}</article>`;
+        return `<article class="hr-shift-template-row${archived ? ' is-archived' : ''}" data-shift-template-id="${item.id}">
+            ${summary}
+            ${archived ? '' : professionShiftTemplateFieldsHtml(item, String(item.id))}
+            <div class="hr-shift-template-actions">
+                ${archived ? '' : '<button type="button" class="btn-secondary" data-shift-template-action="save">Зберегти</button>'}
+                <button type="button" class="btn-secondary${archived ? '' : ' is-danger'}" data-shift-template-action="${archived ? 'restore' : 'disable'}">${archived ? 'Увімкнути' : 'Вимкнути'}</button>
+            </div>
+        </article>`;
+    }).join('');
+    root.querySelectorAll('input, button').forEach(control => { control.disabled = state.busy; });
+}
+
+async function loadProfessionShiftTemplates(professionKey = professionWorkspaceState.data?.profession?.key) {
+    const key = normalizeProfessionKey(professionKey);
+    if (!key || professionWorkspaceState.isNew) {
+        professionShiftTemplatesState = { professionKey: '', loadState: 'idle', items: [], busy: false };
+        renderProfessionShiftTemplates();
+        return;
+    }
+    const seq = ++professionShiftTemplatesSeq;
+    professionShiftTemplatesState = { professionKey: key, loadState: 'loading', items: [], busy: false };
+    renderProfessionShiftTemplates();
+    const response = await hrFetch(`/professions/${encodeURIComponent(key)}/shift-templates?include_inactive=true`, { allowForbiddenResponse: true }).catch(() => null);
+    if (seq !== professionShiftTemplatesSeq) return;
+    professionShiftTemplatesState = response?.success
+        ? { professionKey: key, loadState: 'ready', items: Array.isArray(response.data) ? response.data : [], busy: false }
+        : { professionKey: key, loadState: 'error', items: [], busy: false, error: response?.error || 'Не вдалося завантажити шаблони змін.' };
+    renderProfessionShiftTemplates();
+}
+
+async function mutateProfessionShiftTemplate(path, method, body, successMessage) {
+    const key = professionShiftTemplatesState.professionKey;
+    if (!key || professionShiftTemplatesState.busy) return false;
+    professionShiftTemplatesState.busy = true;
+    setProfessionShiftTemplatesState('Збереження…', 'saving');
+    renderProfessionShiftTemplates();
+    const response = await hrFetch(`/professions/${encodeURIComponent(key)}/shift-templates${path}`, { method, body, allowForbiddenResponse: true }).catch(() => null);
+    professionShiftTemplatesState.busy = false;
+    if (!response?.success) {
+        setProfessionShiftTemplatesState(response?.error || 'Не вдалося зберегти шаблон зміни.', 'error');
+        renderProfessionShiftTemplates();
+        return false;
+    }
+    await loadProfessionShiftTemplates(key);
+    setProfessionShiftTemplatesState(successMessage, 'saved');
+    return true;
+}
+
+async function addProfessionShiftTemplate() {
+    const add = document.getElementById('professionShiftTemplateAdd');
+    if (!add) return;
+    const draft = readProfessionShiftTemplateDraft(add);
+    const error = validateProfessionShiftTemplateDraft(draft);
+    if (error) {
+        setProfessionShiftTemplatesState(error, 'error');
+        add.querySelector(draft.name ? '[data-shift-template-start]' : '[data-shift-template-name]')?.focus();
+        return;
+    }
+    const saved = await mutateProfessionShiftTemplate('', 'POST', draft, 'Шаблон зміни додано.');
+    if (saved) {
+        const fields = add.querySelector('[data-shift-template-fields]');
+        if (fields) fields.innerHTML = professionShiftTemplateFieldsHtml({}, 'new');
+        add.querySelector('[data-shift-template-name]')?.focus();
+    }
+}
+
+async function handleProfessionShiftTemplateAction(button) {
+    const row = button.closest('[data-shift-template-id]');
+    const id = Number(row?.dataset.shiftTemplateId);
+    if (!row || !id) return;
+    const action = button.dataset.shiftTemplateAction;
+    if (action === 'save') {
+        const draft = readProfessionShiftTemplateDraft(row);
+        const error = validateProfessionShiftTemplateDraft(draft);
+        if (error) {
+            setProfessionShiftTemplatesState(error, 'error');
+            return;
+        }
+        await mutateProfessionShiftTemplate(`/${id}`, 'PUT', draft, 'Шаблон зміни збережено.');
+    } else if (action === 'disable' || action === 'restore') {
+        await mutateProfessionShiftTemplate(`/${id}`, 'PUT', { isActive: action === 'restore' },
+            action === 'restore' ? 'Шаблон зміни знову доступний у графіку.' : 'Шаблон зміни вимкнено. Записані зміни не змінились.');
+    }
+    document.querySelector(`#professionShiftTemplates [data-shift-template-id="${id}"] [data-shift-template-action]`)?.focus();
+}
+
+function bindProfessionShiftTemplateEditor() {
+    const panel = document.querySelector('[data-profession-workspace-panel="shifts"]');
+    if (!panel || panel.dataset.bound === 'true') return;
+    panel.dataset.bound = 'true';
+    document.getElementById('professionShiftTemplateAddButton')?.addEventListener('click', addProfessionShiftTemplate);
+    document.getElementById('professionShiftTemplates')?.addEventListener('click', event => {
+        const button = event.target.closest('[data-shift-template-action]');
+        if (button) handleProfessionShiftTemplateAction(button);
+    });
+    panel.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' || !event.target.matches('input[type="text"], input[type="time"]')) return;
+        event.preventDefault();
+        const row = event.target.closest('[data-shift-template-id]');
+        if (row) row.querySelector('[data-shift-template-action="save"]')?.click();
+        else addProfessionShiftTemplate();
+    });
+}
+
 async function runProfessionChecklistMutation(path, options, successMessage) {
     if (professionChecklistMutationPromise || professionWorkspaceReadOnly() || professionWorkspaceState.isNew) return false;
     const professionKey = normalizeProfessionKey(professionWorkspaceState.data?.profession?.key);
@@ -6109,6 +6295,12 @@ function renderProfessionWorkspace() {
     }
     renderProfessionWorkspacePeople(data.people || []);
     renderProfessionWorkspaceChecklist();
+    if (normalizeProfessionKey(profession.key) !== professionShiftTemplatesState.professionKey || isNew) {
+        setProfessionShiftTemplatesState();
+        void loadProfessionShiftTemplates(isNew ? '' : profession.key);
+    } else {
+        renderProfessionShiftTemplates();
+    }
     renderProfessionWorkspaceUsage(data);
     workspace.querySelectorAll('[data-profession-workspace-panel="main"] input, [data-profession-workspace-panel="main"] select, [data-profession-workspace-panel="main"] textarea').forEach(control => {
         control.disabled = readOnly;

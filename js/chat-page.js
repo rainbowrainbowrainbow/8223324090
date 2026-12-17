@@ -7310,56 +7310,19 @@
     // ==========================================
     // PWA PUSH NOTIFICATIONS
     // ==========================================
-    async function _initPushNotifications() {
-        if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
-        try {
-            // Request notification permission
-            var permission = await Notification.requestPermission();
-            if (permission !== 'granted') {
-                return;
-            }
-
-            var reg = await navigator.serviceWorker.ready;
-            // Check if already subscribed
-            var existing = await reg.pushManager.getSubscription();
-            if (existing) return; // Already subscribed
-
-            // Get VAPID key from server
-            var resp = await _api('GET', '/push/vapid-key');
-            if (!resp || !resp.publicKey) {
-                console.warn('[Chat] No VAPID public key from server');
-                return;
-            }
-
-            var subscription = await reg.pushManager.subscribe({
-                userVisibleOnly: true,
-                applicationServerKey: _urlBase64ToUint8Array(resp.publicKey)
-            });
-
-            // Send subscription to server
-            var sub = subscription.toJSON();
-            await _api('POST', '/push/subscribe', {
-                endpoint: sub.endpoint,
-                keys: sub.keys
-            });
-        } catch (err) {
-            console.warn('[Chat] Push notifications not available:', err.message);
+    // Subscribing lives in js/push-client.js and starts only from a user action
+    // (the "Увімкнути" banner). Here we only open the conversation a tapped push
+    // points to, and only when it is in this user's own channel list.
+    window.addEventListener('crm:push-open-chat', function (e) {
+        var channelId = e.detail && e.detail.channelId;
+        if (!channelId) return;
+        var channel = (_channels || []).find(function (c) { return String(c.id) === String(channelId); });
+        if (channel) {
+            _selectChannel(channel);
+        } else if (typeof showNotification === 'function') {
+            showNotification('Цей діалог недоступний', 'error');
         }
-    }
-
-    function _urlBase64ToUint8Array(base64String) {
-        var padding = '='.repeat((4 - base64String.length % 4) % 4);
-        var base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
-        var rawData = window.atob(base64);
-        var outputArray = new Uint8Array(rawData.length);
-        for (var i = 0; i < rawData.length; ++i) {
-            outputArray[i] = rawData.charCodeAt(i);
-        }
-        return outputArray;
-    }
-
-    // Auto-init push after a short delay
-    setTimeout(_initPushNotifications, 3000);
+    });
 
     // ==========================================
     // v22.1: UNREAD SEPARATOR

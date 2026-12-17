@@ -2954,7 +2954,7 @@ async function runShiftProvenanceFlow(browser, base) {
         await applyManualRange(page, date, '2026-07-12');
         await expandAllScheduleGroups(page);
         const original = page.locator(`.sch-cell[data-staff="102"][data-date="${date}"]`);
-        const replacement = page.locator(`.sch-cell[data-staff="101"][data-date="${date}"]`);
+        const replacement = page.locator(`.sch-cell[data-staff="101"][data-date="${date}"][data-schedule-department="animators"]`);
         assert.equal(await original.locator('.sch-substitution-label').innerText(), originalLabel);
         assert.equal(await original.getAttribute('data-schedule-id'), '');
         assert.equal(await replacement.locator('.sch-substitution-label').innerText(), replacementLabel);
@@ -2974,6 +2974,7 @@ async function runShiftProvenanceFlow(browser, base) {
 
         await replacement.press('Enter');
         const dialog = page.getByRole('dialog', { name: /План дня · / });
+        await continueToFullDayPlan(page);
         await dialog.waitFor({ state:'visible' });
         await page.locator('#schCancelBtn').click();
         await dialog.waitFor({ state:'hidden' });
@@ -2993,7 +2994,7 @@ async function runShiftProvenanceFlow(browser, base) {
         workbook.eachSheet(sheet => {
             sheet.eachRow(row => {
                 const staffId = row.getCell(1).value;
-                if (staffId === 101 || staffId === 102) dateCells.set(staffId, String(row.getCell(7).value));
+                if (staffId === 101 || staffId === 102) dateCells.set(staffId, [dateCells.get(staffId), String(row.getCell(7).value)].filter(Boolean).join(" | "));
             });
         });
         assert.equal(dateCells.get(102), originalLabel);
@@ -3114,14 +3115,21 @@ async function runScheduleKeyboardAccessibilityFlow(browser, base) {
 
 async function runMembershipGroupingFlow(browser, base) {
     const expectedUniqueIds = [101, 102, 103, 104, 105, 106, 107, 108];
+    // Г16: «Усі» is the union of the department sections, so a person with professions in several
+    // departments has one row in each of them (and still counts once in the «Усі» chip).
     const expectedAllPlacements = [
+        { id: 101, department: 'animators' },
         { id: 108, department: 'animators' },
-        { id: 103, department: 'admin' },
-        { id: 104, department: 'cafe' },
-        { id: 107, department: 'cafe' },
+        { id: 104, department: 'trampoline' },
+        { id: 108, department: 'trampoline' },
         { id: 101, department: 'reception' },
         { id: 102, department: 'reception' },
+        { id: 103, department: 'reception' },
         { id: 106, department: 'reception' },
+        { id: 103, department: 'admin' },
+        { id: 103, department: 'cafe' },
+        { id: 104, department: 'cafe' },
+        { id: 107, department: 'cafe' },
         { id: 105, department: 'tech' }
     ];
     const expectedChipCounts = {
@@ -3147,15 +3155,14 @@ async function runMembershipGroupingFlow(browser, base) {
         const allIds = await scheduleStaffIdsFromDom(page);
         const allRows = await scheduleStaffRowsFromDom(page);
         assertUniqueScheduleStaffPlacements(allRows, 'All schedule table');
-        assertUniqueScheduleStaffIds(allIds, 'All schedule table');
-        assert.deepEqual(sortedScheduleStaffIds(allIds), expectedUniqueIds, 'All exposes every fixture exactly once');
+        assert.deepEqual(sortedScheduleStaffIds([...new Set(allIds)]), expectedUniqueIds, 'All exposes every fixture');
         const allStaffGroups = await scheduleStaffGroupsFromDom(page);
         assert.deepEqual(
             sortedScheduleStaffPlacements(allStaffGroups),
             sortedScheduleStaffPlacements(expectedAllPlacements),
-            'All renders each employee in one canonical category'
+            'All renders each employee once in every department of their professions'
         );
-        assert.equal(allStaffGroups.filter(row => row.id === 101).length, 1, 'shared employee has one canonical All placement');
+        assert.deepEqual(allStaffGroups.filter(row => row.id === 101).map(row => row.department).sort(), ['animators', 'reception'], 'shared employee has a row in each of her departments');
 
         const chipCounts = await page.locator('#deptFilter .dept-chip').evaluateAll(chips => Object.fromEntries(
             chips.map(chip => [
@@ -3167,7 +3174,8 @@ async function runMembershipGroupingFlow(browser, base) {
         const expectedVisibleChipCounts = Object.fromEntries(Object.entries(expectedChipCounts).filter(([key, count]) => key === 'all' || count > 0));
         assert.deepEqual(chipCounts, expectedVisibleChipCounts, 'department chips count unique membership staff IDs without phantom groups');
         assert.equal(chipCounts.all, expectedUniqueIds.length, 'All total counts Vitalina once across professional sections');
-        assert.equal(allIds.length, chipCounts.all, 'All row count matches the unique people counter');
+        assert.equal(new Set(allIds).size, chipCounts.all, 'All unique people match the unique people counter');
+        assert.equal(allIds.length, Object.entries(chipCounts).filter(([key]) => key !== 'all').reduce((sum, [, count]) => sum + count, 0), 'All rows are the sum of the department sections');
         await assertScheduleExportParity(page, allIds, 'All');
         await assertDepartmentFiltersRenderOnlyActiveGroup(page);
 
@@ -3331,18 +3339,20 @@ async function runMembershipGroupingFlow(browser, base) {
         await collapseAllScheduleGroups(page);
         assert.equal(await scheduleEmployeeRowCount(page), 0, 'canonical All search starts with every group collapsed');
         await page.locator('#scheduleStaffSearch').fill('Батутисти');
-        await page.waitForFunction(() => document.querySelectorAll('#scheduleBody [data-schedule-staff-row]').length === 2);
+        // Г16: a found person keeps a row in every department of their professions.
+        await page.waitForFunction(() => document.querySelectorAll('#scheduleBody [data-schedule-staff-row]').length === 4);
         const canonicalSearchRows = await scheduleStaffGroupsFromDom(page);
-        assertUniqueScheduleStaffPlacements(canonicalSearchRows, 'canonical All search');
-        assertUniqueScheduleStaffIds(canonicalSearchRows.map(row => row.id), 'canonical All search');
-        assert.deepEqual(sortedScheduleStaffIds(canonicalSearchRows.map(row => row.id)), [104, 108], 'canonical All search keeps the matching people set');
+        assertUniqueScheduleStaffPlacements(canonicalSearchRows, 'All search');
+        assert.deepEqual(sortedScheduleStaffIds([...new Set(canonicalSearchRows.map(row => row.id))]), [104, 108], 'All search keeps the matching people set');
         assert.deepEqual(
             sortedScheduleStaffPlacements(canonicalSearchRows),
             sortedScheduleStaffPlacements([
+                { id: 104, department: 'trampoline' },
                 { id: 104, department: 'cafe' },
-                { id: 108, department: 'animators' }
+                { id: 108, department: 'animators' },
+                { id: 108, department: 'trampoline' }
             ]),
-            'All search finds secondary professions but keeps canonical row ownership'
+            'All search finds secondary professions and shows each found person in all their departments'
         );
         assert.equal(
             await page.locator('[data-schedule-group-toggle="animators"]').getAttribute('aria-expanded'),
@@ -3355,9 +3365,9 @@ async function runMembershipGroupingFlow(browser, base) {
             'search auto-expands the cafe group'
         );
         assert.equal(
-            await page.locator('[data-schedule-group-toggle="trampoline"]').count(),
-            0,
-            'secondary-profession search does not add a duplicate trampoline group'
+            await page.locator('[data-schedule-group-toggle="trampoline"]').getAttribute('aria-expanded'),
+            'true',
+            'search auto-expands the trampoline group of the secondary profession'
         );
         await page.locator('#scheduleStaffSearch').fill('');
         await page.waitForFunction(() => document.querySelectorAll('#scheduleBody [data-schedule-staff-row]').length === 0);
@@ -3432,21 +3442,19 @@ async function runDeterministicSubgroupReadinessFlow(browser, base) {
             'explicit low readiness exposes the truthful low-readiness health detail'
         );
 
-        assert.equal(
-            await page.locator('#scheduleBody [data-schedule-staff-row="108"]').count(),
-            1,
-            'All renders the animator/trampoline employee once in the canonical section'
-        );
+        // Г16: the animator/trampoline employee has a row in each department; each row shows only its own shifts.
         assert.deepEqual(
-            await page.locator('.sch-cell[data-staff="108"][data-date="2026-07-11"] .sch-profession').evaluateAll(nodes => nodes.map(node => node.textContent?.trim() || '')),
-            ['Аніматор'],
-            'animator shift renders its saved profession in the canonical row'
+            await page.locator('#scheduleBody [data-schedule-staff-row="108"]').evaluateAll(rows => rows.map(row => row.getAttribute('data-schedule-department')).sort()),
+            ['animators', 'trampoline'],
+            'All renders the animator/trampoline employee once in each of their departments'
         );
-        assert.deepEqual(
-            await page.locator('.sch-cell[data-staff="108"][data-date="2026-07-12"] .sch-profession').evaluateAll(nodes => nodes.map(node => node.textContent?.trim() || '')),
-            ['Інструктор батутів'],
-            'trampoline shift keeps its saved profession in the canonical row'
-        );
+        const professionsIn = (department, date) => page
+            .locator(`.sch-cell[data-staff="108"][data-date="${date}"][data-schedule-department="${department}"] .sch-profession`)
+            .evaluateAll(nodes => nodes.map(node => node.textContent?.trim() || ''));
+        assert.deepEqual(await professionsIn('animators', '2026-07-11'), ['Аніматор'], 'animator shift renders its saved profession in the animators row');
+        assert.deepEqual(await professionsIn('trampoline', '2026-07-11'), [], 'animator shift is not repeated in the trampoline row');
+        assert.deepEqual(await professionsIn('trampoline', '2026-07-12'), ['Інструктор батутів'], 'trampoline shift keeps its saved profession in the trampoline row');
+        assert.deepEqual(await professionsIn('animators', '2026-07-12'), [], 'trampoline shift is not repeated in the animators row');
 
         await activateScheduleDepartment(page, 'reception');
         await expandScheduleGroup(page, 'reception');
@@ -3665,21 +3673,21 @@ async function expandDaySettings(page) {
 async function runMultiSegmentPersistenceFlow(browser, base) {
     const originalEntries = SCHEDULE_FIXTURE_ENTRIES.map(entry => structuredClone(entry));
     const { context, page } = await openStaffPage(browser, base, { width: 1440, height: 900 });
-    const targetCell = () => page.locator(
-        '#scheduleBody [data-schedule-staff-row="101"][data-schedule-department="animators"] .sch-cell[data-date="2026-07-11"]'
+    const targetCell = (department = 'animators') => page.locator(
+        `#scheduleBody [data-schedule-staff-row="101"][data-schedule-department="${department}"] .sch-cell[data-date="2026-07-11"]`
     );
-    const openTargetPlan = async () => {
+    const openTargetPlan = async (department = 'animators') => {
         await applyManualRange(page, '2026-07-11', '2026-07-12');
-        await activateScheduleDepartment(page, 'animators');
-        await expandScheduleGroup(page, 'animators');
-        await targetCell().click();
+        await activateScheduleDepartment(page, department);
+        await expandScheduleGroup(page, department);
+        await targetCell(department).click();
         await continueToFullDayPlan(page);
         await page.locator('#schModalOverlay.visible').waitFor({ state: 'visible' });
     };
-    const reloadAndOpenTargetPlan = async () => {
+    const reloadAndOpenTargetPlan = async (department = 'animators') => {
         await page.reload({ waitUntil: 'domcontentloaded' });
         await waitForDayColumns(page, 9);
-        await openTargetPlan();
+        await openTargetPlan(department);
     };
 
     try {
@@ -3699,14 +3707,13 @@ async function runMultiSegmentPersistenceFlow(browser, base) {
         await page.locator('#schSaveBtn').click();
         await page.waitForFunction(() => !document.querySelector('#schModalOverlay')?.classList.contains('visible'));
 
+        // Г16: each department row shows only the blocks of its own professions.
         const animatorOrder = await targetCell().locator('.sch-segment-line .sch-time').evaluateAll(nodes => nodes.map(node => node.textContent?.trim() || ''));
-        assert.deepEqual(animatorOrder, ['09–13', '13–20'], 'animator section keeps the canonical chronological segment order');
+        assert.deepEqual(animatorOrder, ['09–13'], 'animator row shows only the animator block');
         await activateScheduleDepartment(page, 'reception');
         await expandScheduleGroup(page, 'reception');
-        const receptionOrder = await page.locator(
-            '#scheduleBody [data-schedule-staff-row="101"][data-schedule-department="reception"] .sch-cell[data-date="2026-07-11"] .sch-segment-line .sch-time'
-        ).evaluateAll(nodes => nodes.map(node => node.textContent?.trim() || ''));
-        assert.deepEqual(receptionOrder, animatorOrder, 'profession highlighting never reorders the same day plan');
+        const receptionOrder = await targetCell('reception').locator('.sch-segment-line .sch-time').evaluateAll(nodes => nodes.map(node => node.textContent?.trim() || ''));
+        assert.deepEqual(receptionOrder, ['13–20'], 'reception row shows only the reception block');
         await activateScheduleDepartment(page, 'animators');
         await expandScheduleGroup(page, 'animators');
 
@@ -3737,7 +3744,7 @@ async function runMultiSegmentPersistenceFlow(browser, base) {
         assert.equal(await cards.count(), 1, 'first block can be removed without replacing the second block');
         await page.locator('#schSaveBtn').click();
         await page.waitForFunction(() => !document.querySelector('#schModalOverlay')?.classList.contains('visible'));
-        await reloadAndOpenTargetPlan();
+        await reloadAndOpenTargetPlan('reception');
         assert.equal(await cards.count(), 1, 'refresh keeps the deleted first block absent');
         assert.equal(await cards.first().locator('[data-segment-field="profession"]').inputValue(), 'reception');
         assert.equal(await cards.first().locator('[data-segment-field="start"]').inputValue(), '14:00');
@@ -3811,6 +3818,7 @@ async function runPaidAdditionalProfessionFlow(browser, base) {
         await cards.nth(0).locator('[data-segment-field="break"]').fill('30');
         await expandDayPeriod(page, 1);
         await cards.nth(1).locator('[data-segment-field="break"]').fill('30');
+        await openPlanNumbers(page);
         assert.match(
             await page.locator('#schPlanSummary').innerText(),
             /8 год 30 хв[\s\S]*Фізичний час[\s\S]*—[\s\S]*Оплачувані роль-години/,
@@ -3888,6 +3896,7 @@ async function runPaidAdditionalProfessionFlow(browser, base) {
             'animator',
             'conversion preserves the selected primary profession'
         );
+        await openPlanNumbers(page);
         assert.match(
             await page.locator('#schPlanSummary').innerText(),
             /9 год[\s\S]*Фізичний час[\s\S]*17 год 30 хв[\s\S]*Оплачувані роль-години/,
@@ -4665,6 +4674,7 @@ async function runMobileFlow(browser, base, viewport = { width: 390, height: 844
         assert.match(await page.locator('#schPlanSummary').innerText(), /10 год/, `${label} simultaneous role does not add paid time`);
         await expandDayPeriod(page, 1);
         await page.locator('#schSegmentsList .sch-segment-card').nth(1).locator('[data-segment-field="start"]').fill('15:00');
+        await openPlanNumbers(page);
         assert.match(
             await page.locator('#schPlanSummary').innerText(),
             /9 год[\s\S]*Фізичний час[\s\S]*9 год[\s\S]*Оплачувані роль-години/,

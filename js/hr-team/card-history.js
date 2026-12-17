@@ -349,7 +349,7 @@ function staffHistorySummary(row = {}) {
         return join([d.shift_date ? date(d.shift_date) : '', d.planned_start && d.planned_end ? `${time(d.planned_start)}–${time(d.planned_end)}` : '', d.reason || '']);
     case 'clock_in':
     case 'clock_in_cancelled':
-        return join([d.record_date ? date(d.record_date) : '', d.clock_in ? `прихід ${time(d.clock_in)}` : '', Number(d.late_minutes) > 0 ? `запізнення ${formatLatenessMinutes(d.late_minutes)}` : '']);
+        return join([d.record_date ? date(d.record_date) : '', d.clock_in ? `прихід ${time(d.clock_in)}` : '', Number(d.late_minutes) > 0 ? `запізнення ${hrLatenessText(d.late_minutes)}` : '']);
     case 'clock_out':
     case 'clock_out_cancelled':
         return join([d.record_date ? date(d.record_date) : '', d.clock_out ? `вихід ${time(d.clock_out)}` : '', Number(d.total_worked_minutes) > 0 ? `відпрацьовано ${Math.round(d.total_worked_minutes / 6) / 10} год` : '']);

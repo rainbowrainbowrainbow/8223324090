@@ -36,8 +36,9 @@ test('Г27: every lateness text uses the one shared formatter', () => {
     assert.doesNotMatch(staff, /Запізнення \$\{details\.lateMinutes\} хв/);
     assert.equal((staff.match(/formatLatenessMinutes\(details\.lateMinutes/g) || []).length, 4);
     assert.doesNotMatch(hr, /[Зз]апізнення \+?\$\{formatTodayDuration/);
-    assert.equal((hr.match(/formatLatenessMinutes\(/g) || []).length, 4);
-    assert.match(history, /запізнення \$\{formatLatenessMinutes\(d\.late_minutes\)\}/);
+    assert.equal((hr.match(/\$\{hrLatenessText\(/g) || []).length, 4);
+    assert.match(hr, /function hrLatenessText\(minutes, options = \{\}\) \{\r?\n\s+if \(typeof window\.formatLatenessMinutes === 'function'\) return window\.formatLatenessMinutes\(minutes, options\);/);
+    assert.match(history, /запізнення \$\{hrLatenessText\(d\.late_minutes\)\}/);
     for (const page of ['staff.html', 'hr.html']) {
         const html = read(page);
         assert.ok(html.indexOf('js/ui.js') >= 0 && html.indexOf('js/ui.js') < html.indexOf(page === 'staff.html' ? 'js/staff-page.js' : 'js/hr-page.js'),

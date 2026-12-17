@@ -1307,6 +1307,15 @@ function formatTodayDuration(minutes) {
     return hours ? `${hours} год ${String(minutes % 60).padStart(2, '0')} хв` : `${minutes} хв`;
 }
 
+// Г27: js/ui.js owns the one lateness text. hr.html always loads it first; harnesses that run
+// this file alone fall back to the page's own duration text.
+function hrLatenessText(minutes, options = {}) {
+    if (typeof window.formatLatenessMinutes === 'function') return window.formatLatenessMinutes(minutes, options);
+    const value = Math.round(Number(minutes));
+    const text = value > 0 ? formatTodayDuration(value) : '';
+    return text && options.plus ? `+${text}` : text;
+}
+
 function formatResumeFileSize(bytes) {
     const value = Number(bytes) || 0;
     if (value < 1024) return `${value} Б`;
@@ -2833,7 +2842,7 @@ function todayCardFacts(item, state, ctx) {
         time = arrival || '—';
         timeLabel = 'прихід';
         tone = facts.lateMinutes > 0 ? 'late' : 'ok';
-        stateText = facts.lateMinutes > 0 ? `запізнення ${formatLatenessMinutes(facts.lateMinutes, { plus: true })}`
+        stateText = facts.lateMinutes > 0 ? `запізнення ${hrLatenessText(facts.lateMinutes, { plus: true })}`
             : (plan.start ? 'вчасно' : 'без плану');
         const openBreak = record?.break_intervals?.at(-1) && !record.break_intervals.at(-1).endedAt;
         if (openBreak) {
@@ -2859,7 +2868,7 @@ function todayCardFacts(item, state, ctx) {
         }
         const credited = formatTodayDuration(record?.total_worked_minutes);
         if (!record?.auto_closed && credited && credited !== worked) notes.push(`Зараховано до оплати: ${credited}`);
-        if (facts.lateMinutes > 0) notes.push(`Запізнення ${formatLatenessMinutes(facts.lateMinutes, { plus: true })}`);
+        if (facts.lateMinutes > 0) notes.push(`Запізнення ${hrLatenessText(facts.lateMinutes, { plus: true })}`);
         // Owner 2026-12-16: the night job closes forgotten shifts at the planned end; HR checks and fixes the exit.
         if (record?.auto_closed) notes.push('Закрито автоматично за планом — перевірте час виходу');
     } else if (state === 'unclosed') {
@@ -3420,7 +3429,7 @@ function showTodayDepartureNotification(message, type) {
 // ==========================================
 
 function todayLatenessText(minutes) {
-    if (minutes > TODAY_ABSENCE_GRACE_MINUTES) return `Запізнення ${formatLatenessMinutes(minutes)}`;
+    if (minutes > TODAY_ABSENCE_GRACE_MINUTES) return `Запізнення ${hrLatenessText(minutes)}`;
     if (minutes < -TODAY_ABSENCE_GRACE_MINUTES) return `Раніше плану на ${formatTodayDuration(-minutes)}`;
     return 'Вчасно';
 }
@@ -9582,7 +9591,7 @@ function reportAttendanceDetailInfo(key, item) {
     return [item.planned_start ? `План ${reportClock(item.planned_start)}–${reportClock(item.planned_end)}` : '',
         reportAttendanceFact(item),
         item.status === 'manual_review' ? 'чекає звірки' : '',
-        key.startsWith('late') ? `Запізнення ${formatLatenessMinutes(item.late_minutes) || '—'}` : '',
+        key.startsWith('late') ? `Запізнення ${hrLatenessText(item.late_minutes) || '—'}` : '',
         key === 'early_leave' ? `Ранній вихід ${formatReportDuration(item.early_leave_minutes)}` : '',
         key === 'overtime' ? `Понаднормово ${formatReportDuration(item.overtime_minutes)}` : '',
         key === 'plan_warning' ? (item.plan_source === 'profession_card' ? 'План із картки посади' : 'Без плану') : ''

@@ -8526,3 +8526,20 @@ body.dark-mode .schedule-freelancer-badge.is-reserve,
 .schedule-day-add-choices[hidden] {
     display: none;
 }
+
+/* Phone: the header stays one line, so the first shift keeps its place on screen. */
+body.staff-schedule-compact #scheduleWrapper .schedule-table .schedule-group-head {
+    flex-wrap: nowrap;
+    align-items: center;
+}
+
+body.staff-schedule-compact #scheduleWrapper .schedule-table .schedule-group-head .schedule-group-toggle {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+body.staff-schedule-compact #scheduleWrapper .schedule-table .schedule-group-head .schedule-freelance-add {
+    min-height: 28px;
+    padding: 0 6px;
+    font-size: 11px;
+}

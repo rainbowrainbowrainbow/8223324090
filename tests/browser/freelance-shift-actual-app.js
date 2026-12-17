@@ -486,8 +486,8 @@ async function run() {
             }
             await dayList.locator('[data-day-strip] [data-day="' + saturday + '"]').click();
             const receptionRow = dayList.locator('[data-day-staff="' + desk.id + '"]');
-            // C1 day list: name first, then «Рецепція · план 16:00–20:00» on its own line.
-            assert.match(await receptionRow.innerText(), /Оля[\s\S]*план 16:00–20:00/);
+            // C1 day list: name first, then «Рецепція · план 16–20» on its own line.
+            assert.match(await receptionRow.innerText(), /Оля[\s\S]*план 16–20/);
             await receptionRow.scrollIntoViewIfNeeded();
             await page.screenshot({path:path.join(out,'admin-saturday-reception-390.png')});
             await receptionRow.press('Enter');
@@ -1128,7 +1128,7 @@ async function run() {
                 if (await group.count() && !await group.evaluate(node => node.open)) await group.locator('summary').click();
                 const assignedRow = dayList.locator('[data-day-staff="' + reserve.id + '"]');
                 await assignedRow.waitFor();
-                assert.match(await assignedRow.innerText(), /18:00–19:00.*Фріланс/);
+                assert.match(await assignedRow.innerText(), /18–19.*Фріланс/);
                 await assignedRow.press('Enter');
                 await managerPage.locator('#scheduleFreelanceCard [data-card-edit]').click();
                 const reserveEditor = managerPage.locator('#scheduleFreelanceStaffDialog[open]');
@@ -1225,7 +1225,7 @@ async function run() {
         await clickScheduleDept(page, 'trampoline');
         const trampolineRecord = trampolineRow.getByRole('button', { name: new RegExp(trampolineReserve.name) });
         await trampolineRecord.waitFor();
-        assert.match(await trampolineRecord.textContent(), /12:00–14:00/);
+        assert.match(await trampolineRecord.textContent(), /12–14/);
         await page.locator('#scheduleRangeState').waitFor({ state: 'hidden' });
         await page.screenshot({ path: path.join(out, 'freelance-trampoline-320.png'), animations: 'disabled' });
         stage = 'return from pay conditions to the reserve draft';
@@ -1259,7 +1259,7 @@ async function run() {
         else await trampolineToggle.focus();
         assert.equal(await trampolineToggle.evaluate(button => button === document.activeElement), true);
         await trampolineRecord.waitFor();
-        assert.match(await trampolineRecord.textContent(), /12:00–14:00/);
+        assert.match(await trampolineRecord.textContent(), /12–14/);
         await setWidth(1440);
         await setScheduleWorkMode(page, 'all');
 

@@ -943,6 +943,19 @@ function scheduleCompactSegmentTime(value) {
     return normalized.endsWith(':00') ? normalized.slice(0, 2) : normalized;
 }
 
+// Whole hours read short («11–20»); times with minutes stay full («15:30–20:00»). Same for staff and freelance (Г12).
+function scheduleShortTimeRange(start, end) {
+    const from = scheduleCompactSegmentTime(start);
+    const to = scheduleCompactSegmentTime(end);
+    return from && to ? `${from}–${to}` : `${start || '…'}–${end || '…'}`;
+}
+
+// Segment label for people: short hours plus the «+1 день» markers of overnight blocks.
+function scheduleSegmentShortLabel(segment) {
+    const nextDay = ' (+1 день)';
+    return `${scheduleCompactSegmentTime(segment.shiftStart) || segment.shiftStart}${segment.startDayOffset === 1 ? nextDay : ''}–${scheduleCompactSegmentTime(segment.shiftEnd) || segment.shiftEnd}${segment.endDayOffset === 1 ? nextDay : ''}`;
+}
+
 function renderScheduleCellSegments(entry, fallbackProfessionKey, sectionProfessionKey, fullRange = false, date = '') {
     const segments = scheduleEntrySegmentsForUi(entry, fallbackProfessionKey);
     if (!segments.length) return '';
@@ -5502,7 +5515,7 @@ function renderFreelanceScheduleRow(department, days) {
         <th scope="row" class="schedule-category-sticky-cell">Фріланс</th>
         ${days.map(({ date, records }) => `<td class="${scheduleDayCellClasses(date)}">
             ${records.map(({ staff, segment, reserve }) => {
-                const interval = segment.shiftStart + '–' + segment.shiftEnd;
+                const interval = scheduleShortTimeRange(segment.shiftStart, segment.shiftEnd);
                 const name = scheduleStaffDisplayName(staff);
                 const label = [scheduleSegmentTimeLabel(segment), name, date, reserve ? 'резерв' : ''].filter(Boolean).join(' · ');
                 const day = segment.startDayOffset === 1 ? '+1 день' : segment.endDayOffset === 1 ? 'Кінець +1 день' : '';
@@ -6535,7 +6548,7 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
             const plan = document.createElement('span');
             plan.className = 'schedule-day-person-plan';
             plan.textContent = [professionLabel(segment.professionKey || staff.role_type) || '',
-                'план ' + segments.map(scheduleSegmentTimeLabel).join(', '),
+                'план ' + segments.map(scheduleSegmentShortLabel).join(', '),
                 segment.workMode === 'freelance' && 'Фріланс',
                 readOnly && ['team', 'profession'].includes(StaffState.scheduleScope) && 'Поза зоною редагування'].filter(Boolean).join(' · ');
             main.append(name, plan);
@@ -12738,7 +12751,7 @@ function syncStaffScheduleCapabilities() {
 function personalShiftCard(title, shift, empty) {
     const start = shift?.start_time;
     const end = shift?.end_time;
-    const hours = start && end ? `${start}–${end}` : STAFF_SCHEDULE_STATUS_LABELS[shift?.status] || 'Час не вказано';
+    const hours = start && end ? scheduleShortTimeRange(String(start).slice(0, 5), String(end).slice(0, 5)) : STAFF_SCHEDULE_STATUS_LABELS[shift?.status] || 'Час не вказано';
     const date = shift?.date ? new Intl.DateTimeFormat('uk-UA', {
         weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC'
     }).format(new Date(`${shift.date}T12:00:00Z`)) : '';

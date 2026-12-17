@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Named shift templates per profession (migration 473).
+ * Named shift templates per profession (table from migration 473).
  * A template is a name, a start, an end and the ISO weekdays (1 = Monday) it
  * applies to. Templates only prefill the schedule; pay stays hourly.
  */
@@ -10,6 +10,30 @@ const { normalizeProfessionKey } = require('./professions');
 
 const ALL_WEEKDAYS = Object.freeze([1, 2, 3, 4, 5, 6, 7]);
 const MAX_TEMPLATES_PER_PROFESSION = 12;
+
+/**
+ * Built-in templates a profession gets while it has no saved template rows at all.
+ * They live in code, not in a seed, so migration 473 stays schema-only. Saving or
+ * switching one off in HR writes a real row, and from then on only rows apply.
+ */
+const DEFAULT_SHIFT_TEMPLATES = Object.freeze({
+    wardrobe: Object.freeze([Object.freeze({ name: 'Вечірня', start: '15:30', end: '20:00', weekdays: ALL_WEEKDAYS, sortOrder: 10 })]),
+    waiter: Object.freeze([Object.freeze({ name: 'Вечірня', start: '15:30', end: '20:00', weekdays: ALL_WEEKDAYS, sortOrder: 10 })])
+});
+
+function defaultShiftTemplates(professionKey) {
+    return (DEFAULT_SHIFT_TEMPLATES[professionKey] || []).map(template => ({
+        id: null,
+        professionKey,
+        name: template.name,
+        start: template.start,
+        end: template.end,
+        weekdays: [...template.weekdays],
+        sortOrder: template.sortOrder,
+        isActive: true,
+        isDefault: true
+    }));
+}
 
 class ShiftTemplateError extends Error {
     constructor(message, statusCode = 400, code = 'INVALID_SHIFT_TEMPLATE') {
@@ -86,7 +110,10 @@ async function listProfessionShiftTemplates(db, professionKey, options = {}) {
          ORDER BY is_active DESC, sort_order ASC, start_time ASC, id ASC`,
         [key]
     );
-    return result.rows.map(normalizeShiftTemplateRow);
+    if (result.rows.length) return result.rows.map(normalizeShiftTemplateRow);
+    if (includeInactive) return defaultShiftTemplates(key);
+    const anyRow = await db.query('SELECT 1 FROM profession_shift_templates WHERE profession_key = $1 LIMIT 1', [key]);
+    return anyRow.rows.length ? [] : defaultShiftTemplates(key);
 }
 
 /** Active templates of every profession, keyed by profession key. */
@@ -95,17 +122,25 @@ async function loadActiveShiftTemplatesByProfession(db, professionKeys = null) {
         ? [...new Set(professionKeys.map(normalizeProfessionKey).filter(Boolean))]
         : null;
     if (keys && !keys.length) return {};
+    // Inactive rows are read too: any saved row, even a switched-off one, replaces the built-in defaults.
     const result = await db.query(
         `SELECT id, profession_key, name, start_time, end_time, weekdays, sort_order, is_active
          FROM profession_shift_templates
-         WHERE is_active = true ${keys ? 'AND profession_key = ANY($1::text[])' : ''}
+         ${keys ? 'WHERE profession_key = ANY($1::text[])' : ''}
          ORDER BY profession_key, sort_order ASC, start_time ASC, id ASC`,
         keys ? [keys] : []
     );
     const byProfession = {};
+    const withRows = new Set();
     for (const row of result.rows) {
+        withRows.add(row.profession_key);
+        if (row.is_active === false) continue;
         const template = normalizeShiftTemplateRow(row);
         (byProfession[template.professionKey] ||= []).push(template);
+    }
+    for (const key of Object.keys(DEFAULT_SHIFT_TEMPLATES)) {
+        if (withRows.has(key) || (keys && !keys.includes(key))) continue;
+        byProfession[key] = defaultShiftTemplates(key);
     }
     return byProfession;
 }
@@ -170,7 +205,9 @@ async function updateProfessionShiftTemplate(db, professionKey, templateId, payl
 
 module.exports = {
     ALL_WEEKDAYS,
+    DEFAULT_SHIFT_TEMPLATES,
     MAX_TEMPLATES_PER_PROFESSION,
+    defaultShiftTemplates,
     ShiftTemplateError,
     normalizeTemplateTime,
     normalizeTemplateWeekdays,

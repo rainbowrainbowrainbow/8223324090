@@ -25,6 +25,7 @@ function rowFilter() {
         const { normalizeProfessionKey } = deps;
         const schedulePlanIsWorkingStatus = status => ['working', 'remote'].includes(status);
         const scheduleCanonicalDisplayGroupKey = () => 'hall';
+        const staffScheduleDepartmentKeys = () => ['hall', 'service'];
         const scheduleProfessionDisplayGroupKey = key => deps.GROUPS[normalizeProfessionKey(key)] || '';
         const scheduleEntrySegmentsForUi = entry => (entry.segments || [])
             .map(raw => deps.segment(normalizeProfessionKey(raw.profession_key), raw.shift_start, raw.shift_end));

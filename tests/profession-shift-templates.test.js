@@ -10,6 +10,7 @@ const {
     normalizeTemplateWeekdays,
     normalizeShiftTemplatePayload,
     loadActiveShiftTemplatesByProfession,
+    listProfessionShiftTemplates,
     createProfessionShiftTemplate,
     updateProfessionShiftTemplate
 } = require('../services/professionShiftTemplates');
@@ -60,13 +61,36 @@ test('Г13: active templates are grouped by profession and filtered by key', asy
     const db = fakeDb(() => ({ rows: [row(), row({ id: 8, profession_key: 'wardrobe', weekdays: [6, 7] })] }));
     const byProfession = await loadActiveShiftTemplatesByProfession(db, ['waiter', 'wardrobe', 'waiter', '']);
     assert.deepEqual(db.calls[0].params, [['waiter', 'wardrobe']]);
-    assert.match(db.calls[0].sql, /is_active = true/);
+    assert.match(db.calls[0].sql, /profession_key = ANY/);
     assert.deepEqual(Object.keys(byProfession).sort(), ['waiter', 'wardrobe']);
     assert.deepEqual(byProfession.waiter[0], {
         id: 7, professionKey: 'waiter', name: 'Вечірня', start: '15:30', end: '20:00',
         weekdays: [1, 2, 3, 4, 5, 6, 7], sortOrder: 100, isActive: true
     });
     assert.deepEqual(await loadActiveShiftTemplatesByProfession(fakeDb(() => { throw new Error('no query'); }), []), {});
+});
+
+test('Г13: wardrobe and waiter get the built-in «Вечірня» until the profession has any saved row', async () => {
+    const evening = professionKey => ({
+        id: null, professionKey, name: 'Вечірня', start: '15:30', end: '20:00',
+        weekdays: [1, 2, 3, 4, 5, 6, 7], sortOrder: 10, isActive: true, isDefault: true
+    });
+    const empty = await loadActiveShiftTemplatesByProfession(fakeDb(() => ({ rows: [] })));
+    assert.deepEqual(empty, { wardrobe: [evening('wardrobe')], waiter: [evening('waiter')] });
+    // A switched-off row still replaces the default; an active row of another profession does not.
+    const saved = await loadActiveShiftTemplatesByProfession(fakeDb(() => ({ rows: [
+        row({ is_active: false }), row({ id: 9, profession_key: 'animator', name: 'Ранкова' })
+    ] })));
+    assert.deepEqual(Object.keys(saved).sort(), ['animator', 'wardrobe']);
+    assert.deepEqual(saved.wardrobe, [evening('wardrobe')]);
+    assert.deepEqual(await loadActiveShiftTemplatesByProfession(fakeDb(() => ({ rows: [] })), ['animator']), {});
+
+    assert.deepEqual(await listProfessionShiftTemplates(fakeDb(() => ({ rows: [] })), 'waiter', { includeInactive: true }),
+        [evening('waiter')]);
+    assert.deepEqual(await listProfessionShiftTemplates(fakeDb(() => ({ rows: [] })), 'waiter'), [evening('waiter')]);
+    const onlyInactive = fakeDb((sql, params, call) => ({ rows: call === 1 ? [] : [{ '?column?': 1 }] }));
+    assert.deepEqual(await listProfessionShiftTemplates(onlyInactive, 'waiter'), []);
+    assert.deepEqual(await listProfessionShiftTemplates(fakeDb(() => ({ rows: [] })), 'animator'), []);
 });
 
 test('Г13: create checks the profession, the limit and maps duplicates to 409', async () => {
@@ -108,16 +132,15 @@ test('Г13: update deactivates a template of the same profession only', async ()
     await assert.rejects(updateProfessionShiftTemplate(db, 'waiter', 'x', {}), err => err.statusCode === 404);
 });
 
-test('Г13: migration 473 is additive with governance headers and seeds Вечірня', () => {
+test('Г13: migration 473 is schema-only with governance headers and writes no rows', () => {
     const sql = read('db/migrations/473_profession_shift_templates.sql');
-    assert.match(sql, /MIGRATION_KIND:/);
+    assert.match(sql, /MIGRATION_KIND: schema/);
     assert.match(sql, /SAFETY:/);
     assert.match(sql, /ROLLBACK:/);
     assert.match(sql, /CREATE TABLE IF NOT EXISTS profession_shift_templates/);
-    assert.match(sql, /ON CONFLICT[^;]*DO NOTHING/);
-    assert.match(sql, /'wardrobe'/);
-    assert.match(sql, /'waiter'/);
-    assert.doesNotMatch(sql.replace(/^--.*$/gm, ''), /\b(DROP|DELETE|TRUNCATE)\b/i);
+    assert.match(sql, /CREATE INDEX IF NOT EXISTS idx_profession_shift_templates_active/);
+    const body = sql.replace(/^--.*$/gm, '');
+    assert.doesNotMatch(body, /\b(INSERT|UPDATE|DROP|DELETE|TRUNCATE)\b/i);
 });
 
 test('Г13: routes, schedule payload and UI are wired', () => {

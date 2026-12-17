@@ -2904,9 +2904,9 @@
                     fromMessageId: _contextMsg.id,
                     fromUsername: fromName
                 };
-                var forwardMedia = msgEl.dataset.catalogMedia ? {
-                    contentType: msgEl.dataset.catalogKind,
-                    catalogMediaId: msgEl.dataset.catalogMedia
+                var forwardMedia = _contextMsg.el.dataset.catalogMedia ? {
+                    contentType: _contextMsg.el.dataset.catalogKind,
+                    catalogMediaId: _contextMsg.el.dataset.catalogMedia
                 } : null;
                 try {
                     if (msgEl.dataset.hasFile === '1') {

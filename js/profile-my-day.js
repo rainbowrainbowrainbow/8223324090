@@ -398,6 +398,8 @@
         }).join('');
         return `<section class="park-schedule-progress" aria-label="Готовність графіка">
             <p class="park-schedule-progress-summary" role="status">${summary}</p>${bar}
+            ${progress.optionalLabels?.length ? `<p class="park-schedule-optional-note">Необов’язково, не враховано: ${
+                progress.optionalLabels.map(label => global.escapeHtml(label)).join(', ')}</p>` : ''}
             ${missing ? `<details><summary>Дати з пропусками</summary>
                 <ul class="park-schedule-missing-list" role="list">${missing}</ul></details>` : ''}
             <div class="park-schedule-progress-actions">

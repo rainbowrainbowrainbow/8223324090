@@ -1538,6 +1538,11 @@ function syncTaskSurfaceVisibility(view = currentView) {
         createLink.href = window.TaskLinks.createUrl({ businessContext: taskBusinessContext() });
         const scheduleButton = document.getElementById('taskCenterCreateSchedule');
         if (scheduleButton) scheduleButton.hidden = createLink.hidden || taskBusinessContext() !== 'event_genix';
+        const scheduleRuleButton = document.getElementById('taskCenterScheduleRule');
+        if (scheduleRuleButton) {
+            scheduleRuleButton.hidden = taskBusinessContext() !== 'event_genix' || scope.readOnly || scope.canWrite === false
+                || typeof window.canUseAction !== 'function' || !window.canUseAction('hr.schedule.supervise');
+        }
     }
     if (operationsSummary) operationsSummary.hidden = isTemplates || !supportsSubcategory(currentCategory);
     if (boardContent) boardContent.hidden = isTemplates;
@@ -1689,6 +1694,10 @@ async function initPage() {
         bootStep('owners:loaded', { count: _assigneeList.length });
         setupTaskCenterShell();
         document.getElementById('taskCenterCreateSchedule')?.addEventListener('click', createParkScheduleTaskFromCenter);
+        window.ParkScheduleRule?.init({
+            fetch: taskApiFetchWithAuth, apiBase: API_BASE, headers: getAuthHeaders,
+            notify: (message, type) => showNotification(message, type)
+        });
         setupTaskGovernanceMenu();
         setupTaskSoundControls();
         renderTaskCenterQueryControls();

@@ -2520,3 +2520,37 @@ body.dark-mode .task-ai-created-marker {
     background: rgba(99, 102, 241, 0.22);
     color: #c7d2fe;
 }
+
+/* «Виставити графік» task settings */
+.park-schedule-rule-form .park-schedule-rule-pair {
+    display: grid;
+    gap: 10px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+}
+.park-schedule-rule-form .park-schedule-rule-switch {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    font-weight: 600;
+}
+.park-schedule-rule-form .park-schedule-rule-switch input { width: 20px; height: 20px; margin: 0; flex: none; }
+.park-schedule-rule-note { margin: 0; color: var(--gray-600); font-size: .9rem; }
+.park-schedule-rule-groups { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.park-schedule-rule-group {
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+    background: #fff;
+    border: 1px solid var(--gray-200);
+    border-radius: 10px;
+}
+.park-schedule-rule-group-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.park-schedule-rule-group-head strong { overflow-wrap: anywhere; }
+.park-schedule-rule-group-fields {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}
+.park-schedule-rule-form .booking-rule-feedback[data-tone="error"] { color: #b91c1c; border-color: #fecaca; background: #fef2f2; }
+.park-schedule-rule-form .booking-rule-feedback[data-tone="success"] { color: #166534; border-color: #bbf7d0; background: #f0fdf4; }

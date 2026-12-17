@@ -4,6 +4,18 @@ const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { PARK_SCHEDULE_DEADLINE_SOURCE, MANUAL_SCHEDULE_TASK_SOURCE } = require('./taskAutomationPolicy');
 const { parkScheduleResponsibility, isStaffInParkScheduleResponsibility } = require('./parkScheduleResponsibilities');
 const { scheduleableStaffWhere } = require('./staffOperationalFilters');
+const { loadParkScheduleRule, ownerScopes } = require('./parkScheduleRule');
+
+const EMPTY_SCOPE = Object.freeze({ professions: [], receptionPosition: null, label: '', optionalLabels: [] });
+
+// The stored rule decides what blocks the task; disabled and optional groups never do.
+async function parkScheduleTaskScope(db, profession, responsibility) {
+    const rule = await loadParkScheduleRule(db, DEFAULT_BUSINESS_CONTEXT);
+    if (!rule?.groups.length) return { ...responsibility, optionalLabels: [] };
+    const scope = ownerScopes(rule).get(profession);
+    return scope ? { professions: scope.professions, receptionPosition: scope.receptionPosition,
+        label: scope.label, optionalLabels: scope.optionalLabels } : { ...EMPTY_SCOPE, label: responsibility.label };
+}
 
 function scheduleTaskPeriod(from) {
     if (typeof from !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])-(01|16)$/.test(from)) return null;
@@ -30,8 +42,9 @@ async function loadParkScheduleTaskProgress(db, task, { lock = false } = {}) {
         const result = await db.query('SELECT role_type FROM staff WHERE id::text = $1', [card]);
         profession = result.rows[0]?.role_type;
     }
-    const responsibility = parkScheduleResponsibility(profession);
-    if (!responsibility) return { ...period, unavailable: true, complete: false };
+    const owner = parkScheduleResponsibility(profession);
+    if (!owner) return { ...period, unavailable: true, complete: false };
+    const responsibility = await parkScheduleTaskScope(db, profession, owner);
 
     // Schedule edits lock the affected staff cards before changing their day plans.
     const { rows: candidates } = await db.query(
@@ -59,7 +72,7 @@ async function loadParkScheduleTaskProgress(db, task, { lock = false } = {}) {
     );
     const total = rows.reduce((sum, day) => sum + day.total, 0);
     const filled = rows.reduce((sum, day) => sum + day.filled, 0);
-    return { ...period, label: responsibility.label, total, filled, complete: total === filled,
+    return { ...period, label: responsibility.label, optionalLabels: responsibility.optionalLabels, total, filled, complete: total === filled,
         missingDays: rows.filter(day => day.total > day.filled).map(day => ({ date: day.day, missing: day.total - day.filled })) };
 }
 

@@ -87,7 +87,8 @@ const { validateTaskActiveUntil } = require('../services/taskPeriod');
 const { historicalTaskWorkSql, isCalendarDateText, isTerminalStatus, taskActiveWorkSql, taskAutomaticOriginSql, taskPeriodEndSql, taskWorkloadDateSql } = require('../services/taskAutomationPolicy');
 const { normalizeTaskPayload: normalizeTaskContractPayload } = require('../services/taskContract');
 const { withTaskDrawerContract } = require('../services/taskDetailContract');
-const { listScheduleTaskOwners, createManualScheduleTask } = require('../services/parkScheduleDeadlineTasks');
+const { listScheduleTaskOwners, createManualScheduleTask, eligibleOwnersSql } = require('../services/parkScheduleDeadlineTasks');
+const { loadParkScheduleRule, saveParkScheduleRule, OWNER_TITLES } = require('../services/parkScheduleRule');
 const { runBulkTaskAction } = require('../services/taskBulk');
 const { isParkScheduleTask, loadParkScheduleTaskProgress, assertParkScheduleTaskComplete } = require('../services/parkScheduleTaskProgress');
 const { completionEventKey, listControlCompletions, markControlCompletionsRead } = require('../services/taskControlCompletionInbox');
@@ -2687,6 +2688,57 @@ router.post('/park-schedule', requireTaskRouteCapability('create'), async (req, 
             from: req.body?.from, ownerUserId: owner?.ownerUserId, actor: req.user
         });
         res.status(201).json({ success: true, task: normalizeTaskPayload(task) });
+    } catch (err) {
+        sendTaskActionError(res, err);
+    }
+});
+
+// The «Виставити графік» rule is edited by schedule supervisors only (no new right; AC-18).
+function requireParkScheduleRuleEditor(req, res) {
+    if (!canUseAction(req.user, 'hr.schedule.supervise')) {
+        res.status(403).json({ error: 'Потрібне право «Нагляд за заповненням графіка».' });
+        return null;
+    }
+    const scope = requireTaskWriteScope(req, res);
+    if (!scope) return null;
+    if (activeTaskBusinessContext(scope) !== 'event_genix') {
+        res.status(403).json({ error: 'Задачі графіка доступні у Парку.' });
+        return null;
+    }
+    return scope;
+}
+
+async function parkScheduleRulePayload() {
+    const rule = await loadParkScheduleRule(pool, 'event_genix');
+    if (!rule) {
+        throw Object.assign(new Error('Правило задачі на графік не знайдене.'), { statusCode: 404, code: 'PARK_SCHEDULE_RULE_MISSING' });
+    }
+    const owners = Object.keys(OWNER_TITLES);
+    const { rows } = await pool.query(`SELECT s.role_type, s.name ${eligibleOwnersSql} ORDER BY s.name`, [owners, 'event_genix']);
+    return {
+        rule,
+        owners: owners.map(profession => ({
+            profession,
+            title: OWNER_TITLES[profession],
+            names: rows.filter(row => row.role_type === profession).map(row => row.name)
+        }))
+    };
+}
+
+router.get('/park-schedule/rule', async (req, res) => {
+    try {
+        if (!requireParkScheduleRuleEditor(req, res)) return;
+        res.json(await parkScheduleRulePayload());
+    } catch (err) {
+        sendTaskActionError(res, err);
+    }
+});
+
+router.put('/park-schedule/rule', async (req, res) => {
+    try {
+        if (!requireParkScheduleRuleEditor(req, res)) return;
+        await saveParkScheduleRule(pool, req.body, { actor: req.user, context: 'event_genix' });
+        res.json(await parkScheduleRulePayload());
     } catch (err) {
         sendTaskActionError(res, err);
     }

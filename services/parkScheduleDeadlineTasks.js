@@ -3,7 +3,7 @@
 const { saveCreationCoAssignees } = require('./taskCreationCoAssignees');
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { PARK_SCHEDULE_DEADLINE_SOURCE } = require('./taskAutomationPolicy');
-const { PARK_SCHEDULE_RESPONSIBILITIES } = require('./parkScheduleResponsibilities');
+const { DEFAULT_PARK_SCHEDULE_RULE, loadParkScheduleRule, ownerScopes, firstHalfDueDay, lastDayOfMonth } = require('./parkScheduleRule');
 const { MANUAL_SCHEDULE_TASK_SOURCE, scheduleTaskPeriod } = require('./parkScheduleTaskProgress');
 const { todayKyivDate } = require('./taskScheduling');
 const { createLogger } = require('../utils/logger');
@@ -44,27 +44,50 @@ function calendarDate(year, monthIndex, day) {
     return new Date(Date.UTC(year, monthIndex, day)).toISOString().slice(0, 10);
 }
 
-function parkScheduleDeadlineWindows(date) {
+// Each half-month task is due in its window from the creation day to the deadline day, so a missed
+// worker run still creates it later; the period dedup below keeps one task per owner and period.
+function parkScheduleDeadlineWindows(date, rule = DEFAULT_PARK_SCHEDULE_RULE) {
+    if (!rule || rule.enabled === false) return [];
     const [year, month, day] = date.split('-').map(Number);
     const monthIndex = month - 1;
     const windows = [];
-    if (day >= 20 && day <= 27) {
+    const firstDue = firstHalfDueDay(rule, year, monthIndex);
+    if (day >= rule.firstHalf.createDay && day <= firstDue) {
         windows.push({
             from: calendarDate(year, monthIndex + 1, 1),
             through: calendarDate(year, monthIndex + 1, 15),
-            due: calendarDate(year, monthIndex, 27)
+            due: calendarDate(year, monthIndex, firstDue)
         });
     }
-    // In February, the two seven-day windows can overlap.
-    if (day <= 5 || date >= calendarDate(year, monthIndex + 1, -2)) {
-        const targetMonth = monthIndex + (day <= 5 ? 0 : 1);
+    const secondDue = Math.min(rule.secondHalf.dueDay, lastDayOfMonth(year, monthIndex));
+    if (day >= rule.secondHalf.createDay && day <= secondDue) {
         windows.push({
-            from: calendarDate(year, targetMonth, 16),
-            through: calendarDate(year, targetMonth + 1, 0),
-            due: calendarDate(year, targetMonth, 5)
+            from: calendarDate(year, monthIndex, 16),
+            through: calendarDate(year, monthIndex + 1, 0),
+            due: calendarDate(year, monthIndex, secondDue)
         });
     }
     return windows;
+}
+
+// A period that starts on the 1st is due in the month before; one that starts on the 16th, in its own month.
+function scheduleTaskDue(from, rule = DEFAULT_PARK_SCHEDULE_RULE) {
+    const [year, month] = from.split('-').map(Number);
+    if (from.endsWith('-01')) {
+        const due = new Date(Date.UTC(year, month - 2, 1));
+        return calendarDate(due.getUTCFullYear(), due.getUTCMonth(),
+            firstHalfDueDay(rule, due.getUTCFullYear(), due.getUTCMonth()));
+    }
+    return calendarDate(year, month - 1, Math.min(rule.secondHalf.dueDay, lastDayOfMonth(year, month - 1)));
+}
+
+async function requireParkScheduleRule(db) {
+    const rule = await loadParkScheduleRule(db, DEFAULT_BUSINESS_CONTEXT);
+    if (!rule) {
+        throw Object.assign(new Error('Правило задачі на графік не знайдене.'),
+            { statusCode: 409, code: 'PARK_SCHEDULE_RULE_MISSING' });
+    }
+    return rule;
 }
 
 const eligibleOwnersSql = `
@@ -81,7 +104,7 @@ const eligibleOwnersSql = `
       AND (SELECT COUNT(*) FROM employee_profiles p WHERE p.user_id = u.id AND p.is_active IS TRUE) = 1
       AND (SELECT COUNT(*) FROM employee_profiles p WHERE p.staff_id = s.id AND p.is_active IS TRUE
            AND p.user_id IS NOT NULL) = 1`;
-const ownerParams = [Object.keys(PARK_SCHEDULE_RESPONSIBILITIES), DEFAULT_BUSINESS_CONTEXT];
+const ownerParams = scopes => [[...scopes.keys()], DEFAULT_BUSINESS_CONTEXT];
 
 function groupScheduleOwners(rows) {
     const groups = new Map();
@@ -93,8 +116,9 @@ function groupScheduleOwners(rows) {
 }
 
 async function listScheduleTaskOwners(db) {
+    const scopes = ownerScopes(await requireParkScheduleRule(db));
     const { rows } = await db.query(
-        `SELECT u.id, s.name, s.role_type ${eligibleOwnersSql} ORDER BY u.id`, ownerParams
+        `SELECT u.id, s.name, s.role_type ${eligibleOwnersSql} ORDER BY u.id`, ownerParams(scopes)
     );
     const warnings = await loadScheduleOwnerAccessWarnings(db, rows.map(row => row.id));
     return groupScheduleOwners(rows).map(group => {
@@ -103,7 +127,7 @@ async function listScheduleTaskOwners(db) {
             id: group[0].id,
             names: group.map(row => row.name),
             name: group.map(row => row.name).join(', '),
-            label: PARK_SCHEDULE_RESPONSIBILITIES[group[0].role_type].label,
+            label: scopes.get(group[0].role_type).label,
             ...(accessWarning ? { accessWarning } : {})
         };
     });
@@ -119,7 +143,8 @@ function warnScheduleOwnersWithoutAccess(db, tasks) {
     }).catch(() => {});
 }
 
-async function createPeriodTasks(db, createTask, period, manual = null) {
+async function createPeriodTasks(db, createTask, period, rule, manual = null) {
+    const scopes = ownerScopes(rule);
     const client = await db.connect();
     const afterCommit = [];
     const created = [];
@@ -130,9 +155,9 @@ async function createPeriodTasks(db, createTask, period, manual = null) {
         ]);
         const { rows } = await client.query(
             `SELECT u.id, u.username, s.id AS staff_id, s.role_type,
-                    (($3::date + time '23:59:59') AT TIME ZONE 'Europe/Kyiv') AS deadline
+                    (($3::date + $4::time + interval '59 seconds') AT TIME ZONE 'Europe/Kyiv') AS deadline
              ${eligibleOwnersSql} ORDER BY u.id`,
-            [...ownerParams, period.due]
+            [...ownerParams(scopes), period.due, rule.dueTime]
         );
         const groups = groupScheduleOwners(rows);
         for (const group of groups) {
@@ -149,7 +174,8 @@ async function createPeriodTasks(db, createTask, period, manual = null) {
                     period.from, row.role_type, Boolean(manual)]
             );
             if (existing.rowCount) continue;
-            const { label } = PARK_SCHEDULE_RESPONSIBILITIES[row.role_type];
+            const scope = scopes.get(row.role_type);
+            const { label } = scope;
             // The task stays in My Day every day from its creation until the due day.
             const start = period.start && period.start < period.due ? period.start : period.due;
             const task = await createTask({
@@ -172,13 +198,11 @@ async function createPeriodTasks(db, createTask, period, manual = null) {
                 forceDuplicate: true
             }, { pool: client, afterCommit });
             if (task?.id) {
-                const responsibility = PARK_SCHEDULE_RESPONSIBILITIES[row.role_type];
                 await client.query(
                     `INSERT INTO park_schedule_deadline_evidence
                         (task_id, period_start, period_end, due_at, professions, reception_position)
                      SELECT $1, $2, $3, $4, $5, $6 WHERE $4::timestamptz >= statement_timestamp()`,
-                    [task.id, period.from, period.through, row.deadline, responsibility.professions,
-                        responsibility.receptionPosition || null]
+                    [task.id, period.from, period.through, row.deadline, scope.professions, scope.receptionPosition || null]
                 );
                 await saveCreationCoAssignees(client, task, coAssignees.map(member => member.id),
                     manual?.actor || null, 'park_schedule');
@@ -202,9 +226,10 @@ async function createPeriodTasks(db, createTask, period, manual = null) {
 }
 
 async function createParkScheduleDeadlineTasks(db, createTask, date) {
+    const rule = await requireParkScheduleRule(db);
     let count = 0;
-    for (const period of parkScheduleDeadlineWindows(date)) {
-        count += (await createPeriodTasks(db, createTask, { ...period, start: date })).length;
+    for (const period of parkScheduleDeadlineWindows(date, rule)) {
+        count += (await createPeriodTasks(db, createTask, { ...period, start: date }, rule)).length;
     }
     return count;
 }
@@ -216,12 +241,13 @@ async function createManualScheduleTask(db, createTask, { from, ownerUserId, act
         throw Object.assign(new Error('Оберіть відповідального та початок періоду — 1 або 16 число.'),
             { statusCode: 400, code: 'TASK_SCHEDULE_INVALID_INPUT' });
     }
-    const [year, month] = from.split('-').map(Number);
-    period.due = from.endsWith('-01') ? calendarDate(year, month - 2, 27) : calendarDate(year, month - 1, 5);
+    const rule = await requireParkScheduleRule(db);
+    period.due = scheduleTaskDue(from, rule);
     period.start = todayKyivDate();
-    const [task] = await createPeriodTasks(db, createTask, period, { actor, ownerUserId: ownerId });
+    const [task] = await createPeriodTasks(db, createTask, period, rule, { actor, ownerUserId: ownerId });
     return task;
 }
 
-module.exports = { createParkScheduleDeadlineTasks, parkScheduleDeadlineWindows, listScheduleTaskOwners, createManualScheduleTask,
+module.exports = { createParkScheduleDeadlineTasks, parkScheduleDeadlineWindows, scheduleTaskDue, listScheduleTaskOwners,
+    createManualScheduleTask, eligibleOwnersSql,
     loadScheduleOwnerAccessWarnings, SCHEDULE_OWNER_ACCESS_WARNING };

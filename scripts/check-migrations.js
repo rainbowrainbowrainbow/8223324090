@@ -24,7 +24,9 @@ const RESERVED_MIGRATIONS = new Map([
     [429, '429_freelance_cancellation_block_attendance.sql'],
     [430, '430_task_cancellation_delivery.sql'],
     // Access audit bundle (claude/access-bundle, AC-18); dashboard announcements took 469.
-    [468, '468_park_schedule_supervise_right.sql']
+    [468, '468_park_schedule_supervise_right.sql'],
+    // Schedule package wave 1: chat A (claude/sched-day-lock) owns 471; the task rule (Г15) took 472.
+    [471, '471_schedule_day_lock.sql']
 ]);
 const VERBOSE = process.argv.includes('--verbose');
 

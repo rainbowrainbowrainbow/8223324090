@@ -366,9 +366,11 @@ async function run() {
                 if (new URL(req.url()).pathname === '/api/staff/schedule' && req.method() === 'PUT') scheduleWrites.push(req.postDataJSON());
             };
             page.on('request', countAddRequest);
-            const addFreelance = page.locator(`#scheduleFreelance-animators [data-add-freelance][data-freelance-date="${workDate}"]`);
+            // Г18: «+ фріланс» sits next to the department name; the dialog asks for the date.
+            const addFreelance = page.locator('#scheduleFreelanceAdd-animators');
             await addFreelance.press('Enter');
             const picker = page.getByRole('dialog', {name: 'Додати фріланс'});
+            await picker.locator('#scheduleFreelanceDate').fill(workDate);
             await picker.getByRole('searchbox').click();
             await picker.locator('input[value="' + replacement.id + '"]').check();
             assert.match(await picker.locator('[data-existing-shifts]').innerText(), /09:00–13:00/);
@@ -894,24 +896,20 @@ async function run() {
         assert.equal(saved.status(), 200, 'Schedule API accepted regular shift');
         await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
         stage = 'freelance row creation';
-        const toggle = page.locator('[data-freelance-toggle="animators"]');
-        const row = page.locator('#scheduleFreelance-animators');
+        // Г18: every freelancer without an own row in the department gets a row of their own; there is no shared «Фріланс» row.
+        const row = page.locator('#scheduleBody tr.schedule-freelancer-row[data-schedule-department="animators"]');
+        const addFreelanceButton = page.locator('#scheduleFreelanceAdd-animators');
         // Schedule redesign A-28 (2026-12-11): a salaried worker's freelance block is listed once, in their own
         // row; the «Фріланс» row keeps only people from other departments and the reserve.
         const freelanceRefsInCell = staffId => page.locator('.sch-cell[data-staff="' + staffId + '"][data-date="' + date + '"] [data-schedule-freelance-ref]');
         const controlRecords = freelanceRefsInCell(control.id);
         const openFreelanceDayPlan = () => page.locator('#scheduleFreelanceCard [data-card-day]').click();
         const openFreelance = async (department, workDate, staffId) => {
-            const disclosure = page.locator(`[data-freelance-toggle="${department}"]`);
-            // The «Фріланс · N» chip exists only when the group already has freelance shifts (K-8).
-            if (await disclosure.count() && await disclosure.getAttribute('aria-expanded') !== 'true') await disclosure.press('Enter');
-            else if (!await disclosure.count()) {
-                // Without the chip, the group header opens the group and its freelance row with «+ Додати».
-                const group = page.locator(`[data-schedule-group-toggle="${department}"]`);
-                if (await group.count() && await group.getAttribute('aria-expanded') !== 'true') await group.click();
-            }
-            await page.locator(`#scheduleFreelance-${department} [data-add-freelance][data-freelance-date="${workDate}"]`).click();
+            const group = page.locator(`[data-schedule-group-toggle="${department}"]`);
+            if (await group.count() && await group.getAttribute('aria-expanded') !== 'true') await group.click();
+            await page.locator(`#scheduleFreelanceAdd-${department}`).click();
             await chooser.waitFor();
+            await chooser.locator('#scheduleFreelanceDate').fill(workDate);
             if (staffId) {
                 await candidateSearch.click();
                 await staffPicker.locator(`input[value="${staffId}"]`).check();
@@ -961,10 +959,9 @@ async function run() {
         await chooser.getByLabel('Завершення').fill('16:00');
         await openPlan.click();
         await chooser.waitFor({state:'hidden'});
-        if (await toggle.count() && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.press('Space');
-        await row.waitFor();
-        await row.getByRole('button', { name: '+ Додати фріланс · ' + date }).click();
-        await chooser.getByText('Аніматори · ' + shortDate, { exact: true }).waitFor();
+        await addFreelanceButton.click();
+        await chooser.getByText('Аніматори', { exact: true }).waitFor();
+        await chooser.locator('#scheduleFreelanceDate').fill(date);
         await candidateSearch.click();
         await staffPicker.locator(`input[value="${control.id}"]`).check();
         await chooser.getByLabel('Початок').fill('15:59');
@@ -980,8 +977,7 @@ async function run() {
         stage = 'freelance reserve picker and server validation';
         const pickerOnly = process.env.FREELANCE_RESERVE_PICKER_ONLY === '1';
         await openSchedule(date, '/hr#schedule');
-        if (await toggle.count() && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
-        const addFreelance = row.getByRole('button', { name: '+ Додати фріланс · ' + date });
+        const addFreelance = addFreelanceButton;
         const reserveOption = 'reserve:' + reserve.id + ':animator';
         const reserveResponse = await request(auth, '/api/staff?pool=reserve');
         assert.equal(reserveResponse.status, 200);
@@ -1126,6 +1122,9 @@ async function run() {
                 await dates.last().click();
                 const group = dayList.locator('[data-my-schedule-department="animators"]');
                 if (await group.count() && !await group.evaluate(node => node.open)) await group.locator('summary').click();
+                // Г18: one «+ Додати» opens the two choices on the phone.
+                const addMain = dayList.locator('.schedule-day-add-main[aria-expanded="false"]').first();
+                if (await addMain.count()) await addMain.click();
                 await dayList.locator('[data-add-freelance][data-freelance-department="animators"]').click();
                 const dialog = managerPage.getByRole('dialog', { name: 'Додати фріланс' });
                 await dialog.getByRole('searchbox').click();
@@ -1178,7 +1177,6 @@ async function run() {
         }
         await setWidth(1440);
         await openSchedule(date, '/hr#schedule');
-        if (await toggle.count() && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
         await reserveRecord.click();
         await openFreelanceDayPlan();
         await selectScheduleStatus(page, 'dayoff');
@@ -1214,13 +1212,13 @@ async function run() {
         const departments = await page.locator('#deptFilter [data-dept]:not([data-dept="all"])')
             .evaluateAll(chips => chips.map(chip => chip.dataset.dept));
         assert.ok(departments.includes('trampoline'));
-        // K-8 (2026-12-11): a group shows «Фріланс · N» only when N > 0, so a range without freelance has none.
+        // Г18: there is no «Фріланс · N» chip and no shared row; a range without freelance shows no freelancer rows.
         for (const mode of ['all', 'freelance']) {
             await setScheduleWorkMode(page, mode);
             await page.locator('#scheduleDataRegion[data-schedule-state="ready"], #scheduleDataRegion[data-schedule-state="empty"]').waitFor();
             for (const department of departments) {
-                assert.equal(await page.locator(`#scheduleBody button[data-freelance-toggle="${department}"]`).count(), 0,
-                    `${mode}: ${department} has no empty freelance chip`);
+                assert.equal(await page.locator(`#scheduleBody [data-freelance-toggle="${department}"], #scheduleBody tr.schedule-freelancer-row[data-schedule-department="${department}"]`).count(), 0,
+                    `${mode}: ${department} has neither a freelance chip nor an empty freelancer row`);
             }
         }
         await emptyAdd.waitFor();
@@ -1231,7 +1229,7 @@ async function run() {
         assert.equal(await emptyAdd.evaluate(button => button === document.activeElement), true);
         stage = 'first freelance assignment from an empty department';
         await clickScheduleDept(page, 'animators');
-        const trampolineRow = page.locator('#scheduleFreelance-trampoline');
+        const trampolineRow = page.locator('#scheduleBody tr.schedule-freelancer-row[data-schedule-department="trampoline"]');
         await setScheduleWorkMode(page, 'all');
         await fillScheduleSearch(page, trampolineReserve.name);
         assert.equal(await page.locator('#scheduleBody [data-schedule-staff-row]').count(), 0);
@@ -1281,11 +1279,9 @@ async function run() {
         assert.equal(afterReload.some(entry => entry.staff_id === trampolineReserve.id), true);
         await clickScheduleDept(page, 'trampoline');
         await setScheduleWorkMode(page, 'freelance');
-        const trampolineToggle = page.locator('[data-freelance-toggle="trampoline"]');
+        const trampolineGroup = page.locator('[data-schedule-group-toggle="trampoline"]');
         await page.locator('#scheduleDisplayMode [data-layout="week"]').click();
-        if (await trampolineToggle.getAttribute('aria-expanded') !== 'true') await trampolineToggle.press('Enter');
-        else await trampolineToggle.focus();
-        assert.equal(await trampolineToggle.evaluate(button => button === document.activeElement), true);
+        if (await trampolineGroup.count() && await trampolineGroup.getAttribute('aria-expanded') !== 'true') await trampolineGroup.click();
         await trampolineRecord.waitFor();
         assert.match(await trampolineRecord.textContent(), /12–14/);
         await setWidth(1440);
@@ -1457,9 +1453,12 @@ async function run() {
             await openSchedule(future, route);
             assert.equal(await page.locator('#scheduleBody .schedule-freelance-from-staff').count(), 0);
             await clickScheduleDept(page, 'all');
-            if (await trampolineToggle.getAttribute('aria-expanded') !== 'true') await trampolineToggle.press('Space');
+            if (await trampolineGroup.count() && await trampolineGroup.getAttribute('aria-expanded') !== 'true') await trampolineGroup.click();
             assert.equal(await dualBlock.count(), 1);
-            assert.equal(await dualBlock.evaluate(button => button.closest('tr').id), 'scheduleFreelance-trampoline');
+            assert.equal(await dualBlock.evaluate(button => {
+                const tr = button.closest('tr');
+                return tr.classList.contains('schedule-freelancer-row') && tr.dataset.scheduleDepartment;
+            }), 'trampoline');
             await dualBlock.press('Enter');
             await openFreelanceDayPlan();
             assert.equal(await page.locator('#schSegmentsList .is-active').getAttribute('data-segment-id'), String(target.id));
@@ -1490,7 +1489,7 @@ async function run() {
         await setScheduleWorkMode(page, 'all');
         await clickScheduleDept(page, 'all');
         // A-28: an animator's own animator freelance block sits in their animators row, not in «Фріланс».
-        assert.equal(await page.locator(`#scheduleFreelance-animators [data-freelance-staff="${dual.id}"]`).count(), 0);
+        assert.equal(await page.locator(`#scheduleBody tr.schedule-freelancer-row[data-schedule-department="animators"] [data-freelance-staff="${dual.id}"]`).count(), 0);
         // The worker now has three blocks; the cell shows two and «+1», so read the new block's id from the API.
         const dualAfterAdd = (await (await request(auth, '/api/staff/schedule?from=' + future + '&to=' + future)).json()).data
             .find(plan => plan.staff_id === dual.id);
@@ -1588,7 +1587,6 @@ async function run() {
 
         stage = 'freelance row edits';
         await openSchedule();
-        if (await toggle.count() && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
         const mixedRecord = freelanceRefsInCell(staff.id);
         await mixedRecord.first().click();
         await openFreelanceDayPlan();
@@ -1617,15 +1615,8 @@ async function run() {
         await assertFits();
         await page.screenshot({ path: path.join(out, 'freelance-row-two-intervals-mobile.png') });
         await page.setViewportSize({ width: 1440, height: 900 });
-        // The «Фріланс · N» chip exists only when the row lists someone (K-8).
-        const hasFreelanceChip = await toggle.count() > 0;
-        if (hasFreelanceChip) {
-            await toggle.click();
-            await row.waitFor({ state: 'hidden' });
-        }
         stage = 'schedule reload';
         cell = await openSchedule();
-        if (hasFreelanceChip) assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
         await controlRecords.nth(0).click();
         await openFreelanceDayPlan();
         assert.match(await page.locator('#schModalTitle').textContent(), /12:00–16:00/);
@@ -2378,7 +2369,7 @@ async function run() {
         assert.equal(await firstBlock.evaluate(button => button === document.activeElement), true);
         assert.equal(await firstBlock.getAttribute('data-freelance-date'), reviewDate);
         assert.equal(await page.locator('[data-schedule-group-toggle="trampoline"]').getAttribute('aria-expanded'), 'true');
-        assert.equal(await page.locator('[data-freelance-toggle="trampoline"]').getAttribute('aria-expanded'), 'true');
+        assert.equal(await firstBlock.isVisible(), true);
         assert.equal(await page.locator('#scheduleWorkModeFilter').inputValue(), 'freelance');
         await assertFits();
         await page.screenshot({ path: path.join(out, 'freelance-today-focus-360.png'), animations: 'disabled' });

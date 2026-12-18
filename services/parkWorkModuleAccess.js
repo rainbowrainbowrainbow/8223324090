@@ -16,14 +16,19 @@ function canUseParkWorkModule(user, moduleId, context = DEFAULT_BUSINESS_CONTEXT
         && resolveCapability(user, WORK_PAGES[moduleId], { type: 'page' }).allowed;
 }
 
+// The request-level half of the same rule: one current Park scope, writable for a write.
+function canRequestParkWorkModule(req, moduleId) {
+    const scope = resolveBusinessScope(req);
+    const read = ['GET', 'HEAD'].includes(String(req.method).toUpperCase());
+    return !scope.invalid && scope.mode === BUSINESS_SCOPE_SINGLE
+        && (read || scope.canWrite === true)
+        && canUseParkWorkModule(req.user, moduleId, scope.activeContext);
+}
+
 function requireParkWorkModule(moduleId) {
     if (!Object.hasOwn(WORK_PAGES, moduleId)) throw new TypeError('Unknown Park work module');
     return (req, res, next) => {
-        const scope = resolveBusinessScope(req);
-        const read = ['GET', 'HEAD'].includes(String(req.method).toUpperCase());
-        if (!scope.invalid && scope.mode === BUSINESS_SCOPE_SINGLE
-            && (read || scope.canWrite === true)
-            && canUseParkWorkModule(req.user, moduleId, scope.activeContext)) return next();
+        if (canRequestParkWorkModule(req, moduleId)) return next();
         return res.status(req.user ? 403 : 401).json({ success: false,
             code: `${moduleId}_park_access_required`, error: 'Розділ доступний лише з чинним робочим доступом Парку.' });
     };
@@ -75,4 +80,4 @@ async function loadParkWorkParticipantIds(...args) {
     return new Set((await loadParkWorkParticipants(...args)).keys());
 }
 
-module.exports = { canUseParkWorkModule, requireParkWorkModule, loadParkWorkParticipantIds, loadParkWorkParticipants };
+module.exports = { canUseParkWorkModule, canRequestParkWorkModule, requireParkWorkModule, loadParkWorkParticipantIds, loadParkWorkParticipants };

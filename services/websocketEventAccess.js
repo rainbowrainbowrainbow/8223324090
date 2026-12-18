@@ -17,7 +17,8 @@ const CHAT_EVENTS = new Set([
     'chat:mention', 'chat:channel-invite', 'chat:link-preview', 'chat:read', 'chat:reaction',
     'chat:edit', 'chat:delete', 'chat:pin', 'chat:member-added', 'chat:task', 'chat:thread-reply',
     'chat:poll-update', 'chat:poll-closed', 'chat:important', 'chat:super-reaction',
-    'chat:message-edited', 'chat:user-muted', 'chat:user-unmuted'
+    'chat:message-edited', 'chat:user-muted', 'chat:user-unmuted',
+    'chat:note', 'chat:channel-archived', 'chat:channel-restored'
 ]);
 const PRESENCE_EVENTS = new Set(['user:online', 'user:offline', 'user:status']);
 const ACCOUNT_TRANSCRIPT_EVENTS = new Set(['kleshnya:thinking', 'kleshnya:reply', 'kleshnya:media']);
@@ -108,7 +109,7 @@ async function canReceiveBooking(freshUser, bookingId) {
     return Boolean(user && await canReadParkChatBooking(pool, user, bookingId));
 }
 
-async function canReceiveChannel(freshUser, data, options) {
+async function canReceiveChannel(freshUser, data, options, eventType) {
     const declared = [options.businessContext, options.business_context, data.businessContext, data.business_context].filter(value => value != null);
     if (declared.some(value => explicitContext(value) !== 'event_genix')) return false;
     const parkUser = await loadBusinessEventUser(freshUser, 'event_genix');
@@ -117,7 +118,7 @@ async function canReceiveChannel(freshUser, data, options) {
     if (!channelId || (data.channelId !== undefined && positiveId(data.channelId) !== channelId)) return false;
     const result = await pool.query(
         `SELECT c.* FROM chat_channels c JOIN chat_channel_members cm ON cm.channel_id = c.id
-         WHERE c.id = $1 AND cm.user_id = $2 AND COALESCE(c.is_archived, false) = false`,
+         WHERE c.id = $1 AND cm.user_id = $2 AND COALESCE(c.is_archived, false) = ${eventType === 'chat:channel-archived'}`,
         [channelId, freshUser.id]
     );
     const channel = result.rows[0];
@@ -167,7 +168,7 @@ async function canReceiveEventDecision(freshUser, eventType, data = {}, options 
     // These events must pass the specialized timeline audience/visibility path.
     if (/^(booking:|line:|banquet:)/.test(eventType) || eventType === 'timeline:roster-updated') return false;
     if (TASK_EVENTS.has(eventType)) return canReceiveTask(freshUser, data);
-    if (CHAT_EVENTS.has(eventType)) return canReceiveChannel(freshUser, data, options);
+    if (CHAT_EVENTS.has(eventType)) return canReceiveChannel(freshUser, data, options, eventType);
     if (PRESENCE_EVENTS.has(eventType)) return canReceivePresence(freshUser, data);
     if (eventType === 'guardian:mood') return Object.entries(data).every(([key, value]) =>
         ['emoji', 'label', 'level', 'prevEmoji'].includes(key) && typeof value === 'string');

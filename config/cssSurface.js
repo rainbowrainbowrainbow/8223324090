@@ -165,6 +165,13 @@ const CSS_SURFACE = [
         reason: 'Built-in sticker/GIF picker panel and catalog sticker/GIF message styles, linked directly by chat.html.'
     },
     {
+        file: 'css/chat-notes.css',
+        owner: 'chat',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Channel notes tab and channel archive panel styles, linked directly by chat.html.'
+    },
+    {
         file: 'css/chat-settings.css',
         owner: 'chat',
         category: 'page-scoped',

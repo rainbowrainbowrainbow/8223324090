@@ -6,99 +6,153 @@ const router = require('express').Router();
 const { pool } = require('../db');
 const { requireAction } = require('../middleware/auth');
 const { createLogger } = require('../utils/logger');
+const {
+    NOTE_HEAD_MAX, noteTextSql, normalizeNoteText, canUseNoteChannel, loadNoteChannelIds,
+    isChannelNote, loadOwnNote, shapeNote, emitChannelNoteEvent
+} = require('../services/channelNotes');
+const { positiveId } = require('../services/parkChatAccess');
 const log = createLogger('Notes');
 function getTaskEngine() { return require('../services/taskEngine'); }
 
-// GET /api/notes
+const NOT_FOUND = { error: 'Не знайдено' };
+const CHANNEL_DENIED = { error: 'Нотатки доступні лише учасникам цього чату.', code: 'note_channel_forbidden' };
+const CHANNEL_NOTES_LIMIT = 300;
+
+function serverError(res, label, err) {
+    log.error(label, err);
+    res.status(500).json({ error: 'Internal server error' });
+}
+
+// GET /api/notes — own notes, board notes and notes of channels the reader can open.
+// GET /api/notes?channelId=ID — the notes panel of one chat: its channel notes plus
+// the private notes the reader keeps in that chat.
 router.get('/', requireAction('notes.use'), async (req, res) => {
     try {
         const userId = req.user.id || req.user.userId;
+        if (req.query.channelId !== undefined) {
+            const channelId = positiveId(req.query.channelId);
+            if (!channelId) return res.status(400).json({ error: 'Invalid channel ID' });
+            if (!await canUseNoteChannel(pool, req, channelId)) return res.status(403).json(CHANNEL_DENIED);
+            const result = await pool.query(
+                `SELECT qn.*, ${noteTextSql('qn')} AS note_text, COALESCE(u.name, u.username) AS author_name
+                 FROM quick_notes qn LEFT JOIN users u ON u.id = qn.user_id
+                 WHERE qn.channel_id = $2 AND (qn.is_shared = true OR qn.user_id = $1)
+                 ORDER BY qn.pinned DESC, qn.created_at DESC, qn.id DESC LIMIT ${CHANNEL_NOTES_LIMIT}`,
+                [userId, channelId]
+            );
+            return res.json(result.rows.map(row => shapeNote(row, userId)));
+        }
         const userRole = req.user.role || '';
         const result = await pool.query(
-            `SELECT * FROM quick_notes
-             WHERE user_id = $1
-                OR is_shared = true
-                OR (visible_to_depts IS NOT NULL AND $2 = ANY(visible_to_depts))
-             ORDER BY pinned DESC, updated_at DESC LIMIT 100`,
-            [userId, userRole]
+            `SELECT qn.*, ${noteTextSql('qn')} AS note_text, COALESCE(u.name, u.username) AS author_name
+             FROM quick_notes qn LEFT JOIN users u ON u.id = qn.user_id
+             WHERE CASE WHEN qn.channel_id IS NULL
+                     THEN qn.user_id = $1 OR qn.is_shared = true
+                        OR (qn.visible_to_depts IS NOT NULL AND $2 = ANY(qn.visible_to_depts))
+                   WHEN qn.is_shared = true THEN qn.channel_id = ANY($3::integer[])
+                   ELSE qn.user_id = $1 END
+             ORDER BY qn.pinned DESC, qn.updated_at DESC LIMIT 100`,
+            [userId, userRole, await loadNoteChannelIds(pool, req)]
         );
-        res.json(result.rows.map(n => ({
-            id: n.id, text: n.text, content: n.text, title: n.title || '',
-            pinned: n.pinned || false, createdAt: n.created_at,
-            isShared: n.is_shared || false, visibleToDepts: n.visible_to_depts || null
-        })));
+        res.json(result.rows.map(row => shapeNote(row, userId)));
     } catch (err) {
-        log.error('Get notes error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        serverError(res, 'Get notes error', err);
     }
 });
 
 // POST /api/notes
 router.post('/', requireAction('notes.use'), async (req, res) => {
-    const { title, content, color, is_shared, visible_to_depts, channel_id } = req.body;
-    const noteText = content || title || '';
-    if (!noteText.trim()) return res.status(400).json({ error: 'text обов\'язковий' });
+    const { title, content, is_shared, visible_to_depts, channel_id } = req.body;
+    const note = normalizeNoteText(content || title || '');
+    if (note.error) return res.status(400).json(note);
     try {
+        const hasChannel = channel_id !== undefined && channel_id !== null && channel_id !== '';
+        const channelId = hasChannel ? positiveId(channel_id) : null;
+        if (hasChannel && !channelId) return res.status(400).json({ error: 'Invalid channel ID' });
+        if (channelId && !await canUseNoteChannel(pool, req, channelId)) return res.status(403).json(CHANNEL_DENIED);
+        const userId = req.user.id || req.user.userId;
         const result = await pool.query(
-            `INSERT INTO quick_notes (user_id, text, is_shared, visible_to_depts, channel_id)
-             VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-            [req.user.id || req.user.userId, noteText.trim().slice(0, 200),
-             !!is_shared, visible_to_depts || null, channel_id || null]
+            `INSERT INTO quick_notes (user_id, text, full_text, is_shared, visible_to_depts, channel_id)
+             VALUES ($1, left($2::text, ${NOTE_HEAD_MAX}),
+                CASE WHEN char_length($2::text) > ${NOTE_HEAD_MAX} THEN $2::text END, $3, $4, $5) RETURNING *`,
+            // A channel note has one audience, its channel; departments stay a board-note field.
+            [userId, note.text, !!is_shared, channelId ? null : (visible_to_depts || null), channelId]
         );
-        const n = result.rows[0];
-        res.json({ id: n.id, text: n.text, content: n.text, isShared: n.is_shared,
-                   visibleToDepts: n.visible_to_depts, createdAt: n.created_at });
+        const row = result.rows[0];
+        if (isChannelNote(row)) emitChannelNoteEvent(channelId, row.id, 'created');
+        res.json(shapeNote({ ...row, note_text: note.text }, userId));
     } catch (err) {
-        log.error('Create note error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        serverError(res, 'Create note error', err);
     }
 });
 
-// PUT /api/notes/:id
+// PUT /api/notes/:id — the author changes text, title, color or the private/channel audience
 router.put('/:id', requireAction('notes.use'), async (req, res) => {
-    const { title, content, color } = req.body;
+    const { title, content, color, is_shared } = req.body;
+    const note = content === undefined || content === null ? { text: null } : normalizeNoteText(content);
+    if (note.error) return res.status(400).json(note);
+    if (title && String(title).length > 200) return res.status(400).json({ error: 'Назва нотатки: максимум 200 символів.' });
+    if (color && String(color).length > 20) return res.status(400).json({ error: 'Invalid color' });
     try {
+        const current = await loadOwnNote(pool, req, req.params.id);
+        if (!current) return res.status(404).json(NOT_FOUND);
+        // The audience of a board note is not decided here.
+        const shared = typeof is_shared === 'boolean' && current.channel_id ? is_shared : null;
+        if (shared === true && !await canUseNoteChannel(pool, req, current.channel_id)) {
+            return res.status(403).json(CHANNEL_DENIED);
+        }
         const result = await pool.query(
-            `UPDATE quick_notes SET title = COALESCE($1, title), content = COALESCE($2, content),
-             color = COALESCE($3, color), updated_at = NOW()
-             WHERE id = $4 AND user_id = $5 RETURNING *`,
-            [title, content, color, req.params.id, req.user.id]
+            `UPDATE quick_notes SET title = COALESCE($1, title), color = COALESCE($2, color),
+                text = CASE WHEN $3::text IS NULL THEN text ELSE left($3::text, ${NOTE_HEAD_MAX}) END,
+                full_text = CASE WHEN $3::text IS NULL THEN full_text
+                    WHEN char_length($3::text) > ${NOTE_HEAD_MAX} THEN $3::text END,
+                is_shared = COALESCE($4::boolean, is_shared), updated_at = NOW()
+             WHERE id = $5 AND user_id = $6 RETURNING *, ${noteTextSql('quick_notes')} AS note_text`,
+            [title ?? null, color ?? null, note.text, shared, current.id, req.user.id]
         );
-        if (result.rows.length === 0) return res.status(404).json({ error: 'Не знайдено' });
-        res.json({ success: true });
+        const row = result.rows[0];
+        if (!row) return res.status(404).json(NOT_FOUND);
+        if (isChannelNote(row)) emitChannelNoteEvent(row.channel_id, row.id, isChannelNote(current) ? 'updated' : 'created');
+        else if (isChannelNote(current)) emitChannelNoteEvent(current.channel_id, current.id, 'deleted');
+        res.json({ success: true, note: shapeNote(row, req.user.id) });
     } catch (err) {
-        log.error('Update note error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        serverError(res, 'Update note error', err);
     }
 });
 
 // DELETE /api/notes/:id
 router.delete('/:id', requireAction('notes.use'), async (req, res) => {
     try {
+        const current = await loadOwnNote(pool, req, req.params.id);
+        if (!current) return res.status(404).json(NOT_FOUND);
         const result = await pool.query(
-            'DELETE FROM quick_notes WHERE id = $1 AND user_id = $2 RETURNING id',
-            [req.params.id, req.user.id]
+            'DELETE FROM quick_notes WHERE id = $1 AND user_id = $2 RETURNING id, channel_id, is_shared',
+            [current.id, req.user.id]
         );
-        if (result.rows.length === 0) return res.status(404).json({ error: 'Не знайдено' });
+        const row = result.rows[0];
+        if (!row) return res.status(404).json(NOT_FOUND);
+        if (isChannelNote(row)) emitChannelNoteEvent(row.channel_id, row.id, 'deleted');
         res.json({ success: true });
     } catch (err) {
-        log.error('Delete note error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        serverError(res, 'Delete note error', err);
     }
 });
 
 // PUT /api/notes/:id/pin
 router.put('/:id/pin', requireAction('notes.use'), async (req, res) => {
     try {
+        const current = await loadOwnNote(pool, req, req.params.id);
+        if (!current) return res.status(404).json(NOT_FOUND);
         const result = await pool.query(
-            'UPDATE quick_notes SET pinned = NOT pinned, updated_at = NOW() WHERE id = $1 AND user_id = $2 RETURNING pinned',
-            [req.params.id, req.user.id]
+            'UPDATE quick_notes SET pinned = NOT COALESCE(pinned, false), updated_at = NOW() WHERE id = $1 AND user_id = $2 RETURNING *',
+            [current.id, req.user.id]
         );
-        if (result.rows.length === 0) return res.status(404).json({ error: 'Не знайдено' });
-        res.json({ success: true, pinned: result.rows[0].pinned });
+        const row = result.rows[0];
+        if (!row) return res.status(404).json(NOT_FOUND);
+        if (isChannelNote(row)) emitChannelNoteEvent(row.channel_id, row.id, 'updated');
+        res.json({ success: true, pinned: row.pinned });
     } catch (err) {
-        log.error('Pin note error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        serverError(res, 'Pin note error', err);
     }
 });
 

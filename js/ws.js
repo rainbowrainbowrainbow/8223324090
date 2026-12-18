@@ -505,6 +505,9 @@ var ParkWS = (function () {
             case 'chat:channel-invite':
             case 'chat:joined':
             case 'chat:left':
+            case 'chat:note':
+            case 'chat:channel-archived':
+            case 'chat:channel-restored':
                 window.dispatchEvent(new CustomEvent('ws:chat', {
                     detail: { eventType: message.type, payload: message.payload }
                 }));

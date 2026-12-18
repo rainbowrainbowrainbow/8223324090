@@ -52,8 +52,9 @@ function fixture(t) {
         if (text.startsWith('SELECT t.id FROM tasks t')) return { rows: state.taskVisible ? state.tasks.filter(row => row.id === params[0] && row.business_context === params[1]) : [] };
         if (text.includes('FROM chat_channels c JOIN chat_channel_members cm')) {
             assert.equal(params[1], user.id);
-            assert.match(text, /COALESCE\(c.is_archived, false\) = false/);
-            return { rows: state.channelMember ? state.channels.filter(row => row.id === params[0] && !row.is_archived) : [] };
+            const archived = text.match(/COALESCE\(c\.is_archived, false\) = (true|false)/)?.[1];
+            assert.ok(archived, 'the channel query states which archive state it reads');
+            return { rows: state.channelMember ? state.channels.filter(row => row.id === params[0] && Boolean(row.is_archived) === (archived === 'true')) : [] };
         }
         if (text.startsWith('SELECT b.id FROM bookings b')) {
             assert.match(text, /b\.business_context = 'event_genix'/);
@@ -205,6 +206,19 @@ test('channel IDs and archived channels fail closed for messages, mentions and i
     }
     f.state.channels[0].is_archived = true;
     assert.equal(await f.canReceiveEvent(f.user, 'chat:message', { channelId: 4 }), false);
+});
+
+test('note and archive events reach current members only', async t => {
+    const f = fixture(t);
+    const can = event => f.canReceiveEvent(f.user, event, { channelId: 4 });
+    const all = async () => [await can('chat:note'), await can('chat:channel-restored'), await can('chat:channel-archived'), await can('chat:message')];
+    assert.deepEqual(await all(), [true, true, false, true]);
+    f.state.channels[0].is_archived = true;
+    assert.deepEqual(await all(), [false, false, true, false], 'an archived channel announces only its own archiving');
+    f.state.channelMember = false;
+    assert.deepEqual(await all(), [false, false, false, false]);
+    f.state.channels[0].is_archived = false;
+    assert.deepEqual(await all(), [false, false, false, false]);
 });
 
 test('booking-linked chat requires membership and booking visibility with both durable link forms', async t => {

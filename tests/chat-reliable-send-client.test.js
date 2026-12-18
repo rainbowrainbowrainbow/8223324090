@@ -8,6 +8,7 @@ const { JSDOM } = require('jsdom');
 const ROOT = path.join(__dirname, '..');
 const uiSource = fs.readFileSync(path.join(ROOT, 'js/ui.js'), 'utf8');
 const outboxSource = fs.readFileSync(path.join(ROOT, 'js/chat-outbox.js'), 'utf8');
+const voiceSource = fs.readFileSync(path.join(ROOT, 'js/chat-voice-player.js'), 'utf8');
 const chatSource = fs.readFileSync(path.join(ROOT, 'js/chat-page.js'), 'utf8');
 
 const CHANNEL = { id: 7, name: 'Загальний', type: 'public' };
@@ -76,6 +77,7 @@ function loadChat(extraHtml = '') {
     const context = dom.getInternalVMContext();
     vm.runInContext(uiSource, context, { filename: 'js/ui.js' });
     vm.runInContext(outboxSource, context, { filename: 'js/chat-outbox.js' });
+    vm.runInContext(voiceSource, context, { filename: 'js/chat-voice-player.js' });
     vm.runInContext(chatSource, context, { filename: 'js/chat-page.js' });
     window.showNotification = () => {};
 

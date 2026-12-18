@@ -12,6 +12,10 @@
     }, { rootMargin: '200px' }) : null;
     const MAX_BYTES = 10 * 1024 * 1024;
     const MAX_RETRIES = 3;
+    // No answer or a busy server: try again by itself, and at once when the connection is back.
+    const RECOVERY_DELAYS = [3000, 10000, 30000];
+    const GONE = [403, 404, 410];
+    const recovering = new Map(); // image -> { attempt, timer }
     let epoch = 0;
 
     // Tell the owner of an image what happened (bubbles): "loading", "ready" or "failed".
@@ -28,6 +32,52 @@
         image.dataset.privateRetry = String(attempt);
         setTimeout(() => { if (image.isConnected && !records.has(image)) hydrateImage(image); }, 300 * attempt);
         return true;
+    }
+
+    function recoverLater(image) {
+        const entry = recovering.get(image) || { attempt: 0, timer: null };
+        recovering.set(image, entry);
+        clearTimeout(entry.timer);
+        entry.timer = entry.attempt < RECOVERY_DELAYS.length ? setTimeout(() => recover(image), RECOVERY_DELAYS[entry.attempt++]) : null;
+    }
+
+    function recover(image) {
+        if (!image.isConnected) { stopRecovery(image); return; }
+        // Straight to the fetch: a failed photo is hidden behind its note and would never "intersect" again.
+        loadImage(image);
+    }
+
+    function stopRecovery(image) {
+        clearTimeout(recovering.get(image)?.timer);
+        recovering.delete(image);
+    }
+
+    function recoverNow() {
+        for (const [image, entry] of [...recovering]) {
+            clearTimeout(entry.timer);
+            entry.attempt = 0;
+            recover(image);
+        }
+    }
+
+    // A photo in a message says what happened to it; picker tiles and other owners draw their own state.
+    function showNote(image, text) {
+        if (!image.classList?.contains('chat-attached-image')) return;
+        const next = image.nextElementSibling;
+        const note = next?.classList.contains('chat-media-missing') ? next : null;
+        image.classList.toggle('is-failed', Boolean(text));
+        if (!text) { note?.remove(); return; }
+        const target = note || document.createElement('span');
+        target.className = 'chat-media-missing';
+        target.setAttribute('role', 'status');
+        target.textContent = text;
+        if (!note) image.after(target);
+    }
+
+    function failureText(image, gone) {
+        const gif = /\.gif$/i.test(image.dataset.privateAlt || '') || /\.gif$/i.test(image.dataset.chatPrivateSrc || '');
+        if (gone) return gif ? 'GIF недоступний' : 'Фото недоступне';
+        return gif ? 'GIF не завантажився' : 'Фото не завантажилося';
     }
 
     function apiPath(value) {
@@ -68,11 +118,30 @@
         epoch++;
         for (const image of waitingImages) imageObserver?.unobserve(image);
         waitingImages.clear();
+        for (const image of [...recovering.keys()]) stopRecovery(image);
         for (const element of records.keys()) release(element);
         document.querySelectorAll('.chat-lightbox-overlay').forEach(element => element.remove());
     }
 
-    async function urlFor(element, source) {
+    // The same bytes and the same limit as response.blob(), but the owner hears how much has arrived.
+    async function readBlob(response, onProgress) {
+        const expected = Number(response.headers.get('content-length')) || 0;
+        if (!onProgress || !expected || !response.body?.getReader) return response.blob();
+        const reader = response.body.getReader();
+        const chunks = [];
+        let received = 0;
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            received += value.byteLength;
+            if (received > MAX_BYTES) { reader.cancel().catch(() => {}); throw new Error('Attachment unavailable'); }
+            chunks.push(value);
+            onProgress(received / expected);
+        }
+        return new Blob(chunks, { type: response.headers.get('content-type') || '' });
+    }
+
+    async function urlFor(element, source, options) {
         const endpoint = apiPath(source);
         if (!endpoint) return source;
         const existing = records.get(element);
@@ -87,7 +156,7 @@
         record.promise = (async () => {
             const response = await safeFetch(endpoint, { signal: record.controller.signal, cache: 'no-store', redirect: 'error' });
             if (!response || Number(response.headers.get('content-length')) > MAX_BYTES) throw new Error('Attachment unavailable');
-            const blob = await response.blob();
+            const blob = await readBlob(response, options?.onProgress);
             if (blob.size > MAX_BYTES || record.controller.signal.aborted || !element.isConnected
                 || epoch !== started || scopeKey() !== scope || !isApiAuthSessionSnapshotCurrent(session)) {
                 throw new DOMException('Attachment context changed', 'AbortError');
@@ -131,6 +200,8 @@
                 image.removeAttribute('aria-busy');
                 image.setAttribute('aria-disabled', 'false');
                 image.setAttribute('aria-label', 'Відкрити: ' + originalAlt);
+                stopRecovery(image);
+                showNote(image, '');
                 announce(image, 'ready');
             };
             image.onerror = () => {
@@ -138,6 +209,9 @@
                 release(image);
                 image.dataset.privateState = 'failed';
                 image.alt = originalAlt + ' — вкладення недоступне';
+                // The file arrived but is damaged: the same bytes would come again.
+                stopRecovery(image);
+                showNote(image, failureText(image, true));
                 announce(image, 'failed', 0);
             };
             // Authentication and viewport checks already delayed the fetch;
@@ -153,7 +227,11 @@
             if (image.isConnected && epoch === started && !records.has(image)) {
                 image.dataset.privateState = 'failed';
                 image.alt = originalAlt + ' — вкладення недоступне';
-                announce(image, 'failed', Number(error.status || error.payload?.status) || 0);
+                const status = Number(error.status || error.payload?.status) || 0;
+                const gone = GONE.includes(status);
+                if (gone) stopRecovery(image); else recoverLater(image);
+                showNote(image, failureText(image, gone));
+                announce(image, 'failed', status);
             }
         }).finally(() => {
             if (epoch === started && !records.has(image)) image.removeAttribute('aria-busy');
@@ -180,6 +258,7 @@
             for (const image of waitingImages) if (!image.isConnected) {
                 imageObserver.unobserve(image); waitingImages.delete(image);
             }
+            for (const image of [...recovering.keys()]) if (!image.isConnected) stopRecovery(image);
             for (const change of changes) for (const node of change.addedNodes) scan(node);
         }).observe(document.body, { childList: true, subtree: true });
     }
@@ -219,8 +298,9 @@
     window.addEventListener('storage', event => {
         if (event.key === null || ['pzp_user', 'pzp_auth_session_generation'].includes(event.key)) clear();
     });
+    window.addEventListener('online', recoverNow);
     window.addEventListener('crm:authenticated-runtime-ready', () => scan(document));
-    window.ChatPrivateUploads = Object.freeze({ apiPath, urlFor, bindAudio, clear });
+    window.ChatPrivateUploads = Object.freeze({ apiPath, urlFor, bindAudio, clear, load: loadImage });
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
     else start();
 })();

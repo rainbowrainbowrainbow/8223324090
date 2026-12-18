@@ -8,7 +8,8 @@
     z-index: var(--z-dropdown, 50);
     display: flex;
     flex-direction: column;
-    height: min(420px, 62vh);
+    /* The last limit keeps the tabs below the page header when the screen is low or the keyboard is open. */
+    height: min(420px, 62vh, calc(var(--eg-visible-height, 100dvh) - 120px));
     background: var(--chat-surface, #fff);
     border: 1px solid var(--chat-border, #e5e7eb);
     border-radius: 12px 12px 0 0;
@@ -273,11 +274,44 @@ body.dark-mode .chat-media-tile {
 
 @media (max-width: 480px) {
     .chat-media-panel {
-        height: min(420px, 58vh);
+        height: min(420px, 58vh, calc(var(--eg-visible-height, 100dvh) - 120px));
     }
 
     .chat-media-grid {
         grid-template-columns: repeat(3, 1fr);
+    }
+}
+
+/* A phone on its side: tabs, search and close share one row, so the rest of the height goes to the pictures. */
+@media (max-height: 500px) {
+    .chat-media-panel {
+        display: grid;
+        grid-template: auto minmax(0, 1fr) / auto minmax(0, 1fr) auto;
+        height: min(420px, calc(var(--eg-visible-height, 100dvh) - 120px));
+    }
+
+    .chat-media-head {
+        display: contents;
+    }
+
+    .chat-media-tabs {
+        grid-area: 1 / 1;
+        padding-left: 8px;
+    }
+
+    .chat-media-search {
+        grid-area: 1 / 2;
+        min-width: 0;
+        margin: 4px 8px;
+    }
+
+    .chat-media-close {
+        grid-area: 1 / 3;
+        margin-right: 4px;
+    }
+
+    .chat-media-body {
+        grid-area: 2 / 1 / 3 / 4;
     }
 }
 
@@ -331,4 +365,87 @@ body.dark-mode .chat-media-tile {
     border-radius: 12px;
     color: var(--chat-text-muted, #6b7280);
     font-size: 13px;
+}
+
+/* The time of the message sits in the corner of the media: leave it room next to the note. */
+.chat-message.has-media .chat-media-missing {
+    padding-right: 60px;
+}
+
+.chat-media-tile[aria-disabled="true"] {
+    cursor: default;
+}
+
+.chat-media-tile[data-media-id^="eg-s-"] .chat-media-placeholder.is-failed::after {
+    content: 'Стікер';
+}
+
+/* A photo or a GIF that did not load gives its place to the note and waits for the network. */
+.chat-attached-image.is-failed,
+.chat-attached-gif.is-failed,
+.chat-message.has-media .chat-attached-image.is-failed,
+.chat-message.has-media .chat-attached-gif.is-failed,
+.chat-attached-gif.is-failed ~ .chat-media-gif-badge {
+    display: none;
+}
+
+/* Voice: the card looks the same, only the sign on the button follows the state. */
+.chat-voice-player[data-voice-state="loading"] .chat-voice-play-btn::before {
+    content: "…";
+}
+
+.chat-voice-player[data-voice-state="failed"] .chat-voice-play-btn::before {
+    content: "↻";
+}
+
+/* Video: the card stays until there is a picture to show. */
+.chat-video-attachment .chat-attached-video {
+    position: absolute;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.chat-video-attachment[data-state="ready"] .chat-attached-video {
+    position: static;
+    visibility: visible;
+    pointer-events: auto;
+}
+
+.chat-video-attachment[data-state="ready"] > :not(video) {
+    display: none;
+}
+
+.chat-video-note {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: 10px;
+    font-size: 13px;
+    line-height: 18px;
+    text-align: center;
+}
+
+.chat-lightbox-overlay {
+    touch-action: pan-y pinch-zoom;
+}
+
+.chat-lightbox-overlay [hidden] {
+    display: none;
+}
+
+.chat-lightbox-overlay .chat-lightbox-close {
+    width: 44px;
+    height: 44px;
+}
+
+.chat-lightbox-overlay button:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+}
+
+.chat-lightbox-note {
+    padding: 0 72px;
+    color: #fff;
+    font-size: 15px;
+    text-align: center;
 }

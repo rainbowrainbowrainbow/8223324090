@@ -162,9 +162,14 @@
         return res.json();
     }
 
+    const WORKER_WAIT_MS = 10000;
+
     async function registration() {
         if (!('serviceWorker' in navigator)) return null;
-        return navigator.serviceWorker.ready;
+        // "ready" never settles when the worker failed to register, so do not wait for ever.
+        let timer;
+        const giveUp = new Promise((resolve) => { timer = setTimeout(() => resolve(null), WORKER_WAIT_MS); });
+        return Promise.race([navigator.serviceWorker.ready, giveUp]).finally(() => clearTimeout(timer));
     }
 
     /** renew: the push service refused the current subscription, so saving it again would not help. */

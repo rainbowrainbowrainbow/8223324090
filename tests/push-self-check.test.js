@@ -186,7 +186,7 @@ describe('test push', () => {
     });
 });
 
-function loadPushClient({ deviceKey, serverKey }) {
+function loadPushClient({ deviceKey, serverKey, workerReady = true }) {
     const calls = [];
     const log = { unsubscribed: 0, subscribed: [] };
     const makeSubscription = (endpoint, key) => ({
@@ -219,10 +219,11 @@ function loadPushClient({ deviceKey, serverKey }) {
         atob, btoa
     };
     const context = {
-        window, atob, btoa, Uint8Array, URLSearchParams, URL, setTimeout, clearTimeout, console,
+        window, atob, btoa, Uint8Array, URLSearchParams, URL, console, clearTimeout,
+        setTimeout: workerReady ? setTimeout : (done) => setTimeout(done, 0), // no real 10 s wait
         Notification: window.Notification,
         document: { readyState: 'loading', addEventListener() {} },
-        navigator: { userAgent: '', serviceWorker: { ready: Promise.resolve(reg), getRegistration: async () => reg, addEventListener() {} } },
+        navigator: { userAgent: '', serviceWorker: { ready: workerReady ? Promise.resolve(reg) : new Promise(() => {}), getRegistration: async () => reg, addEventListener() {} } },
         fetch: async (url, init) => {
             calls.push({ url, body: init.body ? JSON.parse(init.body) : null });
             return { ok: true, json: async () => (url.endsWith('/push/vapid-key') ? { publicKey: Buffer.from(serverKey).toString('base64url') } : {}) };
@@ -252,6 +253,14 @@ describe('client re-subscribe', () => {
         assert.equal(await client.enable({ renew: true }), true);
         assert.equal(log.unsubscribed, 1);
         assert.equal(calls.at(-1).body.endpoint, 'https://push.test/new');
+    });
+});
+
+describe('client without a service worker', () => {
+    it('gives up instead of waiting for ever', async () => {
+        const { client, calls } = loadPushClient({ deviceKey: [1], serverKey: [1], workerReady: false });
+        assert.equal(await client.enable(), false);
+        assert.equal(calls.length, 0);
     });
 });
 

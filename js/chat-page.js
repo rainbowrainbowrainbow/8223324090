@@ -249,6 +249,7 @@
     var _channelListRefresh = null;
     var _channelListRefreshTimer = 0;
     var _pendingReadSeq = 0;
+    var DELETED_TEXT = '<em class="chat-deleted-text">Повідомлення видалено</em>';
     var _newWhileAway = 0;
     var _newMessagesPillEl = null;
     var _historyMessages = [];
@@ -2701,6 +2702,10 @@
         var impItem = _contextMenu.querySelector('[data-action="mark-important"]');
         if (impItem) impItem.style.display = canModerate ? 'flex' : 'none';
 
+        var hasThread = !!msgEl.querySelector('.chat-thread-badge');
+        var threadLabel = _contextMenu.querySelector('[data-action="thread"] span');
+        if (threadLabel) threadLabel.textContent = hasThread ? 'Відкрити тред' : 'Почати тред';
+
         _setContextPinActionState(msgId);
         _positionChatContextMenu(e, msgEl);
     }
@@ -2805,11 +2810,67 @@
     var _threadInput = document.getElementById('chatThreadInput');
     var _threadSendBtn = document.getElementById('chatThreadSendBtn');
     var _threadClose = document.getElementById('chatThreadClose');
+    var _threadBack = document.getElementById('chatThreadBack');
+    var _threadLayout = _threadPanel && _threadPanel.closest('.chat-layout');
     var _currentThreadId = null;
 
     async function _openThreadFromContext() {
         if (!_contextMsg) return;
         _openThread(_contextMsg.id, _contextMsg.el);
+    }
+
+    function _threadCountLabel(count) {
+        return count + ' ' + _pluralize(count, 'відповідь', 'відповіді', 'відповідей');
+    }
+
+    function _threadBadgeHtml(messageId, count) {
+        return '<button type="button" class="chat-thread-badge" data-thread-id="' + _esc(String(messageId)) + '" data-count="' + count + '">' +
+            _threadCountLabel(count) + '</button>';
+    }
+
+    function _bindThreadBadge(msgEl) {
+        var badge = msgEl.querySelector('.chat-thread-badge');
+        if (badge) badge.addEventListener('click', function () { _openThread(msgEl.dataset.messageId, msgEl); });
+    }
+
+    function _bubbleById(messageId) {
+        return document.querySelector('.chat-message[data-message-id="' + String(messageId).replace(/"/g, '') + '"]');
+    }
+
+    // One reply in the panel. It can arrive from the request and from the socket: shown once.
+    function _appendThreadMessage(reply) {
+        if (!_threadMessages || !reply) return;
+        var shown = Array.prototype.some.call(_threadMessages.children, function (node) {
+            return node.dataset.threadMessageId === String(reply.id);
+        });
+        if (shown) return;
+        var div = document.createElement('div');
+        div.className = 'chat-thread-msg' + (String(reply.userId) === String(_currentUserId) ? ' own' : '');
+        div.dataset.threadMessageId = reply.id;
+        div.innerHTML = '<span class="chat-thread-msg-user">' + _esc(reply.displayName || reply.username) + '</span> ' +
+            '<span class="chat-thread-msg-text">' + (reply.deletedAt ? DELETED_TEXT : _formatContent(reply.content)) + '</span>' +
+            '<span class="chat-thread-msg-time">' + new Date(reply.createdAt).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }) + '</span>';
+        _threadMessages.appendChild(div);
+        _threadMessages.scrollTop = _threadMessages.scrollHeight;
+    }
+
+    function _showThreadState(text, retry) {
+        if (!_threadMessages) return;
+        var old = _threadMessages.querySelector('.chat-thread-state');
+        if (old) old.remove();
+        if (!text) return;
+        var state = document.createElement('div');
+        state.className = 'chat-thread-state';
+        state.setAttribute('role', 'status');
+        state.textContent = text;
+        if (retry) {
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = 'Спробувати ще раз';
+            button.addEventListener('click', retry);
+            state.appendChild(button);
+        }
+        _threadMessages.appendChild(state);
     }
 
     async function _openThread(messageId, msgEl) {
@@ -2827,42 +2888,69 @@
             var contentEl = msgEl.querySelector('.chat-bubble-content');
             var userEl = msgEl.querySelector('.chat-bubble-username');
             _threadRoot.innerHTML = '<div class="chat-thread-root-user">' + _esc(userEl ? userEl.textContent : '') + '</div>' +
-                '<div class="chat-thread-root-text">' + (contentEl ? contentEl.innerHTML : '') + '</div>';
+                '<div class="chat-thread-root-text">' + (contentEl ? contentEl.innerHTML : _esc(msgEl.dataset.fileName || 'Вкладення')) + '</div>';
         }
+        if (_threadMessages) _threadMessages.innerHTML = '';
+        _threadPanel.style.display = 'flex';
+        if (_threadLayout) _threadLayout.classList.add('chat-thread-open');
+        _threadPanel.focus({ preventScroll: true });
+        await _loadThreadReplies(messageId);
+    }
 
-        // Load thread replies
+    async function _loadThreadReplies(messageId) {
+        _showThreadState('Завантаження…');
+        var replies;
         try {
-            var replies = await _api('GET', '/messages/' + messageId + '/thread');
-            if (_threadMessages) {
-                _threadMessages.innerHTML = '';
-                (replies || []).forEach(function (r) {
-                    var div = document.createElement('div');
-                    div.className = 'chat-thread-msg' + (String(r.userId) === _currentUserId ? ' own' : '');
-                    div.innerHTML = '<span class="chat-thread-msg-user">' + _esc(r.displayName || r.username) + '</span> ' +
-                        '<span class="chat-thread-msg-text">' + _formatContent(r.content) + '</span>' +
-                        '<span class="chat-thread-msg-time">' + new Date(r.createdAt).toLocaleTimeString('uk-UA', {hour:'2-digit',minute:'2-digit'}) + '</span>';
-                    _threadMessages.appendChild(div);
-                });
-                _threadMessages.scrollTop = _threadMessages.scrollHeight;
-            }
+            replies = await _api('GET', '/messages/' + messageId + '/thread');
         } catch (err) {
             console.error('[Chat] Thread load error:', err);
+            if (String(_currentThreadId) !== String(messageId)) return;
+            _showThreadState('Не вдалося завантажити відповіді.', function () { _loadThreadReplies(messageId); });
+            return;
         }
-
-        _threadPanel.style.display = 'flex';
+        // Another thread may be open by the time this one answers.
+        if (String(_currentThreadId) !== String(messageId) || !_threadMessages) return;
+        _showThreadState(null);
+        // Replies that came over the socket meanwhile are newer than this answer.
+        var early = Array.prototype.slice.call(_threadMessages.children);
+        _threadMessages.innerHTML = '';
+        (replies || []).forEach(_appendThreadMessage);
+        early.forEach(function (node) {
+            var known = Array.prototype.some.call(_threadMessages.children, function (other) {
+                return other.dataset.threadMessageId === node.dataset.threadMessageId;
+            });
+            if (!known) _threadMessages.appendChild(node);
+        });
+        _threadMessages.scrollTop = _threadMessages.scrollHeight;
     }
 
     // Hides the thread panel but keeps its unfinished reply for the next time.
     function _closeThreadPanel() {
         _composerSaveThread();
         if (_threadPanel) _threadPanel.style.display = 'none';
+        if (_threadLayout) _threadLayout.classList.remove('chat-thread-open');
         _currentThreadId = null;
         if (_threadInput) _threadInput.value = '';
     }
 
-    if (_threadClose) {
-        _threadClose.addEventListener('click', _closeThreadPanel);
+    // The person leaves the thread: back to the message it belongs to, with the focus on it.
+    function _returnFromThread() {
+        var msgEl = _currentThreadId == null ? null : _bubbleById(_currentThreadId);
+        _closeThreadPanel();
+        if (msgEl) {
+            msgEl.scrollIntoView({ block: 'nearest' });
+            var target = msgEl.querySelector('.chat-thread-badge');
+            if (!target) {
+                target = msgEl;
+                target.tabIndex = -1;
+            }
+            target.focus({ preventScroll: true });
+        }
+        _flushPendingRead();
     }
+
+    if (_threadClose) _threadClose.addEventListener('click', _returnFromThread);
+    if (_threadBack) _threadBack.addEventListener('click', _returnFromThread);
     if (_threadInput) {
         _threadInput.addEventListener('input', function () { _composerSaveSoon(); });
     }
@@ -2896,15 +2984,7 @@
             if (String(_currentThreadId) === String(threadId) && _threadInput.value.trim() === content) _threadInput.value = '';
 
             // Add to thread panel
-            if (_threadMessages && String(_currentThreadId) === String(threadId)) {
-                var div = document.createElement('div');
-                div.className = 'chat-thread-msg own';
-                div.innerHTML = '<span class="chat-thread-msg-user">' + _esc(reply.displayName || reply.username) + '</span> ' +
-                    '<span class="chat-thread-msg-text">' + _formatContent(reply.content) + '</span>' +
-                    '<span class="chat-thread-msg-time">' + new Date(reply.createdAt).toLocaleTimeString('uk-UA', {hour:'2-digit',minute:'2-digit'}) + '</span>';
-                _threadMessages.appendChild(div);
-                _threadMessages.scrollTop = _threadMessages.scrollHeight;
-            }
+            if (String(_currentThreadId) === String(threadId)) _appendThreadMessage(reply);
         } catch (err) {
             console.error('[Chat] Thread reply error:', err);
             var threadFailure = _classifySendFailure(err);
@@ -3263,7 +3343,7 @@
         var target = _contextMsg;
         try {
             await _api('DELETE', '/messages/' + target.id);
-            _showMessageDeleted(target.el);
+            _applyMessageDeleted(target.id, new Date().toISOString());
         } catch (err) {
             console.error('[Chat] Delete error:', err);
             if (typeof showNotification === 'function') {
@@ -3280,7 +3360,7 @@
         msgEl.classList.add('is-deleted');
         var bubble = msgEl.querySelector('.chat-bubble');
         if (!bubble) return;
-        bubble.querySelectorAll('.chat-file-attachment, .chat-gif-message, .chat-sticker-message, .chat-voice-player, .chat-video-attachment, .chat-link-preview, .chat-booking-preview, .chat-reactions, .chat-msg-actions, .chat-thread-badge, .chat-forwarded-badge, .chat-reply-block').forEach(function (node) {
+        bubble.querySelectorAll('.chat-file-attachment, .chat-gif-message, .chat-sticker-message, .chat-voice-player, .chat-video-attachment, .chat-link-preview, .chat-booking-preview, .chat-reactions, .chat-msg-actions, .chat-forwarded-badge, .chat-reply-block').forEach(function (node) {
             node.remove();
         });
         var contentEl = bubble.querySelector('.chat-bubble-content');
@@ -3289,9 +3369,46 @@
             contentEl.className = 'chat-bubble-content';
             bubble.appendChild(contentEl);
         }
-        contentEl.innerHTML = '<em style="color:var(--gray-400)">Повідомлення видалено</em>';
+        contentEl.innerHTML = DELETED_TEXT;
         var check = msgEl.querySelector('.chat-read-check');
         if (check) check.remove();
+    }
+
+    // The message is gone everywhere it is shown: its bubble, quotes of it, the open thread
+    // and the history kept for offline use.
+    function _applyMessageDeleted(messageId, deletedAt) {
+        var id = String(messageId);
+        _historyMessages.forEach(function (msg) {
+            if (String(msg.id) === id) msg.deletedAt = deletedAt;
+            if (msg.replyTo != null && String(msg.replyTo) === id) {
+                msg.replyDeleted = true;
+                msg.replyContent = null;
+                msg.replyUsername = null;
+            }
+        });
+        _scheduleHistorySave();
+        _showMessageDeleted(_bubbleById(id));
+        document.querySelectorAll('#chatMessages .chat-reply-block').forEach(function (quote) {
+            if (quote.dataset.replyTo === id) quote.outerHTML = _quoteHtml({ replyTo: id, replyDeleted: true });
+        });
+        if (_threadMessages) {
+            Array.prototype.forEach.call(_threadMessages.children, function (node) {
+                if (node.dataset.threadMessageId === id) node.querySelector('.chat-thread-msg-text').innerHTML = DELETED_TEXT;
+            });
+        }
+        var rootText = _threadRoot && String(_currentThreadId) === id && _threadRoot.querySelector('.chat-thread-root-text');
+        if (rootText) rootText.innerHTML = DELETED_TEXT;
+    }
+
+    // The quoted message above a reply. Works for every kind of message, files included.
+    function _quoteHtml(msg) {
+        if (msg.deletedAt || !msg.replyTo || !(msg.replyContent || msg.replyDeleted)) return '';
+        return '<div class="chat-reply-block' + (msg.replyDeleted ? ' is-deleted' : '') + '" data-reply-to="' + _esc(String(msg.replyTo)) + '">' +
+            (msg.replyDeleted
+                ? '<div class="chat-reply-block-text">Повідомлення видалено</div>'
+                : '<div class="chat-reply-block-user">' + _esc(msg.replyUsername || '') + '</div>' +
+                  '<div class="chat-reply-block-text">' + _esc(_truncate(_clean(msg.replyContent), 60)) + '</div>') +
+            '</div>';
     }
 
     // Search messages button
@@ -3723,6 +3840,10 @@
         }
     });
     window.addEventListener('online', function () { _catchUp(); });
+    // Back in the window: what arrived meanwhile is read now. A touch covers phones that skip the focus event.
+    window.addEventListener('focus', function () { _flushPendingRead(); });
+    document.addEventListener('visibilitychange', function () { _flushPendingRead(); });
+    document.addEventListener('pointerdown', function () { _flushPendingRead(); }, { capture: true, passive: true });
     document.addEventListener('visibilitychange', function () {
         if (document.visibilityState === 'visible' && Date.now() - _lastCatchUpAt > CATCH_UP_MIN_GAP_MS) _catchUp();
     });
@@ -4335,7 +4456,7 @@
                 _loadReadReceipts(channel.id);
 
                 // Update local unread count
-                channel.unreadCount = 0;
+                if (_isConversationInView(channel.id)) channel.unreadCount = 0;
                 _renderChannels();
             } else {
                 _oldestSeq = 0;
@@ -4522,7 +4643,7 @@
             fallback: isGuardian ? 'М' : isBot ? 'П' : ''
         });
         var time = new Date(msg.createdAt).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
-        var content = msg.deletedAt ? '<em style="color:var(--gray-400)">Повідомлення видалено</em>' : (isBot ? _formatBotContent(msg.content) : _formatContent(msg.content));
+        var content = msg.deletedAt ? DELETED_TEXT : (isBot ? _formatBotContent(msg.content) : _formatContent(msg.content));
         var editedHtml = msg.editedAt && !msg.deletedAt ? '<span class="chat-bubble-edited">(ред.)</span>' : '';
         var readCheckHtml = '';
         if (isOwn && !msg.deletedAt) {
@@ -4532,13 +4653,7 @@
         var avatarColorClass = isGuardian ? 'chat-avatar-guardian' : isBot ? 'chat-avatar-bot' : 'chat-avatar-color-' + _colorIdx(msg.userId);
         var usernameColorClass = isGuardian ? 'chat-username-guardian' : isBot ? 'chat-username-bot' : 'chat-username-color-' + _colorIdx(msg.userId);
 
-        var replyHtml = '';
-        if (msg.replyTo && msg.replyContent) {
-            replyHtml = '<div class="chat-reply-block">' +
-                '<div class="chat-reply-block-user">' + _esc(msg.replyUsername || '') + '</div>' +
-                '<div class="chat-reply-block-text">' + _esc(_truncate(_clean(msg.replyContent), 60)) + '</div>' +
-                '</div>';
-        }
+        var replyHtml = _quoteHtml(msg);
 
         var reactionsHtml = _renderReactions(msg);
 
@@ -4612,7 +4727,7 @@
                 taskReminderHtml +
                 _renderLinkPreview(msg) +
                 _renderGuardianActions(msg) +
-                (msg.threadReplyCount > 0 ? '<button class="chat-thread-badge" data-thread-id="' + msg.id + '">' + msg.threadReplyCount + ' відп.</button>' : '') +
+                (msg.threadReplyCount > 0 ? _threadBadgeHtml(msg.id, Number(msg.threadReplyCount)) : '') +
                 reactionsHtml +
                 '<div class="chat-msg-actions">' +
                     '<button class="chat-msg-action-btn" data-action="reply" title="Відповісти" aria-label="Відповісти"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg></button>' +
@@ -4674,12 +4789,7 @@
         });
 
         // Thread badge click
-        var threadBadge = el.querySelector('.chat-thread-badge');
-        if (threadBadge) {
-            threadBadge.addEventListener('click', function () {
-                _openThread(msg.id, el);
-            });
-        }
+        _bindThreadBadge(el);
 
         // Avatar click → profile
         var avatarEl = el.querySelector('.chat-avatar');
@@ -6672,10 +6782,17 @@
 
         var isOwnMsg = String(msg.userId) === String(_currentUserId);
         if (_currentChannel && String(msg.channelId) === String(_currentChannel.id)) {
+            var isRepeat = _bubbleById(msg.id) !== null;
             // _appendMessage skips ids already on screen, so our own message sent
             // from another tab/device still shows up here without duplicates.
             _appendMessage(msg);
             if (isOwnMsg) return;
+            // Delivered is not read: nobody is looking at this conversation right now.
+            var openChannel = _findChannel(msg.channelId);
+            if (openChannel && !isRepeat && !_isConversationInView(msg.channelId)) {
+                openChannel.unreadCount = (Number(openChannel.unreadCount) || 0) + 1;
+                _scheduleChannelsRender();
+            }
             _readUpTo(msg.channelId, msg.seq);
         } else {
             var ch = _findChannel(msg.channelId);
@@ -6778,33 +6895,23 @@
     function _onThreadReply(payload) {
         if (!_currentChannel || String(payload.channelId) !== String(_currentChannel.id)) return;
         // Update thread badge on root message
-        var rootEl = document.querySelector('[data-message-id="' + payload.rootMessageId + '"]');
+        var rootEl = _bubbleById(payload.rootMessageId);
         if (rootEl) {
             var badge = rootEl.querySelector('.chat-thread-badge');
             if (badge) {
-                var count = parseInt(badge.textContent) + 1;
-                badge.textContent = count + ' відп.';
+                var count = (Number(badge.dataset.count) || 0) + 1;
+                badge.dataset.count = count;
+                badge.textContent = _threadCountLabel(count);
             } else {
                 var reactionsEl = rootEl.querySelector('.chat-reactions');
                 var insertPoint = reactionsEl || rootEl.querySelector('.chat-msg-actions');
                 if (insertPoint) {
-                    insertPoint.insertAdjacentHTML('beforebegin',
-                        '<button class="chat-thread-badge" data-thread-id="' + payload.rootMessageId + '">1 відп.</button>');
+                    insertPoint.insertAdjacentHTML('beforebegin', _threadBadgeHtml(payload.rootMessageId, 1));
+                    _bindThreadBadge(rootEl);
                 }
             }
         }
-        // If thread panel is open for this thread, add reply
-        // Own replies are already added by _sendThreadReply.
-        if (String(_currentThreadId) === String(payload.rootMessageId) && _threadMessages && payload.message && String(payload.message.userId) !== String(_currentUserId)) {
-            var r = payload.message;
-            var div = document.createElement('div');
-            div.className = 'chat-thread-msg' + (String(r.userId) === _currentUserId ? ' own' : '');
-            div.innerHTML = '<span class="chat-thread-msg-user">' + _esc(r.displayName || r.username) + '</span> ' +
-                '<span class="chat-thread-msg-text">' + _formatContent(r.content) + '</span>' +
-                '<span class="chat-thread-msg-time">' + new Date(r.createdAt).toLocaleTimeString('uk-UA', {hour:'2-digit',minute:'2-digit'}) + '</span>';
-            _threadMessages.appendChild(div);
-            _threadMessages.scrollTop = _threadMessages.scrollHeight;
-        }
+        if (String(_currentThreadId) === String(payload.rootMessageId)) _appendThreadMessage(payload.message);
     }
 
     function _onLinkPreview(payload) {
@@ -6944,17 +7051,13 @@
     function _onDeleteMessage(payload) {
         if (!payload || payload.channelId == null) return;
         var isOpen = _currentChannel && String(payload.channelId) === String(_currentChannel.id);
-        if (isOpen && payload.messageId != null) {
-            _updateHistoryMessage(payload.messageId, { deletedAt: new Date().toISOString() });
-            var msgEl = document.querySelector('.chat-message[data-message-id="' + String(payload.messageId).replace(/"/g, '') + '"]');
-            if (msgEl) _showMessageDeleted(msgEl);
-        }
+        if (isOpen && payload.messageId != null) _applyMessageDeleted(payload.messageId, new Date().toISOString());
         var ch = _findChannel(payload.channelId);
         if (!ch) return;
         if (payload.preview && typeof payload.preview === 'object') _applyChannelPreview(ch, payload.preview);
         else _scheduleChannelListRefresh();
         var othersMessage = payload.userId != null && String(payload.userId) !== String(_currentUserId);
-        if (!isOpen && othersMessage && ch.unreadCount > 0) {
+        if (!_isConversationInView(payload.channelId) && othersMessage && ch.unreadCount > 0) {
             if (payload.seq != null && ch.lastReadSeq != null) {
                 if (Number(payload.seq) > Number(ch.lastReadSeq)) ch.unreadCount -= 1;
             } else {
@@ -7212,7 +7315,7 @@
                     return prev;
                 });
                 var open = _currentChannel ? _findChannel(_currentChannel.id) : null;
-                if (open) open.unreadCount = 0;
+                if (open && _isConversationInView(open.id)) open.unreadCount = 0;
                 _syncChannelSubscriptions();
                 _renderChannels();
                 _scheduleHistorySave();
@@ -7304,9 +7407,7 @@
     function _applyChangedMessage(row) {
         if (!row || row.id == null) return;
         if (row.deletedAt) {
-            _updateHistoryMessage(row.id, { deletedAt: row.deletedAt });
-            var el = document.querySelector('.chat-message[data-message-id="' + String(row.id).replace(/"/g, '') + '"]');
-            if (el) _showMessageDeleted(el);
+            _applyMessageDeleted(row.id, row.deletedAt);
             return;
         }
         if (row.editedAt && typeof row.content === 'string') _applyMessageEdit(row.id, row.content, row.editedAt);
@@ -7325,11 +7426,17 @@
             !_isNearBottom(container);
     }
 
-    // Mark read now when the newest message is in view, otherwise once the person gets there.
+    // On screen, focused and not covered by a full-width thread.
+    function _isConversationInView(channelId) {
+        return _isViewingChannel(channelId) &&
+            !(_messagesEl && window.getComputedStyle(_messagesEl).visibility === 'hidden');
+    }
+
+    // Mark read now when the person is looking at the newest message, otherwise once they get there.
     function _readUpTo(channelId, seq) {
         if (seq == null) return;
         var container = document.getElementById('chatMessages');
-        if (_isNearBottom(container)) {
+        if (_isNearBottom(container) && _isConversationInView(channelId)) {
             _markChannelRead(channelId, seq);
             return;
         }
@@ -7337,9 +7444,15 @@
     }
 
     function _flushPendingRead() {
-        if (!_pendingReadSeq || !_currentChannel) return;
+        if (!_pendingReadSeq || !_currentChannel || !_isConversationInView(_currentChannel.id)) return;
+        if (!_isNearBottom(document.getElementById('chatMessages'))) return;
         var seq = _pendingReadSeq;
         _pendingReadSeq = 0;
+        var channel = _findChannel(_currentChannel.id);
+        if (channel && channel.unreadCount > 0) {
+            channel.unreadCount = 0;
+            _scheduleChannelsRender();
+        }
         _markChannelRead(_currentChannel.id, seq);
     }
 

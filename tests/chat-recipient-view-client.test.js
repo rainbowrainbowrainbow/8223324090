@@ -313,6 +313,21 @@ describe('threads', () => {
         assert.doesNotMatch(chat.$('#chatThreadMessages').textContent, /Текст 40/);
     });
 
+    it('an own reply that comes back over the socket is shown once', async () => {
+        const chat = loadChat();
+        await openChannel(chat, channel(7), [withReplies(1)]);
+        chat.route('GET', /\/messages\/1\/thread$/, () => [200, [message(40, 40)]]);
+        chat.route('POST', /\/messages\/1\/thread$/, () => [201, message(41, 41, { userId: ME })]);
+        chat.bubble(1).querySelector('.chat-thread-badge').click();
+        await chat.flush();
+        chat.$('#chatThreadInput').value = 'Моя відповідь';
+        chat.$('#chatThreadSendBtn').click();
+        await chat.flush();
+        chat.event('chat:thread-reply', { channelId: 7, rootMessageId: 1, message: message(41, 41, { userId: ME }) });
+        await chat.flush();
+        assert.equal(chat.$('#chatThreadMessages').querySelectorAll('.chat-thread-msg').length, 2);
+    });
+
     it('says so when the replies could not be loaded', async () => {
         const chat = loadChat();
         await openChannel(chat, channel(7), [withReplies(1)]);

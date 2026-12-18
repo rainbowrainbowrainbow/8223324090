@@ -74,7 +74,7 @@ test('schedule creation keeps a custom fixed amount on the added block only', {
             added.plan.segments.map(s => String(s.id)));
         const [mixedDay] = await listFreelanceWorkDay(client, date, staff.id);
         assert.deepEqual(mixedDay.segments.map(s => [s.shiftStart, s.rateUnit, s.estimatedAmount]), [
-            ['08:00', 'fixed', 1250], ['15:00', 'hour', 200]
+            ['08:00', 'fixed', 1250], ['11:00', null, undefined], ['15:00', 'hour', 200]
         ]);
         const replay = await mutateStaffScheduleEntry(client, { ...entry, segments: mixed.plan.segments },
             { actor: 'qa', customFreelanceAmount: 999 });

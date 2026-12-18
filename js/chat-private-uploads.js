@@ -11,7 +11,24 @@
         }
     }, { rootMargin: '200px' }) : null;
     const MAX_BYTES = 10 * 1024 * 1024;
+    const MAX_RETRIES = 3;
     let epoch = 0;
+
+    // Tell the owner of an image what happened (bubbles): "loading", "ready" or "failed".
+    // status is the HTTP status of a failed fetch (404 = the file is gone for good; 0 = no answer).
+    function announce(image, state, status) {
+        try {
+            image.dispatchEvent(new CustomEvent('chat-private-image', { bubbles: true, detail: { state, status: status || 0 } }));
+        } catch { /* a detached image has nobody to tell */ }
+    }
+
+    function scheduleRetry(image) {
+        const attempt = Number(image.dataset.privateRetry || 0) + 1;
+        if (attempt > MAX_RETRIES) return false;
+        image.dataset.privateRetry = String(attempt);
+        setTimeout(() => { if (image.isConnected && !records.has(image)) hydrateImage(image); }, 300 * attempt);
+        return true;
+    }
 
     function apiPath(value) {
         try {
@@ -101,6 +118,7 @@
         image.setAttribute('role', 'button');
         image.tabIndex = 0;
         const started = epoch;
+        announce(image, 'loading');
         const pending = urlFor(image, source);
         const ownedRecord = records.get(image);
         pending.then(url => {
@@ -109,24 +127,33 @@
                 if (!image.isConnected || epoch !== started || records.get(image) !== ownedRecord) return;
                 image.alt = originalAlt;
                 image.dataset.privateState = 'ready';
+                image.dataset.privateRetry = '';
                 image.removeAttribute('aria-busy');
                 image.setAttribute('aria-disabled', 'false');
                 image.setAttribute('aria-label', 'Відкрити: ' + originalAlt);
+                announce(image, 'ready');
             };
             image.onerror = () => {
                 if (epoch !== started || records.get(image) !== ownedRecord) return;
                 release(image);
                 image.dataset.privateState = 'failed';
                 image.alt = originalAlt + ' — вкладення недоступне';
+                announce(image, 'failed', 0);
             };
             // Authentication and viewport checks already delayed the fetch;
             // do not add a second native lazy-loading delay to a visible blob.
             image.loading = 'eager';
             image.src = url;
         }).catch(error => {
-            if (error.name !== 'AbortError' && image.isConnected && epoch === started && !records.has(image)) {
+            if (error.name === 'AbortError') {
+                // An aborted fetch (picker rebuilt, session context changed) must not leave a blank image.
+                if (image.isConnected && !records.has(image)) scheduleRetry(image);
+                return;
+            }
+            if (image.isConnected && epoch === started && !records.has(image)) {
                 image.dataset.privateState = 'failed';
                 image.alt = originalAlt + ' — вкладення недоступне';
+                announce(image, 'failed', Number(error.status || error.payload?.status) || 0);
             }
         }).finally(() => {
             if (epoch === started && !records.has(image)) image.removeAttribute('aria-busy');

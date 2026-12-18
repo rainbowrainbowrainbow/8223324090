@@ -2957,6 +2957,7 @@ check('Profile settings exposes grouped personal account security controls', pro
 const criticalJS = [
     'js/config.js', 'js/kitchen-menu-images.js', 'js/api.js', 'js/auth.js', 'js/ui.js', 'js/app.js',
     'js/task-create.js',
+    'js/viewport-frame.js',
     'js/assistant-rail.js',
     'js/components/sidebar.js',
     'js/art-director-page.js', 'js/center-page.js', 'js/demo-page.js',

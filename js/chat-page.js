@@ -875,9 +875,22 @@
         document.documentElement.style.setProperty('--chat-header-height', top + 'px');
     }
 
+    // The keyboard makes the message list shorter: whoever was reading the end keeps seeing the end.
+    function _keepLatestMessageInView() {
+        var list = document.getElementById('chatMessages');
+        if (!list || typeof ResizeObserver !== 'function') return;
+        var height = list.clientHeight;
+        new ResizeObserver(function () {
+            var wasAtEnd = list.scrollHeight - list.scrollTop - height < NEAR_BOTTOM_PX;
+            if (list.clientHeight < height && wasAtEnd) list.scrollTop = list.scrollHeight;
+            height = list.clientHeight;
+        }).observe(list);
+    }
+
     function _watchChatViewportOffset() {
         _syncChatViewportOffset();
-        window.addEventListener('resize', _syncChatViewportOffset, { passive: true });
+        window.ViewportFrame?.onChange(_syncChatViewportOffset);
+        _keepLatestMessageInView();
         var header = document.querySelector('.header');
         if (header && typeof ResizeObserver === 'function') {
             new ResizeObserver(_syncChatViewportOffset).observe(header);
@@ -6250,11 +6263,46 @@
         _voiceSend.addEventListener('click', _sendVoiceMessage);
     }
 
+    // iPhones cannot record webm, so the first format this browser supports is used.
+    function _createVoiceRecorder(stream) {
+        var mimeType = typeof MediaRecorder.isTypeSupported === 'function'
+            ? ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find(function (type) { return MediaRecorder.isTypeSupported(type); })
+            : '';
+        return mimeType ? new MediaRecorder(stream, { mimeType: mimeType }) : new MediaRecorder(stream);
+    }
+
+    // The name must match what was really recorded: the server checks the extension against the type.
+    // ".mp4" would be shown as a video, so an mp4 recording is named ".m4a".
+    function _voiceFile(recorder, chunks) {
+        var recorded = recorder.mimeType || (chunks[0] && chunks[0].type) || '';
+        var ext = /mp4|m4a|aac/i.test(recorded) ? 'm4a' : /ogg/i.test(recorded) ? 'ogg' : 'webm';
+        var type = { m4a: 'audio/mp4', ogg: 'audio/ogg', webm: 'audio/webm' }[ext];
+        return new File(chunks, 'voice-' + Date.now() + '.' + ext, { type: type });
+    }
+
+    function _stopVoiceStream(stream) {
+        if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+    }
+
+    function _voiceRecordingFailed(err) {
+        console.error('[Chat] Voice recording error:', err);
+        var denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
+        showNotification(denied
+            ? 'Немає доступу до мікрофону. Дозвольте його в налаштуваннях браузера.'
+            : 'Не вдалося записати голос на цьому пристрої.', 'error');
+    }
+
     async function _startVoiceRecording() {
+        window.ViewportFrame?.captureStarting();
+        var stream = null;
         try {
-            var stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-            _mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm' });
+            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            _mediaRecorder = _createVoiceRecorder(stream);
             _audioChunks = [];
+            _mediaRecorder.onerror = function (e) {
+                _cancelVoiceRecording();
+                _voiceRecordingFailed(e.error);
+            };
 
             _mediaRecorder.ondataavailable = function (e) {
                 if (e.data.size > 0) _audioChunks.push(e.data);
@@ -6273,15 +6321,17 @@
                 if (_voiceTimer) _voiceTimer.textContent = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
             }, 1000);
         } catch (err) {
-            console.error('[Chat] Mic access error:', err);
-            showNotification('Немає доступу до мікрофону', 'error');
+            _stopVoiceStream(stream);
+            _mediaRecorder = null;
+            _voiceRecordingFailed(err);
         }
+        window.ViewportFrame?.refresh();
     }
 
     function _cancelVoiceRecording() {
-        if (_mediaRecorder && _mediaRecorder.state !== 'inactive') {
-            _mediaRecorder.stop();
-            _mediaRecorder.stream.getTracks().forEach(function (t) { t.stop(); });
+        if (_mediaRecorder) {
+            if (_mediaRecorder.state !== 'inactive') _mediaRecorder.stop();
+            _stopVoiceStream(_mediaRecorder.stream);
         }
         _mediaRecorder = null;
         _audioChunks = [];
@@ -6289,21 +6339,24 @@
         if (_voiceRecording) _voiceRecording.style.display = 'none';
         if (_voiceBtn) _voiceBtn.style.display = '';
         if (_sendBtn) _sendBtn.style.display = '';
+        window.ViewportFrame?.captureEnded();
     }
 
     function _sendVoiceMessage() {
         if (!_mediaRecorder || !_currentChannel) return;
 
-        _mediaRecorder.onstop = async function () {
-            _mediaRecorder.stream.getTracks().forEach(function (t) { t.stop(); });
+        var recorder = _mediaRecorder;
+        recorder.onerror = null;
+        recorder.onstop = async function () {
+            _stopVoiceStream(recorder.stream);
             clearInterval(_voiceInterval);
             if (_voiceRecording) _voiceRecording.style.display = 'none';
             if (_voiceBtn) _voiceBtn.style.display = '';
             if (_sendBtn) _sendBtn.style.display = '';
+            window.ViewportFrame?.captureEnded();
 
-            var blob = new Blob(_audioChunks, { type: 'audio/webm' });
             var duration = Math.floor((Date.now() - _voiceStart) / 1000);
-            var file = new File([blob], 'voice-' + Date.now() + '.webm', { type: 'audio/webm' });
+            var file = _voiceFile(recorder, _audioChunks);
             _audioChunks = [];
             _mediaRecorder = null;
 
@@ -6317,7 +6370,7 @@
             });
         };
 
-        _mediaRecorder.stop();
+        recorder.stop();
     }
 
     // ==========================================
@@ -7970,7 +8023,7 @@
             if (typeof ChatPrivateUploads !== 'undefined') ChatPrivateUploads.bindAudio(playerEl, audio);
             player = { audio: audio, isPlaying: false, interval: null };
             _voicePlayers[msgId] = player;
-            audio.addEventListener('ended', function() {
+            player.reset = function() {
                 playBtn.classList.remove('playing');
                 clearInterval(player.interval);
                 bars.forEach(function(b) { b.classList.remove('active'); });
@@ -7978,7 +8031,8 @@
                     durationEl.textContent = Math.floor(duration / 60) + ':' + String(duration % 60).padStart(2, '0');
                 }
                 player.isPlaying = false;
-            });
+            };
+            audio.addEventListener('ended', player.reset);
         }
 
         if (player.isPlaying) {
@@ -7987,16 +8041,26 @@
             playBtn.classList.remove('playing');
             player.isPlaying = false;
         } else {
-            player.audio.play().catch(function(e) { console.warn('Voice play error:', e); });
+            player.audio.play().catch(function(e) {
+                // AbortError: the person paused it or started another voice message.
+                if (e.name === 'AbortError' || _voicePlayers[msgId] !== player) return;
+                console.warn('Voice play error:', e);
+                player.reset();
+                showNotification(e.name === 'NotAllowedError'
+                    ? 'Торкніться ще раз, щоб прослухати.'
+                    : 'Цей пристрій не може відтворити запис. Прослухайте його на іншому.', 'error');
+            });
             playBtn.classList.add('playing');
             player.isPlaying = true;
             player.interval = setInterval(function() {
-                var progress = player.audio.currentTime / (player.audio.duration || 1);
+                // A recorded file often has no length inside, and the browser then reports Infinity.
+                var total = isFinite(player.audio.duration) ? player.audio.duration : duration;
+                var progress = player.audio.currentTime / (total || 1);
                 bars.forEach(function(b, i) {
                     b.classList.toggle('active', i / bars.length <= progress);
                 });
                 if (durationEl) {
-                    var remaining = Math.max(0, (player.audio.duration || duration) - player.audio.currentTime);
+                    var remaining = Math.max(0, total - player.audio.currentTime);
                     durationEl.textContent = Math.floor(remaining / 60) + ':' + String(Math.floor(remaining % 60)).padStart(2, '0');
                 }
             }, 100);

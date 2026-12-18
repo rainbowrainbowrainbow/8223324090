@@ -873,6 +873,11 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
     overflow-wrap: anywhere;
 }
 
+/* js/viewport-frame.js: centre the dialog in the area the on-screen keyboard leaves free. */
+.eg-viewport-inset .park-task-dialog {
+    inset-block: var(--eg-visible-top) calc(100% - var(--eg-visible-bottom));
+    max-block-size: calc(var(--eg-visible-height) - 2rem);
+}
 :is(.dark-mode, [data-theme="dark"]) .park-task-dialog { --park-dialog-status-ink: #d6c8ff; }
 .park-task-dialog:modal { overscroll-behavior: contain; }
 .park-task-dialog::backdrop {

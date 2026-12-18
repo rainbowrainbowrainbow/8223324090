@@ -127,6 +127,7 @@
         var notes = null;
         var request = 0;
         var openMenuId = null;
+        var cardsHtml = '';
         var drafts = {};   // channel id -> { new: draft, <note id>: draft }
         var active = {};   // channel id -> key of the draft shown in the editor
         var saving = {};   // channel id -> true while its editor is being saved
@@ -168,15 +169,19 @@
         }
 
         function renderList() {
+            var html;
             var focusedCard = listEl.contains(doc.activeElement) ? doc.activeElement.closest('.chat-note-card') : null;
             var focusedAction = focusedCard && doc.activeElement.dataset.noteAction;
             if (openMenuId && !findNote(openMenuId)) openMenuId = null;
             if (!notes.length) {
                 listEl.innerHTML = stateHtml('Нотаток поки немає. Особисті нотатки з інших чатів відкриваються в тих чатах.');
             } else {
-                listEl.innerHTML = '<ul class="chat-notes-cards">' + notes.map(function (note) {
+                html = '<ul class="chat-notes-cards">' + notes.map(function (note) {
                     return noteCardHtml(note, String(note.id) === String(openMenuId));
                 }).join('') + '</ul>';
+                // Replacing equal cards would swallow a click that is being made on them.
+                if (html === cardsHtml && listEl.querySelector('.chat-notes-cards')) return;
+                listEl.innerHTML = cardsHtml = html;
             }
             if (!focusedCard) return;
             // A live refresh must not throw the keyboard user out of the list.

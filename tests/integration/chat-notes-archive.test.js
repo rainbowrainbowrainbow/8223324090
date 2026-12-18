@@ -164,12 +164,12 @@ test('channel notes and channel archive follow current channel membership', asyn
         });
 
         await t.test('a newer active channel with the same unique key gives a clear conflict', async () => {
-            const { rows: [index] } = await db.query("SELECT indexdef FROM pg_indexes WHERE indexname = 'uniq_chat_channels_booking_active'");
+            const { rows: [index] } = await db.query("SELECT indexdef FROM pg_indexes WHERE indexname = 'uniq_chat_channels_room_line_active'");
             assert.ok(index, 'the partial unique index exists');
             const twin = await api(root, 'POST', CHAT, { name: 'Synthetic-twin-' + f.suffix });
             id.twin = twin.data.id;
-            const link = "UPDATE chat_channels SET linked_entity_type = 'booking', linked_entity_id = $2 WHERE id = $1";
-            const key = 'BK-SYNTH-' + f.suffix;
+            const link = "UPDATE chat_channels SET line_id = $2, type = 'room' WHERE id = $1";
+            const key = 'LINE-SYNTH-' + f.suffix;
             await db.query(link, [id.channel, key]);
             assert.equal((await api(root, 'DELETE', `${CHAT}/${id.channel}`)).status, 200);
             await db.query(link, [id.twin, key]);

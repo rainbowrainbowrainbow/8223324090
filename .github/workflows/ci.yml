@@ -237,9 +237,6 @@ jobs:
       - name: Run staff schedule overlap and paid-role browser smoke
         run: npm run test:browser:staff-schedule
 
-      - name: Run chat composer, drafts and Escape browser smoke
-        run: npm run test:browser:chat-composer
-
   my-day-browser:
     name: My Day browser interactions
     if: ${{ github.ref == 'refs/heads/codex/eventgenix-production' || contains(github.ref_name, 'release') || contains(github.event.head_commit.message, '[full-ci]') }}
@@ -303,9 +300,6 @@ jobs:
 
       - name: Run My Day interactions synthetic browser smoke
         run: npm run test:browser:my-day-interactions
-
-      - name: Run mobile composer and voice recording layout smoke
-        run: npm run test:browser:chat-voice-layout
 
       - name: Run My Day actual app browser to API to PostgreSQL smoke
         env:

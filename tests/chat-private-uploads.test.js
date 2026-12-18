@@ -76,3 +76,91 @@ test('oversized bodies fail before buffering and unsupported MIME types cannot b
     html.api.clear();
     assert.equal(html.revoked.length, 1);
 });
+
+// «Мої GIF» regression: a private image reports loading/ready/failed (with the HTTP status),
+// never stays blank after an aborted load, and a transient failure is not reported as "gone".
+function imageFixture(fetcher) {
+    const handlers = new Map();
+    const events = [];
+    const images = [];
+    class FakeEvent { constructor(type, init) { this.type = type; this.detail = init && init.detail; } }
+    const fake = {
+        _src: '', alt: '', loading: 'lazy', isConnected: true, tagName: 'IMG', tabIndex: -1, dataset: { chatPrivateSrc: '/uploads/chat/channel-1/own.gif' },
+        attrs: {},
+        get src() { return this._src; },
+        set src(value) { this._src = value; },
+        setAttribute(name, value) { this.attrs[name] = value; },
+        removeAttribute(name) { delete this.attrs[name]; if (name === 'src') this._src = ''; },
+        dispatchEvent(event) { events.push({ type: event.type, ...event.detail }); return true; }
+    };
+    images.push(fake);
+    const state = { sessionCurrent: true };
+    const requests = [];
+    class BrowserURL extends URL {
+        static createObjectURL() { return 'blob:synthetic-image'; }
+        static revokeObjectURL() {}
+    }
+    const context = {
+        URL: BrowserURL, Blob, AbortController, DOMException, CustomEvent: FakeEvent, console,
+        location: { origin: 'https://synthetic.test' },
+        MutationObserver: class { observe() {} },
+        document: {
+            readyState: 'loading', body: {}, nodeType: 9,
+            addEventListener(name, handler) { handlers.set(name, handler); },
+            querySelectorAll() { return images; }
+        },
+        captureApiAuthSessionSnapshot: () => ({ generation: 'synthetic' }),
+        isApiAuthSessionSnapshotCurrent: () => state.sessionCurrent,
+        getCrmBusinessScope: () => ({ mode: 'single', context: 'event_genix' }),
+        safeFetch: async (path, options) => { requests.push(path); return fetcher(path, options, requests.length); },
+        addEventListener() {}, setTimeout, clearTimeout
+    };
+    context.window = context;
+    vm.runInNewContext(fs.readFileSync(require.resolve('../js/chat-private-uploads'), 'utf8'), context);
+    handlers.get('DOMContentLoaded')();
+    return { image: fake, events, requests };
+}
+const gifResponse = () => new Response('GIF89a', { headers: { 'content-type': 'image/gif' } });
+const waitFor = async (condition, ms = 2500) => {
+    const end = Date.now() + ms;
+    while (!condition()) { if (Date.now() > end) throw new Error('condition not met'); await new Promise(resolve => setTimeout(resolve, 20)); }
+};
+
+test('a private image reports loading and then ready once the blob is drawn', async () => {
+    const f = imageFixture(async () => gifResponse());
+    await waitFor(() => f.image.src === 'blob:synthetic-image');
+    f.image.onload();
+    assert.deepEqual(f.events.map(e => e.state), ['loading', 'ready']);
+    assert.equal(f.image.dataset.privateState, 'ready');
+});
+
+test('a 404 is reported with its status so the owner can forget the file; 503 and network errors are reported as not-gone', async () => {
+    for (const [status, label] of [[404, 'gone'], [503, 'busy'], [0, 'network']]) {
+        const f = imageFixture(async () => {
+            if (!status) throw new TypeError('Failed to fetch');
+            const error = new Error('HTTP ' + status); error.status = status; throw error;
+        });
+        await waitFor(() => f.events.some(e => e.state === 'failed'));
+        const failed = f.events.find(e => e.state === 'failed');
+        assert.equal(failed.status, status, label);
+        assert.equal(f.image.src, '', label + ': no src, so the browser draws no broken-image icon');
+        assert.equal(f.image.dataset.privateState, 'failed', label);
+    }
+});
+
+test('an aborted load is retried instead of leaving a blank image', async () => {
+    const f = imageFixture(async (path, options, call) => {
+        if (call === 1) throw new DOMException('Attachment context changed', 'AbortError');
+        return gifResponse();
+    });
+    await waitFor(() => f.image.src === 'blob:synthetic-image');
+    assert.equal(f.requests.length, 2);
+    assert.equal(f.events.some(e => e.state === 'failed'), false, 'an abort is not a failure');
+});
+
+test('retries after repeated aborts are bounded', async () => {
+    const f = imageFixture(async () => { throw new DOMException('aborted', 'AbortError'); });
+    await new Promise(resolve => setTimeout(resolve, 2300));
+    assert.ok(f.requests.length <= 4, 'one load plus at most three retries, got ' + f.requests.length);
+    assert.equal(f.image.src, '');
+});

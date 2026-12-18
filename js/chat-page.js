@@ -3688,6 +3688,11 @@
             renderLinkPreview: _renderLinkPreview,
             createMessageEl: _createMessageEl,
             plainStatusText: _plainStatusText,
+            recentGifs: Object.freeze({
+                setUser: function (userId) { _currentUserId = String(userId); },
+                remember: _rememberSentGif,
+                load: _loadRecentGifs
+            }),
             reliableSend: Object.freeze({
                 setSession: function (userId, channel, features) {
                     _chatActionError = '';
@@ -5695,7 +5700,7 @@
                 var grid = wrap.querySelector('.chat-media-grid');
                 list.slice(0, 12).forEach(function (g) {
                     var url = g.url ? _safeUrl(g.url, { allowRelative: false }) : '';
-                    var src = !g.url && g.src ? _safeUrl(g.src) : '';
+                    var src = !g.url && g.src ? g.src : '';
                     if (!url && !src) return;
                     var preview = url ? (_safeUrl(g.preview || g.url, { allowRelative: false }) || url) : '';
                     var cell = document.createElement('div');
@@ -5709,6 +5714,33 @@
                         ? '<img src="' + _esc(preview) + '" alt="" loading="lazy">'
                         : '<img data-chat-private-src="' + _esc(src) + '" alt="" loading="lazy">';
                     tile.addEventListener('click', function () { if (url) _sendGif(url, preview); else _resendUploadedGif(g); });
+                    var placeholder = document.createElement('span');
+                    placeholder.className = 'chat-media-placeholder';
+                    placeholder.setAttribute('aria-hidden', 'true');
+                    tile.appendChild(placeholder);
+                    var image = tile.querySelector('img');
+                    // Remote previews that fail show the placeholder instead of the browser's broken icon.
+                    image.addEventListener('error', function () {
+                        if (image.dataset.chatPrivateSrc) return;
+                        image.hidden = true;
+                        placeholder.classList.add('is-failed');
+                    });
+                    image.addEventListener('load', function () { if (!image.dataset.chatPrivateSrc) placeholder.remove(); });
+                    // Private uploads report back: ready, or failed with the server's status.
+                    tile.addEventListener('chat-private-image', function (event) {
+                        var detail = event.detail || {};
+                        if (detail.state === 'ready') { placeholder.remove(); return; }
+                        if (detail.state !== 'failed') return;
+                        if (detail.status === 404) {
+                            // The message that owned the file is gone: forget the entry for good.
+                            _forgetGif(g);
+                            cell.remove();
+                            if (!grid.children.length) wrap.remove();
+                            return;
+                        }
+                        // A busy server or a lost connection keeps the entry; it is retried on the next open.
+                        placeholder.classList.add('is-failed');
+                    });
                     cell.appendChild(tile);
                     grid.appendChild(cell);
                 });
@@ -5880,16 +5912,37 @@
     function _loadRecentGifs() {
         try {
             var list = JSON.parse(localStorage.getItem(_gifRecentKey()) || '[]');
-            return Array.isArray(list) ? list.filter(function (g) { return g && (g.url || g.src); }) : [];
+            return Array.isArray(list) ? list.filter(_isRememberedGif) : [];
         } catch (_) { return []; }
+    }
+
+    // A remembered GIF is either a remote https address or an own upload under /uploads/chat/.
+    // Older builds also stored the text of a catalog GIF ("GIF «…»") as an address: that
+    // drew a broken-image icon, so such entries are ignored.
+    function _isRememberedGif(g) {
+        if (!g) return false;
+        if (g.url) return /^https?:\/\/\S+$/i.test(String(g.url)) && !!_safeUrl(g.url, { allowRelative: false });
+        return typeof g.src === 'string' && /^\/uploads\/chat\/[^\s]+$/.test(g.src);
+    }
+
+    function _forgetGif(g) {
+        var id = g && (g.url || g.src);
+        if (!id) return;
+        try {
+            var list = JSON.parse(localStorage.getItem(_gifRecentKey()) || '[]');
+            if (!Array.isArray(list)) return;
+            localStorage.setItem(_gifRecentKey(), JSON.stringify(list.filter(function (item) { return !item || (item.url || item.src) !== id; })));
+        } catch (_) {}
     }
 
     // Remember GIFs the user sent (search results or own uploads) for the "Недавні" row.
     function _rememberSentGif(msg) {
         if (!msg || _chatMediaKind(msg) !== 'gif') return;
+        // Built-in catalog GIFs live in the catalog («Недавні»), not in «Мої GIF».
+        if (_catalogMediaRef(msg)) return;
         var entry = null;
         if (msg.contentType === 'gif') {
-            var remote = _safeUrl(msg.content, { allowRelative: false });
+            var remote = /^https?:\/\//i.test(String(msg.content || '').trim()) ? _safeUrl(msg.content, { allowRelative: false }) : '';
             if (remote) entry = { url: remote, preview: (msg.metadata && msg.metadata.gifPreview) || remote };
         } else if (msg.metadata && msg.metadata.file && msg.metadata.file.url) {
             entry = { src: msg.metadata.file.url, name: msg.metadata.file.name || 'animation.gif' };

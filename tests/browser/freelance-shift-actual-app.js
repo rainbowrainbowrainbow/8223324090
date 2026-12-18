@@ -590,6 +590,12 @@ async function run() {
             const ids = (await initial.json()).data.segments.map(segment => String(segment.id));
             await setWidth(320);
             await (await openSchedule(workDate, '/hr#schedule')).press('Enter');
+            // The animators row opens its own regular shift only; the trampoline freelance stays listed as other work.
+            const ownShift = page.locator('#scheduleFreelanceStaffDialog[open]');
+            await ownShift.waitFor();
+            assert.deepEqual([await ownShift.locator('[name="shiftStart"]').inputValue(),
+                await ownShift.locator('[name="shiftEnd"]').inputValue()], ['09:00', '11:00']);
+            await continueToFullDayPlan(page);
             const list = page.locator('#schSegmentsList');
             const cards = list.locator('.sch-segment-card');
             const save = page.locator('#schSaveBtn');
@@ -597,6 +603,9 @@ async function run() {
             const period = index => cards.nth(index).locator(':scope > summary');
             const note = index => cards.nth(index).locator('[data-segment-field="note"]');
             await period(1).waitFor();
+            assert.deepEqual(await list.locator('.sch-segment-card[open]').evaluateAll(nodes => nodes.map(node => node.dataset.segmentId)),
+                [ids[0]], 'The day plan opens on the shift the manager came from');
+            await period(0).press('Enter');
             assert.equal(await list.locator('.sch-segment-card[open]').count(), 0);
             assert.equal(await save.isVisible(), false);
             const visible = await list.evaluate(el => {
@@ -679,6 +688,7 @@ async function run() {
             assert.equal(saved.status(), 200);
             assert.deepEqual((await saved.json()).data.segments.map(segment => String(segment.id)), ids);
             await (await openSchedule(workDate, '/staff')).press('Enter');
+            await continueToFullDayPlan(page);
             assert.equal(await note(1).inputValue(), 'Чернетка другого періоду');
             assert.equal(await save.isVisible(), false);
             await close.click();
@@ -705,6 +715,7 @@ async function run() {
             for (const [route, width] of [['/staff', 1440], ['/hr#schedule', 320]]) {
                 await setWidth(width);
                 await (await openSchedule(future, route)).press('Enter');
+                await continueToFullDayPlan(page);
                 const memo = await rejectCancellationInEditor(page, freelance.id,
                     path.join(out, `freelance-cancellation-rejected-draft-${width}.png`));
                 const updatedNote = `${memo} (${width})`;
@@ -725,6 +736,7 @@ async function run() {
             [staff.id, future]);
             const current = await getPlan();
             await (await openSchedule(future, '/hr#schedule')).press('Enter');
+            await continueToFullDayPlan(page);
             const cancelAction = await freelanceCancelButton(page.locator(`#schSegmentsList [data-segment-id="${freelance.id}"]`));
             await cancelAction.scrollIntoViewIfNeeded();
             assert.equal(await page.locator('#schSaveBtn').isVisible(), false);

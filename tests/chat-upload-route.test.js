@@ -245,11 +245,11 @@ describe('chat upload route storage and safety', () => {
     });
 
     it('keeps a Ukrainian file name readable', async () => {
-        const res = await upload('/api/chat/channels/1/upload', 'Меню на суботу.txt', 'text/plain');
+        const res = await upload('/api/chat/channels/1/upload', 'Схема залу.png', 'image/png');
 
         assert.equal(res.status, 201);
-        assert.equal(state.uploads[0].originalname, 'Меню на суботу.txt');
-        assert.equal(state.sentFiles[0].metadata.file.name, 'Меню на суботу.txt');
+        assert.equal(state.uploads[0].originalname, 'Схема залу.png');
+        assert.equal(state.sentFiles[0].metadata.file.name, 'Схема залу.png');
     });
 
     it('denies unauthenticated upload before storage is attempted', async () => {

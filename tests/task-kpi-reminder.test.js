@@ -8,6 +8,7 @@ const path = require('node:path');
 const {
     runTaskKpiReminders,
     buildReminderText,
+    buildGeneralChatText,
     reminderUrl,
     normalizeChannelMode,
     LEAD_MINUTES
@@ -93,7 +94,8 @@ function recorder() {
         sent,
         deliverers: {
             async crm(args) { sent.push({ channel: 'crm', ...args }); return sent.length; },
-            async telegram(args) { sent.push({ channel: 'telegram', ...args }); return null; }
+            async telegram(args) { sent.push({ channel: 'telegram', ...args }); return null; },
+            async general(args) { sent.push({ channel: 'general', ...args }); return 900 + sent.length; }
         }
     };
 }
@@ -239,4 +241,61 @@ test('text helpers and migration headers', () => {
     const sql = fs.readFileSync(path.join(__dirname, '..', 'db', 'migrations', '479_task_kpi_reminders.sql'), 'utf8');
     for (const header of ['-- MIGRATION_KIND:', '-- SAFETY:', '-- ROLLBACK:']) assert.ok(sql.includes(header), header);
     assert.match(sql, /PRIMARY KEY \(task_id, due_at, recipient_user_id, kind, channel\)/);
+});
+
+const generalOn = { enabled: true, slug: 'team-chat' };
+
+test('general chat is off by default: nothing is posted there', async () => {
+    const { users, tasks } = fixture();
+    const rec = recorder();
+    const stats = await runTaskKpiReminders(makeDb({ tasks, users }), { now: NOW, deliverers: rec.deliverers });
+    assert.equal(stats.sent, 2);
+    assert.equal(rec.sent.filter((s) => s.channel === 'general').length, 0);
+    assert.equal(require('../config/taskKpiReminder').GENERAL_CHAT_ENABLED, false);
+});
+
+test('general chat gets only the checklist name, personal chats keep the full text', async () => {
+    const { users, tasks } = fixture();
+    const db = makeDb({ tasks, users });
+    const rec = recorder();
+    const stats = await runTaskKpiReminders(db, { now: NOW, deliverers: rec.deliverers, generalChat: generalOn });
+    assert.equal(stats.sent, 3);
+    const general = rec.sent.filter((s) => s.channel === 'general');
+    assert.equal(general.length, 1);
+    assert.equal(general[0].slug, 'team-chat');
+    assert.equal(general[0].text, buildGeneralChatText({ title: 'Ранковий чек-лист' }));
+    assert.doesNotMatch(general[0].text, /09:45|Бар|Аніматор/);
+    assert.match(general[0].text, /Ранковий чек-лист/);
+    assert.deepEqual(Object.keys(general[0].metadata), ['taskReminderGeneral']);
+    assert.match(rec.sent.find((s) => s.userId === 1).text, /^Бар · Ранковий чек-лист · до 09:45$/);
+    assert.ok(db.reminders.has('10|' + new Date(NOW.getTime() + 45 * MIN).toISOString() + '|0|general|crm'));
+});
+
+test('general chat reminder is claimed once per task and deadline, also across parallel ticks', async () => {
+    const { users, tasks } = fixture();
+    const db = makeDb({ tasks, users });
+    const rec = recorder();
+    await Promise.all([1, 2, 3].map(() => runTaskKpiReminders(db, { now: NOW, deliverers: rec.deliverers, generalChat: generalOn })));
+    await runTaskKpiReminders(db, { now: new Date(NOW.getTime() + MIN), deliverers: rec.deliverers, generalChat: generalOn });
+    assert.equal(rec.sent.filter((s) => s.channel === 'general').length, 1);
+});
+
+test('general chat follows the CRM channel setting and a failure there does not touch personal sends', async () => {
+    const { users, tasks } = fixture();
+    const rec = recorder();
+    await runTaskKpiReminders(makeDb({ tasks, users }), { now: NOW, channelMode: 'telegram', deliverers: rec.deliverers, generalChat: generalOn });
+    assert.equal(rec.sent.filter((s) => s.channel === 'general').length, 0, 'telegram-only mode never posts in the CRM chat');
+
+    const failing = recorder();
+    failing.deliverers.general = async () => { throw new Error('no channel'); };
+    const stats = await runTaskKpiReminders(makeDb({ tasks, users }), { now: NOW, deliverers: failing.deliverers, generalChat: generalOn });
+    assert.equal(stats.failed, 1);
+    assert.equal(stats.sent, 2);
+});
+
+test('migration 482 only widens the kind check', () => {
+    const sql = fs.readFileSync(path.join(__dirname, '..', 'db', 'migrations', '482_task_kpi_reminders_general_kind.sql'), 'utf8');
+    for (const header of ['-- MIGRATION_KIND:', '-- SAFETY:', '-- ROLLBACK:']) assert.ok(sql.includes(header), header);
+    assert.match(sql, /CHECK \(kind IN \('owner', 'manager', 'general'\)\)/);
+    assert.doesNotMatch(sql.replace(/^--.*$/gm, ''), /DROP TABLE|DELETE FROM|TRUNCATE|DROP COLUMN/i);
 });

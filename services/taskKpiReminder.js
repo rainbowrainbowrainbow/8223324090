@@ -15,8 +15,15 @@
  * Delivery channel is a business setting (settings key `kpi_reminder_channel`: crm | telegram |
  * both, default crm). Everyone the task concerns gets the reminder; Telegram keeps working
  * as before for the channels the setting selects.
+ *
+ * General chat (config/taskKpiReminder.js, off by default): when it is on and CRM delivery is
+ * selected, the shared chat also gets one short line with only the checklist name, claimed as
+ * kind 'general' (recipient 0) so a task + deadline is posted there at most once.
  */
 
+const reminderConfig = require('../config/taskKpiReminder');
+
+const GENERAL_RECIPIENT_ID = 0;
 const CHANNEL_SETTING_KEY = 'kpi_reminder_channel';
 const DEFAULT_CHANNEL_MODE = 'crm';
 const LEAD_MINUTES = 60;
@@ -51,6 +58,11 @@ function buildReminderText(task, { ownerName = '' } = {}) {
         .filter(Boolean);
     const line = parts.join(' · ');
     return ownerName ? `${ownerName}: ${line}` : line;
+}
+
+/** General chat text: the checklist name only, no department, time or KPI details. */
+function buildGeneralChatText(task) {
+    return `Нагадування: чек-лист «${String(task.title || 'Чек-лист').trim()}»`;
 }
 
 function reminderUrl(taskId, businessContext) {
@@ -137,6 +149,22 @@ function defaultDeliverers() {
             } catch (_) { /* the message is stored; the client sees it on its next load */ }
             return message?.id ?? null;
         },
+        async general({ slug, text, metadata }) {
+            const { pool } = require('../db');
+            const found = await pool.query(
+                'SELECT id FROM chat_channels WHERE slug = $1 AND COALESCE(is_archived, false) = false LIMIT 1',
+                [slug]
+            );
+            if (!found.rows[0]) throw new Error(`general chat channel "${slug}" not found`);
+            const channelId = found.rows[0].id;
+            const chatService = require('./chatService');
+            const message = await chatService.sendBotMessage(channelId, text, { contentType: 'system', metadata });
+            try {
+                const { broadcastToChannel } = require('./websocket');
+                await broadcastToChannel(channelId, 'chat:message', message);
+            } catch (_) { /* stored; visible on next load */ }
+            return message?.id ?? null;
+        },
         async telegram({ chatId, text }) {
             const { sendTelegramMessage } = require('./telegram');
             const result = await sendTelegramMessage(chatId, text);
@@ -172,6 +200,11 @@ async function runTaskKpiReminders(db, deps = {}) {
     const channels = CHANNEL_MODES[mode];
     const deliverers = { ...defaultDeliverers(), ...(deps.deliverers || {}) };
     const log = deps.log || null;
+    const generalChat = deps.generalChat || {
+        enabled: reminderConfig.GENERAL_CHAT_ENABLED,
+        slug: reminderConfig.GENERAL_CHAT_SLUG
+    };
+    const postGeneral = Boolean(generalChat.enabled) && channels.includes('crm');
 
     const tasks = await findDueTasks(db, now);
     for (const task of tasks) {
@@ -209,8 +242,33 @@ async function runTaskKpiReminders(db, deps = {}) {
                 }
             }
         }
+        if (postGeneral) await sendGeneralChatReminder(db, task, generalChat.slug, deliverers, stats, log);
     }
     return stats;
+}
+
+async function sendGeneralChatReminder(db, task, slug, deliverers, stats, log) {
+    const kind = 'general';
+    const channel = 'crm';
+    if (!(await claimReminder(db, task, GENERAL_RECIPIENT_ID, kind, channel))) return;
+    try {
+        if (!(await taskStillDue(db, task))) {
+            await finishClaim(db, task, GENERAL_RECIPIENT_ID, kind, channel, 'skipped');
+            stats.skipped += 1;
+            return;
+        }
+        const messageId = await deliverers.general({
+            slug,
+            text: buildGeneralChatText(task),
+            metadata: { taskReminderGeneral: { taskId: task.id, dueAt: new Date(task.deadline).toISOString() } }
+        });
+        await finishClaim(db, task, GENERAL_RECIPIENT_ID, kind, channel, 'sent', messageId);
+        stats.sent += 1;
+    } catch (err) {
+        stats.failed += 1;
+        if (log) log.warn('KPI general chat reminder failed', { taskId: task.id, error: err.message });
+        try { await finishClaim(db, task, GENERAL_RECIPIENT_ID, kind, channel, 'failed'); } catch (_) { /* ignore */ }
+    }
 }
 
 /** Scheduler entry point (server.js, every 60 s). */
@@ -226,6 +284,7 @@ module.exports = {
     LEAD_MINUTES,
     normalizeChannelMode,
     buildReminderText,
+    buildGeneralChatText,
     reminderUrl,
     runTaskKpiReminders
 };

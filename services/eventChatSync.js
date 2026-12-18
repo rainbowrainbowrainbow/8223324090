@@ -3,8 +3,13 @@
 /**
  * Event chat sync (scheduler job `checkEventChats`).
  *
- * It looks only at bookings that were created or edited in the last RECENT_CHANGE_MINUTES, so
- * there is no backfill of old bookings: a booking gets its chat at its first change. For each
+ * Pass 1 looks at bookings that were created or edited in the last RECENT_CHANGE_MINUTES. Pass 2
+ * (backfill, config.BACKFILL_ENABLED) walks the upcoming non-cancelled bookings inside
+ * LOOKAHEAD_DAYS that still need a chat or a member change, with whatever MAX_PER_TICK budget
+ * pass 1 left. The backfill is silent: it creates chats and adds members without any system
+ * notice, message or push, so people are not pinged about events that were booked long ago. It
+ * is idempotent through linked_entity_key (a booking that already has a chat with the right
+ * members no longer matches the query). For each
  * such event it works out the staff users from the booking lines (line_id / second_animator
  * mapped through employee_profiles.staff_id, the same mapping as services/bookingVisibility.js)
  * and, when that set differs from the members the sync manages, calls
@@ -29,23 +34,7 @@ function sameSet(a, b) {
     return left.length === right.length && left.every((id, index) => id === right[index]);
 }
 
-async function findRecentEvents(db, now) {
-    const from = kyivDate(now);
-    const to = kyivDate(new Date(now.getTime() + config.LOOKAHEAD_DAYS * 24 * 60 * 60 * 1000));
-    const since = new Date(now.getTime() - config.RECENT_CHANGE_MINUTES * 60 * 1000);
-    const result = await db.query(
-        `WITH roots AS (
-             SELECT b.id, b.date
-               FROM bookings b
-              WHERE b.linked_to IS NULL
-                AND b.date >= $1 AND b.date <= $2
-                AND LOWER(COALESCE(NULLIF(BTRIM(b.status), ''), 'confirmed')) NOT IN ('cancelled', 'canceled', 'deleted')
-                AND EXISTS (
-                    SELECT 1 FROM bookings x
-                     WHERE (x.id = b.id OR x.linked_to = b.id)
-                       AND GREATEST(COALESCE(x.updated_at, x.created_at), COALESCE(x.created_at, x.updated_at)) >= $3
-                )
-         )
+const STAFF_AND_CHANNEL_SQL = `
          SELECT r.id, r.date,
                 COALESCE((
                     SELECT array_agg(DISTINCT ep.user_id ORDER BY ep.user_id)
@@ -60,48 +49,102 @@ async function findRecentEvents(db, now) {
                 COALESCE((
                     SELECT array_agg(m.user_id ORDER BY m.user_id)
                       FROM chat_channels c
-                      JOIN chat_channel_members m ON m.channel_id = c.id AND m.managed_by = $4
+                      JOIN chat_channel_members m ON m.channel_id = c.id AND m.managed_by = $3
                      WHERE c.linked_entity_type = 'booking' AND c.linked_entity_key = r.id AND COALESCE(c.is_archived, false) = false
                 ), '{}') AS managed_ids,
                 EXISTS (
                     SELECT 1 FROM chat_channels c
                      WHERE c.linked_entity_type = 'booking' AND c.linked_entity_key = r.id AND COALESCE(c.is_archived, false) = false
                 ) AS has_channel
-           FROM roots r
+           FROM roots r`;
+
+/** Backfill: upcoming roots with no chat yet or a different managed member set. Read-only. */
+async function findBackfillEvents(db, now, limit = config.MAX_PER_TICK * 3) {
+    const from = kyivDate(now);
+    const to = kyivDate(new Date(now.getTime() + config.LOOKAHEAD_DAYS * 24 * 60 * 60 * 1000));
+    const result = await db.query(
+        `/* event-chat-backfill */
+         WITH roots AS (
+             SELECT b.id, b.date
+               FROM bookings b
+              WHERE b.linked_to IS NULL
+                AND b.date >= $1 AND b.date <= $2
+                AND LOWER(COALESCE(NULLIF(BTRIM(b.status), ''), 'confirmed')) NOT IN ('cancelled', 'canceled', 'deleted')
+         ), found AS (${STAFF_AND_CHANNEL_SQL})
+         SELECT f.* FROM found f
+          WHERE f.staff_ids IS DISTINCT FROM f.managed_ids
+             OR (NOT f.has_channel AND cardinality(f.staff_ids) > 0)
+          ORDER BY f.date, f.id
+          LIMIT $4`,
+        [from, to, config.MEMBER_MANAGED_BY, limit]
+    );
+    return result.rows;
+}
+
+async function findRecentEvents(db, now) {
+    const from = kyivDate(now);
+    const to = kyivDate(new Date(now.getTime() + config.LOOKAHEAD_DAYS * 24 * 60 * 60 * 1000));
+    const since = new Date(now.getTime() - config.RECENT_CHANGE_MINUTES * 60 * 1000);
+    const result = await db.query(
+        `WITH roots AS (
+             SELECT b.id, b.date
+               FROM bookings b
+              WHERE b.linked_to IS NULL
+                AND b.date >= $1 AND b.date <= $2
+                AND LOWER(COALESCE(NULLIF(BTRIM(b.status), ''), 'confirmed')) NOT IN ('cancelled', 'canceled', 'deleted')
+                AND EXISTS (
+                    SELECT 1 FROM bookings x
+                     WHERE (x.id = b.id OR x.linked_to = b.id)
+                       AND GREATEST(COALESCE(x.updated_at, x.created_at), COALESCE(x.created_at, x.updated_at)) >= $5
+                )
+         )
+         ${STAFF_AND_CHANNEL_SQL}
           ORDER BY r.date, r.id
-          LIMIT $5`,
-        [from, to, since, config.MEMBER_MANAGED_BY, config.MAX_PER_TICK * 3]
+          LIMIT $4`,
+        [from, to, config.MEMBER_MANAGED_BY, config.MAX_PER_TICK * 3, since]
     );
     return result.rows;
 }
 
 async function runEventChatSync(db, deps = {}) {
-    const stats = { checked: 0, synced: 0, failed: 0 };
+    const stats = { checked: 0, synced: 0, failed: 0, backfilled: 0 };
     const enabled = deps.enabled === undefined ? config.EVENT_CHAT_ENABLED : deps.enabled;
     if (!enabled) return stats;
+    const backfillEnabled = deps.backfill === undefined ? config.BACKFILL_ENABLED : deps.backfill;
     const now = deps.now ? new Date(deps.now) : new Date();
     const sync = deps.sync || ((args) => syncBookingChatMembers(db, args));
 
-    const events = await findRecentEvents(db, now);
-    for (const event of events) {
-        if (stats.synced >= config.MAX_PER_TICK) break;
-        stats.checked += 1;
-        const staff = uniquePositiveIds(event.staff_ids);
-        const managed = uniquePositiveIds(event.managed_ids);
-        // Nothing to do: staff already match, or there is no staff and no chat to clean up.
-        if (sameSet(staff, managed) && (event.has_channel || !staff.length)) continue;
-        try {
-            await sync({
-                bookingId: String(event.id),
-                bookingDate: String(event.date),
-                staffUserIds: staff,
-                broadcast: deps.broadcast || null
-            });
-            stats.synced += 1;
-        } catch (err) {
-            stats.failed += 1;
-            if (deps.log) deps.log.warn('event chat sync failed', { bookingId: event.id, error: err.message });
+    // One pass over a list of events; returns once the shared per-tick budget is used up.
+    const processEvents = async (events, { silent }) => {
+        let done = 0;
+        for (const event of events) {
+            if (stats.synced >= config.MAX_PER_TICK) break;
+            stats.checked += 1;
+            const staff = uniquePositiveIds(event.staff_ids);
+            const managed = uniquePositiveIds(event.managed_ids);
+            // Nothing to do: staff already match, or there is no staff and no chat to clean up.
+            if (sameSet(staff, managed) && (event.has_channel || !staff.length)) continue;
+            try {
+                await sync({
+                    bookingId: String(event.id),
+                    bookingDate: String(event.date),
+                    staffUserIds: staff,
+                    broadcast: silent ? null : (deps.broadcast || null),
+                    silent
+                });
+                stats.synced += 1;
+                done += 1;
+            } catch (err) {
+                stats.failed += 1;
+                if (deps.log) deps.log.warn('event chat sync failed', { bookingId: event.id, error: err.message });
+            }
         }
+        return done;
+    };
+
+    await processEvents(await findRecentEvents(db, now), { silent: false });
+    if (backfillEnabled && stats.synced < config.MAX_PER_TICK) {
+        stats.backfilled = await processEvents(await findBackfillEvents(db, now), { silent: true });
     }
     return stats;
 }
@@ -125,4 +168,4 @@ async function checkEventChats() {
     return runEventChatSync(pool, { broadcast: broadcastNotice, log: require('../utils/logger').createLogger('event-chat-sync') });
 }
 
-module.exports = { checkEventChats, runEventChatSync, findRecentEvents, kyivDate };
+module.exports = { checkEventChats, runEventChatSync, findRecentEvents, findBackfillEvents, kyivDate };

@@ -35,7 +35,7 @@ function buildNotice({ added, removed, names }) {
     return `Склад події змінено — ${parts.join('; ')}`;
 }
 
-async function syncBookingChatMembers(pool, { bookingId, bookingDate, staffUserIds, actorUserId = null, broadcast = null }) {
+async function syncBookingChatMembers(pool, { bookingId, bookingDate, staffUserIds, actorUserId = null, broadcast = null, silent = false }) {
     const id = String(bookingId || '').trim();
     const date = String(bookingDate || '').trim();
     if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -102,7 +102,8 @@ async function syncBookingChatMembers(pool, { bookingId, bookingDate, staffUserI
         }
 
         // A brand-new channel needs no notice: everyone in it is "added" by definition.
-        if ((added.length || removed.length) && !created) {
+        // silent (backfill) never writes a notice, so nobody is pinged by it.
+        if ((added.length || removed.length) && !created && !silent) {
             const users = await client.query(
                 "SELECT id, COALESCE(NULLIF(name, ''), username) AS display_name FROM users WHERE id = ANY($1::int[])",
                 [[...added, ...removed]]

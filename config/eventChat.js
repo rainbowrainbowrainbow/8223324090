@@ -9,9 +9,11 @@ module.exports = Object.freeze({
     EVENT_CHAT_ENABLED: true,
     // Members added by the sync carry this marker; the sync removes only members with it.
     MEMBER_MANAGED_BY: 'event_staff',
-    // A booking is looked at when it was created or edited within this window. There is no
-    // backfill of older bookings: they get a chat on their first change.
+    // A booking is looked at when it was created or edited within this window.
     RECENT_CHANGE_MINUTES: 20,
+    // Backfill: upcoming bookings that never changed recently also get their chat, silently (no
+    // message, no push), within LOOKAHEAD_DAYS and the MAX_PER_TICK budget. Set false to stop it.
+    BACKFILL_ENABLED: true,
     // Bookings further in the future than this are ignored by the sync.
     LOOKAHEAD_DAYS: 60,
     // At most this many chats are synced in one tick; the rest wait for the next one.

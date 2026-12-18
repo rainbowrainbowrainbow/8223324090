@@ -4,18 +4,18 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { runEventChatSync, kyivDate } = require('../services/eventChatSync');
+const { runEventChatSync, kyivDate, findBackfillEvents } = require('../services/eventChatSync');
 const config = require('../config/eventChat');
 
 const NOW = new Date('2026-12-17T07:00:00Z');
 
-function makeDb(rows) {
+function makeDb(rows, backfillRows = []) {
     const calls = [];
     return {
         calls,
         async query(sql, params) {
             calls.push({ sql, params });
-            return { rows };
+            return { rows: /event-chat-backfill/.test(sql) ? backfillRows : rows };
         }
     };
 }
@@ -26,7 +26,7 @@ test('the rollback switch is on by default and, when off, nothing is queried', a
     assert.equal(config.EVENT_CHAT_ENABLED, true);
     const db = makeDb([event({ managed_ids: [] })]);
     const stats = await runEventChatSync(db, { now: NOW, enabled: false, sync: async () => { throw new Error('must not run'); } });
-    assert.deepEqual(stats, { checked: 0, synced: 0, failed: 0 });
+    assert.deepEqual(stats, { checked: 0, synced: 0, failed: 0, backfilled: 0 });
     assert.equal(db.calls.length, 0);
 });
 
@@ -42,7 +42,7 @@ test('only events whose staff differ from the managed members are synced', async
     const stats = await runEventChatSync(db, { now: NOW, sync: async (args) => { synced.push(args); } });
     assert.deepEqual(synced.map((s) => s.bookingId), ['changed', 'new', 'staff-left']);
     assert.deepEqual(synced[1].staffUserIds, [4]);
-    assert.deepEqual(stats, { checked: 5, synced: 3, failed: 0 });
+    assert.deepEqual(stats, { checked: 5, synced: 3, failed: 0, backfilled: 0 });
 });
 
 test('one failing event does not stop the others and is counted', async () => {
@@ -69,13 +69,65 @@ test('the query only looks at recent changes, never writes, and maps staff like 
     const db = makeDb([]);
     await runEventChatSync(db, { now: NOW, sync: async () => {} });
     const { sql, params } = db.calls[0];
+    assert.doesNotMatch(sql, /event-chat-backfill/);
     assert.doesNotMatch(sql, /\b(INSERT|UPDATE|DELETE)\b/);
     assert.match(sql, /x\.line_id = ep\.staff_id::text OR x\.second_animator = ep\.staff_id::text/);
     assert.match(sql, /NOT IN \('cancelled', 'canceled', 'deleted'\)/);
     assert.equal(params[0], '2026-12-17');
-    assert.equal(new Date(params[2]).toISOString(), new Date(NOW.getTime() - config.RECENT_CHANGE_MINUTES * 60000).toISOString());
-    assert.equal(params[3], 'event_staff');
+    assert.equal(new Date(params[4]).toISOString(), new Date(NOW.getTime() - config.RECENT_CHANGE_MINUTES * 60000).toISOString());
+    assert.equal(params[2], 'event_staff');
     assert.equal(kyivDate(new Date('2026-12-17T23:30:00Z')), '2026-12-18');
+});
+
+test('backfill creates chats for upcoming bookings silently, within the shared per-tick budget', async () => {
+    const synced = [];
+    const backfillRows = Array.from({ length: config.MAX_PER_TICK + 10 }, (_, i) => event({ id: `old${i}`, staff_ids: [5], managed_ids: [], has_channel: false }));
+    const db = makeDb([event({ id: 'recent', staff_ids: [3], managed_ids: [] })], backfillRows);
+    const stats = await runEventChatSync(db, { now: NOW, broadcast: async () => {}, sync: async (args) => { synced.push(args); } });
+    assert.equal(synced.length, config.MAX_PER_TICK, 'recent + backfill never exceed MAX_PER_TICK');
+    assert.equal(synced[0].bookingId, 'recent');
+    assert.equal(synced[0].silent, false);
+    assert.ok(typeof synced[0].broadcast === 'function', 'recent pass keeps its member notice');
+    for (const call of synced.slice(1)) {
+        assert.equal(call.silent, true);
+        assert.equal(call.broadcast, null, 'backfill never broadcasts');
+    }
+    assert.equal(stats.backfilled, config.MAX_PER_TICK - 1);
+});
+
+test('backfill is skipped when the recent pass used the whole budget or the switch is off', async () => {
+    const recent = Array.from({ length: config.MAX_PER_TICK }, (_, i) => event({ id: `r${i}`, staff_ids: [1], managed_ids: [] }));
+    const full = makeDb(recent, [event({ id: 'old', staff_ids: [2], managed_ids: [], has_channel: false })]);
+    await runEventChatSync(full, { now: NOW, sync: async () => {} });
+    assert.ok(!full.calls.some((c) => /event-chat-backfill/.test(c.sql)));
+    const off = makeDb([], []);
+    await runEventChatSync(off, { now: NOW, backfill: false, sync: async () => {} });
+    assert.ok(!off.calls.some((c) => /event-chat-backfill/.test(c.sql)));
+    assert.equal(config.BACKFILL_ENABLED, true);
+});
+
+test('backfill rows already in sync are not synced again (idempotent)', async () => {
+    const synced = [];
+    const db = makeDb([], [event({ id: 'done' }), event({ id: 'todo', staff_ids: [4], managed_ids: [], has_channel: false })]);
+    await runEventChatSync(db, { now: NOW, sync: async (a) => { synced.push(a.bookingId); } });
+    assert.deepEqual(synced, ['todo']);
+});
+
+test('the backfill query is read-only, bounded, skips cancelled bookings and uses the lookahead window', async () => {
+    const db = makeDb([], []);
+    await findBackfillEvents(db, NOW, 7);
+    const { sql, params } = db.calls[0];
+    assert.doesNotMatch(sql, /\b(INSERT|UPDATE|DELETE)\b/);
+    assert.match(sql, /NOT IN \('cancelled', 'canceled', 'deleted'\)/);
+    assert.match(sql, /b\.linked_to IS NULL/);
+    assert.match(sql, /linked_entity_type = 'booking' AND c\.linked_entity_key = r\.id/);
+    assert.deepEqual(params, ['2026-12-17', kyivDate(new Date(NOW.getTime() + config.LOOKAHEAD_DAYS * 86400000)), 'event_staff', 7]);
+});
+
+test('silent membership sync creates the chat and adds members without a notice message', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'services/bookingChatMembership.js'), 'utf8');
+    assert.match(src, /silent = false/);
+    assert.match(src, /&& !created && !silent\)/);
 });
 
 test('the sync never touches booking files and the migration is additive', () => {

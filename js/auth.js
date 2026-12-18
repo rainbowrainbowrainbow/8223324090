@@ -2724,11 +2724,19 @@ function ensureCrmAssistantRailAssets() {
     }
 
     _crmAssistantRailLoadPromise = loadAssistantScript(
+        '/js/viewport-frame.js',
+        'data-viewport-frame-js',
+        () => Boolean(window.ViewportFrame),
+        'viewport_frame_load_failed'
+    ).catch(() => {
+        // Only the layout around the on-screen keyboard needs this helper; the rail works without it.
+        console.warn('[CRM Assistant] viewport frame is unavailable');
+    }).then(() => loadAssistantScript(
         foundationJsPath,
         'data-crm-assistant-foundation-js',
         () => Boolean(window.CrmAssistantFoundation),
         'crm_assistant_foundation_load_failed'
-    ).then(() => loadAssistantScript(
+    )).then(() => loadAssistantScript(
         outputFormatJsPath,
         'data-crm-assistant-output-format-js',
         () => Boolean(window.CrmAssistantOutputFormat),

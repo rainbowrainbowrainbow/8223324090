@@ -1872,6 +1872,19 @@ body.dark-mode .lead-stage-dot--lost, body.dark-mode .lead-stage-edge--lost { --
     white-space: nowrap;
 }
 
+.kanban-card-actions .kanban-take-btn {
+    width: auto;
+    padding: 0 10px;
+    background: #EFF6FF;
+    color: #1D4ED8;
+    font: 800 12px/1 var(--font-main);
+    white-space: nowrap;
+}
+
+.kanban-card-actions .kanban-take-btn[aria-busy="true"] {
+    opacity: 0.6;
+}
+
 .kanban-column-empty .kanban-column-header {
     flex-direction: column;
     justify-content: flex-start;

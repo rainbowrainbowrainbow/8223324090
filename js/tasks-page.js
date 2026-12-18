@@ -548,7 +548,7 @@ function setupTaskSoundControls() {
         const button = event.target.closest('[data-task-sound-test]');
         if (!button) return;
         event.preventDefault();
-        window.SoundEngine?.playTask?.('task-complete');
+        window.SoundEngine?.preview?.('task-complete');
     });
 }
 

@@ -7,6 +7,8 @@
  *   first, and logout deletes the database (js/auth.js clearPrivateClientCaches).
  * - Each channel keeps its newest MESSAGE_LIMIT messages. A deleted message keeps
  *   only its place: its text and attachment are never stored.
+ * - The staff list is stored as {id, displayName, avatarUrl} only: no phones, emails,
+ *   roles or usernames. It lets names and avatars render offline.
  * - Storage is IndexedDB ('eg-chat-history'); without it the cache lives in memory
  *   for the life of the page.
  */
@@ -22,6 +24,7 @@
     var OWNER_KEY = 'owner';
     var MESSAGE_LIMIT = 100;
     var CHANNEL_LIMIT = 300;
+    var USER_LIMIT = 1000;
 
     function memoryBackend() {
         var items = new Map();
@@ -101,6 +104,20 @@
         return copy;
     }
 
+    // Only what the chat needs to draw a name and an avatar.
+    function storableUsers(users) {
+        return (Array.isArray(users) ? users : [])
+            .filter(function (user) { return user && typeof user === 'object' && user.id != null; })
+            .slice(0, USER_LIMIT)
+            .map(function (user) {
+                return {
+                    id: user.id,
+                    displayName: user.displayName == null ? '' : String(user.displayName),
+                    avatarUrl: user.avatarUrl ? String(user.avatarUrl) : null
+                };
+            });
+    }
+
     function newestMessages(messages, limit) {
         var list = (Array.isArray(messages) ? messages : [])
             .map(storableMessage)
@@ -145,6 +162,17 @@
                     return ok ? backend.get(scoped('channels')) : undefined;
                 }).then(function (row) { return row && Array.isArray(row.channels) ? row : null; });
             },
+            saveUsers: function (users) {
+                return whenUser().then(function (ok) {
+                    if (!ok || !Array.isArray(users)) return undefined;
+                    return backend.put(scoped('users'), { savedAt: Date.now(), users: storableUsers(users) });
+                });
+            },
+            loadUsers: function () {
+                return whenUser().then(function (ok) {
+                    return ok ? backend.get(scoped('users')) : undefined;
+                }).then(function (row) { return row && Array.isArray(row.users) ? row : null; });
+            },
             saveMessages: function (channelId, messages) {
                 return whenUser().then(function (ok) {
                     if (!ok || channelId == null) return undefined;
@@ -170,6 +198,7 @@
         memoryBackend: memoryBackend,
         indexedDbBackend: indexedDbBackend,
         storableMessage: storableMessage,
+        storableUsers: storableUsers,
         newestMessages: newestMessages,
         createHistoryCache: createHistoryCache
     };

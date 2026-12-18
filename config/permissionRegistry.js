@@ -1001,6 +1001,7 @@ const ACTION_PERMISSIONS = Object.freeze([
         frontendConsumers: [
             source('js/auth.js', "canAccess('manage_settings')", { enforces: true }),
             source('js/chat-settings-page.js', "resolveCapability(user, 'manage_settings'", { enforces: true }),
+            source('js/push-check.js', "resolveCapability(user, 'manage_settings'", { enforces: true }),
             source('js/center-page.js', "canAccess('manage_settings')", { enforces: true }),
             source('js/demo-page.js', "canAccess('manage_settings')", { enforces: true }),
             source('js/graduation.js', "canUseGraduationCapability('manage_settings')", { enforces: true }),
@@ -1012,6 +1013,7 @@ const ACTION_PERMISSIONS = Object.freeze([
         ],
         backendConsumers: [
             source('routes/demo.js', "canUseAction(req.user, 'manage_settings')", { enforces: true }),
+            source('routes/chat.js', "requireAction('manage_settings')", { enforces: true }),
             source('routes/packages.js', "requireAction('manage_settings')", { enforces: true }),
             source('routes/subscription.js', "requireAction('manage_settings')", { enforces: true }),
             source('routes/settings.js', "requireSettingsManagement = requireAction('manage_settings')", { enforces: true }),
@@ -1021,6 +1023,7 @@ const ACTION_PERMISSIONS = Object.freeze([
         ],
         apiConsumers: [
             api('routes/backup.js', '/api/backup recovery metadata and restore', 'manage_settings'),
+            api('routes/chat.js', '/api/chat/push/status delivery state and device counts', 'manage_settings'),
             api('routes/center.js', '/api/center settings-backed prices and goals', 'manage_settings'),
             api('routes/demo.js', '/api/demo/toggle', 'manage_settings'),
             api('routes/event-queue.js', '/api/events/rules configuration and logs', 'manage_settings'),
@@ -1298,10 +1301,11 @@ const ACTION_PERMISSIONS = Object.freeze([
         backendConsumers: [source('routes/chat.js', 'function canManageAllChatChannels', { enforces: true })],
         frontendConsumers: [source('js/chat-page.js', '_currentChannel.canManage === true', { enforces: true })],
         apiConsumers: [
+            api('routes/chat.js', 'POST /api/chat/channels', null, 'Enforced by canManageAllChatChannels: only management creates an ordinary channel.'),
             api('routes/chat.js', 'POST/DELETE /api/chat/channels/:id/members, PATCH/DELETE /api/chat/channels/:id', null, 'Enforced by canManageChatChannel; the channel creator also manages own channel, self-leave and the guardian invite stay open to members.'),
             api('routes/chat.js', 'POST /api/chat/room-channels/init', null, 'Enforced by canManageAllChatChannels.')
         ],
-        notes: 'AC-19. The channel owner (chat_channels.created_by) may manage their own channel without this right.'
+        notes: 'AC-19. The channel owner (chat_channels.created_by) may manage their own channel without this right. Creating an ordinary channel also needs this right.'
     }),
     action({
         key: 'chat.messages.moderate', label: 'Модерація чужих повідомлень у чаті', group: 'chat',

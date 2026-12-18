@@ -108,6 +108,7 @@ function fakeChatService() {
             state.calls.push(['deleteMessage', messageId, userId, canModerate]);
             return canModerate === true || userId === 20 ? { id: messageId, channel_id: 2 } : null;
         },
+        createChannel: async (slug, name, description, userId) => { state.calls.push(['createChannel', slug, userId]); return { id: 99, slug, name }; },
         archiveChannel: async channelId => state.calls.push(['archiveChannel', channelId]),
         updateChannel: async channelId => { state.calls.push(['updateChannel', channelId]); return { id: channelId }; },
         updateActivityStats: async () => {},
@@ -167,6 +168,21 @@ describe('AC-19 chat channel management authorization', () => {
         if (originalJwtSecret === undefined) delete process.env.JWT_SECRET;
         else process.env.JWT_SECRET = originalJwtSecret;
         clearModules();
+    });
+
+    it('only management creates an ordinary channel; the channel owner is not enough', async () => {
+        for (const actorId of [20, 21, 22]) {
+            const denied = await request(actorId, 'POST', '/api/chat/channels', { name: 'Новий' });
+            assert.equal(denied.status, 403, `actor ${actorId}`);
+            assert.equal(denied.data.error, 'channel_manage_required');
+        }
+        assert.deepEqual(state.calls, []);
+        for (const actorId of [30, 31, 32]) {
+            state.calls = [];
+            const created = await request(actorId, 'POST', '/api/chat/channels', { name: 'Новий' });
+            assert.equal(created.status, 201, `actor ${actorId}`);
+            assert.deepEqual(state.calls, [['createChannel', 'новий', actorId]]);
+        }
     });
 
     it('a plain member cannot add or remove other people', async () => {

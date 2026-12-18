@@ -87,6 +87,7 @@ const MODES = {
         'tests/integration/timeline-membership-postgres.test.js',
         'tests/integration/park-training-workflow.test.js',
         'tests/integration/park-chat-workflow.test.js',
+        'tests/integration/business-general-chat.test.js',
         'tests/integration/work-readiness-workflow.test.js',
         'tests/integration/baseline-access-qa-lifecycle.test.js',
         'tests/integration/game-zone-classification.test.js'
@@ -144,11 +145,15 @@ const MODES = {
     ],
     'my-day': [
         'tests/integration/my-day-park.integration.test.js',
-        'tests/integration/telegram-crm-fullstack.integration.test.js'
+        'tests/integration/telegram-crm-fullstack.integration.test.js',
+        'tests/integration/task-reminder-sound.integration.test.js',
+        'tests/integration/event-chat-backfill.integration.test.js'
     ],
+    'event-chat': ['tests/integration/event-chat-backfill.integration.test.js'],
     'my-day-full-edition': ['tests/integration/my-day-postgres.integration.test.js'],
     'my-day-park': ['tests/integration/my-day-park.integration.test.js'],
     'my-day-park-browser': ['tests/browser/my-day-park-actual-app-smoke.js'],
+    'task-reminder-sound': ['tests/integration/task-reminder-sound.integration.test.js'],
     'task-cleanup-replay': ['tests/integration/task-cleanup-replay.integration.test.js'],
     'my-day-task-center-browser': ['tests/browser/my-day-task-center-browser-smoke.js'],
     'my-day-browser': ['tests/browser/my-day-park-actual-app-smoke.js'],
@@ -846,6 +851,8 @@ async function runSuite(testDb, testFile, suiteMode) {
         RUN_MY_DAY_PARK_ACTUAL_BROWSER: testFile.includes('my-day-park-actual-app-smoke') ? 'true' : 'false',
         RUN_MY_DAY_PARK_INTEGRATION: testFile.includes('my-day-park.integration') ? 'true' : 'false',
         RUN_MY_DAY_POSTGRES_INTEGRATION: testFile.includes('my-day-postgres.integration') ? 'true' : 'false',
+        RUN_TASK_REMINDER_SOUND_INTEGRATION: testFile.includes('task-reminder-sound.integration') ? 'true' : 'false',
+        RUN_EVENT_CHAT_BACKFILL_INTEGRATION: testFile.includes('event-chat-backfill.integration') ? 'true' : 'false',
         RUN_TELEGRAM_CRM_FULLSTACK: testFile.includes('telegram-crm-fullstack.integration') ? 'true' : 'false',
         RUN_MY_DAY_ACTUAL_APP_BROWSER_SMOKE: testFile.includes('my-day-actual-app-browser-smoke') ? 'true' : 'false',
         RUN_OMNI_LEAD_LINKS_BROWSER: testFile.includes('omni-lead-links-actual-app-browser-smoke') ? 'true' : 'false',

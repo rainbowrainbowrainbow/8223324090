@@ -52,7 +52,8 @@ const STATIC_HTML_ROUTE_PATHS = new Set([
     '/center',
     '/guardian-ops',
     '/status',
-    '/training'
+    '/training',
+    '/install'
 ]);
 
 function isHtmlPagePath(pathname) {

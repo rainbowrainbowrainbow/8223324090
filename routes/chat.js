@@ -38,6 +38,7 @@ const { describeChatMessageTask } = require('../services/chatMessageTask');
 const { DEFAULT_BUSINESS_CONTEXT } = require('../services/businessContext');
 const { positiveId, canReadParkChatBooking, canReadParkChatChannel, loadReadableParkChatChannelIds, requireParkChatUpload, projectParkChatResponse } = require('../services/parkChatAccess');
 const { requireParkWorkModule, loadParkWorkParticipantIds, loadParkWorkParticipants } = require('../services/parkWorkModuleAccess');
+const { deliverChatReadEvent } = require('../services/chatReadEvents');
 
 const log = createLogger('ChatAPI');
 
@@ -122,7 +123,9 @@ const _chatRateLimitCleanup = setInterval(() => {
 if (_chatRateLimitCleanup.unref) _chatRateLimitCleanup.unref();
 
 // Web Push (VAPID setup and privacy-safe payloads) lives in services/chatPush.js.
-const { sendPushToChannel, initChatPush } = require('../services/chatPush');
+const {
+    sendPushToChannel, initChatPush, getPublicVapidKey, checkSubscription, sendTestPush, getPushStatus
+} = require('../services/chatPush');
 initChatPush();
 
 // File upload config
@@ -926,14 +929,22 @@ router.put('/channels/:id/read', requireChannelMember, async (req, res) => {
             return res.status(400).json({ error: 'Invalid channel ID or seq' });
         }
 
-        await chat.markAsRead(channelId, userId, seq);
+        const position = await chat.markAsRead(channelId, userId, seq);
 
-        // Broadcast read receipt
-        broadcastToChannel(channelId, 'chat:read', {
-            channelId,
-            userId,
-            seq
-        }, String(userId));
+        // «Хто прочитав» is private: only management and the authors of the newly read messages hear it.
+        // A failed notification never fails the read itself.
+        if (position && position.newSeq > position.prevSeq) {
+            try {
+                const channel = await chat.getChannelById(channelId);
+                await deliverChatReadEvent({
+                    pool: require('../db').pool, chat, ws: { broadcastToChannel, sendToUser },
+                    loadParticipants: loadParkWorkParticipants, channel, channelId,
+                    readerId: userId, seq: position.newSeq, prevSeq: position.prevSeq
+                });
+            } catch (notifyErr) {
+                log.error('Error delivering read event', notifyErr);
+            }
+        }
 
         res.json({ success: true });
     } catch (err) {
@@ -949,7 +960,12 @@ router.get('/channels/:id/read-receipts', requireChannelMember, async (req, res)
         if (isNaN(channelId)) {
             return res.status(400).json({ error: 'Invalid channel ID' });
         }
-        const receipts = await chat.getReadReceipts(channelId);
+        // Management and DMs see every position; any other member sees only who reached their own messages.
+        const channel = await chat.getChannelById(channelId);
+        const showAll = channel?.is_dm === true || canModerateChatMessages(req.user);
+        const receipts = showAll
+            ? await chat.getReadReceipts(channelId)
+            : await chat.getReadReceiptsForAuthor(channelId, getCurrentUserId(req));
         const eligible = receipts.length ? await loadParkWorkParticipantIds(require('../db').pool, 'chat') : new Set();
         res.json(receipts.filter(receipt => eligible.has(Number(receipt.userId))));
     } catch (err) {
@@ -1069,8 +1085,11 @@ router.get('/users', async (req, res) => {
 });
 
 // POST /api/chat/channels — create new channel
+// Creating an ordinary channel is a management right (chat.channels.manage). DMs, assistant dialogs and
+// automatic booking/event/room channels are created by their own routes and services.
 router.post('/channels', async (req, res) => {
     try {
+        if (!canManageAllChatChannels(req.user)) return res.status(403).json({ error: 'channel_manage_required' });
         const userId = req.user.id || req.user.userId;
         const { name, description } = req.body;
         if (!name || !name.trim()) {
@@ -2380,8 +2399,40 @@ router.delete('/push/unsubscribe', async (req, res) => {
 
 // GET /api/chat/push/vapid-key — return public VAPID key
 router.get('/push/vapid-key', async (req, res) => {
-    const vapidPublicKey = process.env.VAPID_PUBLIC_KEY || '';
-    res.json({ publicKey: vapidPublicKey });
+    // Empty while push is off, so a phone never subscribes with a key the server cannot sign for.
+    res.json({ publicKey: getPublicVapidKey() });
+});
+
+// POST /api/chat/push/check — is this device of the signed-in user saved, and which key does the server use
+router.post('/push/check', async (req, res) => {
+    try {
+        res.json(await checkSubscription({ userId: req.user.id || req.user.userId, endpoint: req.body?.endpoint }));
+    } catch (err) {
+        log.error('Error checking push subscription', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// POST /api/chat/push/test — fixed-text push to this device of the signed-in user only
+router.post('/push/test', async (req, res) => {
+    try {
+        const result = await sendTestPush({ userId: req.user.id || req.user.userId, endpoint: req.body?.endpoint });
+        if (result.step === 'rate_limited') res.status(429).set('Retry-After', String(result.retryAfterSeconds));
+        res.json(result);
+    } catch (err) {
+        log.error('Error sending test push', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// GET /api/chat/push/status — key state and subscription counts, without endpoints or keys
+router.get('/push/status', requireAction('manage_settings'), async (_req, res) => {
+    try {
+        res.json(await getPushStatus());
+    } catch (err) {
+        log.error('Error loading push status', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
 });
 
 // ============================================================
@@ -3055,3 +3106,4 @@ router.post('/messages/:id/super-reaction', async (req, res) => {
 });
 
 module.exports = router;
+module.exports.createChatReminderTask = createChatReminderTask;

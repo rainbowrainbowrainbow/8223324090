@@ -1,16 +1,15 @@
 /**
  * services/guardian.js — Guardian AI Agent 🛡️ v2.0
  *
- * Silent watcher mode:
- * - NO public messages in channels (eyes watch from above)
- * - Masks sensitive data silently (edits message, no announcement)
- * - DMs director with real-time incident alerts
+ * Automatic message moderation (text checks, masking, auto-mutes) was removed: Guardian no longer
+ * inspects chat messages. Manual director commands, reports, health and trust stay.
+ * - NO public messages in channels
+ * - DMs director with alerts and reports
  * - Broadcasts guardian:event for live security log panel
  * - Mood system: emoji changes periodically based on channel health
  * - Memory: stores context for AI analysis
  *
- * Uses the shared OpenRouter rail for conflict detection + daily reports.
- * Sensitive data masking works without AI (regex-based).
+ * Uses the shared OpenRouter rail for daily reports.
  */
 
 const { pool } = require('../db');
@@ -18,57 +17,13 @@ const crypto = require('node:crypto');
 const { createLogger } = require('../utils/logger');
 const { broadcastToChannel, sendToUser, broadcast } = require('./websocket');
 const { provisionGuardianDirectorDm } = require('./guardianDmProvisioning');
-const { claimGuardianMute } = require('./guardianIdempotency');
 const { callUnifiedChatCompletion, hasAnySharedAIKey, getAvailableProviders } = require('./ai-config');
-const {
-    GUARDIAN_DIRECTOR_DM_REQUESTED,
-    GUARDIAN_TELEGRAM_ALERT_REQUESTED,
-    buildGuardianDeliveryIdempotencyKey,
-    guardianRecipientQuery
-} = require('./guardianDelivery');
+const { guardianRecipientQuery } = require('./guardianDelivery');
 
 const log = createLogger('Guardian');
 
 const GUARDIAN_USERNAME = 'guardian';
-const MUTE_DURATION_MS = 1 * 60 * 1000; // 1 minute
-const GUARDIAN_PROFANITY_PUBLIC_REASON = 'Нецензурна лексика. Повідомлення не відправлено.';
-const GUARDIAN_RUSSIAN_PUBLIC_REASON = '🇷🇺 Російська мова заборонена. Спілкуйтесь українською!';
-const GUARDIAN_SENSITIVE_PUBLIC_REASON = 'Не можна надсилати приватні контакти або платіжні дані в цьому чаті.';
-const GUARDIAN_OWNER_DETAIL_ROLES = new Set(['creator', 'owner']);
-
-function _uniqueGuardianBlockedTerms(words = []) {
-    return Array.from(new Set(
-        (Array.isArray(words) ? words : [])
-            .map(word => String(word || '').trim())
-            .filter(Boolean)
-    ));
-}
-
-function canSeeBlockedWordDetails(user = {}) {
-    const role = String(user?.role || '').trim().toLowerCase();
-    return GUARDIAN_OWNER_DETAIL_ROLES.has(role);
-}
-
-function _isSensitiveGuardianToken(word) {
-    const value = String(word || '').toLowerCase();
-    return value.includes('телефон') || value.includes('карт') || value.includes('card') || value.includes('phone');
-}
-
-function buildGuardianBlockedResponse({ publicReason, words = [], source = 'keyword', ownerReason = '' }) {
-    const safePublicReason = publicReason || GUARDIAN_PROFANITY_PUBLIC_REASON;
-    const terms = _uniqueGuardianBlockedTerms(words);
-    const visibleTerms = terms.slice(0, 2);
-    const ownerDetails = visibleTerms.length ? ` Деталі для власника: ${visibleTerms.join(', ')}` : '';
-    const safeOwnerReason = ownerReason || safePublicReason;
-
-    return {
-        blocked: true,
-        reason: safePublicReason,
-        message: '🛡️ ' + safePublicReason,
-        ownerMessage: '🛡️ ' + safeOwnerReason + ownerDetails,
-        privateDetails: { source, words: terms }
-    };
-}
+const MUTE_DURATION_MS = 1 * 60 * 1000; // 1 minute (escalation fallback)
 
 function buildGuardianActionMetadata(actions) {
     const groupId = crypto.randomUUID();
@@ -109,11 +64,6 @@ const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 // Rate limiter for Telegram alerts (max 1 per 30s per type)
 const _telegramAlertCooldowns = {};
 const TELEGRAM_COOLDOWN_MS = 30 * 1000;
-
-// Spam tracker: { userId: { timestamps[] } }
-const _spamTracker = {};
-const SPAM_WINDOW_MS = 30 * 1000;
-const SPAM_THRESHOLD = 10;
 
 // AI setup — shared CRM AI key source with Guardian-specific provider/model overlay.
 const AI_ENABLED = hasAnySharedAIKey();
@@ -179,27 +129,6 @@ async function alertDirectorTelegram(htmlContent, alertType) {
     }
 }
 
-/**
- * Track spam (10+ messages in 30s → alert).
- */
-function trackSpam(userId, username, channelId) {
-    const now = Date.now();
-    if (!_spamTracker[userId]) _spamTracker[userId] = [];
-    _spamTracker[userId].push(now);
-    // Clean old timestamps
-    _spamTracker[userId] = _spamTracker[userId].filter(ts => now - ts < SPAM_WINDOW_MS);
-
-    if (_spamTracker[userId].length >= SPAM_THRESHOLD) {
-        alertDirectorTelegram(
-            `🔴 <b>Масовий спам!</b>\n` +
-            `Користувач: @${username}\n` +
-            `${_spamTracker[userId].length} повідомлень за 30 сек`,
-            `spam-${userId}`
-        );
-        _spamTracker[userId] = []; // Reset after alert
-    }
-}
-
 // Cache guardian user ID
 let _guardianUserId = null;
 
@@ -228,7 +157,6 @@ const LEARN_BATCH_SIZE = 20;
 
 // Conversation tracker for better reports
 const _conversationTracker = {}; // channelId -> [{ username, content, ts }]
-const CONVERSATION_MAX_PER_CHANNEL = 200;
 
 // v38.4.0: Periodic cleanup of all in-memory caches to prevent memory leaks
 setInterval(() => {
@@ -240,12 +168,6 @@ setInterval(() => {
     // _telegramAlertCooldowns — remove expired
     for (const k in _telegramAlertCooldowns) {
         if (now - _telegramAlertCooldowns[k] > TELEGRAM_COOLDOWN_MS * 2) delete _telegramAlertCooldowns[k];
-    }
-    // _spamTracker — remove empty/stale entries
-    for (const k in _spamTracker) {
-        if (!_spamTracker[k]?.length) { delete _spamTracker[k]; continue; }
-        _spamTracker[k] = _spamTracker[k].filter(ts => now - ts < SPAM_WINDOW_MS * 2);
-        if (!_spamTracker[k].length) delete _spamTracker[k];
     }
     // _guardianMemory — cap events per channel
     for (const k in _guardianMemory) {
@@ -294,155 +216,11 @@ async function getGuardianUserId() {
 }
 
 // ==========================================
-// 1. SENSITIVE DATA MASKING
-// ==========================================
-
-const SENSITIVE_PATTERNS = [
-    // Credit/debit card numbers: 13-19 digit sequences (with optional spaces/dashes)
-    { regex: /\b(\d{4})[\s-]?(\d{4})[\s-]?(\d{4})[\s-]?(\d{1,7})\b/g, replace: '$1 **** **** ****', type: 'card' },
-    // Long digit sequences (5+ groups of 4) — catch-all for badly formatted cards
-    { regex: /\b(\d{4})[\s-](\d{4})[\s-](\d{4})[\s-](\d{4})[\s-](\d{1,4})\b/g, replace: '$1 **** **** **** ****', type: 'card' },
-    // Ukrainian phone: +380XXXXXXXXX, 380XXXXXXXXX, 0XXXXXXXXX
-    { regex: /(\+?3?8?0)\s?(\d{2})\s?(\d{3})\s?(\d{2})\s?(\d{2})/g, replace: '+380 ** *** ** $5', type: 'phone' },
-    // International phone
-    { regex: /\+\d{1,3}\s?\d{2,4}\s?\d{3,4}\s?\d{2,4}/g, replace: '+*** **** ****', type: 'phone' },
-    // IBAN
-    { regex: /\b(UA)\d{2}\s?\d{4}\s?\d{4}\s?\d{4}\s?\d{4}\s?\d{4}\s?\d{4}\b/gi, replace: 'UA** **** **** **** ****', type: 'iban' },
-    // Email addresses
-    { regex: /\b([a-zA-Z0-9._%+-]{1,2})[a-zA-Z0-9._%+-]*@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})\b/g, replace: '$1***@$2', type: 'email' },
-    // Passport numbers (Ukrainian)
-    { regex: /\b[А-ЯІЇЄҐA-Z]{2}\s?\d{6}\b/g, replace: '** ******', type: 'passport' },
-    // ІПН/РНОКПП (Ukrainian tax ID, 10 digits)
-    { regex: /\b\d{10}\b/g, replace: '**********', type: 'tax_id' },
-    // Passwords: "пароль: xxx", "password: xxx", "пароль xxx", "pass: xxx"
-    { regex: /(?:парол[ьі]|password|pass|pwd)\s*[:=]\s*\S{3,}/gi, replace: '*****: [замасковано]', type: 'password' },
-    // JWT tokens (base64.base64.base64)
-    { regex: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, replace: '[JWT замасковано]', type: 'jwt' },
-    // API keys / Bearer tokens (long alphanumeric strings with common prefixes)
-    { regex: /\b(?:sk-|pk-|api[_-]?key|bearer)\s*[:=]?\s*[A-Za-z0-9_-]{20,}\b/gi, replace: '[API ключ замасковано]', type: 'api_key' },
-    // Ukrainian addresses: вул./вулиця + name + number
-    { regex: /(?:вул(?:иця|\.)?|просп(?:ект|\.)?|бульв(?:ар|\.)?|пров(?:улок|\.))\s+[А-ЯІЇЄҐа-яіїєґ']+\s*,?\s*(?:буд(?:инок|\.)?)?\s*\d{1,4}[а-яА-Я]?/gi, replace: '[адреса замасковано]', type: 'address' },
-    // Date of birth patterns: ДД.ММ.РРРР, ДД/ММ/РРРР (years 1940-2025)
-    { regex: /\b(?:0[1-9]|[12]\d|3[01])[./](?:0[1-9]|1[0-2])[./](?:19[4-9]\d|20[0-2]\d)\b/g, replace: '[дата замасковано]', type: 'dob' },
-];
-
-/**
- * Check if message contains sensitive data and mask it.
- * Returns { hasSensitive, maskedContent, types[] } or null if clean.
- */
-function detectAndMaskSensitive(content) {
-    if (!content || content.length < 8) return null;
-
-    let masked = content;
-    const detectedTypes = [];
-    let hasSensitive = false;
-
-    for (const pattern of SENSITIVE_PATTERNS) {
-        if (pattern.regex.test(masked)) {
-            hasSensitive = true;
-            detectedTypes.push(pattern.type);
-            // Reset regex lastIndex
-            pattern.regex.lastIndex = 0;
-            masked = masked.replace(pattern.regex, pattern.replace);
-        }
-    }
-
-    if (!hasSensitive) return null;
-
-    return {
-        hasSensitive: true,
-        maskedContent: masked,
-        types: [...new Set(detectedTypes)]
-    };
-}
-
-/**
- * Mask sensitive data in a message and update in DB.
- * Returns true if message was modified.
- */
-async function maskSensitiveInMessage(messageId, channelId, content, username) {
-    const result = detectAndMaskSensitive(content);
-    if (!result) return false;
-
-    try {
-        // Update message content in DB — SILENTLY (no public notice)
-        await pool.query(
-            'UPDATE chat_messages SET content = $1, edited_at = NOW() WHERE id = $2',
-            [result.maskedContent, messageId]
-        );
-
-        // Log action
-        await logAction('mask', channelId, null, messageId, {
-            types: result.types,
-            originalLength: content.length,
-            username
-        });
-
-        // Broadcast edit to channel (message updates silently in UI)
-        broadcastToChannel(channelId, 'chat:message-edited', {
-            channelId,
-            messageId,
-            content: result.maskedContent,
-            editedAt: new Date().toISOString()
-        });
-
-        // Update mood to protective
-        setMood('protect', channelId);
-
-        // Broadcast guardian event for security log panel
-        broadcastGuardianEvent({
-            type: 'mask',
-            channelId,
-            username,
-            details: `Замасковано: ${result.types.join(', ')}`,
-            severity: 'warning'
-        });
-
-        // DM director about the incident
-        const alertText = `🛡️ <b>Маскування даних</b>\n` +
-            `Канал: #${await getChannelSlug(channelId)}\n` +
-            `Користувач: @${username}\n` +
-            `Тип: ${result.types.join(', ')}`;
-        await alertDirector(alertText);
-
-        // Critical types → also alert via Telegram
-        const criticalTypes = ['card', 'iban', 'passport', 'tax_id', 'password', 'jwt'];
-        if (result.types.some(t => criticalTypes.includes(t))) {
-            alertDirectorTelegram(alertText, `sensitive-${channelId}`);
-        }
-
-        log.info(`Masked sensitive data [${result.types.join(',')}] in msg:${messageId} by ${username}`);
-        return true;
-    } catch (err) {
-        log.error('Failed to mask sensitive data', err);
-        return false;
-    }
-}
-
-// ==========================================
 // 2. CONFLICT DETECTION
 // ==========================================
 
-// Recent messages per channel for conflict analysis
-const _recentMessages = {};
-const CONFLICT_WINDOW = 15; // analyze last N messages (expanded from 5)
-
 // Track muted users: { `${channelId}:${userId}`: mutedUntilTimestamp }
 const _activeMutes = {};
-
-/**
- * Check if user is currently muted in channel.
- */
-function isUserMuted(channelId, userId) {
-    const key = `${channelId}:${userId}`;
-    const until = _activeMutes[key];
-    if (!until) return false;
-    if (Date.now() > until) {
-        delete _activeMutes[key];
-        return false;
-    }
-    return true;
-}
 
 /**
  * Clear mute from in-memory cache (called on appeal/manual unmute).
@@ -450,217 +228,6 @@ function isUserMuted(channelId, userId) {
 function clearMuteCache(channelId, userId) {
     const key = `${channelId}:${userId}`;
     delete _activeMutes[key];
-}
-
-/**
- * Mute user in channel for 1 minute.
- */
-async function muteUser(channelId, userId, username, reason) {
-    try {
-        // Use auto-escalation to determine mute duration
-        const escalation = await checkEscalation(userId, channelId);
-        let muteDurationMs = escalation.muteDurationMs || MUTE_DURATION_MS;
-
-        // Check trust score — restricted users get 2x duration
-        const trust = await getTrustScore(userId);
-        if (trust.level === 'restricted') {
-            muteDurationMs = muteDurationMs * 2;
-        }
-
-        // If escalation says warn only (level 1), still mute but for minimum duration
-        if (escalation.action === 'warn' && escalation.level === 1) {
-            muteDurationMs = MUTE_DURATION_MS; // default 1 min
-        }
-
-        const mutedUntil = new Date(Date.now() + muteDurationMs);
-        const muteDurationMinutes = Math.round(muteDurationMs / 60000);
-        const key = `${channelId}:${userId}`;
-        const slug = await getChannelSlug(channelId);
-        const directorAlertContent =
-            `🚨 <b>Блокування користувача</b>\n` +
-            `Канал: #${slug}\n` +
-            `Користувач: @${username}\n` +
-            `Причина: ${reason}\n` +
-            `Рівень ескалації: ${escalation.level} (інцидентів: ${escalation.incidentCount})\n` +
-            `Довіра: ${trust.score}/100 (${trust.level})\n` +
-            `До: ${mutedUntil.toLocaleTimeString('uk-UA', { timeZone: 'Europe/Kyiv', hour: '2-digit', minute: '2-digit' })} (${muteDurationMinutes} хв)`;
-        const directorActions = [
-            { action: 'mute_both', label: '🔇 Мютити обох', channelId, userId },
-            { action: 'warn', label: '⚠️ Попередження', channelId, userId, username },
-            { action: 'watch', label: '👀 Спостерігаю', channelId, userId }
-        ];
-        const deliveryEvents = [{
-            eventType: GUARDIAN_DIRECTOR_DM_REQUESTED,
-            aggregateType: 'guardian_mute',
-            aggregateId: ({ muteId }) => String(muteId),
-            idempotencyKey: ({ muteId }) => buildGuardianDeliveryIdempotencyKey('mute.dm', muteId),
-            payload: ({ muteId }) => {
-                const deliveryKey = buildGuardianDeliveryIdempotencyKey('mute.dm', muteId);
-                return {
-                    deliveryKey,
-                    deliveryType: 'guardian_mute_director_dm',
-                    sourceType: 'guardian_mute',
-                    sourceId: String(muteId),
-                    channelId,
-                    userId,
-                    username,
-                    content: directorAlertContent,
-                    actions: directorActions
-                };
-            }
-        }];
-
-        if (escalation.notifyTelegram) {
-            deliveryEvents.push({
-                eventType: GUARDIAN_TELEGRAM_ALERT_REQUESTED,
-                aggregateType: 'guardian_mute',
-                aggregateId: ({ muteId }) => String(muteId),
-                idempotencyKey: ({ muteId }) => buildGuardianDeliveryIdempotencyKey('mute.telegram', muteId),
-                payload: ({ muteId }) => {
-                    const deliveryKey = buildGuardianDeliveryIdempotencyKey('mute.telegram', muteId);
-                    return {
-                        deliveryKey,
-                        deliveryType: 'guardian_mute_telegram',
-                        sourceType: 'guardian_mute',
-                        sourceId: String(muteId),
-                        channelId,
-                        userId,
-                        username,
-                        alertType: `escalation-${userId}`,
-                        content:
-                            `🚨 <b>Ескалація рівень ${escalation.level}!</b>\n` +
-                            `Користувач: @${username}\n` +
-                            `Канал: #${slug}\n` +
-                            `Інцидентів за 24г: ${escalation.incidentCount}\n` +
-                            `Мут: ${muteDurationMinutes} хв`
-                    };
-                }
-            });
-        }
-
-        deliveryEvents.push({
-            eventType: GUARDIAN_TELEGRAM_ALERT_REQUESTED,
-            aggregateType: 'guardian_moderation_counter',
-            aggregateId: ({ moderationState }) => `repeat:${userId}:${moderationState?.repeatOffender?.windowKey || 'rolling-7d'}`,
-            idempotencyKey: ({ moderationState }) => moderationState?.repeatOffender?.alert
-                ? buildGuardianDeliveryIdempotencyKey('repeat-offender.telegram', `${userId}:${moderationState.repeatOffender.windowKey}`)
-                : null,
-            payload: ({ moderationState }) => {
-                const repeat = moderationState?.repeatOffender;
-                if (!repeat?.alert) return null;
-                return {
-                    deliveryKey: buildGuardianDeliveryIdempotencyKey('repeat-offender.telegram', `${userId}:${repeat.windowKey}`),
-                    deliveryType: 'guardian_repeat_offender_telegram',
-                    sourceType: 'guardian_moderation_counter',
-                    sourceId: `repeat:${userId}:${repeat.windowKey}`,
-                    channelId,
-                    userId,
-                    username,
-                    alertType: `repeat-offender-${userId}`,
-                    content:
-                        `🔴 <b>Повторний порушник!</b>\n` +
-                        `Користувач: @${username}\n` +
-                        `Порушень за тиждень: ${repeat.count}\n` +
-                        `Потрібне втручання директора`
-                };
-            }
-        }, {
-            eventType: GUARDIAN_TELEGRAM_ALERT_REQUESTED,
-            aggregateType: 'guardian_moderation_counter',
-            aggregateId: ({ moderationState }) => `hourly:${userId}:${moderationState?.hourlyBlocks?.windowKey || 'unknown'}`,
-            idempotencyKey: ({ moderationState }) => moderationState?.hourlyBlocks?.alert
-                ? buildGuardianDeliveryIdempotencyKey('hourly-blocks.telegram', `${userId}:${moderationState.hourlyBlocks.windowKey}`)
-                : null,
-            payload: ({ moderationState }) => {
-                const hourly = moderationState?.hourlyBlocks;
-                if (!hourly?.alert) return null;
-                return {
-                    deliveryKey: buildGuardianDeliveryIdempotencyKey('hourly-blocks.telegram', `${userId}:${hourly.windowKey}`),
-                    deliveryType: 'guardian_hourly_blocks_telegram',
-                    sourceType: 'guardian_moderation_counter',
-                    sourceId: `hourly:${userId}:${hourly.windowKey}`,
-                    channelId,
-                    userId,
-                    username,
-                    alertType: `hourly-blocks-${userId}:${hourly.windowKey}`,
-                    content:
-                        `🔴 <b>5+ блокувань за годину!</b>\n` +
-                        `Користувач: @${username}\n` +
-                        `Блокувань: ${hourly.count}`
-                };
-            }
-        });
-
-        const muteClaim = await claimGuardianMute({
-            pool,
-            channelId,
-            userId,
-            reason,
-            mutedUntil,
-            details: {
-                reason, until: mutedUntil, username,
-                escalationLevel: escalation.level,
-                trustLevel: trust.level
-            },
-            deliveryEvents
-        });
-
-        if (muteClaim.duplicate) {
-            if (muteClaim.mutedUntil) {
-                _activeMutes[key] = new Date(muteClaim.mutedUntil).getTime();
-            }
-            log.info(`Skipped duplicate mute for ${username} (id:${userId}) in ch:${channelId}; active mute already exists`);
-            return muteClaim;
-        }
-
-        _activeMutes[key] = mutedUntil.getTime();
-
-        // NO public message — just broadcast mute event (user sees mute countdown overlay)
-        broadcastToChannel(channelId, 'chat:user-muted', {
-            channelId,
-            userId,
-            username,
-            mutedUntil: mutedUntil.toISOString(),
-            reason
-        });
-
-        // Update mood to angry
-        setMood('angry', channelId);
-
-        // Broadcast guardian event for security log panel
-        broadcastGuardianEvent({
-            type: 'mute',
-            channelId,
-            username,
-            details: `Заблоковано на ${muteDurationMinutes} хв (рівень ${escalation.level}): ${reason}`,
-            severity: 'danger'
-        });
-
-        log.info(`Guardian mute delivery queued via outbox for ${username} (id:${userId}) in ch:${channelId}`);
-
-        // Update trust score on mute
-        updateTrustScore(userId, -10, 'mute').catch(err => {
-            log.error('Trust score update on mute failed', err);
-        });
-
-        // Update activity heatmap
-        updateActivityHeatmap(channelId, 'mute').catch(err => {
-            log.error('Activity heatmap mute update failed', err);
-        });
-
-        // Track repeated offense for trust
-        if (escalation.level >= 3) {
-            updateTrustScore(userId, -15, 'repeated_offense').catch(err => {
-                log.error('Trust score update on repeated offense failed', err);
-            });
-        }
-
-        log.info(`Muted ${username} (id:${userId}) in ch:${channelId} for ${muteDurationMinutes}min (escalation:${escalation.level}, trust:${trust.level}) until ${mutedUntil.toISOString()}`);
-        return muteClaim;
-    } catch (err) {
-        log.error('Failed to mute user', err);
-        return { muted: false, duplicate: false, error: err };
-    }
 }
 
 // Aggressive words/phrases for quick detection — EXPANDED
@@ -873,289 +440,6 @@ function invalidateChannelSettingsCache(channelId) {
     delete _channelSettingsCache[channelId];
 }
 
-// Letter substitution map for fuzzy matching (leet-speak, similar chars)
-const CHAR_SUBSTITUTIONS = {
-    'а': '[аaа@]', 'б': '[бb6]', 'в': '[вvb]', 'г': '[гgґ]',
-    'д': '[дd]', 'е': '[еeеє3]', 'є': '[єеe3]', 'ж': '[жж]',
-    'з': '[зz3]', 'и': '[иuіы]', 'і': '[іiи1!]', 'ї': '[їіи]',
-    'й': '[йиі]', 'к': '[кk]', 'л': '[лl]', 'м': '[мm]',
-    'н': '[нn]', 'о': '[оo0]', 'п': '[пp]', 'р': '[рrp]',
-    'с': '[сsc$]', 'т': '[тt7]', 'у': '[уuy]', 'ф': '[фf]',
-    'х': '[хxh]', 'ц': '[цc]', 'ч': '[чch4]', 'ш': '[шsh]',
-    'щ': '[щш]', 'ь': '[ьъ]?', 'ю': '[юuю]', 'я': '[яяа]',
-    'ъ': '[ъьь]?', 'ы': '[ыиіi]', 'ё': '[ёеeє]',
-    'a': '[аaа@]', 'b': '[бb6]', 'c': '[сsc$]', 'd': '[дd]',
-    'e': '[еeеє3]', 'f': '[фf]', 'g': '[гgґ]', 'h': '[хxh]',
-    'i': '[іiи1!]', 'k': '[кk]', 'l': '[лl]', 'm': '[мm]',
-    'n': '[нn]', 'o': '[оo0]', 'p': '[пpр]', 'r': '[рrp]',
-    's': '[сsc$]', 't': '[тt7]', 'u': '[уuy]', 'v': '[вvb]',
-    'x': '[хxh]', 'y': '[уuy]', 'z': '[зz3]'
-};
-
-/**
- * Build a fuzzy regex from a word (handles leet-speak, similar chars, optional separators)
- */
-function buildFuzzyRegex(word) {
-    const chars = word.toLowerCase().split('');
-    const pattern = chars.map(c => {
-        const sub = CHAR_SUBSTITUTIONS[c];
-        return sub ? sub : c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    }).join('[\\s.\\-_*]*'); // Allow separators between chars
-    return new RegExp(pattern, 'i');
-}
-
-// Pre-build regexes for base keywords
-let _fuzzyRegexes = TOXIC_KEYWORDS_BASE.map(w => ({ word: w, regex: buildFuzzyRegex(w) }));
-
-/**
- * Quick keyword-based toxicity check with fuzzy matching.
- */
-/**
- * Detect Russian language in text.
- * Russian-specific letters not present in Ukrainian: ы, э, ё, ъ
- * Also detects common Russian word patterns and endings.
- */
-function detectRussianLanguage(content) {
-    const lower = content.toLowerCase();
-
-    // 1. Russian-specific letters (don't exist in Ukrainian)
-    if (/[ыэёъ]/i.test(lower)) {
-        return 'russian-letters';
-    }
-
-    // 2. Common Russian words/endings not used in Ukrainian
-    const russianPatterns = [
-        /\bчто\b/, /\bкогда\b/, /\bтолько\b/, /\bесли\b/, /\bпочему\b/,
-        /\bпотому\b/, /\bсейчас\b/, /\bздесь\b/, /\bтоже\b/, /\bтогда\b/,
-        /\bникогда\b/, /\bвсегда\b/, /\bхорошо\b/, /\bконечно\b/, /\bнаверное\b/,
-        /\bдаже\b/, /\bможет\b/, /\bбудет\b/, /\bбыло\b/, /\bбыли\b/,
-        /\bделает\b/, /\bделаешь\b/, /\bпонятно\b/, /\bладно\b/, /\bреально\b/,
-        /\bговорит\b/, /\bговоришь\b/, /\bзнаешь\b/, /\bзнает\b/,
-        /\bнужно\b/, /\bможно\b/, /\bнельзя\b/, /\bпожалуйста\b/,
-        /\bспасибо\b/, /\bничего\b/, /\bкакой\b/, /\bкакая\b/,
-        /\bещё\b/, /\bеще\b/, /\bуже\b/, /\bочень\b/,
-        /ает\b/, /ует\b/, /ёт\b/, /ться\b/,
-        /\bне\s+блокает\b/, /\bне\s+работает\b/
-    ];
-
-    const matchCount = russianPatterns.filter(p => p.test(lower)).length;
-    if (matchCount >= 1) return 'russian-words';
-
-    return null;
-}
-
-function quickToxicityCheck(content) {
-    const lower = content.toLowerCase();
-    // Normalize: remove ALL non-letter chars (catches "г а в н о", "х*й", "п*зда", "х-у-й")
-    const normalized = lower.replace(/[^а-яґєіїёa-z]/g, '');
-    // Collapse repeated chars: "пиииздааааа" → "пизда"
-    const collapsed = normalized.replace(/(.)\1{2,}/g, '$1');
-    // Strip asterisks/dots but keep spaces (for "х*й" → "хй", "п*зда" → "пзда")
-    const destarred = lower.replace(/[*._\-]/g, '');
-    // Restore vowels in star-censored words: "х*й"→"хуй", "п*зда"→"пізда"
-    const uncensored = lower
-        .replace(/х\*й/g, 'хуй').replace(/х\*і/g, 'хуї').replace(/х\*є/g, 'хує')
-        .replace(/п\*зд/g, 'пізд').replace(/п\*зда/g, 'пізда')
-        .replace(/б\*я/g, 'бля').replace(/б\*ть/g, 'блять')
-        .replace(/с\*ка/g, 'сука').replace(/с\*к/g, 'сук')
-        .replace(/\*{2,}/g, '');  // "***" pure stars = suspicious
-
-    // Number substitution: "3.14здей" → "піздей", "пі3.14здей"
-    const deNumbered = lower
-        .replace(/3[\s.,]*14/g, 'пі')  // 3.14 = пі
-        .replace(/0/g, 'о').replace(/1/g, 'і').replace(/3/g, 'з')
-        .replace(/4/g, 'ч').replace(/6/g, 'б').replace(/8/g, 'в');
-    const deNumberedClean = deNumbered.replace(/[^а-яґєіїёa-z]/g, '');
-
-    // 0. Block phone/card numbers (privacy protection in children's park)
-    const contentNoSpaces = content.replace(/\s/g, '');
-    const digitCount = (contentNoSpaces.match(/[\d*]/g) || []).length;
-    const pureDigits = (contentNoSpaces.match(/\d/g) || []).length;
-    // Card numbers: 4-4-4-4 or 16 digits or masked with *
-    if (/\d{4}[\s\-*]*\d{4}[\s\-*]*\d{4}[\s\-*]*\d{4}/.test(content) ||
-        /\d{4}[\s\-]*\*{4}[\s\-]*\*{4}[\s\-]*\*{4}/.test(content) ||
-        /\d{13,19}/.test(contentNoSpaces)) {
-        return ['💳 номер картки'];
-    }
-    // Phone numbers
-    const phonePatterns = [
-        /(?:\+?38)?0\d{9}/,
-        /\+?\d[\d\s\-]{8,}\d/,
-        /\d{3}[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}/,
-        /\+\*{3}\s?\*{4}\s?\*{4}/
-    ];
-    if (phonePatterns.some(p => p.test(content) || p.test(contentNoSpaces))) {
-        if (pureDigits >= 7) {
-            return ['📱 телефонний номер'];
-        }
-    }
-
-    // 0.5. Detect Russian language — block entirely
-    const ruDetect = detectRussianLanguage(content);
-    if (ruDetect) {
-        return ['🇷🇺 російська мова'];
-    }
-
-    // 1. Direct match on all keywords — check ALL normalized forms
-    const allKeywords = [...TOXIC_KEYWORDS_BASE, ..._dynamicToxicWords];
-    const variants = [lower, normalized, collapsed, destarred, deNumberedClean, uncensored];
-    const directMatch = allKeywords.filter(word => {
-        for (const v of variants) {
-            const idx = v.indexOf(word);
-            if (idx === -1) continue;
-            // Whitelist check: if the surrounding word is in whitelist — skip
-            if (isWhitelisted(v, idx, word.length)) continue;
-            return true;
-        }
-        return false;
-    });
-    if (directMatch.length > 0) return directMatch;
-
-    // 2. Fuzzy regex match (catches leet-speak, substitutions)
-    const fuzzyMatch = [];
-    for (const { word, regex } of _fuzzyRegexes) {
-        for (const v of variants) {
-            const match = regex.exec(v);
-            if (match) {
-                // Whitelist check on the matched position
-                if (isWhitelisted(v, match.index, match[0].length)) continue;
-                fuzzyMatch.push(word);
-                break;
-            }
-        }
-        if (fuzzyMatch.length >= 3) break;
-    }
-    if (fuzzyMatch.length > 0) return fuzzyMatch;
-
-    return null;
-}
-
-/**
- * Real-time LLM profanity check — catches creative/obfuscated profanity
- * that keyword filters miss. Returns { toxic: bool, reason, words[] } or null.
- */
-const _llmCache = new Map(); // simple cache to avoid duplicate calls
-const LLM_CACHE_TTL = 60000; // 1 min
-
-async function llmProfanityCheck(content) {
-    if (!AI_ENABLED) return null;
-    // Skip very short or very long messages
-    if (content.length < 3 || content.length > 500) return null;
-
-    // Check cache
-    const cacheKey = content.toLowerCase().trim();
-    const cached = _llmCache.get(cacheKey);
-    if (cached && Date.now() - cached.ts < LLM_CACHE_TTL) return cached.result;
-
-    // Clean old cache entries periodically
-    if (_llmCache.size > 200) {
-        const now = Date.now();
-        for (const [k, v] of _llmCache) {
-            if (now - v.ts > LLM_CACHE_TTL) _llmCache.delete(k);
-        }
-    }
-
-    try {
-        const systemPrompt = `Ти — модератор чату дитячого парку. Аналізуй повідомлення на наявність:
-- Нецензурної лексики (мат, лайка) будь-якою мовою
-- Обхід фільтрів: заміна літер цифрами, пропуски, зірочки, транслітерація
-- Образливі слова, сексуальний підтекст, агресія
-- Креативний мат: "п1зд@", "ху.й", "bl9d'", "шл юх а", "с у к а"
-
-Відповідай ТІЛЬКИ у форматі JSON:
-{"toxic": true/false, "reason": "коротке пояснення укр", "words": ["знайдене_слово1"]}
-
-Якщо повідомлення чисте — {"toxic": false}
-Будь ДУЖЕ суворим. Краще помилитись і заблокувати, ніж пропустити мат.`;
-
-        const result = await callLLM(systemPrompt, content, 150);
-        if (!result) {
-            _llmCache.set(cacheKey, { ts: Date.now(), result: null });
-            return null;
-        }
-
-        // Parse JSON from response
-        const jsonMatch = result.match(/\{[\s\S]*\}/);
-        if (!jsonMatch) {
-            _llmCache.set(cacheKey, { ts: Date.now(), result: null });
-            return null;
-        }
-
-        const parsed = JSON.parse(jsonMatch[0]);
-        const res = {
-            toxic: !!parsed.toxic,
-            reason: parsed.reason || null,
-            words: Array.isArray(parsed.words) ? parsed.words : []
-        };
-
-        _llmCache.set(cacheKey, { ts: Date.now(), result: res });
-
-        if (res.toxic) {
-            log.info(`LLM detected profanity: "${content}" → ${res.reason} [${res.words.join(', ')}]`);
-        }
-
-        return res;
-    } catch (err) {
-        log.error('LLM profanity check error', err.message);
-        _llmCache.set(cacheKey, { ts: Date.now(), result: null });
-        return null;
-    }
-}
-
-/**
- * Replace all toxic words in text with ****.
- */
-function censorContent(text) {
-    let result = text;
-    const allToxic = [...TOXIC_KEYWORDS_BASE, ..._dynamicToxicWords];
-    for (const word of allToxic) {
-        try {
-            const regex = buildFuzzyRegex(word);
-            result = result.replace(new RegExp(regex.source, 'gi'), '****');
-        } catch (_) {
-            // Skip bad regex
-        }
-    }
-    return result;
-}
-
-/**
- * Censor toxic message: edit content (replace toxic words with ****) instead of deleting.
- * Used for mild profanity — preserves conversation context.
- */
-async function censorToxicMessage(messageId, channelId, content, username, reason) {
-    try {
-        const censored = censorContent(content);
-
-        await pool.query(
-            'UPDATE chat_messages SET content = $1, edited_by_guardian = true, guardian_edit_reason = $2 WHERE id = $3',
-            [censored, reason, messageId]
-        );
-
-        // Broadcast chat:edit so frontend updates in place
-        broadcastToChannel(channelId, 'chat:edit', {
-            channelId,
-            messageId,
-            content: censored,
-            editedByGuardian: true
-        });
-
-        await logAction('censor', channelId, null, messageId, { reason, username });
-
-        broadcastGuardianEvent({
-            type: 'censor',
-            channelId,
-            username,
-            details: `Повідомлення відцензуровано: ${reason}`,
-            severity: 'warning'
-        });
-
-        log.info(`Censored message ${messageId} by ${username}: ${reason}`);
-    } catch (err) {
-        log.error('Failed to censor toxic message', err);
-    }
-}
-
 /**
  * Flush pending learn messages as a single batch AI call.
  * Called every 5 min by scheduler or when buffer is full.
@@ -1210,99 +494,6 @@ async function flushLearnBatch() {
     } catch (err) {
         log.error('AI batch learn failed', err.message);
     }
-}
-
-/**
- * AI-based conflict detection for ambiguous cases.
- * Analyzes last N messages in context.
- */
-async function aiConflictCheck(messages) {
-    if (!AI_ENABLED) return null;
-
-    try {
-        const chatLog = messages.map(m =>
-            `[${m.username}]: ${m.content}`
-        ).join('\n');
-
-        const text = await callLLM(
-            `Ти — модератор чату дитячого парку. Проаналізуй останні повідомлення і визнач чи є конфлікт або агресія.
-Відповідай ТІЛЬКИ у форматі JSON: {"conflict": true/false, "severity": "low"/"medium"/"high", "aggressors": ["username"], "reason": "короткий опис"}
-Якщо конфлікту немає — {"conflict": false}
-Враховуй контекст: жарти та легке підколювання — це нормально. Шукай справжню агресію та образи.
-Звертай увагу на ланцюжки відповідей (reply chains) — конфлікт може розвиватися через кілька відповідей.
-Якщо бачиш ескалацію (кожне наступне повідомлення більш агресивне) — severity: "high".`,
-            chatLog, 200
-        );
-        if (!text) return null;
-
-        // Parse JSON response
-        const match = text.match(/\{[\s\S]*\}/);
-        if (!match) return null;
-
-        return JSON.parse(match[0]);
-    } catch (err) {
-        log.error('AI conflict check failed', err.message);
-        return null;
-    }
-}
-
-/**
- * Analyze message for conflicts (fire-and-forget from processMessage).
- * Keyword + LLM profanity checks are now INLINE in processMessage.
- * This only handles: conflict detection + batch learning.
- */
-async function analyzeConflict(channelId, userId, username, content, messageId) {
-    // Emergency Stop guard
-    if (GUARDIAN_EMERGENCY_STOP) return;
-
-    // Track recent messages for conflict context
-    if (!_recentMessages[channelId]) _recentMessages[channelId] = [];
-    _recentMessages[channelId].push({ username, content, userId, messageId, ts: Date.now() });
-    if (_recentMessages[channelId].length > CONFLICT_WINDOW * 2) {
-        _recentMessages[channelId] = _recentMessages[channelId].slice(-CONFLICT_WINDOW);
-    }
-
-    // 1. AI conflict check (needs context of multiple messages)
-    const recent = _recentMessages[channelId];
-    if (recent.length >= 3 && AI_ENABLED) {
-        const aiResult = await aiConflictCheck(recent.slice(-CONFLICT_WINDOW));
-        if (aiResult && aiResult.conflict && aiResult.severity !== 'low') {
-            const aggressors = aiResult.aggressors || [];
-            for (const aggressorName of aggressors) {
-                const aggressorMsg = recent.find(m => m.username === aggressorName);
-                if (aggressorMsg && aggressorMsg.userId) {
-                    await muteUser(channelId, aggressorMsg.userId, aggressorName,
-                        aiResult.reason || 'Конфліктна поведінка');
-                }
-            }
-
-            // High severity conflict → Telegram alert to director
-            if (aiResult.severity === 'high') {
-                const slug = await getChannelSlug(channelId);
-                alertDirectorTelegram(
-                    `🚨 <b>Серйозний конфлікт!</b>\n` +
-                    `Канал: #${slug}\n` +
-                    `Учасники: ${aggressors.map(a => '@' + a).join(', ')}\n` +
-                    `Причина: ${aiResult.reason || 'Конфліктна поведінка'}`,
-                    `conflict-high-${channelId}`
-                );
-            }
-
-            return aggressors.length > 0;
-        }
-    }
-
-    // 2. Buffer for batch learning
-    if (AI_ENABLED && content.length > 10) {
-        _pendingLearnMessages.push({ content, username, channelId });
-        if (_pendingLearnMessages.length >= LEARN_BATCH_SIZE) {
-            flushLearnBatch().catch(err => {
-                log.error('AI batch learn error', err.message);
-            });
-        }
-    }
-
-    return false;
 }
 
 // ==========================================
@@ -1508,62 +699,11 @@ async function runDailyReports() {
     }
 }
 
-/**
- * Track conversation topics for daily report enrichment.
- * Stores recent messages per channel in memory.
- */
-function _trackConversation(channelId, username, content) {
-    if (!_conversationTracker[channelId]) _conversationTracker[channelId] = [];
-    _conversationTracker[channelId].push({
-        username,
-        content: content.substring(0, 300),
-        ts: Date.now()
-    });
-    // Limit memory
-    if (_conversationTracker[channelId].length > CONVERSATION_MAX_PER_CHANNEL) {
-        _conversationTracker[channelId] = _conversationTracker[channelId].slice(-CONVERSATION_MAX_PER_CHANNEL);
-    }
-}
-
 // ==========================================
 // LLM FINDINGS TRACKER (for digest enrichment)
 // ==========================================
 
 const _llmFindings = {}; // { channelId: [{ username, type, reason, words, ts }] }
-
-/**
- * Track LLM moderation findings for daily digest.
- */
-function _trackLLMFinding(channelId, username, type, reason, words) {
-    if (!_llmFindings[channelId]) _llmFindings[channelId] = [];
-    _llmFindings[channelId].push({ username, type, reason, words: words || [], ts: Date.now() });
-    if (_llmFindings[channelId].length > 100) {
-        _llmFindings[channelId] = _llmFindings[channelId].slice(-50);
-    }
-}
-
-/**
- * Learn new toxic words from LLM detection result.
- */
-async function _learnWordsFromLLM(words) {
-    if (!words || words.length === 0) return;
-    for (const w of words) {
-        const word = w.toLowerCase().trim();
-        if (word.length >= 2 && !TOXIC_KEYWORDS_BASE.includes(word) && !_dynamicToxicWords.includes(word)) {
-            try {
-                await pool.query(
-                    `INSERT INTO guardian_toxic_words (word, added_by, source) VALUES ($1, 'guardian', 'llm-realtime') ON CONFLICT DO NOTHING`,
-                    [word]
-                );
-                if (_dynamicToxicWords.length < MAX_DYNAMIC_TOXIC_WORDS) _dynamicToxicWords.push(word);
-                _fuzzyRegexes.push({ word, regex: buildFuzzyRegex(word) });
-                log.info(`Learned new toxic word from LLM: "${word}"`);
-            } catch (err) {
-                log.error('Failed to save learned word', err.message);
-            }
-        }
-    }
-}
 
 /**
  * Send consolidated daily digest to director as DM.
@@ -1666,174 +806,6 @@ async function sendGuardianMessage(channelId, content) {
 // ==========================================
 // MAIN ENTRY: Process each message
 // ==========================================
-
-/**
- * Pre-check message BEFORE saving to DB.
- * Called from chat route — blocks toxic messages before they appear.
- *
- * Pipeline:
- *   1. Check if user is muted → block
- *   2. Keyword profanity check (instant) → block
- *   3. LLM profanity check (1-2s) → block
- *
- * Returns: { blocked: bool, reason?, message? }
- */
-async function preCheckMessage({ channelId, userId, username, content }) {
-    if (!content) return { blocked: false };
-
-    // Emergency Stop — якщо активовано, нічого не перевіряємо
-    if (GUARDIAN_EMERGENCY_STOP) return { blocked: false };
-
-    // Per-channel toggle — якщо Guardian вимкнений для цього каналу, пропускаємо
-    try {
-        const channelSettings = await getChannelSettings(channelId);
-        if (!channelSettings.guardian_enabled) return { blocked: false };
-    } catch (_) { /* default: enabled */ }
-
-    // 0. Track spam (fire-and-forget)
-    trackSpam(userId, username, channelId);
-
-    // 1. Check if muted
-    if (isUserMuted(channelId, userId)) {
-        log.info(`Blocked muted user ${username} in ch:${channelId}`);
-        return {
-            blocked: true,
-            reason: 'muted',
-            message: '🛡️ Ви заблоковані в цьому чаті. Зачекайте 1 хвилину.'
-        };
-    }
-
-    // Briefly flash "watching" mood on new message
-    if (_currentMood.level === 'calm' || _currentMood.level === 'idle' || _currentMood.level === 'break') {
-        setMood('watching', channelId);
-    }
-
-    // Broadcast scan event for live log
-    broadcastGuardianEvent({
-        type: 'scan',
-        channelId,
-        username,
-        details: `Повідомлення перевірено (${content.length} символів)`,
-        severity: 'info'
-    });
-
-    // 2. Quick keyword check — blocks BEFORE message is saved
-    const toxicWords = quickToxicityCheck(content);
-    if (toxicWords) {
-        const isRussian = toxicWords.some(w => w.includes('російська'));
-        const isSensitive = toxicWords.some(_isSensitiveGuardianToken);
-        const publicReason = isRussian
-            ? GUARDIAN_RUSSIAN_PUBLIC_REASON
-            : (isSensitive ? GUARDIAN_SENSITIVE_PUBLIC_REASON : GUARDIAN_PROFANITY_PUBLIC_REASON);
-        const source = isRussian ? 'language' : (isSensitive ? 'sensitive' : 'keyword');
-        const blockedResponse = buildGuardianBlockedResponse({ publicReason, words: toxicWords, source });
-        const muteClaim = await muteUser(channelId, userId, username, publicReason);
-        await logAction('block_precheck', channelId, userId, null, {
-            reason: publicReason,
-            publicReason,
-            words: toxicWords,
-            username,
-            source,
-            muteDuplicate: Boolean(muteClaim?.duplicate),
-            muteId: muteClaim?.muteId || null
-        });
-        if (!muteClaim?.duplicate) {
-            _trackLLMFinding(channelId, username, source, publicReason, toxicWords);
-        }
-        return blockedResponse;
-    }
-
-    // 3. LLM profanity check — catches creative bypass (1-2s)
-    if (AI_ENABLED && content.length >= 3) {
-        const llmResult = await llmProfanityCheck(content);
-        if (llmResult && llmResult.toxic) {
-            const publicReason = GUARDIAN_PROFANITY_PUBLIC_REASON;
-            const ownerReason = llmResult.reason ? `${publicReason} AI: ${llmResult.reason}` : publicReason;
-            const blockedResponse = buildGuardianBlockedResponse({
-                publicReason,
-                ownerReason,
-                words: llmResult.words || [],
-                source: 'llm'
-            });
-            const muteClaim = await muteUser(channelId, userId, username, publicReason);
-            await logAction('block_precheck', channelId, userId, null, {
-                reason: publicReason,
-                publicReason,
-                ownerReason,
-                words: llmResult.words || [],
-                username,
-                source: 'llm',
-                muteDuplicate: Boolean(muteClaim?.duplicate),
-                muteId: muteClaim?.muteId || null
-            });
-            if (!muteClaim?.duplicate) {
-                _learnWordsFromLLM(llmResult.words);
-                _trackLLMFinding(channelId, username, 'llm-realtime', publicReason, llmResult.words || []);
-            }
-            return blockedResponse;
-        }
-    }
-
-    return { blocked: false };
-}
-
-/**
- * Process an already-saved message (background tasks).
- * Called from chat route AFTER message is saved and sent to client.
- *
- * Pipeline:
- *   1. Track conversation for daily reports
- *   2. Mask sensitive data (fire-and-forget)
- *   3. Conflict detection + batch learning (fire-and-forget)
- */
-async function processMessage(message) {
-    if (!message || !message.content) return;
-
-    // Emergency Stop — якщо активовано, не обробляємо
-    if (GUARDIAN_EMERGENCY_STOP) return;
-
-    // Don't process bot messages
-    if (message.isBot || message.username === GUARDIAN_USERNAME || message.username === 'openclaw') {
-        return;
-    }
-
-    const { channelId, userId, content, username, id: messageId } = message;
-
-    // Per-channel Contour-2 toggle
-    try {
-        const channelSettings = await getChannelSettings(channelId);
-        if (!channelSettings.guardian_enabled) return;
-        // contour2_enabled controls processMessage (AI analysis)
-        if (!channelSettings.contour2_enabled) return;
-    } catch (_) { /* default: enabled */ }
-
-    // 1. Track conversation for daily reports
-    _trackConversation(channelId, username, content);
-
-    // 2. Mask sensitive data (fire-and-forget)
-    maskSensitiveInMessage(messageId, channelId, content, username).catch(err => {
-        log.error('Masking error', err);
-    });
-
-    // 3. Conflict detection + batch learning (fire-and-forget)
-    (async () => {
-        try {
-            await analyzeConflict(channelId, userId, username, content, messageId);
-        } catch (err) {
-            log.error('Conflict analysis error', err);
-        }
-    })();
-
-    // 4. Sentiment analysis (fire-and-forget)
-    analyzeSentiment(channelId, userId, messageId, content).catch(err => {
-        log.error('Sentiment analysis error', err);
-    });
-
-    // 5. Activity heatmap update (fire-and-forget)
-    updateActivityHeatmap(channelId, 'message').catch(err => {
-        log.error('Activity heatmap update error', err);
-    });
-}
 
 // ==========================================
 // ACTION LOGGING
@@ -2602,12 +1574,7 @@ async function cmdRules() {
         text += `🔤 Базових токсичних слів: ${TOXIC_KEYWORDS_BASE.length}\n`;
         text += `📚 Динамічних (навчених): ${_dynamicToxicWords.length}\n`;
         text += `📋 Всього в фільтрі: ${toxicCount}\n\n`;
-        text += `⚙️ Активні правила:\n`;
-        text += `  • Авто-мʼют за токсичність\n`;
-        text += `  • Маскування чутливих даних (телефони, картки, ІПН)\n`;
-        text += `  • Анти-спам (${SPAM_THRESHOLD} повідомлень / ${SPAM_WINDOW_MS / 1000}с)\n`;
-        text += `  • Рецидивісти (${REPEAT_OFFENDER_THRESHOLD} порушення / тиждень)\n`;
-        text += `  • Погодинний ліміт блокувань: ${HOURLY_BLOCK_THRESHOLD}\n`;
+        text += `⚙️ Автоматична модерація вимкнена: повідомлення не перевіряються, мʼюти лише ручні.\n`;
         return text;
     } catch (err) {
         return `⚠️ Не вдалося отримати правила: ${err.message}`;
@@ -2656,10 +1623,7 @@ function cmdConfig() {
     let text = `⚙️ **Конфігурація Guardian**\n\n`;
     text += `🤖 AI аналіз: ${aiEnabled ? '✅ Увімкнено' : '❌ Вимкнено'}${aiEnabled ? ` (${aiProviders.join(', ')})` : ''}\n`;
     text += `${state.mood.emoji} Поточний настрій: ${state.mood.label}\n`;
-    text += `🔇 Тривалість мʼюту: ${MUTE_DURATION_MS / 1000}с (авто) / 5 хв (ручний)\n`;
-    text += `📨 Спам поріг: ${SPAM_THRESHOLD} повідомлень / ${SPAM_WINDOW_MS / 1000}с\n`;
-    text += `🔄 Рецидивіст поріг: ${REPEAT_OFFENDER_THRESHOLD} за тиждень\n`;
-    text += `⏰ Погодинний ліміт: ${HOURLY_BLOCK_THRESHOLD} блокувань\n`;
+    text += `🔇 Тривалість ручного мʼюту за замовчуванням: 5 хв\n`;
     text += `📱 Telegram алерти: ${TELEGRAM_BOT_TOKEN ? '✅' : '❌'}\n`;
     text += `👤 Boss Telegram ID: ${BOSS_TELEGRAM_ID}\n`;
     text += `🧠 Каналів у памʼяті: ${Object.keys(state.memory).length}\n`;
@@ -3505,10 +2469,7 @@ function getTrustLevel(score) {
 }
 
 module.exports = {
-    processMessage,
-    isUserMuted,
     clearMuteCache,
-    detectAndMaskSensitive,
     generateDailyReport,
     runDailyReports,
     ensureGuardianMemberships,
@@ -3520,8 +2481,6 @@ module.exports = {
     alertDirectorWithActions,
     alertDirectorTelegram,
     flushLearnBatch,
-    preCheckMessage,
-    canSeeBlockedWordDetails,
     handleGuardianCommand,
     GUARDIAN_USERNAME,
     // Channel Health
@@ -3547,8 +2506,6 @@ module.exports = {
     getTrustLevel,
     // Etap 1: Whitelist + Censor + Toggle + Emergency Stop
     loadDynamicWhitelist,
-    censorToxicMessage,
-    censorContent,
     getChannelSettings,
     invalidateChannelSettingsCache,
     setEmergencyStop: (val) => {

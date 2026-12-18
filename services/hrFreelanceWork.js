@@ -304,7 +304,7 @@ function freelanceAttendanceState(record) {
         || record.break_intervals?.some(interval => !interval.endedAt)) return 'review';
     if (!record.clock_in) return record.clock_out ? 'review' : 'planned';
     if (!record.clock_out) return 'open';
-    return ['present', 'late', 'early_leave', 'unscheduled'].includes(record.status) ? 'ready' : 'review';
+    return ['present', 'late', 'early_leave', 'unscheduled', 'after_shift_ok'].includes(record.status) ? 'ready' : 'review';
 }
 
 function freelancePhysicalAllocation(record, plan) {

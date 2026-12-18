@@ -43,6 +43,13 @@ const HR_ATTENDANCE_GRACE_MINUTES = Object.freeze({
     earlyLeave: 15,
     overtime: 15
 });
+// A clock-in at or after the planned end («відмічено після зміни»): never lateness. It waits
+// for a manager, who confirms it into HR_ATTENDANCE_AFTER_SHIFT_CONFIRMED_STATUS.
+const HR_ATTENDANCE_AFTER_SHIFT_STATUS = 'after_shift';
+const HR_ATTENDANCE_AFTER_SHIFT_CONFIRMED_STATUS = 'after_shift_ok';
+function isAfterShiftAttendanceStatus(status) {
+    return status === HR_ATTENDANCE_AFTER_SHIFT_STATUS || status === HR_ATTENDANCE_AFTER_SHIFT_CONFIRMED_STATUS;
+}
 const HR_ATTENDANCE_PLAN_SOURCES = Object.freeze({
     HR_SHIFT: 'hr_shift',
     PROFESSION_CARD: 'profession_card',
@@ -107,8 +114,10 @@ function attendanceFactMinutes(record = {}) {
     const overtimeMinutes = normalizeNonNegativeMinutes(
         facts.overtimeMinutes ?? facts.overtime_minutes ?? record.overtime_minutes ?? record.overtimeMinutes
     );
+    // Older after-shift marks kept their delay in late_minutes; it is still not lateness.
+    const afterShift = isAfterShiftAttendanceStatus(record.status);
     return {
-        lateMinutes: lateMinutes > HR_ATTENDANCE_GRACE_MINUTES.late ? lateMinutes : 0,
+        lateMinutes: !afterShift && lateMinutes > HR_ATTENDANCE_GRACE_MINUTES.late ? lateMinutes : 0,
         earlyLeaveMinutes,
         overtimeMinutes: overtimeMinutes > HR_ATTENDANCE_GRACE_MINUTES.overtime ? overtimeMinutes : 0
     };
@@ -831,6 +840,17 @@ function calculateAttendanceClockIn(plan, clockIn, recordDate) {
     if (actualStart === null || scheduledStart === null) {
         throw new TypeError('calculateAttendanceClockIn requires valid clock-in and planned start values');
     }
+    const boundaries = attendanceTimelineBoundaries(plannedStart, plannedEnd);
+    if (boundaries && actualStart >= boundaries.end) {
+        // A mark after the planned end is not lateness: a manager confirms it instead.
+        return {
+            clockIn,
+            plannedStart,
+            plannedEnd,
+            lateMinutes: 0,
+            status: HR_ATTENDANCE_AFTER_SHIFT_STATUS
+        };
+    }
     const arrivalDelayMinutes = Math.max(0, actualStart - scheduledStart);
     const isLate = arrivalDelayMinutes > HR_ATTENDANCE_GRACE_MINUTES.late;
     return {
@@ -1442,6 +1462,11 @@ function attendanceTimelineBoundaries(plannedStart, plannedEnd) {
 }
 
 function attendanceStatusFromFacts(record = {}, facts = {}) {
+    if (facts.afterShift) {
+        return record.status === HR_ATTENDANCE_AFTER_SHIFT_CONFIRMED_STATUS
+            ? HR_ATTENDANCE_AFTER_SHIFT_CONFIRMED_STATUS
+            : HR_ATTENDANCE_AFTER_SHIFT_STATUS;
+    }
     if (facts.lateMinutes > 0) return 'late';
     if (facts.earlyLeaveMinutes > 0) return 'early_leave';
     if (record.auto_closed || ['late', 'early_leave', 'present', 'unscheduled', 'clocked_in'].includes(record.status)) {
@@ -1488,11 +1513,14 @@ function calculateHrClockOutPayroll(record = {}, options = {}) {
     const actualStart = timestampToTimelineMinutes(clockIn, recordDate);
     const actualEnd = timestampToTimelineMinutes(clockOut, recordDate);
 
+    const afterShift = Boolean(boundaries && actualStart !== null && actualStart >= boundaries.end);
     if (boundaries && actualStart !== null) {
         const arrivalDelay = Math.max(0, actualStart - boundaries.start);
-        lateMinutes = arrivalDelay > HR_ATTENDANCE_GRACE_MINUTES.late ? arrivalDelay : 0;
+        lateMinutes = !afterShift && arrivalDelay > HR_ATTENDANCE_GRACE_MINUTES.late ? arrivalDelay : 0;
     }
-    if (boundaries && actualEnd !== null) {
+    // Overtime is measured from the planned end; a whole stay after the shift is not overtime
+    // until a manager confirms what it was.
+    if (boundaries && actualEnd !== null && !afterShift) {
         const departureDelta = actualEnd - boundaries.end;
         const earlyDiff = Math.max(0, -departureDelta);
         const overtimeDiff = Math.max(0, departureDelta);
@@ -1502,7 +1530,8 @@ function calculateHrClockOutPayroll(record = {}, options = {}) {
     const status = attendanceStatusFromFacts(record, {
         lateMinutes,
         earlyLeaveMinutes,
-        overtimeMinutes
+        overtimeMinutes,
+        afterShift
     });
 
     return {
@@ -2103,6 +2132,9 @@ async function recordAttendanceClockOut(db, input = {}) {
 
 module.exports = {
     HR_ATTENDANCE_GRACE_MINUTES,
+    HR_ATTENDANCE_AFTER_SHIFT_STATUS,
+    HR_ATTENDANCE_AFTER_SHIFT_CONFIRMED_STATUS,
+    isAfterShiftAttendanceStatus,
     HR_ATTENDANCE_BREAK_POLICY,
     HR_ATTENDANCE_PLAN_SOURCES,
     allocateAttendanceToSegments,

@@ -218,5 +218,6 @@ test('the schedule page reads the server lock state, not only the browser clock'
     assert.equal(locked({ ...lock, grants: [{ dateFrom: '2026-12-10', dateTo: '2026-12-16', expiresAt: '2000-01-01T00:00:00Z' }] }, '2026-12-16'), true);
     assert.match(page, /const canEdit = scheduleDayPlanCanEdit\(staffId, date\);/);
     assert.match(page, /if \(scheduleDayLockedForClient\(date\)\) return '🔒 минулий день закрито';/);
-    assert.match(page, /disabled aria-disabled="true"[^>]*>Відкрити період</);
+    assert.match(page, /data-schedule-unlock-request>Відкрити період</);
+    assert.match(page, /staffApiFetch\('\/api\/schedule-unlock\/requests'/);
 });

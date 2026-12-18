@@ -850,6 +850,15 @@
             const relatedActions = ['reassign', 'people', 'observers', 'deposit'].map(moreAction).join('');
             const cancelAction = actions.cancel && cancel
                 ? `<button type="button" data-dialog-cancel-task>${icon('cancel')}Скасувати задачу</button>` : '';
+            // «Відкрити період» (Г21): an approver opens or rejects a past-days request right in the task.
+            const unlockMeta = (task.controlMeta || task.control_meta || {}).scheduleUnlock;
+            const unlockRequestId = task.sourceModule === 'schedule_unlock' && unlockMeta?.requestId
+                && !['done', 'archived', 'cancelled'].includes(task.status) && detailActions?.scheduleUnlockDecision
+                ? unlockMeta.requestId : null;
+            const unlockActions = unlockRequestId ? `<div class="park-task-dialog-buttons" data-schedule-unlock>
+                <button type="button" class="park-dialog-primary" data-schedule-unlock-decision="approve">Відкрити на 24 год</button>
+                <button type="button" data-schedule-unlock-decision="reject">Відхилити</button>
+            </div>` : '';
             content.innerHTML = `<section data-dialog-view>
             ${scheduleTitle?.[2] ? renderSchedulePeriod(scheduleTitle[2], scheduleTitle[3]) : ''}
             ${showDescription ? `<p class="park-task-dialog-description">${escape(description)}</p>` : ''}
@@ -877,6 +886,7 @@
                 <label>Результат після події <select name="outcome" required><option value="">Оберіть результат</option>${Object.entries(bookingOutcomes).map(([value, label]) => `<option value="${value}"${bookingRule?.review?.outcome === value ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
                 <button type="submit">Зберегти результат</button>
             </form>` : ''}
+            ${unlockRequestId ? `<p data-schedule-unlock-period>Відкрити дні ${escape(unlockMeta.dateFrom === unlockMeta.dateTo ? unlockMeta.dateFrom : `${unlockMeta.dateFrom} – ${unlockMeta.dateTo}`)} для ${escape(unlockMeta.requesterName || 'співробітника')} на 24 години.</p>${unlockActions}` : ''}
             ${substitution?.id && substitutionState ? `<p data-task-substitution>Підміна №${escape(substitution.id)} · ${substitutionState}</p>` : ''}
             ${expectedResult ? `<p><strong>Очікуваний результат</strong> · ${escape(expectedResult)}</p>` : ''}
             ${dependencyTitles.length ? `<p><strong>Залежності</strong> · ${escape(dependencyTitles.join(', '))}</p>` : ''}
@@ -1002,6 +1012,11 @@
                 if (isDirty()) { preventLoss({ preventDefault() {} }); return; }
                 submitOperation('detail', detailActions.pinataOrdered);
             });
+            content.querySelectorAll('[data-schedule-unlock-decision]').forEach(button => button.addEventListener('click', () => {
+                if (isDirty()) { preventLoss({ preventDefault() {} }); return; }
+                const decision = button.dataset.scheduleUnlockDecision;
+                submitOperation('detail', () => detailActions.scheduleUnlockDecision(unlockRequestId, decision));
+            }));
             content.querySelector('[data-booking-outcome]')?.addEventListener('submit', event => {
                 event.preventDefault();
                 if (isDirty()) { preventLoss({ preventDefault() {} }); return; }

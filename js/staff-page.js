@@ -235,8 +235,10 @@ const SCHEDULE_ATTENDANCE_LABELS = {
     manual_review: 'Перевірити відмітку',
     excused: 'Поважна причина',
     open_past: 'Зміну не закрито',
-    on_break: 'На перерві'
+    on_break: 'На перерві',
+    after_shift: 'Відмічено після зміни'
 };
+const SCHEDULE_ATTENDANCE_AFTER_SHIFT_STATUSES = new Set(['after_shift', 'after_shift_ok']);
 const SCHEDULE_ATTENDANCE_EXCUSED_LABELS = {
     sick: 'Лікарняний',
     vacation: 'Відпустка'
@@ -720,6 +722,7 @@ function normalizeScheduleSegmentForUi(segment = {}, fallbackProfessionKey = '',
         endDayOffset: segment.endDayOffset ?? segment.end_day_offset ?? undefined,
         breakMinutes: Math.max(0, Number.parseInt(segment.breakMinutes ?? segment.break_minutes ?? 0, 10) || 0),
         note: String(segment.note ?? segment.notes ?? '').trim(),
+        shiftTemplateId: scheduleSegmentTemplateRef(segment.shiftTemplateId ?? segment.shift_template_id),
         additionalRoles,
         additionalProfessionKeys: [...new Set(additionalProfessionKeys)]
     };
@@ -3801,12 +3804,50 @@ function scheduleDayPlanCanEdit(staffId, date) {
         notice.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0;padding:8px 12px;'
             + 'border-radius:10px;border:1px solid var(--border, rgba(148,163,184,.35));font-size:13px';
         notice.innerHTML = '<span aria-hidden="true">🔒</span><span>День минув — зміни закрито.</span>'
-            + '<button type="button" class="btn btn-secondary btn-sm" disabled aria-disabled="true"'
-            + ' title="Запит на відкриття періоду з\'явиться згодом">Відкрити період</button>';
+            + '<button type="button" class="btn btn-secondary btn-sm" data-schedule-unlock-request>Відкрити період</button>';
+        notice.querySelector('[data-schedule-unlock-request]').addEventListener('click', event => {
+            void requestScheduleDayUnlock(notice.dataset.date, event.currentTarget);
+        });
         title.parentNode.insertBefore(notice, title.nextSibling);
     }
-    if (notice) notice.hidden = !locked;
+    if (notice) {
+        notice.hidden = !locked;
+        notice.dataset.date = date || '';
+    }
     return canManageStaffScheduleRecord(staffId, date);
+}
+
+// «Відкрити період» (Г21): asks the approvers from settings to reopen a past day for 24 hours.
+async function requestScheduleDayUnlock(date, button) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) || button?.disabled) return;
+    const reason = await promptModal(`Чому потрібно змінити графік за ${date}? Погоджувачі отримають задачу в «Мій день».`, {
+        placeholder: 'Причина', okText: 'Надіслати запит'
+    });
+    if (reason === null || reason === undefined) return;
+    if (!String(reason).trim()) {
+        showNotification('Вкажіть причину запиту.', 'warning');
+        return;
+    }
+    if (button) { button.disabled = true; button.setAttribute('aria-busy', 'true'); }
+    try {
+        const res = await staffApiFetch('/api/schedule-unlock/requests', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ dateFrom: date, dateTo: date, reason: String(reason).trim() })
+        });
+        const data = res ? await res.json().catch(() => null) : null;
+        if (!res?.ok || !data?.success) {
+            showNotification(data?.error || 'Не вдалося надіслати запит на відкриття періоду.', 'error');
+            return;
+        }
+        showNotification(data.existing
+            ? 'Запит на цей день уже чекає рішення.'
+            : 'Запит надіслано. Після погодження день відкриється на 24 години.', 'success');
+    } catch (error) {
+        showNotification('Не вдалося надіслати запит на відкриття періоду.', 'error');
+    } finally {
+        if (button) { button.disabled = false; button.removeAttribute('aria-busy'); }
+    }
 }
 
 async function fetchHrProfessions() {
@@ -4202,6 +4243,8 @@ function scheduleAttendanceStatus(entry = null, record = null, date = '') {
     // Only an attendance mark means "excused"; a planned day off is not an attendance fact.
     if (record && scheduleAttendanceIsExcusedStatus(rawStatus)) return 'excused';
     if (!clockIn && ['absent', 'no_show'].includes(rawStatus)) return 'absent';
+    // Г26: a clock-in at or after the planned end is its own state, never lateness.
+    if (clockIn && SCHEDULE_ATTENDANCE_AFTER_SHIFT_STATUSES.has(rawStatus)) return 'after_shift';
     if (clockIn && !clockOut) {
         if (scheduleAttendanceOpenBreak(record)) return 'on_break';
         if (date && date < todayStr()) return 'open_past';
@@ -4250,6 +4293,9 @@ function scheduleAttendanceFactText(details = {}) {
             return { text: details.label, shortText: details.label === 'Поважна причина' ? 'Поважна' : details.label, tone: 'off' };
         case 'manual_review':
             return { text: 'Перевірити відмітку', shortText: 'Перевір.', tone: 'info' };
+        case 'after_shift':
+            return { text: details.afterShiftConfirmed ? 'Відмічено після зміни · підтверджено' : 'Відмічено після зміни · чекає підтвердження',
+                shortText: 'Після зміни', tone: details.afterShiftConfirmed ? 'off' : 'info' };
         default:
             return { text: details.label || '', shortText: details.label || '', tone: 'off' };
     }
@@ -4260,7 +4306,7 @@ function scheduleAttendanceMiniText(details = {}) {
     if (details.isLate && ['late', 'left_early'].includes(details.status)) return formatLatenessMinutes(details.lateMinutes, { compact: true });
     return {
         planned: '·', checked_in: '✓', completed: '✓', on_break: '‖', left_early: '↓',
-        open_past: '!', absent: '✕', excused: 'П', manual_review: '?'
+        open_past: '!', absent: '✕', excused: 'П', manual_review: '?', after_shift: '»'
     }[details.status] || '';
 }
 
@@ -4291,7 +4337,8 @@ function scheduleAttendanceDetails(entry = null, record = null, date = '') {
         actualLeave,
         lateMinutes,
         earlyLeaveMinutes,
-        isLate: lateMinutes > SCHEDULE_ATTENDANCE_LATE_GRACE_MINUTES || rawStatus === 'late',
+        isLate: status !== 'after_shift' && (lateMinutes > SCHEDULE_ATTENDANCE_LATE_GRACE_MINUTES || rawStatus === 'late'),
+        afterShiftConfirmed: rawStatus === 'after_shift_ok',
         isEarlyLeave: earlyLeaveMinutes > 0 || rawStatus === 'early_leave',
         onBreak: Boolean(openBreak),
         breakStartedAt: openBreak ? (openBreak.startedAt || openBreak.started_at) : null,
@@ -5869,6 +5916,18 @@ function syncScheduleRolePills(form) {
     });
 }
 
+// Г20: a fixed-share template is paid as a share of the day rate; show it next to the hours.
+// Г20: a saved template is its id; a built-in one without a row yet is 'default' until the save creates it.
+function scheduleSegmentTemplateRef(value) {
+    if (value === 'default') return 'default';
+    return Number(value) > 0 ? Number(value) : null;
+}
+
+function scheduleTemplatePayHint(template = {}) {
+    if (template.payMode !== 'fixed_share' || !(Number(template.payShare) > 0)) return '';
+    return ` · ×${String(Number(template.payShare)).replace('.', ',')}`;
+}
+
 function openScheduleTemplateMenu(anchor, templates, onPick) {
     const container = anchor.closest('[data-quick-templates]');
     if (!container) return;
@@ -5893,7 +5952,7 @@ function openScheduleTemplateMenu(anchor, templates, onPick) {
         const name = document.createElement('strong');
         name.textContent = template.name;
         const time = document.createElement('span');
-        time.textContent = scheduleShortTimeRange(template.start, template.end);
+        time.textContent = scheduleShortTimeRange(template.start, template.end) + scheduleTemplatePayHint(template);
         option.append(name, time);
         option.onclick = () => {
             close(false);
@@ -5969,6 +6028,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
     };
     expandList(!fixed && !disclosure);
     let hoursEdited = false;
+    let pickedTemplateId = null; // Г20: the shift template the hours came from; cleared when the hours are typed by hand
     let quickStatus = '';
     let offConfirmArmed = '';
     const { shiftStart: startInput, shiftEnd: endInput } = form.elements;
@@ -5993,6 +6053,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
         input.setCustomValidity('');
         input.oninput = () => {
             hoursEdited = true;
+            pickedTemplateId = null;
             input.setCustomValidity('');
             updateNightHint();
             hideQuestion();
@@ -6443,7 +6504,11 @@ async function chooseFreelanceStaff(button, fixed = null) {
             ...(hoursEdited && segments[index]?.startDayOffset != null && {
                 endDayOffset: segments[index].startDayOffset + Number(shiftEnd < shiftStart)
             }),
-            workMode: mode.value, professionKey, shiftStart, shiftEnd
+            workMode: mode.value, professionKey, shiftStart, shiftEnd,
+            // Г20: a picked template keeps its pay rule; hand-typed or changed hours are plain hourly.
+            shiftTemplateId: pickedTemplateId
+                || (!hoursEdited && segments[index]?.shiftStart === shiftStart && segments[index]?.shiftEnd === shiftEnd
+                    ? segments[index]?.shiftTemplateId ?? null : null)
         }, professionKey, { date });
         const bounds = scheduleSegmentAbsoluteBounds(segment);
         if (!bounds || segment.shiftStart === segment.shiftEnd) {
@@ -6620,10 +6685,11 @@ async function chooseFreelanceStaff(button, fixed = null) {
                 const offGroup = document.createElement('span');
                 offGroup.className = 'schedule-quick-off';
                 offGroup.append(offChip, offTypeSelect);
-                const applyHours = (shiftStart, shiftEnd) => {
+                const applyHours = (shiftStart, shiftEnd, templateId = null) => {
                     startInput.value = shiftStart;
                     endInput.value = shiftEnd;
                     hoursEdited = true;
+                    pickedTemplateId = templateId;
                     updateNightHint();
                     quickSubmit();
                 };
@@ -6638,9 +6704,10 @@ async function chooseFreelanceStaff(button, fixed = null) {
                     .filter(template => original || scheduleTimesAreFree(template.start, template.end, busySegments));
                 if (shiftTemplates.length) {
                     const only = shiftTemplates.length === 1 ? shiftTemplates[0] : null;
-                    const pick = template => applyHours(template.start, template.end);
+                    const pick = template => applyHours(template.start, template.end,
+                        template.id ?? (template.isDefault ? 'default' : null));
                     const customChip = chip('Кастомна зміна', only
-                        ? `${only.name} · ${scheduleShortTimeRange(only.start, only.end)}`
+                        ? `${only.name} · ${scheduleShortTimeRange(only.start, only.end)}${scheduleTemplatePayHint(only)}`
                         : `${shiftTemplates.length} ${scheduleUkPlural(shiftTemplates.length, 'шаблон', 'шаблони', 'шаблонів')}`,
                     () => {
                         if (only) pick(only);

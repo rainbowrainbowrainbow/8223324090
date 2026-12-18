@@ -204,6 +204,10 @@ function shiftAttendanceStatus(row, nowMinutes, today = null) {
 
     if (clockIn && clockOut) return { status: 'completed', label: 'завершено', severity: 'ok' };
     if (clockIn) {
+        // Г26: a mark after the planned end is not lateness.
+        if (dbStatus === 'after_shift' || dbStatus === 'after_shift_ok') {
+            return { status: 'after_shift', label: 'відмічено після зміни', severity: dbStatus === 'after_shift' ? 'info' : 'ok' };
+        }
         if (dbStatus === 'late' || lateMinutes > 0) return { status: 'late', label: 'запізнення', severity: 'warning' };
         return { status: 'checked_in', label: 'на зміні', severity: 'ok' };
     }

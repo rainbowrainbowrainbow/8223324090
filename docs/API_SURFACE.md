@@ -103,6 +103,7 @@ focused route tests in the same pack.
 | `/api` | `routes/settings.js` | settings |
 | `/api/shop` | `routes/shop.js` | shop |
 | `/api` | `routes/shop.js` | shop legacy aliases |
+| `/api/schedule-unlock` | `routes/schedule-unlock.js` | «Відкрити період» requests for past schedule days: `POST /requests` (schedule managers) creates one My Day task per approver; `POST /requests/:id/decision` (schedule supervisors) approves a 24h grant or rejects, first decision wins. |
 | `/api/secret-santa` | `routes/secret-santa.js` | Authenticated exchange management, participation, and individual reveal. |
 | `/api/sound-settings` | `routes/soundSettings.js` | sound-settings |
 | `/api/sound-library` | `routes/sound-library.js` | sound-library |

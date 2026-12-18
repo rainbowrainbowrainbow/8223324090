@@ -2047,7 +2047,8 @@ function summarizeTodayItems(items = []) {
     return summary;
 }
 
-const TODAY_ARRIVED_STATUSES = new Set(['present', 'clocked_in', 'late', 'unscheduled', 'early_leave', 'auto_closed']);
+const TODAY_ARRIVED_STATUSES = new Set(['present', 'clocked_in', 'late', 'unscheduled', 'early_leave', 'auto_closed',
+    'after_shift', 'after_shift_ok']);
 
 function isTodayItemArrived(item = {}) {
     const rec = item.record;
@@ -2844,6 +2845,10 @@ function todayCardFacts(item, state, ctx) {
         tone = facts.lateMinutes > 0 ? 'late' : 'ok';
         stateText = facts.lateMinutes > 0 ? `запізнення ${hrLatenessText(facts.lateMinutes, { plus: true })}`
             : (plan.start ? 'вчасно' : 'без плану');
+        if (todayAfterShiftMark(record)) {
+            stateText = 'відмічено після зміни';
+            tone = todayAfterShiftMark(record) === 'pending' ? 'wait' : 'ok';
+        }
         const openBreak = record?.break_intervals?.at(-1) && !record.break_intervals.at(-1).endedAt;
         if (openBreak) {
             stateText = 'на перерві';
@@ -2869,6 +2874,8 @@ function todayCardFacts(item, state, ctx) {
         const credited = formatTodayDuration(record?.total_worked_minutes);
         if (!record?.auto_closed && credited && credited !== worked) notes.push(`Зараховано до оплати: ${credited}`);
         if (facts.lateMinutes > 0) notes.push(`Запізнення ${hrLatenessText(facts.lateMinutes, { plus: true })}`);
+        if (todayAfterShiftMark(record) === 'pending') notes.push('Відмічено після зміни — чекає підтвердження керівника');
+        else if (todayAfterShiftMark(record) === 'confirmed') notes.push('Відмітку після зміни підтверджено');
         // Owner 2026-12-16: the night job closes forgotten shifts at the planned end; HR checks and fixes the exit.
         if (record?.auto_closed) notes.push('Закрито автоматично за планом — перевірте час виходу');
     } else if (state === 'unclosed') {
@@ -2899,6 +2906,19 @@ function todayCardFacts(item, state, ctx) {
         if (reason && !notes.includes(reason)) notes.push(reason);
     }
     return { time, timeLabel, stateText, tone, planLine, notes };
+}
+
+// Г26: a clock-in at or after the planned end is not lateness; a manager confirms it.
+function todayAfterShiftMark(record) {
+    const status = String(record?.status || '');
+    if (status === 'after_shift') return 'pending';
+    if (status === 'after_shift_ok') return 'confirmed';
+    return '';
+}
+
+function todayCanConfirmAfterShift(item, ctx) {
+    return ctx.canManageAttendance && item.can_clock !== false && Boolean(item.record?.id)
+        && todayAfterShiftMark(item.record) === 'pending';
 }
 
 function todayCardContext(data = todayData) {
@@ -2971,6 +2991,11 @@ function renderTodayCard(item, ctx) {
     } else if (todayCanMarkPastAbsence(item, ctx)) {
         actions.push(`<button type="button" class="hr-today-absence-btn"${disabled} aria-haspopup="dialog"
             aria-label="Не прийшов: ${name}" onclick="openTodayAbsenceDialog(${staffId})">Не прийшов…</button>`);
+    }
+    if (todayCanConfirmAfterShift(item, ctx)) {
+        actions.push(`<button type="button" class="hr-today-pick-time"${disabled}
+            aria-label="Підтвердити відмітку після зміни: ${name}"
+            onclick="confirmTodayAfterShift(${staffId}, ${Number(item.record.id)})">Підтвердити</button>`);
     }
     const hasMenu = todayRowMenuItems(item, ctx).length > 0;
     if (hasMenu) {
@@ -3408,6 +3433,22 @@ async function cancelTodayAbsence(staffId, recordId) {
         method: 'POST', body: JSON.stringify({ staff_id: Number(staffId) })
     }).catch(() => null);
     showNotification(result?.success ? 'Позначку скасовано' : (result?.error || 'Не вдалося скасувати позначку'), result?.success ? 'success' : 'error');
+    await loadToday({ keepOnError: true });
+}
+
+// Г26: a manager confirms a clock-in made after the planned end. Pay and minutes stay as they are.
+async function confirmTodayAfterShift(staffId, recordId) {
+    if (todayClockPending.has(Number(staffId))) return;
+    todayClockPending.add(Number(staffId));
+    try {
+        const result = await hrFetch(`/records/${Number(recordId)}/confirm-after-shift`, {
+            method: 'POST', body: JSON.stringify({ staff_id: Number(staffId) })
+        }).catch(error => ({ success: false, error: error?.message }));
+        showNotification(result?.success ? 'Відмітку після зміни підтверджено'
+            : (result?.error || 'Не вдалося підтвердити відмітку'), result?.success ? 'success' : 'error');
+    } finally {
+        todayClockPending.delete(Number(staffId));
+    }
     await loadToday({ keepOnError: true });
 }
 
@@ -5875,10 +5916,19 @@ let professionShiftTemplatesSeq = 0;
 function professionShiftTemplateFieldsHtml(template = {}, idPrefix = 'new') {
     const weekdays = new Set(Array.isArray(template.weekdays) && template.weekdays.length ? template.weekdays : [1, 2, 3, 4, 5, 6, 7]);
     const id = `professionShiftTemplate-${idPrefix}`;
+    const fixedShare = template.payMode === 'fixed_share';
+    const share = Number(template.payShare) > 0 ? template.payShare : 0.5;
     return `<div class="hr-shift-template-fields">
         <label for="${id}-name">Назва<input type="text" id="${id}-name" maxlength="80" value="${escapeHtml(template.name || '')}" placeholder="Напр. Вечірня" data-shift-template-name></label>
         <label for="${id}-start">Початок<input type="time" id="${id}-start" value="${escapeHtml(template.start || '')}" data-shift-template-start></label>
         <label for="${id}-end">Кінець<input type="time" id="${id}-end" value="${escapeHtml(template.end || '')}" data-shift-template-end></label>
+    </div>
+    <div class="hr-shift-template-fields hr-shift-template-pay">
+        <label for="${id}-pay-mode">Оплата<select id="${id}-pay-mode" data-shift-template-pay-mode>
+            <option value="hourly"${fixedShare ? '' : ' selected'}>Погодинно</option>
+            <option value="fixed_share"${fixedShare ? ' selected' : ''}>Частка денної ставки</option>
+        </select></label>
+        <label for="${id}-pay-share"${fixedShare ? '' : ' hidden'} data-shift-template-share-label>Частка (0,05–1)<input type="number" id="${id}-pay-share" min="0.05" max="1" step="0.05" value="${escapeHtml(String(share))}" data-shift-template-pay-share></label>
     </div>
     <div class="hr-shift-template-days" role="group" aria-label="Дні тижня">
         ${SHIFT_TEMPLATE_WEEKDAYS.map(([day, label]) => `<label class="hr-shift-template-day"><input type="checkbox" value="${day}" data-shift-template-day${weekdays.has(day) ? ' checked' : ''}><span>${label}</span></label>`).join('')}
@@ -5890,8 +5940,16 @@ function readProfessionShiftTemplateDraft(root) {
         name: root.querySelector('[data-shift-template-name]')?.value.trim() || '',
         start: root.querySelector('[data-shift-template-start]')?.value || '',
         end: root.querySelector('[data-shift-template-end]')?.value || '',
-        weekdays: Array.from(root.querySelectorAll('[data-shift-template-day]:checked')).map(input => Number(input.value))
+        weekdays: Array.from(root.querySelectorAll('[data-shift-template-day]:checked')).map(input => Number(input.value)),
+        payMode: root.querySelector('[data-shift-template-pay-mode]')?.value === 'fixed_share' ? 'fixed_share' : 'hourly',
+        payShare: Number(String(root.querySelector('[data-shift-template-pay-share]')?.value || '').replace(',', '.'))
     };
+}
+
+// Г20: «Вечірня = 0,5» pays half of the fixed day rate, not half of the hourly rate.
+function professionShiftTemplatePayLabel(item = {}) {
+    if (item.payMode !== 'fixed_share' || !(Number(item.payShare) > 0)) return 'погодинно';
+    return `${String(Number(item.payShare)).replace('.', ',')} денної ставки`;
 }
 
 function validateProfessionShiftTemplateDraft(draft) {
@@ -5899,6 +5957,9 @@ function validateProfessionShiftTemplateDraft(draft) {
     if (!draft.start || !draft.end) return 'Вкажіть початок і кінець зміни.';
     if (draft.start === draft.end) return 'Початок і кінець зміни мають відрізнятися.';
     if (!draft.weekdays.length) return 'Виберіть хоча б один день тижня.';
+    if (draft.payMode === 'fixed_share' && !(draft.payShare > 0 && draft.payShare <= 1)) {
+        return 'Частка денної ставки має бути більшою за 0 і не більшою за 1.';
+    }
     return '';
 }
 
@@ -5948,7 +6009,7 @@ function renderProfessionShiftTemplates() {
         const rowId = item.id ? String(item.id) : `default-${index}`;
         const defaultAttr = item.id ? '' : ` data-shift-template-default="${index}"`;
         const defaultMark = item.id ? '' : ' · <span class="hr-shift-template-off">типова</span>';
-        const summary = `<p class="hr-shift-template-summary"><strong>${escapeHtml(item.name)}</strong> · ${escapeHtml(item.start)}–${escapeHtml(item.end)} · ${escapeHtml(professionShiftTemplateDaysLabel(item.weekdays))}${archived ? ' · <span class="hr-shift-template-off">вимкнено</span>' : ''}${defaultMark}</p>`;
+        const summary = `<p class="hr-shift-template-summary"><strong>${escapeHtml(item.name)}</strong> · ${escapeHtml(item.start)}–${escapeHtml(item.end)} · ${escapeHtml(professionShiftTemplateDaysLabel(item.weekdays))} · ${escapeHtml(professionShiftTemplatePayLabel(item))}${archived ? ' · <span class="hr-shift-template-off">вимкнено</span>' : ''}${defaultMark}</p>`;
         if (!editable) return `<article class="hr-shift-template-row${archived ? ' is-archived' : ''}" data-shift-template-id="${escapeHtml(rowId)}"${defaultAttr}>${summary}</article>`;
         return `<article class="hr-shift-template-row${archived ? ' is-archived' : ''}" data-shift-template-id="${escapeHtml(rowId)}"${defaultAttr}>
             ${summary}
@@ -6053,6 +6114,12 @@ function bindProfessionShiftTemplateEditor() {
     if (!panel || panel.dataset.bound === 'true') return;
     panel.dataset.bound = 'true';
     document.getElementById('professionShiftTemplateAddButton')?.addEventListener('click', addProfessionShiftTemplate);
+    panel.addEventListener('change', event => {
+        const select = event.target.closest('[data-shift-template-pay-mode]');
+        if (!select) return;
+        const label = select.closest('.hr-shift-template-pay')?.querySelector('[data-shift-template-share-label]');
+        if (label) label.hidden = select.value !== 'fixed_share';
+    });
     document.getElementById('professionShiftTemplates')?.addEventListener('click', event => {
         const button = event.target.closest('[data-shift-template-action]');
         if (button) handleProfessionShiftTemplateAction(button);

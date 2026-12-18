@@ -629,7 +629,7 @@ const ACTION_PERMISSIONS = Object.freeze([
         key: 'hr.schedule.manage', label: 'Керування HR-графіком', group: 'hr', defaultRoles: [...MANAGER_UP, 'hr', 'admin', 'art_director', 'senior_instructor', 'head_chef', 'head_pastry'], legacyKeys: ['manage_staff'], risk: 'critical',
         narrowedBy: ['hr.schedule.scope.business', 'hr.schedule.scope.profession', 'data:company_structure_node', 'data:business_membership'],
         backendConsumers: [source('routes/hr.js', 'function requireHrCapabilityContract', { enforces: true })],
-        frontendConsumers: [source('js/hr-page.js', "'hr.schedule.manage'", { enforces: true }), source('js/staff-page.js', "canUseStaffCapability('hr.schedule.manage')", { enforces: true })], apiConsumers: [api('routes/hr.js', '/api/hr schedule mutations', null, 'Enforced by requireHrCapabilityContract.'), api('routes/staff.js', '/api/staff schedule mutations', 'hr.schedule.manage')]
+        frontendConsumers: [source('js/hr-page.js', "'hr.schedule.manage'", { enforces: true }), source('js/staff-page.js', "canUseStaffCapability('hr.schedule.manage')", { enforces: true })], apiConsumers: [api('routes/hr.js', '/api/hr schedule mutations', null, 'Enforced by requireHrCapabilityContract.'), api('routes/staff.js', '/api/staff schedule mutations', 'hr.schedule.manage'), api('routes/schedule-unlock.js', 'POST /api/schedule-unlock/requests', 'hr.schedule.manage', 'Asks to reopen past days; the 24h grant still passes the schedule scope guard on every write.')]
     }),
     action({
         key: 'hr.staff.view', label: 'Перегляд HR-даних персоналу', group: 'hr', defaultRoles: HR_READ_ACCESS, risk: 'high',
@@ -1286,10 +1286,15 @@ const ACTION_PERMISSIONS = Object.freeze([
         backendConsumers: [
             source('routes/tasks.js', "canUseAction(req.user, 'hr.schedule.supervise')", { enforces: true }),
             source('db/migrations/468_park_schedule_supervise_right.sql', 'park_schedule_task_supervisors', { enforces: true,
-                notes: 'SQL reads the membership action_allowlist; valid because the right has no default roles.' })
+                notes: 'SQL reads the membership action_allowlist; valid because the right has no default roles.' }),
+            source('routes/schedule-unlock.js', "requireAction('hr.schedule.supervise')", { enforces: true }),
+            source('services/scheduleUnlockRequests.js', 'loadScheduleUnlockApproverCandidates', { enforces: true,
+                notes: 'Same membership allowlist lookup as migration 468; picks who is asked to reopen past schedule days.' })
         ],
         apiConsumers: [api('routes/tasks.js', '/api/tasks/:id', null,
-            'Park schedule deadline tasks are visible to supervisors and list them as scheduleSupervisors.')],
+            'Park schedule deadline tasks are visible to supervisors and list them as scheduleSupervisors.'),
+        api('routes/schedule-unlock.js', '/api/schedule-unlock/requests/:id/decision', 'hr.schedule.supervise',
+            'Decides a «Відкрити період» request; only an approver who got the task may decide (Г21).')],
         notes: 'AC-18. Granted per user (Park membership) instead of named people in migration 454. Keep defaultRoles empty unless the SQL lookup learns role presets.'
     }),
     // access-fix:S4 — end

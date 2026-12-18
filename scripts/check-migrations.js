@@ -31,7 +31,9 @@ const RESERVED_MIGRATIONS = new Map([
     // Schedule package wave 1: chat A (claude/sched-day-lock) owns 471; the task rule (Г15) took 472.
     [471, '471_schedule_unlock_requests.sql'],
     // Schedule package wave 2: chat D (claude/sched-cell-dialog) owns 473; show-in-schedule (Г29) took 474.
-    [473, '473_profession_shift_templates.sql']
+    [473, '473_profession_shift_templates.sql'],
+    // claude/sched-show-in-schedule owns 474; the fixed-share shift templates took 475.
+    [474, '474_staff_show_in_schedule.sql']
 ]);
 const VERBOSE = process.argv.includes('--verbose');
 

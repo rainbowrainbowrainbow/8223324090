@@ -921,6 +921,13 @@ async function run() {
         await page.goto(origin + `/profile?tab=myday&period=future&open=${workId}&date=${futureDate}`, { waitUntil: 'domcontentloaded' });
         await taskDialog.getByText('Виконую', { exact: true }).waitFor();
         await taskDialog.locator(`time[datetime="${futureDate}"]`).waitFor();
+        const probe = label => taskDialog.evaluate((dialog, label) => {
+            const html = document.documentElement; const vv = window.visualViewport;
+            return 'VIEWPORT_PROBE ' + label + ' ' + JSON.stringify({ innerHeight, innerWidth, clientHeight: html.clientHeight, clientWidth: html.clientWidth, scrollWidth: html.scrollWidth, scrollHeight: html.scrollHeight, vv: [vv.width, vv.height, vv.offsetTop, vv.scale], covered: html.classList.contains('eg-viewport-inset'), top: html.style.getPropertyValue('--eg-visible-top'), height: html.style.getPropertyValue('--eg-visible-height'), dialog: dialog.getBoundingClientRect().toJSON() });
+        }, label);
+        console.log(await probe('at-assertion'));
+        await page.waitForTimeout(1500);
+        console.log(await probe('settled'));
         assert.ok(await taskDialog.evaluate(dialog => {
             const bounds = dialog.getBoundingClientRect();
             return Math.abs(bounds.left + bounds.width / 2 - document.documentElement.clientWidth / 2) < 2

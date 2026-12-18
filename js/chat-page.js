@@ -760,6 +760,18 @@
         }
     }
 
+    // Channel creation is a management right (chat.channels.manage); the server enforces it, this only hides the entry points.
+    function _canCreateChannels() {
+        return typeof canAccess === 'function' && canAccess('chat.channels.manage') === true;
+    }
+
+    function _applyChannelCreateVisibility() {
+        var allowed = _canCreateChannels();
+        var btn = document.getElementById('chatNewChannel');
+        if (btn) btn.style.display = allowed ? '' : 'none';
+        document.querySelectorAll('[data-chat-action="new-channel"]').forEach(function (el) { el.style.display = allowed ? '' : 'none'; });
+    }
+
     function _renderStateCard(opts) {
         opts = opts || {};
         var tone = opts.tone || 'neutral';
@@ -768,7 +780,7 @@
             var retryAttr = opts.primary.action === 'refresh-channels' ? ' data-chat-dialog-retry' : '';
             actions += '<button type="button" class="chat-primary-btn" data-chat-action="' + _esc(opts.primary.action || '') + '"' + retryAttr + '>' + _esc(opts.primary.label || '') + '</button>';
         }
-        if (opts.secondary) {
+        if (opts.secondary && !(opts.secondary.action === 'new-channel' && !_canCreateChannels())) {
             actions += '<button type="button" class="chat-secondary-btn" data-chat-action="' + _esc(opts.secondary.action || '') + '">' + _esc(opts.secondary.label || '') + '</button>';
         }
         return '<div class="chat-state-card chat-state-card--' + _esc(tone) + '">' +
@@ -846,6 +858,7 @@
             return;
         }
         if (action === 'new-channel') {
+            if (!_canCreateChannels()) return;
             var channelBtn = document.getElementById('chatNewChannel');
             if (channelBtn) channelBtn.click();
             return;
@@ -1274,6 +1287,7 @@
         _chatScopeReady = true;
         if (getPermissionLifecycle().status !== 'ready') await hydrateActionPermissions(verified);
         if (!_chatScopeReady || _chatBoundScope !== _chatScopeKey()) return;
+        _applyChannelCreateVisibility();
         if (_redirectLegacyOmniPanelLink()) return;
         _initAssistantReturnBridge();
 
@@ -6651,13 +6665,15 @@
     function _onReadReceipt(payload) {
         if (!_currentChannel || String(payload.channelId) !== String(_currentChannel.id)) return;
         // My own read position (e.g. from another tab) does not mean someone read my messages.
-        if (String(payload.userId) === String(_currentUserId)) return;
+        if (payload.userId != null && String(payload.userId) === String(_currentUserId)) return;
         var readSeq = payload.seq;
         if (!readSeq) return;
 
-        // Update cached receipts
-        if (!_readReceipts) _readReceipts = {};
-        _readReceipts[payload.userId] = readSeq;
+        // Authors get this event without a reader (the position is already cut back to their own messages).
+        if (payload.userId != null) {
+            if (!_readReceipts) _readReceipts = {};
+            _readReceipts[payload.userId] = readSeq;
+        }
 
         // Mark own messages with seq <= readSeq as read
         document.querySelectorAll('.chat-message.own').forEach(function (el) {

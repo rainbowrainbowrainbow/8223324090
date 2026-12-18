@@ -75,16 +75,15 @@ function assertNoExecutableNodes(root) {
 
 describe('chat render safety helpers', () => {
     it('keeps Guardian blocked-word details out of public chat responses', () => {
-        assert.match(guardianSource, /function buildGuardianBlockedResponse/);
-        assert.match(guardianSource, /function canSeeBlockedWordDetails/);
-        assert.match(guardianSource, /GUARDIAN_PROFANITY_PUBLIC_REASON/);
-        assert.doesNotMatch(guardianSource, /Нецензурна лексика:\s*\$\{toxicWords/);
+        // The automatic text moderation (and its blocked-word detail builders) is deleted for good.
+        for (const removed of ['buildGuardianBlockedResponse', 'canSeeBlockedWordDetails', 'preCheckMessage', 'quickToxicityCheck', 'muteUser']) {
+            assert.doesNotMatch(guardianSource, new RegExp('function ' + removed + '\\b'));
+        }
+        assert.doesNotMatch(guardianSource, /GUARDIAN_PROFANITY_PUBLIC_REASON/);
         assert.doesNotMatch(chatRouteSource, /canSeeBlockedWordDetails\(req\.user\)/);
         assert.doesNotMatch(chatRouteSource, /preCheck\.ownerMessage/);
         // Automatic moderation is off: the send route no longer runs guardian pre-checks.
         assert.doesNotMatch(chatRouteSource, /guardian\.preCheckMessage/);
-        assert.match(guardianSource, /privateDetails: \{ source, words: terms \}/);
-        assert.match(guardianSource, /words: toxicWords/);
         // The page no longer parses guardian error text; a block arrives as code chat_muted.
         assert.doesNotMatch(chatSource, /guardianErrMsg/);
         assert.match(chatSource, /kind === 'blocked'/);

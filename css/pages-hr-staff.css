@@ -8570,8 +8570,7 @@ body.staff-schedule-compact #scheduleWrapper .schedule-table .schedule-group-hea
     font-size: 11px;
 }
 
-/* The department row keeps its single-line height: the button shows only «+» (name in aria-label/title)
-   and spells out «фріланс» on hover or keyboard focus. */
+/* The department row keeps its single-line height: the button is always just «+» (name in aria-label/title). */
 #scheduleWrapper .schedule-table .schedule-group-head {
     flex-wrap: nowrap;
 }
@@ -8583,21 +8582,7 @@ body.staff-schedule-compact #scheduleWrapper .schedule-table .schedule-group-hea
     flex: 0 0 auto;
 }
 
-#scheduleWrapper .schedule-table .schedule-group-head .schedule-freelance-add .schedule-freelance-add-text {
-    display: inline-block;
-    max-width: 0;
-    overflow: hidden;
-    vertical-align: bottom;
-    white-space: pre;
-    transition: max-width 0.15s ease;
-}
-
-body:not(.staff-schedule-compact) #scheduleWrapper .schedule-table .schedule-group-head .schedule-freelance-add:hover .schedule-freelance-add-text,
-#scheduleWrapper .schedule-table .schedule-group-head .schedule-freelance-add:focus-visible .schedule-freelance-add-text {
-    max-width: 80px;
-}
-
-/* The department «+ фріланс» button takes no room from the department name. It floats over the
+/* The department «+» button takes no room from the department name. It floats over the
    right edge of the header and appears on hover or keyboard focus (it stays clickable while transparent); the name is never narrowed or clipped. */
 #scheduleWrapper .schedule-table .schedule-group-head {
     position: relative;
@@ -8614,8 +8599,17 @@ body:not(.staff-schedule-compact) #scheduleWrapper .schedule-table .schedule-gro
 }
 
 #scheduleWrapper .schedule-table .schedule-group-head:hover .schedule-freelance-add,
-#scheduleWrapper .schedule-table .schedule-group-head:focus-within .schedule-freelance-add {
+#scheduleWrapper .schedule-table .schedule-group-head .schedule-freelance-add:focus-visible,
+body.staff-schedule-compact #scheduleWrapper .schedule-table .schedule-group-head:focus-within .schedule-freelance-add {
     opacity: 1;
+}
+
+/* Desktop: «+» takes the place of the people count, which keeps its box so nothing shifts. */
+@media (hover: hover) {
+    body:not(.staff-schedule-compact) #scheduleWrapper .schedule-table .schedule-group-head:has(.schedule-freelance-add):hover .dept-count,
+    body:not(.staff-schedule-compact) #scheduleWrapper .schedule-table .schedule-group-head:has(.schedule-freelance-add:focus-visible) .dept-count {
+        visibility: hidden;
+    }
 }
 
 @media (hover: none) {

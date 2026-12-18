@@ -1717,6 +1717,75 @@ async function assertScheduleGroupLabelsReadable(page, label, { simulatedTechCou
     }
 }
 
+// «+» (add a freelancer) swaps places with the people count and never covers the department name.
+async function assertFreelanceAddNeverCoversLabel(page, label) {
+    const heads = page.locator('#scheduleBody .schedule-group-head');
+    const total = await heads.count();
+    assert.ok(total > 0, `${label}: department headers are measurable`);
+    const measure = head => head.evaluate(element => {
+        const origin = element.getBoundingClientRect();
+        // Relative to the header, so scrolling between states does not count as a shift.
+        const rect = target => {
+            const box = target.getBoundingClientRect();
+            return [box.left - origin.left, box.top - origin.top, box.right - origin.left, box.bottom - origin.top]
+                .map(value => Math.round(value * 10) / 10);
+        };
+        const name = element.querySelector('.schedule-group-label');
+        const count = element.querySelector('.dept-count');
+        const add = element.querySelector('.schedule-freelance-add');
+        const text = document.createRange();
+        text.selectNodeContents(name);
+        return {
+            name: rect(text),
+            add: rect(add),
+            addText: add.textContent.trim(),
+            countVisibility: getComputedStyle(count).visibility,
+            layout: [element.closest('td'), element.closest('tr'), name, count].map(rect)
+        };
+    });
+    const longName = 'Технічний відділ та обслуговування';
+    // Every real name, then one that has to wrap to two lines.
+    for (let index = 0; index <= total; index += 1) {
+        const wraps = index === total;
+        const head = heads.nth(wraps ? 0 : index);
+        const name = head.locator('.schedule-group-label');
+        const add = head.locator('.schedule-freelance-add');
+        const originalName = await name.textContent();
+        if (wraps) await name.evaluate((element, value) => { element.textContent = value; }, longName);
+        const title = `${label}: ${wraps ? longName : originalName}`;
+        await page.mouse.move(1, 1);
+        await page.evaluate(() => document.activeElement?.blur?.());
+        const idle = await measure(head);
+        assert.equal(idle.countVisibility, 'visible', `${title}: people count is visible at rest`);
+        if (wraps) assert.ok(idle.name[3] - idle.name[1] > 30, `${title}: the long name wraps`);
+
+        const assertState = async state => {
+            await page.waitForFunction(element => getComputedStyle(element).opacity === '1', await add.elementHandle());
+            const now = await measure(head);
+            const intersects = now.add[0] < now.name[2] && now.add[2] > now.name[0]
+                && now.add[1] < now.name[3] && now.add[3] > now.name[1];
+            assert.equal(intersects, false, `${title}: «+» does not cover the name on ${state}`);
+            assert.equal(now.addText, '+', `${title}: the button stays «+» on ${state}`);
+            assert.deepEqual(now.add, idle.add, `${title}: the button keeps its size on ${state}`);
+            assert.equal(now.countVisibility, 'hidden', `${title}: «+» replaces the people count on ${state}`);
+            assert.deepEqual(now.layout, idle.layout, `${title}: nothing shifts on ${state}`);
+        };
+        await name.hover();
+        await assertState('header hover');
+        await add.hover();
+        await assertState('button hover');
+        await add.click({ trial: true });
+        await page.mouse.move(1, 1);
+        await head.locator('.schedule-group-toggle').focus();
+        await page.keyboard.press('Tab');
+        assert.equal(await add.evaluate(element => element === document.activeElement), true, `${title}: Tab reaches «+»`);
+        await assertState('keyboard focus');
+        await page.evaluate(() => document.activeElement?.blur?.());
+        assert.equal((await measure(head)).countVisibility, 'visible', `${title}: people count comes back`);
+        if (wraps) await name.evaluate((element, value) => { element.textContent = value; }, originalName);
+    }
+}
+
 async function captureFixtureDepartmentScheduleSurfaces(page) {
     const filters = await page.locator('#deptFilter .dept-chip:not([data-dept="all"])').evaluateAll(chips => chips
         .map(chip => ({
@@ -4262,6 +4331,7 @@ async function runDesktopFlow(browser, base) {
         await assertScheduleSearchAutoExpandsGroups(page);
         await expandAllScheduleGroups(page);
         await captureFixtureDepartmentScheduleSurfaces(page);
+        await assertFreelanceAddNeverCoversLabel(page, 'desktop department header');
         await assertScheduleShiftPreferenceQuickLabels(page);
 
         await applyManualRange(page, '2026-07-01', '2026-07-09');

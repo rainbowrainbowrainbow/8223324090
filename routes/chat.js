@@ -791,6 +791,18 @@ router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, asyn
     }
 });
 
+// The blob keeps an ASCII-only name («звіт.txt» becomes «.txt»), so a forwarded copy takes the
+// name people see. It never changes the stored type: another extension falls back to the blob name.
+function forwardedFileName(shownName, blobName, storageKey) {
+    const extension = (value) => (/\.([a-z0-9]{1,10})$/i.exec(String(value || '')) || [])[1]?.toLowerCase() || '';
+    const stored = String(blobName || '');
+    const ext = extension(stored) || extension(storageKey);
+    const shown = String(typeof shownName === 'string' ? shownName : '')
+        .split(/[\\/]/).pop().replace(/[\u0000-\u001f\u007f]/g, '').trim();
+    if (shown && shown.length <= 255 && extension(shown) === ext) return shown;
+    return stored.replace(/^[-.]*\.(?=[a-z0-9]+$)/i, 'file.');
+}
+
 // POST /api/chat/messages/:id/forward — forward a file message into another channel.
 // The file is copied into a new upload blob owned by the new message: access to an upload follows
 // the message that holds it, so a bare reference to the source file would stay unreadable for
@@ -838,7 +850,7 @@ router.post('/messages/:id/forward', async (req, res) => {
 
         const upload = {
             buffer: blob.data,
-            originalname: blob.original_name,
+            originalname: forwardedFileName(sourceFile.name, blob.original_name, blob.storage_key || sourceFile.storageKey),
             mimetype: blob.content_type,
             size: Number(blob.file_size) || (blob.data ? blob.data.length : 0)
         };
@@ -2299,11 +2311,10 @@ router.get('/channels/:id/messages/after/:seq', async (req, res) => {
 
         const result = await require('../db').pool.query(`
             SELECT cm.*, u.username, u.name AS display_name,
-                rm.content AS reply_content, ru.username AS reply_username
+                ${chat.REPLY_FIELDS}
             FROM chat_messages cm
             JOIN users u ON u.id = cm.user_id
-            LEFT JOIN chat_messages rm ON rm.id = cm.reply_to AND rm.channel_id = cm.channel_id AND rm.deleted_at IS NULL AND rm.is_scheduled IS DISTINCT FROM TRUE
-            LEFT JOIN users ru ON ru.id = rm.user_id
+            ${chat.REPLY_JOIN}
             WHERE cm.channel_id = $1 AND cm.seq > $2 AND cm.is_scheduled IS DISTINCT FROM TRUE
             ORDER BY cm.seq ASC
             LIMIT 200

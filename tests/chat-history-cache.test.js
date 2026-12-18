@@ -17,6 +17,20 @@ describe('chat history cache', () => {
         assert.equal(saved.messages[0].metadata, null);
     });
 
+    it('drops the quoted text of a deleted message, flagged by the server or deleted in the same list', async () => {
+        const cache = ChatHistoryCache.createHistoryCache({ backend: ChatHistoryCache.memoryBackend(), limit: 2 });
+        await cache.setUser(5);
+        await cache.saveMessages(7, [
+            { id: 1, seq: 1, content: 'секрет', deletedAt: '2026-12-17T10:00:00Z' },
+            { id: 2, seq: 2, content: 'b', replyTo: 1, replyContent: 'секрет', replyUsername: 'ann' },
+            { id: 3, seq: 3, content: 'c', replyTo: 90, replyContent: 'секрет', replyUsername: 'ann', replyDeleted: true }
+        ]);
+        const { messages } = await cache.loadMessages(7);
+        assert.doesNotMatch(JSON.stringify(messages), /секрет|ann/);
+        assert.deepEqual(messages.map((m) => m.replyDeleted), [true, true]);
+        assert.deepEqual(messages.map((m) => m.content), ['b', 'c']);
+    });
+
     it('another user on the same device starts from an empty cache', async () => {
         const backend = ChatHistoryCache.memoryBackend();
         const first = ChatHistoryCache.createHistoryCache({ backend });

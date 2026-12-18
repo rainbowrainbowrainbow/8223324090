@@ -139,6 +139,17 @@ test('a browser that keeps the pan is nudged once, not for ever', () => {
     assert.equal(phone.scrolls.length, 2);
 });
 
+test('a desktop horizontal scrollbar is not a keyboard', () => {
+    const phone = createPhone({ height: 800, locked: false });
+    create(phone.win);
+    phone.show(783);
+    phone.settle();
+    assert.equal(phone.covered(), false);
+    assert.deepEqual(phone.vars, {});
+    phone.show(756);
+    assert.equal(phone.covered(), true);
+});
+
 test('pinch zoom is not a keyboard', () => {
     const phone = createPhone();
     create(phone.win);

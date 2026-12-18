@@ -27,7 +27,9 @@
     var VARS = ['--eg-visible-top', '--eg-visible-bottom', '--eg-visible-height'];
     // The keyboard and the system indicator animate, and iOS can skip the last event.
     var SETTLE_MS = [120, 350, 800];
-    var MIN_INSET_PX = 2;
+    // A classic horizontal scrollbar (15-17px) also makes visualViewport shorter than innerHeight.
+    // A keyboard, or its accessory bar alone, is taller than this.
+    var MIN_INSET_PX = 24;
 
     function measure(win) {
         var viewport = win.visualViewport;

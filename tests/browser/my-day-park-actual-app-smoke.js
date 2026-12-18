@@ -921,11 +921,15 @@ async function run() {
         await page.goto(origin + `/profile?tab=myday&period=future&open=${workId}&date=${futureDate}`, { waitUntil: 'domcontentloaded' });
         await taskDialog.getByText('Виконую', { exact: true }).waitFor();
         await taskDialog.locator(`time[datetime="${futureDate}"]`).waitFor();
-        assert.ok(await taskDialog.evaluate(dialog => {
-            const bounds = dialog.getBoundingClientRect();
-            return Math.abs(bounds.left + bounds.width / 2 - document.documentElement.clientWidth / 2) < 2
-                && Math.abs(bounds.top + bounds.height / 2 - document.documentElement.clientHeight / 2) < 2;
-        }), 'The desktop deep link opens a centered task dialog');
+        const desktopDialog = await taskDialog.evaluate(dialog => ({
+            bounds: dialog.getBoundingClientRect().toJSON(),
+            viewport: [innerWidth, innerHeight],
+            layoutViewport: [document.documentElement.clientWidth, document.documentElement.clientHeight],
+            visualViewport: [window.visualViewport?.width, window.visualViewport?.height]
+        }));
+        assert.ok(Math.abs(desktopDialog.bounds.left + desktopDialog.bounds.width / 2 - desktopDialog.layoutViewport[0] / 2) < 2
+            && Math.abs(desktopDialog.bounds.top + desktopDialog.bounds.height / 2 - desktopDialog.layoutViewport[1] / 2) < 2,
+        'The desktop deep link opens a centered task dialog: ' + JSON.stringify(desktopDialog));
         await page.keyboard.press('Escape');
         await page.waitForURL(url => url.pathname === '/profile' && !url.searchParams.has('open'));
         await page.waitForFunction(() => myDayLinkedDate === null);

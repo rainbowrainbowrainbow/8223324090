@@ -279,6 +279,72 @@ async function checkChat(browser, baseUrl) {
     }
 }
 
+// An iPhone records mp4, not webm. The voice message must survive a failed upload and a reload as ".m4a".
+async function checkVoiceFormat(browser, baseUrl) {
+    const errors = [];
+    const uploads = [];
+    const { context, page } = await open(browser, baseUrl, '/chat', errors);
+    try {
+        await context.addInitScript(() => {
+            const Native = window.MediaRecorder;
+            window.MediaRecorder = class extends Native {
+                static isTypeSupported(type) { return type === 'audio/mp4'; }
+                constructor(stream, options) {
+                    if (options?.mimeType !== 'audio/mp4') throw new DOMException('mimeType is not supported', 'NotSupportedError');
+                    super(stream);
+                }
+                get mimeType() { return 'audio/mp4; codecs=mp4a.40.2'; }
+            };
+        });
+        let accept = false;
+        await context.route(url => /\/api\/chat\/channels\/\d+\/upload$/.test(url.pathname), async route => {
+            const body = (route.request().postDataBuffer() || Buffer.alloc(0)).toString('latin1');
+            const part = /name="file"; filename="([^"]+)"\r\nContent-Type: ([^\r]+)/.exec(body);
+            uploads.push({ name: part?.[1], type: part?.[2], key: /name="clientMessageId"\r\n\r\n([^\r]+)/.exec(body)?.[1] });
+            if (!accept) return route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"unavailable"}' });
+            return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({
+                id: 9001, channelId: CHANNELS[0].id, userId: USER.id, username: USER.username, content: 'Голосове повідомлення (2 с)',
+                contentType: 'voice', clientMessageId: uploads.at(-1).key, createdAt: new Date().toISOString(),
+                metadata: { duration: 2, file: { url: '/uploads/chat/channels/1/voice.m4a', name: part?.[1], type: 'voice', mimeType: 'audio/mp4', duration: 2 } }
+            }) });
+        });
+        // The listener's browser gets a file that it cannot decode.
+        await context.route(url => url.pathname.startsWith('/api/chat/uploads/'), route => route.fulfill({
+            status: 200, contentType: 'audio/mp4', body: Buffer.from('not a sound')
+        }));
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.waitForSelector('#chatInput:not([disabled])');
+        await page.waitForSelector('.chat-message');
+        await page.click('#chatVoiceBtn');
+        await page.waitForSelector('#chatVoiceRecording', { state: 'visible' });
+        await page.waitForTimeout(300);
+        await page.click('#chatVoiceSend');
+        await page.waitForSelector('text=Не надіслано');
+        assert.match(uploads[0].name, /^voice-\d+\.m4a$/, 'voice: the recording is named .m4a');
+        assert.equal(uploads[0].type, 'audio/mp4');
+
+        accept = true;
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        const player = page.locator('.chat-message[data-message-id="9001"] .chat-voice-player');
+        const retry = page.locator('.chat-message button', { hasText: /Повторити/ }).first();
+        await player.or(retry).first().waitFor();
+        if (!await player.count()) await retry.click();
+        await player.waitFor();
+        const last = uploads.at(-1);
+        assert.deepEqual(last, uploads[0], 'voice: the same file and key are sent after a reload');
+        assert.equal(await player.locator('.chat-voice-duration').textContent(), '0:02');
+
+        await player.click();
+        await page.waitForSelector('text=Цей пристрій не може відтворити запис');
+        await shot(page, 'voice-1-cannot-play');
+        assert.equal(await player.locator('.chat-voice-play-btn.playing').count(), 0, 'voice: the play button returns to its place');
+        assert.deepEqual(errors, [], `voice: no uncaught errors: ${errors.join('; ')}`);
+        console.log('voice: mp4 recording survives a reload, unplayable recording is explained - ok');
+    } finally {
+        await context.close();
+    }
+}
+
 async function checkMyDayAssistant(browser, baseUrl) {
     const errors = [];
     const { context, page } = await open(browser, baseUrl, '/profile', errors);
@@ -396,7 +462,7 @@ async function main() {
     const only = process.env.CHAT_VOICE_ONLY;
     const failures = [];
     try {
-        for (const check of [checkChat, checkMyDayAssistant, checkMyDayDialog, checkRailWithoutHelper, checkOmni]) {
+        for (const check of [checkChat, checkVoiceFormat, checkMyDayAssistant, checkMyDayDialog, checkRailWithoutHelper, checkOmni]) {
             if (only && check.name !== only) continue;
             try {
                 await check(browser, fixture.baseUrl);

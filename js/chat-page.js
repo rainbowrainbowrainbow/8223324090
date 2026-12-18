@@ -4737,47 +4737,6 @@
         return el;
     }
 
-    // Video cards load the file only on tap (private uploads come as an authenticated blob).
-    document.addEventListener('click', function (e) {
-        var btn = e.target && e.target.closest ? e.target.closest('.chat-video-play') : null;
-        if (!btn) return;
-        var box = btn.closest('.chat-video-attachment');
-        if (!box || box.dataset.state === 'loading') return;
-        e.preventDefault();
-        e.stopPropagation();
-        _playChatVideo(box);
-    });
-
-    async function _playChatVideo(box) {
-        var source = box.dataset.videoUrl;
-        if (!source) return;
-        box.dataset.state = 'loading';
-        box.classList.add('is-loading');
-        try {
-            var url = (typeof ChatPrivateUploads !== 'undefined' && ChatPrivateUploads.apiPath(source))
-                ? await ChatPrivateUploads.urlFor(box, source)
-                : source;
-            if (!box.isConnected) return;
-            var video = document.createElement('video');
-            video.className = 'chat-attached-video';
-            video.controls = true;
-            video.playsInline = true;
-            video.preload = 'metadata';
-            video.src = url;
-            box.innerHTML = '';
-            box.appendChild(video);
-            box.classList.remove('is-loading');
-            box.dataset.state = 'ready';
-            var playing = video.play();
-            if (playing && typeof playing.catch === 'function') playing.catch(function () { /* user can press play */ });
-        } catch (err) {
-            box.dataset.state = '';
-            box.classList.remove('is-loading');
-            if (err && err.name === 'AbortError') return;
-            if (typeof showNotification === 'function') showNotification('Не вдалося відкрити відео', 'error');
-        }
-    }
-
     // image | gif | sticker | voice | video | file | '' — drives the Telegram-like media bubble.
     function _chatMediaKind(msg) {
         var catalogRef = _catalogMediaRef(msg);
@@ -4944,17 +4903,15 @@
         if (/\.(webm|ogg|mp3|wav|m4a)$/i.test(f.name)) {
             var vmId = msg.id;
             var vmDuration = (msg.metadata && msg.metadata.duration) ? msg.metadata.duration : ((meta.file && meta.file.duration) ? meta.file.duration : 0);
-            var vmDurStr = vmDuration > 0
-                ? Math.floor(vmDuration / 60) + ':' + String(vmDuration % 60).padStart(2, '0')
-                : '0:00';
+            var vmDurStr = window.ChatVoicePlayer ? window.ChatVoicePlayer.durationLabel(vmDuration) : 'Голосове';
             var vmBars = '';
             for (var bi = 0; bi < 20; bi++) {
                 var bh = 4 + Math.floor(Math.abs(Math.sin(bi * 1.7 + vmId)) * 20);
                 vmBars += '<div class="chat-voice-bar" style="height:' + bh + 'px" data-bar="' + bi + '"></div>';
             }
             var voiceUrl = _safeUrl(f.url);
-            return '<div class="chat-voice-player" data-voice-url="' + _esc(voiceUrl) + '" data-voice-duration="' + vmDuration + '" data-voice-id="' + vmId + '" onclick="_handleVoiceClick(this)">' +
-                '<button class="chat-voice-play-btn" data-voice-id="' + vmId + '"></button>' +
+            return '<div class="chat-voice-player" data-voice-url="' + _esc(voiceUrl) + '" data-voice-duration="' + vmDuration + '" data-voice-id="' + vmId + '">' +
+                '<button type="button" class="chat-voice-play-btn" data-voice-id="' + vmId + '" aria-label="Відтворити голосове"></button>' +
                 '<div class="chat-voice-waveform-bars">' + vmBars + '</div>' +
                 '<span class="chat-voice-duration">' + _esc(vmDurStr) + '</span>' +
             '</div>';
@@ -5772,23 +5729,23 @@
                     tile.innerHTML = url
                         ? '<img src="' + _esc(preview) + '" alt="" loading="lazy">'
                         : '<img data-chat-private-src="' + _esc(src) + '" alt="" loading="lazy">';
-                    tile.addEventListener('click', function () { if (url) _sendGif(url, preview); else _resendUploadedGif(g); });
+                    cell.appendChild(tile);
+                    grid.appendChild(cell);
+                    if (url) {
+                        window.ChatMediaPicker.guardTile(tile, tile.querySelector('img'), preview, function () { _sendGif(url, preview); });
+                        return;
+                    }
                     var placeholder = document.createElement('span');
                     placeholder.className = 'chat-media-placeholder';
                     placeholder.setAttribute('aria-hidden', 'true');
                     tile.appendChild(placeholder);
-                    var image = tile.querySelector('img');
-                    // Remote previews that fail show the placeholder instead of the browser's broken icon.
-                    image.addEventListener('error', function () {
-                        if (image.dataset.chatPrivateSrc) return;
-                        image.hidden = true;
-                        placeholder.classList.add('is-failed');
-                    });
-                    image.addEventListener('load', function () { if (!image.dataset.chatPrivateSrc) placeholder.remove(); });
+                    tile.setAttribute('aria-disabled', 'true');
+                    tile.addEventListener('click', function () { if (tile.getAttribute('aria-disabled') !== 'true') _resendUploadedGif(g); });
                     // Private uploads report back: ready, or failed with the server's status.
                     tile.addEventListener('chat-private-image', function (event) {
                         var detail = event.detail || {};
-                        if (detail.state === 'ready') { placeholder.remove(); return; }
+                        if (detail.state === 'ready') { placeholder.remove(); tile.removeAttribute('aria-disabled'); return; }
+                        tile.setAttribute('aria-disabled', 'true');
                         if (detail.state !== 'failed') return;
                         if (detail.status === 404) {
                             // The message that owned the file is gone: forget the entry for good.
@@ -5797,11 +5754,9 @@
                             if (!grid.children.length) wrap.remove();
                             return;
                         }
-                        // A busy server or a lost connection keeps the entry; it is retried on the next open.
+                        // A busy server or a lost connection keeps the entry; chat-private-uploads.js retries it by itself.
                         placeholder.classList.add('is-failed');
                     });
-                    cell.appendChild(tile);
-                    grid.appendChild(cell);
                 });
                 return grid.children.length ? wrap : null;
             }
@@ -8002,99 +7957,6 @@
             '</div>';
     }
 
-    // ── Voice Player (v33.5) ─────────────────────────
-    var _voicePlayers = {};
-    window._handleVoiceClick = async function(playerEl) {
-        var url      = playerEl.dataset.voiceUrl;
-        var msgId    = playerEl.dataset.voiceId;
-        var duration = parseInt(playerEl.dataset.voiceDuration) || 0;
-        var playBtn  = playerEl.querySelector('.chat-voice-play-btn');
-        var bars     = playerEl.querySelectorAll('.chat-voice-bar');
-        var durationEl = playerEl.querySelector('.chat-voice-duration');
-        if (playerEl.dataset.privateVoiceLoading === 'true') return;
-        if (typeof ChatPrivateUploads !== 'undefined' && ChatPrivateUploads.apiPath(url)) {
-            playerEl.dataset.privateVoiceLoading = 'true';
-            playBtn.setAttribute('aria-busy', 'true');
-            try { url = await ChatPrivateUploads.urlFor(playerEl, url); }
-            catch (error) {
-                if (error.name !== 'AbortError' && typeof showNotification === 'function') showNotification('Голосове вкладення недоступне.', 'error');
-                return;
-            } finally {
-                playerEl.dataset.privateVoiceLoading = 'false';
-                playBtn.removeAttribute('aria-busy');
-            }
-            if (!playerEl.isConnected) return;
-        }
-        playBtn.setAttribute('aria-label', 'Відтворити голосове повідомлення');
-
-        // Stop all other players
-        Object.keys(_voicePlayers).forEach(function(id) {
-            if (id !== msgId && _voicePlayers[id]) {
-                _voicePlayers[id].audio.pause();
-                _voicePlayers[id].audio.currentTime = 0;
-                clearInterval(_voicePlayers[id].interval);
-                var otherBtn = document.querySelector('[data-voice-id="' + id + '"].chat-voice-play-btn');
-                if (otherBtn) otherBtn.classList.remove('playing');
-                document.querySelectorAll('[data-voice-id="' + id + '"] .chat-voice-bar').forEach(function(b) { b.classList.remove('active'); });
-            }
-        });
-
-        var player = _voicePlayers[msgId];
-        if (player && player.audio.src !== url) {
-            player.audio.pause();
-            clearInterval(player.interval);
-            delete _voicePlayers[msgId];
-            player = null;
-        }
-        if (!player) {
-            var audio = new Audio(url);
-            if (typeof ChatPrivateUploads !== 'undefined') ChatPrivateUploads.bindAudio(playerEl, audio);
-            player = { audio: audio, isPlaying: false, interval: null };
-            _voicePlayers[msgId] = player;
-            player.reset = function() {
-                playBtn.classList.remove('playing');
-                clearInterval(player.interval);
-                bars.forEach(function(b) { b.classList.remove('active'); });
-                if (durationEl && duration > 0) {
-                    durationEl.textContent = Math.floor(duration / 60) + ':' + String(duration % 60).padStart(2, '0');
-                }
-                player.isPlaying = false;
-            };
-            audio.addEventListener('ended', player.reset);
-        }
-
-        if (player.isPlaying) {
-            player.audio.pause();
-            clearInterval(player.interval);
-            playBtn.classList.remove('playing');
-            player.isPlaying = false;
-        } else {
-            player.audio.play().catch(function(e) {
-                // AbortError: the person paused it or started another voice message.
-                if (e.name === 'AbortError' || _voicePlayers[msgId] !== player) return;
-                console.warn('Voice play error:', e);
-                player.reset();
-                showNotification(e.name === 'NotAllowedError'
-                    ? 'Торкніться ще раз, щоб прослухати.'
-                    : 'Цей пристрій не може відтворити запис. Прослухайте його на іншому.', 'error');
-            });
-            playBtn.classList.add('playing');
-            player.isPlaying = true;
-            player.interval = setInterval(function() {
-                // A recorded file often has no length inside, and the browser then reports Infinity.
-                var total = isFinite(player.audio.duration) ? player.audio.duration : duration;
-                var progress = player.audio.currentTime / (total || 1);
-                bars.forEach(function(b, i) {
-                    b.classList.toggle('active', i / bars.length <= progress);
-                });
-                if (durationEl) {
-                    var remaining = Math.max(0, total - player.audio.currentTime);
-                    durationEl.textContent = Math.floor(remaining / 60) + ':' + String(Math.floor(remaining % 60)).padStart(2, '0');
-                }
-            }, 100);
-        }
-    };
-
     // Old booking system rows were stored with a literal "{label}"; hide it at render time.
     function _clean(text) {
         if (typeof ChatUiHelpers !== 'undefined') return ChatUiHelpers.stripPlaceholders(text);
@@ -8472,56 +8334,6 @@
             if (String(d.payload.userId) === _currentUserId) {
                 _lastReadSeq[d.payload.channelId] = d.payload.seq;
             }
-        }
-    });
-
-    // ==========================================
-    // v22.1: IMAGE LIGHTBOX WITH GALLERY
-    // ==========================================
-    function _openLightbox(imgSrc) {
-        var images = [];
-        document.querySelectorAll('.chat-attached-image, .chat-attached-gif').forEach(function (img) {
-            images.push(img.src);
-        });
-        var idx = images.indexOf(imgSrc);
-        if (idx === -1) { idx = 0; images = [imgSrc]; }
-
-        function render(i) {
-            var existing = document.querySelector('.chat-lightbox-overlay');
-            if (existing) existing.remove();
-
-            var overlay = document.createElement('div');
-            overlay.className = 'chat-lightbox-overlay';
-            overlay.innerHTML =
-                '<button class="chat-lightbox-close" aria-label="Закрити">&times;</button>' +
-                (images.length > 1 ? '<button class="chat-lightbox-nav prev" aria-label="Попереднє">&#8249;</button>' : '') +
-                '<img class="chat-lightbox-img" src="' + _esc(images[i]) + '" alt="Зображення">' +
-                (images.length > 1 ? '<button class="chat-lightbox-nav next" aria-label="Наступне">&#8250;</button>' : '') +
-                (images.length > 1 ? '<span class="chat-lightbox-counter">' + (i + 1) + ' / ' + images.length + '</span>' : '');
-
-            overlay.querySelector('.chat-lightbox-close').addEventListener('click', function () { overlay.remove(); });
-            overlay.addEventListener('click', function (e) { if (e.target === overlay) overlay.remove(); });
-            if (images.length > 1) {
-                overlay.querySelector('.chat-lightbox-nav.prev').addEventListener('click', function (e) { e.stopPropagation(); render((i - 1 + images.length) % images.length); });
-                overlay.querySelector('.chat-lightbox-nav.next').addEventListener('click', function (e) { e.stopPropagation(); render((i + 1) % images.length); });
-            }
-            document.addEventListener('keydown', function handler(e) {
-                if (e.key === 'Escape') { overlay.remove(); document.removeEventListener('keydown', handler); }
-                if (e.key === 'ArrowLeft' && images.length > 1) { render((i - 1 + images.length) % images.length); document.removeEventListener('keydown', handler); }
-                if (e.key === 'ArrowRight' && images.length > 1) { render((i + 1) % images.length); document.removeEventListener('keydown', handler); }
-            });
-            document.body.appendChild(overlay);
-        }
-        render(idx);
-    }
-
-    // Replace window.open with lightbox for images
-    document.addEventListener('click', function (e) {
-        var img = e.target.closest('.chat-attached-image, .chat-attached-gif');
-        if (img) {
-            e.preventDefault();
-            e.stopPropagation();
-            _openLightbox(img.src);
         }
     });
 

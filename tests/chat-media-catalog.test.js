@@ -11,7 +11,7 @@ const { CHAT_PILOT_FEATURES, getChatFeatures } = require('../config/chatPilot');
 const vm = require('node:vm');
 
 // The picker is a browser script; load it into a bare sandbox to reach pathsFor().
-const sandbox = { window: {}, document: { addEventListener() {} }, console };
+const sandbox = { window: {}, document: { addEventListener() {} }, addEventListener() {}, console };
 sandbox.window = sandbox;
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'chat-media-picker.js'), 'utf8'), sandbox);
 const picker = sandbox.ChatMediaPicker;

@@ -41,6 +41,52 @@
         });
     }
 
+    // ── Automatic recovery ───────────────────────────────────────────────────
+    // A few spaced attempts, then silence until the network or the person comes back.
+    var RETRY_DELAYS = [2000, 5000, 15000, 30000, 60000];
+    var retries = new Map(); // key (an element or a marker object) -> { attempt, timer, run }
+
+    function settle(key) {
+        var entry = retries.get(key);
+        if (!entry) return;
+        clearTimeout(entry.timer);
+        retries.delete(key);
+    }
+
+    function fire(key) {
+        var entry = retries.get(key);
+        if (!entry) return;
+        if (key.isConnected === false) { settle(key); return; }
+        clearTimeout(entry.timer);
+        entry.timer = null;
+        entry.run();
+    }
+
+    function retryLater(key, run) {
+        var entry = retries.get(key) || { attempt: 0, timer: null };
+        retries.set(key, entry);
+        clearTimeout(entry.timer);
+        entry.run = run;
+        entry.timer = entry.attempt < RETRY_DELAYS.length ? setTimeout(function () { fire(key); }, RETRY_DELAYS[entry.attempt++]) : null;
+    }
+
+    // Safari ignores the same address after a failure unless it is taken off first,
+    // and a lazy image hidden behind its note would never load.
+    function reload(img, src) {
+        img.loading = 'eager';
+        img.removeAttribute('src');
+        img.src = src;
+    }
+
+    function retryNow() {
+        Array.from(retries.keys()).forEach(function (key) {
+            retries.get(key).attempt = 0;
+            fire(key);
+        });
+    }
+    window.addEventListener('online', retryNow);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) retryNow(); });
+
     // ── Message rendering ────────────────────────────────────────────────────
     function catalogRef(msg) {
         var ref = msg && msg.metadata && msg.metadata.catalogMedia;
@@ -70,19 +116,46 @@
             '" alt="' + label + '" width="240" height="240" loading="lazy"></div>';
     }
 
-    // An ID that is no longer in the catalog (or an asset that is gone) shows a calm placeholder, not a broken image.
+    // A GIF keeps its place in the message and loads itself when the network is back.
+    function gifFailed(img) {
+        if (!img.classList.contains('is-failed')) {
+            img.classList.add('is-failed');
+            var note = document.createElement('span');
+            note.className = 'chat-media-missing';
+            note.setAttribute('role', 'status');
+            note.textContent = 'GIF не завантажився';
+            img.after(note);
+            var button = img.closest('[data-chat-media-gif]');
+            if (button) button.disabled = true;
+        }
+        retryLater(img, function () {
+            reload(img, img.getAttribute('src'));
+        });
+    }
+
+    document.addEventListener('load', function (event) {
+        var img = event.target;
+        if (!img || img.tagName !== 'IMG' || !img.matches('.chat-gif-message .chat-attached-gif.is-failed')) return;
+        settle(img);
+        img.classList.remove('is-failed');
+        var note = img.nextElementSibling;
+        if (note && note.classList.contains('chat-media-missing')) note.remove();
+        var button = img.closest('[data-chat-media-gif]');
+        if (button) button.disabled = false;
+    }, true);
+
+    // A sticker ID that is no longer in the catalog (or an asset that is gone) shows a calm placeholder, not a broken image.
     // Image errors do not bubble, so listen in the capture phase.
     document.addEventListener('error', function (event) {
         var img = event.target;
-        if (!img || img.tagName !== 'IMG' || !img.hasAttribute('data-chat-media-img')) return;
-        var gif = img.getAttribute('data-chat-media-img') === 'gif';
+        if (!img || img.tagName !== 'IMG') return;
+        if (img.matches('.chat-gif-message .chat-attached-gif')) { gifFailed(img); return; }
+        if (!img.hasAttribute('data-chat-media-img')) return;
         var note = document.createElement('span');
         note.className = 'chat-media-missing';
         note.setAttribute('role', 'img');
-        note.setAttribute('aria-label', gif ? 'GIF більше недоступний' : 'Стікер більше недоступний');
-        note.textContent = gif ? 'GIF недоступний' : 'Стікер недоступний';
-        var button = img.closest('[data-chat-media-gif]');
-        if (button) button.disabled = true;
+        note.setAttribute('aria-label', 'Стікер більше недоступний');
+        note.textContent = 'Стікер недоступний';
         img.replaceWith(note);
     }, true);
 
@@ -102,6 +175,42 @@
         var badge = button.querySelector('.chat-media-gif-badge');
         if (badge) badge.hidden = !playing;
     });
+
+    // ── Picker tiles ─────────────────────────────────────────────────────────
+    function blockedNotice(button) {
+        var panel = button.closest('.chat-media-panel');
+        var live = panel && panel.querySelector('.chat-media-live');
+        if (live) live.textContent = 'Прев’ю ще не завантажилося, зачекайте.';
+    }
+
+    /** A tile can be sent only after its preview has loaded; a failed preview retries by itself. */
+    function guardTile(button, img, preview, onPick) {
+        var placeholder = null;
+        button.setAttribute('aria-disabled', 'true');
+        img.addEventListener('load', function () {
+            settle(img);
+            img.hidden = false;
+            if (placeholder) { placeholder.remove(); placeholder = null; }
+            button.removeAttribute('aria-disabled');
+        });
+        img.addEventListener('error', function () {
+            // The animation shown on hover failed: the still preview is enough to send it.
+            if (img.getAttribute('src') !== preview) { img.src = preview; return; }
+            button.setAttribute('aria-disabled', 'true');
+            img.hidden = true;
+            if (!placeholder) {
+                placeholder = document.createElement('span');
+                placeholder.className = 'chat-media-placeholder is-failed';
+                placeholder.setAttribute('aria-hidden', 'true');
+                button.appendChild(placeholder);
+            }
+            retryLater(img, function () { reload(img, preview); });
+        });
+        button.addEventListener('click', function () {
+            if (button.getAttribute('aria-disabled') === 'true') blockedNotice(button);
+            else onPick();
+        });
+    }
 
     // ── Catalog loading ──────────────────────────────────────────────────────
     var loading = null;
@@ -155,6 +264,7 @@
         var searchTimer = null;
         var giphyTimer = null;
         var giphyToken = 0;
+        var giphyRetry = {};
 
         function historyKey(type) {
             return 'pzp_chat_media_' + type + '_v1:' + (options.getUserId() || 'anon') + ':' + (options.getScope ? options.getScope() : '');
@@ -214,7 +324,7 @@
                 }
             });
             host.appendChild(panel);
-            state = { tab: 'sticker', query: '', data: null, tabButtons: tabButtons, search: search, body: body, status: status, giphy: null };
+            state = { tab: 'sticker', query: '', data: null, tabButtons: tabButtons, search: search, body: body, status: status, giphy: null, failed: false };
         }
 
         function setTab(tab, focusSearch) {
@@ -232,12 +342,13 @@
             var button = el('button', 'chat-media-tile', { type: 'button', 'data-media-id': item.id, 'aria-label': (KIND_LABEL[paths.kind]) + ': ' + item.title, title: item.title });
             var img = el('img', '', { src: paths.preview, alt: '', width: '96', height: '96', loading: 'lazy', draggable: 'false' });
             button.appendChild(img);
-            button.addEventListener('click', function () {
+            guardTile(button, img, paths.preview, function () {
                 options.onPick({ id: item.id, kind: paths.kind, title: item.title });
             });
             if (paths.kind === 'gif' && !reducedMotion()) {
-                var play = function () { img.src = paths.file; };
-                var stop = function () { img.src = paths.preview; };
+                var show = function (src) { if (!button.hasAttribute('aria-disabled') && img.getAttribute('src') !== src) img.src = src; };
+                var play = function () { show(paths.file); };
+                var stop = function () { show(paths.preview); };
                 button.addEventListener('mouseenter', play);
                 button.addEventListener('focus', play);
                 button.addEventListener('mouseleave', stop);
@@ -281,6 +392,33 @@
             return node;
         }
 
+        function catalogFailure() {
+            var failed = note('Не вдалося завантажити стікери та GIF. Пробуємо ще раз… ', 'is-error');
+            var retry = el('button', 'chat-media-retry', { type: 'button' });
+            retry.textContent = 'Спробувати ще';
+            retry.addEventListener('click', function () { api.open(state.tab); });
+            failed.appendChild(retry);
+            return failed;
+        }
+
+        function loadData() {
+            loadCatalog().then(function (data) {
+                settle(panel);
+                state.data = data;
+                state.failed = false;
+                state.status.textContent = '';
+                if (isOpen) render();
+            }, function () {
+                if (!isOpen) { settle(panel); return; } // the next opening asks again
+                if (!state.failed) {
+                    state.failed = true;
+                    state.status.textContent = 'Не вдалося завантажити стікери та GIF. Пробуємо ще раз.';
+                    render();
+                }
+                retryLater(panel, loadData);
+            });
+        }
+
         function byIds(ids, tab) {
             var out = [];
             ids.forEach(function (id) {
@@ -301,7 +439,7 @@
             panel.setAttribute('data-tab', tab);
             var scroll = keepScroll ? state.body.scrollTop : 0;
             state.body.textContent = '';
-            if (!state.data) { state.body.appendChild(note('Завантаження…')); return; }
+            if (!state.data) { state.body.appendChild(state.failed ? catalogFailure() : note('Завантаження…')); return; }
             var query = state.query.trim();
             if (query) {
                 var found = state.data.search.searchMedia(query, { kind: tab });
@@ -366,8 +504,9 @@
                 state.giphy.results.forEach(function (gif) {
                     var cell = el('div', 'chat-media-cell');
                     var button = el('button', 'chat-media-tile', { type: 'button', 'aria-label': 'GIF: ' + (gif.title || 'GIPHY'), title: gif.title || 'GIF' });
-                    button.appendChild(el('img', '', { src: gif.preview, alt: '', loading: 'lazy', width: '96', height: '96', draggable: 'false' }));
-                    button.addEventListener('click', function () { options.onPickGiphy(gif.url, gif.preview); });
+                    var img = el('img', '', { src: gif.preview, alt: '', loading: 'lazy', width: '96', height: '96', draggable: 'false' });
+                    button.appendChild(img);
+                    guardTile(button, img, gif.preview, function () { options.onPickGiphy(gif.url, gif.preview); });
                     cell.appendChild(button);
                     grid.appendChild(cell);
                 });
@@ -380,17 +519,25 @@
         // GIPHY stays optional: asked only when the server already has a provider, never errors.
         function scheduleGiphy(query) {
             if (!options.searchGiphy) return;
+            if (state.giphy && state.giphy.query === query) return; // redrawn with its own answer: nothing to ask
+            state.giphy = null; // results of another word must not stay under this one
             clearTimeout(giphyTimer);
+            settle(giphyRetry);
             var token = ++giphyToken;
-            giphyTimer = setTimeout(function () {
+            var ask = function () {
                 Promise.resolve(options.searchGiphy(query || 'trending')).then(function (data) {
                     if (token !== giphyToken || !state || state.tab !== 'gif' || state.query.trim() !== query.trim()) return;
                     var results = Array.isArray(data) ? data : (data && data.results) || [];
                     var provider = Array.isArray(data) ? 'legacy' : data && data.provider;
-                    state.giphy = provider ? { results: results } : null;
+                    settle(giphyRetry);
+                    state.giphy = provider ? { results: results, query: query } : null;
                     if (state.giphy && results.length) render(true);
-                }).catch(function () { /* no key or provider down: the built-in catalog is enough */ });
-            }, query ? 400 : 0);
+                }).catch(function () {
+                    // Provider down: the built-in catalog stays usable while GIPHY is asked again.
+                    if (token === giphyToken && isOpen) retryLater(giphyRetry, ask);
+                });
+            };
+            giphyTimer = setTimeout(ask, query ? 400 : 0);
         }
 
         var api = {
@@ -404,17 +551,10 @@
                 state.query = '';
                 state.search.value = '';
                 state.giphy = null;
+                state.failed = false;
                 render();
                 if (!state.data) {
-                    loadCatalog().then(function (data) { state.data = data; render(); }, function () {
-                        state.body.textContent = '';
-                        var failed = note('Не вдалося завантажити стікери. ', 'is-error');
-                        var retry = el('button', 'chat-media-retry', { type: 'button' });
-                        retry.textContent = 'Спробувати ще';
-                        retry.addEventListener('click', function () { api.open(state.tab); });
-                        failed.appendChild(retry);
-                        state.body.appendChild(failed);
-                    });
+                    loadData();
                 }
                 if (options.onOpen) options.onOpen();
                 state.search.focus();
@@ -426,6 +566,7 @@
                 clearTimeout(searchTimer);
                 clearTimeout(giphyTimer);
                 giphyToken++;
+                settle(giphyRetry);
                 if (options.onClose) options.onClose(!!returnFocus);
                 return true;
             },
@@ -435,5 +576,5 @@
         return api;
     }
 
-    window.ChatMediaPicker = Object.freeze({ create: create, messageHtml: messageHtml, pathsFor: pathsFor, catalogRef: catalogRef, load: loadCatalog });
+    window.ChatMediaPicker = Object.freeze({ create: create, messageHtml: messageHtml, pathsFor: pathsFor, catalogRef: catalogRef, load: loadCatalog, guardTile: guardTile });
 }());

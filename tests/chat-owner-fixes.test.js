@@ -98,7 +98,8 @@ describe('video upload', () => {
 
     it('chat renders a tap-to-play video card', () => {
         assert.match(chatPage, /class="chat-video-attachment"/);
-        assert.match(chatPage, /async function _playChatVideo\(box\)/);
+        // The player itself: tests/chat-media-playback.test.js.
+        assert.match(read('chat.html'), /js\/chat-video\.js\?v=[^"]+" defer><\/script>[\s\S]*js\/chat-page\.js/);
     });
 });
 

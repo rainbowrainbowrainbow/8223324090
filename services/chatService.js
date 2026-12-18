@@ -12,6 +12,17 @@ const {
 
 const log = createLogger('Chat');
 
+// Unread = messages after the member's read position that someone else wrote and
+// nobody deleted. `member` is the chat_channel_members alias, `userParam` the user.
+function unreadCountSql(member, userParam) {
+    return `(SELECT COUNT(*) FROM chat_messages ur
+            WHERE ur.channel_id = ${member}.channel_id
+              AND ur.seq > COALESCE(${member}.last_read_seq, 0)
+              AND ur.deleted_at IS NULL
+              AND ur.is_scheduled IS DISTINCT FROM TRUE
+              AND ur.user_id <> ${userParam})`;
+}
+
 function invalidateChannelsCache() {
     // Preserve the producer hook; channel lists no longer cache authorization or content.
 }
@@ -38,7 +49,9 @@ function mapMessageRow(row) {
         metadata: row.metadata ? (typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata) : null,
         threadRootId: row.thread_root_id || null,
         threadReplyCount: row.thread_reply_count || 0,
-        expiresAt: row.expires_at || null
+        expiresAt: row.expires_at || null,
+        // Lets the sender's outbox match the socket echo to its pending bubble.
+        clientMessageId: row.client_message_id || null
     };
 }
 
@@ -55,6 +68,7 @@ function mapChannelRow(row) {
         isDefault: row.is_default,
         createdBy: row.created_by == null ? null : Number(row.created_by),
         unreadCount: parseInt(row.unread_count || '0', 10),
+        lastReadSeq: row.last_read_seq == null ? null : Number(row.last_read_seq),
         lastMessageAt: row.last_message_at || null,
         lastMessageContent: row.last_message_content || null,
         lastMessageContentType: row.last_message_content_type || null,
@@ -72,7 +86,7 @@ async function getChannels(userId, allowedChannelIds = null) {
 
     const result = await pool.query(`
         SELECT c.*, m.last_read_seq, m.muted,
-            COALESCE((SELECT MAX(seq) FROM chat_messages WHERE channel_id = c.id AND is_scheduled IS DISTINCT FROM TRUE), 0) - COALESCE(m.last_read_seq, 0) AS unread_count,
+            ${unreadCountSql('m', '$1')} AS unread_count,
             COALESCE(lm.created_at, (SELECT created_at FROM chat_messages WHERE channel_id = c.id AND is_scheduled IS DISTINCT FROM TRUE ORDER BY seq DESC LIMIT 1)) AS last_message_at,
             lm.content AS last_message_content,
             lm.content_type AS last_message_content_type,
@@ -181,44 +195,211 @@ async function getChannelMessages(channelId, userId, { before, limit = 50 } = {}
     return messages.reverse(); // Return oldest-first for display
 }
 
+// --- Catch-up after a realtime gap -------------------------------------------
+// Edits and deletes are found by their timestamps; the cursor is the database's own
+// clock, so client clock skew never hides a change. A short overlap re-sends changes
+// that committed while the previous call ran; clients apply them idempotently.
+const CHANGES_OVERLAP = "interval '5 seconds'";
+const CHANGES_WINDOW_SEQ = 500;
+const CURSOR_PATTERN = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d{1,6})?$/;
+
+function parseChangesCursor(value) {
+    const text = String(value || '').trim();
+    return CURSOR_PATTERN.test(text) ? text : null;
+}
+
+// A deleted message travels without its content.
+function mapChangedRow(row) {
+    if (row.deleted_at) {
+        return { id: row.id, channelId: row.channel_id, seq: row.seq, userId: row.user_id, deletedAt: row.deleted_at };
+    }
+    return mapMessageRow(row);
+}
+
+const MESSAGE_SELECT = `
+        SELECT cm.*, u.username, u.name AS display_name,
+                   (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url,
+            rm.content AS reply_content, ru.username AS reply_username
+        FROM chat_messages cm
+        JOIN users u ON u.id = cm.user_id
+        LEFT JOIN chat_messages rm ON rm.id = cm.reply_to AND rm.channel_id = cm.channel_id AND rm.deleted_at IS NULL AND rm.is_scheduled IS DISTINCT FROM TRUE
+        LEFT JOIN users ru ON ru.id = rm.user_id`;
+
+/**
+ * New messages after `afterSeq` plus recent messages edited or deleted since `since`.
+ * Returns { messages, changed, cursor, hasMore }; pass `cursor` back as `since`.
+ */
+async function getChannelChanges(channelId, { afterSeq = 0, since = null, limit = 200 } = {}) {
+    const safeAfter = Math.max(0, Number.parseInt(afterSeq, 10) || 0);
+    const safeLimit = Math.min(Math.max(Number.parseInt(limit, 10) || 200, 1), 200);
+    const cursorResult = await pool.query('SELECT LOCALTIMESTAMP::text AS cursor');
+    const cursor = cursorResult.rows[0].cursor;
+
+    const fresh = await pool.query(`${MESSAGE_SELECT}
+        WHERE cm.channel_id = $1 AND cm.seq > $2 AND cm.is_scheduled IS DISTINCT FROM TRUE
+        ORDER BY cm.seq ASC
+        LIMIT $3`, [channelId, safeAfter, safeLimit + 1]);
+    const hasMore = fresh.rows.length > safeLimit;
+    const messages = fresh.rows.slice(0, safeLimit).map(mapChangedRow);
+
+    let changed = [];
+    const sinceCursor = parseChangesCursor(since);
+    if (sinceCursor && safeAfter > 0) {
+        const result = await pool.query(`${MESSAGE_SELECT}
+            WHERE cm.channel_id = $1
+              AND cm.seq <= $2 AND cm.seq > $2 - ${CHANGES_WINDOW_SEQ}
+              AND cm.is_scheduled IS DISTINCT FROM TRUE
+              AND (cm.edited_at > $3::timestamp - ${CHANGES_OVERLAP}
+                OR cm.deleted_at > $3::timestamp - ${CHANGES_OVERLAP})
+            ORDER BY cm.seq ASC
+            LIMIT 500`, [channelId, safeAfter, sinceCursor]);
+        changed = result.rows.map(mapChangedRow);
+    }
+    return { messages, changed, cursor, hasMore };
+}
+
+/**
+ * The latest visible message of a channel, in the channel list's preview fields.
+ */
+async function getChannelPreview(channelId) {
+    const result = await pool.query(`
+        SELECT cm.created_at, cm.content, cm.content_type, cm.user_id, u.username, u.name AS display_name
+        FROM chat_messages cm
+        JOIN users u ON u.id = cm.user_id
+        WHERE cm.channel_id = $1 AND cm.deleted_at IS NULL AND cm.is_scheduled IS DISTINCT FROM TRUE
+        ORDER BY cm.seq DESC
+        LIMIT 1`, [channelId]);
+    const row = result.rows[0];
+    if (!row) {
+        return { lastMessageAt: null, lastMessageContent: null, lastMessageContentType: null, lastMessageUserId: null, lastMessageUsername: null, lastMessageDisplayName: null };
+    }
+    return {
+        lastMessageAt: row.created_at,
+        lastMessageContent: row.content,
+        lastMessageContentType: row.content_type || 'text',
+        lastMessageUserId: row.user_id,
+        lastMessageUsername: row.username,
+        lastMessageDisplayName: row.display_name || row.username
+    };
+}
+
+// --- Idempotent sends -------------------------------------------------------
+// A client may resend the same message (retry after a timeout, outbox drain after
+// reload, two tabs). One (channel, sender, client_message_id) must produce one row.
+// chat_messages may already hold duplicate client ids from before this guard, so the
+// guard is a transaction-scoped advisory lock plus a lookup, not a UNIQUE index.
+const CLIENT_MESSAGE_ID_MAX_LENGTH = 64; // chat_messages.client_message_id is VARCHAR(64)
+const CLIENT_MESSAGE_ID_PATTERN = /^[A-Za-z0-9_.:-]+$/;
+
+const FULL_MESSAGE_SQL = `
+    SELECT cm.*, u.username, u.name AS display_name,
+           (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url,
+           rm.content AS reply_content, ru.username AS reply_username
+    FROM chat_messages cm
+    JOIN users u ON u.id = cm.user_id
+    LEFT JOIN chat_messages rm ON rm.id = cm.reply_to AND rm.channel_id = cm.channel_id AND rm.deleted_at IS NULL AND rm.is_scheduled IS DISTINCT FROM TRUE
+    LEFT JOIN users ru ON ru.id = rm.user_id
+    WHERE cm.id = $1
+`;
+
+/**
+ * Returns the trimmed client id, null when absent, or throws a 400 error when it
+ * cannot be stored (too long or unexpected characters).
+ */
+function normalizeClientMessageId(value) {
+    if (value === undefined || value === null || value === '') return null;
+    if (typeof value !== 'string' && typeof value !== 'number') {
+        throw Object.assign(new Error('Invalid clientMessageId'), { statusCode: 400 });
+    }
+    const id = String(value).trim();
+    if (!id) return null;
+    if (id.length > CLIENT_MESSAGE_ID_MAX_LENGTH || !CLIENT_MESSAGE_ID_PATTERN.test(id)) {
+        throw Object.assign(new Error('Invalid clientMessageId'), { statusCode: 400 });
+    }
+    return id;
+}
+
+/** Serializes concurrent sends of one client id until the surrounding transaction ends. */
+async function lockClientMessageKey(client, channelId, userId, clientMessageId) {
+    if (!clientMessageId) return;
+    await client.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        ['chat-cmid:' + channelId + ':' + userId + ':' + clientMessageId]
+    );
+}
+
+async function findClientMessageRowId(db, channelId, userId, clientMessageId) {
+    if (!clientMessageId) return null;
+    const dup = await db.query(
+        `SELECT id FROM chat_messages
+         WHERE channel_id = $1 AND user_id = $2 AND client_message_id = $3
+         ORDER BY id LIMIT 1`,
+        [channelId, userId, clientMessageId]
+    );
+    return dup.rows[0]?.id ?? null;
+}
+
+async function loadFullMessage(db, messageId) {
+    const full = await db.query(FULL_MESSAGE_SQL, [messageId]);
+    return full.rows[0] ? mapMessageRow(full.rows[0]) : null;
+}
+
+/**
+ * The message this sender already stored under clientMessageId in the channel, or null.
+ * Lets a route answer a resend before rate limits and side effects.
+ */
+async function findExistingClientMessage(channelId, userId, clientMessageId, db = pool) {
+    const id = await findClientMessageRowId(db, channelId, userId, normalizeClientMessageId(clientMessageId));
+    return id ? loadFullMessage(db, id) : null;
+}
+
+/**
+ * An active manual chat block (chat_mutes) for the user in the channel, or null.
+ * Manual blocks come from admins and directors; automatic moderation is off.
+ */
+async function getActiveChatBlock(channelId, userId, db = pool) {
+    try {
+        const result = await db.query(
+            `SELECT muted_until, reason FROM chat_mutes
+             WHERE channel_id = $1 AND user_id = $2 AND muted_until > NOW()
+             ORDER BY muted_until DESC LIMIT 1`,
+            [channelId, userId]
+        );
+        const row = result.rows[0];
+        return row ? { mutedUntil: row.muted_until, reason: row.reason || null } : null;
+    } catch (err) {
+        if (err && err.code === '42P01') return null; // chat_mutes not migrated
+        throw err;
+    }
+}
+
 /**
  * Send a message in a channel. Uses transaction for seq atomicity.
+ * A repeated clientMessageId from the same sender returns the stored message
+ * with duplicate: true and writes nothing.
  */
 const CLIENT_MESSAGE_CONTENT_TYPES = new Set(['text', 'gif', 'sticker']);
 
-async function sendMessage(channelId, userId, { content, replyTo, clientMessageId, metadata, contentType }) {
+async function sendMessage(channelId, userId, options) {
+    const { content, replyTo, metadata, contentType } = options;
+    const clientMessageId = normalizeClientMessageId(options.clientMessageId);
     const storedContentType = CLIENT_MESSAGE_CONTENT_TYPES.has(contentType) ? contentType : 'text';
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
+
+        await lockClientMessageKey(client, channelId, userId, clientMessageId);
+        const existingId = await findClientMessageRowId(client, channelId, userId, clientMessageId);
+        if (existingId) {
+            await client.query('COMMIT');
+            return { message: await loadFullMessage(pool, existingId), mentionedUserIds: [], duplicate: true };
+        }
 
         if (replyTo != null) {
             const parent = await client.query(`SELECT id FROM chat_messages
                 WHERE id = $1 AND channel_id = $2 AND deleted_at IS NULL
                   AND (expires_at IS NULL OR expires_at > NOW())`, [replyTo, channelId]);
             if (parent.rows.length !== 1) throw Object.assign(new Error('Invalid channel reply'), { statusCode: 400 });
-        }
-
-        // Deduplication: check client_message_id
-        if (clientMessageId) {
-            const dup = await client.query(
-                'SELECT id FROM chat_messages WHERE client_message_id = $1 AND channel_id = $2',
-                [clientMessageId, channelId]
-            );
-            if (dup.rows.length > 0) {
-                await client.query('ROLLBACK');
-                const fullMsg = await pool.query(`
-                    SELECT cm.*, u.username, u.name AS display_name,
-                   (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url,
-                        rm.content AS reply_content, ru.username AS reply_username
-                    FROM chat_messages cm
-                    JOIN users u ON u.id = cm.user_id
-                    LEFT JOIN chat_messages rm ON rm.id = cm.reply_to AND rm.channel_id = cm.channel_id AND rm.deleted_at IS NULL AND rm.is_scheduled IS DISTINCT FROM TRUE
-                    LEFT JOIN users ru ON ru.id = rm.user_id
-                    WHERE cm.id = $1
-                `, [dup.rows[0].id]);
-                return { message: mapMessageRow(fullMsg.rows[0]), mentionedUserIds: [] };
-            }
         }
 
         // Get next seq (within transaction, UNIQUE constraint prevents dupes)
@@ -232,7 +413,7 @@ async function sendMessage(channelId, userId, { content, replyTo, clientMessageI
             INSERT INTO chat_messages (channel_id, user_id, seq, content, reply_to, client_message_id, metadata, content_type)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
             RETURNING *
-        `, [channelId, userId, seq, content, replyTo || null, clientMessageId || null, metadata ? JSON.stringify(metadata) : null, storedContentType]);
+        `, [channelId, userId, seq, content, replyTo || null, clientMessageId, metadata ? JSON.stringify(metadata) : null, storedContentType]);
         const msg = msgResult.rows[0];
 
         // Parse @mentions
@@ -265,30 +446,21 @@ async function sendMessage(channelId, userId, { content, replyTo, clientMessageI
         await client.query('COMMIT');
 
         // Fetch full message with user info for broadcast
-        const fullMsg = await pool.query(`
-            SELECT cm.*, u.username, u.name AS display_name,
-                   (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url,
-                rm.content AS reply_content, ru.username AS reply_username
-            FROM chat_messages cm
-            JOIN users u ON u.id = cm.user_id
-            LEFT JOIN chat_messages rm ON rm.id = cm.reply_to AND rm.channel_id = cm.channel_id AND rm.deleted_at IS NULL AND rm.is_scheduled IS DISTINCT FROM TRUE
-            LEFT JOIN users ru ON ru.id = rm.user_id
-            WHERE cm.id = $1
-        `, [msg.id]);
+        const message = await loadFullMessage(pool, msg.id);
 
         // Invalidate channel cache for all members
         invalidateChannelsCache();
 
         return {
-            message: mapMessageRow(fullMsg.rows[0]),
+            message,
             mentionedUserIds
         };
     } catch (err) {
         await client.query('ROLLBACK');
-        // Retry once on unique violation (seq race condition)
+        // Retry once on unique violation (seq race condition); keep every field.
         if (err.code === '23505' && err.constraint === 'chat_messages_channel_id_seq_key') {
             log.warn('Seq collision, retrying sendMessage');
-            return sendMessage(channelId, userId, { content, replyTo, clientMessageId });
+            return sendMessage(channelId, userId, { ...options, clientMessageId });
         }
         throw err;
     } finally {
@@ -299,19 +471,27 @@ async function sendMessage(channelId, userId, { content, replyTo, clientMessageI
 /**
  * Send a file message to a channel.
  */
-async function sendFileMessage(channelId, userId, content, contentType, metadata) {
+async function sendFileMessage(channelId, userId, content, contentType, metadata, options = {}) {
+    const clientMessageId = normalizeClientMessageId(options && options.clientMessageId);
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
+
+        await lockClientMessageKey(client, channelId, userId, clientMessageId);
+        const existingId = await findClientMessageRowId(client, channelId, userId, clientMessageId);
+        if (existingId) {
+            await client.query('COMMIT');
+            return { message: await loadFullMessage(pool, existingId), mentionedUserIds: [], duplicate: true };
+        }
 
         const seqResult = await client.query('SELECT next_chat_seq($1) AS seq', [channelId]);
         const seq = seqResult.rows[0].seq;
 
         const msgResult = await client.query(`
-            INSERT INTO chat_messages (channel_id, user_id, seq, content, content_type, metadata)
-            VALUES ($1, $2, $3, $4, $5, $6)
+            INSERT INTO chat_messages (channel_id, user_id, seq, content, content_type, metadata, client_message_id)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
             RETURNING *
-        `, [channelId, userId, seq, content, contentType, JSON.stringify(metadata)]);
+        `, [channelId, userId, seq, content, contentType, JSON.stringify(metadata), clientMessageId]);
         const msg = msgResult.rows[0];
 
         // Update sender's last_read_seq
@@ -337,7 +517,7 @@ async function sendFileMessage(channelId, userId, content, contentType, metadata
     } catch (err) {
         await client.query('ROLLBACK');
         if (err.code === '23505' && err.constraint === 'chat_messages_channel_id_seq_key') {
-            return sendFileMessage(channelId, userId, content, contentType, metadata);
+            return sendFileMessage(channelId, userId, content, contentType, metadata, options);
         }
         throw err;
     } finally {
@@ -351,19 +531,27 @@ async function sendFileMessage(channelId, userId, content, contentType, metadata
 async function sendFileMessageWithUpload(channelId, userId, content, contentType, metadata, upload = {}, {
     database = pool, authorize
 } = {}) {
+    const clientMessageId = normalizeClientMessageId(upload && upload.clientMessageId);
     const client = await database.connect();
     try {
         await client.query('BEGIN');
 
         if (authorize) await authorize(client);
+        await lockClientMessageKey(client, channelId, userId, clientMessageId);
+        const existingId = await findClientMessageRowId(client, channelId, userId, clientMessageId);
+        if (existingId) {
+            await client.query('COMMIT');
+            return { message: await loadFullMessage(client, existingId), mentionedUserIds: [], storage: null, duplicate: true };
+        }
+
         const seqResult = await client.query('SELECT next_chat_seq($1) AS seq', [channelId]);
         const seq = seqResult.rows[0].seq;
 
         const msgResult = await client.query(`
-            INSERT INTO chat_messages (channel_id, user_id, seq, content, content_type, metadata)
-            VALUES ($1, $2, $3, $4, $5, $6)
+            INSERT INTO chat_messages (channel_id, user_id, seq, content, content_type, metadata, client_message_id)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
             RETURNING *
-        `, [channelId, userId, seq, content, contentType, JSON.stringify(metadata)]);
+        `, [channelId, userId, seq, content, contentType, JSON.stringify(metadata), clientMessageId]);
         const msg = msgResult.rows[0];
 
         let stored = upload.storage || null;
@@ -454,6 +642,26 @@ async function getReadReceipts(channelId) {
 }
 
 /**
+ * Members of a channel with their read position, for the «Хто прочитав» list of one message.
+ * The author is never listed; the caller decides who may see the answer.
+ */
+async function getMessageReaders(channelId, authorId) {
+    const result = await pool.query(
+        `SELECT m.user_id, m.last_read_seq, u.username, u.name AS display_name
+         FROM chat_channel_members m
+         JOIN users u ON u.id = m.user_id
+         WHERE m.channel_id = $1 AND m.user_id <> $2`,
+        [channelId, authorId]
+    );
+    return result.rows.map(r => ({
+        userId: r.user_id,
+        username: r.username,
+        displayName: r.display_name || r.username,
+        lastReadSeq: Number(r.last_read_seq) || 0
+    }));
+}
+
+/**
  * Add a reaction to a message.
  */
 async function addReaction(messageId, userId, emoji) {
@@ -494,7 +702,7 @@ async function getMessageReactions(messageId) {
 async function getUnreadCounts(userId, allowedChannelIds = null) {
     const result = await pool.query(`
         SELECT m.channel_id, COALESCE(c.is_dm, false) AS is_dm, COALESCE(m.muted, false) AS muted,
-            GREATEST(COALESCE((SELECT MAX(seq) FROM chat_messages WHERE channel_id = m.channel_id AND is_scheduled IS DISTINCT FROM TRUE), 0) - COALESCE(m.last_read_seq, 0), 0) AS unread_count
+            ${unreadCountSql('m', '$1')} AS unread_count
         FROM chat_channel_members m
         JOIN chat_channels c ON c.id = m.channel_id
         WHERE m.user_id = $1
@@ -744,6 +952,7 @@ async function editMessage(messageId, userId, newContent) {
     const result = await pool.query(`
         UPDATE chat_messages SET content = $1, edited_at = NOW()
         WHERE id = $2 AND user_id = $3 AND deleted_at IS NULL
+          AND COALESCE(content_type, 'text') NOT IN ('gif', 'sticker')
         RETURNING *
     `, [newContent, messageId, userId]);
     if (result.rows.length === 0) return null;
@@ -1267,6 +1476,9 @@ async function createBookingChannel(bookingId, bookingDate, memberIds) {
 module.exports = {
     getChannels,
     getChannelMessages,
+    getChannelChanges,
+    getChannelPreview,
+    parseChangesCursor,
     sendMessage,
     invalidateChannelsCache,
     markAsRead,
@@ -1305,8 +1517,13 @@ module.exports = {
     findChannelByEntity,
     createBookingChannel,
     getReadReceipts,
+    getMessageReaders,
     sendFileMessage,
     sendFileMessageWithUpload,
+    normalizeClientMessageId,
+    lockClientMessageKey,
+    findExistingClientMessage,
+    getActiveChatBlock,
     updateActivityStats,
     getChatActivityStats,
     getChatActivityLeaderboard

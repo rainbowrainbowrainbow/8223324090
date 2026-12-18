@@ -428,6 +428,7 @@ body.dark-mode {
 .chat-header-info {
     flex: 1;
     min-width: 0;
+    overflow: hidden;
 }
 
 .chat-header-name {
@@ -456,8 +457,29 @@ body.dark-mode {
 
 .chat-more-wrapper {
     position: relative;
+    display: block;
+}
+
+/* Secondary header actions (alerts, wallpaper, sound, settings) live only under «Ще»,
+   at every width. Summary and statistics are not offered until they are ready. */
+.chat-header-secondary {
     display: none;
 }
+
+/* DM and channel headers differ: pinned + members are for channels, profile is for DMs. */
+.chat-header:not([data-chat-kind="dm"]) [data-kind-only="dm"],
+.chat-header:not([data-chat-kind="channel"]) [data-kind-only="channel"] {
+    display: none;
+}
+
+/* 44x44 touch targets in the header; long names shrink with an ellipsis instead of
+   pushing the buttons off a 360px screen. */
+.chat-header .chat-header-action-btn,
+.chat-header .chat-header-toggle {
+    width: 44px;
+    height: 44px;
+}
+
 
 .chat-more-menu {
     position: absolute;
@@ -478,7 +500,7 @@ body.dark-mode {
 }
 
 .chat-more-menu button {
-    min-height: 40px;
+    min-height: 44px;
     padding: 0 var(--space-md);
     border: none;
     border-radius: var(--radius-xs);
@@ -847,6 +869,64 @@ body.dark-mode .chat-bubble-username.role-cashier {
     cursor: not-allowed;
 }
 
+/* «+» menu: stickers, GIF and delayed send live here so the composer stays one row. */
+.chat-plus-wrap {
+    position: relative;
+    flex-shrink: 0;
+}
+
+.chat-plus-btn[aria-expanded="true"] {
+    background: var(--chat-accent-soft);
+    color: var(--chat-accent-strong);
+}
+
+.chat-plus-menu {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 8px);
+    z-index: 70;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 220px;
+    max-width: calc(100vw - 24px);
+    padding: 6px;
+    border: 1px solid var(--chat-border);
+    border-radius: var(--radius-md);
+    background: var(--chat-surface);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+}
+
+.chat-plus-menu[hidden] {
+    display: none;
+}
+
+.chat-plus-menu .chat-input-icon-btn,
+.chat-plus-menu .chat-schedule-btn {
+    width: 100%;
+    height: 44px;
+    justify-content: flex-start;
+    gap: 12px;
+    padding: 0 12px;
+    color: var(--chat-text);
+    font: inherit;
+    font-size: 14px;
+    text-align: left;
+}
+
+.chat-plus-menu .chat-input-icon-btn svg,
+.chat-plus-menu .chat-schedule-btn svg,
+.chat-plus-menu .chat-gif-label {
+    flex: 0 0 20px;
+    width: 20px;
+    text-align: center;
+}
+
+.chat-plus-label {
+    min-width: 0;
+    white-space: nowrap;
+}
+
 .chat-gif-label {
     font-size: 11px;
     font-weight: 800;
@@ -935,16 +1015,6 @@ body.dark-mode .chat-bubble-username.role-cashier {
     object-fit: contain;
 }
 
-@media (max-width:1024px) {
-    .chat-header-secondary {
-        display: none;
-    }
-
-    .chat-more-wrapper {
-        display: block;
-    }
-}
-
 @media (max-width:768px) {
     .chat-layout {
         grid-template-columns: minmax(0, 1fr);
@@ -1021,33 +1091,59 @@ body.dark-mode .chat-bubble-username.role-cashier {
         gap: 0;
     }
 
+    /* One row on phones: «+», attach, emoji, text, voice, send. */
     .chat-input-row {
-        flex-wrap: wrap;
-        row-gap: var(--space-xs);
+        flex-wrap: nowrap;
+        gap: 2px;
         padding: var(--space-xs) var(--space-sm);
     }
 
     .chat-input-row .chat-input {
-        order: 1;
-        flex: 1 1 calc(100% - 48px);
+        flex: 1 1 0;
+        min-width: 0;
     }
 
-    .chat-input-row .chat-send-btn {
-        order: 2;
+    .chat-input-row > .chat-input-icon-btn,
+    .chat-plus-wrap > .chat-input-icon-btn,
+    .chat-input-row .chat-voice-btn {
+        width: 36px;
+        height: 40px;
     }
 
-    .chat-input-row .chat-input-icon-btn,
-    .chat-input-row .chat-voice-btn,
-    .chat-input-row .chat-schedule-btn,
-    .chat-input-row .chat-voice-recording {
-        order: 3;
+    .chat-plus-menu .chat-input-icon-btn,
+    .chat-plus-menu .chat-schedule-btn {
+        height: 48px;
     }
 
-    .chat-input-icon-btn,
-    .chat-voice-btn,
-    .chat-schedule-btn {
-        width: 40px;
-        height: 36px;
+    /* While recording, the timer and its buttons take the place of the text box. */
+    .chat-input-row:has(.chat-voice-recording[style*="flex"]) .chat-input {
+        display: none;
+    }
+}
+
+/* Narrow phones: the microphone and send share one slot (like in Telegram). The microphone shows while
+   the box is empty, send shows once there is text or a pending attachment. Touch targets stay 44px. */
+@media (max-width:480px) {
+    .chat-input-area:not(:has(#chatFilePreview:not([style*="none"]))) .chat-input-row:has(#chatInput:placeholder-shown) .chat-send-btn {
+        display: none;
+    }
+
+    .chat-input-row:has(#chatInput:not(:placeholder-shown)) .chat-voice-btn,
+    .chat-input-area:has(#chatFilePreview:not([style*="none"])) .chat-voice-btn {
+        display: none;
+    }
+}
+
+@media (max-width:380px) {
+    .chat-input-row > .chat-input-icon-btn,
+    .chat-plus-wrap > .chat-input-icon-btn,
+    .chat-input-row .chat-voice-btn {
+        width: 32px;
+    }
+
+    .chat-input-row .chat-input {
+        padding-left: 10px;
+        padding-right: 10px;
     }
 }
 
@@ -1639,6 +1735,21 @@ body.dark-mode .chat-dialog-hint {
 
 .chat-forward-item:hover {
     background: rgba(16,185,129,0.12);
+}
+
+.chat-forward-item {
+    min-height: 44px;
+    overflow-wrap: anywhere;
+}
+
+.chat-forward-item .chat-forward-verb {
+    color: var(--gray-500, #6b7280);
+    font-size: 12px;
+}
+
+.chat-forward-item:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
 }
 
 .chat-bookmark-toast {
@@ -2982,8 +3093,8 @@ body.dark-mode .chat-dialog-hint {
 }
 
 .chat-info-panel-close {
-    width: 28px;
-    height: 28px;
+    width: 44px;
+    height: 44px;
     border: none;
     background: none;
     border-radius: 6px;
@@ -4097,6 +4208,54 @@ body.dark-mode .guardian-system-msg .chat-system-text {
     height: 1px;
     background: var(--primary);
     opacity: 0.5;
+}
+
+.chat-unread-divider-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--primary);
+    white-space: nowrap;
+}
+
+/* "↓ Нові (N)": new messages arrived while the person reads above. */
+.chat-new-messages-pill {
+    position: absolute;
+    bottom: 80px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 6;
+    min-height: 36px;
+    padding: 6px 16px;
+    border: none;
+    border-radius: 18px;
+    background: var(--primary);
+    color: var(--white);
+    font-size: 13px;
+    font-weight: 600;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.15);
+    cursor: pointer;
+}
+
+.chat-new-messages-pill[hidden] {
+    display: none;
+}
+
+.chat-new-messages-pill:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+.chat-offline-banner {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    margin: 0 0 8px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: var(--gray-100);
+    color: var(--gray-600);
+    font-size: 13px;
+    text-align: center;
 }
 
 .chat-lightbox-overlay {
@@ -5610,6 +5769,27 @@ body.dark-mode .chat-gif-search {
     pointer-events: none;
 }
 
+.chat-failed-bar {
+    flex-wrap: wrap;
+}
+
+.chat-failed-text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* Send state under an outbox bubble (pilot users only) */
+.chat-send-state {
+    margin-top: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--chat-text-muted);
+}
+
+.chat-send-state.is-sent {
+    color: var(--success, #16a34a);
+}
+
 /* Video messages: a tap-to-play card, then the native player */
 .chat-video-attachment {
     position: relative;
@@ -5677,3 +5857,50 @@ body.dark-mode .chat-gif-search {
     top: 8px;
     bottom: auto;
 }
+
+/* Pinned messages panel: each row jumps to the message, a separate button unpins. */
+.chat-pinned-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.chat-pinned-item { border: 1px solid var(--gray-100); border-radius: var(--radius-sm, 10px); overflow: hidden; background: var(--white); }
+.chat-pinned-jump {
+    display: flex; flex-direction: column; gap: 2px; width: 100%; min-height: 44px;
+    padding: 10px 12px; border: 0; background: transparent; color: inherit; font: inherit;
+    text-align: left; cursor: pointer;
+}
+.chat-pinned-jump:hover { background: var(--gray-50, rgba(0,0,0,.04)); }
+.chat-pinned-author { font-size: 12px; font-weight: 600; color: var(--gray-800); }
+.chat-pinned-date { font-weight: 400; color: var(--gray-400); font-size: 11px; }
+.chat-pinned-text { font-size: 13px; line-height: 1.4; color: var(--gray-600); overflow-wrap: anywhere; }
+.chat-pinned-unpin {
+    display: block; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-top: 1px solid var(--gray-100);
+    background: transparent; color: var(--danger, #dc2626); font: inherit; font-size: 12px; text-align: left; cursor: pointer;
+}
+.chat-pinned-unpin:hover { background: rgba(220, 38, 38, .06); }
+.chat-pinned-jump:focus-visible, .chat-pinned-unpin:focus-visible { outline: 2px solid var(--primary, #2563eb); outline-offset: -2px; }
+.chat-pinned-empty { padding: 24px 16px; text-align: center; color: var(--gray-400); font-size: 13px; }
+.chat-pinned-error { color: var(--danger, #dc2626); }
+
+/* «Хто прочитав» list (channels, author and management only) */
+.chat-readers { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.chat-readers-title { margin: 8px 0 2px; font-size: 13px; font-weight: 700; color: var(--gray-600, #4b5563); }
+.chat-readers-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.chat-readers-item { padding: 8px 10px; border-radius: 8px; background: rgba(0,0,0,0.03); font-size: 14px; overflow-wrap: anywhere; }
+.chat-message.own .chat-read-check.read { cursor: pointer; }
+
+.chat-info-panel--solo .chat-info-tabs {
+    display: none;
+}
+
+/* Stream D: KPI reminder card action */
+.chat-task-reminder { margin-top: 8px; }
+.chat-task-reminder-open {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 16px;
+    border-radius: 10px;
+    background: var(--primary, #6366f1);
+    color: #fff;
+    font-weight: 600;
+    text-decoration: none;
+}
+.chat-task-reminder-open:focus-visible { outline: 2px solid var(--primary, #6366f1); outline-offset: 2px; }

@@ -9,15 +9,17 @@ const chat = require('../services/chatService');
 const { broadcastToChannel, sendToUser } = require('../services/websocket');
 const {
     prepareChatUploadBlob,
+    readChatUploadBlobByPath,
     validateChatUploadFile,
     buildChatUploadBlobFallbackHandler,
     MAX_CHAT_VIDEO_UPLOAD_BYTES
 } = require('../services/chatUploadStorage');
 const { processMessage: processBotMessage } = require('../services/chat-bot');
-const guardian = require('../services/guardian');
+const { getChatFeatures } = require('../config/chatPilot');
 const linkPreview = require('../services/linkPreview');
 const { buildStickerPackList } = require('../services/chatStickerPacks');
 const { resolveClientMessageContentType } = require('../services/chatMessageContentType');
+const { resolveCatalogMessage } = require('../services/chatMediaCatalog');
 const { createLogger } = require('../utils/logger');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const dashboardAssistant = require('../services/dashboardAssistant');
@@ -32,6 +34,8 @@ const { resolveCapability } = require('../services/accountAccessPolicy');
 const { requireAction, authenticateToken } = require('../middleware/auth');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
 const { listChannelSubstitutions } = require('../services/staffSubstitutionChannelReadModel');
+const { describeChatMessageTask } = require('../services/chatMessageTask');
+const { DEFAULT_BUSINESS_CONTEXT } = require('../services/businessContext');
 const { positiveId, canReadParkChatBooking, canReadParkChatChannel, loadReadableParkChatChannelIds, requireParkChatUpload, projectParkChatResponse } = require('../services/parkChatAccess');
 const { requireParkWorkModule, loadParkWorkParticipantIds, loadParkWorkParticipants } = require('../services/parkWorkModuleAccess');
 
@@ -117,68 +121,9 @@ const _chatRateLimitCleanup = setInterval(() => {
 }, 300000);
 if (_chatRateLimitCleanup.unref) _chatRateLimitCleanup.unref();
 
-// Auto-generate VAPID keys if not set
-let _vapidReady = false;
-try {
-    const webpush = require('web-push');
-    if (!process.env.VAPID_PUBLIC_KEY || !process.env.VAPID_PRIVATE_KEY) {
-        const vapidKeys = webpush.generateVAPIDKeys();
-        process.env.VAPID_PUBLIC_KEY = vapidKeys.publicKey;
-        process.env.VAPID_PRIVATE_KEY = vapidKeys.privateKey;
-        log.info('VAPID keys auto-generated (set VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY env vars for persistence)');
-    }
-    webpush.setVapidDetails(
-        'mailto:' + (process.env.VAPID_EMAIL || 'admin@eventgenix.com'),
-        process.env.VAPID_PUBLIC_KEY,
-        process.env.VAPID_PRIVATE_KEY
-    );
-    _vapidReady = true;
-} catch (err) {
-    log.warn('web-push init failed:', err.message);
-}
-
-// Push notification helper (fire-and-forget)
-async function sendPushToChannel(channelId, senderUserId, title, body) {
-    if (!_vapidReady) return;
-    try {
-        const webpush = require('web-push');
-
-        const pool = require('../db').pool;
-        // Get push subscriptions for channel members (excluding sender and members who muted the channel)
-        const subs = await pool.query(`
-            SELECT ps.endpoint, ps.p256dh, ps.auth, ps.user_id
-            FROM push_subscriptions ps
-            JOIN chat_channel_members ccm ON ccm.user_id = ps.user_id
-            WHERE ccm.channel_id = $1 AND ps.user_id != $2 AND ccm.muted IS NOT TRUE
-        `, [channelId, senderUserId]);
-        const recipients = await loadParkWorkParticipants(pool, 'chat');
-
-        const payload = JSON.stringify({
-            title: title,
-            body: body.length > 100 ? body.slice(0, 100) + '…' : body,
-            tag: 'chat-' + channelId,
-            url: '/chat.html',
-            channelId: channelId
-        });
-
-        for (const sub of subs.rows) {
-            const recipient = recipients.get(Number(sub.user_id));
-            if (!recipient || !await canReadParkChatChannel(pool, recipient, channelId)) continue;
-            webpush.sendNotification({
-                endpoint: sub.endpoint,
-                keys: { p256dh: sub.p256dh, auth: sub.auth }
-            }, payload).catch(() => {
-                // Remove stale subscriptions
-                pool.query('DELETE FROM push_subscriptions WHERE endpoint = $1', [sub.endpoint]).catch(() => {});
-            });
-        }
-    } catch (err) {
-        // web-push not installed or VAPID not configured — skip silently
-        if (err.code !== 'MODULE_NOT_FOUND') {
-            log.error('Push notification error', err);
-        }
-    }
-}
+// Web Push (VAPID setup and privacy-safe payloads) lives in services/chatPush.js.
+const { sendPushToChannel, initChatPush } = require('../services/chatPush');
+initChatPush();
 
 // File upload config
 const chatUpload = multer({
@@ -307,6 +252,46 @@ async function requireChannelMemberOrRespond(channelId, userId, res) {
         return false;
     }
     return true;
+}
+
+// Manual chat blocks (chat_mutes rows written by admins and directors) still apply.
+// Automatic moderation (guardian text checks, auto-mutes) is off for every send path.
+function formatChatBlockUntil(value) {
+    try {
+        return new Date(value).toLocaleTimeString('uk-UA', { timeZone: 'Europe/Kyiv', hour: '2-digit', minute: '2-digit' });
+    } catch (_) {
+        return '';
+    }
+}
+
+async function respondIfChatBlocked(channelId, userId, res) {
+    if (typeof chat.getActiveChatBlock !== 'function') return false;
+    const block = await chat.getActiveChatBlock(channelId, userId);
+    if (!block) return false;
+    const until = formatChatBlockUntil(block.mutedUntil);
+    res.status(403).json({
+        error: 'Вас тимчасово обмежено в цьому чаті' + (until ? ' до ' + until : '') + '.',
+        code: 'chat_muted',
+        mutedUntil: block.mutedUntil
+    });
+    return true;
+}
+
+// Validates a client message key; answers 400 and returns undefined when it is unusable.
+function readClientMessageId(value, res) {
+    try {
+        return typeof chat.normalizeClientMessageId === 'function'
+            ? chat.normalizeClientMessageId(value)
+            : (value ? String(value) : null);
+    } catch (err) {
+        res.status(400).json({ error: 'Invalid clientMessageId', code: 'invalid_client_message_id' });
+        return undefined;
+    }
+}
+
+async function findDuplicateClientMessage(channelId, userId, clientMessageId) {
+    if (!clientMessageId || typeof chat.findExistingClientMessage !== 'function') return null;
+    return chat.findExistingClientMessage(channelId, userId, clientMessageId);
 }
 
 // AC-19: channel membership and channel settings are managed by holders of
@@ -562,6 +547,11 @@ router.get('/channels/:id/messages', async (req, res) => {
     }
 });
 
+// GET /api/chat/features — chat behaviour flags for the signed-in user (config/chatPilot.js)
+router.get('/features', (req, res) => {
+    res.json(getChatFeatures(req.user));
+});
+
 // POST /api/chat/channels/:id/messages — send message
 router.post('/channels/:id/messages', async (req, res) => {
     try {
@@ -569,30 +559,51 @@ router.post('/channels/:id/messages', async (req, res) => {
         const channelId = parseInt(req.params.id, 10);
         if (isNaN(channelId)) return res.status(400).json({ error: 'Invalid channel ID' });
 
-        const { content, replyTo, clientMessageId, metadata } = req.body;
+        const { replyTo, clientMessageId } = req.body;
+        let { content, metadata } = req.body;
         if (metadata !== undefined && metadata !== null && (typeof metadata !== 'object' || Array.isArray(metadata)
-            || Object.hasOwn(metadata, 'file') || Object.hasOwn(metadata, 'bookingPreview'))) {
+            || Object.hasOwn(metadata, 'file') || Object.hasOwn(metadata, 'bookingPreview')
+            || Object.hasOwn(metadata, 'catalogMedia'))) {
             return res.status(400).json({ error: 'Attachment and booking metadata are server-owned' });
         }
-        if (!content || !content.trim()) {
+        // Built-in sticker/GIF: the client names a catalog ID, the server decides the rest.
+        const catalogMediaId = req.body.catalogMediaId;
+        let catalogContentType = null;
+        if (catalogMediaId !== undefined && catalogMediaId !== null) {
+            const catalogMessage = resolveCatalogMessage(req.body.contentType, catalogMediaId);
+            if (!catalogMessage.ok) return res.status(400).json({ error: catalogMessage.error });
+            content = catalogMessage.content;
+            metadata = { ...(metadata || {}), catalogMedia: catalogMessage.catalogMedia };
+            catalogContentType = catalogMessage.contentType;
+        }
+        if (!content || typeof content !== 'string' || !content.trim()) {
             return res.status(400).json({ error: 'Message content is required' });
         }
         if (content.length > 4000) {
             return res.status(400).json({ error: 'Message too long (max 4000 chars)' });
         }
-        const contentType = resolveClientMessageContentType(req.body.contentType, content.trim());
+        // For everyone: a new sticker is a catalog ID or an emoji, never an outside image link.
+        // GIPHY GIF links stay valid for old clients; old messages keep rendering as stored.
+        const contentType = catalogContentType
+            || resolveClientMessageContentType(req.body.contentType, content.trim(), { allowExternalSticker: false });
         if (!contentType) {
             return res.status(400).json({ error: 'Invalid GIF or sticker content' });
         }
+        const clientKey = readClientMessageId(clientMessageId, res);
+        if (clientKey === undefined) return;
+
+        if (!await canReadParkChatChannel(require('../db').pool, req.user, channelId)) {
+            return res.status(403).json({ error: 'Not a member of this channel' });
+        }
+
+        // A resend of a stored message is answered before rate limits and side effects.
+        const existing = await findDuplicateClientMessage(channelId, userId, clientKey);
+        if (existing) return res.status(200).json(existing);
 
         // Rate limiting
         const rateLimitMsg = _checkChatRateLimit(userId, channelId);
         if (rateLimitMsg) {
-            return res.status(429).json({ error: rateLimitMsg });
-        }
-
-        if (!await canReadParkChatChannel(require('../db').pool, req.user, channelId)) {
-            return res.status(403).json({ error: 'Not a member of this channel' });
+            return res.status(429).json({ error: rateLimitMsg, code: 'rate_limited' });
         }
 
         if (replyTo != null) {
@@ -612,26 +623,17 @@ router.post('/channels/:id/messages', async (req, res) => {
             }
         }
 
-        // Guardian: pre-check BEFORE saving (mute + keyword + LLM profanity)
-        const username = req.user.username || req.user.name || 'unknown';
-        const preCheck = await guardian.preCheckMessage({
-            channelId,
-            userId,
-            username,
-            content: content.trim()
-        });
-        if (preCheck.blocked) {
-            const guardianMessage = preCheck.publicMessage || preCheck.message;
-            return res.status(403).json({ error: guardianMessage || '🛡️ Повідомлення заблоковано.' });
-        }
+        if (await respondIfChatBlocked(channelId, userId, res)) return;
 
-        const { message, mentionedUserIds } = await chat.sendMessage(channelId, userId, {
+        const { message, mentionedUserIds, duplicate } = await chat.sendMessage(channelId, userId, {
             content: content.trim(),
             replyTo: replyTo || null,
-            clientMessageId: clientMessageId || null,
+            clientMessageId: clientKey,
             metadata: metadata || null,
             contentType
         });
+        // A concurrent request stored this key first: same answer, no second broadcast.
+        if (duplicate) return res.status(200).json(message);
 
         // Track activity stats (fire-and-forget)
         chat.updateActivityStats(userId, 'messages_sent').catch(() => {});
@@ -695,11 +697,6 @@ router.post('/channels/:id/messages', async (req, res) => {
             log.error('Bot processing error', err);
         });
 
-        // Guardian background processing (mask sensitive data, detect conflicts)
-        guardian.processMessage(message).catch(err => {
-            log.error('Guardian processing error', err);
-        });
-
         // Link preview processing (fire-and-forget — sends WS update when ready)
         linkPreview.processMessageLinks(message.id, content).then(ogData => {
             if (ogData) {
@@ -715,6 +712,7 @@ router.post('/channels/:id/messages', async (req, res) => {
 
         res.status(201).json(message);
     } catch (err) {
+        if (err && err.statusCode === 400) return res.status(400).json({ error: err.message });
         log.error('Error sending message', err);
         res.status(500).json({ error: 'Internal server error' });
     }
@@ -728,6 +726,12 @@ router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, asyn
         if (isNaN(channelId) || !req.file) {
             return res.status(400).json({ error: 'Invalid channel ID or missing file' });
         }
+
+        const clientKey = readClientMessageId(req.body.clientMessageId, res);
+        if (clientKey === undefined) return;
+        const existing = await findDuplicateClientMessage(channelId, userId, clientKey);
+        if (existing) return res.status(200).json(existing);
+        if (await respondIfChatBlocked(channelId, userId, res)) return;
 
         const file = req.file;
         const stored = prepareChatUploadBlob(file, { channelId });
@@ -758,8 +762,11 @@ router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, asyn
         const sendFile = typeof chat.sendFileMessageWithUpload === 'function'
             ? chat.sendFileMessageWithUpload.bind(chat)
             : chat.sendFileMessage.bind(chat);
-        const result = await sendFile(channelId, userId, content, contentType, metadata, { file, storage: stored });
+        const result = await sendFile(channelId, userId, content, contentType, metadata, {
+            file, storage: stored, clientMessageId: clientKey
+        });
         const { message, mentionedUserIds } = result;
+        if (result.duplicate) return res.status(200).json(message);
 
         broadcastToChannel(channelId, 'chat:message', { channelId, message });
 
@@ -777,6 +784,134 @@ router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, asyn
             return res.status(err.statusCode).json({ error: err.message });
         }
         log.error('Error uploading file', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// POST /api/chat/messages/:id/forward — forward a file message into another channel.
+// The file is copied into a new upload blob owned by the new message: access to an upload follows
+// the message that holds it, so a bare reference to the source file would stay unreadable for
+// members of the target channel who are not in the source channel.
+router.post('/messages/:id/forward', async (req, res) => {
+    try {
+        const userId = getCurrentUserId(req);
+        const messageId = parseInt(req.params.id, 10);
+        const targetChannelId = positiveId(req.body && req.body.channelId);
+        if (isNaN(messageId) || !targetChannelId) {
+            return res.status(400).json({ error: 'Invalid message or channel ID' });
+        }
+        const source = await getMessageForChannelMember(messageId, userId, res);
+        if (!source) return;
+        const sourceFile = source.metadata && source.metadata.file;
+        if (!sourceFile || typeof sourceFile !== 'object') {
+            return res.status(400).json({ error: 'Only file messages can be forwarded here', code: 'not_a_file_message' });
+        }
+        if (Number(source.channel_id) === targetChannelId) {
+            return res.status(400).json({ error: 'Choose another channel' });
+        }
+        const clientKey = readClientMessageId(req.body.clientMessageId, res);
+        if (clientKey === undefined) return;
+
+        const pool = require('../db').pool;
+        if (!await canReadParkChatChannel(pool, req.user, targetChannelId)) {
+            return res.status(403).json({ error: 'Not a member of this channel' });
+        }
+        const existing = await findDuplicateClientMessage(targetChannelId, userId, clientKey);
+        if (existing) return res.status(200).json(existing);
+        if (await respondIfChatBlocked(targetChannelId, userId, res)) return;
+
+        const announce = await pool.query('SELECT is_announce FROM chat_channels WHERE id = $1', [targetChannelId]);
+        if (announce.rows[0]?.is_announce === true && !canPostChatAnnouncements(req.user)) {
+            return res.status(403).json({ error: '📢 Цей канал тільки для оголошень. Тільки адміністратори можуть писати.' });
+        }
+
+        // The blob must belong to the very message being forwarded; metadata alone proves nothing.
+        const blob = await readChatUploadBlobByPath(pool, sourceFile.storageKey || sourceFile.storagePath || sourceFile.url || '');
+        if (!blob || Number(blob.message_id) !== Number(source.id) || Number(blob.channel_id) !== Number(source.channel_id)) {
+            return res.status(409).json({ error: 'Цей файл більше не можна переслати', code: 'file_not_forwardable' });
+        }
+        const rateLimitMsg = _checkChatRateLimit(userId, targetChannelId);
+        if (rateLimitMsg) return res.status(429).json({ error: rateLimitMsg, code: 'rate_limited' });
+
+        const upload = {
+            buffer: blob.data,
+            originalname: blob.original_name,
+            mimetype: blob.content_type,
+            size: Number(blob.file_size) || (blob.data ? blob.data.length : 0)
+        };
+        const stored = prepareChatUploadBlob(upload, { channelId: targetChannelId });
+        const duration = parseInt(sourceFile.duration, 10) || 0;
+        const forwardedBy = {
+            fromChannelId: Number(source.channel_id),
+            fromMessageId: Number(source.id)
+        };
+        const fromMeta = req.body.forwarded && typeof req.body.forwarded === 'object' ? req.body.forwarded : {};
+        ['fromChannelName', 'fromUsername'].forEach(key => {
+            if (typeof fromMeta[key] === 'string') forwardedBy[key] = fromMeta[key].slice(0, 120);
+        });
+        const metadata = {
+            file: {
+                url: stored.publicUrl,
+                name: upload.originalname,
+                size: upload.size,
+                mimeType: stored.contentType || upload.mimetype,
+                type: stored.kind,
+                duration,
+                storageProvider: stored.provider,
+                storageBucket: stored.bucket,
+                storageKey: stored.key,
+                storagePath: stored.path,
+                storageUrl: stored.publicUrl
+            },
+            duration,
+            forwarded: forwardedBy
+        };
+        const caption = typeof source.content === 'string' ? source.content : '';
+        const content = caption || (stored.kind === 'image' ? '📷 Фото' : stored.kind === 'video' ? '🎬 Відео' : '📎 ' + upload.originalname);
+        const sendFile = typeof chat.sendFileMessageWithUpload === 'function'
+            ? chat.sendFileMessageWithUpload.bind(chat)
+            : chat.sendFileMessage.bind(chat);
+        const result = await sendFile(targetChannelId, userId, content, stored.kind, metadata, {
+            file: upload, storage: stored, clientMessageId: clientKey
+        });
+        if (result.duplicate) return res.status(200).json(result.message);
+        broadcastToChannel(targetChannelId, 'chat:message', { channelId: targetChannelId, message: result.message });
+        res.status(201).json(result.message);
+    } catch (err) {
+        if (err && (err.statusCode === 400 || err.statusCode === 413)) {
+            return res.status(err.statusCode).json({ error: err.message });
+        }
+        log.error('Error forwarding file message', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// GET /api/chat/messages/:id/readers — «Хто прочитав». Only the author of the message and users
+// with the existing message-moderation capability may see it; everyone else gets 403.
+router.get('/messages/:id/readers', async (req, res) => {
+    try {
+        const userId = getCurrentUserId(req);
+        const messageId = parseInt(req.params.id, 10);
+        if (isNaN(messageId)) return res.status(400).json({ error: 'Invalid message ID' });
+        const msg = await getMessageForChannelMember(messageId, userId, res);
+        if (!msg) return;
+        if (Number(msg.user_id) !== Number(userId) && !canModerateChatMessages(req.user)) {
+            return res.status(403).json({ error: 'Only the author or a moderator can see who read this' });
+        }
+        const members = await chat.getMessageReaders(Number(msg.channel_id), Number(msg.user_id));
+        const eligible = members.length ? await loadParkWorkParticipantIds(require('../db').pool, 'chat') : new Set();
+        const people = members.filter(member => eligible.has(Number(member.userId)));
+        const seq = Number(msg.seq) || 0;
+        res.json({
+            messageId: Number(msg.id),
+            total: people.length,
+            readBy: people.filter(member => member.lastReadSeq >= seq)
+                .map(({ userId: id, username, displayName }) => ({ userId: id, username, displayName })),
+            unreadBy: people.filter(member => member.lastReadSeq < seq)
+                .map(({ userId: id, username, displayName }) => ({ userId: id, username, displayName }))
+        });
+    } catch (err) {
+        log.error('Error getting message readers', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });
@@ -1111,9 +1246,19 @@ router.delete('/messages/:id', async (req, res) => {
         const deleted = await chat.deleteMessage(messageId, userId, canModerateChatMessages(req.user));
         if (!deleted) return res.status(403).json({ error: 'Cannot delete this message' });
 
+        // One event updates the open conversation, the list preview and unread badges.
+        let preview = null;
+        try {
+            preview = await chat.getChannelPreview(deleted.channel_id);
+        } catch (previewErr) {
+            log.warn('Chat preview after delete failed', previewErr);
+        }
         broadcastToChannel(deleted.channel_id, 'chat:delete', {
             channelId: deleted.channel_id,
-            messageId: deleted.id
+            messageId: deleted.id,
+            seq: deleted.seq,
+            userId: deleted.user_id,
+            preview
         });
 
         res.json({ success: true });
@@ -1273,16 +1418,17 @@ router.post('/channels/:id/members', requireChannelMember, async (req, res) => {
     try {
         const channelId = req.chatChannelId;
         let targetUserId = req.body.userId;
-        // Inviting the guardian moderation bot stays open to every member
-        // (info panel button and /guardian command); adding people does not.
-        const guardianInvite = !targetUserId && req.body.username === CHAT_GUARDIAN_USERNAME;
+        // Automatic moderation is off: the guardian bot is no longer invited into channels.
+        if (!targetUserId && req.body.username === CHAT_GUARDIAN_USERNAME) {
+            return res.status(409).json({ error: 'Автоматичну модерацію вимкнено', code: 'guardian_disabled' });
+        }
         const channel = await chat.getChannelById(channelId);
         if (channel?.is_dm === true || channel?.type === 'assistant') return res.status(403).json({ error: 'Private conversation membership is fixed' });
         // Checked before any user lookup so non-managers learn nothing about other accounts.
-        if (!guardianInvite && !canManageChatChannel(req.user, channel)) {
+        if (!canManageChatChannel(req.user, channel)) {
             return res.status(403).json({ error: 'channel_manage_required' });
         }
-        // Support adding by username (e.g., guardian invite)
+        // Support adding by username
         if (!targetUserId && req.body.username) {
             const userLookup = await require('../db').pool.query('SELECT id FROM users WHERE username = $1', [req.body.username]);
             if (userLookup.rows.length > 0) targetUserId = userLookup.rows[0].id;
@@ -1593,23 +1739,43 @@ router.post('/messages/:id/thread', async (req, res) => {
         if (isNaN(rootMessageId) || !content || !content.trim()) {
             return res.status(400).json({ error: 'Invalid parameters' });
         }
+        if (content.length > 4000) {
+            return res.status(400).json({ error: 'Message too long (max 4000 chars)' });
+        }
+        const clientKey = readClientMessageId(req.body.clientMessageId, res);
+        if (clientKey === undefined) return;
 
         const pool = require('../db').pool;
         const rootMsg = await getMessageForChannelMember(rootMessageId, userId, res);
         if (!rootMsg) return;
         const channelId = rootMsg.channel_id;
+        if (await respondIfChatBlocked(channelId, userId, res)) return;
 
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
+            if (clientKey) {
+                await chat.lockClientMessageKey(client, channelId, userId, clientKey);
+                const dup = await client.query(
+                    `SELECT cm.*, u.username, u.name AS display_name
+                     FROM chat_messages cm JOIN users u ON u.id = cm.user_id
+                     WHERE cm.channel_id = $1 AND cm.user_id = $2 AND cm.client_message_id = $3
+                     ORDER BY cm.id LIMIT 1`,
+                    [channelId, userId, clientKey]
+                );
+                if (dup.rows.length) {
+                    await client.query('COMMIT');
+                    return res.status(200).json(chat.mapMessageRow(dup.rows[0]));
+                }
+            }
             const seqResult = await client.query('SELECT next_chat_seq($1) AS seq', [channelId]);
             const seq = seqResult.rows[0].seq;
 
             const msgResult = await client.query(`
-                INSERT INTO chat_messages (channel_id, user_id, seq, content, thread_root_id, reply_to)
-                VALUES ($1, $2, $3, $4, $5, $5)
+                INSERT INTO chat_messages (channel_id, user_id, seq, content, thread_root_id, reply_to, client_message_id)
+                VALUES ($1, $2, $3, $4, $5, $5, $6)
                 RETURNING *
-            `, [channelId, userId, seq, content.trim(), rootMessageId]);
+            `, [channelId, userId, seq, content.trim(), rootMessageId, clientKey]);
 
             // Update reply count on root message
             await client.query(
@@ -1749,6 +1915,9 @@ router.post('/channels/:id/ephemeral', requireChannelMember, async (req, res) =>
         if (isNaN(channelId) || !content || !expiresInMinutes) {
             return res.status(400).json({ error: 'Missing parameters' });
         }
+        const clientKey = readClientMessageId(req.body.clientMessageId, res);
+        if (clientKey === undefined) return;
+        if (await respondIfChatBlocked(channelId, userId, res)) return;
 
         const expiresAt = new Date(Date.now() + expiresInMinutes * 60000).toISOString();
 
@@ -1756,14 +1925,28 @@ router.post('/channels/:id/ephemeral', requireChannelMember, async (req, res) =>
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
+            if (clientKey) {
+                await chat.lockClientMessageKey(client, channelId, userId, clientKey);
+                const dup = await client.query(
+                    `SELECT cm.*, u.username, u.name AS display_name
+                     FROM chat_messages cm JOIN users u ON u.id = cm.user_id
+                     WHERE cm.channel_id = $1 AND cm.user_id = $2 AND cm.client_message_id = $3
+                     ORDER BY cm.id LIMIT 1`,
+                    [channelId, userId, clientKey]
+                );
+                if (dup.rows.length) {
+                    await client.query('COMMIT');
+                    return res.status(200).json(chat.mapMessageRow(dup.rows[0]));
+                }
+            }
             const seqResult = await client.query('SELECT next_chat_seq($1) AS seq', [channelId]);
             const seq = seqResult.rows[0].seq;
             const result = await client.query(`
-                INSERT INTO chat_messages (channel_id, user_id, seq, content, expires_at, metadata)
-                VALUES ($1, $2, $3, $4, $5, $6)
+                INSERT INTO chat_messages (channel_id, user_id, seq, content, expires_at, metadata, client_message_id)
+                VALUES ($1, $2, $3, $4, $5, $6, $7)
                 RETURNING *
             `, [channelId, userId, seq, content, expiresAt,
-                JSON.stringify({ ephemeral: true, expiresInMinutes })]);
+                JSON.stringify({ ephemeral: true, expiresInMinutes }), clientKey]);
 
             await client.query(
                 'UPDATE chat_channel_members SET last_read_seq = $1 WHERE channel_id = $2 AND user_id = $3',
@@ -2064,6 +2247,24 @@ router.get('/stats/leaderboard', async (req, res) => {
 // ==========================================
 // PRESENCE & LAST SEEN
 // ==========================================
+
+// GET /api/chat/channels/:id/changes?afterSeq=N&since=<cursor> — catch-up after a
+// realtime gap: new messages after N plus recent edits and deletes since the cursor.
+router.get('/channels/:id/changes', async (req, res) => {
+    try {
+        const channelId = parseInt(req.params.id, 10);
+        const afterSeq = parseInt(req.query.afterSeq, 10);
+        if (isNaN(channelId) || isNaN(afterSeq) || afterSeq < 0) return res.status(400).json({ error: 'Invalid params' });
+
+        if (!await canReadParkChatChannel(require('../db').pool, req.user, channelId)) {
+            return res.status(403).json({ error: 'Not a member' });
+        }
+        res.json(await chat.getChannelChanges(channelId, { afterSeq, since: req.query.since }));
+    } catch (err) {
+        log.error('Error fetching channel changes', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
 
 // GET /api/chat/channels/:id/messages/after/:seq — gap-fill after reconnect
 router.get('/channels/:id/messages/after/:seq', async (req, res) => {
@@ -2582,6 +2783,27 @@ router.patch('/users/me/status', async (req, res) => {
 // ==========================================
 // v33.7.0: MESSAGE REMINDERS
 // ==========================================
+
+// GET /api/chat/messages/:id/task-source — state of the task made from this message
+router.get('/messages/:id/task-source', async (req, res) => {
+    try {
+        const messageId = parseInt(req.params.id, 10);
+        if (!Number.isSafeInteger(messageId) || messageId <= 0) return res.status(400).json({ error: 'Invalid message ID' });
+        const userId = getCurrentUserId(req);
+        const actor = res.locals?.parkChatActor;
+        const pool = require('../db').pool;
+        const view = await describeChatMessageTask(pool, {
+            actorUserId: userId,
+            messageId,
+            businessContext: DEFAULT_BUSINESS_CONTEXT,
+            canReadChannel: (channelId) => Number(actor?.id) === Number(userId) && canReadParkChatChannel(pool, actor, channelId)
+        });
+        res.json({ success: true, ...view });
+    } catch (err) {
+        log.error('[TaskSource] Error', err);
+        res.status(500).json({ success: false, error: 'Internal server error' });
+    }
+});
 
 // POST /api/chat/messages/:id/remind — MUST be BEFORE GET /messages/:id/thread
 router.post('/messages/:id/remind', async (req, res) => {

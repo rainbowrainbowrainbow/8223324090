@@ -58,6 +58,26 @@ function taskNotificationId(task = {}, ownerUserId, assignmentEvent) {
     return `task:${assignmentEvent || 'assigned'}:${taskId}:${ownerUserId || 'unknown'}`;
 }
 
+function actorDisplayName(actor = {}) {
+    return actor.displayName || actor.display_name || actor.name || actor.username || '';
+}
+
+// Web Push for phones that are not connected right now. No task title: lock screens are not private.
+function sendTaskAssignedWebPush(task, actor, recipientUserId) {
+    try {
+        const chatPush = require('./chatPush');
+        if (!chatPush.isPushReady()) return;
+        chatPush.sendTaskAssignedPush({
+            recipientUserId,
+            taskId: task.id || task.task_id || task.taskId,
+            actorName: actorDisplayName(actor),
+            businessContext: task.business_context || task.businessContext || null
+        }).catch(() => {});
+    } catch (err) {
+        log.warn(`Task assignment push failed: ${err.message}`);
+    }
+}
+
 function emitTaskAssignedToOwner(task = {}, actor = {}, options = {}) {
     const ownerUserId = taskOwnerUserId(task);
     const recipientUserId = normalizeNotificationUserId(options.recipientUserId) || ownerUserId;
@@ -84,6 +104,7 @@ function emitTaskAssignedToOwner(task = {}, actor = {}, options = {}) {
                 sound: 'task-new'
             }
         });
+        sendTaskAssignedWebPush(task, actor, recipientUserId);
         return { sent: true, ownerUserId, notificationId };
     } catch (err) {
         log.warn(`Task assignment websocket notification failed: ${err.message}`);

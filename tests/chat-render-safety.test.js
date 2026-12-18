@@ -81,11 +81,13 @@ describe('chat render safety helpers', () => {
         assert.doesNotMatch(guardianSource, /Нецензурна лексика:\s*\$\{toxicWords/);
         assert.doesNotMatch(chatRouteSource, /canSeeBlockedWordDetails\(req\.user\)/);
         assert.doesNotMatch(chatRouteSource, /preCheck\.ownerMessage/);
-        assert.match(chatRouteSource, /preCheck\.publicMessage \|\| preCheck\.message/);
+        // Automatic moderation is off: the send route no longer runs guardian pre-checks.
+        assert.doesNotMatch(chatRouteSource, /guardian\.preCheckMessage/);
         assert.match(guardianSource, /privateDetails: \{ source, words: terms \}/);
         assert.match(guardianSource, /words: toxicWords/);
-        assert.match(chatSource, /guardianErrMsg/);
-        assert.match(chatSource, /replace\(\^?\//);
+        // The page no longer parses guardian error text; a block arrives as code chat_muted.
+        assert.doesNotMatch(chatSource, /guardianErrMsg/);
+        assert.match(chatSource, /kind === 'blocked'/);
     });
 
     it('escapes plain text while preserving safe http links', () => {

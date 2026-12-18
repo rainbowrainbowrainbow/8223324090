@@ -1,0 +1,180 @@
+'use strict';
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { JSDOM } = require('jsdom');
+
+const ROOT = path.join(__dirname, '..');
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+
+function loadChat({ reducedMotion = false } = {}) {
+    const dom = new JSDOM('<!doctype html><html><body><div id="mainApp"></div></body></html>', {
+        url: 'https://event-genix.test/chat.html',
+        runScripts: 'outside-only',
+        pretendToBeVisual: true
+    });
+    const { window } = dom;
+    window.__EVENT_GENIX_CHAT_RENDER_TEST__ = true;
+    window.SoundEngine = { init() {}, play() {} };
+    window.ParkWS = { connect() {}, disconnect() {}, sendChatTyping() {} };
+    window.Audio = function AudioStub() { return { load() {}, cloneNode() { return this; }, play() { return Promise.resolve(); }, pause() {} }; };
+    window.fetch = async () => new window.Response('[]', { status: 200, headers: { 'content-type': 'application/json' } });
+    window.setTimeout = () => 0;
+    window.clearTimeout = () => {};
+    window.setInterval = () => 0;
+    window.clearInterval = () => {};
+    window.Notification = { requestPermission: async () => 'denied' };
+    window.navigator.serviceWorker = { ready: Promise.resolve({}) };
+    window.matchMedia = (query) => ({
+        matches: reducedMotion && /prefers-reduced-motion/.test(query),
+        media: query,
+        addEventListener() {},
+        removeEventListener() {},
+        addListener() {},
+        removeListener() {}
+    });
+    const context = dom.getInternalVMContext();
+    for (const file of ['js/ui.js', 'js/chat-media-search.js', 'js/chat-media-picker.js', 'js/chat-page.js']) {
+        vm.runInContext(read(file), context, { filename: file });
+    }
+    return { window, hooks: window.__chatRenderSafetyHooks, close: () => window.close() };
+}
+
+function catalogMessage(overrides) {
+    return Object.assign({
+        id: 501,
+        seq: 501,
+        userId: 7,
+        username: 'user-7',
+        channelId: 5,
+        content: 'Стікер «Торт»',
+        contentType: 'sticker',
+        metadata: { catalogMedia: { id: 'eg-s-cake', kind: 'sticker' } },
+        createdAt: new Date('2026-12-17T10:00:00Z').toISOString()
+    }, overrides || {});
+}
+
+describe('catalog stickers and GIFs in messages', () => {
+    it('renders a catalog sticker from its id, without trusting message text', () => {
+        const { hooks, close } = loadChat();
+        try {
+            const html = hooks.renderFileAttachment(catalogMessage());
+            assert.match(html, /src="\/assets\/chat-media\/stickers\/cake\.webp"/);
+            assert.match(html, /chat-sticker-image/);
+            const el = hooks.createMessageEl(catalogMessage(), false);
+            assert.equal(el.dataset.catalogMedia, 'eg-s-cake');
+            assert.equal(el.dataset.catalogKind, 'sticker');
+            assert.ok(el.querySelector('img.chat-sticker-image'));
+        } finally { close(); }
+    });
+
+    it('renders a catalog GIF animated when motion is allowed', () => {
+        const { hooks, close } = loadChat();
+        try {
+            const msg = catalogMessage({ contentType: 'gif', content: 'GIF «Торт»', metadata: { catalogMedia: { id: 'eg-g-cake', kind: 'gif' } } });
+            const el = hooks.createMessageEl(msg, false);
+            const img = el.querySelector('img.chat-attached-gif');
+            assert.equal(img.getAttribute('src'), '/assets/chat-media/gifs/cake.gif');
+            assert.equal(el.querySelector('[data-chat-media-gif]'), null);
+        } finally { close(); }
+    });
+
+    it('shows a still GIF under reduced motion and plays it on tap', () => {
+        const { window, hooks, close } = loadChat({ reducedMotion: true });
+        try {
+            const msg = catalogMessage({ contentType: 'gif', content: 'GIF «Торт»', metadata: { catalogMedia: { id: 'eg-g-cake', kind: 'gif' } } });
+            const el = hooks.createMessageEl(msg, false);
+            window.document.body.appendChild(el);
+            const button = el.querySelector('button[data-chat-media-gif]');
+            const img = button.querySelector('img');
+            assert.equal(img.getAttribute('src'), '/assets/chat-media/previews/g-cake.webp');
+            assert.equal(button.getAttribute('aria-pressed'), 'false');
+
+            button.click();
+            assert.equal(img.getAttribute('src'), '/assets/chat-media/gifs/cake.gif');
+            assert.equal(button.getAttribute('aria-pressed'), 'true');
+            assert.match(button.getAttribute('aria-label'), /^Зупинити:/);
+
+            button.click();
+            assert.equal(img.getAttribute('src'), '/assets/chat-media/previews/g-cake.webp');
+            assert.match(button.getAttribute('aria-label'), /^Відтворити:/);
+        } finally { close(); }
+    });
+
+    it('shows a calm placeholder when a stored catalog id has no asset any more', () => {
+        const { window, hooks, close } = loadChat();
+        try {
+            const el = hooks.createMessageEl(catalogMessage({ metadata: { catalogMedia: { id: 'eg-s-removed', kind: 'sticker' } } }), false);
+            window.document.body.appendChild(el);
+            const img = el.querySelector('img[data-chat-media-img]');
+            assert.ok(img);
+            img.dispatchEvent(new window.Event('error'));
+
+            assert.equal(el.querySelector('img[data-chat-media-img]'), null);
+            const note = el.querySelector('.chat-media-missing');
+            assert.ok(note);
+            assert.match(note.textContent, /недоступний/);
+        } finally { close(); }
+    });
+
+    it('ignores a forged catalog id and keeps old URL and emoji messages working', () => {
+        const { hooks, close } = loadChat();
+        try {
+            const forged = hooks.createMessageEl(catalogMessage({ metadata: { catalogMedia: { id: '../../x', kind: 'sticker' } }, content: '👍' }), false);
+            assert.equal(forged.dataset.catalogMedia, undefined);
+
+            const oldGif = hooks.createMessageEl(catalogMessage({
+                contentType: 'gif', metadata: null, content: 'https://media.giphy.com/media/abc/giphy.gif'
+            }), false);
+            assert.ok(oldGif.querySelector('img.chat-attached-gif'));
+            assert.match(oldGif.querySelector('img.chat-attached-gif').getAttribute('src'), /giphy\.com/);
+
+            const oldSticker = hooks.createMessageEl(catalogMessage({ metadata: null, content: 'https://cdn.example/s/1.png' }), false);
+            assert.ok(oldSticker.querySelector('img'));
+            assert.equal(oldSticker.dataset.catalogMedia, undefined);
+        } finally { close(); }
+    });
+});
+
+describe('catalog media picker hooks', () => {
+    const page = read('js/chat-page.js');
+
+    it('sends a catalog id, not a URL, through the outbox', () => {
+        const start = page.indexOf('function _sendCatalogMedia');
+        assert.ok(start > 0);
+        const body = page.slice(start, page.indexOf('function _rememberCatalogMedia', start));
+        assert.match(body, /catalogMediaId:\s*pick\.id/);
+        assert.doesNotMatch(body, /https?:\/\//);
+    });
+
+    it('opens the old panels unless the mediaCatalog flag is on', () => {
+        assert.match(page, /_mediaPickerEnabled\(\)\s*=\s*|function _mediaPickerEnabled/);
+        assert.match(page, /_chatFeatureOn\('mediaCatalog'\)/);
+        assert.match(page, /if \(_mediaPickerEnabled\(\)\) \{ _toggleMediaPicker\('sticker'\)/);
+        assert.match(page, /if \(_mediaPickerEnabled\(\)\) \{ _toggleMediaPicker\('gif'\)/);
+    });
+
+    it('forwards a catalog sticker by id and keeps the message list preview readable', () => {
+        assert.match(page, /catalogMediaId: _contextMsg\.el\.dataset\.catalogMedia/);
+        assert.match(page, /\^Стікер «/);
+    });
+});
+
+describe('chat html and server wiring', () => {
+    it('loads the picker assets with the shared version tag', () => {
+        const html = read('chat.html');
+        for (const asset of ['css/chat-media.css', 'js/chat-media-search.js', 'js/chat-media-picker.js']) {
+            assert.match(html, new RegExp(asset.replace(/[.]/g, '\\.') + '\\?v='));
+        }
+        assert.ok(html.indexOf('chat-media-picker.js') < html.indexOf('chat-page.js'));
+    });
+
+    it('does not let message edits rewrite sticker or GIF content', () => {
+        const service = read('services/chatService.js');
+        const start = service.indexOf('async function editMessage');
+        const body = service.slice(start, service.indexOf('RETURNING *', start));
+        assert.match(body, /NOT IN \('gif', 'sticker'\)/);
+    });
+});

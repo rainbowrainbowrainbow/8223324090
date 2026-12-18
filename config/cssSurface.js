@@ -158,6 +158,13 @@ const CSS_SURFACE = [
         reason: 'Team messenger (/chat) styles in one file: chat tokens, layout, messages, attachments, panels, popups, dark mode, and responsive rules.'
     },
     {
+        file: 'css/chat-media.css',
+        owner: 'chat',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Built-in sticker/GIF picker panel and catalog sticker/GIF message styles, linked directly by chat.html.'
+    },
+    {
         file: 'css/chat-settings.css',
         owner: 'chat',
         category: 'page-scoped',
@@ -642,6 +649,13 @@ const CSS_SURFACE = [
         category: 'shell',
         status: 'active',
         reason: 'Root shell side panel styles.'
+    },
+    {
+        file: 'css/pwa-hints.css',
+        owner: 'chat',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'PWA push-permission banner and install-the-app hint on the chat and profile pages.'
     },
     {
         file: 'css/responsive.css',

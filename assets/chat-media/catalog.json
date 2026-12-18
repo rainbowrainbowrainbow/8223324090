@@ -1,0 +1,689 @@
+{
+  "version": 1,
+  "locale": "uk",
+  "stickers": [
+    {
+      "id": "eg-s-take",
+      "pack": "Команда",
+      "title": "Беру!",
+      "alt": "Канцелярський затискач підхоплює картку",
+      "keywords": [
+        "беру",
+        "приймаю",
+        "візьму",
+        "моє",
+        "задача",
+        "є"
+      ],
+      "file": "stickers/take.webp",
+      "preview": "previews/s-take.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-done",
+      "pack": "Команда",
+      "title": "Готово!",
+      "alt": "Галочка залітає на зелену наліпку",
+      "keywords": [
+        "готово",
+        "є",
+        "зроблено",
+        "виконано",
+        "супер",
+        "так",
+        "ок"
+      ],
+      "file": "stickers/done.webp",
+      "preview": "previews/s-done.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-rush",
+      "pack": "Команда",
+      "title": "Вже біжу!",
+      "alt": "Кросівок з крилами мчить уперед",
+      "keywords": [
+        "іду",
+        "йду",
+        "біжу",
+        "лечу",
+        "вже",
+        "скоро",
+        "поспішаю"
+      ],
+      "file": "stickers/rush.webp",
+      "preview": "previews/s-rush.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-here",
+      "pack": "Команда",
+      "title": "На місці",
+      "alt": "Мітка сідає точно на карту",
+      "keywords": [
+        "тут",
+        "прибув",
+        "приїхала",
+        "на",
+        "місці",
+        "гео",
+        "локація",
+        "адреса"
+      ],
+      "file": "stickers/here.webp",
+      "preview": "previews/s-here.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-cover",
+      "pack": "Команда",
+      "title": "Підміню",
+      "alt": "Дві стрілки обертаються над календарем",
+      "keywords": [
+        "підміна",
+        "підміню",
+        "заміна",
+        "зміна",
+        "графік",
+        "поміняюсь"
+      ],
+      "file": "stickers/cover.webp",
+      "preview": "previews/s-cover.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-free",
+      "pack": "Команда",
+      "title": "Хто вільний?",
+      "alt": "Мегафон зі знаком питання",
+      "keywords": [
+        "вільний",
+        "вільна",
+        "хто",
+        "може",
+        "допомога",
+        "команда"
+      ],
+      "file": "stickers/free.webp",
+      "preview": "previews/s-free.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-check",
+      "pack": "Команда",
+      "title": "Перевіряю",
+      "alt": "Лупа над списком справ",
+      "keywords": [
+        "перевірка",
+        "перевіряю",
+        "дивлюсь",
+        "гляну",
+        "контроль",
+        "список"
+      ],
+      "file": "stickers/check.webp",
+      "preview": "previews/s-check.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-five",
+      "pack": "Команда",
+      "title": "Ще 5 хв",
+      "alt": "Таймер з останньою п’ятихвилинкою",
+      "keywords": [
+        "час",
+        "зачекай",
+        "затримуюсь",
+        "запізнююсь",
+        "хвилинка",
+        "п’ять",
+        "5",
+        "хв"
+      ],
+      "file": "stickers/five.webp",
+      "preview": "previews/s-five.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-cake",
+      "pack": "Івентове життя",
+      "title": "Торт їде!",
+      "alt": "Торт на колесах підстрибує на ходу",
+      "keywords": [
+        "торт",
+        "їде",
+        "десерт",
+        "свічки",
+        "кухня",
+        "солодке",
+        "доставка"
+      ],
+      "file": "stickers/cake.webp",
+      "preview": "previews/s-cake.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-guests",
+      "pack": "Івентове життя",
+      "title": "Гості тут",
+      "alt": "Дзвінок на рецепції",
+      "keywords": [
+        "гості",
+        "приїхали",
+        "тут",
+        "зустріч",
+        "на",
+        "місці",
+        "рецепція"
+      ],
+      "file": "stickers/guests.webp",
+      "preview": "previews/s-guests.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-music",
+      "pack": "Івентове життя",
+      "title": "Музику!",
+      "alt": "Колонка пульсує в такт нотам",
+      "keywords": [
+        "музика",
+        "звук",
+        "діджей",
+        "трек",
+        "гучніше",
+        "dj"
+      ],
+      "file": "stickers/music.webp",
+      "preview": "previews/s-music.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-hall",
+      "pack": "Івентове життя",
+      "title": "Зал готовий",
+      "alt": "Відкриті лаштунки й освітлена сцена",
+      "keywords": [
+        "кімната",
+        "зал",
+        "готовий",
+        "підготовка",
+        "локація",
+        "сцена"
+      ],
+      "file": "stickers/hall.webp",
+      "preview": "previews/s-hall.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-serve",
+      "pack": "Івентове життя",
+      "title": "Виносимо торт?",
+      "alt": "Кришка піднята над шматком торта",
+      "keywords": [
+        "виносимо",
+        "торт",
+        "коли",
+        "кухня",
+        "подавати",
+        "можна",
+        "десерт"
+      ],
+      "file": "stickers/serve.webp",
+      "preview": "previews/s-serve.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-birthday",
+      "pack": "Івентове життя",
+      "title": "З днем народження!",
+      "alt": "Букет святкових кульок",
+      "keywords": [
+        "день",
+        "народження",
+        "вітаю",
+        "свято",
+        "кульки",
+        "кулька",
+        "іменини",
+        "дн"
+      ],
+      "file": "stickers/birthday.webp",
+      "preview": "previews/s-birthday.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-worked",
+      "pack": "Івентове життя",
+      "title": "Відпрацювали!",
+      "alt": "Золотий кубок із зіркою",
+      "keywords": [
+        "ура",
+        "перемога",
+        "успіх",
+        "молодці",
+        "фініш",
+        "кінець",
+        "зміни"
+      ],
+      "file": "stickers/worked.webp",
+      "preview": "previews/s-worked.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-mic",
+      "pack": "Івентове життя",
+      "title": "Де мікрофон?",
+      "alt": "Сценічний мікрофон і знак питання",
+      "keywords": [
+        "пошук",
+        "мікрофон",
+        "мікро",
+        "де",
+        "звук",
+        "ведучий"
+      ],
+      "file": "stickers/mic.webp",
+      "preview": "previews/s-mic.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-thanks",
+      "pack": "Емоції",
+      "title": "Дякую!",
+      "alt": "Серце вистрибує з конверта",
+      "keywords": [
+        "дякую",
+        "спасибі",
+        "вдячність",
+        "серце",
+        "любов",
+        "лист"
+      ],
+      "file": "stickers/thanks.webp",
+      "preview": "previews/s-thanks.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-oops",
+      "pack": "Емоції",
+      "title": "Ой…",
+      "alt": "Чашка перевертається і кава вилітає дугою",
+      "keywords": [
+        "ой",
+        "упс",
+        "сорі",
+        "вибач",
+        "пролив",
+        "кава",
+        "помилка"
+      ],
+      "file": "stickers/oops.webp",
+      "preview": "previews/s-oops.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-top",
+      "pack": "Емоції",
+      "title": "Ви топ!",
+      "alt": "Велика зірка у короні",
+      "keywords": [
+        "топ",
+        "браво",
+        "супер",
+        "молодці",
+        "найкращі",
+        "зірка"
+      ],
+      "file": "stickers/top.webp",
+      "preview": "previews/s-top.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-hugs",
+      "pack": "Емоції",
+      "title": "Обіймаю",
+      "alt": "Два сердечка притискаються одне до одного",
+      "keywords": [
+        "обійми",
+        "обіймаю",
+        "серце",
+        "підтримка",
+        "разом",
+        "любов"
+      ],
+      "file": "stickers/hugs.webp",
+      "preview": "previews/s-hugs.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-shock",
+      "pack": "Емоції",
+      "title": "Я в шоці",
+      "alt": "Вибух зі знаком оклику",
+      "keywords": [
+        "шок",
+        "нічого",
+        "собі",
+        "вау",
+        "ого",
+        "жесть",
+        "вибух"
+      ],
+      "file": "stickers/shock.webp",
+      "preview": "previews/s-shock.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-idea",
+      "pack": "Емоції",
+      "title": "Це геніально!",
+      "alt": "Лампочка із блискавкою",
+      "keywords": [
+        "ідея",
+        "клас",
+        "геніально",
+        "лампочка",
+        "придумав",
+        "блискуче"
+      ],
+      "file": "stickers/idea.webp",
+      "preview": "previews/s-idea.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-coffee",
+      "pack": "Емоції",
+      "title": "Потрібна кава",
+      "alt": "Стакан кави із зарядом енергії",
+      "keywords": [
+        "кава",
+        "треба",
+        "перерва",
+        "кава",
+        "брейк",
+        "енергія",
+        "заряд"
+      ],
+      "file": "stickers/coffee.webp",
+      "preview": "previews/s-coffee.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-exhale",
+      "pack": "Емоції",
+      "title": "Видихнули",
+      "alt": "Повітря виходить із рожевої кульки",
+      "keywords": [
+        "видихнули",
+        "фух",
+        "полегшення",
+        "кінець",
+        "впорались",
+        "ура"
+      ],
+      "file": "stickers/exhale.webp",
+      "preview": "previews/s-exhale.webp",
+      "width": 512,
+      "height": 512
+    }
+  ],
+  "gifs": [
+    {
+      "id": "eg-g-take",
+      "pack": "Реакції",
+      "title": "Беру!",
+      "alt": "Канцелярський затискач підхоплює картку",
+      "keywords": [
+        "беру",
+        "приймаю",
+        "візьму",
+        "моє",
+        "задача",
+        "є"
+      ],
+      "file": "gifs/take.gif",
+      "preview": "previews/g-take.webp",
+      "width": 384,
+      "height": 384,
+      "durationMs": 1680
+    },
+    {
+      "id": "eg-g-done",
+      "pack": "Реакції",
+      "title": "Готово!",
+      "alt": "Галочка залітає на зелену наліпку",
+      "keywords": [
+        "готово",
+        "є",
+        "зроблено",
+        "виконано",
+        "супер",
+        "так",
+        "ок"
+      ],
+      "file": "gifs/done.gif",
+      "preview": "previews/g-done.webp",
+      "width": 384,
+      "height": 384,
+      "durationMs": 1680
+    },
+    {
+      "id": "eg-g-rush",
+      "pack": "Реакції",
+      "title": "Вже біжу!",
+      "alt": "Кросівок з крилами мчить уперед",
+      "keywords": [
+        "іду",
+        "йду",
+        "біжу",
+        "лечу",
+        "вже",
+        "скоро",
+        "поспішаю"
+      ],
+      "file": "gifs/rush.gif",
+      "preview": "previews/g-rush.webp",
+      "width": 384,
+      "height": 384,
+      "durationMs": 1680
+    },
+    {
+      "id": "eg-g-cake",
+      "pack": "Реакції",
+      "title": "Торт їде!",
+      "alt": "Торт на колесах підстрибує на ходу",
+      "keywords": [
+        "торт",
+        "їде",
+        "десерт",
+        "свічки",
+        "кухня",
+        "солодке",
+        "доставка"
+      ],
+      "file": "gifs/cake.gif",
+      "preview": "previews/g-cake.webp",
+      "width": 384,
+      "height": 384,
+      "durationMs": 1680
+    },
+    {
+      "id": "eg-g-music",
+      "pack": "Реакції",
+      "title": "Музику!",
+      "alt": "Колонка пульсує в такт нотам",
+      "keywords": [
+        "музика",
+        "звук",
+        "діджей",
+        "трек",
+        "гучніше",
+        "dj"
+      ],
+      "file": "gifs/music.gif",
+      "preview": "previews/g-music.webp",
+      "width": 384,
+      "height": 384,
+      "durationMs": 1680
+    },
+    {
+      "id": "eg-g-thanks",
+      "pack": "Реакції",
+      "title": "Дякую!",
+      "alt": "Серце вистрибує з конверта",
+      "keywords": [
+        "дякую",
+        "спасибі",
+        "вдячність",
+        "серце",
+        "любов",
+        "лист"
+      ],
+      "file": "gifs/thanks.gif",
+      "preview": "previews/g-thanks.webp",
+      "width": 384,
+      "height": 384,
+      "durationMs": 1680
+    },
+    {
+      "id": "eg-g-oops",
+      "pack": "Реакції",
+      "title": "Ой…",
+      "alt": "Чашка перевертається і кава вилітає дугою",
+      "keywords": [
+        "ой",
+        "упс",
+        "сорі",
+        "вибач",
+        "пролив",
+        "кава",
+        "помилка"
+      ],
+      "file": "gifs/oops.gif",
+      "preview": "previews/g-oops.webp",
+      "width": 384,
+      "height": 384,
+      "durationMs": 1680
+    },
+    {
+      "id": "eg-g-exhale",
+      "pack": "Реакції",
+      "title": "Видихнули",
+      "alt": "Повітря виходить із рожевої кульки",
+      "keywords": [
+        "видихнули",
+        "фух",
+        "полегшення",
+        "кінець",
+        "впорались",
+        "ура"
+      ],
+      "file": "gifs/exhale.gif",
+      "preview": "previews/g-exhale.webp",
+      "width": 384,
+      "height": 384,
+      "durationMs": 1680
+    },
+    {
+      "id": "eg-g-confetti",
+      "pack": "Реакції",
+      "title": "Конфеті!",
+      "alt": "Святкова хлопавка розкидає конфеті",
+      "keywords": [
+        "ура",
+        "свято",
+        "вітаю",
+        "вечірка",
+        "кулька",
+        "конфеті"
+      ],
+      "file": "gifs/confetti.gif",
+      "preview": "previews/g-confetti.webp",
+      "width": 384,
+      "height": 384,
+      "durationMs": 1680
+    },
+    {
+      "id": "eg-g-wait",
+      "pack": "Реакції",
+      "title": "Чекаю",
+      "alt": "Пісочний годинник перевертається",
+      "keywords": [
+        "чекаю",
+        "час",
+        "очікую",
+        "коли",
+        "довго",
+        "пісок"
+      ],
+      "file": "gifs/wait.gif",
+      "preview": "previews/g-wait.webp",
+      "width": 384,
+      "height": 384,
+      "durationMs": 1680
+    },
+    {
+      "id": "eg-g-bravo",
+      "pack": "Реакції",
+      "title": "Оплески!",
+      "alt": "Долоні плескають у спалаху зірок",
+      "keywords": [
+        "браво",
+        "оплески",
+        "топ",
+        "молодці",
+        "круто",
+        "вогонь"
+      ],
+      "file": "gifs/bravo.gif",
+      "preview": "previews/g-bravo.webp",
+      "width": 384,
+      "height": 384,
+      "durationMs": 1680
+    },
+    {
+      "id": "eg-g-where",
+      "pack": "Реакції",
+      "title": "Де всі?",
+      "alt": "Радар шукає мітки під знаком питання",
+      "keywords": [
+        "команда",
+        "хто",
+        "тут",
+        "де",
+        "всі",
+        "ау",
+        "пошук",
+        "зникли"
+      ],
+      "file": "gifs/where.gif",
+      "preview": "previews/g-where.webp",
+      "width": 384,
+      "height": 384,
+      "durationMs": 1680
+    }
+  ]
+}

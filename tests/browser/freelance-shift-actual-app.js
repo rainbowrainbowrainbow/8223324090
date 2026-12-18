@@ -384,7 +384,7 @@ async function run() {
             await picker.locator('#scheduleFreelanceDate').fill(workDate);
             await picker.getByRole('searchbox').click();
             await picker.locator('input[value="' + replacement.id + '"]').check();
-            assert.match(await picker.locator('[data-existing-shifts]').innerText(), /09:00–13:00/);
+            assert.match(await picker.locator('[data-existing-shifts]').innerText(), /09–13 /);
             assert.equal(await picker.locator('[name="workMode"]').inputValue(), 'freelance');
             await picker.getByLabel('Початок').fill('14:00');
             await picker.getByLabel('Завершення').fill('18:00');
@@ -590,6 +590,12 @@ async function run() {
             const ids = (await initial.json()).data.segments.map(segment => String(segment.id));
             await setWidth(320);
             await (await openSchedule(workDate, '/hr#schedule')).press('Enter');
+            // The animators row opens its own regular shift only; the trampoline freelance stays listed as other work.
+            const ownShift = page.locator('#scheduleFreelanceStaffDialog[open]');
+            await ownShift.waitFor();
+            assert.deepEqual([await ownShift.locator('[name="shiftStart"]').inputValue(),
+                await ownShift.locator('[name="shiftEnd"]').inputValue()], ['09:00', '11:00']);
+            await continueToFullDayPlan(page);
             const list = page.locator('#schSegmentsList');
             const cards = list.locator('.sch-segment-card');
             const save = page.locator('#schSaveBtn');
@@ -597,6 +603,9 @@ async function run() {
             const period = index => cards.nth(index).locator(':scope > summary');
             const note = index => cards.nth(index).locator('[data-segment-field="note"]');
             await period(1).waitFor();
+            assert.deepEqual(await list.locator('.sch-segment-card[open]').evaluateAll(nodes => nodes.map(node => node.dataset.segmentId)),
+                [ids[0]], 'The day plan opens on the shift the manager came from');
+            await period(0).press('Enter');
             assert.equal(await list.locator('.sch-segment-card[open]').count(), 0);
             assert.equal(await save.isVisible(), false);
             const visible = await list.evaluate(el => {
@@ -679,6 +688,7 @@ async function run() {
             assert.equal(saved.status(), 200);
             assert.deepEqual((await saved.json()).data.segments.map(segment => String(segment.id)), ids);
             await (await openSchedule(workDate, '/staff')).press('Enter');
+            await continueToFullDayPlan(page);
             assert.equal(await note(1).inputValue(), 'Чернетка другого періоду');
             assert.equal(await save.isVisible(), false);
             await close.click();
@@ -705,6 +715,7 @@ async function run() {
             for (const [route, width] of [['/staff', 1440], ['/hr#schedule', 320]]) {
                 await setWidth(width);
                 await (await openSchedule(future, route)).press('Enter');
+                await continueToFullDayPlan(page);
                 const memo = await rejectCancellationInEditor(page, freelance.id,
                     path.join(out, `freelance-cancellation-rejected-draft-${width}.png`));
                 const updatedNote = `${memo} (${width})`;
@@ -725,6 +736,7 @@ async function run() {
             [staff.id, future]);
             const current = await getPlan();
             await (await openSchedule(future, '/hr#schedule')).press('Enter');
+            await continueToFullDayPlan(page);
             const cancelAction = await freelanceCancelButton(page.locator(`#schSegmentsList [data-segment-id="${freelance.id}"]`));
             await cancelAction.scrollIntoViewIfNeeded();
             assert.equal(await page.locator('#schSaveBtn').isVisible(), false);
@@ -983,7 +995,7 @@ async function run() {
         await chooser.getByLabel('Початок').fill('15:59');
         await chooser.getByLabel('Завершення').fill('20:00');
         await openPlan.click();
-        assert.match(await chooser.getByRole('alert').innerText(), /12:00–16:00/);
+        assert.match(await chooser.getByRole('alert').innerText(), /зі зміною 12–16 Аніматор/);
         await chooser.getByLabel('Початок').fill('16:00');
         const added = await saveFromChooser();
         const replay = await Promise.all([0, 1].map(() => request(auth, '/api/staff/schedule', { method: 'PUT', body: added })));
@@ -1274,7 +1286,6 @@ async function run() {
         await trampolineRecord.click();
         await openFreelanceDayPlan();
         await openPeriod(cards.first());
-        await cards.first().locator('.sch-paid-role-editor > summary').click();
         const reserveDraftNote = 'Synthetic reserve draft';
         await page.locator('#schNote').fill(reserveDraftNote);
         { const sourceSummary = cards.first().locator('.sch-pay-source:not([open]) > summary');
@@ -1382,8 +1393,7 @@ async function run() {
             await continueToFullDayPlan(page);
             const paidCard = cards.first();
             await openPeriod(paidCard);
-            await paidCard.locator('.sch-paid-role-editor > summary').press('Enter');
-            await paidCard.locator('[data-segment-field="paid-profession"]').selectOption('trampoline_instructor');
+            await paidCard.locator('[data-segment-field="paid-profession"]').selectOption('trampoline_instructor', { force: true });
             const paidStart = paidCard.locator('[data-segment-field="paid-start"]');
             const paidEnd = paidCard.locator('[data-segment-field="paid-end"]');
             const hint = await paidEnd.getAttribute('aria-describedby');
@@ -2336,8 +2346,7 @@ async function run() {
         await page.locator(`.sch-cell[data-staff="${staff.id}"][data-date="${reviewDate}"]`).first().click();
         await continueToFullDayPlan(page);
         await openPeriod(cards.first());
-        await cards.first().locator('.sch-paid-role-editor > summary').click();
-        await cards.first().locator('[data-segment-field="paid-profession"]').selectOption('reception');
+        await cards.first().locator('[data-segment-field="paid-profession"]').selectOption('reception', { force: true });
         const draftNote = 'Synthetic pending draft for a regular employee';
         await page.locator('#schNote').fill(draftNote);
         { const sourceSummary = cards.first().locator('.sch-pay-source:not([open]) > summary');

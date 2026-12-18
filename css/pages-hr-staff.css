@@ -8180,6 +8180,19 @@ body.dark-mode .schedule-profession-picker, [data-theme="dark"] .schedule-profes
 .schedule-quick-template:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .schedule-quick-block { margin: 0 0 .75rem; padding: .5rem .75rem; border-radius: var(--radius-sm, 8px); background: var(--gray-50, #f8fafc); color: var(--gray-700); }
 .schedule-night-hint { margin: .25rem 0 .75rem; color: var(--warning-dark, #92400e); font-weight: 600; }
+/* Row-aware cells: one more shift, the pill warning and the two-jobs-at-once question. */
+.schedule-quick-more { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .5rem .75rem; }
+.schedule-quick-more:not(:has(> :not([hidden]))), .schedule-profession-change[hidden],
+.schedule-combination-question[hidden], .sch-paid-role-editor[hidden], .schedule-combination-question [hidden] { display: none; }
+.schedule-quick-more button, .schedule-combination-actions button { min-block-size: 44px; }
+.schedule-profession-change { margin: .25rem 0 .75rem; color: var(--warning-dark, #92400e); font-weight: 600; }
+.schedule-combination-question { margin-block: .5rem .75rem; padding: .75rem; border: 1px solid var(--primary); border-radius: var(--radius-md, 12px); background: var(--gray-50, #f8fafc); color: var(--gray-900); }
+.schedule-combination-question:focus { outline: 2px solid var(--primary); outline-offset: 2px; }
+.schedule-combination-question p { margin: 0 0 .75rem; }
+.schedule-combination-question label { display: grid; gap: .25rem; margin-block-end: .75rem; }
+.schedule-combination-question select { min-block-size: 44px; font-size: 16px; }
+.schedule-combination-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.schedule-combination-actions button { flex: 1 1 10rem; }
 
 /* Compact «План дня» (P1) */
 #schModalOverlay .sch-modal--schedule .sch-modal-context { margin: -.25rem 0 .75rem; color: var(--gray-600); }
@@ -8221,7 +8234,10 @@ body.dark-mode .schedule-quick-template, [data-theme="dark"] .schedule-quick-tem
 body.dark-mode .schedule-marker-tool span, [data-theme="dark"] .schedule-marker-tool span,
 body.dark-mode .sch-status-switch span, [data-theme="dark"] .sch-status-switch span { background: #1e293b; border-color: #334155; color: #e2e8f0; }
 body.dark-mode .schedule-marker-status, [data-theme="dark"] .schedule-marker-status,
-body.dark-mode .schedule-quick-block, [data-theme="dark"] .schedule-quick-block { background: #0f172a; border-color: #334155; color: #cbd5e1; }
+body.dark-mode .schedule-quick-block, [data-theme="dark"] .schedule-quick-block,
+body.dark-mode .schedule-combination-question, [data-theme="dark"] .schedule-combination-question { background: #0f172a; border-color: #334155; color: #cbd5e1; }
+body.dark-mode .schedule-profession-change, [data-theme="dark"] .schedule-profession-change { color: #fcd34d; }
+body.dark-mode .schedule-freelance-dialog [data-shift-error]:not(:empty), [data-theme="dark"] .schedule-freelance-dialog [data-shift-error]:not(:empty) { color: #fca5a5; }
 body.dark-mode .schedule-marker-tool input:checked + span, [data-theme="dark"] .schedule-marker-tool input:checked + span,
 body.dark-mode .sch-status-switch input:checked + span, [data-theme="dark"] .sch-status-switch input:checked + span { background: #134e4a; color: #f8fafc; }
 
@@ -8570,8 +8586,7 @@ body.staff-schedule-compact #scheduleWrapper .schedule-table .schedule-group-hea
     font-size: 11px;
 }
 
-/* The department row keeps its single-line height: the button shows only «+» (name in aria-label/title)
-   and spells out «фріланс» on hover or keyboard focus. */
+/* The department row keeps its single-line height: the button is always just «+» (name in aria-label/title). */
 #scheduleWrapper .schedule-table .schedule-group-head {
     flex-wrap: nowrap;
 }
@@ -8583,21 +8598,7 @@ body.staff-schedule-compact #scheduleWrapper .schedule-table .schedule-group-hea
     flex: 0 0 auto;
 }
 
-#scheduleWrapper .schedule-table .schedule-group-head .schedule-freelance-add .schedule-freelance-add-text {
-    display: inline-block;
-    max-width: 0;
-    overflow: hidden;
-    vertical-align: bottom;
-    white-space: pre;
-    transition: max-width 0.15s ease;
-}
-
-body:not(.staff-schedule-compact) #scheduleWrapper .schedule-table .schedule-group-head .schedule-freelance-add:hover .schedule-freelance-add-text,
-#scheduleWrapper .schedule-table .schedule-group-head .schedule-freelance-add:focus-visible .schedule-freelance-add-text {
-    max-width: 80px;
-}
-
-/* The department «+ фріланс» button takes no room from the department name. It floats over the
+/* The department «+» button takes no room from the department name. It floats over the
    right edge of the header and appears on hover or keyboard focus (it stays clickable while transparent); the name is never narrowed or clipped. */
 #scheduleWrapper .schedule-table .schedule-group-head {
     position: relative;
@@ -8614,8 +8615,17 @@ body:not(.staff-schedule-compact) #scheduleWrapper .schedule-table .schedule-gro
 }
 
 #scheduleWrapper .schedule-table .schedule-group-head:hover .schedule-freelance-add,
-#scheduleWrapper .schedule-table .schedule-group-head:focus-within .schedule-freelance-add {
+#scheduleWrapper .schedule-table .schedule-group-head .schedule-freelance-add:focus-visible,
+body.staff-schedule-compact #scheduleWrapper .schedule-table .schedule-group-head:focus-within .schedule-freelance-add {
     opacity: 1;
+}
+
+/* Desktop: «+» takes the place of the people count, which keeps its box so nothing shifts. */
+@media (hover: hover) {
+    body:not(.staff-schedule-compact) #scheduleWrapper .schedule-table .schedule-group-head:has(.schedule-freelance-add):hover .dept-count,
+    body:not(.staff-schedule-compact) #scheduleWrapper .schedule-table .schedule-group-head:has(.schedule-freelance-add:focus-visible) .dept-count {
+        visibility: hidden;
+    }
 }
 
 @media (hover: none) {

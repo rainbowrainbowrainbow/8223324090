@@ -246,8 +246,8 @@ async function run() {
         await card().locator('[data-segment-field="end"]').fill('');
         assert.doesNotMatch(await panel().locator('[data-day-pay-preview]').innerText(),/≈/);
         await card().locator('[data-segment-field="end"]').fill('18:00');
-        await card().locator('.sch-paid-role-editor > summary').click();
-        await card().locator('[data-segment-field="paid-profession"]').selectOption('reception');
+        // New combinations start in the small window; here the existing structure is set directly.
+        await card().locator('[data-segment-field="paid-profession"]').selectOption('reception', { force: true });
         await page.waitForFunction(()=>document.querySelector('[data-pay-purpose="additional"] .sch-day-pay-current')?.textContent.includes('500'));
         assert.match(await card().locator('[data-day-pay-panel][data-pay-purpose="additional"]').innerText(),/один раз за професію/);
         const saveShift=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/staff/schedule'&&r.request().method()==='PUT');

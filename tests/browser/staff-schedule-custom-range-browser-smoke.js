@@ -1717,6 +1717,75 @@ async function assertScheduleGroupLabelsReadable(page, label, { simulatedTechCou
     }
 }
 
+// «+» (add a freelancer) swaps places with the people count and never covers the department name.
+async function assertFreelanceAddNeverCoversLabel(page, label) {
+    const heads = page.locator('#scheduleBody .schedule-group-head');
+    const total = await heads.count();
+    assert.ok(total > 0, `${label}: department headers are measurable`);
+    const measure = head => head.evaluate(element => {
+        const origin = element.getBoundingClientRect();
+        // Relative to the header, so scrolling between states does not count as a shift.
+        const rect = target => {
+            const box = target.getBoundingClientRect();
+            return [box.left - origin.left, box.top - origin.top, box.right - origin.left, box.bottom - origin.top]
+                .map(value => Math.round(value * 10) / 10);
+        };
+        const name = element.querySelector('.schedule-group-label');
+        const count = element.querySelector('.dept-count');
+        const add = element.querySelector('.schedule-freelance-add');
+        const text = document.createRange();
+        text.selectNodeContents(name);
+        return {
+            name: rect(text),
+            add: rect(add),
+            addText: add.textContent.trim(),
+            countVisibility: getComputedStyle(count).visibility,
+            layout: [element.closest('td'), element.closest('tr'), name, count].map(rect)
+        };
+    });
+    const longName = 'Технічний відділ та обслуговування';
+    // Every real name, then one that has to wrap to two lines.
+    for (let index = 0; index <= total; index += 1) {
+        const wraps = index === total;
+        const head = heads.nth(wraps ? 0 : index);
+        const name = head.locator('.schedule-group-label');
+        const add = head.locator('.schedule-freelance-add');
+        const originalName = await name.textContent();
+        if (wraps) await name.evaluate((element, value) => { element.textContent = value; }, longName);
+        const title = `${label}: ${wraps ? longName : originalName}`;
+        await page.mouse.move(1, 1);
+        await page.evaluate(() => document.activeElement?.blur?.());
+        const idle = await measure(head);
+        assert.equal(idle.countVisibility, 'visible', `${title}: people count is visible at rest`);
+        if (wraps) assert.ok(idle.name[3] - idle.name[1] > 30, `${title}: the long name wraps`);
+
+        const assertState = async state => {
+            await page.waitForFunction(element => getComputedStyle(element).opacity === '1', await add.elementHandle());
+            const now = await measure(head);
+            const intersects = now.add[0] < now.name[2] && now.add[2] > now.name[0]
+                && now.add[1] < now.name[3] && now.add[3] > now.name[1];
+            assert.equal(intersects, false, `${title}: «+» does not cover the name on ${state}`);
+            assert.equal(now.addText, '+', `${title}: the button stays «+» on ${state}`);
+            assert.deepEqual(now.add, idle.add, `${title}: the button keeps its size on ${state}`);
+            assert.equal(now.countVisibility, 'hidden', `${title}: «+» replaces the people count on ${state}`);
+            assert.deepEqual(now.layout, idle.layout, `${title}: nothing shifts on ${state}`);
+        };
+        await name.hover();
+        await assertState('header hover');
+        await add.hover();
+        await assertState('button hover');
+        await add.click({ trial: true });
+        await page.mouse.move(1, 1);
+        await head.locator('.schedule-group-toggle').focus();
+        await page.keyboard.press('Tab');
+        assert.equal(await add.evaluate(element => element === document.activeElement), true, `${title}: Tab reaches «+»`);
+        await assertState('keyboard focus');
+        await page.evaluate(() => document.activeElement?.blur?.());
+        assert.equal((await measure(head)).countVisibility, 'visible', `${title}: people count comes back`);
+        if (wraps) await name.evaluate((element, value) => { element.textContent = value; }, originalName);
+    }
+}
+
 async function captureFixtureDepartmentScheduleSurfaces(page) {
     const filters = await page.locator('#deptFilter .dept-chip:not([data-dept="all"])').evaluateAll(chips => chips
         .map(chip => ({
@@ -3755,6 +3824,238 @@ async function runMultiSegmentPersistenceFlow(browser, base) {
     }
 }
 
+// Every profession row of one person manages only its own shift; the other rows' work always survives a save.
+async function runRowProfessionFlow(browser, base) {
+    const date = '2026-07-16';
+    const originalEntries = SCHEDULE_FIXTURE_ENTRIES.map(entry => structuredClone(entry));
+    const originalSecondary = [...STAFF_ROWS.find(row => row.id === 104).secondary_professions];
+    setFixtureSecondaryProfessions(104, ['waiter', 'trampoline_instructor']);
+    const rated = ['waiter', 'trampoline_instructor'].map(key => PROFESSIONS.find(profession => profession.key === key));
+    const originalPeople = rated.map(profession => profession.people);
+    const assignRates = assigned => rated.forEach((profession, index) => {
+        profession.people = assigned ? [...(originalPeople[index] || []), {
+            id: 104, assignmentStatus: 'active', admissionStatus: 'approved', isActive: true,
+            rateUnit: 'hour', rateSource: 'staff_profession_rates.hourly_rate', explicitRate: 150
+        }] : originalPeople[index];
+    });
+    const part = (id, professionKey, shiftStart, shiftEnd, extra = {}) => ({
+        id, professionKey, shiftStart, shiftEnd, breakMinutes: 0, note: null, additionalRoles: [], additionalProfessionKeys: [], ...extra
+    });
+    const seed = segments => {
+        const index = SCHEDULE_FIXTURE_ENTRIES.findIndex(entry => Number(entry.staff_id) === 104 && entry.date === date);
+        if (index >= 0) SCHEDULE_FIXTURE_ENTRIES.splice(index, 1);
+        if (!segments.length) return;
+        SCHEDULE_FIXTURE_ENTRIES.push({
+            id: 9800, staff_id: 104, date, status: 'working', note: 'QA day note',
+            shift_start: segments[0].shiftStart, shift_end: segments.at(-1).shiftEnd,
+            profession_key: segments[0].professionKey, primary_profession_key: segments[0].professionKey,
+            profession_keys: segments.map(segment => segment.professionKey),
+            planUpdatedAt: '2026-07-14T09:00:00.000001Z', plan_updated_at: '2026-07-14T09:00:00.000001Z', segments
+        });
+    };
+    const times = body => body.segments.map(segment => `${segment.professionKey} ${segment.shiftStart}-${segment.shiftEnd}`);
+    try {
+        for (const view of [
+            { name: 'desktop-light', width: 1440, height: 900, darkMode: false },
+            { name: 'desktop-dark', width: 1440, height: 900, darkMode: true },
+            { name: 'mobile-light', width: 390, height: 844, darkMode: false },
+            { name: 'mobile-dark', width: 390, height: 844, darkMode: true }
+        ]) {
+            assignRates(true);
+            seed([part(9801, 'trampoline_instructor', '11:00', '15:00')]);
+            const { context, page } = await openStaffPage(browser, base, { width: view.width, height: view.height }, { darkMode: view.darkMode });
+            try {
+                const dialog = page.locator('#scheduleFreelanceStaffDialog[open]');
+                const cell = department => page.locator(
+                    `#scheduleBody [data-schedule-staff-row="104"][data-schedule-department="${department}"] .sch-cell[data-date="${date}"]`);
+                const openCell = async (department, target = cell(department)) => {
+                    await target.scrollIntoViewIfNeeded();
+                    await target.click();
+                    await dialog.waitFor({ state: 'visible' });
+                };
+                const closeDialog = async () => {
+                    await dialog.getByRole('button', { name: 'Закрити' }).click();
+                    await dialog.waitFor({ state: 'hidden' });
+                };
+                const shot = name => page.screenshot({ path: path.join(OUTPUT_DIR, `row-profession-${view.name}-${name}.png`), animations: 'disabled' });
+                const typeHours = async (start, end) => {
+                    const fields = dialog.locator('[data-quick-time-fields]');
+                    if (!await fields.isVisible()) await dialog.getByRole('button', { name: /Інше…/ }).click();
+                    await dialog.locator('[name="shiftStart"]').fill(start);
+                    await dialog.locator('[name="shiftEnd"]').fill(end);
+                };
+                const submit = dialog.locator('button[type="submit"]');
+                const saveAndRead = async action => {
+                    const calls = apiCalls.scheduleBodies.length;
+                    await action();
+                    await dialog.waitFor({ state: 'hidden' }).catch(async error => {
+                        throw new Error(`The window stayed open: ${await dialog.innerText()}`, { cause: error });
+                    });
+                    assert.equal(apiCalls.scheduleBodies.length, calls + 1, 'one explicit save sends one request');
+                    return apiCalls.scheduleBodies.at(-1);
+                };
+                await applyManualRange(page, date, '2026-07-17');
+                await activateScheduleDepartment(page, 'all');
+                await expandAllScheduleGroups(page);
+
+                // Cancel writes nothing; a free row opens the add window with the row's own profession.
+                const before = apiCalls.scheduleBodies.length;
+                await openCell('cafe');
+                assert.match(await dialog.locator('h2').innerText(), /Додати зміну/);
+                assert.equal(await dialog.locator('[name="profession"]').inputValue(), 'barista');
+                assert.match(await dialog.locator('[data-existing-shifts]').innerText(), /11–15 Інструктор батутів/);
+                for (const chip of await dialog.locator('.schedule-quick-template strong').allInnerTexts()) {
+                    const match = chip.match(/^(\d{1,2})(?::(\d\d))?–(\d{1,2})(?::(\d\d))?/);
+                    if (!match) continue;
+                    const start = Number(match[1]) * 60 + Number(match[2] || 0);
+                    const end = Number(match[3]) * 60 + Number(match[4] || 0);
+                    assert.ok(end <= 660 || start >= 900, `suggested ${chip} must not overlap 11–15`);
+                }
+                await shot('add-from-cafe');
+                await closeDialog();
+                assert.equal(apiCalls.scheduleBodies.length, before, 'closing the window writes nothing');
+
+                // A tapped pill is not unsaved work; typed hours are.
+                await openCell('cafe');
+                await dialog.locator('[data-shift-role-pills] label', { hasText: 'Офіціант' }).click();
+                await dialog.locator('[data-full-day-editor]').click();
+                await page.locator('#schModalOverlay.visible').waitFor({ state: 'visible' });
+                await expandDayPeriod(page);
+                assert.equal(await page.getByText('Додати оплачуване суміщення').first().isVisible().catch(() => false), false,
+                    'a new combination no longer starts in the detailed settings');
+                await page.locator('#schCancelBtn').click();
+                const discard = page.locator('.confirm-overlay[data-confirm-kind="confirm"]');
+                if (await discard.isVisible().catch(() => false)) await discard.locator('.confirm-ok').click();
+                await page.locator('#schModalOverlay.visible').waitFor({ state: 'hidden' });
+                await openCell('cafe');
+                await typeHours('15:00', '17:00');
+                await dialog.locator('[data-full-day-editor]').click();
+                assert.match(await dialog.locator('[data-shift-error]').innerText(),
+                    /Збережіть введені години/);
+                await closeDialog();
+
+                // Waiter in the cafe row, next to the trampoline shift.
+                await openCell('cafe');
+                await dialog.locator('[data-shift-role-pills] label', { hasText: 'Офіціант' }).click();
+                await typeHours('08:00', '11:00');
+                let body = await saveAndRead(() => submit.click());
+                assert.deepEqual(times(body).sort(), ['trampoline_instructor 11:00-15:00', 'waiter 08:00-11:00']);
+                assert.equal(body.note, 'QA day note');
+
+                // The same row again: the window opens the waiter shift and offers one more.
+                await openCell('cafe');
+                assert.equal(await dialog.locator('[name="profession"]').inputValue(), 'waiter');
+                assert.equal(await dialog.locator('[name="shiftStart"]').inputValue(), '08:00');
+                await shot('edit-own-shift');
+                await dialog.locator('[data-add-another-shift]').click();
+                await dialog.locator('h2', { hasText: 'Додати зміну' }).waitFor();
+                await dialog.locator('[data-shift-role-pills] label', { hasText: 'Офіціант' }).click();
+                await typeHours('15:00', '18:00');
+                body = await saveAndRead(() => submit.click());
+                assert.deepEqual(times(body).sort(), ['trampoline_instructor 11:00-15:00', 'waiter 08:00-11:00', 'waiter 15:00-18:00']);
+                const cafeText = (await cell('cafe').innerText()) + ' ' + (await cell('cafe').getAttribute('title'));
+                assert.doesNotMatch(cafeText, /пауза/i, 'work in another row is not a pause');
+                await shot('three-segments');
+
+                // Overlap with another profession: a refusal writes nothing, «Так» saves one paid combination.
+                const beforeQuestion = apiCalls.scheduleBodies.length;
+                await openCell('trampoline');
+                assert.equal(await dialog.locator('[name="shiftStart"]').inputValue(), '11:00', 'the row opens its own shift');
+                await typeHours('11:00', '16:00');
+                await submit.click();
+                const question = dialog.locator('[data-combination-question]');
+                assert.equal(await question.isVisible(), true, await dialog.locator('[data-shift-error]').innerText());
+                assert.match(await question.innerText(), /15–18 Офіціант[\s\S]*15–16/);
+                await shot('combination-question');
+                await question.locator('[data-combination-no]').click();
+                await question.waitFor({ state: 'hidden' });
+                assert.equal(apiCalls.scheduleBodies.length, beforeQuestion, 'a refused combination writes nothing');
+                await submit.click();
+                await question.waitFor({ state: 'visible' });
+                body = await saveAndRead(() => question.locator('[data-combination-yes]').click());
+                assert.deepEqual(times(body).length, 4);
+                const combined = body.segments.filter(segment => segment.additionalRoles.length);
+                assert.equal(combined.length, 1);
+                assert.deepEqual([combined[0].shiftStart, combined[0].shiftEnd], ['15:00', '16:00']);
+                assert.equal(combined[0].additionalRoles[0].compensationMode, 'paid_hourly');
+                assert.equal(combined[0].additionalRoles[0].payMultiplier, 1);
+                await shot('combined-day');
+
+                // Same profession twice at once stays an error; a saved combination and a freelance shift survive an edit nearby.
+                const kept = [
+                    part(9811, 'trampoline_instructor', '12:00', '14:00', { additionalProfessionKeys: ['barista'],
+                        additionalRoles: [{ professionKey: 'barista', compensationMode: 'paid_hourly', payMultiplier: 0.5, policyVersion: null }] }),
+                    part(9812, 'trampoline_instructor', '18:00', '20:00', { workMode: 'freelance' })
+                ];
+                assignRates(false);
+                seed([part(9810, 'waiter', '09:00', '12:00'), ...structuredClone(kept)]);
+                await page.reload({ waitUntil: 'domcontentloaded' });
+                await page.waitForFunction(() => Boolean(window.StaffSchedulePage?.isInitialized?.()), null, { timeout: 20000 });
+                await waitForScheduleState(page, ['empty', 'ready']);
+                await openStaffScheduleTeam(page);
+                await applyManualRange(page, date, '2026-07-17');
+                await activateScheduleDepartment(page, 'all');
+                await expandAllScheduleGroups(page);
+                const beforeConflict = apiCalls.scheduleBodies.length;
+                await openCell('cafe', cell('cafe').locator('[data-schedule-segment-ref="9810"]').first());
+                await dialog.locator('[data-add-another-shift]').click();
+                await dialog.locator('h2', { hasText: 'Додати зміну' }).waitFor();
+                await dialog.locator('[data-shift-role-pills] label', { hasText: 'Офіціант' }).click();
+                await typeHours('11:00', '12:00');
+                await submit.click();
+                await dialog.getByText(/Години перетинаються зі зміною/).first().waitFor();
+                assert.equal(await question.isVisible(), false);
+                assert.equal(apiCalls.scheduleBodies.length, beforeConflict);
+                // Without an assigned rate the window explains why and never asks.
+                await dialog.locator('[data-shift-role-pills] label', { hasText: 'Бариста' }).click();
+                await typeHours('11:00', '12:00');
+                await submit.click();
+                await dialog.getByText(/Суміщення з професією .* недоступне/).first().waitFor();
+                assert.equal(await question.isVisible(), false);
+                assert.equal(apiCalls.scheduleBodies.length, beforeConflict, 'a refusal writes nothing');
+                await shot('refusal');
+                await typeHours('14:00', '16:00');
+                body = await saveAndRead(() => submit.click());
+                assert.equal(body.customFreelanceAmount, undefined, 'adding a regular shift sends no freelance amount');
+                for (const segment of kept) {
+                    const saved = body.segments.find(item => item.shiftStart === segment.shiftStart);
+                    assert.equal(Number(saved.id), segment.id, 'the saved block keeps its id, which also holds its agreed freelance amount');
+                    assert.equal(saved.shiftEnd, segment.shiftEnd);
+                    assert.equal(saved.professionKey, segment.professionKey);
+                    // The form adds empty interval fields to a role; every stored value stays as it was.
+                    assert.equal(saved.additionalRoles.length, segment.additionalRoles.length);
+                    segment.additionalRoles.forEach((role, index) => {
+                        const { breakPeriod, intervalStart, intervalEnd, periodChoice, ...stored } = saved.additionalRoles[index];
+                        assert.deepEqual(stored, role);
+                        assert.deepEqual([breakPeriod, intervalStart, intervalEnd, periodChoice], ['', '', '', '']);
+                    });
+                    assert.equal(saved.workMode || 'regular', segment.workMode || 'regular');
+                }
+                if (view.width < 768) {
+                    // Phone brush: a day with freelance, a paid combination or several blocks is never erased.
+                    const bulkCalls = apiCalls.bulkBodies.length;
+                    await page.locator('#scheduleBrushBtn').click();
+                    await page.locator('[data-brush-strip] [data-brush-marker="erase"]').click();
+                    await cell('cafe').scrollIntoViewIfNeeded();
+                    await cell('cafe').click();
+                    await page.locator('[data-marker-message]', { hasText: 'не змінено — фріланс-зміна' }).waitFor();
+                    await shot('brush');
+                    assert.equal(apiCalls.bulkBodies.length, bulkCalls, 'the brush writes nothing on a protected day');
+                    await page.locator('[data-brush-exit]').click();
+                }
+                assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no horizontal overflow');
+                console.log(`row-profession ${view.name} passed`);
+            } finally {
+                await context.close();
+            }
+        }
+    } finally {
+        setFixtureSecondaryProfessions(104, originalSecondary);
+        assignRates(false);
+        SCHEDULE_FIXTURE_ENTRIES.splice(0, SCHEDULE_FIXTURE_ENTRIES.length, ...originalEntries);
+    }
+}
+
 async function runPaidAdditionalProfessionFlow(browser, base) {
     const originalEntries = SCHEDULE_FIXTURE_ENTRIES.map(entry => structuredClone(entry));
     const { context, page } = await openStaffPage(browser, base, { width: 1440, height: 900 });
@@ -4262,6 +4563,7 @@ async function runDesktopFlow(browser, base) {
         await assertScheduleSearchAutoExpandsGroups(page);
         await expandAllScheduleGroups(page);
         await captureFixtureDepartmentScheduleSurfaces(page);
+        await assertFreelanceAddNeverCoversLabel(page, 'desktop department header');
         await assertScheduleShiftPreferenceQuickLabels(page);
 
         await applyManualRange(page, '2026-07-01', '2026-07-09');
@@ -4834,8 +5136,8 @@ async function runDayPayPickerFlow(browser, base) {
         assert.equal(writes.length,2);assert.equal(writes[0].idempotencyKey,writes[1].idempotencyKey);
         assert.equal(writes[1].selectedProfileId,11);assert.equal(writes[1].selectedProfileVersionId,12);
         assert.equal(writes[1].workDate,'2026-07-16');assert.match(await panel.innerText(),/450 хв[\s\S]*1.?875 грн/);
-        await card.locator('.sch-paid-role-editor > summary').click();
-        await card.locator('[data-segment-field="paid-profession"]').selectOption('reception');
+        // New combinations start in the small window; the detailed plan only edits existing ones.
+        await card.locator('[data-segment-field="paid-profession"]').selectOption('reception', { force: true });
         assert.equal(await card.locator('[data-segment-field="paid-start"]').inputValue(),'10:00');
         assert.equal(await card.locator('[data-segment-field="paid-end"]').inputValue(),'18:00');
         await card.locator('[data-paid-period="second"]').click();
@@ -4890,8 +5192,8 @@ async function runPayConditionsDraftFlow(browser, base) {
         await card().locator('[data-segment-field="start"]').fill('10:15');
         await card().locator('[data-segment-field="end"]').fill('18:30');
         await card().locator('[data-segment-field="break"]').fill('30');
-        await card().locator('.sch-paid-role-editor > summary').click();
-        await card().locator('[data-segment-field="paid-profession"]').selectOption('reception');
+        // New combinations start in the small window; the detailed plan only edits existing ones.
+        await card().locator('[data-segment-field="paid-profession"]').selectOption('reception', { force: true });
         await card().locator('[data-segment-field="paid-start"]').fill('12:00');
         await card().locator('[data-segment-field="paid-end"]').fill('17:00');
         await page.locator('#schNote').fill('Draft kept through HR');
@@ -5460,7 +5762,7 @@ if (require.main === module) (async () => {
             const flows = { runInitialRangeFailureFlow, runPeriodReliabilityFlow, runScheduleHistoryIsolationFlow,
                 runScheduleKeyboardAccessibilityFlow, runShiftProvenanceFlow, runMembershipGroupingFlow,
                 runDeterministicSubgroupReadinessFlow, runSegmentCellPresentationFlow, runMultiSegmentPersistenceFlow,
-                runPaidAdditionalProfessionFlow, runStickyScheduleDatesFlow, runDesktopFlow, runTabletMonthFlow };
+                runPaidAdditionalProfessionFlow, runRowProfessionFlow, runStickyScheduleDatesFlow, runDesktopFlow, runTabletMonthFlow };
             const failed = [];
             for (const name of onlyFlows.slice('--flows='.length).split(',')) {
                 assert.ok(flows[name], `unknown flow ${name}`);
@@ -5506,6 +5808,7 @@ if (require.main === module) (async () => {
         await runSegmentCellPresentationFlow(browser, base);
         await runMultiSegmentPersistenceFlow(browser, base);
         await runPaidAdditionalProfessionFlow(browser, base);
+        await runRowProfessionFlow(browser, base);
         await runStickyScheduleDatesFlow(browser, base);
         await runDesktopFlow(browser, base);
         await runTabletMonthFlow(browser, base);

@@ -41,3 +41,55 @@ describe('chat history cache', () => {
         assert.equal(ChatHistoryCache.indexedDbBackend(null), typeof indexedDB === 'undefined' ? null : ChatHistoryCache.indexedDbBackend(null));
     });
 });
+
+describe('chat history cache: offline staff list', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+
+    it('keeps only id, display name and avatar: no phones, emails, roles or usernames', async () => {
+        const cache = ChatHistoryCache.createHistoryCache({ backend: ChatHistoryCache.memoryBackend() });
+        await cache.setUser(5);
+        await cache.saveUsers([
+            { id: 1, displayName: 'Анна', avatarUrl: '/uploads/a.png', username: 'anna', phone: '+380501112233', email: 'a@x.ua', role: 'manager' },
+            { id: 2, displayName: 'Борис' },
+            null,
+            { displayName: 'no id' }
+        ]);
+        const saved = await cache.loadUsers();
+        assert.deepEqual(saved.users, [
+            { id: 1, displayName: 'Анна', avatarUrl: '/uploads/a.png' },
+            { id: 2, displayName: 'Борис', avatarUrl: null }
+        ]);
+        const raw = JSON.stringify(saved);
+        assert.doesNotMatch(raw, /380501112233|a@x\.ua|manager|anna/);
+    });
+
+    it('another user, or no user, never sees the staff list', async () => {
+        const backend = ChatHistoryCache.memoryBackend();
+        const first = ChatHistoryCache.createHistoryCache({ backend });
+        await first.setUser(5);
+        await first.saveUsers([{ id: 1, displayName: 'Анна' }]);
+        const second = ChatHistoryCache.createHistoryCache({ backend });
+        await second.setUser(6);
+        assert.equal(await second.loadUsers(), null);
+        const anonymous = ChatHistoryCache.createHistoryCache({});
+        await anonymous.saveUsers([{ id: 1, displayName: 'Анна' }]);
+        assert.equal(await anonymous.loadUsers(), null);
+    });
+
+    it('clear() erases the staff list (logout deletes the whole database)', async () => {
+        const cache = ChatHistoryCache.createHistoryCache({ backend: ChatHistoryCache.memoryBackend() });
+        await cache.setUser(5);
+        await cache.saveUsers([{ id: 1, displayName: 'Анна' }]);
+        await cache.clear();
+        await cache.setUser(5);
+        assert.equal(await cache.loadUsers(), null);
+    });
+
+    it('chat page saves the staff list with the history and restores it when offline', () => {
+        const page = fs.readFileSync(path.resolve(__dirname, '..', 'js', 'chat-page.js'), 'utf8');
+        assert.match(page, /cache\.saveUsers\(_chatUsers\)/);
+        assert.match(page, /cache\.loadUsers\(\)/);
+        assert.match(page, /_chatUsers = savedUsers\.users/);
+    });
+});

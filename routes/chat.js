@@ -131,6 +131,7 @@ initChatPush();
 // File upload config
 const chatUpload = multer({
     storage: multer.memoryStorage(),
+    defParamCharset: 'utf8', // browsers send file names in UTF-8; the default turns «Меню.txt» into mojibake
     // Upper bound for any upload (videos); the per-type limit is checked in chatUploadStorage.
     limits: { fileSize: MAX_CHAT_VIDEO_UPLOAD_BYTES || 10 * 1024 * 1024 },
     fileFilter: (req, file, cb) => {

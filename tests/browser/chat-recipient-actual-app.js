@@ -180,7 +180,8 @@ async function run() {
                 return JSON.stringify(rows);
             });
             assert.match(offline, /Відповідь на нього/, 'the history is kept offline');
-            assert.doesNotMatch(offline, new RegExp(SECRET));
+            // The independent copy may be there as the preview of the other chat.
+            assert.doesNotMatch(offline.replaceAll('Копія: ' + SECRET, ''), new RegExp(SECRET));
             await b.reload();
             await declineNotifications(b);
             await bubble(b, quote.id).locator('.chat-reply-block', { hasText: DELETED }).waitFor();

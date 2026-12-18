@@ -20,7 +20,10 @@ function makeDb(rows, backfillRows = []) {
     };
 }
 
-const event = (over = {}) => ({ id: 'B1', date: '2026-12-20', staff_ids: [1, 2], managed_ids: [1, 2], has_channel: true, ...over });
+const event = (over = {}) => {
+    const row = { id: 'B1', date: '2026-12-20', staff_ids: [1, 2], managed_ids: [1, 2], has_channel: true, has_archived: false, ...over };
+    return { member_ids: row.managed_ids, ...row };
+};
 
 test('the rollback switch is on by default and, when off, nothing is queried', async () => {
     assert.equal(config.EVENT_CHAT_ENABLED, true);
@@ -122,7 +125,7 @@ test('the backfill query is read-only, bounded, skips cancelled bookings and use
     assert.match(sql, /NOT IN \('cancelled', 'canceled', 'deleted'\)/);
     assert.match(sql, /b\.linked_to IS NULL/);
     assert.match(sql, /linked_entity_type = 'booking' AND c\.linked_entity_key = r\.id/);
-    assert.deepEqual(params, ['2026-12-17', kyivDate(new Date(NOW.getTime() + config.LOOKAHEAD_DAYS * 86400000)), 'event_staff', 7]);
+    assert.deepEqual(params, ['2026-12-17', kyivDate(new Date(NOW.getTime() + config.LOOKAHEAD_DAYS * 86400000)), 'event_staff', 7, []]);
 });
 
 test('silent membership sync creates the chat and adds members without a notice message', () => {
@@ -138,4 +141,40 @@ test('the sync never touches booking files and the migration is additive', () =>
     const sql = fs.readFileSync(path.join(root, 'db/migrations/481_chat_member_managed_by.sql'), 'utf8');
     for (const header of ['MIGRATION_KIND:', 'SAFETY:', 'ROLLBACK:']) assert.ok(sql.includes(header), header);
     assert.doesNotMatch(sql, /DROP TABLE|DELETE FROM|TRUNCATE/i);
+});
+
+test('hand-added staff and archived chats do not need a sync; real gaps do', () => {
+    const { eventNeedsSync } = require('../services/eventChatSync');
+    // staff member joined by hand (managed_by NULL): in member_ids but not managed_ids
+    assert.equal(eventNeedsSync(event({ staff_ids: [5], managed_ids: [], member_ids: [5] })), false);
+    // archived chat only: never created or filled again
+    assert.equal(eventNeedsSync(event({ staff_ids: [5], managed_ids: [], member_ids: [], has_channel: false, has_archived: true })), false);
+    // staff missing from every member, ex-staff still managed, brand-new chat
+    assert.equal(eventNeedsSync(event({ staff_ids: [5], managed_ids: [], member_ids: [9] })), true);
+    assert.equal(eventNeedsSync(event({ staff_ids: [], managed_ids: [2], member_ids: [2] })), true);
+    assert.equal(eventNeedsSync(event({ staff_ids: [5], managed_ids: [], member_ids: [], has_channel: false })), true);
+    // a hand-added ex-staff member is never removed
+    assert.equal(eventNeedsSync(event({ staff_ids: [], managed_ids: [], member_ids: [2] })), false);
+});
+
+test('backfill: a booking whose sync fails is set aside and does not block later ones', async () => {
+    const stuck = Array.from({ length: config.BACKFILL_MAX_PER_TICK + 2 }, (_, i) => event({ id: `stuck${i}`, staff_ids: [8], managed_ids: [], member_ids: [] }));
+    const later = event({ id: 'later', date: '2026-12-30', staff_ids: [9], managed_ids: [], member_ids: [], has_channel: false });
+    const seen = [];
+    const db = {
+        async query(sql, params) {
+            if (!/event-chat-backfill/.test(sql)) return { rows: [] };
+            seen.push(params[4]);
+            return { rows: [...stuck, later].filter((row) => !params[4].includes(row.id)) };
+        }
+    };
+    const synced = [];
+    const failures = new Map();
+    const sync = async (args) => { if (args.bookingId.startsWith('stuck')) throw new Error('boom'); synced.push(args.bookingId); };
+    const first = await runEventChatSync(db, { now: NOW, sync, failures, enabled: true });
+    assert.equal(first.failed, stuck.length);
+    assert.deepEqual(synced, ['later'], 'failures do not use up the backfill budget');
+    const second = await runEventChatSync(db, { now: NOW, sync, failures, enabled: true });
+    assert.equal(second.failed, 0, 'failed bookings are excluded during the cooldown');
+    assert.equal(seen[1].length, stuck.length);
 });

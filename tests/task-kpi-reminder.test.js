@@ -268,7 +268,7 @@ test('general chat gets only the checklist name, personal chats keep the full te
     assert.match(general[0].text, /Ранковий чек-лист/);
     assert.deepEqual(Object.keys(general[0].metadata), ['taskReminderGeneral']);
     assert.match(rec.sent.find((s) => s.userId === 1).text, /^Бар · Ранковий чек-лист · до 09:45$/);
-    assert.ok(db.reminders.has('10|' + new Date(NOW.getTime() + 45 * MIN).toISOString() + '|0|general|crm'));
+    assert.ok(db.reminders.has('10|' + new Date(NOW.getTime() + 45 * MIN).toISOString() + '|0|owner|crm'));
 });
 
 test('general chat reminder is claimed once per task and deadline, also across parallel ticks', async () => {
@@ -291,11 +291,4 @@ test('general chat follows the CRM channel setting and a failure there does not 
     const stats = await runTaskKpiReminders(makeDb({ tasks, users }), { now: NOW, deliverers: failing.deliverers, generalChat: generalOn });
     assert.equal(stats.failed, 1);
     assert.equal(stats.sent, 2);
-});
-
-test('migration 482 only widens the kind check', () => {
-    const sql = fs.readFileSync(path.join(__dirname, '..', 'db', 'migrations', '482_task_kpi_reminders_general_kind.sql'), 'utf8');
-    for (const header of ['-- MIGRATION_KIND:', '-- SAFETY:', '-- ROLLBACK:']) assert.ok(sql.includes(header), header);
-    assert.match(sql, /CHECK \(kind IN \('owner', 'manager', 'general'\)\)/);
-    assert.doesNotMatch(sql.replace(/^--.*$/gm, ''), /DROP TABLE|DELETE FROM|TRUNCATE|DROP COLUMN/i);
 });

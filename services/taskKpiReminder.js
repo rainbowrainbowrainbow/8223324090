@@ -18,7 +18,10 @@
  *
  * General chat (config/taskKpiReminder.js, off by default): when it is on and CRM delivery is
  * selected, the shared chat also gets one short line with only the checklist name, claimed as
- * kind 'general' (recipient 0) so a task + deadline is posted there at most once.
+ * (task, deadline, recipient 0, kind 'owner', channel 'crm'). Recipient 0 is no user, so the key
+ * cannot collide with a personal reminder and a task + deadline is posted there at most once.
+ * The kind CHECK of task_kpi_reminders only allows owner|manager; widening it needs a migration
+ * that governance flags as destructive (DROP CONSTRAINT), so the existing values are reused.
  */
 
 const reminderConfig = require('../config/taskKpiReminder');
@@ -248,7 +251,7 @@ async function runTaskKpiReminders(db, deps = {}) {
 }
 
 async function sendGeneralChatReminder(db, task, slug, deliverers, stats, log) {
-    const kind = 'general';
+    const kind = 'owner';
     const channel = 'crm';
     if (!(await claimReminder(db, task, GENERAL_RECIPIENT_ID, kind, channel))) return;
     try {

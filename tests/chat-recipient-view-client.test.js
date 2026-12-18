@@ -243,6 +243,33 @@ describe('receiving is not reading', () => {
         assert.equal(ch.unreadCount, 0);
     });
 
+    it('a catch-up that runs while the conversation is opening reads nothing', async () => {
+        const chat = loadChat();
+        const ch = channel(7, { unreadCount: 2 });
+        const scroller = chat.$('#chatMessages');
+        Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 3000 });
+        Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 500 });
+        Object.defineProperty(scroller, 'scrollTop', { configurable: true, get: () => chat.screen.top, set() {} });
+        chat.screen.top = 2500; // the list stands at the end until the first unread message is found
+        const rows = [message(1, 1), message(2, 2)];
+        let openPins;
+        chat.route('GET', /\/channels\/7\/messages$/, () => [200, rows]);
+        chat.route('GET', /\/pinned/, () => new Promise((resolve) => { openPins = () => resolve([200, []]); }));
+        chat.route('GET', /\/channels\/7\/changes\?/, () => [200, { messages: rows, changed: [], cursor: null, hasMore: false }]);
+        await chat.session(ME, null, { pilot: true, features: { offlineHistory: true } });
+        chat.hooks.setChannels([ch]);
+        const opening = chat.hooks.selectChannel(ch);
+        chat.window.dispatchEvent(new chat.window.Event('online'));
+        await chat.flush();
+        assert.ok(openPins, 'the opening waits for the pinned messages');
+        chat.screen.top = 0;
+        openPins();
+        await opening;
+        await chat.flush();
+        assert.deepEqual(chat.reads(), []);
+        assert.equal(ch.unreadCount, 2);
+    });
+
     it('an unread message deleted while the person is away lowers the count again', async () => {
         const chat = loadChat();
         const ch = channel(7, { lastReadSeq: 1 });

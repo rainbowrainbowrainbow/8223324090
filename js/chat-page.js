@@ -249,6 +249,8 @@
     var _channelListRefresh = null;
     var _channelListRefreshTimer = 0;
     var _pendingReadSeq = 0;
+    // Set while a conversation is being opened: where it will stand is not known yet, so nothing is read.
+    var _openingToken = null;
     var DELETED_TEXT = '<em class="chat-deleted-text">Повідомлення видалено</em>';
     var _newWhileAway = 0;
     var _newMessagesPillEl = null;
@@ -4351,6 +4353,8 @@
         try { window.dispatchEvent(new CustomEvent('chat:channel-selected', { detail: { id: channel.id, isDm: !!channel.isDm } })); } catch (_) { /* ignore */ }
         var openReadSeq = channel.lastReadSeq;
         var openUnread = Number(channel.unreadCount) || 0;
+        var openingToken = {};
+        _openingToken = openingToken;
         _changesCursor = null;
         _pendingReadSeq = 0;
         _historyMessages = [];
@@ -4435,6 +4439,7 @@
             _rememberPendingDialogOpen(null);
             _setChatComposerEnabled(true);
             if (unreadDivider) _scrollToUnreadDivider(unreadDivider);
+            if (_openingToken === openingToken) _openingToken = null;
             // Animate in
             if (container) {
                 requestAnimationFrame(function () {
@@ -4467,6 +4472,7 @@
         } catch (err) {
             console.error('[Chat] Load messages error:', err);
             if (_currentChannel !== channel) return;
+            if (_openingToken === openingToken) _openingToken = null;
             if (await _openCachedChannel(channel)) return;
             _renderDialogEmptyState({
                 title: 'Не вдалося відкрити діалог',
@@ -7377,7 +7383,8 @@
         }
         if (withList) await _refreshChannelList();
         var channel = _currentChannel;
-        if (!channel) return;
+        // A conversation that is still opening catches up by itself right after.
+        if (!channel || _openingToken) return;
         var afterSeq = _lastRenderedSeq();
         var since = _changesCursor;
         var cursor = null;
@@ -7428,7 +7435,7 @@
 
     // On screen, focused and not covered by a full-width thread.
     function _isConversationInView(channelId) {
-        return _isViewingChannel(channelId) &&
+        return !_openingToken && _isViewingChannel(channelId) &&
             !(_messagesEl && window.getComputedStyle(_messagesEl).visibility === 'hidden');
     }
 
@@ -7437,7 +7444,8 @@
         if (seq == null) return;
         var container = document.getElementById('chatMessages');
         if (_isNearBottom(container) && _isConversationInView(channelId)) {
-            _markChannelRead(channelId, seq);
+            _markChannelRead(channelId, Math.max(_pendingReadSeq, Number(seq) || 0));
+            _pendingReadSeq = 0;
             return;
         }
         _pendingReadSeq = Math.max(_pendingReadSeq, Number(seq) || 0);

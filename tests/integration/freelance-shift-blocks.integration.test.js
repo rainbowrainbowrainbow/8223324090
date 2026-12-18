@@ -65,7 +65,18 @@ test('schedule creation keeps a custom fixed amount on the added block only', {
         assert.deepEqual(day.segments.map(s => [s.shiftStart, s.rateUnit, s.estimatedAmount]), [
             ['08:00', 'fixed', 1250], ['15:00', 'hour', 200]
         ]);
-        const replay = await mutateStaffScheduleEntry(client, { ...entry, segments: added.plan.segments },
+        // A regular shift added later leaves both freelance blocks and their agreed amounts as they were.
+        const mixed = await mutateStaffScheduleEntry(client, { ...entry, segments: [
+            ...added.plan.segments, { professionKey, workMode: 'regular', shiftStart: '11:00', shiftEnd: '14:00' }
+        ] }, { actor: 'qa' });
+        assert.equal(mixed.ok, true, mixed.error);
+        assert.deepEqual(mixed.plan.segments.filter(s => s.workMode === 'freelance').map(s => String(s.id)),
+            added.plan.segments.map(s => String(s.id)));
+        const [mixedDay] = await listFreelanceWorkDay(client, date, staff.id);
+        assert.deepEqual(mixedDay.segments.map(s => [s.shiftStart, s.rateUnit, s.estimatedAmount]), [
+            ['08:00', 'fixed', 1250], ['15:00', 'hour', 200]
+        ]);
+        const replay = await mutateStaffScheduleEntry(client, { ...entry, segments: mixed.plan.segments },
             { actor: 'qa', customFreelanceAmount: 999 });
         assert.equal(replay.code, 'FREELANCE_NEW_BLOCK_REQUIRED');
     } finally {

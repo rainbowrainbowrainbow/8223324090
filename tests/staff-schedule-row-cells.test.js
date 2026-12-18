@@ -157,34 +157,85 @@ test('an overlap blocker is explained in plain Ukrainian', () => {
     assert.match(explain(''), /Змініть години/);
 });
 
-test('the brush and the eraser touch only the work of the tapped row', async () => {
-    const waiterBlock = block(1, 'waiter', '11:00', '14:00');
-    const freelance = block(2, 'trampoline_instructor', '14:00', '17:00', { workMode: 'freelance', note: 'QA' });
-    const combined = block(3, 'trampoline_instructor', '18:00', '20:00', { additionalRoles: [{ professionKey: 'barista', compensationMode: 'paid_hourly' }] });
-    const entry = { ...day(waiterBlock, freelance, combined), note: 'день' };
-    const person = { id: 7, role_type: 'waiter' };
-    const apply = (marker, target, current = entry) => build(['scheduleRowProfessionMatcher', 'scheduleMarkerOtherSegments', 'scheduleMarkerTargetEntry'], `((marker, target, entry, person) => {
-        globalThis.__rowCellsPerson = person;
-        return scheduleMarkerTargetEntry(marker, 7, '2026-12-19', target, entry);
-    })
-    ; function scheduleMarkerConfig(value) { return value === 'erase' ? { erase: true } : { status: 'working' }; }
-    function scheduleStaffById() { return globalThis.__rowCellsPerson; }
-    function staffProfessionKeys() { return ['waiter', 'trampoline_instructor']; }
-    function normalizeScheduleSegmentForUi(segment) { return segment; }
-    function scheduleMarkerCustomTimes() { return { start: '17:00', end: '20:00' }; }
-    function scheduleMarkerClearGuard() { return {}; }
-    function scheduleMarkerBulkEntry(staffId, date, status, segments, note) { return { staffId, date, status, segments, note }; }
-    async function chooseScheduleMarkerProfession(staff, professions, preferred) { return preferred; }
-    var scheduleMarkerProfessionChoices = new Map()`)(marker, target, current, person);
-    const ids = result => result.entry.segments.map(segment => segment.id);
+test('the brush and the eraser never touch work of another row', async () => {
+    const run = async (marker, department, segments) => {
+        const entry = segments.length ? { ...day(...segments), note: 'день' } : null;
+        const calls = [];
+        const messages = [];
+        // The page functions live inside the closure so they read these stubs.
+        const pageFunctions = ['scheduleRowProfessionMatcher', 'scheduleMarkerOtherSegments', 'scheduleMarkerTargetEntry',
+            'scheduleMarkerSegmentPayload', 'scheduleMarkerBulkEntry', 'scheduleMarkerProtection', 'applyScheduleMarkerToCell']
+            .map(extractFunction).join('\n');
+        const apply = build([], `((marker, entry, calls, messages) => {
+            const ScheduleMarkerState = { marker, undo: [], changed: 0 };
+            const StaffState = { schedule: { '7_2026-12-19': entry } };
+            const SCHEDULE_MARKER_EMPTY_VERSION = 'empty';
+            const scheduleMarkerProfessionChoices = new Map();
+            const document = { querySelector: () => null };
+            const person = { id: 7, role_type: 'waiter' };
+            const scheduleStaffById = () => person;
+            const staffProfessionKeys = () => ['waiter', 'trampoline_instructor'];
+            const isScheduleableStaffForUi = () => true;
+            const scheduleDayLockedForClient = () => false;
+            const scheduleMarkerAttendanceFact = () => null;
+            const isReplacementEntry = () => false;
+            const scheduleMarkerConfig = value => value === 'erase' ? { erase: true, label: 'Гумка' } : { status: 'working', label: 'Власні' };
+            const scheduleMarkerCustomTimes = () => ({ start: '17:00', end: '20:00' });
+            const normalizeScheduleSegmentForUi = segment => segment;
+            const chooseScheduleMarkerProfession = async (staff, professions, preferred) => preferred;
+            const scheduleMarkerClearGuard = () => ({});
+            const scheduleMarkerVersion = () => 'v';
+            const scheduleMarkerRestoreEntry = () => null;
+            const scheduleMarkerSameAsCurrent = () => false;
+            const schedulePlanMetrics = segments => ({ envelopeStart: segments[0].shiftStart, envelopeEnd: segments.at(-1).shiftEnd });
+            const scheduleMarkerCellLabel = () => 'QA';
+            const scheduleRangeDataReady = () => true;
+            const scheduleMarkerAvailable = () => true;
+            const scheduleCommittedRangeKey = () => 'range';
+            const scheduleBrushOpen = () => false;
+            const scheduleSegmentTimeLabel = segment => segment.shiftStart + '–' + segment.shiftEnd;
+            const setScheduleMarkerMessage = text => messages.push(text);
+            const renderSchedule = () => {};
+            const renderScheduleMarkerBar = () => {};
+            const refreshScheduleMarkerCell = async () => null;
+            const bulkSaveSchedule = async entries => { calls.push(entries); return { success: false, error: 'stop' }; };
+            const scheduleableStaffErrorMessage = result => result.error;
+            ${pageFunctions}
+            return applyScheduleMarkerToCell;
+        })`)(marker, entry, calls, messages);
+        const target = { dataset: { staff: '7', ...cell(department).dataset },
+            classList: { add() {}, remove() {} }, setAttribute() {}, removeAttribute() {} };
+        await apply(target);
+        return { saved: calls[0]?.[0] || null, message: messages.at(-1) || '' };
+    };
+    const waiter = block(1, 'waiter', '11:00', '14:00');
+    const trampoline = block(2, 'trampoline_instructor', '10:00', '15:00', { note: 'QA', breakMinutes: 30 });
+    const freelance = block(3, 'trampoline_instructor', '14:00', '17:00', { workMode: 'freelance' });
+    const combined = block(4, 'trampoline_instructor', '10:00', '15:00', { additionalRoles: [{ professionKey: 'barista', compensationMode: 'paid_hourly' }] });
 
-    const erased = await apply('erase', cell('cafe'));
-    assert.deepEqual(ids(erased), [2, 3]);
-    assert.equal(erased.entry.segments[0].workMode, 'freelance');
-    assert.equal(erased.entry.segments[1].additionalRoles[0].compensationMode, 'paid_hourly');
-    assert.equal(erased.entry.note, 'день');
-    assert.deepEqual(ids(await apply('erase', cell('trampolines'))), [1]);
-    assert.match((await apply('erase', cell('cafe'), day(freelance))).error, /у цьому рядку порожньо/);
-    assert.equal((await apply('erase', cell('cafe'), day(waiterBlock))).entry.clear, true);
-    delete globalThis.__rowCellsPerson;
+    // Work in another row only: the eraser writes nothing, painting keeps it without «Перезаписувати».
+    const empty = await run('erase', 'cafe', [trampoline]);
+    assert.equal(empty.saved, null);
+    assert.match(empty.message, /у цьому рядку порожньо/);
+    const painted = await run('custom', 'cafe', [trampoline]);
+    assert.deepEqual(painted.saved.segments.map(item => [item.professionKey, item.shiftStart, item.shiftEnd, item.breakMinutes, item.note]), [
+        ['trampoline_instructor', '10:00', '15:00', 30, 'QA'],
+        ['waiter', '17:00', '20:00', 0, null]
+    ]);
+    // Own work still needs the explicit «Перезаписувати», and the eraser still clears it.
+    const own = await run('custom', 'cafe', [waiter]);
+    assert.equal(own.saved, null);
+    assert.match(own.message, /Перезаписувати/);
+    assert.equal((await run('erase', 'cafe', [waiter])).saved.clear, true);
+    // Freelance, a paid combination and several blocks are never changed by the brush, in any row.
+    for (const [segments, reason] of [[[freelance], /фріланс/], [[combined], /суміщення/],
+        [[waiter, freelance], /фріланс/], [[waiter, combined], /суміщення/], [[waiter, trampoline], /кілька блоків/]]) {
+        for (const marker of ['erase', 'custom']) {
+            for (const department of ['cafe', 'trampolines']) {
+                const result = await run(marker, department, segments);
+                assert.equal(result.saved, null);
+                assert.match(result.message, reason);
+            }
+        }
+    }
 });

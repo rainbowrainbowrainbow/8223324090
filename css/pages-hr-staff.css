@@ -8237,6 +8237,7 @@ body.dark-mode .schedule-marker-status, [data-theme="dark"] .schedule-marker-sta
 body.dark-mode .schedule-quick-block, [data-theme="dark"] .schedule-quick-block,
 body.dark-mode .schedule-combination-question, [data-theme="dark"] .schedule-combination-question { background: #0f172a; border-color: #334155; color: #cbd5e1; }
 body.dark-mode .schedule-profession-change, [data-theme="dark"] .schedule-profession-change { color: #fcd34d; }
+body.dark-mode .schedule-freelance-dialog [data-shift-error]:not(:empty), [data-theme="dark"] .schedule-freelance-dialog [data-shift-error]:not(:empty) { color: #fca5a5; }
 body.dark-mode .schedule-marker-tool input:checked + span, [data-theme="dark"] .schedule-marker-tool input:checked + span,
 body.dark-mode .sch-status-switch input:checked + span, [data-theme="dark"] .sch-status-switch input:checked + span { background: #134e4a; color: #f8fafc; }
 

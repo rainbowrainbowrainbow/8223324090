@@ -11552,17 +11552,14 @@ async function scheduleMarkerTargetEntry(marker, staffId, date, cell, entry) {
     if (!config) return { error: 'Оберіть маркер.' };
     if (config.erase) {
         if (!entry) return { error: 'тут порожньо.' };
-        // The eraser clears this row's work only; the person's shifts in other rows stay.
+        // The eraser never clears work shown in another row. Days with several blocks, freelance
+        // or a paid combination are refused earlier by scheduleMarkerProtection.
         const department = cell?.dataset.scheduleDepartment || '';
         const person = scheduleStaffById(staffId);
         if (department && person && schedulePlanIsWorkingStatus(entry.status) && staffScheduleDepartmentKeys(person).length > 1) {
             const belongsHere = scheduleRowProfessionMatcher(person, department);
             const segments = scheduleEntrySegmentsForUi(entry, person.role_type);
-            const others = segments.filter(segment => !belongsHere(segment.professionKey));
-            if (segments.length && others.length === segments.length) return { error: 'у цьому рядку порожньо.' };
-            if (others.length) {
-                return { erasedRow: true, entry: scheduleMarkerBulkEntry(staffId, date, entry.status, others, entry.note || null) };
-            }
+            if (segments.length && !segments.some(segment => belongsHere(segment.professionKey))) return { error: 'у цьому рядку порожньо.' };
         }
         return { entry: { staffId: Number(staffId), date, clear: true, ...scheduleMarkerClearGuard(entry) } };
     }
@@ -11705,7 +11702,7 @@ async function applyScheduleMarkerToCell(cell) {
     const painted = schedulePlanIsWorkingStatus(target.entry.status) ? target.entry.segments?.at(-1)?.professionKey : '';
     const currentSegments = (schedulePlanIsWorkingStatus(entry?.status) ? scheduleEntrySegmentsForUi(entry) : [])
         .filter(segment => !painted || segment.professionKey === painted);
-    if (!target.entry.clear && !target.erasedRow && currentSegments.length && !overwrite) {
+    if (!target.entry.clear && currentSegments.length && !overwrite) {
         setScheduleMarkerMessage(scheduleBrushOpen()
             ? `${label}: тут уже ${currentSegments.map(scheduleSegmentTimeLabel).join(', ')} — увімкніть ⟳ «Перезаписувати зміни».`
             : `${label}: тут уже є зміна. Увімкніть «Перезаписувати зміни».`);

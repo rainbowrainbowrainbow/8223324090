@@ -4016,28 +4016,31 @@ async function runRowProfessionFlow(browser, base) {
                 await shot('refusal');
                 await typeHours('14:00', '16:00');
                 body = await saveAndRead(() => submit.click());
+                assert.equal(body.customFreelanceAmount, undefined, 'adding a regular shift sends no freelance amount');
                 for (const segment of kept) {
                     const saved = body.segments.find(item => item.shiftStart === segment.shiftStart);
+                    assert.equal(Number(saved.id), segment.id, 'the saved block keeps its id, which also holds its agreed freelance amount');
                     assert.equal(saved.shiftEnd, segment.shiftEnd);
                     assert.equal(saved.professionKey, segment.professionKey);
-                    assert.deepEqual(saved.additionalRoles, segment.additionalRoles);
+                    // The form adds empty interval fields to a role; every stored value stays as it was.
+                    assert.equal(saved.additionalRoles.length, segment.additionalRoles.length);
+                    segment.additionalRoles.forEach((role, index) => {
+                        const { breakPeriod, intervalStart, intervalEnd, periodChoice, ...stored } = saved.additionalRoles[index];
+                        assert.deepEqual(stored, role);
+                        assert.deepEqual([breakPeriod, intervalStart, intervalEnd, periodChoice], ['', '', '', '']);
+                    });
                     assert.equal(saved.workMode || 'regular', segment.workMode || 'regular');
                 }
                 if (view.width < 768) {
-                    // Phone brush: the eraser in the cafe row keeps the trampoline work of the same day.
+                    // Phone brush: a day with freelance, a paid combination or several blocks is never erased.
                     const bulkCalls = apiCalls.bulkBodies.length;
                     await page.locator('#scheduleBrushBtn').click();
                     await page.locator('[data-brush-strip] [data-brush-marker="erase"]').click();
                     await cell('cafe').scrollIntoViewIfNeeded();
-                    await shot('brush');
                     await cell('cafe').click();
-                    await page.locator('[data-marker-message]', { hasText: 'Гумка' }).waitFor();
-                    assert.equal(apiCalls.bulkBodies.length, bulkCalls + 1);
-                    const [erased] = apiCalls.bulkBodies.at(-1).entries;
-                    assert.equal(erased.clear, undefined, 'the eraser never clears the other rows');
-                    assert.deepEqual(erased.segments.map(segment => [segment.professionKey, segment.shiftStart, segment.shiftEnd, segment.workMode || 'regular']),
-                        kept.map(segment => [segment.professionKey, segment.shiftStart, segment.shiftEnd, segment.workMode || 'regular']));
-                    assert.deepEqual(erased.segments[0].additionalRoles, kept[0].additionalRoles);
+                    await page.locator('[data-marker-message]', { hasText: 'не змінено — фріланс-зміна' }).waitFor();
+                    await shot('brush');
+                    assert.equal(apiCalls.bulkBodies.length, bulkCalls, 'the brush writes nothing on a protected day');
                     await page.locator('[data-brush-exit]').click();
                 }
                 assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no horizontal overflow');

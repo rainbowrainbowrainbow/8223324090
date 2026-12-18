@@ -23,9 +23,10 @@ router.get('/', async (req, res) => {
         const userId = userIdOf(req);
         if (!userId) return res.status(401).json({ success: false, error: 'Unauthenticated' });
         const result = await pool.query('SELECT settings, updated_at FROM user_sound_settings WHERE user_id = $1', [userId]);
-        if (!result.rowCount) return res.json({ success: true, settings: null });
+        if (!result.rowCount) return res.json({ success: true, userId, settings: null });
         res.json({
             success: true,
+            userId,
             settings: SoundPolicy.normalizePrefs(result.rows[0].settings),
             updatedAt: result.rows[0].updated_at
         });

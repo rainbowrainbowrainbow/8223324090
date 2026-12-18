@@ -128,11 +128,14 @@ test('migration 484 is additive and carries the governance headers', () => {
 test('task reminder signal claims due tasks and sends one event per task', async () => {
     const { checkTaskReminderSounds, CLAIM_SQL } = require('../services/taskReminderSound');
     assert.match(CLAIM_SQL, /sound_reminded_for IS DISTINCT FROM/);
+    assert.match(CLAIM_SQL, /remind_at AT TIME ZONE 'UTC'\) <= NOW\(\)/);
+    assert.match(CLAIM_SQL, /snoozed_until AT TIME ZONE 'UTC'\) <= NOW\(\)/);
+    assert.doesNotMatch(CLAIM_SQL, /Europe\/Kyiv/);
     const calls = [];
     const fakePool = {
         query: async (sql, params) => {
             calls.push(params);
-            return { rows: [{ id: 3, title: 'Call', priority: 'urgent', owner_user_id: 12, remind_at: '2026-12-18T10:00:00Z' }] };
+            return { rows: [{ id: 3, title: 'Call', priority: 'urgent', owner_user_id: 12, remind_key: '1797588000000' }] };
         }
     };
     const sent = [];
@@ -141,7 +144,7 @@ test('task reminder signal claims due tasks and sends one event per task', async
     assert.equal(sent[0].uid, '12');
     assert.equal(sent[0].type, 'task:reminder');
     assert.equal(sent[0].payload.meta.sound, 'reminder');
-    assert.match(sent[0].payload.notificationId, /^reminder:3:/);
+    assert.match(sent[0].payload.notificationId, /^reminder:3:1797588000000$/);
     assert.ok(calls[0][1].includes('done'));
 });
 

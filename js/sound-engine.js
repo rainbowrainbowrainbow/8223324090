@@ -170,6 +170,7 @@
     var PREFS_KEY = 'eg_sound_prefs';
     var CLAIMS_KEY = 'eg_sound_claims';
     var WAV_BASE = 'sounds/prism/';
+    var VIEW_CLAIM_GRACE_MS = 60; // a tab that is not viewing the chat waits so the viewing tab's claim lands first
     var MESSAGE_DEFER_MS = 180; // lets a server «mention» event for the same message win
     var SERVER_URL = '/api/sound-settings';
     // Legacy play() names -> prism kinds. connect/disconnect/reaction stay silent in every theme now.
@@ -197,6 +198,8 @@
         _pending: {},      // message id -> timer (deferred message sound)
         _mentionSeen: {},  // message id -> ts
         _serverLoaded: false,
+        _ownerUid: null,        // user the in-memory prefs are known to belong to (set after the server answers)
+        _explicitChange: false, // this page lifetime the user changed settings on purpose
         _saveTimer: null,
         _gestureBound: false,
         lastDecision: null,
@@ -208,6 +211,7 @@
             this._loadTaskSettings();
             this._bindGesture();
             this.preload();
+            this._bindFlush();
             this.syncFromServer();
         },
 
@@ -285,7 +289,12 @@
             var raw = null;
             try { raw = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null'); } catch (e) { raw = null; }
             var uid = this._currentUserId();
-            if (raw && raw.prefs && (!raw.uid || !uid || String(raw.uid) === uid)) {
+            // Stored prefs are trusted only when stamped with the signed-in user. While the user is still
+            // unknown (page just loaded) they shape local behaviour tentatively; syncFromServer() verifies
+            // the owner before anything is uploaded.
+            var ownedByMe = raw && raw.prefs && raw.uid && uid && String(raw.uid) === uid;
+            var tentative = raw && raw.prefs && !uid;
+            if (ownedByMe || tentative) {
                 this._applyPrefs(raw.prefs);
             } else {
                 this._applyPrefs(this._migrateLegacy());
@@ -294,7 +303,7 @@
 
         _persistLocal: function () {
             try {
-                localStorage.setItem(PREFS_KEY, JSON.stringify({ uid: this._currentUserId(), prefs: this.prefs }));
+                localStorage.setItem(PREFS_KEY, JSON.stringify({ uid: this._ownerUid || this._currentUserId(), prefs: this.prefs }));
             } catch (e) { /* ignore */ }
         },
 
@@ -310,7 +319,7 @@
             if (patch.channels) merged.channels = patch.channels;
             this._applyPrefs(merged);
             this._persistLocal();
-            if (!options || options.sync !== false) this._scheduleServerSave();
+            if (!options || options.sync !== false) { this._explicitChange = true; this._scheduleServerSave(); }
             try { document.dispatchEvent(new CustomEvent('soundprefs:change', { detail: this.getPrefs() })); } catch (e) { /* ignore */ }
             return this.getPrefs();
         },
@@ -342,29 +351,64 @@
             return fetch(SERVER_URL, { headers: headers }).then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
                 if (!data || data.success === false) return null;
                 self._serverLoaded = true;
+                var uid = data.userId != null ? String(data.userId) : self._currentUserId();
+                if (uid) self._ownerUid = uid;
+                var changed = function () { try { document.dispatchEvent(new CustomEvent('soundprefs:change', { detail: self.getPrefs() })); } catch (e) { /* ignore */ } };
                 if (data.settings) {
                     self._applyPrefs(data.settings);
                     self._persistLocal();
-                    try { document.dispatchEvent(new CustomEvent('soundprefs:change', { detail: self.getPrefs() })); } catch (e) { /* ignore */ }
-                } else if (self._hasLocalChoice()) {
+                    changed();
+                } else if (uid && (self._ownsLocalPrefs(uid) || self._explicitChange)) {
+                    // First server copy of settings that belong to this user.
+                    self._persistLocal();
                     self._scheduleServerSave();
+                } else {
+                    // Nothing proves the local copy is this user's (other account on this browser, or only the
+                    // old unowned chat_sound_settings key): behave from defaults/legacy, upload nothing.
+                    self._applyPrefs(self._migrateLegacy());
+                    changed();
                 }
                 return data;
             }).catch(function () { return null; });
         },
 
-        _hasLocalChoice: function () {
-            try { return !!localStorage.getItem(PREFS_KEY) || !!localStorage.getItem('chat_sound_settings'); } catch (e) { return false; }
+        _ownsLocalPrefs: function (uid) {
+            try {
+                var raw = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null');
+                return !!(raw && raw.prefs && raw.uid && String(raw.uid) === String(uid));
+            } catch (e) { return false; }
+        },
+
+        _putSettings: function (keepalive) {
+            var headers = this._authHeaders(true);
+            if (!headers || !headers.Authorization || typeof fetch !== 'function') return;
+            if (!(this._ownerUid || this._currentUserId())) return; // owner unknown: never upload
+            var init = { method: 'PUT', headers: headers, body: JSON.stringify({ settings: this.getPrefs() }) };
+            if (keepalive) init.keepalive = true;
+            fetch(SERVER_URL, init).catch(function () { /* local copy stays */ });
         },
 
         _scheduleServerSave: function () {
             var self = this;
             clearTimeout(this._saveTimer);
-            this._saveTimer = setTimeout(function () {
-                var headers = self._authHeaders(true);
-                if (!headers || !headers.Authorization || typeof fetch !== 'function') return;
-                fetch(SERVER_URL, { method: 'PUT', headers: headers, body: JSON.stringify({ settings: self.getPrefs() }) }).catch(function () { /* local copy stays */ });
-            }, 600);
+            this._saveTimer = setTimeout(function () { self._saveTimer = null; self._putSettings(false); }, 600);
+        },
+
+        // A pending debounced save must not be lost when the user leaves the page.
+        _flushSave: function () {
+            if (!this._saveTimer) return;
+            clearTimeout(this._saveTimer);
+            this._saveTimer = null;
+            this._putSettings(true);
+        },
+
+        _bindFlush: function () {
+            if (typeof window === 'undefined' || !window.addEventListener) return;
+            var self = this;
+            window.addEventListener('pagehide', function () { self._flushSave(); });
+            if (typeof document !== 'undefined') {
+                document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') self._flushSave(); });
+            }
         },
 
         // ─── WAV loading (fetch once, decode once, cache) ───────────────────
@@ -451,7 +495,11 @@
             ev = Object.assign({}, ev || {}, { kind: kind });
             var decision = decide(this.prefs, ev, this._state, Date.now());
             this.lastDecision = decision;
-            if (!decision.play) return decision;
+            if (!decision.play) {
+                // The tab the user is looking at owns the message: other tabs must stay silent for it.
+                if (decision.reason === 'viewing' && ev.key) this._claim(ev.key);
+                return decision;
+            }
             if (!this._claim(ev.key || ('kind:' + kind + ':' + (ev.channelId || '')))) {
                 decision = { play: false, reason: 'other-tab', kind: kind, volume: 0 };
                 this.lastDecision = decision;
@@ -481,6 +529,7 @@
 
         // Listening to every sound regardless of toggles (settings «preview» buttons).
         preview: function (kind) {
+            if (LEGACY_NAME_TO_KIND[kind]) kind = LEGACY_NAME_TO_KIND[kind];
             if (KINDS.indexOf(kind) === -1) return false;
             this.unlock();
             var volume = clamp01(this.prefs.volume, DEFAULT_MASTER_VOLUME) * clamp01(this.prefs.volumes[KIND_GROUP[kind]], 1);
@@ -496,9 +545,10 @@
             if (!kind) return null;
             var id = msg.id !== undefined && msg.id !== null ? String(msg.id) : null;
             var base = { channelId: msg.channelId, viewing: !!msg.viewing, channelMuted: !!msg.channelMuted, isOwn: !!msg.isOwn, key: id ? 'msg:' + id : null };
+            if (id && base.viewing) this._claim(base.key);
             if (kind === 'mention') {
                 if (id && this._pending[id]) { clearTimeout(this._pending[id]); delete this._pending[id]; }
-                return this.emit('mention', base);
+                return this._emitAfterGrace('mention', base);
             }
             if (id && this._mentionSeen[id]) return null;
             var self = this;
@@ -521,7 +571,19 @@
                 Object.keys(this._mentionSeen).forEach(function (k) { if (Date.now() - self._mentionSeen[k] > 60000) delete self._mentionSeen[k]; });
                 if (this._pending[id]) { clearTimeout(this._pending[id]); delete this._pending[id]; }
             }
-            return this.emit('mention', { channelId: msg.channelId, viewing: !!msg.viewing, channelMuted: !!msg.channelMuted, isOwn: !!msg.isOwn, key: id ? 'msg:' + id : null });
+            var ev = { channelId: msg.channelId, viewing: !!msg.viewing, channelMuted: !!msg.channelMuted, isOwn: !!msg.isOwn, key: id ? 'msg:' + id : null };
+            if (id && ev.viewing) this._claim(ev.key);
+            return this._emitAfterGrace('mention', ev);
+        },
+
+        // A tab that is not viewing the chat gives the viewing tab a moment to claim the message first.
+        _emitAfterGrace: function (kind, ev) {
+            if (ev.viewing || !ev.key) return this.emit(kind, ev);
+            var self = this;
+            var key = ev.key;
+            if (this._pending[key]) clearTimeout(this._pending[key]);
+            this._pending[key] = setTimeout(function () { delete self._pending[key]; self.emit(kind, ev); }, VIEW_CLAIM_GRACE_MS);
+            return { play: false, reason: 'deferred', kind: kind };
         },
 
         // Task sounds: urgent beats task-new when both describe the same task.

@@ -64,7 +64,8 @@ test('event chat sync and backfill on the migrated PostgreSQL schema', { skip: !
     };
     const addBooking = async (id, date, staff, at, status = 'confirmed') => {
         await pool.query(
-            `INSERT INTO bookings (id, date, time, line_id, status, created_at, updated_at) VALUES ($1, $2, '12:00', $3, $4, $5, $5)`,
+            `INSERT INTO bookings (id, date, time, line_id, status, room, room_resource_id, created_at, updated_at)
+             VALUES ($1, $2, '12:00', $3, $4, 'EGPG room', 'egpg-room', $5, $5)`,
             [id, date, String(staff.staffId), status, at]);
     };
     const addChannel = async (id, date, { archived, key = id, type = 'booking' }) => {

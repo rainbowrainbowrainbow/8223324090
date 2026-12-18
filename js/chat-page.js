@@ -342,6 +342,35 @@
         } catch (e) { /* ignore */ }
     }
 
+    // Theme «Призма»: SoundEngine/SoundPolicy decide (mapping, priority, dedupe, throttle).
+    // The chat page only reports what happened and whether the conversation is on screen.
+    function _isViewingChannel(channelId) {
+        return !!(_currentChannel && String(channelId) === String(_currentChannel.id)
+            && document.hasFocus() && document.visibilityState === 'visible');
+    }
+    function _soundSent(key) {
+        if (!_soundsEnabled || typeof SoundEngine === 'undefined' || !SoundEngine.emit) return;
+        SoundEngine.emit('message-sent', { key: key ? 'sent:' + key : null });
+    }
+    function _soundIncoming(msg) {
+        if (!_soundsEnabled || typeof SoundEngine === 'undefined' || !SoundEngine.incomingMessage) return;
+        var ch = _findChannel(msg.channelId);
+        var replyToMe = !!(_currentUsername && msg.replyUsername
+            && String(msg.replyUsername).toLowerCase() === String(_currentUsername).toLowerCase());
+        SoundEngine.incomingMessage({
+            id: msg.id, channelId: msg.channelId, isDm: !!(ch && ch.isDm), isOwn: false,
+            replyToMe: replyToMe, viewing: _isViewingChannel(msg.channelId), channelMuted: !!(ch && ch.muted)
+        });
+    }
+    function _soundMention(payload) {
+        if (!_soundsEnabled || typeof SoundEngine === 'undefined' || !SoundEngine.mentionEvent) return;
+        var ch = _findChannel(payload && payload.channelId);
+        SoundEngine.mentionEvent({
+            id: payload && payload.messageId, channelId: payload && payload.channelId,
+            viewing: _isViewingChannel(payload && payload.channelId), channelMuted: !!(ch && ch.muted)
+        });
+    }
+
     // _playSoundAlways: for own actions — always plays regardless of focus/channel
     function _playSoundAlways(name) {
         if (!_soundsEnabled) return;
@@ -760,6 +789,18 @@
         }
     }
 
+    // Channel creation is a management right (chat.channels.manage); the server enforces it, this only hides the entry points.
+    function _canCreateChannels() {
+        return typeof canAccess === 'function' && canAccess('chat.channels.manage') === true;
+    }
+
+    function _applyChannelCreateVisibility() {
+        var allowed = _canCreateChannels();
+        var btn = document.getElementById('chatNewChannel');
+        if (btn) btn.style.display = allowed ? '' : 'none';
+        document.querySelectorAll('[data-chat-action="new-channel"]').forEach(function (el) { el.style.display = allowed ? '' : 'none'; });
+    }
+
     function _renderStateCard(opts) {
         opts = opts || {};
         var tone = opts.tone || 'neutral';
@@ -768,7 +809,7 @@
             var retryAttr = opts.primary.action === 'refresh-channels' ? ' data-chat-dialog-retry' : '';
             actions += '<button type="button" class="chat-primary-btn" data-chat-action="' + _esc(opts.primary.action || '') + '"' + retryAttr + '>' + _esc(opts.primary.label || '') + '</button>';
         }
-        if (opts.secondary) {
+        if (opts.secondary && !(opts.secondary.action === 'new-channel' && !_canCreateChannels())) {
             actions += '<button type="button" class="chat-secondary-btn" data-chat-action="' + _esc(opts.secondary.action || '') + '">' + _esc(opts.secondary.label || '') + '</button>';
         }
         return '<div class="chat-state-card chat-state-card--' + _esc(tone) + '">' +
@@ -846,6 +887,7 @@
             return;
         }
         if (action === 'new-channel') {
+            if (!_canCreateChannels()) return;
             var channelBtn = document.getElementById('chatNewChannel');
             if (channelBtn) channelBtn.click();
             return;
@@ -862,9 +904,22 @@
         document.documentElement.style.setProperty('--chat-header-height', top + 'px');
     }
 
+    // The keyboard makes the message list shorter: whoever was reading the end keeps seeing the end.
+    function _keepLatestMessageInView() {
+        var list = document.getElementById('chatMessages');
+        if (!list || typeof ResizeObserver !== 'function') return;
+        var height = list.clientHeight;
+        new ResizeObserver(function () {
+            var wasAtEnd = list.scrollHeight - list.scrollTop - height < NEAR_BOTTOM_PX;
+            if (list.clientHeight < height && wasAtEnd) list.scrollTop = list.scrollHeight;
+            height = list.clientHeight;
+        }).observe(list);
+    }
+
     function _watchChatViewportOffset() {
         _syncChatViewportOffset();
-        window.addEventListener('resize', _syncChatViewportOffset, { passive: true });
+        window.ViewportFrame?.onChange(_syncChatViewportOffset);
+        _keepLatestMessageInView();
         var header = document.querySelector('.header');
         if (header && typeof ResizeObserver === 'function') {
             new ResizeObserver(_syncChatViewportOffset).observe(header);
@@ -967,6 +1022,10 @@
             if (!btn) return;
             var target = document.getElementById(actionTargets[btn.dataset.chatMoreAction] || '');
             closeMenu(true);
+            if (btn.dataset.chatMoreAction === 'push-check') {
+                if (window.CrmPushCheck) window.CrmPushCheck.open();
+                return;
+            }
             if (target) target.click();
         });
         document.addEventListener('click', function (event) {
@@ -1185,7 +1244,6 @@
             var assistantText = data?.reply?.summary || data?.reply?.text || data?.message?.content || '';
             if (_currentChannel && Number(_currentChannel.id) === Number(channel.id) && data?.message) {
                 _appendMessage(data.message);
-                _playSound('message-new', channel.id);
             }
             if (assistantText) _syncAssistantTranscriptStorageFromChat(channel, userText, assistantText, bridge);
         } catch (err) {
@@ -1274,6 +1332,7 @@
         _chatScopeReady = true;
         if (getPermissionLifecycle().status !== 'ready') await hydrateActionPermissions(verified);
         if (!_chatScopeReady || _chatBoundScope !== _chatScopeKey()) return;
+        _applyChannelCreateVisibility();
         if (_redirectLegacyOmniPanelLink()) return;
         _initAssistantReturnBridge();
 
@@ -3658,7 +3717,6 @@
     // Reconnect: send the outbox, then catch up on everything missed meanwhile.
     window.addEventListener('wsStatusChange', function (e) {
         if (e.detail && e.detail.connected) {
-            _playSoundAlways('connect');
             _drainOutbox();
             _syncChannelSubscriptions();
             _catchUp();
@@ -3688,6 +3746,11 @@
             renderLinkPreview: _renderLinkPreview,
             createMessageEl: _createMessageEl,
             plainStatusText: _plainStatusText,
+            recentGifs: Object.freeze({
+                setUser: function (userId) { _currentUserId = String(userId); },
+                remember: _rememberSentGif,
+                load: _loadRecentGifs
+            }),
             reliableSend: Object.freeze({
                 setSession: function (userId, channel, features) {
                     _chatActionError = '';
@@ -3885,6 +3948,7 @@
             ]);
             _channels = results[0] || [];
             _chatUsers = results[1] || [];
+            _scheduleHistorySave();
             _setChatActionError(null);
             _chatBootStep('channels:loaded', { channels: _channels.length, users: _chatUsers.length });
 
@@ -4163,6 +4227,7 @@
         if (_currentChannel && String(_currentChannel.id) !== String(channel.id)) _leaveChannelUnlessListed(_currentChannel.id);
 
         _currentChannel = channel;
+        try { window.dispatchEvent(new CustomEvent('chat:channel-selected', { detail: { id: channel.id, isDm: !!channel.isDm } })); } catch (_) { /* ignore */ }
         var openReadSeq = channel.lastReadSeq;
         var openUnread = Number(channel.unreadCount) || 0;
         _changesCursor = null;
@@ -5149,7 +5214,7 @@
                 sdMsg._expiresInMinutes = sdMinutes;
                 _appendMessage(sdMsg);
                 _startCountdownBadge(sdMsg.id, sdMinutes);
-                _playSoundAlways('message-sent');
+                _soundSent(sdMsg.id);
             } catch (err) {
                 console.error('[Chat] Ephemeral send error:', err);
                 var sdFailure = _classifySendFailure(err);
@@ -5425,7 +5490,6 @@
             if (existingChip) {
                 await _api('DELETE', '/messages/' + messageId + '/reactions/' + encodeURIComponent(emoji));
             } else {
-                _playSoundAlways('message-sent');
                 await _api('POST', '/messages/' + messageId + '/reactions', { emoji: emoji });
             }
         } catch (err) {
@@ -5695,7 +5759,7 @@
                 var grid = wrap.querySelector('.chat-media-grid');
                 list.slice(0, 12).forEach(function (g) {
                     var url = g.url ? _safeUrl(g.url, { allowRelative: false }) : '';
-                    var src = !g.url && g.src ? _safeUrl(g.src) : '';
+                    var src = !g.url && g.src ? g.src : '';
                     if (!url && !src) return;
                     var preview = url ? (_safeUrl(g.preview || g.url, { allowRelative: false }) || url) : '';
                     var cell = document.createElement('div');
@@ -5709,6 +5773,33 @@
                         ? '<img src="' + _esc(preview) + '" alt="" loading="lazy">'
                         : '<img data-chat-private-src="' + _esc(src) + '" alt="" loading="lazy">';
                     tile.addEventListener('click', function () { if (url) _sendGif(url, preview); else _resendUploadedGif(g); });
+                    var placeholder = document.createElement('span');
+                    placeholder.className = 'chat-media-placeholder';
+                    placeholder.setAttribute('aria-hidden', 'true');
+                    tile.appendChild(placeholder);
+                    var image = tile.querySelector('img');
+                    // Remote previews that fail show the placeholder instead of the browser's broken icon.
+                    image.addEventListener('error', function () {
+                        if (image.dataset.chatPrivateSrc) return;
+                        image.hidden = true;
+                        placeholder.classList.add('is-failed');
+                    });
+                    image.addEventListener('load', function () { if (!image.dataset.chatPrivateSrc) placeholder.remove(); });
+                    // Private uploads report back: ready, or failed with the server's status.
+                    tile.addEventListener('chat-private-image', function (event) {
+                        var detail = event.detail || {};
+                        if (detail.state === 'ready') { placeholder.remove(); return; }
+                        if (detail.state !== 'failed') return;
+                        if (detail.status === 404) {
+                            // The message that owned the file is gone: forget the entry for good.
+                            _forgetGif(g);
+                            cell.remove();
+                            if (!grid.children.length) wrap.remove();
+                            return;
+                        }
+                        // A busy server or a lost connection keeps the entry; it is retried on the next open.
+                        placeholder.classList.add('is-failed');
+                    });
                     cell.appendChild(tile);
                     grid.appendChild(cell);
                 });
@@ -5880,16 +5971,37 @@
     function _loadRecentGifs() {
         try {
             var list = JSON.parse(localStorage.getItem(_gifRecentKey()) || '[]');
-            return Array.isArray(list) ? list.filter(function (g) { return g && (g.url || g.src); }) : [];
+            return Array.isArray(list) ? list.filter(_isRememberedGif) : [];
         } catch (_) { return []; }
+    }
+
+    // A remembered GIF is either a remote https address or an own upload under /uploads/chat/.
+    // Older builds also stored the text of a catalog GIF ("GIF «…»") as an address: that
+    // drew a broken-image icon, so such entries are ignored.
+    function _isRememberedGif(g) {
+        if (!g) return false;
+        if (g.url) return /^https?:\/\/\S+$/i.test(String(g.url)) && !!_safeUrl(g.url, { allowRelative: false });
+        return typeof g.src === 'string' && /^\/uploads\/chat\/[^\s]+$/.test(g.src);
+    }
+
+    function _forgetGif(g) {
+        var id = g && (g.url || g.src);
+        if (!id) return;
+        try {
+            var list = JSON.parse(localStorage.getItem(_gifRecentKey()) || '[]');
+            if (!Array.isArray(list)) return;
+            localStorage.setItem(_gifRecentKey(), JSON.stringify(list.filter(function (item) { return !item || (item.url || item.src) !== id; })));
+        } catch (_) {}
     }
 
     // Remember GIFs the user sent (search results or own uploads) for the "Недавні" row.
     function _rememberSentGif(msg) {
         if (!msg || _chatMediaKind(msg) !== 'gif') return;
+        // Built-in catalog GIFs live in the catalog («Недавні»), not in «Мої GIF».
+        if (_catalogMediaRef(msg)) return;
         var entry = null;
         if (msg.contentType === 'gif') {
-            var remote = _safeUrl(msg.content, { allowRelative: false });
+            var remote = /^https?:\/\//i.test(String(msg.content || '').trim()) ? _safeUrl(msg.content, { allowRelative: false }) : '';
             if (remote) entry = { url: remote, preview: (msg.metadata && msg.metadata.gifPreview) || remote };
         } else if (msg.metadata && msg.metadata.file && msg.metadata.file.url) {
             entry = { src: msg.metadata.file.url, name: msg.metadata.file.name || 'animation.gif' };
@@ -6182,11 +6294,46 @@
         _voiceSend.addEventListener('click', _sendVoiceMessage);
     }
 
+    // iPhones cannot record webm, so the first format this browser supports is used.
+    function _createVoiceRecorder(stream) {
+        var mimeType = typeof MediaRecorder.isTypeSupported === 'function'
+            ? ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find(function (type) { return MediaRecorder.isTypeSupported(type); })
+            : '';
+        return mimeType ? new MediaRecorder(stream, { mimeType: mimeType }) : new MediaRecorder(stream);
+    }
+
+    // The name must match what was really recorded: the server checks the extension against the type.
+    // ".mp4" would be shown as a video, so an mp4 recording is named ".m4a".
+    function _voiceFile(recorder, chunks) {
+        var recorded = recorder.mimeType || (chunks[0] && chunks[0].type) || '';
+        var ext = /mp4|m4a|aac/i.test(recorded) ? 'm4a' : /ogg/i.test(recorded) ? 'ogg' : 'webm';
+        var type = { m4a: 'audio/mp4', ogg: 'audio/ogg', webm: 'audio/webm' }[ext];
+        return new File(chunks, 'voice-' + Date.now() + '.' + ext, { type: type });
+    }
+
+    function _stopVoiceStream(stream) {
+        if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+    }
+
+    function _voiceRecordingFailed(err) {
+        console.error('[Chat] Voice recording error:', err);
+        var denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
+        showNotification(denied
+            ? 'Немає доступу до мікрофону. Дозвольте його в налаштуваннях браузера.'
+            : 'Не вдалося записати голос на цьому пристрої.', 'error');
+    }
+
     async function _startVoiceRecording() {
+        window.ViewportFrame?.captureStarting();
+        var stream = null;
         try {
-            var stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-            _mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm' });
+            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            _mediaRecorder = _createVoiceRecorder(stream);
             _audioChunks = [];
+            _mediaRecorder.onerror = function (e) {
+                _cancelVoiceRecording();
+                _voiceRecordingFailed(e.error);
+            };
 
             _mediaRecorder.ondataavailable = function (e) {
                 if (e.data.size > 0) _audioChunks.push(e.data);
@@ -6205,15 +6352,17 @@
                 if (_voiceTimer) _voiceTimer.textContent = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
             }, 1000);
         } catch (err) {
-            console.error('[Chat] Mic access error:', err);
-            showNotification('Немає доступу до мікрофону', 'error');
+            _stopVoiceStream(stream);
+            _mediaRecorder = null;
+            _voiceRecordingFailed(err);
         }
+        window.ViewportFrame?.refresh();
     }
 
     function _cancelVoiceRecording() {
-        if (_mediaRecorder && _mediaRecorder.state !== 'inactive') {
-            _mediaRecorder.stop();
-            _mediaRecorder.stream.getTracks().forEach(function (t) { t.stop(); });
+        if (_mediaRecorder) {
+            if (_mediaRecorder.state !== 'inactive') _mediaRecorder.stop();
+            _stopVoiceStream(_mediaRecorder.stream);
         }
         _mediaRecorder = null;
         _audioChunks = [];
@@ -6221,21 +6370,24 @@
         if (_voiceRecording) _voiceRecording.style.display = 'none';
         if (_voiceBtn) _voiceBtn.style.display = '';
         if (_sendBtn) _sendBtn.style.display = '';
+        window.ViewportFrame?.captureEnded();
     }
 
     function _sendVoiceMessage() {
         if (!_mediaRecorder || !_currentChannel) return;
 
-        _mediaRecorder.onstop = async function () {
-            _mediaRecorder.stream.getTracks().forEach(function (t) { t.stop(); });
+        var recorder = _mediaRecorder;
+        recorder.onerror = null;
+        recorder.onstop = async function () {
+            _stopVoiceStream(recorder.stream);
             clearInterval(_voiceInterval);
             if (_voiceRecording) _voiceRecording.style.display = 'none';
             if (_voiceBtn) _voiceBtn.style.display = '';
             if (_sendBtn) _sendBtn.style.display = '';
+            window.ViewportFrame?.captureEnded();
 
-            var blob = new Blob(_audioChunks, { type: 'audio/webm' });
             var duration = Math.floor((Date.now() - _voiceStart) / 1000);
-            var file = new File([blob], 'voice-' + Date.now() + '.webm', { type: 'audio/webm' });
+            var file = _voiceFile(recorder, _audioChunks);
             _audioChunks = [];
             _mediaRecorder = null;
 
@@ -6249,7 +6401,7 @@
             });
         };
 
-        _mediaRecorder.stop();
+        recorder.stop();
     }
 
     // ==========================================
@@ -6457,10 +6609,9 @@
                 _onThreadReply(payload);
                 break;
             case 'chat:mention':
-                _playSoundAlways('mention');
+                _soundMention(payload);
                 break;
             case 'chat:channel-invite':
-                _playSoundAlways('mention');
                 _loadChannels();
                 break;
             case 'chat:message-edited':
@@ -6539,8 +6690,7 @@
             if (isOwnMsg) return;
         }
 
-        // FIX v28: pass channelId so sound plays for messages in OTHER channels even when tab is focused
-        _playSound('message-new', msg.channelId);
+        _soundIncoming(msg);
     }
 
     function _onTyping(payload) {
@@ -6597,13 +6747,15 @@
     function _onReadReceipt(payload) {
         if (!_currentChannel || String(payload.channelId) !== String(_currentChannel.id)) return;
         // My own read position (e.g. from another tab) does not mean someone read my messages.
-        if (String(payload.userId) === String(_currentUserId)) return;
+        if (payload.userId != null && String(payload.userId) === String(_currentUserId)) return;
         var readSeq = payload.seq;
         if (!readSeq) return;
 
-        // Update cached receipts
-        if (!_readReceipts) _readReceipts = {};
-        _readReceipts[payload.userId] = readSeq;
+        // Authors get this event without a reader (the position is already cut back to their own messages).
+        if (payload.userId != null) {
+            if (!_readReceipts) _readReceipts = {};
+            _readReceipts[payload.userId] = readSeq;
+        }
 
         // Mark own messages with seq <= readSeq as read
         document.querySelectorAll('.chat-message.own').forEach(function (el) {
@@ -6760,7 +6912,6 @@
             });
         });
 
-        if (payload.emoji) _playSoundAlways('message-sent');
     }
 
     // chat:edit (a person edited) and chat:message-edited (a bot reworded) update the same bubble.
@@ -7311,6 +7462,7 @@
         var jobs = [];
         try {
             jobs.push(cache.saveChannels(JSON.parse(JSON.stringify(_channels || []))));
+            if (_chatUsers && _chatUsers.length) jobs.push(cache.saveUsers(_chatUsers));
             if (_currentChannel && _historyMessages.length) {
                 jobs.push(cache.saveMessages(_currentChannel.id, JSON.parse(JSON.stringify(_historyMessages))));
             }
@@ -7329,6 +7481,10 @@
         if (!saved || !saved.channels.length) return false;
         _showingCachedHistory = true;
         _channels = saved.channels;
+        try {
+            var savedUsers = await cache.loadUsers();
+            if (savedUsers && !(_chatUsers && _chatUsers.length)) _chatUsers = savedUsers.users;
+        } catch (_) { /* names fall back to channel titles */ }
         _setChatActionError(null);
         _renderChannels();
         var target = _resolveInitialChannelTarget(_channels);
@@ -7730,7 +7886,7 @@
         if (!wasPending) return;
         _rememberSentGif(sent);
         _rememberCatalogMedia(sent);
-        _playSoundAlways('message-sent');
+        if (!/^voice-/.test(String(clientMessageId))) _soundSent(clientMessageId);
         if (typeof afterSend === 'function') afterSend(sent);
     }
 
@@ -7895,7 +8051,7 @@
             if (typeof ChatPrivateUploads !== 'undefined') ChatPrivateUploads.bindAudio(playerEl, audio);
             player = { audio: audio, isPlaying: false, interval: null };
             _voicePlayers[msgId] = player;
-            audio.addEventListener('ended', function() {
+            player.reset = function() {
                 playBtn.classList.remove('playing');
                 clearInterval(player.interval);
                 bars.forEach(function(b) { b.classList.remove('active'); });
@@ -7903,7 +8059,8 @@
                     durationEl.textContent = Math.floor(duration / 60) + ':' + String(duration % 60).padStart(2, '0');
                 }
                 player.isPlaying = false;
-            });
+            };
+            audio.addEventListener('ended', player.reset);
         }
 
         if (player.isPlaying) {
@@ -7912,16 +8069,26 @@
             playBtn.classList.remove('playing');
             player.isPlaying = false;
         } else {
-            player.audio.play().catch(function(e) { console.warn('Voice play error:', e); });
+            player.audio.play().catch(function(e) {
+                // AbortError: the person paused it or started another voice message.
+                if (e.name === 'AbortError' || _voicePlayers[msgId] !== player) return;
+                console.warn('Voice play error:', e);
+                player.reset();
+                showNotification(e.name === 'NotAllowedError'
+                    ? 'Торкніться ще раз, щоб прослухати.'
+                    : 'Цей пристрій не може відтворити запис. Прослухайте його на іншому.', 'error');
+            });
             playBtn.classList.add('playing');
             player.isPlaying = true;
             player.interval = setInterval(function() {
-                var progress = player.audio.currentTime / (player.audio.duration || 1);
+                // A recorded file often has no length inside, and the browser then reports Infinity.
+                var total = isFinite(player.audio.duration) ? player.audio.duration : duration;
+                var progress = player.audio.currentTime / (total || 1);
                 bars.forEach(function(b, i) {
                     b.classList.toggle('active', i / bars.length <= progress);
                 });
                 if (durationEl) {
-                    var remaining = Math.max(0, (player.audio.duration || duration) - player.audio.currentTime);
+                    var remaining = Math.max(0, total - player.audio.currentTime);
                     durationEl.textContent = Math.floor(remaining / 60) + ':' + String(Math.floor(remaining % 60)).padStart(2, '0');
                 }
             }, 100);
@@ -8049,7 +8216,6 @@
                             username: usernameEl ? usernameEl.textContent : '',
                             content: contentEl.textContent
                         });
-                        _playSoundAlways('message-sent');
                     }
                 }
                 currentEl.classList.remove('swiping');

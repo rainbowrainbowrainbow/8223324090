@@ -1,5 +1,5 @@
 /* "Install the app" hint for phones: Android gets the browser install prompt,
- * iPhone gets the Share → "На екран Додому" steps. Never shown inside the
+ * iPhone gets a link to the steps on /install. Never shown inside the
  * installed app. Shares the hint slot with the push banner (js/push-client.js). */
 (function (root, factory) {
     'use strict';
@@ -10,9 +10,10 @@
     'use strict';
 
     const DISMISSED_KEY = 'crm:install-hint:dismissed-at';
-    const SNOOZE_MS = 30 * 24 * 60 * 60 * 1000;
-    const IOS_TEXT = 'Додайте CRM на екран телефона: натисніть «Поділитися», потім «На екран Додому». Сповіщення на iPhone працюють з iOS 16.4.';
+    const SNOOZE_MS = 14 * 24 * 60 * 60 * 1000;
+    const IOS_TEXT = 'Додайте Genix Чат на екран телефона. Сповіщення на iPhone працюють лише з цієї іконки, з iOS 16.4.';
     const ANDROID_TEXT = 'Встановіть CRM як застосунок: вона відкриватиметься з екрана телефона, як звичайна програма.';
+    const ANDROID_CHAT_TEXT = 'Встановіть Genix Чат: чат і задачі відкриватимуться з екрана телефона, як звичайна програма.';
 
     /** Which hint fits this browser: 'ios', 'android' (only after beforeinstallprompt) or null. */
     function installHintKind({ userAgent, platform, maxTouchPoints, standalone, hasInstallPrompt, dismissedAt, now }) {
@@ -33,7 +34,7 @@
         return Boolean(win.navigator && win.navigator.standalone);
     }
 
-    const pure = { installHintKind, isStandalone, DISMISSED_KEY, IOS_TEXT, ANDROID_TEXT };
+    const pure = { installHintKind, isStandalone, DISMISSED_KEY, IOS_TEXT, ANDROID_TEXT, SNOOZE_MS };
     if (typeof document === 'undefined' || typeof navigator === 'undefined') return pure;
 
     let deferredPrompt = null;
@@ -58,12 +59,19 @@
         if (!kind || !global.CrmPush || typeof global.CrmPush.showHint !== 'function') return;
         const remember = () => storageSet(DISMISSED_KEY, String(Date.now()));
         if (kind === 'ios') {
-            global.CrmPush.showHint({ id: 'install', text: IOS_TEXT, onDismiss: remember });
+            global.CrmPush.showHint({
+                id: 'install',
+                text: IOS_TEXT,
+                actionLabel: 'Показати кроки',
+                onAction: () => global.location.assign('/install'),
+                onDismiss: remember
+            });
             return;
         }
         global.CrmPush.showHint({
             id: 'install',
-            text: ANDROID_TEXT,
+            // The prompt installs the manifest this page links: the chat app on /chat, the CRM elsewhere.
+            text: document.querySelector('link[rel="manifest"][href^="/chat-manifest.json"]') ? ANDROID_CHAT_TEXT : ANDROID_TEXT,
             actionLabel: 'Встановити',
             onAction: async () => {
                 const prompt = deferredPrompt;

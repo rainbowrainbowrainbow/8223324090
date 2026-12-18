@@ -6,6 +6,7 @@ const { getVisibleBookingScope } = require('./bookingVisibility');
 const { loadGameZoneResourceIds } = require('./gameZoneAccess');
 const { canViewTimelinePage } = require('./timelineContext');
 const { userBusinessModuleState } = require('./businessModuleRegistry');
+const businessGeneralChatConfig = require('../config/businessGeneralChat');
 const { normalizeChatUploadRequestPath, publicChatUploadUrl } = require('./chatUploadStorage');
 
 const PREVIEW_FIELDS = new Set(['id', 'date', 'time', 'programName', 'label', 'status']);
@@ -62,6 +63,12 @@ async function projectParkChatResponse(db, user, value) {
     return shapeChatBookingPreviews(value, new Set(result.rows.map(row => String(row.id))));
 }
 
+// BUSINESS_GENERAL_CHAT_ENABLED=false hides the general business chats everywhere chat access is decided.
+function hiddenBusinessChatSql(alias) {
+    return businessGeneralChatConfig.BUSINESS_GENERAL_CHAT_ENABLED === true ? ''
+        : `AND ${alias}.linked_entity_type IS DISTINCT FROM '${businessGeneralChatConfig.LINKED_ENTITY_TYPE}'`;
+}
+
 function positiveId(value) {
     if (!['string', 'number'].includes(typeof value) || !/^\d+$/.test(String(value))) return null;
     const id = Number(value);
@@ -101,7 +108,7 @@ async function canReadParkChatChannel(db, user, channelId) {
     const result = await db.query(`SELECT c.id, c.type, c.is_dm, c.dm_user_ids, c.created_by,
         c.linked_booking_id, c.linked_entity_type, c.linked_entity_id
         FROM chat_channels c JOIN chat_channel_members member ON member.channel_id = c.id
-        WHERE c.id = $1 AND member.user_id = $2 AND COALESCE(c.is_archived, false) = false`, [id, user.id]);
+        WHERE c.id = $1 AND member.user_id = $2 AND COALESCE(c.is_archived, false) = false ${hiddenBusinessChatSql('c')}`, [id, user.id]);
     if (result.rows.length !== 1) return false;
     const channel = result.rows[0];
     if (!hasParkChatPrivateIdentity(channel, user.id)) return false;
@@ -120,7 +127,7 @@ async function loadReadableParkChatChannelIds(db, user) {
         JOIN chat_channel_members member ON member.channel_id = c.id AND member.user_id = $1
         CROSS JOIN LATERAL (SELECT NULLIF(btrim(c.linked_booking_id::text), '') AS booking_id,
             CASE WHEN c.linked_entity_type = 'booking' THEN NULLIF(btrim(c.linked_entity_id::text), '') END AS entity_id) links
-        WHERE COALESCE(c.is_archived, false) = false
+        WHERE COALESCE(c.is_archived, false) = false ${hiddenBusinessChatSql('c')}
           AND ((COALESCE(c.is_dm, false) = false AND c.type IS DISTINCT FROM 'dm')
             OR (array_length(c.dm_user_ids, 1) = 2 AND c.dm_user_ids[1] <> c.dm_user_ids[2] AND $1 = ANY(c.dm_user_ids)))
           AND ((c.type IS DISTINCT FROM 'assistant' AND c.linked_entity_type IS DISTINCT FROM 'assistant_dialog')

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-// Browser smoke for the chat header, "Ще" menu, pinned list, forward and "Хто прочитав" (Package 2, stream C).
+// Browser smoke for the chat header, "Ще" menu, pinned list, push self-check, forward and "Хто прочитав" (Package 2, stream C).
 // All API calls are answered from fixtures: nothing here talks to a real chat or a real person.
 
 const assert = require('node:assert/strict');
@@ -140,6 +140,15 @@ async function installRoutes(context, baseUrl, state) {
             state.pinned = state.pinned.filter(p => !url.pathname.endsWith(`/${p.id}`));
             return json(route, { success: true });
         }
+        if (url.pathname === '/api/chat/push/check') return json(route, { ready: true, publicKey: 'AQID', saved: state.pushSaved });
+        if (url.pathname === '/api/chat/push/test') {
+            state.writes.push(`${method} ${url.pathname}`);
+            return json(route, state.pushTest);
+        }
+        if (url.pathname === '/api/chat/push/status') {
+            state.pushStatusReads += 1;
+            return json(route, { ready: true, problem: null, temporaryKeys: true, users: [{ name: 'Анна Тестова', devices: 2 }] });
+        }
         if (method !== 'GET') {
             state.writes.push(`${method} ${url.pathname}`);
             return json(route, { success: true });
@@ -272,6 +281,9 @@ async function runViewport(chromium, fixture, device) {
     const browser = await chromium.launch({ headless: HEADLESS });
     const state = {
         writes: [],
+        pushSaved: true,
+        pushTest: { accepted: true },
+        pushStatusReads: 0,
         pinned: [
             { id: 1001, seq: 1, channelId: 1, userId: 2, username: 'anna', displayName: 'Анна', content: 'Привіт, команда', createdAt: new Date().toISOString() },
             { id: 1003, seq: 3, channelId: 1, userId: 905, username: 'chat.header.qa', displayName: 'Chat Header QA', content: '', createdAt: new Date().toISOString(), metadata: { file: { name: 'plan-sezonu.pdf', size: 2621440 } } }
@@ -293,6 +305,10 @@ async function runViewport(chromium, fixture, device) {
         localStorage.setItem('pzp_crm_business_context', 'event_genix');
         localStorage.setItem('pzp_dark_mode', 'false');
         localStorage.setItem('pzp_sidebar_collapsed', 'true');
+        // A granted device with the server's key [1, 2, 3]; no real push service is involved.
+        const subscription = { endpoint: 'https://push.test/device', options: { applicationServerKey: new Uint8Array([1, 2, 3]).buffer } };
+        Object.defineProperty(Notification, 'permission', { configurable: true, get: () => 'granted' });
+        navigator.serviceWorker.getRegistration = async () => ({ pushManager: { getSubscription: async () => subscription } });
     }, { user: USER, permissions: AUTH_PERMISSIONS });
     await installRoutes(context, fixture.baseUrl, state);
     const page = await context.newPage();
@@ -408,6 +424,56 @@ async function runViewport(chromium, fixture, device) {
         });
         assert.equal(kyiv.iso, '2026-12-20T07:30:00.000Z', `${label}: 09:30 Kyiv in winter is 07:30 UTC regardless of the device zone`);
         assert.equal(kyiv.back, '2026-12-20T09:30', `${label}: and reads back as Kyiv wall time`);
+
+        // 7. «Перевірити сповіщення»: device facts, test push to this device, administrator block only with the capability.
+        const openCheck = async () => {
+            await page.click('#chatMoreBtn');
+            await page.click('#chatMoreMenu [data-chat-more-action="push-check"]');
+            await page.waitForSelector('#pushCheckDialog[open] .push-check__row');
+        };
+        await openCheck();
+        const dialog = page.locator('#pushCheckDialog');
+        assert.match(await dialog.textContent(), /Дозвілнадано[\s\S]*збережено[\s\S]*збігається/, `${label}: the self-check lists the device facts`);
+        assert.equal(await page.locator('.push-check__admin').isVisible(), false, `${label}: no administrator block without manage_settings`);
+        assert.equal(state.pushStatusReads, 0, `${label}: and its data is not requested`);
+        const box = await page.evaluate(() => {
+            const d = document.getElementById('pushCheckDialog');
+            const r = d.getBoundingClientRect();
+            return {
+                left: r.left, right: r.right, top: r.top, bottom: r.bottom, sideways: d.scrollWidth > d.clientWidth,
+                vw: document.documentElement.clientWidth, vh: window.innerHeight,
+                buttons: Array.from(d.querySelectorAll('button')).map(b => b.getBoundingClientRect().height),
+                focusInside: d.contains(document.activeElement)
+            };
+        });
+        assert.ok(box.left >= 0 && box.top >= 0 && box.right <= box.vw && box.bottom <= box.vh && !box.sideways, `${label}: the self-check fits the screen ${JSON.stringify(box)}`);
+        assert.ok(box.buttons.every(h => h >= 44), `${label}: self-check buttons are at least 44px tall (${box.buttons})`);
+        assert.equal(box.focusInside, true, `${label}: focus is inside the self-check`);
+        await shot(page, `${label}-7-push-check`);
+        await dialog.getByRole('button', { name: 'Надіслати тест' }).click();
+        await dialog.getByRole('button', { name: 'Ні', exact: true }).click();
+        assert.ok(state.writes.includes('POST /api/chat/push/test'), `${label}: the test went through the endpoint`);
+        assert.equal(await dialog.locator('.push-check__steps li').count(), 3, `${label}: accepted but not shown gives the next steps`);
+        await shot(page, `${label}-7-push-not-shown`);
+        state.pushTest = { accepted: false, step: 'subscription_gone' };
+        await dialog.getByRole('button', { name: 'Надіслати тест' }).click();
+        await dialog.getByRole('button', { name: 'Підключити знову' }).waitFor();
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('#pushCheckDialog', { state: 'detached' });
+
+        state.pushSaved = false;
+        await page.evaluate(() => {
+            const real = window.resolveCapability;
+            window.resolveCapability = (user, key, context) => (key === 'manage_settings' ? { allowed: true } : real(user, key, context));
+            document.body.classList.add('dark-mode');
+        });
+        await openCheck();
+        await dialog.getByRole('button', { name: 'Підключити знову' }).waitFor();
+        await page.waitForSelector('.push-check__users');
+        assert.match(await page.textContent('.push-check__admin'), /тимчасові, підписки зникають після перезапуску/, `${label}: temporary keys are named`);
+        await shot(page, `${label}-7-push-admin-dark`);
+        await dialog.getByRole('button', { name: 'Закрити' }).click();
+        await page.waitForSelector('#pushCheckDialog', { state: 'detached' });
 
         assert.deepEqual(state.writes.filter(w => /\/messages$/.test(w)), [], `${label}: nothing was sent as a plain message`);
         assert.deepEqual(pageErrors, [], `${label}: no uncaught errors: ${pageErrors.join('; ')}`);

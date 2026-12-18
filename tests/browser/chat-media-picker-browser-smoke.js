@@ -24,6 +24,8 @@ const MIME = {
     '.svg': 'image/svg+xml',
     '.woff2': 'font/woff2'
 };
+// 1x1 transparent GIF: the "own GIF" the fixture server hands back for private chat uploads.
+const TINY_GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 const VIEWPORTS = [
     { name: 'phone-360', viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true },
     { name: 'tablet-768', viewport: { width: 768, height: 1024 }, isMobile: false, hasTouch: false },
@@ -137,6 +139,21 @@ async function installRoutes(context, baseUrl, state) {
         const method = request.method();
         if (method !== 'GET') {
             state.writes.push(`${method} ${url.pathname}`);
+            const uploaded = /^\/api\/chat\/channels\/(\d+)\/upload$/.exec(url.pathname);
+            if (method === 'POST' && uploaded) {
+                state.uploadsSent = (state.uploadsSent || 0) + 1;
+                const n = state.uploadsSent;
+                const clientMessageId = (/name="clientMessageId"\r\n\r\n([^\r\n]+)/.exec(request.postData() || '') || [])[1] || null;
+                const key = `channel-${uploaded[1]}/own-${n}.gif`;
+                state.uploadKeys = (state.uploadKeys || []).concat(key);
+                return json(route, {
+                    id: 8000 + n, seq: 8000 + n, channelId: Number(uploaded[1]),
+                    userId: USER.id, username: USER.username, senderName: USER.name,
+                    content: '📷 Фото', contentType: 'image',
+                    metadata: { file: { url: `/uploads/chat/${key}`, name: `own-${n}.gif`, size: TINY_GIF.length, mimeType: 'image/gif', type: 'image' } },
+                    clientMessageId, createdAt: new Date().toISOString()
+                }, 201);
+            }
             const posted = /^\/api\/chat\/channels\/(\d+)\/messages$/.exec(url.pathname);
             if (method === 'POST' && posted) {
                 const body = request.postDataJSON();
@@ -155,6 +172,14 @@ async function installRoutes(context, baseUrl, state) {
         if (url.pathname === '/api/chat/features') {
             return json(route, { pilot: true, features: Object.fromEntries(CHAT_PILOT_FEATURES.map(name => [name, true])) });
         }
+        const privateUpload = /^\/api\/chat\/uploads\/(.+)$/.exec(url.pathname);
+        if (privateUpload) {
+            state.uploadGets = (state.uploadGets || 0) + 1;
+            const status = (state.uploadStatus && state.uploadStatus[privateUpload[1]]) || (state.uploadDefaultStatus || 200);
+            if (status === 'abort') return route.abort('failed');
+            if (status !== 200) return json(route, { error: status === 404 ? 'chat_upload_not_found' : 'chat_upload_unavailable' }, status);
+            return route.fulfill({ status: 200, contentType: 'image/gif', headers: { 'cache-control': 'private, no-store' }, body: TINY_GIF });
+        }
         if (url.pathname === '/api/chat/gifs') return json(route, { provider: null, results: [] });
         if (url.pathname === '/api/auth/verify') return json(route, { user: USER });
         if (url.pathname === '/api/auth/permissions') return json(route, AUTH_PERMISSIONS);
@@ -170,12 +195,6 @@ async function installRoutes(context, baseUrl, state) {
         if (url.pathname.startsWith('/api/chat/')) return json(route, []);
         return json(route, { success: true });
     });
-}
-
-async function shot(page, name) {
-    if (!SHOT_DIR) return;
-    fs.mkdirSync(SHOT_DIR, { recursive: true });
-    await page.screenshot({ path: path.join(SHOT_DIR, `${name}.png`) });
 }
 
 async function shot(page, name) {
@@ -206,7 +225,7 @@ async function openPicker(page, itemId) {
 }
 
 async function runViewport(chromium, fixture, device) {
-    const browser = await chromium.launch({ headless: HEADLESS });
+    const browser = await chromium.launch({ headless: HEADLESS, executablePath: process.env.CHAT_MEDIA_CHROMIUM || undefined });
     const state = { writes: [], posts: [] };
     const pageErrors = [];
     const context = await browser.newContext({
@@ -340,11 +359,170 @@ async function runViewport(chromium, fixture, device) {
     }
 }
 
+// «Мої GIF» regression (owner report, 0.86.12): own uploads and catalog GIFs must never leave a
+// broken-image icon in the picker. Covers: right after sending, after reopening, after a reload,
+// a GIF that is gone on the server (404: dropped) and a server that is only busy (503: kept).
+async function ownGifTiles(page) {
+    return page.$$eval('.chat-media-legacy .chat-media-tile', tiles => tiles.map(tile => {
+        const img = tile.querySelector('img');
+        const box = tile.getBoundingClientRect();
+        return {
+            hasImg: !!img,
+            src: img ? (img.getAttribute('src') || '').slice(0, 12) : '',
+            loaded: !!img && img.complete && img.naturalWidth > 0,
+            // A broken image is an <img> that finished without pixels; a placeholder is not.
+            broken: !!img && img.complete && img.naturalWidth === 0 && !!img.getAttribute('src'),
+            placeholder: !!tile.querySelector('.chat-media-placeholder.is-failed'),
+            visible: box.width > 0 && box.height > 0
+        };
+    }));
+}
+
+async function waitOwnGifsLoaded(page, count, label) {
+    try {
+        await page.waitForFunction(expected => {
+            const tiles = [...document.querySelectorAll('.chat-media-legacy .chat-media-tile')];
+            return tiles.length === expected && tiles.every(tile => {
+                const img = tile.querySelector('img');
+                return img && img.complete && img.naturalWidth > 0;
+            });
+        }, count, { timeout: 6000 });
+    } catch (error) {
+        throw new Error(`${label}: expected ${count} loaded own GIF tile(s), got ${JSON.stringify(await ownGifTiles(page))}`);
+    }
+}
+
+async function closePicker(page) {
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => { const p = document.querySelector('.chat-media-panel'); return !p || p.hidden || !p.getClientRects().length; });
+}
+
+async function uploadOwnGif(page) {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('.chat-media-upload')]);
+    await chooser.setFiles({ name: 'my.gif', mimeType: 'image/gif', buffer: TINY_GIF });
+}
+
+async function runOwnGifs(chromium, fixture, device) {
+    const label = `${device.name} own-gifs`;
+    const browser = await chromium.launch({ headless: HEADLESS, executablePath: process.env.CHAT_MEDIA_CHROMIUM || undefined });
+    const state = { writes: [], posts: [] };
+    const pageErrors = [];
+    const brokenImageRequests = [];
+    const context = await browser.newContext({ serviceWorkers: 'block', locale: 'uk-UA', viewport: device.viewport, isMobile: device.isMobile, hasTouch: device.hasTouch });
+    await context.addInitScript(({ user, permissions }) => {
+        if (!sessionStorage.getItem('own-gifs-seeded')) {
+            sessionStorage.setItem('own-gifs-seeded', '1');
+            localStorage.setItem('pzp_token', 'chat-media-fixture');
+            localStorage.setItem('pzp_access_token', 'chat-media-fixture');
+            localStorage.setItem('pzp_current_user', JSON.stringify({ ...user, permissions }));
+            localStorage.setItem('pzp_crm_business_context', 'event_genix');
+            localStorage.setItem('pzp_dark_mode', 'false');
+            localStorage.setItem('pzp_sidebar_collapsed', 'true');
+        }
+    }, { user: USER, permissions: AUTH_PERMISSIONS });
+    await installRoutes(context, fixture.baseUrl, state);
+    const page = await context.newPage();
+    page.setDefaultTimeout(20000);
+    page.on('pageerror', error => pageErrors.push(error.message));
+    // A relative or malformed GIF address would be requested from the page origin: never allowed.
+    page.on('request', request => {
+        const url = new URL(request.url());
+        if (url.origin === fixture.baseUrl && /GIF%20|%C2%AB|GIF «/i.test(url.pathname)) brokenImageRequests.push(url.pathname);
+    });
+    const reload = async () => {
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.waitForSelector('#chatInput:not([disabled])');
+        await page.waitForSelector('.chat-message');
+    };
+    try {
+        await page.goto(`${fixture.baseUrl}/chat`, { waitUntil: 'domcontentloaded' });
+        await page.waitForSelector('#chatInput:not([disabled])');
+        await page.waitForSelector('.chat-message');
+
+        // 0. Garbage left by an older build (the text of a catalog GIF stored as an address) is ignored.
+        await page.evaluate(() => localStorage.setItem('pzp_chat_recent_gifs_905', JSON.stringify([
+            { url: 'GIF «Привіт»', preview: 'GIF «Привіт»' }, { src: 'GIF «Привіт»', name: 'x' }
+        ])));
+        await openPicker(page, 'chatGifBtn');
+        assert.equal(await page.locator('.chat-media-legacy').count(), 0, `${label}: stored garbage draws no tile`);
+        await closePicker(page);
+
+        // 1. Send an own GIF; it appears in «Мої GIF» at once and the thumbnail is real.
+        await openPicker(page, 'chatGifBtn');
+        assert.equal(await page.locator('.chat-media-legacy').count(), 0, `${label}: no own GIFs yet`);
+        await uploadOwnGif(page);
+        await page.waitForSelector('.chat-message img.chat-attached-image');
+        await page.waitForTimeout(600);
+        await openPicker(page, 'chatGifBtn');
+        await waitOwnGifsLoaded(page, 1, `${label}: after sending`);
+        await shot(page, `${label}-1-after-send`);
+
+        // 2. A catalog GIF is not an own GIF: «Мої GIF» must not gain a tile for it.
+        await page.click('.chat-media-panel .chat-media-tile[data-media-id]');
+        await page.waitForSelector('.chat-message button[data-chat-media-gif], .chat-message img[src*="/assets/chat-media/gifs/"]');
+        await page.waitForTimeout(600);
+        await openPicker(page, 'chatGifBtn');
+        await waitOwnGifsLoaded(page, 1, `${label}: after a catalog GIF`);
+        const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('pzp_chat_recent_gifs_905') || '[]'));
+        assert.equal(stored.length, 1, `${label}: only the own upload is remembered: ${JSON.stringify(stored)}`);
+
+        // 3. The picker rebuilds its body when the tab changes: private thumbnails come back.
+        await page.click('.chat-media-panel [role="tab"][data-tab="sticker"]');
+        await page.click('.chat-media-panel [role="tab"][data-tab="gif"]');
+        await waitOwnGifsLoaded(page, 1, `${label}: after switching tabs`);
+        await closePicker(page);
+
+        // 4. A reload keeps the thumbnail.
+        await reload();
+        await openPicker(page, 'chatGifBtn');
+        await waitOwnGifsLoaded(page, 1, `${label}: after a reload`);
+        await shot(page, `${label}-2-after-reload`);
+        await closePicker(page);
+
+        // 5. A busy server (503) or a dropped connection keeps the entry and shows a neutral placeholder.
+        const key = state.uploadKeys[0];
+        state.uploadStatus = { [key]: 503 };
+        await reload();
+        await openPicker(page, 'chatGifBtn');
+        await page.waitForSelector('.chat-media-legacy .chat-media-tile');
+        await page.waitForTimeout(800);
+        let tiles = await ownGifTiles(page);
+        assert.equal(tiles.length, 1, `${label}: a 503 does not delete the entry ${JSON.stringify(tiles)}`);
+        assert.equal(tiles[0].broken, false, `${label}: a 503 shows no broken-image icon ${JSON.stringify(tiles)}`);
+        assert.equal(tiles[0].placeholder, true, `${label}: a 503 shows a placeholder ${JSON.stringify(tiles)}`);
+        await shot(page, `${label}-3-busy-placeholder`);
+        assert.equal((await page.evaluate(() => JSON.parse(localStorage.getItem('pzp_chat_recent_gifs_905') || '[]'))).length, 1, `${label}: still remembered`);
+        await closePicker(page);
+
+        // 6. The server recovers: reopening the picker retries and the thumbnail is back.
+        state.uploadStatus = {};
+        await openPicker(page, 'chatGifBtn');
+        await waitOwnGifsLoaded(page, 1, `${label}: after the server recovers`);
+        await closePicker(page);
+
+        // 7. A GIF whose message is gone (404) leaves «Мої GIF» for good.
+        state.uploadStatus = { [key]: 404 };
+        await reload();
+        await openPicker(page, 'chatGifBtn');
+        await page.waitForFunction(() => !document.querySelector('.chat-media-legacy'), null, { timeout: 6000 });
+        assert.equal((await page.evaluate(() => JSON.parse(localStorage.getItem('pzp_chat_recent_gifs_905') || '[]'))).length, 0, `${label}: a 404 drops the entry`);
+        await shot(page, `${label}-4-after-404`);
+
+        assert.deepEqual(brokenImageRequests, [], `${label}: the page requested a malformed GIF address: ${brokenImageRequests.join(', ')}`);
+        assert.deepEqual(pageErrors, [], `${label}: no uncaught errors: ${pageErrors.join('; ')}`);
+        console.log(`${label}: own GIF thumbnail after send, catalog GIF, tab switch, reload, 503 placeholder, recovery, 404 drop - ok`);
+    } finally {
+        await context.close().catch(() => {});
+        await browser.close().catch(() => {});
+    }
+}
+
 async function main() {
     const { chromium } = requirePlaywright();
     const fixture = await createStaticServer();
     try {
-        for (const device of VIEWPORTS) await runViewport(chromium, fixture, device);
+        if (process.env.CHAT_MEDIA_SMOKE_ONLY !== 'own-gifs') for (const device of VIEWPORTS) await runViewport(chromium, fixture, device);
+        for (const device of [VIEWPORTS[0], VIEWPORTS[2]]) await runOwnGifs(chromium, fixture, device);
     } finally {
         await new Promise(resolve => fixture.server.close(resolve));
     }

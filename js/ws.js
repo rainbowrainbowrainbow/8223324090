@@ -286,42 +286,97 @@ var ParkWS = (function () {
         }));
     }
 
-    function _playTaskAssignedSound() {
+    // --- Notification sounds (theme «Призма») ---
+    // All sound decisions live in SoundEngine/SoundPolicy; ws.js only feeds it events.
+    // Pages that did not load the engine get it injected on the first event, so
+    // every page that keeps a WebSocket open can ring (documented in docs/SOUND_THEME_PRISM.md).
+    var _soundEngineWaiters = null;
+
+    function _soundEngineSrc() {
+        var tag = document.querySelector('script[src*="js/ws.js"]');
+        var src = tag ? (tag.getAttribute('src') || '') : '';
+        var query = src.indexOf('?') >= 0 ? src.slice(src.indexOf('?')) : '';
+        var base = src.indexOf('js/ws.js') >= 0 ? src.slice(0, src.indexOf('js/ws.js')) : '';
+        return base + 'js/sound-engine.js' + query;
+    }
+
+    function _withSoundEngine(callback) {
         try {
-            if (_taskSoundMuted()) return;
-            if (typeof SoundEngine !== 'undefined' && SoundEngine.playTask) {
-                SoundEngine.playTask('task-new');
+            if (typeof SoundEngine !== 'undefined' && SoundEngine && SoundEngine.emit) {
+                callback(SoundEngine);
                 return;
             }
-            if (typeof SoundEngine !== 'undefined' && SoundEngine.play) {
-                SoundEngine.play('task-new');
+            if (_soundEngineWaiters) {
+                if (_soundEngineWaiters.length < 20) _soundEngineWaiters.push(callback);
                 return;
             }
-            var AudioContextCtor = window.AudioContext || window.webkitAudioContext;
-            if (!AudioContextCtor) return;
-            var ctx = new AudioContextCtor();
-            var master = ctx.createGain();
-            master.gain.setValueAtTime(0.0001, ctx.currentTime);
-            master.gain.linearRampToValueAtTime(0.075, ctx.currentTime + 0.04);
-            master.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.50);
-            master.connect(ctx.destination);
-            [493.88, 659.25].forEach(function(freq, index) {
-                var start = ctx.currentTime + index * 0.085;
-                var osc = ctx.createOscillator();
-                var gain = ctx.createGain();
-                osc.type = 'sine';
-                osc.frequency.setValueAtTime(freq, start);
-                gain.gain.setValueAtTime(0.0001, start);
-                gain.gain.linearRampToValueAtTime(index === 0 ? 0.72 : 0.56, start + 0.025);
-                gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.34);
-                osc.connect(gain);
-                gain.connect(master);
-                osc.start(start);
-                osc.stop(start + 0.36);
-            });
+            _soundEngineWaiters = [callback];
+            var script = document.createElement('script');
+            script.src = _soundEngineSrc();
+            script.async = true;
+            script.onload = function () {
+                var waiters = _soundEngineWaiters || [];
+                _soundEngineWaiters = null;
+                waiters.forEach(function (fn) {
+                    try { if (typeof SoundEngine !== 'undefined') fn(SoundEngine); } catch (e) {}
+                });
+            };
+            script.onerror = function () { _soundEngineWaiters = null; };
+            document.head.appendChild(script);
         } catch (err) {
-            _debug('[WS] task assigned sound blocked:', err && err.message ? err.message : err);
+            _debug('[WS] sound engine unavailable:', err && err.message ? err.message : err);
         }
+    }
+
+    function _currentUserRef() {
+        return typeof AppState !== 'undefined' && AppState.currentUser ? AppState.currentUser : null;
+    }
+
+    // Incoming chat message sound for pages other than /chat (the chat page decides for itself:
+    // it knows which conversation is open).
+    function _playIncomingChatSound(payload) {
+        var msg = payload && payload.message;
+        var me = _currentUserRef();
+        if (!msg || (me && me.id != null && String(msg.userId) === String(me.id))) return;
+        var channelId = payload.channelId != null ? payload.channelId : msg.channelId;
+        var replyToMe = !!(me && me.username && msg.replyUsername
+            && String(msg.replyUsername).toLowerCase() === String(me.username).toLowerCase());
+        _withSoundEngine(function (engine) {
+            engine.incomingMessage({
+                id: msg.id,
+                channelId: channelId,
+                isDm: _chatState.dm.has(String(channelId)),
+                isOwn: false,
+                replyToMe: replyToMe,
+                viewing: false,
+                channelMuted: _chatState.muted.has(String(channelId))
+            });
+        });
+    }
+
+    function _playMentionSound(payload) {
+        payload = payload || {};
+        _withSoundEngine(function (engine) {
+            engine.mentionEvent({ id: payload.messageId, channelId: payload.channelId, viewing: false });
+        });
+    }
+
+    function _playTaskAssignedSound(payload) {
+        if (_taskSoundMuted()) return;
+        var task = (payload && payload.task) || {};
+        _withSoundEngine(function (engine) {
+            engine.taskEvent({
+                id: task.id || task.taskId || task.task_id,
+                priority: task.priority,
+                notificationId: payload && payload.notificationId
+            });
+        });
+    }
+
+    function _playTaskReminderSound(payload) {
+        if (_taskSoundMuted()) return;
+        var key = payload && payload.notificationId ? 'reminder:' + payload.notificationId : null;
+        _withSoundEngine(function (engine) { engine.emit('reminder', { key: key }); });
     }
 
     /**
@@ -421,6 +476,7 @@ var ParkWS = (function () {
                     ? message.payload.channelId : (chatMsgOwn && chatMsgOwn.channelId));
                 if (!_isChatPagePath(window.location.pathname) && !isOwnChatMsg) {
                     _incrementChatBadge(chatMsgChannelId);
+                    _playIncomingChatSound(message.payload);
                     var chatMsg = message.payload && message.payload.message;
                     var chatMsgMuted = chatMsgChannelId != null && _chatState.muted.has(String(chatMsgChannelId));
                     if (chatMsg && !chatMsgMuted && typeof showNotification === 'function') {
@@ -433,13 +489,18 @@ var ParkWS = (function () {
                     _scheduleChatBadgeRefresh();
                 }
                 break;
+            case 'chat:mention':
+                if (!_isChatPagePath(window.location.pathname)) _playMentionSound(message.payload);
+                window.dispatchEvent(new CustomEvent('ws:chat', {
+                    detail: { eventType: message.type, payload: message.payload }
+                }));
+                break;
             case 'chat:typing':
             case 'chat:typing_stop':
             case 'chat:reaction':
             case 'chat:read':
             case 'chat:poll-update':
             case 'chat:poll-closed':
-            case 'chat:mention':
             case 'chat:member-added':
             case 'chat:channel-invite':
             case 'chat:joined':
@@ -501,10 +562,23 @@ var ParkWS = (function () {
                 }));
                 _dispatchTaskAssignedRefresh(message);
                 if (!_shouldSignalTaskArrival(message.payload || {})) break;
-                _playTaskAssignedSound();
+                _playTaskAssignedSound(message.payload || {});
                 if (typeof showNotification === 'function') {
                     var task = message.payload && message.payload.task;
                     showNotification('📋 Нова задача' + (task && task.title ? ': ' + String(task.title).slice(0, 80) : ''), 'success');
+                }
+                break;
+
+            case 'task:reminder':
+                window.dispatchEvent(new CustomEvent('ws:task', {
+                    detail: { eventType: message.type, payload: message.payload }
+                }));
+                if (_shouldSignalTaskArrival(message.payload || {})) {
+                    _playTaskReminderSound(message.payload || {});
+                    if (typeof showNotification === 'function') {
+                        var remindedTask = message.payload && message.payload.task;
+                        showNotification('⏰ Нагадування' + (remindedTask && remindedTask.title ? ': ' + String(remindedTask.title).slice(0, 80) : ''), 'info');
+                    }
                 }
                 break;
 

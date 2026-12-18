@@ -66,7 +66,12 @@ function resetState() {
         ],
         prepared: [],
         sent: [],
-        broadcasts: []
+        broadcasts: [],
+        sentToUser: [],
+        receiptCalls: [],
+        dmChannels: new Set(),
+        readProgress: { prevSeq: 0, newSeq: 7 },
+        newlyRead: []
     };
 }
 
@@ -103,6 +108,11 @@ describe('chat forward + readers routes', () => {
                     }] : [];
                     return { rows, rowCount: rows.length };
                 }
+                if (/SELECT user_id FROM chat_channel_members WHERE channel_id/i.test(text)) {
+                    const channelId = String(params[0]);
+                    const rows = [...state.memberships].filter(key => key.startsWith(channelId + ':')).map(key => ({ user_id: Number(key.split(':')[1]) }));
+                    return { rows, rowCount: rows.length };
+                }
                 if (/SELECT is_announce FROM chat_channels/i.test(text)) {
                     const rows = [{ is_announce: state.announce.has(Number(params[0])) }];
                     return { rows, rowCount: 1 };
@@ -117,6 +127,11 @@ describe('chat forward + readers routes', () => {
             updateActivityStats: async () => {},
             getMessageById: async id => state.messages[id] || null,
             getMessageReaders: async () => state.readers,
+            getChannelById: async id => ({ id, is_dm: state.dmChannels.has(id) }),
+            markAsRead: async () => state.readProgress,
+            getNewlyReadAuthorSeqs: async () => state.newlyRead,
+            getReadReceipts: async channelId => { state.receiptCalls.push(['all', channelId]); return state.readers; },
+            getReadReceiptsForAuthor: async (channelId, userId) => { state.receiptCalls.push(['author', channelId, userId]); return [state.readers[0]]; },
             sendFileMessageWithUpload: async (channelId, userId, content, contentType, metadata, upload) => {
                 state.sent.push({ channelId, userId, content, contentType, metadata, upload });
                 return { message: { id: 900, channelId, userId, content, contentType, metadata }, mentionedUserIds: [] };
@@ -136,11 +151,12 @@ describe('chat forward + readers routes', () => {
         });
         installMock('../services/parkWorkModuleAccess', {
             ...realParkWork,
-            loadParkWorkParticipantIds: async () => new Set([1, 2, 3, 9])
+            loadParkWorkParticipantIds: async () => new Set([1, 2, 3, 9]),
+            loadParkWorkParticipants: async (_db, _module, ids) => new Map((ids || []).map(id => [Number(id), { id: Number(id), role: state.roles[Number(id)] || 'manager', extra_roles: [] }]))
         });
         installMock('../services/websocket', {
             broadcastToChannel: (...args) => state.broadcasts.push(args),
-            sendToUser: () => {}, getOnlineUserIds: () => [], getLastSeen: () => null
+            sendToUser: (...args) => state.sentToUser.push(args), getOnlineUserIds: () => [], getLastSeen: () => null
         });
         installMock('../services/chat-bot', { processMessage: async () => null });
         installMock('../services/guardian', { preCheckMessage: async () => ({ blocked: false }) });
@@ -232,6 +248,59 @@ describe('chat forward + readers routes', () => {
             const res = await call('GET', '/api/chat/messages/101/readers', 2);
             assert.equal(res.status, 403);
             assert.equal(res.data.readBy, undefined);
+        });
+    });
+
+    describe('read receipts privacy', () => {
+        it('gives a plain member only the author-scoped receipts', async () => {
+            const res = await call('GET', '/api/chat/channels/10/read-receipts', 2);
+            assert.equal(res.status, 200);
+            assert.deepEqual(state.receiptCalls, [['author', 10, 2]]);
+        });
+
+        it('gives management the full list', async () => {
+            const res = await call('GET', '/api/chat/channels/10/read-receipts', 9);
+            assert.equal(res.status, 200);
+            assert.deepEqual(state.receiptCalls, [['all', 10]]);
+            assert.equal(res.data.length, 2);
+        });
+
+        it('keeps the full list in a direct message', async () => {
+            state.dmChannels.add(10);
+            const res = await call('GET', '/api/chat/channels/10/read-receipts', 2);
+            assert.equal(res.status, 200);
+            assert.deepEqual(state.receiptCalls, [['all', 10]]);
+        });
+
+        it('tells only management (with the reader) and the author (without the reader) that a channel was read', async () => {
+            state.newlyRead = [{ userId: 1, seq: 6 }];
+            const res = await call('PUT', '/api/chat/channels/10/read', 2, { seq: 7 });
+            assert.equal(res.status, 200);
+            assert.deepEqual(state.broadcasts.filter(b => b[1] === 'chat:read'), []);
+            const toUser = state.sentToUser.filter(args => args[1] === 'chat:read');
+            const manager = toUser.find(args => args[0] === 9);
+            assert.deepEqual(manager[2], { channelId: 10, seq: 7, userId: 2 });
+            const author = toUser.find(args => args[0] === 1);
+            assert.deepEqual(author[2], { channelId: 10, seq: 6 });
+            assert.deepEqual(toUser.map(args => args[0]).sort(), [1, 9]);
+        });
+
+        it('still broadcasts the read position in a direct message', async () => {
+            state.dmChannels.add(10);
+            const res = await call('PUT', '/api/chat/channels/10/read', 2, { seq: 7 });
+            assert.equal(res.status, 200);
+            const reads = state.broadcasts.filter(b => b[1] === 'chat:read');
+            assert.equal(reads.length, 1);
+            assert.deepEqual(reads[0][2], { channelId: 10, userId: 2, seq: 7 });
+            assert.equal(state.sentToUser.length, 0);
+        });
+
+        it('sends nothing when nothing new was read', async () => {
+            state.readProgress = { prevSeq: 7, newSeq: 7 };
+            const res = await call('PUT', '/api/chat/channels/10/read', 2, { seq: 7 });
+            assert.equal(res.status, 200);
+            assert.equal(state.sentToUser.length, 0);
+            assert.equal(state.broadcasts.length, 0);
         });
     });
 });

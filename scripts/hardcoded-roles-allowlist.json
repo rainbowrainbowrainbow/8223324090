@@ -153,9 +153,6 @@
   "services/frontlinePilotQa.js": {
    "role-compare|const extra = role === 'instructor' ? { disposableQa, menuPositions: [": 1
   },
-  "services/guardian.js": {
-   "role-set|new Set(['creator', 'owner'])": 1
-  },
   "services/hrFixtureQa.js": {
    "role-compare|&& input.role === 'animator' && (!input.organizationRole || input.organizationRole === 'member')": 1,
    "role-compare|cleanupGuard(businessRows.rowCount === memberships.size && businessRows.rows.every(row => row.role === 'animator'": 1,

@@ -616,10 +616,16 @@ async function sendFileMessageWithUpload(channelId, userId, content, contentType
  * Mark channel as read up to a sequence number.
  */
 async function markAsRead(channelId, userId, seq) {
-    await pool.query(
-        'UPDATE chat_channel_members SET last_read_seq = GREATEST(last_read_seq, $1) WHERE channel_id = $2 AND user_id = $3',
+    // Returns the position before and after the update, so callers can tell which messages were newly read.
+    const result = await pool.query(
+        `UPDATE chat_channel_members m SET last_read_seq = GREATEST(m.last_read_seq, $1)
+         FROM (SELECT last_read_seq FROM chat_channel_members WHERE channel_id = $2 AND user_id = $3 FOR UPDATE) old
+         WHERE m.channel_id = $2 AND m.user_id = $3
+         RETURNING COALESCE(old.last_read_seq, 0) AS prev_seq, m.last_read_seq AS new_seq`,
         [seq, channelId, userId]
     );
+    const row = result && result.rows && result.rows[0];
+    return row ? { prevSeq: Number(row.prev_seq) || 0, newSeq: Number(row.new_seq) || 0 } : null;
 }
 
 /**
@@ -639,6 +645,48 @@ async function getReadReceipts(channelId) {
         displayName: r.display_name || r.username,
         lastReadSeq: r.last_read_seq
     }));
+}
+
+/**
+ * Read receipts as one author may see them: every other member's read position is cut back to
+ * the author's own latest message that member has reached, so it says nothing about other people's
+ * messages. The author's own row keeps their real position.
+ */
+async function getReadReceiptsForAuthor(channelId, authorId) {
+    const result = await pool.query(
+        `SELECT m.user_id, u.username, u.name AS display_name,
+                CASE WHEN m.user_id = $2 THEN m.last_read_seq ELSE COALESCE((
+                    SELECT MAX(cm.seq) FROM chat_messages cm
+                    WHERE cm.channel_id = m.channel_id AND cm.user_id = $2 AND cm.deleted_at IS NULL
+                      AND cm.is_scheduled IS DISTINCT FROM TRUE AND cm.seq <= m.last_read_seq), 0) END AS last_read_seq
+         FROM chat_channel_members m
+         JOIN users u ON u.id = m.user_id
+         WHERE m.channel_id = $1`,
+        [channelId, authorId]
+    );
+    return result.rows
+        .filter(r => Number(r.last_read_seq) > 0)
+        .map(r => ({
+            userId: r.user_id,
+            username: r.username,
+            displayName: r.display_name || r.username,
+            lastReadSeq: Number(r.last_read_seq)
+        }));
+}
+
+/**
+ * Authors of the messages a reader has just reached (prevSeq < seq <= newSeq), with each author's
+ * latest such message. Used to tell an author that their own messages were read, and nothing more.
+ */
+async function getNewlyReadAuthorSeqs(channelId, readerId, prevSeq, newSeq) {
+    const result = await pool.query(
+        `SELECT user_id, MAX(seq) AS seq FROM chat_messages
+         WHERE channel_id = $1 AND seq > $2 AND seq <= $3 AND user_id <> $4
+           AND deleted_at IS NULL AND is_scheduled IS DISTINCT FROM TRUE
+         GROUP BY user_id`,
+        [channelId, prevSeq, newSeq, readerId]
+    );
+    return result.rows.map(r => ({ userId: Number(r.user_id), seq: Number(r.seq) }));
 }
 
 /**
@@ -1517,6 +1565,8 @@ module.exports = {
     findChannelByEntity,
     createBookingChannel,
     getReadReceipts,
+    getReadReceiptsForAuthor,
+    getNewlyReadAuthorSeqs,
     getMessageReaders,
     sendFileMessage,
     sendFileMessageWithUpload,

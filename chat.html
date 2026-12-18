@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="uk">
+<html lang="uk" data-viewport-lock>
 <head>
     <meta charset="UTF-8">
     <script type="text/javascript">(function(d){var m=function(e){if(e&&!e.hasAttribute("data-clarity-mask"))e.setAttribute("data-clarity-mask","True")};m(d.documentElement);if(d.body)m(d.body);else d.addEventListener("DOMContentLoaded",function(){m(d.body)})})(document);(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","w841e2emn0");</script>
@@ -8,23 +8,28 @@
     <meta name="description" content="Event Genix CRM — командний чат">
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
-    <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
-    <link rel="stylesheet" href="css/base.css?v=0.86.12">
-    <link rel="stylesheet" href="css/layout.css?v=0.86.12">
-    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.12">
-    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.12">
-    <link rel="stylesheet" href="css/modals.css?v=0.86.12">
-    <link rel="stylesheet" href="css/chat.css?v=0.86.12">
-    <link rel="stylesheet" href="css/chat-media.css?v=0.86.12">
-    <link rel="stylesheet" href="css/pwa-hints.css?v=0.86.12">
-    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.12">
-    <link rel="stylesheet" href="css/responsive.css?v=0.86.12">
+    <link rel="apple-touch-icon" href="/images/brand/genix-chat-180.png?v=chat-01" sizes="180x180">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Genix Чат">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+    <link rel="stylesheet" href="css/base.css?v=0.86.13">
+    <link rel="stylesheet" href="css/layout.css?v=0.86.13">
+    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.13">
+    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.13">
+    <link rel="stylesheet" href="css/modals.css?v=0.86.13">
+    <link rel="stylesheet" href="css/chat.css?v=0.86.13">
+    <link rel="stylesheet" href="css/chat-media.css?v=0.86.13">
+    <link rel="stylesheet" href="css/pwa-hints.css?v=0.86.13">
+    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.13">
+    <link rel="stylesheet" href="css/responsive.css?v=0.86.13">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
     <style>
         .main-content { padding: 0 !important; max-width: none !important; }
     </style>
-    <link rel="manifest" href="/manifest.json">
+    <link rel="manifest" href="/chat-manifest.json">
+    <script src="js/chat-app-mode.js?v=0.86.13"></script>
 </head>
 <body data-page-group="crm">
     <script>
@@ -184,12 +189,22 @@
                                     <div class="sound-setting-row">
                                         <span>Тема</span>
                                         <select id="soundTheme" class="sound-theme-select">
+                                            <option value="prism">Призма</option>
                                             <option value="rock">Яскрава</option>
                                             <option value="classic">Класична</option>
                                             <option value="subtle">Тиха</option>
                                         </select>
                                     </div>
+                                    <div class="sound-setting-row">
+                                        <span>Цей чат</span>
+                                        <select id="soundChannelMode" class="sound-theme-select" aria-label="Звук цього чату">
+                                            <option value="all">Усі повідомлення</option>
+                                            <option value="mentions">Лише згадки</option>
+                                            <option value="none">Без звуку</option>
+                                        </select>
+                                    </div>
                                     <button type="button" id="soundTestBtn" class="sound-test-btn">Прослухати</button>
+                                    <a class="sound-more-link" href="/profile#sound-settings">Усі налаштування звуків</a>
                                 </div>
                             </div>
                             <div class="chat-more-wrapper">
@@ -198,6 +213,7 @@
                                 </button>
                                 <div class="chat-more-menu" id="chatMoreMenu" role="menu" aria-label="Ще" hidden>
                                     <button type="button" role="menuitem" data-chat-more-action="mute">Сповіщення</button>
+                                    <button type="button" role="menuitem" data-chat-more-action="push-check">Перевірити сповіщення</button>
                                     <button type="button" role="menuitem" data-chat-more-action="wallpaper">Фон чату</button>
                                     <button type="button" role="menuitem" data-chat-more-action="pins" data-kind-only="dm">Закріплені повідомлення</button>
                                     <button type="button" role="menuitem" data-chat-more-action="sound">Звуки</button>
@@ -503,25 +519,27 @@
         <span id="notificationText"></span>
     </div>
 
-    <script src="js/config.js?v=0.86.12"></script>
-    <script src="js/notification.js?v=0.86.12"></script>
-    <script src="js/api.js?v=0.86.12"></script>
-    <script src="js/auth.js?v=0.86.12"></script>
-    <script src="js/push-client.js?v=0.86.12" defer></script>
-    <script src="js/install-hint.js?v=0.86.12" defer></script>
-    <script src="js/components/sidebar.js?v=0.86.12"></script>
+    <script src="js/config.js?v=0.86.13"></script>
+    <script src="js/notification.js?v=0.86.13"></script>
+    <script src="js/api.js?v=0.86.13"></script>
+    <script src="js/auth.js?v=0.86.13"></script>
+    <script src="js/viewport-frame.js?v=0.86.13"></script>
+    <script src="js/push-client.js?v=0.86.13" defer></script>
+    <script src="js/push-check.js?v=0.86.13" defer></script>
+    <script src="js/install-hint.js?v=0.86.13" defer></script>
+    <script src="js/components/sidebar.js?v=0.86.13"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
-    <script src="js/ws.js?v=0.86.12"></script>
-    <script src="js/sound-engine.js?v=0.86.12"></script>
-    <script src="js/chat-private-uploads.js?v=0.86.12" defer></script>
-    <script src="js/chat-outbox.js?v=0.86.12" defer></script>
-    <script src="js/chat-composer.js?v=0.86.12" defer></script>
-    <script src="js/chat-history-cache.js?v=0.86.12" defer></script>
-    <script src="js/chat-ui-helpers.js?v=0.86.12" defer></script>
-    <script src="js/chat-media-search.js?v=0.86.12" defer></script>
-    <script src="js/chat-media-picker.js?v=0.86.12" defer></script>
-    <script src="js/chat-page.js?v=0.86.12" defer></script>
-    <script src="js/ui.js?v=0.86.12"></script>
+    <script src="js/ws.js?v=0.86.13"></script>
+    <script src="js/sound-engine.js?v=0.86.13"></script>
+    <script src="js/chat-private-uploads.js?v=0.86.13" defer></script>
+    <script src="js/chat-outbox.js?v=0.86.13" defer></script>
+    <script src="js/chat-composer.js?v=0.86.13" defer></script>
+    <script src="js/chat-history-cache.js?v=0.86.13" defer></script>
+    <script src="js/chat-ui-helpers.js?v=0.86.13" defer></script>
+    <script src="js/chat-media-search.js?v=0.86.13" defer></script>
+    <script src="js/chat-media-picker.js?v=0.86.13" defer></script>
+    <script src="js/chat-page.js?v=0.86.13" defer></script>
+    <script src="js/ui.js?v=0.86.13"></script>
 <script>
     // Sound Settings Panel — v28.0.0
     (function () {
@@ -539,6 +557,27 @@
             enabledChk.checked = SoundEngine.enabled;
             volumeSlider.value = Math.round(SoundEngine.volume * 100);
             themeSelect.value = SoundEngine.theme;
+            var channelModeSelect = document.getElementById('soundChannelMode');
+            var channelId = null;
+            function paintChannelMode() {
+                if (!channelModeSelect) return;
+                channelModeSelect.disabled = channelId == null;
+                channelModeSelect.value = channelId == null ? 'all' : SoundEngine.getChannelMode(channelId);
+            }
+            window.addEventListener('chat:channel-selected', function (e) {
+                channelId = e.detail && e.detail.id != null ? e.detail.id : null;
+                paintChannelMode();
+            });
+            document.addEventListener('soundprefs:change', function () {
+                enabledChk.checked = SoundEngine.enabled;
+                volumeSlider.value = Math.round(SoundEngine.volume * 100);
+                themeSelect.value = SoundEngine.theme;
+                paintChannelMode();
+            });
+            if (channelModeSelect) channelModeSelect.addEventListener('change', function () {
+                if (channelId != null) SoundEngine.setChannelMode(channelId, channelModeSelect.value);
+            });
+            paintChannelMode();
 
             // Toggle panel visibility
             toggleBtn.addEventListener('click', function (e) {
@@ -575,7 +614,7 @@
             // Test button
             testBtn.addEventListener('click', function () {
                 SoundEngine.unlock();
-                SoundEngine.play('message-new');
+                SoundEngine.preview('message-dm');
             });
         }
 
@@ -586,6 +625,6 @@
         }
     })();
     </script>
-    <script src="js/alerts.js?v=0.86.12"></script>
+    <script src="js/alerts.js?v=0.86.13"></script>
 </body>
 </html>

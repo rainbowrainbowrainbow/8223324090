@@ -178,3 +178,56 @@ describe('chat html and server wiring', () => {
         assert.match(body, /NOT IN \('gif', 'sticker'\)/);
     });
 });
+
+describe('«Мої GIF» history', () => {
+    const ownUpload = (name) => ({
+        id: 601, userId: 7, channelId: 5, content: '📷 Фото', contentType: 'image',
+        metadata: { file: { url: '/uploads/chat/channel-5/' + name, name, mimeType: 'image/gif', type: 'image' } }
+    });
+    const stored = (window) => JSON.parse(window.localStorage.getItem('pzp_chat_recent_gifs_7') || '[]');
+
+    it('remembers an own upload and a GIPHY link, but never a built-in catalog GIF', () => {
+        const { window, hooks, close } = loadChat();
+        try {
+            hooks.recentGifs.setUser(7);
+            hooks.recentGifs.remember(ownUpload('mine.gif'));
+            hooks.recentGifs.remember({ id: 602, contentType: 'gif', content: 'https://media.giphy.com/media/x/giphy.gif', metadata: { gifPreview: 'https://media.giphy.com/media/x/200.gif' } });
+            hooks.recentGifs.remember(catalogMessage({ contentType: 'gif', content: 'GIF «Привіт»', metadata: { catalogMedia: { id: 'eg-g-hello', kind: 'gif' } } }));
+            const list = stored(window);
+            assert.equal(list.length, 2, JSON.stringify(list));
+            assert.deepEqual(list.map(g => g.src || g.url), ['https://media.giphy.com/media/x/giphy.gif', '/uploads/chat/channel-5/mine.gif']);
+            assert.ok(!list.some(g => /GIF «/.test(g.url || g.src)));
+        } finally { close(); }
+    });
+
+    it('does not store the placeholder text of a GIF as an address', () => {
+        const { window, hooks, close } = loadChat();
+        try {
+            hooks.recentGifs.setUser(7);
+            hooks.recentGifs.remember({ id: 603, contentType: 'gif', content: 'GIF «Привіт»', metadata: null });
+            hooks.recentGifs.remember({ id: 604, contentType: 'gif', content: '/not/a/gif', metadata: null });
+            assert.deepEqual(stored(window), []);
+        } finally { close(); }
+    });
+
+    it('ignores entries an older build left behind (relative text, foreign paths, non-http schemes)', () => {
+        const { window, hooks, close } = loadChat();
+        try {
+            hooks.recentGifs.setUser(7);
+            window.localStorage.setItem('pzp_chat_recent_gifs_7', JSON.stringify([
+                { url: 'GIF «Привіт»', preview: 'GIF «Привіт»' },
+                { src: 'GIF «Привіт»', name: 'x' },
+                { src: '/api/auth/me', name: 'not an upload' },
+                { url: 'javascript:alert(1)' },
+                { src: '/uploads/chat/channel-5/ok.gif', name: 'ok.gif' },
+                { url: 'https://media.giphy.com/media/x/giphy.gif', preview: 'https://media.giphy.com/media/x/200.gif' }
+            ]));
+            assert.deepEqual(Array.from(hooks.recentGifs.load(), g => g.src || g.url),
+                ['/uploads/chat/channel-5/ok.gif', 'https://media.giphy.com/media/x/giphy.gif']);
+            // Rewriting the list (a new send) drops the garbage for good.
+            hooks.recentGifs.remember(ownUpload('new.gif'));
+            assert.equal(stored(window).length, 3);
+            assert.ok(!stored(window).some(g => /GIF «/.test(g.url || g.src || '')));
+        } finally { close(); }
+    });
+});

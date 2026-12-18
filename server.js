@@ -436,6 +436,7 @@ app.use('/api/copilot', (_req, res) => {
     });
 });
 app.use('/api/decisions', require('./routes/decisions'));
+app.use('/api/sound-settings', require('./routes/soundSettings'));
 app.use('/api/sound-library', require('./routes/sound-library'));
 app.use('/api/scripts', require('./routes/scripts'));
 app.use('/api/chat', require('./routes/chat'));
@@ -533,6 +534,11 @@ app.get('/dashboard', (req, res) => {
 
 app.get('/invite', (req, res) => {
     res.sendFile(path.join(__dirname, 'invite.html'));
+});
+
+// Public, opens before login: how to add Genix Чат to a phone.
+app.get(['/install', '/install.html'], (req, res) => {
+    res.sendFile(path.join(__dirname, 'install.html'));
 });
 
 app.get('/privacy-policy.html', (req, res) => {
@@ -786,7 +792,7 @@ app.get('/catalog/:slug/:token', async (req, res) => {
             }).join('')+'</div>';
             return `<div class="cat-page" style="--cat-bg1:${t.bg1};--cat-bg2:${t.bg2};--cat-bg3:${t.bg3};--cat-accent:${t.accent};--cat-price:${t.price}"><div class="cat-hero">${p.image_url?`<img class="cat-hero-img" src="${p.image_url}" alt="${esc(p.title)}">`:''}<div class="cat-hero-content"><h1 class="cat-title">${esc(p.title||'').toUpperCase()}</h1>${p.subtitle?`<p class="cat-subtitle">${esc(p.subtitle)}</p>`:''}</div></div>${statsHtml}<div class="cat-body">${itemsHtml?`<div class="cat-section-title">Що входить</div><div class="cat-services">${itemsHtml}</div>`:''}${p.description?`<div class="cat-desc">${esc(p.description)}</div>`:''}</div><div class="cat-footer"><div class="cat-footer-info"><span>📍 Парк Закревського · Київ</span><span>📞 0800 75 35 53</span></div></div></div>`;
         }).join('');
-        res.send(`<!DOCTYPE html><html lang="uk"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(catalog.name)} — Event Genix</title><link rel="stylesheet" href="/css/catalog.css?v=0.86.12"><link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet"><style>body{margin:0;background:#1a1a2e;font-family:'Nunito',sans-serif;padding:24px 16px;min-height:100vh;display:flex;flex-direction:column;align-items:center;gap:24px}h2{color:#fff;text-align:center;margin:0 0 8px}.cat-page{margin:0 auto}</style></head><body><h2>${esc(catalog.emoji||'')} ${esc(catalog.name)}</h2>${pagesHtml}<p style="text-align:center;color:rgba(255,255,255,0.3);font-size:12px;margin-top:24px">Event Genix CRM · Парк Закревського Періоду</p></body></html>`);
+        res.send(`<!DOCTYPE html><html lang="uk"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(catalog.name)} — Event Genix</title><link rel="stylesheet" href="/css/catalog.css?v=0.86.13"><link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet"><style>body{margin:0;background:#1a1a2e;font-family:'Nunito',sans-serif;padding:24px 16px;min-height:100vh;display:flex;flex-direction:column;align-items:center;gap:24px}h2{color:#fff;text-align:center;margin:0 0 8px}.cat-page{margin:0 auto}</style></head><body><h2>${esc(catalog.emoji||'')} ${esc(catalog.name)}</h2>${pagesHtml}<p style="text-align:center;color:rgba(255,255,255,0.3);font-size:12px;margin-top:24px">Event Genix CRM · Парк Закревського Періоду</p></body></html>`);
     } catch (err) {
         res.status(500).send('Помилка сервера');
     }
@@ -997,8 +1003,12 @@ initializeRuntime().catch(err => {
         schedulerIntervals.push(setInterval(guardScheduler('checkLeadBookingStageSync', checkLeadBookingStageSync, { dedup: 'hourly' }), 60000));
         const { checkTaskKpiReminders } = require('./services/taskKpiReminder');
         schedulerIntervals.push(setInterval(guardScheduler('checkTaskKpiReminders', checkTaskKpiReminders, { dedup: null }), 60000));
+        const { checkTaskReminderSounds } = require('./services/taskReminderSound');
+        schedulerIntervals.push(setInterval(guardScheduler('checkTaskReminderSounds', checkTaskReminderSounds, { dedup: null }), 60000));
         const { checkEventChats } = require('./services/eventChatSync');
         schedulerIntervals.push(setInterval(guardScheduler('checkEventChats', checkEventChats, { dedup: null }), 60000));
+        const { checkBusinessGeneralChat } = require('./services/businessGeneralChat');
+        schedulerIntervals.push(setInterval(guardScheduler('checkBusinessGeneralChat', checkBusinessGeneralChat, { dedup: null }), 60000));
         // Private previous-day attendance review tasks own durable source/date/owner idempotency.
         checkAttendanceReviewTasks().catch(err => log.error('Attendance review startup catch-up error', err));
         schedulerIntervals.push(setInterval(guardScheduler('checkAttendanceReviewTasks', checkAttendanceReviewTasks, { dedup: null }), 60000));

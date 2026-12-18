@@ -1853,14 +1853,17 @@ async function showSettings() {
     if (threadIdInput) threadIdInput.value = threadId || '';
 
     // v5.11: Load digest + reminder + auto-delete settings
-    const [digestWeekday, digestWeekend, digestLegacy, reminderTime, autoDeleteEnabled, autoDeleteHours] = await Promise.all([
+    const [digestWeekday, digestWeekend, digestLegacy, reminderTime, autoDeleteEnabled, autoDeleteHours, kpiReminderChannel] = await Promise.all([
         apiGetSetting('digest_time_weekday'),
         apiGetSetting('digest_time_weekend'),
         apiGetSetting('digest_time'),
         apiGetSetting('reminder_time'),
         apiGetSetting('auto_delete_enabled'),
-        apiGetSetting('auto_delete_hours')
+        apiGetSetting('auto_delete_hours'),
+        apiGetSetting('kpi_reminder_channel')
     ]);
+    const kpiChannelSelect = document.getElementById('settingsKpiReminderChannel');
+    if (kpiChannelSelect) kpiChannelSelect.value = normalizeKpiReminderChannel(kpiReminderChannel);
     const weekdayInput = document.getElementById('settingsDigestTimeWeekday');
     const weekendInput = document.getElementById('settingsDigestTimeWeekend');
     if (weekdayInput) weekdayInput.value = digestWeekday || digestLegacy || '';
@@ -2031,6 +2034,12 @@ async function saveScheduleUnlockApprovers(list, status, save, previous) {
     }
 }
 
+// Checklist KPI reminder channel (crm | telegram | both); anything else reads as the default crm.
+function normalizeKpiReminderChannel(value) {
+    const mode = String(value || '').trim().toLowerCase();
+    return ['crm', 'telegram', 'both'].includes(mode) ? mode : 'crm';
+}
+
 // v5.11: Save all notification settings (digest + reminder + auto-delete)
 async function saveDigestTime() {
     const weekdayVal = (document.getElementById('settingsDigestTimeWeekday')?.value || '').trim();
@@ -2038,6 +2047,7 @@ async function saveDigestTime() {
     const reminderVal = (document.getElementById('settingsReminderTime')?.value || '').trim();
     const autoDelEnabled = document.getElementById('settingsAutoDeleteEnabled')?.checked ? 'true' : 'false';
     const autoDelHours = document.getElementById('settingsAutoDeleteHours')?.value || '10';
+    const kpiChannelEl = document.getElementById('settingsKpiReminderChannel');
 
     const timeRegex = /^\d{2}:\d{2}$/;
     if (weekdayVal && !timeRegex.test(weekdayVal)) {
@@ -2058,7 +2068,8 @@ async function saveDigestTime() {
         apiSaveSetting('digest_time_weekend', weekendVal),
         apiSaveSetting('reminder_time', reminderVal),
         apiSaveSetting('auto_delete_enabled', autoDelEnabled),
-        apiSaveSetting('auto_delete_hours', autoDelHours)
+        apiSaveSetting('auto_delete_hours', autoDelHours),
+        ...(kpiChannelEl ? [apiSaveSetting('kpi_reminder_channel', normalizeKpiReminderChannel(kpiChannelEl.value))] : [])
     ]);
 
     const parts = [];

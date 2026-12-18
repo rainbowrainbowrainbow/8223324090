@@ -228,6 +228,14 @@ const ROOT_HTML_SURFACE = [
         purpose: 'Main CRM shell, root static entry, and final non-API fallback.'
     },
     {
+        file: 'install.html',
+        canonicalPath: '/install',
+        owner: 'chat',
+        status: 'public-page',
+        aliases: ['/install.html'],
+        purpose: 'Public steps for adding the Genix Chat app to a phone. No auth scripts, API calls, or internal data.'
+    },
+    {
         file: 'invite.html',
         canonicalPath: '/invite',
         owner: 'invite',
@@ -408,7 +416,7 @@ const LEGACY_STATIC_REDIRECTS = [
 ];
 
 const STATIC_PAGE_EXPOSURE = {
-    publicRootFiles: ['attendance-upload.html', 'data-deletion.html', 'invite.html', 'privacy-policy.html', 'secret-santa-guest.html', 'secret-santa-organizer.html', 'secret-santa.html', 'terms-of-service.html'],
+    publicRootFiles: ['attendance-upload.html', 'data-deletion.html', 'install.html', 'invite.html', 'privacy-policy.html', 'secret-santa-guest.html', 'secret-santa-organizer.html', 'secret-santa.html', 'terms-of-service.html'],
     rootShellFiles: ['index.html'],
     publicLandingFiles: ['landing/index.html'],
     embeddedAliases: ['/embed/designs', '/embed/programs', '/embed/graduation'],

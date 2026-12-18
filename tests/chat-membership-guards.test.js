@@ -140,8 +140,13 @@ function fakePool() {
 function fakeChatService() {
     return {
         isMember: async (channelId, userId) => state.memberships.has(`${channelId}:${userId}`),
+        getChannelById: async channelId => ({ id: channelId, is_dm: false }),
         getReadReceipts: async channelId => {
             state.calls.push(['getReadReceipts', channelId]);
+            return [];
+        },
+        getReadReceiptsForAuthor: async (channelId, userId) => {
+            state.calls.push(['getReadReceiptsForAuthor', channelId, userId]);
             return [];
         },
         getPinnedMessages: async channelId => {

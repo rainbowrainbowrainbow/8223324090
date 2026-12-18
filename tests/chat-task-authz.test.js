@@ -248,7 +248,8 @@ describe('operations flow static contracts', () => {
         assert.match(tasksRoute, /router\.post\('\/:id\/reassign'[\s\S]*emitTaskAssignedToOwner\(result\.task/);
         assert.match(tasksRoute, /taskAssigneeChanged\(old, updatedTask\)/);
         assert.match(wsClient, /case 'task:assigned'/);
-        assert.match(wsClient, /SoundEngine\.play\('task-new'\)/);
+        assert.match(wsClient, /_playTaskAssignedSound\(message\.payload \|\| \{\}\)/);
+        assert.match(wsClient, /engine\.taskEvent\(\{/);
         assert.match(wsClient, /function _shouldSignalTaskArrival/);
         assert.match(wsClient, /crm:tasks-updated/);
         assert.match(kleshnya, /WHERE id = \$1 AND telegram_chat_id IS NOT NULL/);

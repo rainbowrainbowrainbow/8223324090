@@ -11,6 +11,8 @@ const outboxSource = fs.readFileSync(path.join(ROOT, 'js/chat-outbox.js'), 'utf8
 const chatSource = fs.readFileSync(path.join(ROOT, 'js/chat-page.js'), 'utf8');
 
 const CHANNEL = { id: 7, name: 'Загальний', type: 'public' };
+const { validateChatUploadFile } = require('../services/chatUploadStorage');
+
 const PILOT = { pilot: true, features: { reliableSendUi: true } };
 
 function jsonResponse(status, body) {
@@ -32,10 +34,10 @@ function serverMessage(body, id) {
 }
 
 // Loads the chat page in test mode with a scripted fetch and manual long timers.
-function loadChat() {
+function loadChat(extraHtml = '') {
     const dom = new JSDOM(
         '<!doctype html><html><body><div id="mainApp"></div>' +
-            '<div id="chatMessages"></div><textarea id="chatInput"></textarea>' +
+            '<div id="chatMessages"></div><textarea id="chatInput"></textarea>' + extraHtml +
         '</body></html>',
         { url: 'https://event-genix.test/chat.html', runScripts: 'outside-only', pretendToBeVisual: true }
     );
@@ -261,5 +263,152 @@ describe('chat reliable send (client)', () => {
         assert.equal(entry.kind, 'upload');
         assert.equal(entry.file, file);
         assert.match(chat.bubbles()[0].textContent, /Не надіслано/);
+    });
+});
+
+const VOICE_HTML = '<button id="chatVoiceBtn"></button><div id="chatVoiceRecording" style="display:none">' +
+    '<button id="chatVoiceCancel"></button><button id="chatVoiceSend"></button></div>' +
+    '<div class="chat-voice-player" id="player" data-voice-url="https://event-genix.test/a.webm" data-voice-id="9" data-voice-duration="7">' +
+    '<button class="chat-voice-play-btn"></button><span class="chat-voice-duration">0:07</span></div>';
+
+// `supported` lists the types the phone can record; `actual` is what the recorder reports.
+async function loadVoiceChat({ supported = [], actual, failConstructor = false, failStart = false, micError = null } = {}) {
+    const chat = loadChat(VOICE_HTML);
+    const { window } = chat;
+    const state = { stopped: 0, notices: [], uploads: [], recorder: null, recorderOptions: null };
+    const stream = { getTracks: () => [{ stop() { state.stopped += 1; } }] };
+    window.console.error = () => {};
+    window.console.warn = () => {};
+    window.navigator.mediaDevices.getUserMedia = async () => { if (micError) throw micError; return stream; };
+    window.MediaRecorder = class {
+        static isTypeSupported(type) { return supported.includes(type); }
+        constructor(source, options) {
+            const wanted = options && options.mimeType;
+            if (failConstructor || (wanted && !supported.includes(wanted))) {
+                throw new window.DOMException('mimeType is not supported', 'NotSupportedError');
+            }
+            Object.assign(this, { stream: source, mimeType: actual === undefined ? (wanted || '') : actual, state: 'inactive' });
+            state.recorder = this;
+            state.recorderOptions = options;
+        }
+        start() {
+            if (failStart) throw new window.DOMException('busy', 'InvalidStateError');
+            this.state = 'recording';
+        }
+        stop() {
+            this.state = 'inactive';
+            this.ondataavailable({ data: new window.Blob(['sound'], { type: this.mimeType }) });
+            if (this.onstop) this.onstop();
+        }
+    };
+    window.XMLHttpRequest = class {
+        constructor() { this.upload = {}; }
+        open() {}
+        setRequestHeader() {}
+        send(form) {
+            state.uploads.push(form);
+            this.status = 503;
+            this.responseText = '{}';
+            Promise.resolve().then(() => this.onload());
+        }
+    };
+    window.showNotification = (message) => state.notices.push(message);
+    await chat.hooks.setSession(5, CHANNEL);
+    const click = async (id) => { window.document.getElementById(id).click(); await flush(chat); };
+    const recordingShown = () => window.document.getElementById('chatVoiceRecording').style.display !== 'none';
+    return { chat, window, state, click, recordingShown };
+}
+
+describe('chat voice recording format', () => {
+    const cases = [
+        ['webm with opus, as before', { supported: ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'] }, 'audio/webm;codecs=opus', 'webm', 'audio/webm'],
+        ['plain webm', { supported: ['audio/webm', 'audio/mp4'] }, 'audio/webm', 'webm', 'audio/webm'],
+        ['an iPhone without webm', { supported: ['audio/mp4'], actual: 'audio/mp4; codecs=mp4a.40.2' }, 'audio/mp4', 'm4a', 'audio/mp4'],
+        ['the format the browser chose itself', { supported: [], actual: 'audio/ogg; codecs=opus' }, undefined, 'ogg', 'audio/ogg']
+    ];
+    for (const [name, setup, asked, ext, type] of cases) {
+        it(`names and types the file by what was recorded: ${name}`, async () => {
+            const voice = await loadVoiceChat(setup);
+            await voice.click('chatVoiceBtn');
+            assert.ok(voice.recordingShown());
+            assert.equal(voice.state.recorderOptions?.mimeType, asked);
+            await voice.click('chatVoiceSend');
+
+            const file = voice.state.uploads[0].get('file');
+            assert.match(file.name, new RegExp(`^voice-\\d+\\.${ext}$`));
+            assert.equal(file.type, type);
+            assert.match(voice.state.uploads[0].get('caption'), /^Голосове повідомлення \(\d+ с\)$/);
+            assert.equal(voice.state.stopped, 1, 'the microphone is released');
+            assert.deepEqual(validateChatUploadFile({ originalname: file.name, mimetype: file.type }), { ext, kind: 'voice', contentType: type });
+
+            // The retry sends the same file again.
+            const [entry] = voice.chat.hooks.entries();
+            assert.equal(entry.state, 'failed');
+            assert.equal(entry.fileName, file.name);
+            assert.equal(entry.fileType, type);
+        });
+    }
+
+    for (const failure of ['failConstructor', 'failStart']) {
+        it(`releases the microphone when the recorder does not work: ${failure}`, async () => {
+            const voice = await loadVoiceChat({ supported: ['audio/webm'], [failure]: true });
+            await voice.click('chatVoiceBtn');
+            assert.equal(voice.state.stopped, 1);
+            assert.ok(!voice.recordingShown());
+            assert.deepEqual(voice.state.notices, ['Не вдалося записати голос на цьому пристрої.']);
+            await voice.click('chatVoiceSend');
+            assert.equal(voice.state.uploads.length, 0);
+        });
+    }
+
+    it('releases the microphone when the recorder breaks during recording', async () => {
+        const voice = await loadVoiceChat({ supported: ['audio/webm'] });
+        await voice.click('chatVoiceBtn');
+        voice.state.recorder.state = 'inactive';
+        voice.state.recorder.onerror({ error: new voice.window.DOMException('lost', 'UnknownError') });
+        assert.equal(voice.state.stopped, 1);
+        assert.ok(!voice.recordingShown());
+        assert.deepEqual(voice.state.notices, ['Не вдалося записати голос на цьому пристрої.']);
+    });
+
+    it('says separately that the microphone is not allowed', async () => {
+        const voice = await loadVoiceChat({ micError: Object.assign(new Error('denied'), { name: 'NotAllowedError' }) });
+        await voice.click('chatVoiceBtn');
+        assert.deepEqual(voice.state.notices, ['Немає доступу до мікрофону. Дозвольте його в налаштуваннях браузера.']);
+    });
+});
+
+describe('chat voice player', () => {
+    async function play(error) {
+        const voice = await loadVoiceChat();
+        let tick = null;
+        voice.window.setInterval = (fn) => { tick = fn; return 1; };
+        voice.window.Audio = function () {
+            return { src: 'https://event-genix.test/a.webm', currentTime: 2, duration: Infinity, addEventListener() {}, pause() {},
+                play: () => error ? Promise.reject(Object.assign(new Error('x'), { name: error })) : Promise.resolve() };
+        };
+        const player = voice.window.document.getElementById('player');
+        await voice.window._handleVoiceClick(player);
+        tick();
+        const label = player.querySelector('.chat-voice-duration').textContent;
+        await flush(voice.chat);
+        return { label, notices: voice.state.notices, playing: player.querySelector('button').classList.contains('playing') };
+    }
+
+    it('counts down from the stored duration when the file has no length', async () => {
+        assert.deepEqual(await play(null), { label: '0:05', notices: [], playing: true });
+    });
+
+    it('says that the device cannot play the recording instead of staying silent', async () => {
+        const result = await play('NotSupportedError');
+        assert.deepEqual(result.notices, ['Цей пристрій не може відтворити запис. Прослухайте його на іншому.']);
+        assert.equal(result.playing, false);
+    });
+
+    it('asks for one more tap when the browser blocks playback, and is quiet about a pause', async () => {
+        const blocked = await play('NotAllowedError');
+        assert.deepEqual(blocked.notices, ['Торкніться ще раз, щоб прослухати.']);
+        assert.equal(blocked.playing, false);
+        assert.deepEqual((await play('AbortError')).notices, []);
     });
 });

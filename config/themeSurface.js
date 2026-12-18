@@ -19,6 +19,13 @@ const THEME_STANDALONE_PAGES = {
         maxStyleBytes: 12000,
         maxInlineStyleAttrs: 0,
         maxHardColors: 90
+    },
+    'install.html': {
+        owner: 'chat',
+        reason: 'Public install steps opened before login, without the CRM shell or auth scripts.',
+        maxStyleBytes: 1200,
+        maxInlineStyleAttrs: 0,
+        maxHardColors: 24
     }
 };
 

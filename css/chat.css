@@ -61,6 +61,11 @@ body.dark-mode {
     color: var(--chat-text);
 }
 
+/* js/viewport-frame.js: part of the screen is covered (on-screen keyboard, system bar). */
+.eg-viewport-inset .chat-layout {
+    height: calc(var(--eg-visible-bottom) - var(--chat-header-height));
+}
+
 .chat-topbar {
     grid-column: 1 / -1;
     grid-row: 1;
@@ -1052,6 +1057,11 @@ body.dark-mode .chat-bubble-username.role-cashier {
         box-shadow: var(--shadow-lg);
     }
 
+    .eg-viewport-inset .chat-sidebar {
+        bottom: auto;
+        height: calc(var(--eg-visible-bottom) - var(--chat-header-height));
+    }
+
     .chat-sidebar.open {
         transform: translateX(0);
     }
@@ -1117,6 +1127,11 @@ body.dark-mode .chat-bubble-username.role-cashier {
 
     /* While recording, the timer and its buttons take the place of the text box. */
     .chat-input-row:has(.chat-voice-recording[style*="flex"]) .chat-input {
+        display: none;
+    }
+
+    /* Nothing can be attached to a recording, and with these buttons its own ones run off the screen. */
+    .chat-input-row:has(.chat-voice-recording[style*="flex"]) > :is(.chat-plus-wrap, .chat-input-icon-btn) {
         display: none;
     }
 }
@@ -3788,6 +3803,11 @@ body.dark-mode .guardian-system-msg .chat-system-text {
         z-index: var(--z-sidebar);
     }
 
+    .eg-viewport-inset .chat-info-panel {
+        bottom: auto;
+        height: calc(var(--eg-visible-bottom) - var(--chat-header-height));
+    }
+
     .chat-info-panel.open {
         width: min(300px, 92vw);
         box-shadow: var(--shadow-lg);
@@ -5904,3 +5924,9 @@ body.dark-mode .chat-gif-search {
     text-decoration: none;
 }
 .chat-task-reminder-open:focus-visible { outline: 2px solid var(--primary, #6366f1); outline-offset: 2px; }
+
+.sound-more-link {
+    font-size: 12px;
+    color: var(--accent, var(--chat-accent));
+    align-self: flex-end;
+}

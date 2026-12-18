@@ -1979,6 +1979,7 @@
         if (!listeningStream) return;
         listeningStream.getTracks().forEach(track => track.stop());
         listeningStream = null;
+        window.ViewportFrame?.captureEnded();
     }
 
     function requestRecorderStop(reason = 'manual') {
@@ -2101,6 +2102,7 @@
             return;
         }
 
+        window.ViewportFrame?.captureStarting();
         try {
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
             listeningStream = stream;
@@ -2923,6 +2925,16 @@
         destroy: removeMountedAssistantRail,
         getAssetVersion
     };
+
+    // The panel scrolls inside itself: when the keyboard makes it shorter, keep the field being typed in and its button in view.
+    let panelVisibleHeight = 0;
+    window.ViewportFrame?.onChange(({ covered, height }) => {
+        const resized = covered && height !== panelVisibleHeight;
+        panelVisibleHeight = covered ? height : 0;
+        if (!resized) return;
+        const form = document.getElementById('crmAssistantForm');
+        if (form?.contains(document.activeElement)) form.scrollIntoView({ block: 'nearest' });
+    });
 
     document.addEventListener('DOMContentLoaded', () => {
         if (document.body.classList.contains('authenticated-shell') && isAssistantRailSurfaceEnabled()) init();

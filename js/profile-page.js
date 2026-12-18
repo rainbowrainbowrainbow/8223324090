@@ -428,9 +428,15 @@ function profileStaffProfile() {
     return profileData?.staffProfile || {};
 }
 
+function isChatAppWindow() {
+    return globalThis.CrmChatApp?.active === true;
+}
+
 // Results and salary exist only for a user with exactly one active employee
 // record; the server sends staffProfile only in that case.
 function profileVisibleOwnTab(tab) {
+    // The "Genix Чат" app has only My Day; the other sections stay in the full CRM.
+    if (isChatAppWindow()) return 'myday';
     return profileData && Object.hasOwn(PROFILE_EMPLOYEE_TABS, tab) && !profileData.staffProfile?.id ? 'myday' : tab;
 }
 
@@ -993,12 +999,12 @@ async function initProfilePage() {
 
     // Check URL for user ID
     const params = new URLSearchParams(window.location.search);
-    const viewUserId = parseInt(params.get('id')) || currentUserId;
+    const viewUserId = (!isChatAppWindow() && parseInt(params.get('id'))) || currentUserId;
     isOwnProfile = viewUserId === currentUserId;
     const authenticatedProfileUser = typeof AppState !== 'undefined' ? AppState.currentUser : null;
     if (isOwnProfile && authenticatedProfileUser?.accessContext && authenticatedProfileUser.accessContext.status !== 'ready') {
         document.getElementById('main-content').innerHTML = '<div class="profile-page"><section class="profile-work-panel"><h1>Ваш акаунт</h1><p>Оберіть доступний бізнес, щоб відкрити робочий профіль. Якщо доступу немає, зверніться до власника організації.</p><div class="profile-avatar-action-row"><a href="/" class="profile-settings-primary">Вибрати бізнес</a><button type="button" onclick="window.location.reload()">Перевірити доступ</button><button type="button" onclick="profileSignOut()">Вийти</button></div></section></div>';
-        if (canOpenOrganizationSettings(authenticatedProfileUser)) {
+        if (!isChatAppWindow() && canOpenOrganizationSettings(authenticatedProfileUser)) {
             const actions = document.querySelector('#main-content .profile-avatar-action-row');
             const button = document.createElement('button');
             button.type = 'button';
@@ -1008,6 +1014,7 @@ async function initProfilePage() {
         }
         if (typeof showAuthenticatedPageShell === 'function') showAuthenticatedPageShell({ markRuntimeReady: false });
         else if (typeof Sidebar !== 'undefined' && Sidebar.markShellReady) Sidebar.markShellReady();
+        if (isChatAppWindow()) return;
         const telegramPanel = document.createElement('section');
         telegramPanel.className = 'profile-work-panel';
         document.getElementById('main-content').appendChild(telegramPanel);
@@ -1016,7 +1023,7 @@ async function initProfilePage() {
     }
     const requestedTab = params.get('tab');
     const normalizedRequestedTab = normalizeProfileTab(requestedTab);
-    if (isOwnProfile) activeTab = normalizedRequestedTab;
+    if (isOwnProfile) activeTab = isChatAppWindow() ? 'myday' : normalizedRequestedTab;
     syncProfileTabToUrl(activeTab, { replace: true });
     applyProfileControlViewFromUrl();
     applyProfilePeriodFromUrl();
@@ -1188,7 +1195,7 @@ function renderProfileSecondaryTabs() {
 // ==========================================
 function renderProfile() {
     const mainContent = document.getElementById('main-content');
-    if (!profileData) {
+    if (!profileData || isChatAppWindow()) {
         const user = typeof AppState !== 'undefined' ? AppState.currentUser : null;
         if (isOwnProfile && activeTab === 'myday' && currentUserId && user?.id === currentUserId
             && (!user.accessContext || user.accessContext.status === 'ready')) {

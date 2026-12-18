@@ -178,29 +178,57 @@ body.dark-mode .push-check .pwa-hint__btn:not(.pwa-hint__btn--primary) {
     border-color: rgba(255, 255, 255, 0.16);
 }
 
-/* Genix Чат home-screen app (js/chat-app-mode.js): the side menu keeps only chat and tasks. */
-html.chat-app #sidebarNav > :not(.sidebar-header):not(.sidebar-mobile-close):not(.chat-app-nav),
-html.chat-app .sidebar-rail-float,
-html.chat-app .crm-dashboard-shortcut {
+/* "‹ Чати": back to the conversation list where it is a drawer (chat.css shows the button). */
+.chat-header .chat-header-toggle#chatToggleSidebar {
+    width: auto;
+    flex: 0 0 auto;
+    gap: 4px;
+    padding: 0 10px;
+    font-size: 15px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+/* Genix Чат home-screen app (js/chat-app-mode.js): one bar with two sections, no CRM menu. */
+html.chat-app body {
+    --eg-claude-sidebar-w: 0px;
+    --eg-sidebar-collapsed-w: 0px;
+    --eg-shell-sidebar-offset: 0px;
+    --eg-tablet-sidebar-w: 0px;
+}
+
+/* Ways into the full CRM that shared markup offers; the modules stay in the CRM app. */
+html.chat-app #sidebarNav,
+html.chat-app #headerSettingsBtn,
+html.chat-app #currentUser,
+html.chat-app .crm-dashboard-shortcut,
+html.chat-app #chatSettingsBtn,
+html.chat-app .sound-more-link,
+html.chat-app .chat-profile-avatar-edit,
+html.chat-app .chat-profile-action-btn[data-tasks-user],
+html.chat-app .profile-task-kpi-link,
+html.chat-app .cabinet-postponement-history-link,
+html.chat-app .park-schedule-progress-actions a[href="/staff"] {
     display: none !important;
 }
 
 .chat-app-nav {
     display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 12px;
+    flex: 1 1 auto;
+    gap: 4px;
+    min-width: 0;
 }
 
 .chat-app-nav a {
-    display: flex;
+    display: inline-flex;
     align-items: center;
     min-height: 44px;
-    padding: 0 14px;
+    padding: 0 12px;
     border-radius: 10px;
     color: inherit;
     font-weight: 600;
     text-decoration: none;
+    white-space: nowrap;
 }
 
 .chat-app-nav a[aria-current="page"] { background: rgba(255, 198, 64, 0.18); }

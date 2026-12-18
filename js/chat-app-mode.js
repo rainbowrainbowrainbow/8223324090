@@ -1,8 +1,9 @@
-/* "Genix Чат" home-screen app: keeps only chat and tasks in the side menu.
+/* "Genix Чат" home-screen app: two sections, "Чати" and "Мої задачі", and no CRM menu.
  * The full CRM can be installed too and opens the same pages standalone, so the
  * chat app is told apart by the start_url marker from chat-manifest.json.
- * This only tidies the menu. It is not access control: the server still decides
- * what each user may open. */
+ * Must load in <head>: it takes the CRM menu out while the page is being parsed, so
+ * the menu is never shown, focusable or started.
+ * This is not access control: the server still decides what each user may open. */
 (function (root, factory) {
     'use strict';
     const api = factory(root);
@@ -13,7 +14,7 @@
 
     const MARKER_KEY = 'crm:chat-app';
     const LINKS = [
-        { href: '/chat', label: 'Чат' },
+        { href: '/chat', label: 'Чати' },
         { href: '/profile?tab=myday', label: 'Мої задачі' }
     ];
 
@@ -55,9 +56,25 @@
     if (state.persist) write('localStorage');
     document.documentElement.classList.add('chat-app');
 
-    function renderMenu() {
-        const sidebarLinks = document.getElementById('sidebarLinks');
-        if (!sidebarLinks || document.getElementById('chatAppNav')) return;
+    // ---------- shell: one bar with two sections instead of the CRM menu ----------
+
+    const CRM_MENU_IDS = ['sidebarNav', 'sidebarOverlay'];
+
+    function currentPath() {
+        return global.location.pathname.replace(/\.html$/, '');
+    }
+
+    /** On a phone the conversation covers the list, so "Чати" shows the list instead of reloading the page. */
+    function showChatList(event) {
+        const list = document.getElementById('chatSidebar');
+        const back = document.getElementById('chatToggleSidebar');
+        if (currentPath() !== '/chat' || !list || !back) return;
+        event.preventDefault();
+        // The back button is displayed only where the list is a drawer.
+        if (back.offsetParent !== null && !list.classList.contains('open')) back.click();
+    }
+
+    function createNav() {
         const nav = document.createElement('nav');
         nav.id = 'chatAppNav';
         nav.className = 'chat-app-nav';
@@ -66,13 +83,49 @@
             const link = document.createElement('a');
             link.href = href;
             link.textContent = label;
-            if (href.split('?')[0] === global.location.pathname.replace(/\.html$/, '')) link.setAttribute('aria-current', 'page');
+            if (href.split('?')[0] === currentPath()) link.setAttribute('aria-current', 'page');
+            if (href === '/chat') link.addEventListener('click', showChatList);
             nav.appendChild(link);
         });
-        sidebarLinks.insertAdjacentElement('beforebegin', nav);
+        return nav;
     }
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', renderMenu);
-    else renderMenu();
+
+    function applyShell() {
+        CRM_MENU_IDS.forEach((id) => document.getElementById(id)?.remove());
+        // The sections take the place of the CRM ☰; the rest of the bar (sign out, theme) stays.
+        const toggle = document.getElementById('sidebarToggle');
+        if (toggle && !document.getElementById('chatAppNav')) toggle.replaceWith(createNav());
+    }
+
+    // Shared CRM scripts would add these to every signed-in page.
+    global.CRM_ASSISTANT_RAIL_DISABLED = true;
+    global.CrmDayPanel = Object.freeze({ init() {} });
+
+    if (document.readyState === 'loading') {
+        const observer = typeof MutationObserver === 'function' ? new MutationObserver(applyShell) : null;
+        observer?.observe(document.documentElement, { childList: true, subtree: true });
+        document.addEventListener('DOMContentLoaded', () => {
+            observer?.disconnect();
+            applyShell();
+        });
+    } else {
+        applyShell();
+    }
+
+    // ---------- tell the service worker that this window is the chat app ----------
+    // sw.js sends notification taps here instead of to a CRM window. The window id changes with
+    // every document, so this runs on each load, and again when an updated worker takes over.
+
+    function announceWindow() {
+        navigator.serviceWorker.ready
+            .then((registration) => registration.active?.postMessage({ type: 'crm:chat-app-window' }))
+            .catch(() => {});
+    }
+    if (navigator.serviceWorker) {
+        announceWindow();
+        navigator.serviceWorker.addEventListener('controllerchange', announceWindow);
+        global.addEventListener('pageshow', (event) => { if (event.persisted) announceWindow(); });
+    }
 
     return Object.freeze({ ...pure, active: true });
 }));

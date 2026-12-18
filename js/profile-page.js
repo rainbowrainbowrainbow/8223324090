@@ -1734,6 +1734,7 @@ ${renderProfileAvatarPanel(avatar, currentColor)}
                     </dl>
                 </div>
                 <section id="telegram-crm" data-telegram-crm-profile aria-labelledby="telegramCrmHeading"></section>
+                <section id="sound-settings" class="profile-security-panel" data-sound-settings></section>
                 ${renderProfileSecurityPanel()}
                 <details class="profile-work-access" id="profileWorkAccess">
                     <summary>Робочий доступ</summary>
@@ -7420,6 +7421,8 @@ function attachProfileListeners() {
         workAccessCheck.addEventListener('click', checkProfileWorkAccess);
     }
     bindProfileControlTabs();
+    const soundSection = isOwnProfile ? document.querySelector('[data-sound-settings]') : null;
+    if (soundSection) window.SoundSettingsUI?.mount(soundSection);
     const telegramSection = isOwnProfile ? document.querySelector('[data-telegram-crm-profile]') : null;
     if (telegramSection) {
         void window.TelegramCrmProfile?.mount(telegramSection)?.then(() => {

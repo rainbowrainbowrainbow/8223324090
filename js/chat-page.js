@@ -342,6 +342,35 @@
         } catch (e) { /* ignore */ }
     }
 
+    // Theme «Призма»: SoundEngine/SoundPolicy decide (mapping, priority, dedupe, throttle).
+    // The chat page only reports what happened and whether the conversation is on screen.
+    function _isViewingChannel(channelId) {
+        return !!(_currentChannel && String(channelId) === String(_currentChannel.id)
+            && document.hasFocus() && document.visibilityState === 'visible');
+    }
+    function _soundSent(key) {
+        if (!_soundsEnabled || typeof SoundEngine === 'undefined' || !SoundEngine.emit) return;
+        SoundEngine.emit('message-sent', { key: key ? 'sent:' + key : null });
+    }
+    function _soundIncoming(msg) {
+        if (!_soundsEnabled || typeof SoundEngine === 'undefined' || !SoundEngine.incomingMessage) return;
+        var ch = _findChannel(msg.channelId);
+        var replyToMe = !!(_currentUsername && msg.replyUsername
+            && String(msg.replyUsername).toLowerCase() === String(_currentUsername).toLowerCase());
+        SoundEngine.incomingMessage({
+            id: msg.id, channelId: msg.channelId, isDm: !!(ch && ch.isDm), isOwn: false,
+            replyToMe: replyToMe, viewing: _isViewingChannel(msg.channelId), channelMuted: !!(ch && ch.muted)
+        });
+    }
+    function _soundMention(payload) {
+        if (!_soundsEnabled || typeof SoundEngine === 'undefined' || !SoundEngine.mentionEvent) return;
+        var ch = _findChannel(payload && payload.channelId);
+        SoundEngine.mentionEvent({
+            id: payload && payload.messageId, channelId: payload && payload.channelId,
+            viewing: _isViewingChannel(payload && payload.channelId), channelMuted: !!(ch && ch.muted)
+        });
+    }
+
     // _playSoundAlways: for own actions — always plays regardless of focus/channel
     function _playSoundAlways(name) {
         if (!_soundsEnabled) return;
@@ -1185,7 +1214,6 @@
             var assistantText = data?.reply?.summary || data?.reply?.text || data?.message?.content || '';
             if (_currentChannel && Number(_currentChannel.id) === Number(channel.id) && data?.message) {
                 _appendMessage(data.message);
-                _playSound('message-new', channel.id);
             }
             if (assistantText) _syncAssistantTranscriptStorageFromChat(channel, userText, assistantText, bridge);
         } catch (err) {
@@ -3658,7 +3686,6 @@
     // Reconnect: send the outbox, then catch up on everything missed meanwhile.
     window.addEventListener('wsStatusChange', function (e) {
         if (e.detail && e.detail.connected) {
-            _playSoundAlways('connect');
             _drainOutbox();
             _syncChannelSubscriptions();
             _catchUp();
@@ -4163,6 +4190,7 @@
         if (_currentChannel && String(_currentChannel.id) !== String(channel.id)) _leaveChannelUnlessListed(_currentChannel.id);
 
         _currentChannel = channel;
+        try { window.dispatchEvent(new CustomEvent('chat:channel-selected', { detail: { id: channel.id, isDm: !!channel.isDm } })); } catch (_) { /* ignore */ }
         var openReadSeq = channel.lastReadSeq;
         var openUnread = Number(channel.unreadCount) || 0;
         _changesCursor = null;
@@ -5149,7 +5177,7 @@
                 sdMsg._expiresInMinutes = sdMinutes;
                 _appendMessage(sdMsg);
                 _startCountdownBadge(sdMsg.id, sdMinutes);
-                _playSoundAlways('message-sent');
+                _soundSent(sdMsg.id);
             } catch (err) {
                 console.error('[Chat] Ephemeral send error:', err);
                 var sdFailure = _classifySendFailure(err);
@@ -5425,7 +5453,6 @@
             if (existingChip) {
                 await _api('DELETE', '/messages/' + messageId + '/reactions/' + encodeURIComponent(emoji));
             } else {
-                _playSoundAlways('message-sent');
                 await _api('POST', '/messages/' + messageId + '/reactions', { emoji: emoji });
             }
         } catch (err) {
@@ -6457,10 +6484,9 @@
                 _onThreadReply(payload);
                 break;
             case 'chat:mention':
-                _playSoundAlways('mention');
+                _soundMention(payload);
                 break;
             case 'chat:channel-invite':
-                _playSoundAlways('mention');
                 _loadChannels();
                 break;
             case 'chat:message-edited':
@@ -6539,8 +6565,7 @@
             if (isOwnMsg) return;
         }
 
-        // FIX v28: pass channelId so sound plays for messages in OTHER channels even when tab is focused
-        _playSound('message-new', msg.channelId);
+        _soundIncoming(msg);
     }
 
     function _onTyping(payload) {
@@ -6760,7 +6785,6 @@
             });
         });
 
-        if (payload.emoji) _playSoundAlways('message-sent');
     }
 
     // chat:edit (a person edited) and chat:message-edited (a bot reworded) update the same bubble.
@@ -7730,7 +7754,7 @@
         if (!wasPending) return;
         _rememberSentGif(sent);
         _rememberCatalogMedia(sent);
-        _playSoundAlways('message-sent');
+        if (!/^voice-/.test(String(clientMessageId))) _soundSent(clientMessageId);
         if (typeof afterSend === 'function') afterSend(sent);
     }
 
@@ -8049,7 +8073,6 @@
                             username: usernameEl ? usernameEl.textContent : '',
                             content: contentEl.textContent
                         });
-                        _playSoundAlways('message-sent');
                     }
                 }
                 currentEl.classList.remove('swiping');

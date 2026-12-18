@@ -73,6 +73,7 @@ These jobs are wrapped with `guardScheduler` and are tracked in
 | `checkLeadBookingStageSync` | `checkLeadBookingStageSync` | `services/leadBookingStageSync.js` | leads | `60000` | `hourly` |
 | `checkEventChats` | `checkEventChats` | `services/eventChatSync.js` | chat | `60000` | none |
 | `checkTaskKpiReminders` | `checkTaskKpiReminders` | `services/taskKpiReminder.js` | tasks | `60000` | none |
+| `checkTaskReminderSounds` | `checkTaskReminderSounds` | `services/taskReminderSound.js` | tasks | `60000` | none |
 | `checkAttendanceReviewTasks` | `checkAttendanceReviewTasks` | `services/scheduler.js` | hr | `60000` | none |
 | `checkTrainingPrompts` | `checkTrainingPrompts` | `server.js:inline` | training | `60000` | `daily` |
 | `checkTrainingSummary` | `checkTrainingSummary` | `server.js:inline` | training | `60000` | `daily` |
@@ -129,6 +130,8 @@ through another path (banquet set, lesson series) returns a booked lead to
 `tests/lead-booking-stage-sync.test.js`.
 
 `checkTaskKpiReminders` sends one reminder an hour before the deadline of an open checklist task, to the owner and, once, to the person who set it. The trigger is derived every minute from the current deadline, so a moved deadline never fires the old one; each (task, deadline, person, channel) is claimed in `task_kpi_reminders` before sending, and the task is re-checked as open right before delivery. Everyone the task concerns receives it; the channel (CRM, Telegram or both) is the `kpi_reminder_channel` setting. Coverage lives in `tests/task-kpi-reminder.test.js`.
+
+`checkTaskReminderSounds` signals an in-CRM reminder: every minute it claims open tasks whose `remind_at` came due in the last 15 minutes (Europe/Kyiv) and are not snoozed, stamps `tasks.sound_reminded_for` so each `remind_at` is signalled once, and sends a `task:reminder` WebSocket event to the owner, which the client turns into the Prism «reminder» sound. It sends no Telegram message and creates no notification row. Coverage: `tests/sound-prism-policy.test.js`.
 
 `checkEventChats` keeps the event (booking) chat members equal to the staff on the event. Each tick looks only at bookings created or edited in the last 20 minutes (no backfill of old bookings), derives staff users from the booking lines through `employee_profiles.staff_id`, and calls `syncBookingChatMembers` (one transaction per event) only when the staff set differs from the members the sync manages (`chat_channel_members.managed_by = 'event_staff'`). It never writes to `bookings`. `EVENT_CHAT_ENABLED` in `config/eventChat.js` is the rollback switch. Coverage lives in `tests/event-chat-sync.test.js`.
 

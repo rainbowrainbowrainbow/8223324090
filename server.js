@@ -435,6 +435,7 @@ app.use('/api/copilot', (_req, res) => {
     });
 });
 app.use('/api/decisions', require('./routes/decisions'));
+app.use('/api/sound-settings', require('./routes/soundSettings'));
 app.use('/api/sound-library', require('./routes/sound-library'));
 app.use('/api/scripts', require('./routes/scripts'));
 app.use('/api/chat', require('./routes/chat'));
@@ -996,6 +997,8 @@ initializeRuntime().catch(err => {
         schedulerIntervals.push(setInterval(guardScheduler('checkLeadBookingStageSync', checkLeadBookingStageSync, { dedup: 'hourly' }), 60000));
         const { checkTaskKpiReminders } = require('./services/taskKpiReminder');
         schedulerIntervals.push(setInterval(guardScheduler('checkTaskKpiReminders', checkTaskKpiReminders, { dedup: null }), 60000));
+        const { checkTaskReminderSounds } = require('./services/taskReminderSound');
+        schedulerIntervals.push(setInterval(guardScheduler('checkTaskReminderSounds', checkTaskReminderSounds, { dedup: null }), 60000));
         const { checkEventChats } = require('./services/eventChatSync');
         schedulerIntervals.push(setInterval(guardScheduler('checkEventChats', checkEventChats, { dedup: null }), 60000));
         // Private previous-day attendance review tasks own durable source/date/owner idempotency.

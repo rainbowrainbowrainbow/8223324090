@@ -25,7 +25,8 @@ test('event chat sync and backfill on the migrated PostgreSQL schema', { skip: !
     assert.ok(flagOn, 'RUN_EVENT_CHAT_BACKFILL_INTEGRATION must be true under the isolated runner');
     assert.equal(process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER, 'true');
     assertSafeIsolatedTestUrl(process.env.TEST_URL || process.env.TEST_DATABASE_URL);
-    assert.ok(process.env.DATABASE_URL, 'DATABASE_URL is required');
+    // The runner passes a local database as PGHOST/PGDATABASE/... with an empty DATABASE_URL; pg reads those.
+    assert.ok(process.env.DATABASE_URL || process.env.PGDATABASE, 'DATABASE_URL or PGDATABASE is required');
     const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: false });
     const suffix = Date.now().toString(36);
     const userIds = [];

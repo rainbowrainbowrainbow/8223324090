@@ -142,10 +142,13 @@ test('a browser that keeps the pan is nudged once, not for ever', () => {
 test('a desktop horizontal scrollbar is not a keyboard', () => {
     const phone = createPhone({ height: 800, locked: false });
     create(phone.win);
-    phone.show(783);
-    phone.settle();
-    assert.equal(phone.covered(), false);
-    assert.deepEqual(phone.vars, {});
+    // 794: the 6px scrollbar of css/base.css in desktop WebKit, measured in CI. 783: the Windows one.
+    for (const height of [794, 783]) {
+        phone.show(height);
+        phone.settle();
+        assert.equal(phone.covered(), false);
+        assert.deepEqual(phone.vars, {});
+    }
     phone.show(756);
     assert.equal(phone.covered(), true);
 });

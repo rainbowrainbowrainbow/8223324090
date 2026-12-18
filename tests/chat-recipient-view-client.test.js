@@ -222,6 +222,27 @@ describe('receiving is not reading', () => {
         assert.equal(ch.unreadCount, 0);
     });
 
+    it('a conversation open higher up keeps its count until the person scrolls to the end', async () => {
+        const chat = loadChat();
+        const ch = channel(7, { unreadCount: 2 });
+        const scroller = chat.$('#chatMessages');
+        Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 3000 });
+        Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 500 });
+        Object.defineProperty(scroller, 'scrollTop', { configurable: true, get: () => chat.screen.top, set() {} });
+        chat.screen.top = 0;
+        await openChannel(chat, ch, [message(1, 1), message(2, 2)]);
+        assert.deepEqual(chat.reads(), []);
+        assert.equal(ch.unreadCount, 2, 'opening alone does not clear the count');
+        chat.event('chat:message', { message: message(3, 3) });
+        await chat.flush();
+        assert.equal(ch.unreadCount, 3);
+        chat.screen.top = 2500;
+        scroller.dispatchEvent(new chat.window.Event('scroll'));
+        await chat.flush();
+        assert.equal(chat.reads().pop(), 3);
+        assert.equal(ch.unreadCount, 0);
+    });
+
     it('an unread message deleted while the person is away lowers the count again', async () => {
         const chat = loadChat();
         const ch = channel(7, { lastReadSeq: 1 });

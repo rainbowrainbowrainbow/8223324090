@@ -79,7 +79,7 @@ function createStaticServer() {
     const server = http.createServer((req, res) => {
         const url = new URL(req.url || '/', 'http://fixture');
         let relative = decodeURIComponent(url.pathname).replace(/^\/+/, '') || 'index.html';
-        if (['chat', 'install', 'profile'].includes(relative)) relative += '.html';
+        if (['chat', 'install', 'profile', 'tasks', 'chat-settings'].includes(relative)) relative += '.html';
         const file = path.resolve(ROOT, relative);
         if (!file.startsWith(`${ROOT}${path.sep}`) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
             res.writeHead(404);
@@ -278,7 +278,9 @@ async function main() {
     }
 }
 
-main().catch((error) => {
+module.exports = { PHONE, UA, USER, createStaticServer, openContext, requirePlaywright, shot };
+
+if (require.main === module) main().catch((error) => {
     console.error(error);
     process.exitCode = 1;
 });

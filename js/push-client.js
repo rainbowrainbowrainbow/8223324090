@@ -355,9 +355,15 @@
         if (!id) return;
         let response = null;
         try {
-            response = await fetch(`${API}/tasks/${id}`, { headers: authHeaders(false) });
+            // Ask in the business of the notification, which may differ from the one open on the page.
+            const query = businessContext ? `?businessContext=${encodeURIComponent(businessContext)}` : '';
+            response = await fetch(`${API}/tasks/${id}${query}`, { headers: authHeaders(false) });
         } catch (e) {
             response = null;
+        }
+        if (response && (response.status === 403 || response.status === 404)) {
+            notify('Ця задача недоступна: її видалено або у вас немає до неї доступу', 'error');
+            return;
         }
         if (response && response.ok) {
             let task = null;
@@ -367,14 +373,17 @@
                 return;
             }
         }
-        // Open, unknown or no access: the task page shows the task or its own "not available" state.
+        // Open, or the check itself failed: the task page shows the task or its own error state.
         global.location.assign(taskOpenUrl(id, businessContext));
     }
 
     function handlePushTarget(target) {
         if (!target || typeof target !== 'object') return;
         if (target.kind === 'chat') {
-            global.dispatchEvent(new CustomEvent('crm:push-open-chat', { detail: { channelId: positiveId(target.channelId) } }));
+            const channelId = positiveId(target.channelId);
+            const unhandled = global.dispatchEvent(new CustomEvent('crm:push-open-chat', { cancelable: true, detail: { channelId } }));
+            // The chat page cancels the event when it takes the conversation. Elsewhere (My Day) go to the chat.
+            if (unhandled) global.location.assign(channelId ? `/chat?channelId=${channelId}` : '/chat');
             return;
         }
         if (target.kind === 'task') void openTaskFromPush(target.taskId, target.businessContext);

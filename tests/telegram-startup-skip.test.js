@@ -187,7 +187,6 @@ async function runStartup({ flagValue, omniMode = 'owner-false' } = {}) {
                 return makeModule(moduleName, {
                     ensureGuardianMemberships: record('ensureGuardianMemberships'),
                     runDailyReports: record('runDailyReports'),
-                    flushLearnBatch: record('flushLearnBatch'),
                 }, calls);
             case './services/kleshnya-chat':
                 return makeModule(moduleName, {

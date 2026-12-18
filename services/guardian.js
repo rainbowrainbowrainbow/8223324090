@@ -38,21 +38,6 @@ function buildGuardianActionMetadata(actions) {
 // ==========================================
 let GUARDIAN_EMERGENCY_STOP = false;
 
-// ==========================================
-// WHITELIST — слова/фрази що НІКОЛИ не є матюком
-// ==========================================
-const TOXIC_WHITELIST = [
-    'небо', 'небос', 'хибне', 'хибн', 'облибок', 'необхідно', 'необхідність',
-    'підходить', 'відходить', 'виходить', 'доходить', 'підход', 'відход',
-    'підхід', 'обхід', 'виход', 'доход', 'похід', 'нахил', 'нахил',
-    'захід', 'прихід', 'прийде', 'приходить',
-    // Можна розширювати через адмін-панель (guardian_whitelist table)
-];
-
-// Dynamic whitelist loaded from DB
-let _dynamicWhitelist = [];
-let _whitelistLoaded = false;
-
 // Per-channel settings cache
 const _channelSettingsCache = {}; // { channelId: { guardian_enabled, contour2_enabled, ts } }
 const CACHE_TTL_MS = 60 * 1000; // 1 хвилина
@@ -151,13 +136,6 @@ let _moodHistory = []; // last 20 mood changes
 let _channelHealth = {}; // { channelId: { score: 0-100, lastIncident: timestamp } }
 const _guardianMemory = {}; // { channelId: { events: [], context: '' } }
 
-// Batch learning buffer (instead of per-message API calls)
-let _pendingLearnMessages = [];
-const LEARN_BATCH_SIZE = 20;
-
-// Conversation tracker for better reports
-const _conversationTracker = {}; // channelId -> [{ username, content, ts }]
-
 // v38.4.0: Periodic cleanup of all in-memory caches to prevent memory leaks
 setInterval(() => {
     const now = Date.now();
@@ -174,13 +152,6 @@ setInterval(() => {
         if (_guardianMemory[k]?.events?.length > 100) {
             _guardianMemory[k].events = _guardianMemory[k].events.slice(-100);
         }
-    }
-    // _conversationTracker — remove stale channels (>24h)
-    for (const k in _conversationTracker) {
-        const tracker = _conversationTracker[k];
-        if (!tracker?.length) { delete _conversationTracker[k]; continue; }
-        const lastTs = tracker[tracker.length - 1]?.ts || 0;
-        if (now - lastTs > 24 * 60 * 60 * 1000) delete _conversationTracker[k];
     }
     // _channelHealth — remove stale channels (>7d)
     for (const k in _channelHealth) {
@@ -216,7 +187,7 @@ async function getGuardianUserId() {
 }
 
 // ==========================================
-// 2. CONFLICT DETECTION
+// 2. MANUAL MUTE CACHE
 // ==========================================
 
 // Track muted users: { `${channelId}:${userId}`: mutedUntilTimestamp }
@@ -228,182 +199,6 @@ const _activeMutes = {};
 function clearMuteCache(channelId, userId) {
     const key = `${channelId}:${userId}`;
     delete _activeMutes[key];
-}
-
-// Aggressive words/phrases for quick detection — EXPANDED
-const TOXIC_KEYWORDS_BASE = [
-    // Ukrainian profanity (all forms/variations)
-    'хуй', 'хуя', 'хую', 'хуї', 'хує', 'хуйн', 'хуйо', 'хуйл', 'хуїв',
-    'нахуй', 'нахій', 'нахуя', 'похуй', 'захуяр', 'охуе', 'охуєт', 'охуїт',
-    'піздец', 'пізда', 'піздат', 'пизд', 'пізд', 'піздо', 'підар',
-    'їбат', 'єбат', 'їбан', 'єбан', 'їбаш', 'єбаш', 'їбуч', 'єбуч',
-    'їбла', 'єбла', 'їблан', 'єблан', 'їбать', 'єбать', 'їбані', 'єбані',
-    'їбав', 'єбав', 'їбало', 'єбало', 'їбал', 'єбал', 'їбаль', 'єбаль',
-    'їбе', 'єбе', 'їбу', 'єбу', 'їбі', 'єбі', 'їбон', 'єбон',
-    'заєб', 'заїб', 'наєб', 'наїб', 'виїб', 'виєб', 'поїб', 'поєб', 'проєб', 'проїб',
-    'їбло', 'єбло', 'їбальник', 'єбальник',
-    'бля', 'блять', 'блядь', 'бляд', 'блядин', 'блядськ',
-    'курва', 'курв',
-    'сука', 'сучк', 'сучар', 'сучий',
-    'мудак', 'мудил', 'мудо', 'мудач',
-    'дурак', 'дурень', 'дурн', 'дура',
-    'ідіот', 'ідіотк', 'ідіотськ',
-    'тупий', 'тупа', 'тупе', 'тупиц',
-    'кретин', 'кретинк',
-    'дебіл', 'дебил', 'дебільн',
-    'придурок', 'придурк',
-    'лох', 'лошок', 'лохан', 'лошар',
-    'гандон', 'гондон',
-    'мразь', 'мразот',
-    'гнид', 'гнида',
-    'тварь', 'тварюк',
-    'козел', 'козлин',
-    'баран', 'баранин',
-    'свиня', 'свинюк', 'свинач',
-    'урод', 'виродок', 'виродк',
-    'заткнись', 'заткнися', 'рот закрий', 'закрий рота', 'замовкни', 'замовчи',
-    'пішов нафіг', 'пішла нафіг', 'пошел нафиг', 'пішов на',
-    'піди на', 'іди на', 'іди нах',
-    'йобан', 'йобнут',
-    'шльондра', 'шалава', 'повія',
-    'стерв', 'стервоз',
-    'дятел', 'чмо', 'чмошник',
-    'падл', 'падлюк', 'падло',
-    // Additional Ukrainian/Russian slang profanity
-    'гавно', 'гівно', 'говно', 'говн', 'гівн',
-    'сосат', 'сосать', 'соси', 'соска', 'соснул', 'відсос', 'отсос',
-    'піська', 'писька', 'пісюн', 'пісюк', 'піпіськ',
-    'жоп', 'жопа', 'жопе', 'жопу', 'дупа', 'дупе', 'дупу', 'сракa', 'срак',
-    'срат', 'срать', 'засран', 'обісрав', 'обісрат', 'насрат', 'насрать',
-    'залуп', 'залупа', 'залупин',
-    'член', 'членосос',
-    'шмар', 'шмара', 'шмарк',
-    'їбар', 'їбарь', 'єбарь',
-    'довбо', 'довбой', 'довбан',
-    'їбаний', 'єбаний', 'їбана', 'єбана', 'їбане', 'єбане',
-    'їбанут', 'єбанут', 'їбнут', 'єбнут',
-    'йобан', 'йобнут', 'йобаний',
-    'хуєсос', 'хуесос', 'хуїсос',
-    'підарас', 'пидарас', 'підар', 'пидар', 'підор', 'пидор',
-    'в рот', 'в їбало', 'в ебало', 'в пізд', 'в пизд',
-    // Russian profanity (common in UA chat)
-    'блять', 'ебать', 'ёбан', 'ебан', 'ёбнут', 'ебнут',
-    'пиздец', 'пизда', 'пиздат',
-    'хуй', 'хуя', 'нахуй', 'похуй',
-    'сука', 'сучка', 'сукин',
-    'мудак', 'мудил',
-    'дебил', 'дебилк',
-    'пошёл нахуй', 'пошел нахуй',
-    'иди нахуй', 'иди на хуй',
-    'пошол нафиг', 'пошёл нафиг',
-    // English profanity
-    'fuck', 'fucker', 'fuckin', 'motherfuck', 'wtf', 'fck', 'f*ck',
-    'shit', 'shitty', 'bullshit',
-    'bitch', 'bitchin',
-    'asshole', 'ass hole',
-    'dick', 'dickhead',
-    'stfu', 'gtfo',
-    'idiot', 'moron', 'retard',
-    'stupid', 'dumb',
-    'bastard', 'cunt',
-    'damn', 'dammit',
-    'piss off', 'screw you',
-    'whore', 'slut',
-    // Slang shortcuts / abbreviations
-    'пидр', 'підр', 'пидрас', 'підрас',
-    'проститутк', 'проститук', 'простітутк',
-    'шлюх', 'шлюха', 'шлюшк',
-    'куні', 'кунілінгус', 'кунілінг',
-    'ніга', 'нига', 'нігга', 'нигга',
-    'пінаєш', 'пінає', 'пінати',
-    'вдупляю', 'вдуплят', 'вдупл',
-    // Sexual/NSFW content (blocked in children's park system)
-    'порно', 'порнух', 'порнограф', 'порев', 'порево',
-    'секс', 'сексуальн',
-    'бдсм', 'bdsm',
-    'анал', 'анальн', 'анл',
-    'мінет', 'минет',
-    'оральн', 'орал',
-    'ізвращ', 'извращ', 'збочен', 'збоченц',
-    'педофіл', 'педофил', 'педо',
-    'дитяче порно', 'датяче порно', 'детское порно', 'cp',
-    'хентай', 'hentai',
-    'дівчатка голі', 'голі діти',
-    // Hate speech / slurs
-    'нигер', 'нігер', 'nigger', 'nigga',
-    'гей', 'гейськ', 'faggot', 'fag',
-    'підар', 'пидар',
-    // Violence threats
-    'убий', 'убьем', "убь'м", 'убьм', 'убити', 'вбити', 'вб\'ю', 'убью',
-    'зарежу', 'заріжу', 'зарізати',
-    'давай всех убь', 'давай всіх вб',
-    'вбивай', 'убивай',
-    'застрелю', 'застрел',
-    'повісити', 'повішу',
-    // Drugs
-    'наркот', 'нарик', 'трава', 'шмаль',
-    'кокаїн', 'кокаин', 'cocaine',
-    'героїн', 'героин', 'heroin',
-    'амфетамін', 'амфетамин',
-    'мефедрон', 'мефедр',
-    'закладка', 'закладки'
-];
-
-// Dynamic toxic words loaded from DB (max 500 to prevent unbounded memory growth)
-const MAX_DYNAMIC_TOXIC_WORDS = 500;
-let _dynamicToxicWords = [];
-let _toxicWordsLoaded = false;
-
-async function loadDynamicToxicWords() {
-    try {
-        const result = await pool.query('SELECT word FROM guardian_toxic_words');
-        _dynamicToxicWords = result.rows.map(r => r.word.toLowerCase());
-        _toxicWordsLoaded = true;
-        log.info(`Loaded ${_dynamicToxicWords.length} dynamic toxic words`);
-    } catch (err) {
-        // Table might not exist yet
-        _dynamicToxicWords = [];
-    }
-}
-
-/**
- * Load dynamic whitelist phrases from DB.
- * Merged with static TOXIC_WHITELIST for isWhitelisted checks.
- */
-async function loadDynamicWhitelist() {
-    try {
-        const result = await pool.query('SELECT phrase FROM guardian_whitelist');
-        _dynamicWhitelist = result.rows.map(r => r.phrase.toLowerCase());
-        _whitelistLoaded = true;
-        log.info(`Loaded ${_dynamicWhitelist.length} whitelist phrases`);
-    } catch (err) {
-        // Table might not exist yet (migration pending)
-        _dynamicWhitelist = [];
-    }
-}
-
-/**
- * Extract the full word around a match position in content.
- */
-function extractWordAround(content, matchIndex, matchLength) {
-    const lower = content.toLowerCase();
-    let start = matchIndex;
-    let end = matchIndex + matchLength;
-    // Expand left to word boundary
-    while (start > 0 && /[а-яґєіїёa-z]/i.test(lower[start - 1])) start--;
-    // Expand right to word boundary
-    while (end < lower.length && /[а-яґєіїёa-z]/i.test(lower[end])) end++;
-    return lower.slice(start, end);
-}
-
-/**
- * Check if a match at given position is whitelisted.
- * Returns true → skip this match (not toxic).
- */
-function isWhitelisted(content, matchIndex, matchLength) {
-    const word = extractWordAround(content, matchIndex, matchLength);
-    const allWhitelist = [...TOXIC_WHITELIST, ..._dynamicWhitelist];
-    return allWhitelist.some(w => word.includes(w.toLowerCase()));
 }
 
 /**
@@ -438,62 +233,6 @@ async function getChannelSettings(channelId) {
  */
 function invalidateChannelSettingsCache(channelId) {
     delete _channelSettingsCache[channelId];
-}
-
-/**
- * Flush pending learn messages as a single batch AI call.
- * Called every 5 min by scheduler or when buffer is full.
- */
-async function flushLearnBatch() {
-    if (!AI_ENABLED || _pendingLearnMessages.length === 0) return;
-
-    const batch = _pendingLearnMessages.splice(0, LEARN_BATCH_SIZE);
-    log.info(`Flushing learn batch: ${batch.length} messages`);
-
-    try {
-        const chatLog = batch.map((m, i) =>
-            `${i + 1}. [${m.username}]: ${m.content}`
-        ).join('\n');
-
-        const text = await callLLM(
-            `Ти — AI модератор чату. Переглянь пачку повідомлень і знайди НОВІ образливі/токсичні слова чи фрази (будь-якою мовою).
-Шукай тільки НОВІ варіації мату — замасковані спецсимволами, пробілами, літ-спіком, транслітом тощо.
-НЕ включай стандартні відомі матюки — тільки креативні обхідні варіанти.
-Відповідай ТІЛЬКИ у форматі JSON: {"toxic": true/false, "words": ["слово1", "слово2"], "reason": "опис"}
-Якщо все чисто: {"toxic": false}`,
-            chatLog, 300
-        );
-        if (!text) return;
-
-        const match = text.match(/\{[\s\S]*\}/);
-        if (!match) return;
-
-        const result = JSON.parse(match[0]);
-        if (result.toxic && result.words && result.words.length > 0) {
-            for (const word of result.words) {
-                const lower = word.toLowerCase().trim();
-                if (lower.length < 3 || lower.length > 50) continue;
-                try {
-                    await pool.query(
-                        'INSERT INTO guardian_toxic_words (word, added_by, source) VALUES ($1, $2, $3) ON CONFLICT (word) DO NOTHING',
-                        [lower, 'guardian-ai', 'llm-detected']
-                    );
-                    if (_dynamicToxicWords.length < MAX_DYNAMIC_TOXIC_WORDS) _dynamicToxicWords.push(lower);
-                    log.info(`AI batch-learned toxic word: "${lower}"`);
-                } catch (e) { /* duplicate or error, ignore */ }
-            }
-
-            broadcastGuardianEvent({
-                type: 'learn',
-                channelId: null,
-                username: 'guardian',
-                details: `AI навчився (батч): ${result.words.join(', ')}`,
-                severity: 'info'
-            });
-        }
-    } catch (err) {
-        log.error('AI batch learn failed', err.message);
-    }
 }
 
 // ==========================================
@@ -562,13 +301,6 @@ async function generateDailyReport(channelId, dateStr) {
             `[${new Date(m.created_at).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' })}] ${m.username}: ${m.content}`
         ).join('\n');
 
-        // Collect LLM findings for this channel
-        const findings = _llmFindings[channelId] || [];
-        const findingsCount = findings.length;
-        const findingsSection = findingsCount > 0
-            ? `\n<b>🤖 AI-модерація:</b>\n- Заблоковано спроб обходу фільтру: ${findingsCount}\n- Користувачі: ${[...new Set(findings.map(f => f.username))].join(', ')}\n- Причини: ${[...new Set(findings.map(f => f.reason))].slice(0, 3).join('; ')}`
-            : '';
-
         // Count unique participants
         const uniqueUsers = [...new Set(messages.map(m => m.username))];
         const totalUsers = uniqueUsers.length;
@@ -604,8 +336,6 @@ async function generateDailyReport(channelId, dateStr) {
 <b>🛡️ Модерація:</b>
 • Заблоковано: ${actionCounts.mute || 0} повідомлень
 • Замасковано: ${actionCounts.mask || 0}
-• AI-блокувань: ${findingsCount}
-${findingsSection}
 
 <b>⚠️ Незвичайне:</b>
 - Вкажи незвичайну активність: спам, великі паузи, раптові теми (якщо були)
@@ -613,9 +343,6 @@ ${findingsSection}
 Пиши українською, лаконічно. Ігноруй дрібні привітання. Фокусуйся на робочих темах та хто чим займався.`,
             `Повідомлення за ${dateStr}:\n\n${chatLog}`, 800
         ) || 'Не вдалось згенерувати звіт';
-
-        // Clear findings for this channel after report
-        _llmFindings[channelId] = [];
 
         // Extract important messages (mentioned decisions/deadlines)
         const important = messages.filter(m =>
@@ -687,37 +414,18 @@ async function runDailyReports() {
             await sendDirectorDigest(allReports, dateStr);
         }
 
-        // Flush any remaining learn messages
-        await flushLearnBatch();
-
-        // Clear conversation tracker for the day
-        Object.keys(_conversationTracker).forEach(k => { _conversationTracker[k] = []; });
-
         log.info(`Daily reports completed for ${channels.rows.length} channels`);
     } catch (err) {
         log.error('Daily reports failed', err);
     }
 }
 
-// ==========================================
-// LLM FINDINGS TRACKER (for digest enrichment)
-// ==========================================
-
-const _llmFindings = {}; // { channelId: [{ username, type, reason, words, ts }] }
-
 /**
  * Send consolidated daily digest to director as DM.
- * Combines all channel reports + adds learned words info.
+ * Combines all channel reports + the totals of the day's moderation actions.
  */
 async function sendDirectorDigest(allReports, dateStr) {
     try {
-        // Count learned words today
-        const learnedResult = await pool.query(`
-            SELECT COUNT(*) cnt FROM guardian_toxic_words
-            WHERE created_at::date = $1::date AND source = 'llm-detected'
-        `, [dateStr]);
-        const learnedCount = parseInt(learnedResult.rows[0]?.cnt || 0);
-
         // Count total actions today
         const actionsResult = await pool.query(`
             SELECT action_type, COUNT(*) cnt FROM guardian_actions
@@ -737,7 +445,6 @@ async function sendDirectorDigest(allReports, dateStr) {
         digestHtml += `🛡️ Блокувань: ${totalActions.mute || 0}\n`;
         digestHtml += `🔒 Замасковано: ${totalActions.mask || 0}\n`;
         digestHtml += `🗑️ Видалено: ${totalActions.delete || 0}\n`;
-        digestHtml += `🧠 Нових слів вивчено: ${learnedCount}\n`;
 
         await alertDirector(digestHtml);
         log.info(`Director digest sent for ${dateStr}, ${allReports.length} channels`);
@@ -1045,11 +752,6 @@ function getGuardianState() {
 // Start mood cycle on load
 startMoodCycle();
 
-// Load dynamic toxic words from DB
-loadDynamicToxicWords().catch(() => {});
-// Load dynamic whitelist from DB
-loadDynamicWhitelist().catch(() => {});
-
 // ==========================================
 // GUARDIAN CHAT COMMANDS (/g or /guardian)
 // ==========================================
@@ -1127,12 +829,6 @@ async function handleGuardianCommand(channelId, userId, username, commandText, i
             case 'report':
                 if (!isAdmin) return { handled: true, response: '🔒 Ця команда доступна тільки адміністраторам.' };
                 return { handled: true, response: await cmdReport(channelId) };
-            case 'rules':
-                if (!isAdmin) return { handled: true, response: '🔒 Ця команда доступна тільки адміністраторам.' };
-                return { handled: true, response: await cmdRules() };
-            case 'learn':
-                if (!isAdmin) return { handled: true, response: '🔒 Ця команда доступна тільки адміністраторам.' };
-                return { handled: true, response: await cmdLearn(args) };
             case 'config':
                 if (!isAdmin) return { handled: true, response: '🔒 Ця команда доступна тільки адміністраторам.' };
                 return { handled: true, response: cmdConfig() };
@@ -1163,8 +859,6 @@ function cmdHelp(isAdmin) {
         text += `  /g unmute @username — Зняти мʼют\n`;
         text += `  /g trust @username [+|-] [причина] — Змінити рівень довіри\n`;
         text += `  /g report — Згенерувати звіт за сьогодні\n`;
-        text += `  /g rules — Показати активні правила\n`;
-        text += `  /g learn word1, word2 — Додати слова до фільтра\n`;
         text += `  /g config — Поточна конфігурація Guardian\n`;
     }
     return text;
@@ -1567,54 +1261,6 @@ async function cmdReport(channelId) {
     }
 }
 
-async function cmdRules() {
-    try {
-        const toxicCount = TOXIC_KEYWORDS_BASE.length + _dynamicToxicWords.length;
-        let text = `📏 **Правила Guardian**\n\n`;
-        text += `🔤 Базових токсичних слів: ${TOXIC_KEYWORDS_BASE.length}\n`;
-        text += `📚 Динамічних (навчених): ${_dynamicToxicWords.length}\n`;
-        text += `📋 Всього в фільтрі: ${toxicCount}\n\n`;
-        text += `⚙️ Автоматична модерація вимкнена: повідомлення не перевіряються, мʼюти лише ручні.\n`;
-        return text;
-    } catch (err) {
-        return `⚠️ Не вдалося отримати правила: ${err.message}`;
-    }
-}
-
-async function cmdLearn(args) {
-    // Args: ["word1,", "word2,", "word3"] or ["word1", "word2"]
-    const rawText = args.join(' ');
-    const words = rawText.split(/[,\s]+/).map(w => w.trim().toLowerCase()).filter(w => w.length >= 2);
-
-    if (!words.length) return `⚠️ Вкажіть слова: /g learn word1, word2, word3`;
-
-    const added = [];
-    const skipped = [];
-
-    for (const word of words) {
-        if (TOXIC_KEYWORDS_BASE.includes(word) || _dynamicToxicWords.includes(word)) {
-            skipped.push(word);
-            continue;
-        }
-        try {
-            await pool.query(
-                `INSERT INTO guardian_toxic_words (word) VALUES ($1) ON CONFLICT DO NOTHING`,
-                [word]
-            );
-            if (_dynamicToxicWords.length < MAX_DYNAMIC_TOXIC_WORDS) _dynamicToxicWords.push(word);
-            added.push(word);
-        } catch {
-            skipped.push(word);
-        }
-    }
-
-    let text = `📚 **Навчання фільтра**\n\n`;
-    if (added.length) text += `✅ Додано: ${added.join(', ')}\n`;
-    if (skipped.length) text += `⏭️ Пропущено (вже є): ${skipped.join(', ')}\n`;
-    text += `📋 Всього в фільтрі: ${TOXIC_KEYWORDS_BASE.length + _dynamicToxicWords.length}`;
-    return text;
-}
-
 function cmdConfig() {
     const state = getGuardianState();
     const aiProviders = getAvailableProviders();
@@ -1788,83 +1434,6 @@ function getChannelHealthLevel(score) {
 // TEAM MOOD / SENTIMENT TRACKING
 // ==========================================
 
-const POSITIVE_WORDS = [
-    'дякую', 'супер', 'клас', 'круто', 'молодець', 'чудово', 'вітаю', 'люблю',
-    'прекрасно', 'добре', 'згоден', 'так', 'ура', '❤️', '👍', '🎉', '😊', '💪',
-    '🔥', 'красиво', 'файно', 'здорово', 'відмінно', 'чіткий', 'потужно'
-];
-
-const NEGATIVE_WORDS = [
-    'проблема', 'помилка', 'баг', 'зламав', 'не працює', 'жах', 'погано', 'відстій',
-    'ненавиджу', 'бісить', 'дратує', 'фу', '😡', '😤', '👎', 'кошмар', 'жесть',
-    'хрінь', 'фігня'
-];
-
-const EMOTION_KEYWORDS = {
-    joy: ['ура', 'супер', 'круто', 'клас', '🎉', '😊', 'вау', 'чудово', 'здорово'],
-    gratitude: ['дякую', 'вдячний', 'вдячна', 'спасибі', 'дяка', '🙏', 'респект'],
-    frustration: ['не працює', 'баг', 'помилка', 'зламав', 'фігня', 'хрінь', 'знову', 'опять'],
-    anger: ['бісить', 'дратує', 'ненавиджу', 'жах', 'кошмар', '😡', '😤', 'жесть', 'відстій']
-};
-
-/**
- * Analyze sentiment of a message using keyword-based approach.
- */
-async function analyzeSentiment(channelId, userId, messageId, content) {
-    try {
-        if (!content || content.length < 2) return;
-
-        const lower = content.toLowerCase();
-
-        let positiveCount = 0;
-        let negativeCount = 0;
-
-        for (const word of POSITIVE_WORDS) {
-            if (lower.includes(word)) positiveCount++;
-        }
-        for (const word of NEGATIVE_WORDS) {
-            if (lower.includes(word)) negativeCount++;
-        }
-
-        const total = positiveCount + negativeCount;
-        let score = 0;
-        if (total > 0) {
-            score = (positiveCount - negativeCount) / total;
-        }
-        // Clamp to -1.0 to +1.0
-        score = Math.max(-1.0, Math.min(1.0, score));
-
-        // Detect emotions
-        const emotions = [];
-        for (const [emotion, keywords] of Object.entries(EMOTION_KEYWORDS)) {
-            if (keywords.some(kw => lower.includes(kw))) {
-                emotions.push(emotion);
-            }
-        }
-        if (emotions.length === 0) emotions.push('neutral');
-
-        const sentiment = score > 0.3 ? 'positive' : score < -0.3 ? 'negative' : 'neutral';
-
-        // Store in guardian_mood_tracking
-        await pool.query(`
-            INSERT INTO guardian_mood_tracking (channel_id, user_id, message_id, sentiment, score, emotions)
-            VALUES ($1, $2, $3, $4, $5, $6)
-        `, [channelId, userId, messageId, sentiment, score, JSON.stringify(emotions)]);
-
-        // If positive mood, award trust
-        if (score > 0.5) {
-            updateTrustScore(userId, 1, 'positive_mood').catch(err => {
-                log.error('Trust score update on positive mood failed', err);
-            });
-        }
-
-        return { score, emotions, positiveCount, negativeCount };
-    } catch (err) {
-        log.error('Failed to analyze sentiment', err);
-        return null;
-    }
-}
-
 /**
  * Get mood summary for a channel over a period.
  */
@@ -2010,15 +1579,13 @@ async function generateWeeklyReport() {
             SELECT
                 (SELECT COUNT(*) FROM chat_messages WHERE created_at::date BETWEEN $1 AND $2 AND deleted_at IS NULL AND is_bot = false) AS total_messages,
                 (SELECT COUNT(*) FROM guardian_actions WHERE action_type = 'mute' AND created_at::date BETWEEN $1 AND $2) AS conflicts,
-                (SELECT COUNT(*) FROM guardian_actions WHERE action_type = 'mask' AND created_at::date BETWEEN $1 AND $2) AS masks,
-                (SELECT COUNT(*) FROM guardian_toxic_words WHERE created_at::date BETWEEN $1 AND $2) AS new_toxic_words
+                (SELECT COUNT(*) FROM guardian_actions WHERE action_type = 'mask' AND created_at::date BETWEEN $1 AND $2) AS masks
         `, [periodStart, periodEnd]);
 
         const stats = statsRes.rows[0];
         const totalMessages = parseInt(stats.total_messages || 0);
         const conflicts = parseInt(stats.conflicts || 0);
         const masks = parseInt(stats.masks || 0);
-        const newToxicWords = parseInt(stats.new_toxic_words || 0);
 
         // Count mutes for the week
         const mutesRes = await pool.query(`
@@ -2084,8 +1651,7 @@ async function generateWeeklyReport() {
         report += `• Повідомлень: ${totalMessages} (${msgTrend !== 'N/A' ? (parseFloat(msgTrend) >= 0 ? '+' : '') + msgTrend + '%' : 'перший тиждень'})\n`;
         report += `• Конфліктів: ${conflicts} (${conflictTrend !== 'N/A' ? (parseFloat(conflictTrend) >= 0 ? '+' : '') + conflictTrend + '%' : 'перший тиждень'})\n`;
         report += `• Блокувань (mute): ${mutes}\n`;
-        report += `• Замасковано даних: ${masks}\n`;
-        report += `• Нових токсичних слів: ${newToxicWords}\n\n`;
+        report += `• Замасковано даних: ${masks}\n\n`;
 
         report += `<b>📋 Канали:</b>\n`;
         for (const ch of channelBreakdown.rows) {
@@ -2133,7 +1699,6 @@ async function generateWeeklyReport() {
             conflicts,
             mutes,
             masks,
-            newToxicWords,
             trends: { messages: msgTrend, conflicts: conflictTrend }
         };
         await pool.query(`
@@ -2480,15 +2045,13 @@ module.exports = {
     alertDirector,
     alertDirectorWithActions,
     alertDirectorTelegram,
-    flushLearnBatch,
     handleGuardianCommand,
     GUARDIAN_USERNAME,
     // Channel Health
     calculateChannelHealth,
     updateAllChannelHealth,
     getChannelHealthLevel,
-    // Sentiment Tracking
-    analyzeSentiment,
+    // Mood history (nothing writes new rows since the text analysis was removed)
     getChannelMoodSummary,
     getUserMoodProfile,
     // Weekly Reports
@@ -2504,8 +2067,7 @@ module.exports = {
     updateTrustScore,
     getTrustScore,
     getTrustLevel,
-    // Etap 1: Whitelist + Censor + Toggle + Emergency Stop
-    loadDynamicWhitelist,
+    // Channel toggle + Emergency Stop
     getChannelSettings,
     invalidateChannelSettingsCache,
     setEmergencyStop: (val) => {

@@ -536,6 +536,11 @@
         return Math.max(min, Math.min(value, max));
     }
 
+    // Every chat pop-up goes through here after it is shown (js/chat-popup-position.js).
+    function _keepPopupInView(el, opts) {
+        if (window.ChatPopups) window.ChatPopups.keepInView(el, opts);
+    }
+
     function _positionChatContextMenu(event, anchorEl) {
         if (!_contextMenu) return;
         var padding = 10;
@@ -1045,6 +1050,7 @@
         function isOpen() { return !moreMenu.hasAttribute('hidden'); }
         function openMenu(focusIndex) {
             moreMenu.removeAttribute('hidden');
+            _keepPopupInView(moreMenu, { shrink: true });
             moreBtn.setAttribute('aria-expanded', 'true');
             var list = items();
             if (list.length) {
@@ -1786,7 +1792,10 @@
         _emojiPanelOpen = !_emojiPanelOpen;
         panel.style.display = _emojiPanelOpen ? 'flex' : 'none';
         if (_emojiToggle) _emojiToggle.classList.toggle('active', _emojiPanelOpen);
-        if (_emojiPanelOpen) _buildEmojiPanel(panel);
+        if (_emojiPanelOpen) {
+            _buildEmojiPanel(panel);
+            _keepPopupInView(panel, { shrink: true, scroll: false, docked: true });
+        }
     }
 
     function _buildEmojiPanel(panel) {
@@ -2665,6 +2674,7 @@
             _wallpaperBtn.setAttribute('aria-expanded', 'true');
         }
         document.body.appendChild(_wallpaperPopup);
+        _keepPopupInView(_wallpaperPopup, { shrink: true });
 
         _wallpaperPopup.querySelectorAll('.chat-wallpaper-option').forEach(function (opt) {
             opt.addEventListener('click', function () {
@@ -4083,6 +4093,7 @@
             if (!picker) return;
             var open = picker.style.display === 'none';
             picker.style.display = open ? 'block' : 'none';
+            if (open) _keepPopupInView(picker, { shrink: true });
             _statusBtn.setAttribute('aria-expanded', String(open));
         });
     }
@@ -5713,15 +5724,20 @@
         });
 
         var bubble = target.closest('.chat-bubble');
-        if (bubble) bubble.appendChild(picker);
+        if (bubble) {
+            bubble.appendChild(picker);
+            _keepPopupInView(picker, { flip: bubble });
+        }
 
         setTimeout(function () { if (picker.parentNode) picker.remove(); }, 5000);
-        document.addEventListener('click', function handler(e) {
-            if (!picker.contains(e.target) && e.target !== target) {
+        // Wait for the opening click to finish: from the message menu it would close the picker at once.
+        setTimeout(function () {
+            document.addEventListener('click', function handler(e) {
+                if (picker.parentNode && (picker.contains(e.target) || e.target === target)) return;
                 picker.remove();
                 document.removeEventListener('click', handler);
-            }
-        });
+            });
+        }, 0);
     }
 
     async function _toggleReaction(messageId, emoji) {
@@ -5884,7 +5900,10 @@
 
         // Position near button
         var inputArea = document.querySelector('.chat-input-area');
-        if (inputArea) inputArea.appendChild(popup);
+        if (inputArea) {
+            inputArea.appendChild(popup);
+            _keepPopupInView(popup, { shrink: true });
+        }
 
         // Close on outside click
         setTimeout(function () {
@@ -6103,6 +6122,7 @@
             _loadStickers();
         }
         _stickerPanel.style.display = _stickerPanelOpen ? 'flex' : 'none';
+        if (_stickerPanelOpen) _keepPopupInView(_stickerPanel, { shrink: true, docked: true });
     }
 
     // Built-in work-friendly set, used when the server has no non-empty pack.
@@ -6302,6 +6322,7 @@
         }
         _renderRecentGifs();
         _gifPanel.style.display = _gifPanelOpen ? 'flex' : 'none';
+        if (_gifPanelOpen) _keepPopupInView(_gifPanel, { shrink: true, scroll: false, docked: true });
         if (_gifBtn) _gifBtn.classList.toggle('active', _gifPanelOpen);
         if (_gifPanelOpen && _gifProvider) {
             var si = _gifPanel.querySelector('.chat-gif-search');
@@ -6435,6 +6456,7 @@
         if (!_plusMenu || !_plusBtn || _plusBtn.disabled) return;
         _closeComposerPickers('plus');
         _plusMenu.hidden = false;
+        _keepPopupInView(_plusMenu, { shrink: true });
         _plusBtn.setAttribute('aria-expanded', 'true');
         var items = _plusItems();
         var target = focusIndex === -1 ? items[items.length - 1] : items[focusIndex || 0];
@@ -6759,6 +6781,7 @@
             });
             _slashPopup.appendChild(item);
         });
+        _keepPopupInView(_slashPopup, { shrink: true });
     }
 
     function _closeSlashPopup() {
@@ -6826,6 +6849,7 @@
             });
             popup.appendChild(item);
         });
+        _keepPopupInView(popup, { shrink: true });
     }
 
     function _navigateMention(dir) {
@@ -8742,6 +8766,15 @@
         }
     });
 
+    // The hover buttons are wider than a one-word bubble: keep them inside the conversation.
+    if (_messagesEl) {
+        _messagesEl.addEventListener('mouseover', function (e) {
+            var message = e.target && e.target.closest ? e.target.closest('.chat-message') : null;
+            if (!message || message.contains(e.relatedTarget)) return;
+            _keepPopupInView(message.querySelector('.chat-msg-actions'));
+        });
+    }
+
     // Reaching the bottom reads what the "new messages" pill counted.
     if (_messagesEl) {
         _messagesEl.addEventListener('scroll', function () {
@@ -8797,6 +8830,7 @@
                 namesList.map(function (n) { return '<div class="chat-reaction-detail-user">' + _esc(n) + '</div>'; }).join('');
             chip.style.position = 'relative';
             chip.appendChild(popup);
+            _keepPopupInView(popup, { flip: chip, shrink: true });
         }, 400);
     }, true);
     document.addEventListener('mouseleave', function (e) {

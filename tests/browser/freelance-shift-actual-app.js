@@ -995,7 +995,7 @@ async function run() {
         await chooser.getByLabel('Початок').fill('15:59');
         await chooser.getByLabel('Завершення').fill('20:00');
         await openPlan.click();
-        assert.match(await chooser.getByRole('alert').innerText(), /12:00–16:00/);
+        assert.match(await chooser.getByRole('alert').innerText(), /зі зміною 12–16 Аніматор/);
         await chooser.getByLabel('Початок').fill('16:00');
         const added = await saveFromChooser();
         const replay = await Promise.all([0, 1].map(() => request(auth, '/api/staff/schedule', { method: 'PUT', body: added })));

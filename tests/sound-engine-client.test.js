@@ -1,0 +1,171 @@
+'use strict';
+
+// Client-side SoundEngine behaviour that the pure policy tests cannot see:
+// preview per theme, per-user ownership of stored prefs, cross-tab claim for the viewing tab.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+
+const ENGINE_PATH = path.join(__dirname, '..', 'js', 'sound-engine.js');
+
+function makeStorage(initial) {
+    const map = new Map(Object.entries(initial || {}));
+    return {
+        getItem: k => (map.has(k) ? map.get(k) : null),
+        setItem: (k, v) => { map.set(k, String(v)); },
+        removeItem: k => { map.delete(k); },
+        map
+    };
+}
+
+// One "browser": shared localStorage, a fetch that records calls, a swappable signed-in user.
+function makeBrowser({ storage, user, serverRows }) {
+    const calls = [];
+    const state = { user, storage: storage || makeStorage() };
+    global.localStorage = state.storage;
+    global.AppState = { currentUser: user ? { id: user } : null };
+    global.getAuthHeaders = () => ({ Authorization: 'Bearer t' });
+    global.fetch = async (url, init = {}) => {
+        const method = init.method || 'GET';
+        calls.push({ url, method, body: init.body, keepalive: !!init.keepalive });
+        if (method === 'PUT') return { ok: true, json: async () => ({ success: true }) };
+        const uid = global.AppState.currentUser && global.AppState.currentUser.id;
+        const row = serverRows && serverRows[uid];
+        return { ok: true, json: async () => ({ success: true, userId: uid, settings: row || null }) };
+    };
+    delete require.cache[ENGINE_PATH];
+    const { SoundEngine } = require(ENGINE_PATH);
+    return { engine: SoundEngine, calls, storage: state.storage, signIn(id) { global.AppState = { currentUser: id ? { id } : null }; } };
+}
+
+test.afterEach(() => {
+    for (const k of ['localStorage', 'AppState', 'getAuthHeaders', 'fetch']) delete global[k];
+});
+
+test('preview works for every theme with the same kind the chat popover uses', () => {
+    const b = makeBrowser({ user: 1 });
+    const e = b.engine;
+    const played = [];
+    e.unlock = () => {};
+    e._playWav = k => played.push(['wav', k]);
+    e._getCtx = () => ({});
+    for (const m of ['_playRock', '_playClassic', '_playSubtle']) e[m] = n => played.push([m, n]);
+    for (const theme of ['prism', 'rock', 'classic', 'subtle']) {
+        e._applyPrefs(Object.assign(e.getPrefs(), { theme }));
+        played.length = 0;
+        assert.equal(e.preview('message-dm'), true, theme);
+        assert.equal(played.length, 1, `${theme} must make exactly one sound`);
+        // legacy name still accepted, unknown names still refused
+        played.length = 0;
+        assert.equal(e.preview('message-new'), true, theme);
+        assert.equal(played.length, 1);
+    }
+    assert.equal(e.preview('nope'), false);
+});
+
+test('shared device: user B without a server row gets defaults and nothing is uploaded', async () => {
+    const storage = makeStorage();
+    // user A picks settings on this browser
+    const a = makeBrowser({ storage, user: 'A', serverRows: {} });
+    a.engine._inited = false;
+    a.engine._loadPrefs();
+    await a.engine.syncFromServer();
+    a.engine.setPrefs({ theme: 'rock', volume: 0.9 });
+    a.engine._flushSave();
+    assert.equal(a.calls.filter(c => c.method === 'PUT').length, 1, 'A uploads their own choice');
+    assert.equal(JSON.parse(storage.getItem('eg_sound_prefs')).uid, 'A');
+
+    // logout; user B signs in before auth is known at load time (uid unknown), then the server answers
+    const b = makeBrowser({ storage, user: null, serverRows: {} });
+    b.engine._loadPrefs(); // tentative: uid unknown
+    b.signIn('B');
+    await b.engine.syncFromServer();
+    assert.equal(b.calls.filter(c => c.method === 'PUT').length, 0, 'no PUT for B');
+    assert.equal(b.engine.getPrefs().theme, 'prism');
+    assert.equal(b.engine.getPrefs().volume, 0.6);
+    await new Promise(r => setTimeout(r, 700));
+    assert.equal(b.calls.filter(c => c.method === 'PUT').length, 0, 'still no PUT after the debounce');
+});
+
+test('the old unowned chat_sound_settings key shapes behaviour but is never uploaded', async () => {
+    const storage = makeStorage({ chat_sound_settings: JSON.stringify({ theme: 'classic', enabled: true, volume: 0.5 }) });
+    const b = makeBrowser({ storage, user: 'B', serverRows: {} });
+    b.engine._loadPrefs();
+    assert.equal(b.engine.getPrefs().theme, 'classic');
+    await b.engine.syncFromServer();
+    await new Promise(r => setTimeout(r, 700));
+    assert.equal(b.calls.filter(c => c.method === 'PUT').length, 0);
+    assert.equal(b.engine.getPrefs().theme, 'classic');
+});
+
+test('a stored copy stamped with another user is ignored once the signed-in user is known', () => {
+    const storage = makeStorage({ eg_sound_prefs: JSON.stringify({ uid: 'A', prefs: { theme: 'rock', volume: 1 } }) });
+    const same = makeBrowser({ storage, user: 'A' });
+    same.engine._loadPrefs();
+    assert.equal(same.engine.getPrefs().theme, 'rock');
+    const other = makeBrowser({ storage, user: 'B' });
+    other.engine._loadPrefs();
+    assert.equal(other.engine.getPrefs().theme, 'prism');
+    const nullOwner = makeBrowser({ storage: makeStorage({ eg_sound_prefs: JSON.stringify({ uid: null, prefs: { theme: 'rock' } }) }), user: 'B' });
+    nullOwner.engine._loadPrefs();
+    assert.equal(nullOwner.engine.getPrefs().theme, 'prism', 'uid:null matches nobody');
+});
+
+test('a server row always wins and a deliberate change before auth finishes is uploaded for the signed-in user', async () => {
+    const b = makeBrowser({ user: null, serverRows: { B: { theme: 'subtle', volume: 0.3 } } });
+    b.engine._loadPrefs();
+    b.signIn('B');
+    await b.engine.syncFromServer();
+    assert.equal(b.engine.getPrefs().theme, 'subtle');
+    const c = makeBrowser({ user: null, serverRows: {} });
+    c.engine._loadPrefs();
+    c.engine.setPrefs({ theme: 'classic' }); // owner unknown yet: must not upload now
+    c.engine._flushSave();
+    assert.equal(c.calls.filter(x => x.method === 'PUT').length, 0);
+    c.signIn('C');
+    await c.engine.syncFromServer();
+    c.engine._flushSave();
+    const puts = c.calls.filter(x => x.method === 'PUT');
+    assert.equal(puts.length, 1);
+    assert.equal(JSON.parse(puts[0].body).settings.theme, 'classic');
+});
+
+test('leaving the page flushes a pending settings save with keepalive', async () => {
+    const b = makeBrowser({ user: 'A', serverRows: {} });
+    b.engine._loadPrefs();
+    await b.engine.syncFromServer();
+    b.engine.setPrefs({ volume: 0.2 });
+    assert.equal(b.calls.filter(c => c.method === 'PUT').length, 0, 'debounced');
+    b.engine._flushSave();
+    const puts = b.calls.filter(c => c.method === 'PUT');
+    assert.equal(puts.length, 1);
+    assert.equal(puts[0].keepalive, true);
+    b.engine._flushSave();
+    assert.equal(b.calls.filter(c => c.method === 'PUT').length, 1, 'nothing pending: no second PUT');
+});
+
+test('the tab that is viewing the chat claims the message so another tab stays silent', async () => {
+    const storage = makeStorage();
+    const chatTab = makeBrowser({ storage, user: 'A' });
+    chatTab.engine._applyPrefs(chatTab.engine.getPrefs());
+    const chat = chatTab.engine;
+    const other = makeBrowser({ storage, user: 'A' }).engine;
+    const played = { chat: [], other: [] };
+    chat._output = k => played.chat.push(k); other._output = k => played.other.push(k);
+    chat._tabId = 'chat-tab'; other._tabId = 'other-tab';
+
+    // plain message
+    chat.incomingMessage({ id: 1, channelId: 5, isDm: true, isOwn: false, viewing: true, channelMuted: false });
+    other.incomingMessage({ id: 1, channelId: 5, isDm: true, isOwn: false, viewing: false, channelMuted: false });
+    // mention (server event) arrives at both tabs in the same tick, background tab first
+    other.mentionEvent({ id: 2, channelId: 5, viewing: false });
+    chat.mentionEvent({ id: 2, channelId: 5, viewing: true });
+    await new Promise(r => setTimeout(r, 400));
+    assert.deepEqual(played.other, [], 'background tab must not ring for a message the open chat shows');
+    assert.deepEqual(played.chat, [], 'the viewing tab itself is silent for what is on screen');
+
+    // a message in a chat nobody is viewing still rings exactly once across tabs
+    other.incomingMessage({ id: 3, channelId: 6, isDm: true, isOwn: false, viewing: false, channelMuted: false });
+    await new Promise(r => setTimeout(r, 400));
+    assert.deepEqual(played.other, ['message-dm']);
+});

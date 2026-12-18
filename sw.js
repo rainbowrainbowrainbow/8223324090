@@ -764,7 +764,18 @@ self.addEventListener('push', (event) => {
     }
     // iPhone requires every push to show a notification; relevance is checked on tap.
     const { title, options } = pushNotificationContent(data);
-    event.waitUntil(self.registration.showNotification(title, options));
+    event.waitUntil((async () => {
+        // The CRM tab plays its own sound for a live event; keep the system push quiet on this device then.
+        let visible = false;
+        try {
+            const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+            visible = windows.some((client) => client.visibilityState === 'visible');
+        } catch (e) {
+            visible = false;
+        }
+        const shown = visible ? Object.assign({}, options, { silent: true }) : options;
+        return self.registration.showNotification(title, shown);
+    })());
 });
 
 self.addEventListener('notificationclick', (event) => {

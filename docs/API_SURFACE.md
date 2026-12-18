@@ -104,6 +104,7 @@ focused route tests in the same pack.
 | `/api/shop` | `routes/shop.js` | shop |
 | `/api` | `routes/shop.js` | shop legacy aliases |
 | `/api/secret-santa` | `routes/secret-santa.js` | Authenticated exchange management, participation, and individual reveal. |
+| `/api/sound-settings` | `routes/soundSettings.js` | sound-settings |
 | `/api/sound-library` | `routes/sound-library.js` | sound-library |
 | `/api/staff` | `routes/staff.js` | staff |
 | `/api/staff-substitutions` | `routes/staff-substitutions.js` | Shared substitution preview, history and audited commands. `POST /:id/corrections` posts a linked amount delta for a completed Park agreement under existing schedule and payroll capabilities. |

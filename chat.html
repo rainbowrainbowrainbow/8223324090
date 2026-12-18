@@ -189,12 +189,22 @@
                                     <div class="sound-setting-row">
                                         <span>Тема</span>
                                         <select id="soundTheme" class="sound-theme-select">
+                                            <option value="prism">Призма</option>
                                             <option value="rock">Яскрава</option>
                                             <option value="classic">Класична</option>
                                             <option value="subtle">Тиха</option>
                                         </select>
                                     </div>
+                                    <div class="sound-setting-row">
+                                        <span>Цей чат</span>
+                                        <select id="soundChannelMode" class="sound-theme-select" aria-label="Звук цього чату">
+                                            <option value="all">Усі повідомлення</option>
+                                            <option value="mentions">Лише згадки</option>
+                                            <option value="none">Без звуку</option>
+                                        </select>
+                                    </div>
                                     <button type="button" id="soundTestBtn" class="sound-test-btn">Прослухати</button>
+                                    <a class="sound-more-link" href="/profile#sound-settings">Усі налаштування звуків</a>
                                 </div>
                             </div>
                             <div class="chat-more-wrapper">
@@ -547,6 +557,27 @@
             enabledChk.checked = SoundEngine.enabled;
             volumeSlider.value = Math.round(SoundEngine.volume * 100);
             themeSelect.value = SoundEngine.theme;
+            var channelModeSelect = document.getElementById('soundChannelMode');
+            var channelId = null;
+            function paintChannelMode() {
+                if (!channelModeSelect) return;
+                channelModeSelect.disabled = channelId == null;
+                channelModeSelect.value = channelId == null ? 'all' : SoundEngine.getChannelMode(channelId);
+            }
+            window.addEventListener('chat:channel-selected', function (e) {
+                channelId = e.detail && e.detail.id != null ? e.detail.id : null;
+                paintChannelMode();
+            });
+            document.addEventListener('soundprefs:change', function () {
+                enabledChk.checked = SoundEngine.enabled;
+                volumeSlider.value = Math.round(SoundEngine.volume * 100);
+                themeSelect.value = SoundEngine.theme;
+                paintChannelMode();
+            });
+            if (channelModeSelect) channelModeSelect.addEventListener('change', function () {
+                if (channelId != null) SoundEngine.setChannelMode(channelId, channelModeSelect.value);
+            });
+            paintChannelMode();
 
             // Toggle panel visibility
             toggleBtn.addEventListener('click', function (e) {
@@ -583,7 +614,7 @@
             // Test button
             testBtn.addEventListener('click', function () {
                 SoundEngine.unlock();
-                SoundEngine.play('message-new');
+                SoundEngine.preview('message-dm');
             });
         }
 

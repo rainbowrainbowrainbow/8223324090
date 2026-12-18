@@ -87,7 +87,19 @@ async function run() {
     const history = async (actor, id) => (await f.api(actor, 'GET', `/api/chat/channels/${id}/messages`)).data;
     const browser = await requirePlaywright().chromium.launch({ headless: true, ...(process.platform === 'win32' ? { channel: 'chrome' } : {}) });
     const passed = (name) => console.log('PASS ' + name);
+    const failures = [];
     let a; let b;
+    // A failed section does not hide the result of the next ones.
+    const section = async (name, check) => {
+        try {
+            await check();
+            passed(name);
+        } catch (error) {
+            failures.push(name);
+            console.error('FAIL ' + name + '\n' + error.stack);
+            for (const [who, page] of [['a', a], ['b', b]]) await shot(page, `failure-${name.split(':')[0]}-${failures.length}-${who}`).catch(() => {});
+        }
+    };
     try {
         const first = await channel('Перший');
         const second = await channel('Другий');
@@ -97,99 +109,104 @@ async function run() {
         await poll(async () => await serverUnread(first) === 0, 'the open conversation is read');
 
         // 9. Another chat: preview and counter change, nothing is read.
-        await item(a, second).click();
-        await a.fill('#chatInput', 'Новина в другому чаті');
-        await a.click('#chatSendBtn');
-        await poll(async () => /Новина в другому/.test(await item(b, second).locator('.chat-channel-preview').innerText()), 'preview of the other chat');
-        assert.equal(await item(b, second).locator('.chat-channel-badge').innerText(), '1');
-        assert.equal(await serverUnread(second), 1);
-        await shot(b, '09-other-chat-unread');
-        passed('9: other chat shows preview and unread');
+        await section('9: other chat shows preview and unread', async () => {
+            await item(a, second).click();
+            await a.fill('#chatInput', 'Новина');
+            await a.click('#chatSendBtn');
+            await poll(async () => /Новина/.test(await item(b, second).locator('.chat-channel-preview').innerText()), 'preview of the other chat');
+            assert.equal(await item(b, second).locator('.chat-channel-badge').innerText(), '1');
+            assert.equal(await serverUnread(second), 1);
+            await shot(b, '09-other-chat-unread');
+        });
 
         // 9. The same chat while the window is in the background: delivered, not read.
-        await item(a, first).click();
-        await setAway(b, true);
-        await a.fill('#chatInput', 'Поки вас не було');
-        await a.click('#chatSendBtn');
-        await b.locator('#chatMessages').getByText('Поки вас не було').waitFor();
-        await poll(async () => await item(b, first).locator('.chat-channel-badge').count() === 1, 'badge while away');
-        await b.waitForTimeout(1500);
-        assert.equal(await serverUnread(first), 1);
-        await setAway(b, false);
-        await poll(async () => await serverUnread(first) === 0, 'read after coming back');
-        await poll(async () => await item(b, first).locator('.chat-channel-badge').count() === 0, 'badge gone after coming back');
-        passed('9: background window does not read');
+        await section('9: background window does not read', async () => {
+            await item(a, first).click();
+            await setAway(b, true);
+            await a.fill('#chatInput', 'Поки вас не було');
+            await a.click('#chatSendBtn');
+            await b.locator('#chatMessages').getByText('Поки вас не було').waitFor();
+            await poll(async () => await item(b, first).locator('.chat-channel-badge').count() === 1, 'badge while away');
+            await b.waitForTimeout(1500);
+            assert.equal(await serverUnread(first), 1);
+            await setAway(b, false);
+            await poll(async () => await serverUnread(first) === 0, 'read after coming back');
+            await poll(async () => await item(b, first).locator('.chat-channel-badge').count() === 0, 'badge gone after coming back');
+        });
 
         // 8. Deleting reaches the other person, the quote and the offline copy.
-        const original = await say(sender, first, SECRET);
-        const quote = await say(reader, first, 'Відповідь на нього', { replyTo: original.id });
-        await say(sender, second, 'Копія: ' + SECRET);
-        await bubble(b, quote.id).locator('.chat-reply-block', { hasText: SECRET }).waitFor();
-        await bubble(a, quote.id).waitFor();
-        await menu(a, original.id, 'delete');
-        await a.getByRole('button', { name: 'Видалити', exact: true }).last().click();
-        for (const page of [a, b]) {
-            await bubble(page, quote.id).locator('.chat-reply-block', { hasText: DELETED }).waitFor();
-            await bubble(page, original.id).getByText(DELETED).waitFor();
-            assert.doesNotMatch(await page.locator('#chatMessages').innerText(), new RegExp(SECRET));
-        }
-        await shot(b, '08-deleted-quote');
-        assert.doesNotMatch(JSON.stringify(await history(reader, first)), new RegExp(SECRET));
-        assert.match(JSON.stringify(await history(reader, second)), new RegExp(SECRET), 'an independent copy stays');
-        await b.waitForTimeout(3000);
-        const offline = await b.evaluate(async () => {
-            const rows = [];
-            for (const { name } of await indexedDB.databases()) {
-                const db = await new Promise((resolve, reject) => {
-                    const open = indexedDB.open(name);
-                    open.onsuccess = () => resolve(open.result);
-                    open.onerror = () => reject(open.error);
-                });
-                for (const store of db.objectStoreNames) {
-                    rows.push(await new Promise((resolve) => {
-                        const all = db.transaction(store).objectStore(store).getAll();
-                        all.onsuccess = () => resolve(all.result);
-                    }));
-                }
-                db.close();
+        await section('8: deletion reaches quotes, the other person and the offline copy', async () => {
+            const original = await say(sender, first, SECRET);
+            const quote = await say(reader, first, 'Відповідь на нього', { replyTo: original.id });
+            await say(sender, second, 'Копія: ' + SECRET);
+            await bubble(b, quote.id).locator('.chat-reply-block', { hasText: SECRET }).waitFor();
+            await bubble(a, quote.id).waitFor();
+            await menu(a, original.id, 'delete');
+            await a.getByRole('button', { name: 'Видалити', exact: true }).last().click();
+            for (const page of [a, b]) {
+                await bubble(page, quote.id).locator('.chat-reply-block', { hasText: DELETED }).waitFor();
+                await bubble(page, original.id).getByText(DELETED).waitFor();
+                assert.doesNotMatch(await page.locator('#chatMessages').innerText(), new RegExp(SECRET));
             }
-            return JSON.stringify(rows);
+            await shot(b, '08-deleted-quote');
+            assert.doesNotMatch(JSON.stringify(await history(reader, first)), new RegExp(SECRET));
+            assert.match(JSON.stringify(await history(reader, second)), new RegExp(SECRET), 'an independent copy stays');
+            await b.waitForTimeout(3000);
+            const offline = await b.evaluate(async () => {
+                const rows = [];
+                for (const { name } of await indexedDB.databases()) {
+                    const db = await new Promise((resolve, reject) => {
+                        const open = indexedDB.open(name);
+                        open.onsuccess = () => resolve(open.result);
+                        open.onerror = () => reject(open.error);
+                    });
+                    for (const store of db.objectStoreNames) {
+                        rows.push(await new Promise((resolve) => {
+                            const all = db.transaction(store).objectStore(store).getAll();
+                            all.onsuccess = () => resolve(all.result);
+                        }));
+                    }
+                    db.close();
+                }
+                return JSON.stringify(rows);
+            });
+            assert.match(offline, /Відповідь на нього/, 'the history is kept offline');
+            assert.doesNotMatch(offline, new RegExp(SECRET));
+            await b.reload();
+            await declineNotifications(b);
+            await bubble(b, quote.id).locator('.chat-reply-block', { hasText: DELETED }).waitFor();
         });
-        assert.match(offline, /Відповідь на нього/, 'the history is kept offline');
-        assert.doesNotMatch(offline, new RegExp(SECRET));
-        await b.reload();
-        await bubble(b, quote.id).locator('.chat-reply-block', { hasText: DELETED }).waitFor();
-        passed('8: deletion reaches quotes, the other person and the offline copy');
 
         // 10. Forwarding a file moves the real file, with and without a caption.
-        const files = [['Меню на суботу.txt', Buffer.from('Піца 12\nСік 30\n'), 'text/plain'], ['Схема залу.png', PNG, 'image/png']];
-        for (const [name, bytes, type] of files) {
-            for (const caption of ['', 'Подивіться, будь ласка']) {
-                const form = new FormData();
-                form.append('file', new Blob([bytes], { type }), name);
-                if (caption) form.append('caption', caption);
-                const uploaded = await fetch(`${f.origin}/api/chat/channels/${first}/upload`, { method: 'POST', headers: f.headers(sender), body: form });
-                assert.equal(uploaded.status, 201);
-                const source = await uploaded.json();
-                await bubble(b, source.id).waitFor();
-                await menu(b, source.id, 'forward');
-                await b.locator('#chatForwardChannelList button', { hasText: 'Другий' }).click();
-                await b.locator('#chatForwardOverlay').waitFor({ state: 'hidden' });
-                const copy = (await history(sender, second)).filter((msg) => msg.metadata && msg.metadata.file).pop();
-                assert.ok(copy && copy.id !== source.id, name + ' arrived');
-                assert.equal(copy.metadata.file.name, name);
-                assert.notEqual(copy.metadata.file.url, source.metadata.file.url);
-                const got = await fetch(new URL(copy.metadata.file.url, f.origin), { headers: f.headers(sender) });
-                assert.equal(got.status, 200);
-                assert.deepEqual(Buffer.from(await got.arrayBuffer()), bytes, name + ' has the same bytes');
-                if (caption) assert.match(JSON.stringify(copy), /Подивіться/);
-                await b.waitForTimeout(700);
+        await section('10: TXT and PNG forwarded with name and bytes', async () => {
+            const files = [['Меню на суботу.txt', Buffer.from('Піца 12\nСік 30\n'), 'text/plain'], ['Схема залу.png', PNG, 'image/png']];
+            for (const [name, bytes, type] of files) {
+                for (const caption of ['', 'Подивіться, будь ласка']) {
+                    const form = new FormData();
+                    form.append('file', new Blob([bytes], { type }), name);
+                    if (caption) form.append('caption', caption);
+                    const uploaded = await fetch(`${f.origin}/api/chat/channels/${first}/upload`, { method: 'POST', headers: f.headers(sender), body: form });
+                    assert.equal(uploaded.status, 201);
+                    const source = await uploaded.json();
+                    await bubble(b, source.id).waitFor();
+                    await menu(b, source.id, 'forward');
+                    await b.locator('#chatForwardChannelList button', { hasText: 'Другий' }).click();
+                    await b.locator('#chatForwardOverlay').waitFor({ state: 'hidden' });
+                    const copy = (await history(sender, second)).filter((msg) => msg.metadata && msg.metadata.file).pop();
+                    assert.ok(copy && copy.id !== source.id, name + ' arrived');
+                    assert.equal(copy.metadata.file.name, name);
+                    assert.notEqual(copy.metadata.file.url, source.metadata.file.url);
+                    const got = await fetch(new URL(copy.metadata.file.url, f.origin), { headers: f.headers(sender) });
+                    assert.equal(got.status, 200);
+                    assert.deepEqual(Buffer.from(await got.arrayBuffer()), bytes, name + ' has the same bytes');
+                    if (caption) assert.match(JSON.stringify(copy), /Подивіться/);
+                    await b.waitForTimeout(700);
+                }
             }
-        }
-        await item(a, second).click();
-        await a.locator('#chatMessages').getByText('Меню на суботу.txt').first().waitFor();
-        await shot(a, '10-forwarded-files');
-        passed('10: TXT and PNG forwarded with name and bytes');
+            await item(a, second).click();
+            await a.locator('#chatMessages').getByText('Меню на суботу.txt').first().waitFor();
+            await shot(a, '10-forwarded-files');
+        });
 
         // 16. Threads: from the menu, then by the button, on every size.
         await item(a, first).click();
@@ -217,6 +234,7 @@ async function run() {
             passed('16: ' + name);
         }
         assert.deepEqual([...a.errors, ...b.errors], []);
+        assert.deepEqual(failures, []);
     } catch (error) {
         for (const [name, page] of [['a', a], ['b', b]]) if (page) await shot(page, 'failure-' + name).catch(() => {});
         throw error;

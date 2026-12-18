@@ -195,6 +195,16 @@ html.chat-app body {
     --eg-sidebar-collapsed-w: 0px;
     --eg-shell-sidebar-offset: 0px;
     --eg-tablet-sidebar-w: 0px;
+    --eg-tablet-sidebar-rail-w: 0px;
+}
+
+/* The tablet rules reserve a fixed 200px for the CRM menu (css/responsive.css). */
+html.chat-app body .header,
+html.chat-app body .main-content,
+html.chat-app body .page-container {
+    margin-left: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
 }
 
 /* Ways into the full CRM that shared markup offers; the modules stay in the CRM app. */

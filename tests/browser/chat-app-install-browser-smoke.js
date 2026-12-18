@@ -199,7 +199,14 @@ async function checkInstallPage(browser, baseUrl) {
     }
 }
 
-/** Links a person can see in the opened side menu. */
+/** The chat app has two sections in its bar and no CRM menu at all. */
+async function chatAppLinks(page) {
+    await page.waitForSelector('#chatAppNav a');
+    assert.equal(await page.locator('#sidebarNav, #sidebarToggle, #sidebarOverlay').count(), 0, 'no CRM menu in the chat app');
+    return page.$$eval('#chatAppNav a', (els) => els.filter((el) => el.getClientRects().length).map((el) => el.getAttribute('href')));
+}
+
+/** Links a person can see in the opened side menu of the full CRM. */
 async function openMenuLinks(page) {
     await page.waitForFunction(() => document.querySelector('#sidebarLinks a[href]'), null, { polling: 100 });
     await page.click('#sidebarToggle');
@@ -220,13 +227,13 @@ async function checkMenus(browser, baseUrl) {
         const { context, page } = await openContext(browser, baseUrl, { ...PHONE, ...options });
         await page.goto(baseUrl + url, { waitUntil: 'domcontentloaded' });
         await page.waitForSelector('#chatInput:not([disabled])');
-        const links = await openMenuLinks(page);
+        const links = await (short ? chatAppLinks : openMenuLinks)(page);
         await shot(page, `menu-${name}`);
         if (short) assert.deepEqual(links, ['/chat', '/profile?tab=myday'], `${name}: only chat and tasks`);
         else assert.ok(links.length > 5 && links.some((href) => !/^\/(chat|profile)/.test(href)), `${name}: full menu (${links})`);
         if (short) {
             await page.goto(`${baseUrl}/profile?tab=myday`, { waitUntil: 'domcontentloaded' });
-            assert.deepEqual(await openMenuLinks(page), ['/chat', '/profile?tab=myday'], `${name}: the marker survives the move to tasks`);
+            assert.deepEqual(await chatAppLinks(page), ['/chat', '/profile?tab=myday'], `${name}: the marker survives the move to tasks`);
             await shot(page, `menu-${name}-tasks`);
         }
         await context.close();
@@ -258,7 +265,7 @@ async function checkLoggedOutLaunch(browser, baseUrl) {
     await page.waitForURL(`${baseUrl}/chat`);
     await page.waitForSelector('#chatInput:not([disabled])');
     await shot(page, 'chat-app-after-login');
-    assert.deepEqual(await openMenuLinks(page), ['/chat', '/profile?tab=myday'], 'the short menu survives the login');
+    assert.deepEqual(await chatAppLinks(page), ['/chat', '/profile?tab=myday'], 'the short menu survives the login');
     await context.close();
 }
 

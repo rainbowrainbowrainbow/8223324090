@@ -162,9 +162,14 @@ async function checkSignOut(browser, baseUrl) {
     await stay.click();
     await page.waitForTimeout(300);
     assert.equal(new URL(page.url()).pathname, '/chat', 'staying keeps the session');
+    await page.evaluate(() => {
+        // The fixture signs in again on the next page, so note the cleared session here.
+        window.addEventListener('crm:auth-cleared', () => sessionStorage.setItem('qa_signed_out', '1'));
+    });
     await page.click('#logoutBtn');
     await page.getByRole('button', { name: 'Вийти', exact: true }).last().click();
-    await page.waitForFunction(() => !localStorage.getItem('pzp_token'), null, { polling: 100 });
+    await page.waitForURL(`${baseUrl}/`);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('qa_signed_out')), '1', 'the session is cleared');
     await context.close();
 }
 

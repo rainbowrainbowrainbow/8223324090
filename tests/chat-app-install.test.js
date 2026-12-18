@@ -101,7 +101,7 @@ describe('/install page', () => {
     });
 });
 
-describe('short menu of the chat app', () => {
+describe('chat app window', () => {
     const base = { search: '', standalone: false, iosStandalone: false, sessionMarker: null, localMarker: null };
     const resolve = (extra) => chatApp.resolveChatApp({ ...base, ...extra });
 

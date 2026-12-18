@@ -115,7 +115,21 @@ test('actual authenticated Park Chat enforces channels, recipients, files and bo
                 const res = await fetch(`${origin}${prefix}/channels/${privateChannel}/upload`, { method: 'POST', headers: headers(a), body });
                 return { status: res.status, data: await res.json() };
             };
-            for (const [kind, send] of [['text', sendText], ['file', sendFile]]) {
+            // The text route lets one user write once per 500 ms, so simultaneous text writes are raced on the
+            // service function the route calls, over this fixture's own connections to the same database.
+            const dbModule = require('../../db');
+            const servicePool = dbModule.pool;
+            dbModule.pool = db;
+            const chat = require('../../services/chatService');
+            dbModule.pool = servicePool;
+            const throttlePause = () => new Promise(resolve => setTimeout(resolve, 600));
+            const raceText = async key => {
+                const { message, duplicate } = await chat.sendMessage(privateChannel, a.id, {
+                    content: 'Synthetic retried text', clientMessageId: key, replyTo: parent
+                });
+                return { status: duplicate ? 200 : 201, data: message };
+            };
+            for (const [kind, send, race] of [['text', sendText, raceText], ['file', sendFile, sendFile]]) {
                 // The server saved the message and its answer was lost: the client repeats the same operation.
                 const lostKey = `msg-lost-${kind}-${f.suffix}`;
                 const first = await send(lostKey);
@@ -127,9 +141,12 @@ test('actual authenticated Park Chat enforces channels, recipients, files and bo
 
                 // No earlier write: several retries race for the first one.
                 const raceKey = `msg-race-${kind}-${f.suffix}`;
-                const raced = await Promise.all(Array.from({ length: 6 }, () => send(raceKey)));
+                const raced = await Promise.all(Array.from({ length: 6 }, () => race(raceKey)));
                 assert.deepEqual(raced.map(res => res.status).sort(), [200, 200, 200, 200, 200, 201], JSON.stringify(raced.map(res => res.data)));
                 assert.equal(new Set(raced.map(res => res.data.id)).size, 1);
+                const late = await Promise.all(Array.from({ length: 6 }, () => send(raceKey)));
+                assert.deepEqual(late.map(res => [res.status, res.data.id]), late.map(() => [200, raced[0].data.id]),
+                    'later retries get the stored message, not the throttle');
 
                 for (const key of [lostKey, raceKey]) {
                     const rows = await copies(key);
@@ -150,16 +167,19 @@ test('actual authenticated Park Chat enforces channels, recipients, files and bo
             await db.query('UPDATE chat_messages SET deleted_at = NOW() WHERE id = $1', [parent]);
             for (const [kind, send] of [['text', sendText], ['file', sendFile]]) {
                 const key = `msg-noquote-${kind}-${f.suffix}`;
+                await throttlePause();
                 const refused = await send(key);
                 assert.equal(refused.status, 400);
                 assert.equal(refused.data.code, 'reply_unavailable');
                 assert.equal((await copies(key)).length, 0);
+                await throttlePause();
                 assert.equal((await send(key, { replyTo: kind === 'file' ? '' : null })).status, 201);
                 const rows = await copies(key);
                 assert.equal(rows.length, 1);
                 assert.equal(rows[0].reply_to, null);
             }
             assert.equal(await blobCount(), blobsBefore + 1);
+            await throttlePause();
         });
 
         await t.test('durable file bytes require the same live message/channel ACL on API and historical URLs', async () => {

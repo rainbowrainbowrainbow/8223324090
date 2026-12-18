@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <script>
+    (function(){try{var s=localStorage.getItem('pzp_dark_mode');var d=s!=='false';document.documentElement.setAttribute('data-theme',d?'dark':'light');document.documentElement.style.colorScheme=d?'dark':'light';}catch(e){}})();
+    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Event Genix | Встановити Genix Чат</title>
+    <meta name="description" content="Як додати Genix Чат на екран телефона">
+    <meta name="robots" content="noindex">
+    <meta name="theme-color" content="#0D0D0D">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Genix Чат">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+    <link rel="manifest" href="/chat-manifest.json">
+    <link rel="icon" type="image/svg+xml" href="/images/brand/genix-chat-icon.svg?v=chat-01" sizes="any">
+    <link rel="apple-touch-icon" href="/images/brand/genix-chat-180.png?v=chat-01" sizes="180x180">
+    <link rel="stylesheet" href="css/install.css?v=0.86.12">
+    <style>
+        :root, html[data-theme="dark"] {
+            --install-bg: #0D0D0D; --install-card: #1C1B1E; --install-text: #F4F1EA; --install-muted: #C9C4B8;
+            --install-accent: #FFC640; --install-focus: #FFE3A1; --install-border: #5A5548;
+            --install-ok: #17301F; --install-warning: #3A2A0C; --install-warning-text: #FFE3A1;
+        }
+        html[data-theme="light"] {
+            --install-bg: #F6F4EF; --install-card: #FFFFFF; --install-text: #1C1B1E; --install-muted: #5A5548;
+            --install-accent: #805300; --install-focus: #805300; --install-border: #8C8675;
+            --install-ok: #DDF3E4; --install-warning: #FFF0CC; --install-warning-text: #5C3D00;
+        }
+    </style>
+</head>
+<body class="install-body">
+    <!-- Public page: opens before login, so no auth scripts, API calls or internal data here. -->
+    <main class="install-page" id="installPage">
+        <header class="install-hero">
+            <img class="install-hero-icon" src="/images/brand/genix-chat-192.png?v=chat-01" width="88" height="88" alt="">
+            <h1>Genix Чат</h1>
+            <p>Чат команди й задачі окремою іконкою на екрані телефона.</p>
+        </header>
+
+        <p class="install-installed" id="installInstalled" hidden>
+            Genix Чат уже відкрито як застосунок. <a href="/chat?source=chat-app">Перейти до чату</a>
+        </p>
+
+        <div class="install-devices" id="installDevices" role="group" aria-label="Ваш пристрій" hidden>
+            <button type="button" data-install-device="ios" aria-pressed="false">iPhone</button>
+            <button type="button" data-install-device="android" aria-pressed="false">Android</button>
+            <button type="button" data-install-device="desktop" aria-pressed="false">Комп’ютер</button>
+        </div>
+
+        <section class="install-card" data-install-panel="ios" aria-labelledby="installIosTitle">
+            <h2 id="installIosTitle">На iPhone</h2>
+            <p class="install-note install-note-warning" id="installIosBrowser" hidden>
+                Цей браузер може не додати іконку. Скопіюйте посилання внизу й відкрийте його в Safari.
+            </p>
+            <ol class="install-steps">
+                <li>Відкрийте цю сторінку в <strong>Safari</strong>.</li>
+                <li>
+                    Натисніть «Поділитися»
+                    <svg class="install-share-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 15V3.5M8 7l4-4 4 4M7.5 10.5H5.5v10h13v-10h-2"/></svg>.
+                    Якщо кнопки не видно, спершу натисніть «•••» біля адреси.
+                </li>
+                <li>Прокрутіть список і виберіть <strong>«На екран Додому»</strong>, потім «Додати».</li>
+                <li>Відкрийте нову іконку <strong>Genix Чат</strong> і увійдіть.</li>
+            </ol>
+            <p class="install-note">Сповіщення працюють лише з іконки та з iOS 16.4 або новішої.</p>
+        </section>
+
+        <section class="install-card" data-install-panel="android" aria-labelledby="installAndroidTitle">
+            <h2 id="installAndroidTitle">На Android</h2>
+            <button type="button" class="install-button" id="installAndroidButton" hidden>Встановити Genix Чат</button>
+            <p class="install-status" id="installAndroidStatus" role="status"></p>
+            <ol class="install-steps">
+                <li>Відкрийте цю сторінку в <strong>Chrome</strong>.</li>
+                <li>Натисніть меню «⋮» праворуч угорі.</li>
+                <li>Виберіть <strong>«Додати на головний екран»</strong> або «Встановити застосунок».</li>
+                <li>Відкрийте нову іконку <strong>Genix Чат</strong> і увійдіть.</li>
+            </ol>
+        </section>
+
+        <section class="install-card install-card-desktop" data-install-panel="desktop" aria-labelledby="installDesktopTitle">
+            <h2 id="installDesktopTitle">З комп’ютера на телефон</h2>
+            <img class="install-qr" src="/images/install-qr.svg?v=chat-01" width="220" height="220" alt="QR-код із посиланням eventgenix.app/install">
+            <p>Наведіть камеру телефона на код. Відкриється ця сторінка з кроками саме для вашого телефона.</p>
+        </section>
+
+        <section class="install-card" aria-labelledby="installAfterTitle">
+            <h2 id="installAfterTitle">Після входу</h2>
+            <ul class="install-steps">
+                <li>Відкриється чат. У меню ☰ будуть лише чат і ваші задачі.</li>
+                <li>Коли чат запропонує сповіщення, натисніть «Увімкнути» й дозвольте їх.</li>
+                <li>Перевірте: у чаті «Ще» (три крапки) → «Перевірити сповіщення» → «Надіслати тест».</li>
+                <li>Звук вибирає телефон. Беззвучний режим і «Фокус» його вимикають. Звуки самого чату грають, лише поки чат відкрито.</li>
+            </ul>
+        </section>
+
+        <div class="install-link">
+            <span class="install-link-url" id="installUrl">https://eventgenix.app/install</span>
+            <button type="button" class="install-button install-button-secondary" id="installCopyButton">Копіювати посилання</button>
+            <p class="install-status" id="installCopyStatus" role="status"></p>
+        </div>
+
+        <p class="install-open"><a href="/chat">Відкрити чат у браузері</a></p>
+    </main>
+
+    <div class="install-arrow" id="installArrow" aria-hidden="true" hidden>
+        <span>«Поділитися» внизу екрана</span>
+        <svg viewBox="0 0 24 24" focusable="false"><path d="M12 4v15M6 13.5l6 6 6-6"/></svg>
+    </div>
+
+    <script src="js/install.js?v=0.86.12" defer></script>
+</body>
+</html>

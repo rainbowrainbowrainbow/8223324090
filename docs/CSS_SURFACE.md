@@ -72,6 +72,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/hr-team/card-docs.css` | hr-team | `page-scoped` | active | Staff card Documents and History tabs (stream D owner). |
 | `css/hr-pay-rules.css` | hr-payroll | `page-scoped` | active | Scoped compensation forms, visible keyboard focus and mobile control sizes. |
 | `css/omni-workspace.css` | omnichannel | `page-scoped` | active | Pulse-aligned Omni controls, surfaces, spacing, and responsive states. |
+| `css/install.css` | chat | `page-scoped` | active | Public Genix Chat install page at /install. |
 | `css/kleshnya-widget.css` | kleshnya | `feature-shared` | active | Root shell Kleshnya widget styles. |
 | `css/layout.css` | shared-ui | `shared-large` | active-large | Shared layout, sidebar, and content frame styles. |
 | `css/sidebar-aurora.css` | shared-ui | `shared` | active | Sidebar Aurora aggregate entrypoint for shared CRM menu styles. |
@@ -120,7 +121,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/pages-task-taxonomy.css` | shared-ui | `shared` | active | Task print rules, taxonomy chips, operations summary, operational packs, and dark-mode taxonomy styles imported by `pages.css`. |
 | `css/pages-tasks.css` | shared-ui | `shared-large` | active-large | Task cards, task action surfaces, filters, work rows, dark-mode task controls, and responsive task shell styles imported by `pages.css`. |
 | `css/panel.css` | timeline | `shell` | active | Root shell side panel styles. |
-| `css/pwa-hints.css` | chat | `page-scoped` | active | PWA push-permission banner and install-the-app hint on the chat and profile pages. |
+| `css/pwa-hints.css` | chat | `page-scoped` | active | PWA push-permission banner, install-the-app hint, and the reduced Genix Chat app menu. |
 | `css/responsive.css` | shared-ui | `shared` | active | Shared responsive overrides across authenticated CRM pages. |
 | `css/sound.css` | sound | `page-scoped` | active | Sound library page styles. |
 | `css/education-schedule.css` | timeline | `shell` | active | Education schedule entry, Today list, filters, and responsive/dark presentation in the shared timeline shell. |

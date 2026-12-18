@@ -42,7 +42,7 @@ old offline mutations behind.
 ## Offline Shell and Static Assets
 
 `APP_SHELL_POLICY` in `config/serviceWorkerPolicy.js` is the reviewed install
-manifest. It contains only `/index.html`, `/manifest.json`, and the base,
+manifest. It contains only `/index.html`, `/manifest.json`, `/chat-manifest.json`, and the base,
 auth, layout, dark-mode, and responsive CSS required to render a useful
 offline login shell. `/index.html` is the sole canonical document key: `/` is
 not precached, and a successful root navigation is written under the same
@@ -52,7 +52,7 @@ Navigations stay `network-first`. When offline, they fall back to the cached
 `/index.html` shell. Only `/` and `/index.html` network responses may refresh
 that canonical document key; authenticated page navigations are never retained.
 
-Runtime static caching is an explicit public allowlist: `/manifest.json`,
+Runtime static caching is an explicit public allowlist: `/manifest.json`, `/chat-manifest.json`,
 `/css`, `/js`, `/images`, `/assets`, and `/landing`. These paths may use the
 cache only without an `Authorization` header. `/uploads` and every unknown
 runtime asset path remain network-only, so future private asset locations do

@@ -53,6 +53,12 @@ const STATIC_RUNTIME_CACHE_ALLOWLIST = [
         reason: 'The public web app manifest is non-user-specific.'
     },
     {
+        type: 'exact',
+        path: '/chat-manifest.json',
+        owner: 'frontend-shell',
+        reason: 'The public manifest of the Genix chat app is non-user-specific.'
+    },
+    {
         type: 'prefix',
         path: '/css',
         owner: 'frontend-shell',
@@ -90,6 +96,7 @@ const APP_SHELL_POLICY = {
     installAssets: [
         '/index.html',
         '/manifest.json',
+        '/chat-manifest.json',
         '/css/base.css',
         '/css/auth.css',
         '/css/layout.css',

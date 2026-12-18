@@ -177,3 +177,31 @@ body.dark-mode .push-check__row--bad .push-check__mark { color: #f87171; }
 body.dark-mode .push-check .pwa-hint__btn:not(.pwa-hint__btn--primary) {
     border-color: rgba(255, 255, 255, 0.16);
 }
+
+/* Genix Чат home-screen app (js/chat-app-mode.js): the side menu keeps only chat and tasks. */
+html.chat-app #sidebarNav > :not(.sidebar-header):not(.sidebar-mobile-close):not(.chat-app-nav),
+html.chat-app .sidebar-rail-float,
+html.chat-app .crm-dashboard-shortcut {
+    display: none !important;
+}
+
+.chat-app-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px;
+}
+
+.chat-app-nav a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 10px;
+    color: inherit;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.chat-app-nav a[aria-current="page"] { background: rgba(255, 198, 64, 0.18); }
+.chat-app-nav a:focus-visible { outline: 2px solid #FFC640; outline-offset: 2px; }

@@ -17,6 +17,7 @@ const OFFLINE_FALLBACK_URL = '/index.html';
 const APP_SHELL = [
     OFFLINE_FALLBACK_URL,
     '/manifest.json',
+    '/chat-manifest.json',
     // Login, layout, dark mode, and mobile shell only.
     '/css/base.css',
     '/css/auth.css',
@@ -77,6 +78,7 @@ const MUTATION_QUEUE_ALLOWLIST = [];
 // Authenticated uploads and every unknown runtime path stay network-only.
 const STATIC_RUNTIME_CACHE_ALLOWLIST = [
     { type: 'exact', path: '/manifest.json' },
+    { type: 'exact', path: '/chat-manifest.json' },
     { type: 'prefix', path: '/css' },
     { type: 'prefix', path: '/js' },
     { type: 'prefix', path: '/images' },
@@ -201,6 +203,7 @@ function offlineNavigationResponse(request) {
                     'afisha': true,
                     'training': true,
                     'invite': true,
+                    'install': true,
                     'sound': true,
                     'omni': true,
                     'timeline': true,

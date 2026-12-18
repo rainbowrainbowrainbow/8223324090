@@ -38,6 +38,7 @@ const { describeChatMessageTask } = require('../services/chatMessageTask');
 const { DEFAULT_BUSINESS_CONTEXT } = require('../services/businessContext');
 const { positiveId, canReadParkChatBooking, canReadParkChatChannel, loadReadableParkChatChannelIds, requireParkChatUpload, projectParkChatResponse } = require('../services/parkChatAccess');
 const { requireParkWorkModule, loadParkWorkParticipantIds, loadParkWorkParticipants } = require('../services/parkWorkModuleAccess');
+const { deliverChatReadEvent } = require('../services/chatReadEvents');
 
 const log = createLogger('ChatAPI');
 
@@ -926,14 +927,22 @@ router.put('/channels/:id/read', requireChannelMember, async (req, res) => {
             return res.status(400).json({ error: 'Invalid channel ID or seq' });
         }
 
-        await chat.markAsRead(channelId, userId, seq);
+        const position = await chat.markAsRead(channelId, userId, seq);
 
-        // Broadcast read receipt
-        broadcastToChannel(channelId, 'chat:read', {
-            channelId,
-            userId,
-            seq
-        }, String(userId));
+        // «Хто прочитав» is private: only management and the authors of the newly read messages hear it.
+        // A failed notification never fails the read itself.
+        if (position && position.newSeq > position.prevSeq) {
+            try {
+                const channel = await chat.getChannelById(channelId);
+                await deliverChatReadEvent({
+                    pool: require('../db').pool, chat, ws: { broadcastToChannel, sendToUser },
+                    loadParticipants: loadParkWorkParticipants, channel, channelId,
+                    readerId: userId, seq: position.newSeq, prevSeq: position.prevSeq
+                });
+            } catch (notifyErr) {
+                log.error('Error delivering read event', notifyErr);
+            }
+        }
 
         res.json({ success: true });
     } catch (err) {
@@ -949,7 +958,12 @@ router.get('/channels/:id/read-receipts', requireChannelMember, async (req, res)
         if (isNaN(channelId)) {
             return res.status(400).json({ error: 'Invalid channel ID' });
         }
-        const receipts = await chat.getReadReceipts(channelId);
+        // Management and DMs see every position; any other member sees only who reached their own messages.
+        const channel = await chat.getChannelById(channelId);
+        const showAll = channel?.is_dm === true || canModerateChatMessages(req.user);
+        const receipts = showAll
+            ? await chat.getReadReceipts(channelId)
+            : await chat.getReadReceiptsForAuthor(channelId, getCurrentUserId(req));
         const eligible = receipts.length ? await loadParkWorkParticipantIds(require('../db').pool, 'chat') : new Set();
         res.json(receipts.filter(receipt => eligible.has(Number(receipt.userId))));
     } catch (err) {
@@ -1069,8 +1083,11 @@ router.get('/users', async (req, res) => {
 });
 
 // POST /api/chat/channels — create new channel
+// Creating an ordinary channel is a management right (chat.channels.manage). DMs, assistant dialogs and
+// automatic booking/event/room channels are created by their own routes and services.
 router.post('/channels', async (req, res) => {
     try {
+        if (!canManageAllChatChannels(req.user)) return res.status(403).json({ error: 'channel_manage_required' });
         const userId = req.user.id || req.user.userId;
         const { name, description } = req.body;
         if (!name || !name.trim()) {

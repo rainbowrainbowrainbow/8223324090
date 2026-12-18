@@ -126,8 +126,10 @@ test('actual authenticated Park Chat enforces channels, recipients, files and bo
             fs.writeFileSync(legacyPath, 'Synthetic historical file');
             const url = '/uploads/chat/' + legacyName;
             await insertMessage(privateChannel, root.id, 'Synthetic original upload', { file: { url, name: legacyName, type: 'file' } });
-            const other = await api(b, 'POST', prefix + '/channels', { name: 'Synthetic-copy-' + f.suffix });
+            assert.equal((await api(b, 'POST', prefix + '/channels', { name: 'Synthetic-denied-' + f.suffix })).status, 403, 'only management creates channels');
+            const other = await api(root, 'POST', prefix + '/channels', { name: 'Synthetic-copy-' + f.suffix });
             assert.equal(other.status, 201);
+            await db.query('INSERT INTO chat_channel_members (channel_id, user_id) VALUES ($1, $2)', [other.data.id, b.id]);
             await insertMessage(other.data.id, b.id, 'Synthetic historical copied metadata', { file: { url, name: legacyName, type: 'file' } });
             assert.equal((await fetch(origin + url, { headers: headers(a) })).status, 200);
             assert.equal((await fetch(origin + url, { headers: headers(b) })).status, 404);

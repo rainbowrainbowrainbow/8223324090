@@ -72,6 +72,7 @@ These jobs are wrapped with `guardScheduler` and are tracked in
 | `checkSecretSantaDraws` | `checkSecretSantaDraws` | `services/secretSanta.js` | tasks | `60000` | none |
 | `checkLeadBookingStageSync` | `checkLeadBookingStageSync` | `services/leadBookingStageSync.js` | leads | `60000` | `hourly` |
 | `checkEventChats` | `checkEventChats` | `services/eventChatSync.js` | chat | `60000` | none |
+| `checkBusinessGeneralChat` | `checkBusinessGeneralChat` | `services/businessGeneralChat.js` | chat | `60000` | none |
 | `checkTaskKpiReminders` | `checkTaskKpiReminders` | `services/taskKpiReminder.js` | tasks | `60000` | none |
 | `checkAttendanceReviewTasks` | `checkAttendanceReviewTasks` | `services/scheduler.js` | hr | `60000` | none |
 | `checkTrainingPrompts` | `checkTrainingPrompts` | `server.js:inline` | training | `60000` | `daily` |
@@ -131,6 +132,8 @@ through another path (banquet set, lesson series) returns a booked lead to
 `checkTaskKpiReminders` sends one reminder an hour before the deadline of an open checklist task, to the owner and, once, to the person who set it. The trigger is derived every minute from the current deadline, so a moved deadline never fires the old one; each (task, deadline, person, channel) is claimed in `task_kpi_reminders` before sending, and the task is re-checked as open right before delivery. Everyone the task concerns receives it; the channel (CRM, Telegram or both) is the `kpi_reminder_channel` setting. Coverage lives in `tests/task-kpi-reminder.test.js`.
 
 `checkEventChats` keeps the event (booking) chat members equal to the staff on the event. Each tick looks only at bookings created or edited in the last 20 minutes (no backfill of old bookings), derives staff users from the booking lines through `employee_profiles.staff_id`, and calls `syncBookingChatMembers` (one transaction per event) only when the staff set differs from the members the sync manages (`chat_channel_members.managed_by = 'event_staff'`). It never writes to `bookings`. `EVENT_CHAT_ENABLED` in `config/eventChat.js` is the rollback switch. Coverage lives in `tests/event-chat-sync.test.js`.
+
+`checkBusinessGeneralChat` keeps one general chat per business whose modules include chat, with every active member of that business (active user, business membership, organization membership, business and organization) as a member. Each tick, per business and in one transaction under an advisory lock, it creates the channel when missing (`linked_entity_type = 'business'`, `linked_entity_key = <context_key>`), adds missing staff and removes only the members it added itself (`chat_channel_members.managed_by = 'business_staff'`); people who joined by hand stay. It writes no message and sends no push or WebSocket event, and it leaves an archived channel archived. `BUSINESS_GENERAL_CHAT_ENABLED` in `config/businessGeneralChat.js` is the rollback switch: false stops the sync and hides the chats from every chat read path (`services/parkChatAccess.js`) without deleting the channel, messages or members. Coverage lives in `tests/business-general-chat.test.js` and `tests/integration/business-general-chat.test.js`.
 
 `checkAttendanceReviewTasks` performs an immediate startup catch-up and then
 runs every minute. Before 08:30 Europe/Kyiv it returns without scheduler

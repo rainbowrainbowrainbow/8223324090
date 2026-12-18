@@ -2984,10 +2984,18 @@ const authCode = fs.readFileSync(path.join(ROOT, 'js', 'auth.js'), 'utf8');
 const apiCodeForAuthSession = fs.readFileSync(path.join(ROOT, 'js', 'api.js'), 'utf8');
 const htmlFiles = fs.readdirSync(ROOT).filter(file => file.endsWith('.html'));
 const crmMark = '/images/brand/event-genix-mark.svg';
+const crmIcons = [['icon', '/images/favicon-32.png'], ['icon', crmMark], ['apple-touch-icon', '/images/apple-touch-icon.png']];
+// The pages of the separate Genix Chat phone app: its own Home Screen icon, the CRM tab icons inside the CRM.
+const chatTouchIcon = ['apple-touch-icon', '/images/brand/genix-chat-180.png'];
+const chatAppIcons = {
+    'chat.html': [...crmIcons.slice(0, 2), chatTouchIcon],
+    'tasks.html': [...crmIcons.slice(0, 2), chatTouchIcon],
+    'install.html': [['icon', '/images/brand/genix-chat-icon.svg'], chatTouchIcon]
+};
 const inconsistentBrandPages = htmlFiles.filter(file => {
     const html = fs.readFileSync(path.join(ROOT, file), 'utf8');
     const icons = [...html.matchAll(/<link\b[^>]*rel="(icon|apple-touch-icon)"[^>]*href="([^"]+)"/g)];
-    const expected = [['icon', '/images/favicon-32.png'], ['icon', crmMark], ['apple-touch-icon', '/images/apple-touch-icon.png']];
+    const expected = chatAppIcons[file] || crmIcons;
     return icons.length !== expected.length || icons.some(([, rel, href], index) => {
         const asset = href.split('?')[0];
         return rel !== expected[index][0] || asset !== expected[index][1] || !fs.existsSync(path.join(ROOT, asset.slice(1)));
@@ -3080,7 +3088,7 @@ check('Auth stores refresh sessions, refreshes verify, and revokes logout sessio
     && apiCodeForAuthSession.includes('function clearApiAuthSessionStorage'));
 check('Auth separates real working roles from preview roles', authCode.includes("const ROLE_WORKING_STORAGE_KEY = 'pzp_working_role'") && authCode.includes('const WorkingRole = {') && authCode.includes('window.WorkingRole = WorkingRole') && authCode.includes('getAvailableWorkingRoles') && authCode.includes('getStoredPreviewRole(user) || getActiveWorkingRole(user)') && authCode.includes("window.dispatchEvent(new CustomEvent('workingRoleChanged'"));
 check('Assistant idle hints are opt-in instead of boot-time default', authCode.includes('function shouldEnableAssistantIdleHints') && authCode.includes('eg_crm_assistant_idle_hints') && authCode.includes('shouldEnableAssistantIdleHints() && typeof IdleHints') && !authCode.includes("if (typeof IdleHints !== 'undefined') IdleHints.init();"));
-check('Root CRM pages share the Event Genix tab and touch icons' + (inconsistentBrandPages.length ? ': ' + inconsistentBrandPages.join(', ') : ''), inconsistentBrandPages.length === 0);
+check('Root pages use the Event Genix icons, Genix Chat app pages use the app icon' + (inconsistentBrandPages.length ? ': ' + inconsistentBrandPages.join(', ') : ''), inconsistentBrandPages.length === 0);
 check('All logout button pages load auth.js', pagesWithLogoutButton.every(page => scriptIndex(getHtmlScripts(page.html), 'js/auth.js') >= 0));
 check('No page JS owns logoutBtn directly outside auth.js', nonAuthJsLogoutOwners.length === 0);
 check('No inline logoutBtn click handlers remain', inlineLogoutOwners.length === 0);

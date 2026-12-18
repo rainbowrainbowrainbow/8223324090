@@ -708,7 +708,7 @@
         if (urlChannelId) {
             return {
                 title: 'Діалог не знайдено',
-                hint: 'Канал #' + urlChannelId + ' недоступний для цього токена або вже видалений.'
+                hint: 'Розмову видалено або у вас немає до неї доступу. Виберіть іншу у списку.'
             };
         }
         if (!channels || channels.length === 0) {
@@ -8450,15 +8450,32 @@
     // (the "Увімкнути" banner). Here we only open the conversation a tapped push
     // points to, and only when it is in this user's own channel list.
     window.addEventListener('crm:push-open-chat', function (e) {
+        // Still loading: nothing to keep here, so let push-client.js load the page with the conversation.
+        if (!_channels || !_channels.length) return;
+        e.preventDefault();
         var channelId = e.detail && e.detail.channelId;
-        if (!channelId) return;
-        var channel = (_channels || []).find(function (c) { return String(c.id) === String(channelId); });
-        if (channel) {
-            _selectChannel(channel);
-        } else if (typeof showNotification === 'function') {
-            showNotification('Цей діалог недоступний', 'error');
-        }
+        if (channelId) _openPushedChannel(channelId);
     });
+
+    async function _openPushedChannel(channelId) {
+        var channel = _findChannelById(_channels, channelId);
+        if (!channel) {
+            // A conversation created while the app slept is not in the list yet.
+            try {
+                var fresh = await _api('GET', '/channels');
+                if (Array.isArray(fresh)) {
+                    _channels = fresh;
+                    _renderChannels();
+                    _syncChannelSubscriptions();
+                }
+            } catch (err) {
+                console.warn('[Chat] Channel list refresh after a push tap failed:', err);
+            }
+            channel = _findChannelById(_channels, channelId);
+        }
+        if (channel) _selectChannel(channel);
+        else if (typeof showNotification === 'function') showNotification('Цей діалог недоступний', 'error');
+    }
 
     // ==========================================
     // v22.1: UNREAD SEPARATOR

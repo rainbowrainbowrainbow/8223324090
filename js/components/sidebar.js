@@ -3,6 +3,8 @@
  * Living dual-theme sidebar with micro-interactions.
  */
 const Sidebar = (() => {
+    // "Genix Чат" has no CRM menu (js/chat-app-mode.js): nothing is rendered, bound or polled for it.
+    // The session parts other scripts use (business profile, shell readiness, access) keep working.
     const _state = {
         deferredInitialRenderSelector: null,
         transitionsBound: false,
@@ -1274,6 +1276,7 @@ const Sidebar = (() => {
     }
 
     function render(containerSelector, options = {}) {
+        if (globalThis.CrmChatApp?.active) return;
         const container = document.querySelector(containerSelector || '#sidebarNav .sidebar-links');
         if (!container) return;
         const currentPath = window.location.pathname.replace(/\.html$/, '').replace(/\/$/, '') || '/';
@@ -1400,6 +1403,7 @@ const Sidebar = (() => {
     }
 
     function _refreshSidebarOperationalWidgets(options = {}) {
+        if (globalThis.CrmChatApp?.active) return Promise.resolve([]);
         if (!_isAuthenticatedSidebarRuntimeReady()) return Promise.resolve([]);
         return Promise.allSettled([
             _fetchLiveBadges(options),
@@ -2594,6 +2598,7 @@ const Sidebar = (() => {
     }
 
     function _refreshSidebarTimelineSummary(options = {}) {
+        if (globalThis.CrmChatApp?.active) return;
         if (!_isAuthenticatedSidebarRuntimeReady()) return;
         if (options.clearCache) _state.timelineSummaryCache.clear();
         const requested = {
@@ -2620,6 +2625,7 @@ const Sidebar = (() => {
     }
 
     function _queueSidebarTimelineScopeRefresh() {
+        if (globalThis.CrmChatApp?.active) return;
         if (_state.timelineScopeRefreshQueued) return;
         _state.timelineScopeRefreshQueued = true;
         // Shell readiness and business hydration can run in the same turn.
@@ -3806,6 +3812,7 @@ const Sidebar = (() => {
     }
 
     async function _loadSidebarIdentityMeta(force = false) {
+        if (globalThis.CrmChatApp?.active) return;
         if (!_isAuthenticatedSidebarRuntimeReady()) return;
         if (!_isSidebarCurrencySignalEnabled()) return;
         const now = Date.now();
@@ -3847,6 +3854,7 @@ const Sidebar = (() => {
     }
 
     function _ensureSidebarIdentityMeta() {
+        if (globalThis.CrmChatApp?.active) return;
         _updateSidebarIdentityTime();
         const enabled = _isSidebarCurrencySignalEnabled();
         const meta = document.getElementById('sidebarIdentityMeta');
@@ -4201,6 +4209,7 @@ const Sidebar = (() => {
     }
 
     async function _refreshTaskMiniWidget(options = {}) {
+        if (globalThis.CrmChatApp?.active) return;
         if (!_isAuthenticatedSidebarRuntimeReady()) return;
         _cancelOperationalPoll(_refreshTaskMiniWidget);
         const widget = document.getElementById('focusChipTasks');
@@ -4512,6 +4521,7 @@ const Sidebar = (() => {
     }
 
     function initUserCard({ commandDeckCurrent = false } = {}) {
+        if (globalThis.CrmChatApp?.active) return;
         let user = _getCurrentSidebarUser();
         if (!user) return;
         const avatarEl = document.getElementById('sidebarUserAvatar');
@@ -4959,6 +4969,11 @@ const Sidebar = (() => {
 
     function init(containerSelector, { deferInitialRender = false } = {}) {
         document.body.classList.add('shell-baseline');
+        if (globalThis.CrmChatApp?.active) {
+            void _ensureSidebarBusinessProfile();
+            _bindShellLifecycleRecovery();
+            return;
+        }
         _ensureCollapsedGroupsBaseline();
         if (deferInitialRender) _state.deferredInitialRenderSelector = containerSelector || '#sidebarNav .sidebar-links';
         else render(containerSelector);

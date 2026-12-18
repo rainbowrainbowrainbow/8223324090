@@ -38,7 +38,7 @@ function loadServiceWorker({ clients = [] } = {}) {
     };
     vm.createContext(context);
     vm.runInContext(`${fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8')}
-        self.__push = { pushNotificationContent, pushClickTarget, pushClientHandlesTarget };`, context, { filename: 'sw.js' });
+        self.__push = { pushNotificationContent, pushClickTarget };`, context, { filename: 'sw.js' });
     return { api: context.self.__push, listeners, shown, opened };
 }
 
@@ -115,18 +115,21 @@ describe('service worker push', () => {
         assert.equal(messages[0].target.channelId, 3);
     });
 
-    it('navigates another app page to the task target', async () => {
+    // Until 0.86.13 this asserted the opposite: the tap navigated any CRM page to the task, and the
+    // user lost what they were doing there. See tests/chat-app-notifications.test.js for the routing.
+    it('opens a task in its own window and leaves another app page alone', async () => {
         const navigated = [];
         const leadsWindow = {
             url: 'https://crm.test/leads.html',
             navigate: async (url) => { navigated.push(url); return { focus: async () => {} }; },
             focus: async () => {}
         };
-        const { listeners } = loadServiceWorker({ clients: [leadsWindow] });
+        const { listeners, opened } = loadServiceWorker({ clients: [leadsWindow] });
         await fire(listeners.notificationclick, {
             notification: { close() {}, data: { kind: 'task', taskId: 21 } }
         });
-        assert.deepEqual(navigated, ['/profile?tab=myday&pushTask=21']);
+        assert.deepEqual(navigated, []);
+        assert.deepEqual(opened, ['/profile?tab=myday&pushTask=21']);
     });
 });
 

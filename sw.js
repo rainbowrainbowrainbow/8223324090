@@ -27,6 +27,9 @@ const APP_SHELL = [
 ];
 
 const API_CACHE_PREFIX = 'event-genix-api-';
+// Which open windows are the "Genix Чат" app. Holds window ids and a date, no user data, so it
+// survives releases and sign-out; its name must not start with either cache prefix.
+const CHAT_APP_CACHE_NAME = 'genix-chat-app-windows';
 const RUNTIME_CACHE_PREFIX = 'event-genix-v';
 const OFFLINE_DB_NAME = 'park-offline';
 
@@ -352,7 +355,7 @@ self.addEventListener('activate', (event) => {
             .then((cacheNames) => {
                 return Promise.all(
                     cacheNames
-                        .filter((name) => name !== CACHE_NAME && name !== API_CACHE_NAME)
+                        .filter((name) => name !== CACHE_NAME && name !== API_CACHE_NAME && name !== CHAT_APP_CACHE_NAME)
                         .map((name) => {
                             console.log('[SW] Deleting old cache:', name);
                             return caches.delete(name);
@@ -733,24 +736,91 @@ function pushClickTarget(data) {
         const query = new URLSearchParams({ tab: 'myday' });
         if (taskId) query.set('pushTask', String(taskId));
         if (/^[a-z][a-z0-9_]{0,63}$/.test(d.businessContext || '')) query.set('businessContext', d.businessContext);
-        return { kind: 'task', taskId, url: `/profile?${query}` };
+        return { kind: 'task', taskId, businessContext: query.get('businessContext'), url: `/profile?${query}` };
     }
     const channelId = pushPositiveId(d.channelId);
     return { kind: 'chat', channelId, url: channelId ? `/chat.html?channelId=${channelId}` : '/chat.html' };
 }
 
-// Pages that load js/push-client.js can take the tap in place (no reload, drafts kept).
-function pushClientHandlesTarget(clientUrl, target, origin) {
-    let pathname = '';
+// ---------- which window is the chat app ----------
+// The chat app and the full CRM share one origin and one scope, so a window url does not tell
+// them apart. js/chat-app-mode.js announces its window on every page load (the id changes with
+// each document) and the ids are kept in Cache Storage, because the browser stops this worker
+// between a page load and a tap.
+
+const CHAT_APP_SEEN_PATH = '/__chat-app/seen';
+const CHAT_APP_WINDOW_PATH = '/__chat-app/window/';
+const CHAT_APP_SEEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+async function rememberChatAppWindow(clientId) {
+    if (!clientId) return;
+    const cache = await caches.open(CHAT_APP_CACHE_NAME);
+    // One entry per window: two windows announcing together cannot overwrite each other.
+    await Promise.all([
+        cache.put(CHAT_APP_WINDOW_PATH + encodeURIComponent(clientId), new Response('1')),
+        cache.put(CHAT_APP_SEEN_PATH, new Response(String(Date.now())))
+    ]);
+    const open = new Set((await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).map((client) => client.id));
+    open.add(clientId);
+    const entries = await cache.keys();
+    await Promise.all(entries.map((entry) => {
+        const { pathname } = new URL(entry.url);
+        if (!pathname.startsWith(CHAT_APP_WINDOW_PATH)) return null;
+        return open.has(decodeURIComponent(pathname.slice(CHAT_APP_WINDOW_PATH.length))) ? null : cache.delete(entry);
+    }));
+}
+
+/** The open chat app windows, and whether this device has used the chat app lately. */
+async function readChatAppState(windows) {
     try {
-        const url = new URL(clientUrl);
-        if (origin && url.origin !== origin) return false;
-        pathname = url.pathname.replace(/\.html$/, '').replace(/\/$/, '');
+        const cache = await caches.open(CHAT_APP_CACHE_NAME);
+        const known = await Promise.all(windows.map((client) =>
+            cache.match(CHAT_APP_WINDOW_PATH + encodeURIComponent(client.id))));
+        const seen = await cache.match(CHAT_APP_SEEN_PATH);
+        const seenAt = seen ? Number(await seen.text()) : 0;
+        return {
+            windows: windows.filter((client, index) => Boolean(known[index])),
+            installed: seenAt > 0 && Date.now() - seenAt < CHAT_APP_SEEN_TTL_MS
+        };
     } catch (e) {
-        return false;
+        // Storage blocked: the tap still opens its target, only without preferring the chat app.
+        return { windows: [], installed: false };
     }
-    if (target.kind === 'chat') return pathname === '/chat';
-    return pathname === '/profile' || pathname === '/chat';
+}
+
+function windowPagePath(client, origin) {
+    try {
+        const url = new URL(client.url);
+        if (url.origin !== origin) return null;
+        return url.pathname.replace(/\.html$/, '').replace(/\/$/, '');
+    } catch (e) {
+        return null;
+    }
+}
+
+/**
+ * Where a tap goes. A window is only ever told about the target (it keeps its drafts and
+ * decides itself); no window is navigated from here, so the CRM never loses its page.
+ * Returns { client } or { url }.
+ */
+function planPushClick({ target, windows, chatApp, origin }) {
+    const page = target.kind === 'chat' ? '/chat' : '/profile';
+    const onPage = (client) => windowPagePath(client, origin) === page;
+    const appWindow = chatApp.windows.find(onPage) || chatApp.windows[0];
+    if (appWindow) return { client: appWindow };
+    // Only the CRM is used on this device: its own chat page shows the conversation in place.
+    if (target.kind === 'chat' && !chatApp.installed) {
+        const crmChat = windows.find(onPage);
+        if (crmChat) return { client: crmChat };
+    }
+    return { url: pushOpenUrl(target, chatApp.installed) };
+}
+
+// The marker from chat-manifest.json start_url turns the new window into the chat app. It is added
+// only where the app is in use: a CRM-only device would otherwise lose its CRM menu.
+function pushOpenUrl(target, chatAppInstalled) {
+    if (!chatAppInstalled) return target.url;
+    return `${target.url}${target.url.includes('?') ? '&' : '?'}source=chat-app`;
 }
 
 self.addEventListener('push', (event) => {
@@ -782,26 +852,21 @@ self.addEventListener('notificationclick', (event) => {
     event.notification.close();
 
     const target = pushClickTarget(event.notification.data);
-    const origin = self.location.origin;
     event.waitUntil((async () => {
-        const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-        const handler = clientList.find((client) => pushClientHandlesTarget(client.url, target, origin));
-        if (handler) {
-            handler.postMessage({ type: 'crm:push-open', target });
-            return handler.focus();
-        }
-        const sameOrigin = clientList.find((client) => {
-            try { return new URL(client.url).origin === origin; } catch (e) { return false; }
-        });
-        if (sameOrigin && 'navigate' in sameOrigin) {
+        const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        const chatApp = await readChatAppState(windows);
+        const plan = planPushClick({ target, windows, chatApp, origin: self.location.origin });
+        if (plan.client) {
             try {
-                const navigated = await sameOrigin.navigate(target.url);
-                if (navigated) return navigated.focus();
+                // Focus first: a window that cannot come forward must not switch conversation unseen.
+                await plan.client.focus();
+                plan.client.postMessage({ type: 'crm:push-open', target });
+                return undefined;
             } catch (e) {
-                // Uncontrolled windows cannot be navigated; open a new one instead.
+                return self.clients.openWindow(pushOpenUrl(target, chatApp.installed));
             }
         }
-        return self.clients.openWindow(target.url);
+        return self.clients.openWindow(plan.url);
     })());
 });
 
@@ -812,6 +877,10 @@ self.addEventListener('notificationclick', (event) => {
 self.addEventListener('message', (event) => {
     if (event.data && event.data.type === 'SKIP_WAITING') {
         self.skipWaiting();
+    }
+
+    if (event.data && event.data.type === 'crm:chat-app-window' && event.source) {
+        event.waitUntil(rememberChatAppWindow(event.source.id).catch(() => {}));
     }
 
     if (event.data && event.data.type === 'CLEAR_PRIVATE_CACHES') {

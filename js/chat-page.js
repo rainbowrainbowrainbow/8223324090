@@ -1423,7 +1423,7 @@
         _chatBootStep('ws:start');
 
         // Load channels and messages
-        var chatLoaded = _init().then(_renderMyStatus).catch(_handleChatInitError);
+        var chatLoaded = _init().then(function () { _renderMyStatus(); _renderHeaderStatus(_currentChannel); }).catch(_handleChatInitError);
         // Saved messages from an earlier visit go once the chat can send again.
         Promise.all([chatLoaded, _loadChatFeatures()]).then(function () {
             if (!_chatActionError) _drainOutbox();
@@ -2084,7 +2084,6 @@
     if (_newChannelName) {
         _newChannelName.addEventListener('keydown', function (e) {
             if (e.key === 'Enter') _newChannelCreate.click();
-            if (e.key === 'Escape') _newChannelOverlay.style.display = 'none';
         });
     }
 
@@ -2179,7 +2178,17 @@
     function _renderMyStatus() {
         var indicator = document.getElementById('chatMyStatus');
         if (!indicator || !_currentUserId) return;
-        indicator.textContent = _chatUserStatus(_currentUserId) || 'Встановити статус';
+        var status = _chatUserStatus(_currentUserId);
+        indicator.textContent = status || 'Статус не встановлено';
+        var button = document.getElementById('chatStatusBtn');
+        if (button) {
+            var me = (_chatUsers || []).find(function (u) { return String(u.id) === String(_currentUserId); });
+            button.innerHTML = renderPersonAvatar(me && me.avatarUrl, me && (me.displayName || me.username));
+            button.setAttribute('aria-label', status ? 'Ваш статус: ' + status + '. Змінити' : 'Встановити свій статус');
+        }
+        document.querySelectorAll('#chatStatusPicker [role="menuitemradio"]').forEach(function (option) {
+            option.setAttribute('aria-checked', String(option.textContent.trim() === status));
+        });
     }
 
     function _roleLabel(role) {
@@ -2264,6 +2273,11 @@
     var _chatPanelState = { active: null };
     var _closeChatMoreMenu = function () { return false; };
     var _panelOpener = null;
+    // Safari does not focus a clicked button, so document.activeElement alone does not name the opener.
+    var _lastPressed = null;
+    document.addEventListener('click', function (e) {
+        _lastPressed = e.target.closest ? e.target.closest('button, a[href], [role="button"]') : null;
+    }, true);
 
     function _closeAllChatPanels() {
         _chatPanelState.active = null;
@@ -2281,7 +2295,8 @@
         _chatPanelState.active = panelName;
         var infoPanelEl = document.getElementById('chatInfoPanel');
         var focused = document.activeElement;
-        if (focused && focused !== document.body && !(infoPanelEl && infoPanelEl.contains(focused))) {
+        if (!focused || focused === document.body) focused = _lastPressed;
+        if (focused && !(infoPanelEl && infoPanelEl.contains(focused))) {
             _panelOpener = focused;
         }
         var closeEl = document.getElementById('chatInfoPanelClose');
@@ -2304,6 +2319,11 @@
         var opener = _panelOpener;
         _panelOpener = null;
         _closeAllChatPanels();
+        _focusOpener(opener);
+    }
+
+    // On a phone the button itself may live inside «Ще».
+    function _focusOpener(opener) {
         if (opener && opener.isConnected && opener.getClientRects().length) {
             opener.focus();
         } else {
@@ -3547,118 +3567,217 @@
     var _searchMsgInput = document.getElementById('chatSearchMsgInput');
     var _searchMsgClose = document.getElementById('chatSearchMsgClose');
     var _searchMsgCount = document.getElementById('chatSearchMsgCount');
+    var _searchResults = document.getElementById('chatSearchResults');
+    var SEARCH_MIN_LENGTH = 2;
+    var SEARCH_SERVER_LIMIT = 50;
+    // Every new question makes the answers to the previous ones stale.
+    var _searchRequest = 0;
+    // false: only this conversation; true: every chat the person can read, asked for explicitly.
+    var _searchEverywhere = false;
 
     if (_searchMsgBtn) {
         _searchMsgBtn.addEventListener('click', function () {
             if (!_currentChannel) return;
-            var isOpen = _searchBar.style.display !== 'none';
-            if (isOpen) {
-                _closeSearchBar();
+            if (_searchIsOpen()) {
+                _closeSearchBar(true);
             } else {
                 _searchBar.style.display = 'flex';
                 _searchMsgBtn.classList.add('active');
+                _searchMsgBtn.setAttribute('aria-expanded', 'true');
                 _searchMsgInput.focus();
             }
         });
     }
     if (_searchMsgClose) {
-        _searchMsgClose.addEventListener('click', _closeSearchBar);
+        _searchMsgClose.addEventListener('click', function () { _closeSearchBar(true); });
     }
     if (_searchMsgInput) {
-        _searchMsgInput.addEventListener('input', _debounce(function () {
-            _searchMessages(this.value.trim());
-        }, 250));
+        var _searchSoon = _debounce(function () { if (_searchIsOpen()) _searchMessages(); }, 300);
+        _searchMsgInput.addEventListener('input', function () {
+            _searchRequest++;
+            _searchSoon();
+        });
         _searchMsgInput.addEventListener('keydown', function (e) {
-            if (e.key === 'Escape') _closeSearchBar();
+            if (e.key === 'Enter' && !e.isComposing) {
+                e.preventDefault();
+                _searchMessages();
+            }
+        });
+        // A chosen result hides the list; coming back to the field shows it again.
+        _searchMsgInput.addEventListener('click', function () {
+            if (_searchResults && _searchResults.childElementCount) _searchResults.hidden = false;
         });
     }
 
-    function _closeSearchBar() {
-        if (_searchBar) _searchBar.style.display = 'none';
-        if (_searchMsgBtn) _searchMsgBtn.classList.remove('active');
+    function _searchIsOpen() {
+        return Boolean(_searchBar && _searchBar.style.display !== 'none');
+    }
+
+    function _closeSearchBar(returnFocus) {
+        if (!_searchIsOpen()) return false;
+        _searchRequest++;
+        _searchEverywhere = false;
+        _searchBar.style.display = 'none';
+        if (_searchMsgBtn) {
+            _searchMsgBtn.classList.remove('active');
+            _searchMsgBtn.setAttribute('aria-expanded', 'false');
+        }
         if (_searchMsgInput) _searchMsgInput.value = '';
-        if (_searchMsgCount) _searchMsgCount.textContent = '';
-        // Remove highlights
-        document.querySelectorAll('.chat-message.search-highlight').forEach(function (el) {
-            el.classList.remove('search-highlight');
-        });
+        _clearSearchResults();
+        if (returnFocus) _focusOpener(_searchMsgBtn);
+        return true;
     }
 
-    var _searchDebounce = null;
-    function _searchMessages(query) {
-        // Remove previous highlights
-        document.querySelectorAll('.chat-message.search-highlight').forEach(function (el) {
-            el.classList.remove('search-highlight');
-        });
-        if (!query) {
-            if (_searchMsgCount) _searchMsgCount.textContent = '';
-            // Remove global search results
-            var globalResults = document.getElementById('chatSearchResults');
-            if (globalResults) globalResults.remove();
+    function _clearSearchResults() {
+        if (_searchMsgCount) _searchMsgCount.textContent = '';
+        if (!_searchResults) return;
+        _searchResults.hidden = true;
+        _searchResults.innerHTML = '';
+    }
+
+    function _searchAction(label, onClick) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'chat-search-action';
+        btn.textContent = label;
+        btn.addEventListener('click', onClick);
+        return btn;
+    }
+
+    // status: one line that screen readers announce; hits: found messages, if any.
+    function _renderSearchResults(status, hits, query, failed) {
+        if (!_searchResults) return;
+        var line = _searchResults.querySelector('.chat-search-status');
+        if (!line) {
+            line = document.createElement('p');
+            line.className = 'chat-search-status';
+            line.setAttribute('role', 'status');
+            _searchResults.appendChild(line);
+        }
+        while (line.nextSibling) line.nextSibling.remove();
+        _searchResults.hidden = false;
+        _searchResults.scrollTop = 0;
+        line.textContent = status;
+
+        if (hits && hits.length) {
+            var list = document.createElement('ul');
+            list.className = 'chat-search-list';
+            hits.forEach(function (hit) {
+                var row = document.createElement('li');
+                row.appendChild(_createSearchHit(hit, query));
+                list.appendChild(row);
+            });
+            _searchResults.appendChild(list);
+        }
+        var actions = document.createElement('div');
+        actions.className = 'chat-search-actions';
+        if (failed) {
+            actions.appendChild(_searchAction('Повторити', function () {
+                _searchMsgInput.focus();
+                _searchMessages();
+            }));
+        }
+        actions.appendChild(_searchAction(_searchEverywhere ? 'Шукати лише в цій розмові' : 'Шукати в усіх моїх чатах', function () {
+            _searchEverywhere = !_searchEverywhere;
+            _searchMsgInput.focus();
+            _searchMessages();
+        }));
+        _searchResults.appendChild(actions);
+    }
+
+    // A long message is cut around the match, otherwise the match may not be seen at all.
+    function _searchExcerptHtml(content, query) {
+        var text = String(content || '').replace(/\s+/g, ' ');
+        var at = text.toLowerCase().indexOf(query.toLowerCase());
+        if (at < 0) return _esc(text.slice(0, 120));
+        var from = Math.max(0, at - 20);
+        return (from ? '…' : '') + _esc(text.slice(from, at)) +
+            '<mark>' + _esc(text.slice(at, at + query.length)) + '</mark>' +
+            _esc(text.slice(at + query.length, at + query.length + 100));
+    }
+
+    function _createSearchHit(hit, query) {
+        var meta = [hit.displayName || hit.username || '', _kyivShort(new Date(hit.createdAt))];
+        if (_searchEverywhere) {
+            var chat = _findChannel(hit.channelId);
+            meta.unshift((chat && chat.name) || hit.channelName || '');
+        }
+        if (hit.threadRootId) meta.push('відповідь у гілці');
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'chat-search-result-item';
+        btn.innerHTML = '<span class="chat-search-result-meta">' + _esc(meta.filter(Boolean).join(' · ')) + '</span>' +
+            '<span class="chat-search-result-text">' + _searchExcerptHtml(hit.content, query) + '</span>';
+        btn.addEventListener('click', function () { _openSearchHit(hit); });
+        return btn;
+    }
+
+    async function _openSearchHit(hit) {
+        var tell = function (text) { if (typeof showNotification === 'function') showNotification(text, 'error'); };
+        var stillHere = function () { return _currentChannel && String(_currentChannel.id) === String(hit.channelId); };
+        if (stillHere()) {
+            _searchResults.hidden = true;
+        } else {
+            var chat = _findChannel(hit.channelId);
+            if (!chat) { tell('Цей чат зараз недоступний'); return; }
+            _rememberPendingDialogOpen(chat.id);
+            await _selectChannel(chat);
+        }
+        if (!stillHere()) return;
+        // A reply in a thread is not in the main list: go to the message the thread belongs to.
+        var targetId = hit.threadRootId || hit.id;
+        var targetSeq = hit.threadRootId ? null : hit.seq;
+        var found = await _jumpToMessage(targetId, targetSeq);
+        // One jump reads a limited number of old pages; a very old hit needs several.
+        for (var round = 0; !found && round < 10 && stillHere() && _oldestSeq > 1; round++) {
+            var before = _oldestSeq;
+            found = await _jumpToMessage(targetId, targetSeq);
+            if (_oldestSeq === before) break;
+        }
+        if (!stillHere()) return;
+        var msgEl = found ? _bubbleById(targetId) : null;
+        if (!msgEl) {
+            tell('Не вдалося показати це повідомлення в історії');
+            if (_searchIsOpen()) { _searchResults.hidden = false; _searchMsgInput.focus(); }
             return;
         }
-
-        // Local highlight first
-        var q = query.toLowerCase();
-        var found = 0;
-        var firstMatch = null;
-        document.querySelectorAll('.chat-message').forEach(function (el) {
-            var content = (el.querySelector('.chat-bubble-content') || {}).textContent || '';
-            if (content.toLowerCase().includes(q)) {
-                el.classList.add('search-highlight');
-                found++;
-                if (!firstMatch) firstMatch = el;
-            }
-        });
-        if (_searchMsgCount) _searchMsgCount.textContent = found > 0 ? found + ' зн.' : '...';
-        if (firstMatch) firstMatch.scrollIntoView({ behavior: 'smooth', block: 'center' });
-
-        // Debounced server-side search for cross-channel results
-        clearTimeout(_searchDebounce);
-        _searchDebounce = setTimeout(function () {
-            _globalSearch(query);
-        }, 500);
+        if (hit.threadRootId) {
+            await _openThread(hit.threadRootId, msgEl);
+            return;
+        }
+        msgEl.tabIndex = -1;
+        msgEl.focus({ preventScroll: true });
     }
 
-    async function _globalSearch(query) {
-        if (query.length < 2) return;
-        try {
-            var results = await _api('GET', '/search?q=' + encodeURIComponent(query));
-            if (!results || results.length === 0) {
-                if (_searchMsgCount) _searchMsgCount.textContent = 'не знайдено';
-                return;
-            }
-            if (_searchMsgCount) _searchMsgCount.textContent = results.length + ' зн.';
-
-            // Show results in a dropdown
-            var existing = document.getElementById('chatSearchResults');
-            if (existing) existing.remove();
-
-            var panel = document.createElement('div');
-            panel.id = 'chatSearchResults';
-            panel.className = 'chat-search-results';
-            results.slice(0, 20).forEach(function (r) {
-                var item = document.createElement('div');
-                item.className = 'chat-search-result-item';
-                item.innerHTML = '<div class="chat-search-result-channel">#' + _esc(r.channelName || '') + '</div>' +
-                    '<div class="chat-search-result-user">' + _esc(r.displayName || r.username) + '</div>' +
-                    '<div class="chat-search-result-text">' + _esc((r.content || '').slice(0, 100)) + '</div>';
-                item.addEventListener('click', async function () {
-                    // Navigate to that channel
-                    var ch = _channels.find(function (c) { return c.id === r.channelId; });
-                    if (ch) {
-                        _rememberPendingDialogOpen(ch.id);
-                        await _selectChannel(ch);
-                    }
-                    panel.remove();
-                });
-                panel.appendChild(item);
-            });
-            var bar = document.getElementById('chatSearchBar');
-            if (bar) bar.parentNode.insertBefore(panel, bar.nextSibling);
-        } catch (err) {
-            console.error('[Chat] Global search error:', err);
+    async function _searchMessages() {
+        var query = _searchMsgInput.value.trim();
+        var request = ++_searchRequest;
+        if (!query || !_currentChannel) { _clearSearchResults(); return; }
+        if (_searchMsgCount) _searchMsgCount.textContent = '';
+        if (query.length < SEARCH_MIN_LENGTH) {
+            _renderSearchResults('Введіть щонайменше 2 символи.', null, query);
+            return;
         }
+        _renderSearchResults('Шукаємо…', null, query);
+        var hits;
+        try {
+            hits = await _api('GET', '/search?q=' + encodeURIComponent(query) +
+                (_searchEverywhere ? '' : '&channel_id=' + encodeURIComponent(_currentChannel.id)));
+        } catch (err) {
+            if (request !== _searchRequest) return;
+            console.error('[Chat] Search error:', err);
+            _renderSearchResults('Не вдалося виконати пошук. Перевірте зв’язок і повторіть.', null, query, true);
+            return;
+        }
+        if (request !== _searchRequest) return;
+        hits = Array.isArray(hits) ? hits : [];
+        var where = _searchEverywhere ? 'У всіх ваших чатах' : 'У цій розмові';
+        var full = hits.length >= SEARCH_SERVER_LIMIT;
+        if (_searchMsgCount) _searchMsgCount.textContent = hits.length ? hits.length + (full ? '+' : '') : '';
+        var status = where + ' нічого не знайдено.';
+        if (full) status = where + ': показано ' + SEARCH_SERVER_LIMIT + ' найновіших збігів. Уточніть запит, щоб знайти давніші.';
+        else if (hits.length) status = where + ': ' + hits.length + ' ' + _pluralize(hits.length, 'збіг', 'збіги', 'збігів') + '.';
+        _renderSearchResults(status, hits, query);
     }
 
     // Channel info panel button
@@ -3978,14 +4097,6 @@
         if (document.visibilityState === 'visible' && Date.now() - _lastCatchUpAt > CATCH_UP_MIN_GAP_MS) _catchUp();
     });
 
-    // Keyboard shortcut: Escape
-    document.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape') {
-            if (_sidebar) _sidebar.classList.remove('open');
-            if (_overlay) _overlay.classList.remove('visible');
-        }
-    });
-
     // Init
     if (window.__EVENT_GENIX_CHAT_RENDER_TEST__) {
         window.__chatRenderSafetyHooks = Object.freeze({
@@ -4022,6 +4133,7 @@
             receive: Object.freeze({
                 setChannels: function (list) { _channels = list; },
                 channels: function () { return _channels; },
+                setUsers: function (list) { _chatUsers = list; },
                 currentChannel: function () { return _currentChannel; },
                 selectChannel: _selectChannel,
                 handleChatEvent: _handleChatEvent,
@@ -4059,9 +4171,8 @@
 
     function _closeChatTransientPanels() {
         var closed = false;
-        var statusPicker = document.getElementById('chatStatusPicker');
         var soundPanel = document.getElementById('soundSettingsPanel');
-        if (_isElementVisible(statusPicker)) closed = _setElementDisplay(statusPicker, false) || closed;
+        if (_closeStatusPicker(false)) closed = true;
         if (_closeWallpaperPicker()) closed = true;
         if (soundPanel && !soundPanel.classList.contains('hidden')) {
             soundPanel.classList.add('hidden');
@@ -4075,51 +4186,67 @@
         return closed;
     }
 
-    function _closeChatModalOverlays() {
-        var closed = false;
-        ['chatNewChannelOverlay', 'chatDmOverlay', 'chatAddMemberOverlay', 'chatForwardOverlay'].forEach(function (id) {
-            var overlay = document.getElementById(id);
-            if (_isElementVisible(overlay)) closed = _setElementDisplay(overlay, false) || closed;
-        });
-        return closed;
+    // Own status: the avatar above the chat list opens the menu.
+    var _statusBtn = document.getElementById('chatStatusBtn');
+    var _statusPicker = document.getElementById('chatStatusPicker');
+
+    function _statusItems() {
+        return Array.prototype.slice.call(_statusPicker.querySelectorAll('.chat-status-option'));
     }
 
-    // v33.7.0: Status picker
-    var _statusBtn = document.getElementById('chatStatusBtn');
-    if (_statusBtn) {
-        _statusBtn.addEventListener('click', function(e) {
+    function _closeStatusPicker(returnFocus) {
+        if (!_isElementVisible(_statusPicker)) return false;
+        _setElementDisplay(_statusPicker, false);
+        if (_statusBtn) _statusBtn.setAttribute('aria-expanded', 'false');
+        if (returnFocus) _focusOpener(_statusBtn);
+        return true;
+    }
+
+    function _openStatusPicker(last) {
+        _statusPicker.style.display = 'grid';
+        _keepPopupInView(_statusPicker, { shrink: true });
+        _statusBtn.setAttribute('aria-expanded', 'true');
+        var list = _statusItems();
+        var current = list.find(function (item) { return item.getAttribute('aria-checked') === 'true'; });
+        (last ? list[list.length - 1] : current || list[0]).focus();
+    }
+
+    if (_statusBtn && _statusPicker) {
+        _statusBtn.addEventListener('click', function (e) {
             e.stopPropagation();
-            var picker = document.getElementById('chatStatusPicker');
-            if (!picker) return;
-            var open = picker.style.display === 'none';
-            picker.style.display = open ? 'block' : 'none';
-            if (open) _keepPopupInView(picker, { shrink: true });
-            _statusBtn.setAttribute('aria-expanded', String(open));
+            if (!_closeStatusPicker(true)) _openStatusPicker();
+        });
+        _statusBtn.addEventListener('keydown', function (e) {
+            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+            e.preventDefault();
+            _openStatusPicker(e.key === 'ArrowUp');
+        });
+        _statusPicker.addEventListener('keydown', function (e) {
+            // Focus goes back to the avatar first, so Tab continues from there.
+            if (e.key === 'Tab') { _closeStatusPicker(true); return; }
+            var list = _statusItems();
+            var idx = list.indexOf(document.activeElement);
+            var next = { ArrowDown: idx + 1, ArrowUp: idx - 1 + list.length, Home: 0, End: list.length - 1 }[e.key];
+            if (next === undefined) return;
+            e.preventDefault();
+            list[next % list.length].focus();
+        });
+        document.addEventListener('click', function (e) {
+            if (!_statusPicker.contains(e.target)) _closeStatusPicker(false);
         });
     }
     window._setUserStatus = async function(emoji, text) {
         try {
             await _api('PATCH', '/users/me/status', { status: text || null, emoji: emoji || null, until: null });
-            var picker = document.getElementById('chatStatusPicker');
-            if (picker) picker.style.display = 'none';
             var me = (_chatUsers || []).find(function (u) { return String(u.id) === String(_currentUserId); });
             if (me) { me.chatStatus = text || null; me.chatStatusEmoji = emoji || null; }
-            var indicator = document.getElementById('chatMyStatus');
-            if (indicator) indicator.textContent = _plainStatusText(text) || 'Встановити статус';
-            if (_statusBtn) _statusBtn.setAttribute('aria-expanded', 'false');
+            _renderMyStatus();
+            _closeStatusPicker(true);
             if (typeof showNotification === 'function') showNotification(text ? ('Статус: ' + text) : 'Статус очищено', 'success');
         } catch (e) {
             if (typeof showNotification === 'function') showNotification('Помилка: ' + e.message, 'error');
         }
     };
-
-    document.addEventListener('click', function (e) {
-        var statusArea = document.querySelector('.chat-status-area');
-        if (!(statusArea && statusArea.contains(e.target))) {
-            var picker = document.getElementById('chatStatusPicker');
-            if (_isElementVisible(picker)) _setElementDisplay(picker, false);
-        }
-    });
 
     // v33.12.0: Info panel tabs (members/pinned/notes)
     window._switchInfoTab = function(tabName) {
@@ -4398,6 +4525,7 @@
             '<div class="chat-channel-info">' +
                 '<div class="chat-channel-name-row">' +
                     '<div class="chat-channel-name">' + _esc(ch.name) + '</div>' +
+                    (isDm && ch.dmOtherUserId ? '<span class="chat-peer-status" data-user-id="' + _esc(String(ch.dmOtherUserId)) + '">' + _esc(_chatUserStatus(ch.dmOtherUserId)) + '</span>' : '') +
                     (ch.muted ? '<span class="chat-channel-muted-icon" title="Сповіщення вимкнено" aria-label="Сповіщення вимкнено"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M13.73 21a2 2 0 0 1-3.46 0"/><path d="M18.63 13A17.9 17.9 0 0 1 18 8"/><path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14"/><path d="M18 8a6 6 0 0 0-9.33-5"/><line x1="1" y1="1" x2="23" y2="23"/></svg></span>' : '') +
                     (timeStr ? '<span class="chat-channel-time">' + timeStr + '</span>' : '') +
                 '</div>' +
@@ -4421,9 +4549,16 @@
     function _dmPresenceText(channel) {
         var otherId = channel && channel.dmOtherUserId != null ? String(channel.dmOtherUserId) : '';
         if (!otherId) return '';
-        var status = _chatUserStatus(otherId);
-        var online = Boolean(_onlineUsers[otherId]);
-        return (online ? 'у мережі' : '') + (online && status ? ' · ' : '') + status;
+        return _onlineUsers[otherId] ? 'у мережі' : '';
+    }
+
+    // The person's own status stands beside the name; the line below the name is presence only.
+    function _renderHeaderStatus(channel) {
+        var el = document.getElementById('chatHeaderStatus');
+        if (!el) return;
+        var otherId = channel && channel.isDm && channel.dmOtherUserId != null ? String(channel.dmOtherUserId) : '';
+        if (otherId) el.dataset.userId = otherId; else delete el.dataset.userId;
+        el.textContent = otherId ? _chatUserStatus(otherId) : '';
     }
 
     function _setHeaderDescText(text, title) {
@@ -4447,6 +4582,7 @@
             nameEl.textContent = channel.name || '';
             nameEl.title = channel.name || '';
         }
+        _renderHeaderStatus(channel);
         var isCurrent = function () {
             return request === _headerRequest && _currentChannel && String(_currentChannel.id) === String(channel.id);
         };
@@ -4456,8 +4592,7 @@
             if (otherId != null && !_onlineUsers[String(otherId)]) {
                 _api('GET', '/users/' + otherId + '/profile').then(function (profile) {
                     if (!isCurrent() || !profile || !profile.lastSeenAt || _onlineUsers[String(otherId)]) return;
-                    var status = _chatUserStatus(otherId);
-                    _setHeaderDescText(_formatLastSeen(profile.lastSeenAt) + (status ? ' · ' + status : ''));
+                    _setHeaderDescText(_formatLastSeen(profile.lastSeenAt));
                 }).catch(function () { /* presence is optional */ });
             }
             return;
@@ -4490,6 +4625,7 @@
         _resetNewMessagesPill();
         _resetChannelSubstitutions(channel);
         _closeThreadPanel();
+        _closeSearchBar(false);
         _composerRestore();
         _voicePaint();
         try {
@@ -4632,7 +4768,7 @@
                 tone: 'neutral',
                 kicker: _currentChannel ? _currentChannel.name : '',
                 title: 'Повідомлень ще немає',
-                text: 'Напишіть перше повідомлення в цьому каналі.'
+                text: _currentChannel && _currentChannel.isDm ? 'Напишіть перше повідомлення' : 'Напишіть перше повідомлення в цьому каналі.'
             });
             _showOutboxForChannel();
             return;
@@ -8866,37 +9002,164 @@
         });
     }
 
-    // Escape closes panels
-    document.addEventListener('keydown', function (e) {
-        if (e.key !== 'Escape') return;
-        if (_closeChatModalOverlays()) return;
-        if (_closeChatMoreMenu(true)) return;
-        if (_closeChatTransientPanels()) return;
-        var lightbox = document.querySelector('.chat-lightbox-overlay');
-        if (lightbox) { lightbox.remove(); return; }
-        var threadPanel = document.getElementById('chatThreadPanel');
-        if (threadPanel && threadPanel.style.display !== 'none') {
-            var closeBtn = document.getElementById('chatThreadClose');
-            if (closeBtn) closeBtn.click();
-            return;
-        }
-        if (_chatPanelState && _chatPanelState.active) {
-            _closeChatPanelsFromUser();
-            return;
-        }
-        var infoPanel = document.getElementById('chatInfoPanel');
-        if (infoPanel && infoPanel.classList.contains('open')) {
-            var infCloseBtn = document.getElementById('chatInfoPanelClose');
-            if (infCloseBtn) infCloseBtn.click();
-            return;
-        }
-        var contextMenu = document.getElementById('chatContextMenu');
-        if (contextMenu && contextMenu.style.display !== 'none') {
-            contextMenu.style.display = 'none';
-            return;
-        }
-        if (_closeComposerPickers()) return;
-    });
+    // Escape and Back close the panel opened last and give the focus back to what opened it.
+    // The unfinished message is never touched here.
+    function _removableLayer(name, selector, focusBack) {
+        return {
+            name: name,
+            isOpen: function () { return Boolean(document.querySelector(selector)); },
+            close: function () {
+                document.querySelectorAll(selector).forEach(function (el) { el.remove(); });
+                focusBack();
+            }
+        };
+    }
+
+    function _overlayLayer(id, focusBack) {
+        return {
+            name: id,
+            isOpen: function () { return _isElementVisible(document.getElementById(id)); },
+            close: function () {
+                _setElementDisplay(document.getElementById(id), false);
+                focusBack();
+            }
+        };
+    }
+
+    function _focusContextMessage() {
+        var el = _contextMsg && _contextMsg.el;
+        if (!el || !el.isConnected) return;
+        if (!el.hasAttribute('tabindex')) el.tabIndex = -1;
+        el.focus({ preventScroll: true });
+    }
+
+    function _focusInput() {
+        document.getElementById('chatInput')?.focus();
+    }
+
+    function _toOpener(id) {
+        return function () { _focusOpener(document.getElementById(id)); };
+    }
+
+    function _createChatLayers() {
+        var soundPanel = document.getElementById('soundSettingsPanel');
+        var mentionPopup = document.getElementById('chatMentionPopup');
+        var moreMenu = document.getElementById('chatMoreMenu');
+        return window.ChatLayers.create({
+            window: window,
+            layers: [
+                { name: 'search', isOpen: _searchIsOpen, close: function () { _closeSearchBar(true); } },
+                {
+                    name: 'thread',
+                    isOpen: function () { return _isElementVisible(document.getElementById('chatThreadPanel')); },
+                    close: _returnFromThread
+                },
+                {
+                    name: 'panel',
+                    isOpen: function () { return Boolean(document.querySelector('#chatInfoPanel.open')); },
+                    close: _closeChatPanelsFromUser
+                },
+                {
+                    name: 'chat-list',
+                    isOpen: function () { return Boolean(_sidebar && _sidebar.classList.contains('open')); },
+                    close: function () {
+                        _sidebar.classList.remove('open');
+                        if (_overlay) _overlay.classList.remove('visible');
+                        _focusOpener(_toggleBtn);
+                    }
+                },
+                {
+                    name: 'mentions',
+                    isOpen: function () { return Boolean(mentionPopup && mentionPopup.classList.contains('visible')); },
+                    close: _closeMentionPopup
+                },
+                {
+                    name: 'templates',
+                    isOpen: function () { return _isElementVisible(_slashPopup); },
+                    close: _closeSlashPopup
+                },
+                {
+                    name: 'composer-picker',
+                    isOpen: function () {
+                        return _plusMenuIsOpen() || _emojiPanelOpen || _stickerPanelOpen || _gifPanelOpen ||
+                            Boolean(_mediaPicker && _mediaPicker.isOpen());
+                    },
+                    close: function () {
+                        if (_closePlusMenu(true)) return;
+                        var opener = _emojiPanelOpen ? _emojiToggle : _plusBtn;
+                        _closeComposerPickers();
+                        _focusOpener(opener);
+                    }
+                },
+                _removableLayer('schedule', '.chat-schedule-popup', _focusInput),
+                {
+                    name: 'sound',
+                    isOpen: function () { return Boolean(soundPanel && !soundPanel.classList.contains('hidden')); },
+                    close: function () {
+                        soundPanel.classList.add('hidden');
+                        _toOpener('soundToggleBtn')();
+                    }
+                },
+                {
+                    name: 'wallpaper',
+                    isOpen: function () { return Boolean(_wallpaperPopup); },
+                    close: function () {
+                        _closeWallpaperPicker();
+                        _focusOpener(_wallpaperBtn);
+                    }
+                },
+                {
+                    name: 'status',
+                    isOpen: function () { return _isElementVisible(_statusPicker); },
+                    close: function () { _closeStatusPicker(true); }
+                },
+                {
+                    name: 'more',
+                    isOpen: function () { return Boolean(moreMenu && !moreMenu.hidden); },
+                    close: function () { _closeChatMoreMenu(true); }
+                },
+                _overlayLayer('chatContextMenu', _focusContextMessage),
+                _removableLayer('reactions', '.chat-emoji-picker', _focusContextMessage),
+                _removableLayer('reminder', '#chatRemindPicker', _focusContextMessage),
+                _overlayLayer('chatNewChannelOverlay', _toOpener('chatNewChannel')),
+                _overlayLayer('chatDmOverlay', _toOpener('chatNewDm')),
+                _overlayLayer('chatAddMemberOverlay', _toOpener('chatInfoBtn')),
+                _overlayLayer('chatForwardOverlay', _focusContextMessage),
+                {
+                    name: 'photo',
+                    isOpen: function () { return Boolean(document.querySelector('.chat-lightbox-overlay')); },
+                    close: function () { window.ChatLightbox.close(); }
+                },
+                {
+                    // Shared dialogs from js/ui.js already answer Escape themselves.
+                    name: 'dialog',
+                    isOpen: function () { return Boolean(document.querySelector('.confirm-overlay:not(.confirm-exit)')); },
+                    close: function () {
+                        document.querySelector('.confirm-overlay:not(.confirm-exit)')
+                            .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+                    }
+                }
+            ]
+        });
+    }
+
+    if (window.ChatLayers) {
+        var _chatLayers = _createChatLayers();
+        var _layersCheckPending = false;
+        new MutationObserver(function () {
+            if (_layersCheckPending) return;
+            _layersCheckPending = true;
+            // A panel replaced by another one in the same step is one change, not two.
+            setTimeout(function () { _layersCheckPending = false; _chatLayers.sync(); }, 0);
+        }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
+        _chatLayers.sync();
+
+        document.addEventListener('keydown', function (e) {
+            if (e.key !== 'Escape' || e.defaultPrevented) return;
+            if (document.querySelector('.confirm-overlay')) return;
+            if (_chatLayers.closeTop()) e.preventDefault();
+        });
+    }
 
     // Add aria-labels to header buttons
     ['chatSearchMsgBtn', 'chatProfileBtn', 'chatPinBtn', 'chatMuteBtn', 'chatWallpaperBtn', 'chatSettingsBtn', 'chatInfoBtn', 'soundToggleBtn'].forEach(function (id) {

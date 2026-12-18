@@ -2784,6 +2784,12 @@ body.dark-mode .chat-dialog-hint {
     left: 8px;
 }
 
+/* An unsent message has its own buttons (retry, discard); nobody else can see it to react or reply. */
+.chat-message.is-pending:hover .chat-msg-actions,
+.chat-message.is-failed:hover .chat-msg-actions {
+    display: none;
+}
+
 .chat-msg-action-btn {
     width: 30px;
     height: 30px;

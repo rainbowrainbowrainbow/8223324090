@@ -65,3 +65,13 @@ test('a pop-up wider than the screen is narrowed instead of running past the rig
     assert.equal(move.maxWidth, 304);
     assert.equal(10 + move.dx, 8);
 });
+
+test('hover buttons do not slide down over a message whose top is scrolled away', () => {
+    assert.equal(fit(box(100, -14, 180, 36), screen, { maxDrop: 30 }).dy, 22);
+    assert.equal(fit(box(100, -200, 180, 36), screen, { maxDrop: 30 }).dy, 30);
+});
+
+test('an unsent message keeps its own buttons free of the hover buttons', () => {
+    const css = fs.readFileSync(path.join(__dirname, '..', 'css', 'chat.css'), 'utf8').replace(/\r\n/g, '\n');
+    assert.match(css, /\.chat-message\.is-failed:hover \.chat-msg-actions \{\n\s+display: none;/);
+});

@@ -62,7 +62,10 @@
         // The left and top edges win when the pop-up cannot fit at all.
         var left = Math.max(bounds.left, Math.min(rect.left, bounds.right - width));
         top = Math.max(bounds.top, Math.min(top, bounds.bottom - height));
-        return { dx: Math.round(left - rect.left), dy: top - rect.top, maxHeight: maxHeight, maxWidth: maxWidth };
+        var dy = top - rect.top;
+        // Hover buttons follow a scrolled-off message only a little, or they would cover what is inside it.
+        if (typeof opts.maxDrop === 'number') dy = Math.min(dy, opts.maxDrop);
+        return { dx: Math.round(left - rect.left), dy: dy, maxHeight: maxHeight, maxWidth: maxWidth };
     }
 
     function visibleBounds(el, gap) {
@@ -117,7 +120,7 @@
         // `docked` panels span the whole chat, so they may touch its side edges.
         var gap = opts.docked ? 0 : GAP;
         var flip = opts.flip ? opts.flip.getBoundingClientRect() : null;
-        var move = fit(rect, visibleBounds(el, gap), { flip: flip, shrink: opts.shrink });
+        var move = fit(rect, visibleBounds(el, gap), { flip: flip, shrink: opts.shrink, maxDrop: opts.maxDrop });
         if (move.maxWidth !== null) {
             // Narrower means taller: size the width first, then look at the height again.
             el.style.boxSizing = 'border-box';

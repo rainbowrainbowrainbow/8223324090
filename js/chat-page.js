@@ -8771,7 +8771,7 @@
         _messagesEl.addEventListener('mouseover', function (e) {
             var message = e.target && e.target.closest ? e.target.closest('.chat-message') : null;
             if (!message || message.contains(e.relatedTarget)) return;
-            _keepPopupInView(message.querySelector('.chat-msg-actions'));
+            _keepPopupInView(message.querySelector('.chat-msg-actions'), { maxDrop: 30 });
         });
     }
 

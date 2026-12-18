@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.86.13",
+  "version": "0.86.14",
   "eventGenix": {
-    "releaseLabel": "Genix Чат, сповіщення на iPhone, звуки, голосові, права каналів"
+    "releaseLabel": "Графік: друга професія в рядку, кнопка плюс"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

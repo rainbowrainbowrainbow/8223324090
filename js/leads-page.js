@@ -763,15 +763,19 @@ function initLeadBusinessContext(user) {
 // «Беру»: the server picks one owner; the button shows on every unassigned lead row.
 const leadTakeInFlight = new Set();
 
-function leadTakeButtonHtml(lead, name) {
+function leadTakeButtonHtml(lead, name, { variant = 'table' } = {}) {
     if (lead.assigned_to || lead.archived_at) return '';
-    return `<button type="button" class="btn-type" data-lead-take="${Number(lead.id)}" aria-label="${escapeHtml(`Беру: ${name}`)}">Беру</button>`;
+    const cls = variant === 'kanban' ? 'kanban-action-btn kanban-take-btn' : 'btn-type';
+    return `<button type="button" class="${cls}" data-lead-take="${Number(lead.id)}" aria-label="${escapeHtml(`Беру: ${name}`)}">Беру</button>`;
 }
 
 async function takeLeadFromBoard(leadId, button) {
     if (leadTakeInFlight.has(leadId)) return;
     leadTakeInFlight.add(leadId);
-    if (button) button.disabled = true;
+    if (button) {
+        button.disabled = true;
+        button.setAttribute('aria-busy', 'true');
+    }
     try {
         const res = await apiFetch(`/api/leads/${leadId}/take`, { method: 'POST', body: JSON.stringify({}) });
         const data = res ? await res.json().catch(() => ({})) : {};
@@ -4261,6 +4265,7 @@ function renderKanbanCard(l) {
                 ${leadReturnChipHtml(l)}
                 <div class="kanban-card-actions" data-kanban-actions onclick="event.stopPropagation()" onpointerdown="event.stopPropagation()">
                     ${phoneHref ? `<a class="kanban-action-btn" href="${escapeHtml(phoneHref)}" aria-label="Зателефонувати: ${escapeHtml(name)}">📞</a>` : ''}
+                    ${leadTakeButtonHtml(l, name, { variant: 'kanban' })}
                     ${renderLeadBookingConversionButton(l)}
                     <button class="kanban-action-btn" type="button" data-lead-view-action="true" onclick="event.stopPropagation(); openLeadDetails(${l.id})" aria-label="Дані ліда: ${escapeHtml(name)}">✎</button>
                     ${leadMoveButtonHtml(l, { variant: 'kanban' })}

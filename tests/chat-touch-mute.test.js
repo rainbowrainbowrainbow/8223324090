@@ -9,6 +9,8 @@ const chatPage = fs.readFileSync(path.join(ROOT, 'js/chat-page.js'), 'utf8');
 const wsSource = fs.readFileSync(path.join(ROOT, 'js/ws.js'), 'utf8');
 const chatRoute = fs.readFileSync(path.join(ROOT, 'routes/chat.js'), 'utf8');
 const chatService = fs.readFileSync(path.join(ROOT, 'services/chatService.js'), 'utf8');
+// Push delivery moved out of routes/chat.js into services/chatPush.js (d30f3594d).
+const chatPush = fs.readFileSync(path.join(ROOT, 'services/chatPush.js'), 'utf8');
 
 describe('own messages reach the author\'s other devices', () => {
     it('text, upload and ephemeral chat:message broadcasts no longer exclude the author', () => {
@@ -31,7 +33,8 @@ describe('channel mute', () => {
 
     it('silences sounds and push for muted channels', () => {
         assert.match(chatPage, /if \(target && target\.muted\) return false;/);
-        assert.match(chatRoute, /ccm\.muted IS NOT TRUE/);
+        assert.match(chatPush, /ccm\.muted IS NOT TRUE/);
+        assert.match(chatRoute, /require\('\.\.\/services\/chatPush'\)/);
     });
 });
 

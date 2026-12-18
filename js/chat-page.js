@@ -3885,6 +3885,7 @@
             ]);
             _channels = results[0] || [];
             _chatUsers = results[1] || [];
+            _scheduleHistorySave();
             _setChatActionError(null);
             _chatBootStep('channels:loaded', { channels: _channels.length, users: _chatUsers.length });
 
@@ -7311,6 +7312,7 @@
         var jobs = [];
         try {
             jobs.push(cache.saveChannels(JSON.parse(JSON.stringify(_channels || []))));
+            if (_chatUsers && _chatUsers.length) jobs.push(cache.saveUsers(_chatUsers));
             if (_currentChannel && _historyMessages.length) {
                 jobs.push(cache.saveMessages(_currentChannel.id, JSON.parse(JSON.stringify(_historyMessages))));
             }
@@ -7329,6 +7331,10 @@
         if (!saved || !saved.channels.length) return false;
         _showingCachedHistory = true;
         _channels = saved.channels;
+        try {
+            var savedUsers = await cache.loadUsers();
+            if (savedUsers && !(_chatUsers && _chatUsers.length)) _chatUsers = savedUsers.users;
+        } catch (_) { /* names fall back to channel titles */ }
         _setChatActionError(null);
         _renderChannels();
         var target = _resolveInitialChannelTarget(_channels);

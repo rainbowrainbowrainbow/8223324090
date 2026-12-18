@@ -862,9 +862,22 @@
         document.documentElement.style.setProperty('--chat-header-height', top + 'px');
     }
 
+    // The keyboard makes the message list shorter: whoever was reading the end keeps seeing the end.
+    function _keepLatestMessageInView() {
+        var list = document.getElementById('chatMessages');
+        if (!list || typeof ResizeObserver !== 'function') return;
+        var height = list.clientHeight;
+        new ResizeObserver(function () {
+            var wasAtEnd = list.scrollHeight - list.scrollTop - height < NEAR_BOTTOM_PX;
+            if (list.clientHeight < height && wasAtEnd) list.scrollTop = list.scrollHeight;
+            height = list.clientHeight;
+        }).observe(list);
+    }
+
     function _watchChatViewportOffset() {
         _syncChatViewportOffset();
-        window.addEventListener('resize', _syncChatViewportOffset, { passive: true });
+        window.ViewportFrame.onChange(_syncChatViewportOffset);
+        _keepLatestMessageInView();
         var header = document.querySelector('.header');
         if (header && typeof ResizeObserver === 'function') {
             new ResizeObserver(_syncChatViewportOffset).observe(header);
@@ -6183,6 +6196,7 @@
     }
 
     async function _startVoiceRecording() {
+        window.ViewportFrame.captureStarting();
         try {
             var stream = await navigator.mediaDevices.getUserMedia({ audio: true });
             _mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm' });
@@ -6208,6 +6222,7 @@
             console.error('[Chat] Mic access error:', err);
             showNotification('Немає доступу до мікрофону', 'error');
         }
+        window.ViewportFrame.refresh();
     }
 
     function _cancelVoiceRecording() {
@@ -6221,6 +6236,7 @@
         if (_voiceRecording) _voiceRecording.style.display = 'none';
         if (_voiceBtn) _voiceBtn.style.display = '';
         if (_sendBtn) _sendBtn.style.display = '';
+        window.ViewportFrame.captureEnded();
     }
 
     function _sendVoiceMessage() {
@@ -6232,6 +6248,7 @@
             if (_voiceRecording) _voiceRecording.style.display = 'none';
             if (_voiceBtn) _voiceBtn.style.display = '';
             if (_sendBtn) _sendBtn.style.display = '';
+            window.ViewportFrame.captureEnded();
 
             var blob = new Blob(_audioChunks, { type: 'audio/webm' });
             var duration = Math.floor((Date.now() - _voiceStart) / 1000);

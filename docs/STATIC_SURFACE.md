@@ -47,6 +47,7 @@ and focused tests in the same pack.
 | `guardian-ops.html` | `/guardian-ops` | guardian | canonical-page | Guardian operations console. |
 | `hr.html` | `/hr` | hr | canonical-page | HR operations page. |
 | `index.html` | `/` | timeline | root-shell | Main CRM shell and final non-API fallback. |
+| `install.html` | `/install` | chat | public-page | Public steps for adding the Genix Chat app to a phone. No auth scripts, API calls, or internal data. |
 | `invite.html` | `/invite` | invite | public-page | Invite/onboarding page. |
 | `leads.html` | `/sales-funnel` | leads | canonical-page | `/leads` redirects to `/sales-funnel`. |
 | `omni.html` | `/omni` | omnichannel | canonical-page | Omnichannel inbox page. |
@@ -99,7 +100,7 @@ still require the current JWT and capabilities. The upload feature is default-of
 
 Static root files are not all equivalent:
 
-- Public root pages: `invite.html` at `/invite`, `privacy-policy.html` at
+- Public root pages: `install.html` at `/install`, `invite.html` at `/invite`, `privacy-policy.html` at
   `/privacy-policy.html`, `terms-of-service.html` at `/terms-of-service.html`,
   and `data-deletion.html` at `/data-deletion.html`.
 - CRM exchange shell: `secret-santa.html` at `/secret-santa.html`. All exchange data uses authenticated CRM routes.

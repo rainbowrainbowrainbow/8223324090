@@ -8,7 +8,11 @@
     <meta name="description" content="Event Genix CRM — командний чат">
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
-    <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
+    <link rel="apple-touch-icon" href="/images/brand/genix-chat-180.png?v=chat-01" sizes="180x180">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Genix Чат">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
     <link rel="stylesheet" href="css/base.css?v=0.86.12">
     <link rel="stylesheet" href="css/layout.css?v=0.86.12">
     <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.12">
@@ -24,7 +28,8 @@
     <style>
         .main-content { padding: 0 !important; max-width: none !important; }
     </style>
-    <link rel="manifest" href="/manifest.json">
+    <link rel="manifest" href="/chat-manifest.json">
+    <script src="js/chat-app-mode.js?v=0.86.12"></script>
 </head>
 <body data-page-group="crm">
     <script>
@@ -198,6 +203,7 @@
                                 </button>
                                 <div class="chat-more-menu" id="chatMoreMenu" role="menu" aria-label="Ще" hidden>
                                     <button type="button" role="menuitem" data-chat-more-action="mute">Сповіщення</button>
+                                    <button type="button" role="menuitem" data-chat-more-action="push-check">Перевірити сповіщення</button>
                                     <button type="button" role="menuitem" data-chat-more-action="wallpaper">Фон чату</button>
                                     <button type="button" role="menuitem" data-chat-more-action="pins" data-kind-only="dm">Закріплені повідомлення</button>
                                     <button type="button" role="menuitem" data-chat-more-action="sound">Звуки</button>
@@ -509,6 +515,7 @@
     <script src="js/auth.js?v=0.86.12"></script>
     <script src="js/viewport-frame.js?v=0.86.12"></script>
     <script src="js/push-client.js?v=0.86.12" defer></script>
+    <script src="js/push-check.js?v=0.86.12" defer></script>
     <script src="js/install-hint.js?v=0.86.12" defer></script>
     <script src="js/components/sidebar.js?v=0.86.12"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>

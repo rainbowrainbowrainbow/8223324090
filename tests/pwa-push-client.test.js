@@ -70,6 +70,16 @@ describe('service worker push', () => {
         assert.deepEqual({ ...shown[0].options.data }, { kind: 'chat', channelId: 4, taskId: null });
     });
 
+    it('keeps a test notification apart from chat ones and opens the chat on tap', async () => {
+        const { api, listeners, shown } = loadServiceWorker();
+        await fire(listeners.push, {
+            data: { json: () => ({ v: 1, kind: 'test', title: 'Перевірка сповіщень', body: 'ok', tag: 'push-test' }) }
+        });
+        assert.equal(shown[0].title, 'Перевірка сповіщень');
+        assert.equal(shown[0].options.tag, 'push-test');
+        assert.equal(api.pushClickTarget(shown[0].options.data).url, '/chat.html');
+    });
+
     it('rebuilds the tap target from ids, never from a payload url', () => {
         const { api } = loadServiceWorker();
         const chat = api.pushClickTarget({ kind: 'chat', channelId: 12, url: 'https://evil.test' });

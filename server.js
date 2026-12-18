@@ -534,6 +534,11 @@ app.get('/invite', (req, res) => {
     res.sendFile(path.join(__dirname, 'invite.html'));
 });
 
+// Public, opens before login: how to add Genix Чат to a phone.
+app.get(['/install', '/install.html'], (req, res) => {
+    res.sendFile(path.join(__dirname, 'install.html'));
+});
+
 app.get('/privacy-policy.html', (req, res) => {
     res.sendFile(path.join(__dirname, 'privacy-policy.html'));
 });

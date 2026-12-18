@@ -350,6 +350,13 @@ const CSS_SURFACE = [
     { file: 'css/hr-team/card-docs.css', owner: 'hr-team', category: 'page-scoped', status: 'active',
         reason: 'Staff card Documents and History tabs (stream D owner).' },
     {
+        file: 'css/install.css',
+        owner: 'chat',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Public Genix Chat install page at /install.'
+    },
+    {
         file: 'css/layout.css',
         owner: 'shared-ui',
         category: 'shared-large',
@@ -655,7 +662,7 @@ const CSS_SURFACE = [
         owner: 'chat',
         category: 'page-scoped',
         status: 'active',
-        reason: 'PWA push-permission banner and install-the-app hint on the chat and profile pages.'
+        reason: 'PWA push-permission banner, install-the-app hint, and the reduced Genix Chat app menu.'
     },
     {
         file: 'css/responsive.css',

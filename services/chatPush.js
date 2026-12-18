@@ -9,12 +9,26 @@
  * user opens it and the server checks access again.
  */
 
+const crypto = require('node:crypto');
+
 const { createLogger } = require('../utils/logger');
 
 const log = createLogger('ChatPush');
 
 const CHAT_PUSH_TITLE = 'Нове повідомлення';
 const TASK_PUSH_TITLE = 'Нова задача';
+const TEST_PUSH_TITLE = 'Перевірка сповіщень';
+const TEST_PUSH_BODY = 'Сповіщення доходять до цього пристрою.';
+
+// The push service drops a message once TTL passes, so one hour lost everything sent while a phone was offline.
+// Apple: "To attempt to deliver the notification immediately, specify high"; the default may wait to save power.
+const PUSH_OPTIONS = Object.freeze({ TTL: 24 * 60 * 60, urgency: 'high', timeout: 10000 });
+const FAILURE_LOG_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const FAILURE_LOG_MAX_KEYS = 500;
+const TEST_PUSH_MIN_GAP_MS = 10 * 1000;
+const TEST_PUSH_WINDOW_MS = 10 * 60 * 1000;
+const TEST_PUSH_WINDOW_MAX = 5;
+const DEFAULT_VAPID_SUBJECT = 'mailto:admin@eventgenix.com';
 const MAX_NAME_LENGTH = 60;
 const MAX_CHANNEL_NAME_LENGTH = 40;
 
@@ -79,6 +93,58 @@ function buildTaskPushPayload({ taskId, actorName = '', businessContext = null }
     };
 }
 
+function buildTestPushPayload() {
+    return { v: 1, kind: 'test', title: TEST_PUSH_TITLE, body: TEST_PUSH_BODY, tag: 'push-test', renotify: true, url: '/chat.html' };
+}
+
+/** The `sub` claim must be one mailto: or https: URI; Apple rejects anything else with BadJwtToken. */
+function normalizeVapidSubject(value) {
+    const text = String(value ?? '').trim();
+    if (/^https:\/\/\S+$/i.test(text)) return text;
+    const address = text.replace(/^(?:mailto:\s*)+/i, '');
+    return /^[^\s@<>]+@[^\s@<>]+$/.test(address) ? `mailto:${address}` : DEFAULT_VAPID_SUBJECT;
+}
+
+/** VAPID keys are base64url, so any whitespace came from copying. */
+function normalizeVapidKey(value) {
+    return String(value ?? '').replace(/\s+/g, '');
+}
+
+/** web-push checks each key alone, so a public key from another pair would only fail at the push service. */
+function isVapidKeyPair(publicKey, privateKey) {
+    const secret = Buffer.from(privateKey, 'base64url');
+    if (secret.length !== 32) return true; // Malformed: web-push rejects it with its own check.
+    try {
+        const curve = crypto.createECDH('prime256v1');
+        curve.setPrivateKey(secret);
+        return curve.getPublicKey().equals(Buffer.from(publicKey, 'base64url'));
+    } catch (err) {
+        return false;
+    }
+}
+
+function pushHost(endpoint) {
+    try { return new URL(endpoint).host; } catch (err) { return 'unknown'; }
+}
+
+/** Status and a short provider code such as BadJwtToken; free provider text never leaves this function. */
+function pushFailure(err) {
+    const status = Number(err?.statusCode || 0);
+    let reason = '';
+    try { reason = JSON.parse(err?.body || '{}')?.reason; } catch (parseError) { reason = ''; }
+    if (!reason && !status) reason = err?.code;
+    return { status, reason: /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(reason || '') ? reason : '' };
+}
+
+function testFailureStep({ status, reason }) {
+    if (status === 404 || status === 410) return 'subscription_gone';
+    if (status === 401 || status === 403
+        || ['VapidPkHashMismatch', 'BadJwtToken', 'BadVapidPublicKey'].includes(reason)) return 'key_rejected';
+    if (status === 429) return 'provider_busy';
+    if (!status || status >= 500) return 'provider_unavailable';
+    return 'rejected';
+}
+
 function defaultWebpush() {
     return require('web-push');
 }
@@ -97,46 +163,135 @@ function createChatPush(deps = {}) {
     const canReadChannel = deps.canReadChannel
         || ((pool, recipient, channelId) => require('./parkChatAccess').canReadParkChatChannel(pool, recipient, channelId));
 
-    const state = { ready: false, initialized: false, ephemeralKeys: false };
+    const now = deps.now || Date.now;
+
+    const state = { ready: false, initialized: false, ephemeralKeys: false, publicKey: '', problem: null };
+    const failureLoggedAt = new Map();
+    const testPushTimes = new Map();
 
     function initChatPush() {
         if (state.initialized) return state.ready;
         state.initialized = true;
         try {
             const webpush = getWebpush();
-            if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) {
+            let publicKey = normalizeVapidKey(env.VAPID_PUBLIC_KEY);
+            let privateKey = normalizeVapidKey(env.VAPID_PRIVATE_KEY);
+            if (!publicKey || !privateKey) {
                 // Keys made here die with the process: every restart breaks every existing subscription.
                 const keys = webpush.generateVAPIDKeys();
-                env.VAPID_PUBLIC_KEY = keys.publicKey;
-                env.VAPID_PRIVATE_KEY = keys.privateKey;
+                publicKey = keys.publicKey;
+                privateKey = keys.privateKey;
+                env.VAPID_PUBLIC_KEY = publicKey;
+                env.VAPID_PRIVATE_KEY = privateKey;
                 state.ephemeralKeys = true;
                 logger.warn('VAPID keys auto-generated (set VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY env vars for persistence)');
             }
-            webpush.setVapidDetails(
-                'mailto:' + (env.VAPID_EMAIL || 'admin@eventgenix.com'),
-                env.VAPID_PUBLIC_KEY,
-                env.VAPID_PRIVATE_KEY
-            );
+            if (!isVapidKeyPair(publicKey, privateKey)) {
+                state.problem = 'key_pair_mismatch';
+                logger.error('Push is off: VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY are not one pair');
+                return false;
+            }
+            webpush.setVapidDetails(normalizeVapidSubject(env.VAPID_EMAIL), publicKey, privateKey);
+            state.publicKey = publicKey;
             state.ready = true;
         } catch (err) {
-            logger.warn('web-push init failed:', err.message);
+            // web-push error texts can quote the subject or a key, so only the kind of problem is logged.
+            state.problem = err?.code === 'MODULE_NOT_FOUND' ? 'library_missing' : 'bad_keys';
+            logger.error(`Push is off: ${state.problem}`);
             state.ready = false;
         }
         return state.ready;
     }
 
-    function deliver(pool, webpush, sub, payload) {
-        return webpush.sendNotification({
-            endpoint: sub.endpoint,
-            keys: { p256dh: sub.p256dh, auth: sub.auth }
-        }, payload, { TTL: 3600 }).catch((err) => {
-            const status = Number(err?.statusCode || 0);
-            // 404/410: the browser dropped the subscription; 401/403: keys no longer match it.
-            if ([401, 403, 404, 410].includes(status)) {
-                return pool.query('DELETE FROM push_subscriptions WHERE endpoint = $1', [sub.endpoint]).catch(() => {});
+    /** A subscription that keeps failing the same way is logged once per interval, not once per message. */
+    function logFailure(sub, { status, reason }) {
+        const key = crypto.createHash('sha256').update(`${sub.endpoint}|${status}|${reason}`).digest('base64');
+        const at = now();
+        if (at - (failureLoggedAt.get(key) ?? -Infinity) < FAILURE_LOG_INTERVAL_MS) return;
+        if (failureLoggedAt.size >= FAILURE_LOG_MAX_KEYS) failureLoggedAt.clear();
+        failureLoggedAt.set(key, at);
+        logger.warn(`Push not accepted: status=${status} host=${pushHost(sub.endpoint)} reason=${reason || 'unknown'}`);
+    }
+
+    async function deliver(pool, webpush, sub, payload) {
+        try {
+            await webpush.sendNotification({
+                endpoint: sub.endpoint,
+                keys: { p256dh: sub.p256dh, auth: sub.auth }
+            }, payload, PUSH_OPTIONS);
+            return { accepted: true };
+        } catch (err) {
+            const failure = pushFailure(err);
+            logFailure(sub, failure);
+            // Only 404/410 mean the subscription is gone. 401/403 is a problem with our keys: deleting
+            // would silently sign phones off, so the row stays until the app re-subscribes with a new key.
+            if (failure.status === 404 || failure.status === 410) {
+                await pool.query('DELETE FROM push_subscriptions WHERE endpoint = $1', [sub.endpoint])
+                    .catch(() => logger.warn('Could not remove a dead push subscription'));
             }
-            return undefined;
-        });
+            return { accepted: false, ...failure };
+        }
+    }
+
+    /** Milliseconds the user must wait, or 0 after counting this attempt. */
+    function takeTestPushSlot(userId) {
+        const at = now();
+        for (const [id, times] of testPushTimes) {
+            if (at - times[times.length - 1] >= TEST_PUSH_WINDOW_MS) testPushTimes.delete(id);
+        }
+        const recent = (testPushTimes.get(userId) || []).filter((time) => at - time < TEST_PUSH_WINDOW_MS);
+        const waitForGap = recent.length ? recent[recent.length - 1] + TEST_PUSH_MIN_GAP_MS - at : 0;
+        const waitForWindow = recent.length >= TEST_PUSH_WINDOW_MAX ? recent[0] + TEST_PUSH_WINDOW_MS - at : 0;
+        const wait = Math.max(waitForGap, waitForWindow, 0);
+        if (!wait) testPushTimes.set(userId, [...recent, at]);
+        return wait;
+    }
+
+    async function findOwnSubscription(userId, endpoint) {
+        const id = positiveInt(userId);
+        if (!id || typeof endpoint !== 'string' || !endpoint) return null;
+        const result = await getPool().query(
+            'SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = $1 AND endpoint = $2',
+            [id, endpoint]
+        );
+        return result.rows[0] || null;
+    }
+
+    /** Self-check for one device of the signed-in user. The public key is public by design. */
+    async function checkSubscription({ userId, endpoint } = {}) {
+        return {
+            ready: state.ready,
+            publicKey: state.publicKey,
+            saved: Boolean(await findOwnSubscription(userId, endpoint))
+        };
+    }
+
+    /** Fixed-text push to one device. The endpoint must already be saved for this user. */
+    async function sendTestPush({ userId, endpoint } = {}) {
+        if (!state.ready) return { accepted: false, step: 'server_not_ready' };
+        const sub = await findOwnSubscription(userId, endpoint);
+        if (!sub) return { accepted: false, step: 'not_saved' };
+        const waitMs = takeTestPushSlot(positiveInt(userId));
+        if (waitMs) return { accepted: false, step: 'rate_limited', retryAfterSeconds: Math.ceil(waitMs / 1000) };
+        const result = await deliver(getPool(), getWebpush(), sub, JSON.stringify(buildTestPushPayload()));
+        return result.accepted ? { accepted: true } : { accepted: false, step: testFailureStep(result) };
+    }
+
+    /** For administrators: state and counts only, no endpoints or keys. */
+    async function getPushStatus() {
+        const result = await getPool().query(`
+            SELECT COALESCE(NULLIF(u.name, ''), u.username) AS name, COUNT(*)::int AS devices
+            FROM push_subscriptions ps
+            JOIN users u ON u.id = ps.user_id
+            GROUP BY u.id, u.name, u.username
+            ORDER BY 1
+        `);
+        return {
+            ready: state.ready,
+            problem: state.problem,
+            temporaryKeys: state.ephemeralKeys,
+            users: result.rows.map(({ name, devices }) => ({ name, devices }))
+        };
     }
 
     /**
@@ -207,6 +362,10 @@ function createChatPush(deps = {}) {
         initChatPush,
         sendPushToChannel,
         sendTaskAssignedPush,
+        sendTestPush,
+        checkSubscription,
+        getPushStatus,
+        getPublicVapidKey: () => state.publicKey,
         isPushReady: () => state.ready,
         usesEphemeralVapidKeys: () => state.ephemeralKeys
     };
@@ -219,6 +378,8 @@ module.exports = {
     createChatPush,
     buildChatPushPayload,
     buildTaskPushPayload,
+    buildTestPushPayload,
+    normalizeVapidSubject,
     CHAT_PUSH_TITLE,
     TASK_PUSH_TITLE
 };

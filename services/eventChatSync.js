@@ -115,10 +115,10 @@ async function runEventChatSync(db, deps = {}) {
     const sync = deps.sync || ((args) => syncBookingChatMembers(db, args));
 
     // One pass over a list of events; returns once the shared per-tick budget is used up.
-    const processEvents = async (events, { silent }) => {
+    const processEvents = async (events, { silent, max = Infinity }) => {
         let done = 0;
         for (const event of events) {
-            if (stats.synced >= config.MAX_PER_TICK) break;
+            if (stats.synced >= config.MAX_PER_TICK || done >= max) break;
             stats.checked += 1;
             const staff = uniquePositiveIds(event.staff_ids);
             const managed = uniquePositiveIds(event.managed_ids);
@@ -144,7 +144,7 @@ async function runEventChatSync(db, deps = {}) {
 
     await processEvents(await findRecentEvents(db, now), { silent: false });
     if (backfillEnabled && stats.synced < config.MAX_PER_TICK) {
-        stats.backfilled = await processEvents(await findBackfillEvents(db, now), { silent: true });
+        stats.backfilled = await processEvents(await findBackfillEvents(db, now), { silent: true, max: config.BACKFILL_MAX_PER_TICK });
     }
     return stats;
 }

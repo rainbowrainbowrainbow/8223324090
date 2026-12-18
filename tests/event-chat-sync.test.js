@@ -84,7 +84,8 @@ test('backfill creates chats for upcoming bookings silently, within the shared p
     const backfillRows = Array.from({ length: config.MAX_PER_TICK + 10 }, (_, i) => event({ id: `old${i}`, staff_ids: [5], managed_ids: [], has_channel: false }));
     const db = makeDb([event({ id: 'recent', staff_ids: [3], managed_ids: [] })], backfillRows);
     const stats = await runEventChatSync(db, { now: NOW, broadcast: async () => {}, sync: async (args) => { synced.push(args); } });
-    assert.equal(synced.length, config.MAX_PER_TICK, 'recent + backfill never exceed MAX_PER_TICK');
+    assert.equal(synced.length, 1 + config.BACKFILL_MAX_PER_TICK, 'one recent + backfill capped at BACKFILL_MAX_PER_TICK');
+    assert.equal(config.BACKFILL_MAX_PER_TICK, 10);
     assert.equal(synced[0].bookingId, 'recent');
     assert.equal(synced[0].silent, false);
     assert.ok(typeof synced[0].broadcast === 'function', 'recent pass keeps its member notice');
@@ -92,7 +93,7 @@ test('backfill creates chats for upcoming bookings silently, within the shared p
         assert.equal(call.silent, true);
         assert.equal(call.broadcast, null, 'backfill never broadcasts');
     }
-    assert.equal(stats.backfilled, config.MAX_PER_TICK - 1);
+    assert.equal(stats.backfilled, config.BACKFILL_MAX_PER_TICK);
 });
 
 test('backfill is skipped when the recent pass used the whole budget or the switch is off', async () => {

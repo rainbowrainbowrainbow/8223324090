@@ -14,6 +14,9 @@ module.exports = Object.freeze({
     // Backfill: upcoming bookings that never changed recently also get their chat, silently (no
     // message, no push), within LOOKAHEAD_DAYS and the MAX_PER_TICK budget. Set false to stop it.
     BACKFILL_ENABLED: true,
+    // The backfill alone syncs at most this many bookings per tick (also capped by MAX_PER_TICK),
+    // so the first run after release spreads out over several minutes.
+    BACKFILL_MAX_PER_TICK: 10,
     // Bookings further in the future than this are ignored by the sync.
     LOOKAHEAD_DAYS: 60,
     // At most this many chats are synced in one tick; the rest wait for the next one.

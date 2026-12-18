@@ -2300,7 +2300,7 @@ body.dark-mode .chat-dialog-hint {
 }
 
 /* Not enough room for both: the thread takes the whole place of the conversation. */
-@media (max-width:1100px) {
+@media (max-width:1439px) {
     .chat-thread-panel {
         grid-column: 2;
         width: auto;
@@ -2316,6 +2316,17 @@ body.dark-mode .chat-dialog-hint {
     .chat-thread-panel {
         grid-column: 1;
         grid-row: 2;
+    }
+}
+
+/* A phone on its side is short as well: the thread covers the chat list too. */
+@media (min-width:769px) and (max-width:1100px) and (max-height:500px) {
+    .chat-thread-panel {
+        grid-column: 1 / -1;
+    }
+
+    .chat-thread-open .chat-sidebar {
+        visibility: hidden;
     }
 }
 

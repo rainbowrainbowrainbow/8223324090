@@ -97,6 +97,91 @@ test('actual authenticated Park Chat enforces channels, recipients, files and bo
             assert.equal(new Set(batches.flat().map(row => row.seq)).size, 2);
         });
 
+        await t.test('a retried text or file reaches the recipient exactly once, also when retries run at the same time', async () => {
+            const parent = await insertMessage(privateChannel, root.id, 'Synthetic question');
+            const copies = async key => (await db.query('SELECT id, reply_to FROM chat_messages WHERE client_message_id = $1', [key])).rows;
+            const seenByRecipient = async id => {
+                const list = await api(root, 'GET', `${prefix}/channels/${privateChannel}/messages`);
+                assert.equal(list.status, 200);
+                return list.data.filter(row => row.id === id).length;
+            };
+            const sendText = (key, extra = {}) => api(a, 'POST', `${prefix}/channels/${privateChannel}/messages`, {
+                content: 'Synthetic retried text', clientMessageId: key, replyTo: parent, ...extra
+            });
+            const sendFile = async (key, extra = {}) => {
+                const body = new FormData();
+                body.append('file', new Blob([Buffer.from('Synthetic retried file')], { type: 'application/pdf' }), 'synthetic-retry.pdf');
+                for (const [name, value] of Object.entries({ clientMessageId: key, replyTo: String(parent), ...extra })) body.append(name, value);
+                const res = await fetch(`${origin}${prefix}/channels/${privateChannel}/upload`, { method: 'POST', headers: headers(a), body });
+                return { status: res.status, data: await res.json() };
+            };
+            // The text route lets one user write once per 500 ms, so simultaneous text writes are raced on the
+            // service function the route calls, over this fixture's own connections to the same database.
+            const dbModule = require('../../db');
+            const servicePool = dbModule.pool;
+            dbModule.pool = db;
+            const chat = require('../../services/chatService');
+            dbModule.pool = servicePool;
+            const throttlePause = () => new Promise(resolve => setTimeout(resolve, 600));
+            const raceText = async key => {
+                const { message, duplicate } = await chat.sendMessage(privateChannel, a.id, {
+                    content: 'Synthetic retried text', clientMessageId: key, replyTo: parent
+                });
+                return { status: duplicate ? 200 : 201, data: message };
+            };
+            for (const [kind, send, race] of [['text', sendText, raceText], ['file', sendFile, sendFile]]) {
+                // The server saved the message and its answer was lost: the client repeats the same operation.
+                const lostKey = `msg-lost-${kind}-${f.suffix}`;
+                const first = await send(lostKey);
+                assert.equal(first.status, 201, JSON.stringify(first.data));
+                assert.equal(Number(first.data.replyTo), Number(parent), `${kind}: the quote is stored`);
+                const repeated = await send(lostKey);
+                assert.equal(repeated.status, 200);
+                assert.equal(repeated.data.id, first.data.id);
+
+                // No earlier write: several retries race for the first one.
+                const raceKey = `msg-race-${kind}-${f.suffix}`;
+                const raced = await Promise.all(Array.from({ length: 6 }, () => race(raceKey)));
+                assert.deepEqual(raced.map(res => res.status).sort(), [200, 200, 200, 200, 200, 201], JSON.stringify(raced.map(res => res.data)));
+                assert.equal(new Set(raced.map(res => res.data.id)).size, 1);
+                const late = await Promise.all(Array.from({ length: 6 }, () => send(raceKey)));
+                assert.deepEqual(late.map(res => [res.status, res.data.id]), late.map(() => [200, raced[0].data.id]),
+                    'later retries get the stored message, not the throttle');
+
+                for (const key of [lostKey, raceKey]) {
+                    const rows = await copies(key);
+                    assert.equal(rows.length, 1, `${kind}: one row for ${key}`);
+                    assert.equal(Number(rows[0].reply_to), Number(parent));
+                    assert.equal(await seenByRecipient(rows[0].id), 1);
+                    if (kind === 'file') {
+                        const blobs = await db.query('SELECT id FROM chat_upload_blobs WHERE message_id = $1', [rows[0].id]);
+                        assert.equal(blobs.rows.length, 1, 'the bytes are stored once');
+                    }
+                }
+            }
+            const blobCount = async () => Number((await db.query('SELECT COUNT(*) FROM chat_upload_blobs WHERE channel_id = $1', [privateChannel])).rows[0].count);
+            const blobsBefore = await blobCount();
+            assert.equal(blobsBefore, 2, 'two file operations, two stored files');
+
+            // The quote was deleted meanwhile: nothing is stored until the person chooses to send without it.
+            await db.query('UPDATE chat_messages SET deleted_at = NOW() WHERE id = $1', [parent]);
+            for (const [kind, send] of [['text', sendText], ['file', sendFile]]) {
+                const key = `msg-noquote-${kind}-${f.suffix}`;
+                await throttlePause();
+                const refused = await send(key);
+                assert.equal(refused.status, 400);
+                assert.equal(refused.data.code, 'reply_unavailable');
+                assert.equal((await copies(key)).length, 0);
+                await throttlePause();
+                assert.equal((await send(key, { replyTo: kind === 'file' ? '' : null })).status, 201);
+                const rows = await copies(key);
+                assert.equal(rows.length, 1);
+                assert.equal(rows[0].reply_to, null);
+            }
+            assert.equal(await blobCount(), blobsBefore + 1);
+            await throttlePause();
+        });
+
         await t.test('durable file bytes require the same live message/channel ACL on API and historical URLs', async () => {
             const body = new FormData();
             body.append('file', new Blob([Buffer.from('Synthetic durable file')], { type: 'image/png' }), 'synthetic.png');

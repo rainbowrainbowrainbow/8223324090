@@ -67,10 +67,15 @@ describe('ChatUiHelpers: Kyiv time for "Свій час"', () => {
 });
 
 describe('ChatUiHelpers: file size', () => {
-    it('keeps bytes below 1 KB instead of "0.0 КБ"', () => {
-        assert.equal(H.formatFileSize(49), '49 Б');
+    it('says "< 1 КБ" for a small file and "0 Б" only for an empty one', () => {
+        assert.equal(H.formatFileSize(49), '< 1 КБ');
         assert.equal(H.formatFileSize(0), '0 Б');
-        assert.equal(H.formatFileSize(1023), '1023 Б');
+        assert.equal(H.formatFileSize(1023), '< 1 КБ');
+    });
+    it('names the type by the extension, else by the MIME subtype', () => {
+        assert.equal(H.fileTypeLabel('звіт.за.рік.pdf', 'application/octet-stream'), 'PDF');
+        assert.equal(H.fileTypeLabel('photo', 'image/jpeg'), 'JPEG');
+        assert.equal(H.fileTypeLabel('', ''), 'Файл');
     });
     it('uses КБ and МБ above', () => {
         assert.equal(H.formatFileSize(1024), '1.0 КБ');

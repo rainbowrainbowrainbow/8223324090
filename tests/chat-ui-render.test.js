@@ -60,7 +60,7 @@ describe('chat UI render fixes', () => {
                 content: 'note',
                 metadata: { file: { url: '/api/chat/uploads/y', name: 'a.txt', size: 49 } }
             }, false);
-            assert.equal(small.querySelector('.chat-file-size')?.textContent, '49 Б');
+            assert.equal(small.querySelector('.chat-file-size')?.textContent, '< 1 КБ');
 
             const plain = hooks.createMessageEl({ ...baseMessage, id: 702, content: 'hi' }, false);
             assert.equal(plain.dataset.hasFile, undefined);

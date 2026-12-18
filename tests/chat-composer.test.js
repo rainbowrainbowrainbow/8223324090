@@ -80,7 +80,7 @@ describe('ChatComposer store: one state per conversation', () => {
 });
 
 describe('ChatComposer store: persistence per user', () => {
-    it('restores the draft text after a reload but never the file or edit mode', () => {
+    it('restores the text, the quote and the file name after a reload but never the bytes or edit mode', () => {
         const storage = memoryStorage();
         const first = makeStore({ id: 7 }, storage).store;
         first.save('c:1', { text: 'unsent', file: { name: 'a.pdf' }, reply: { id: 2 } });
@@ -89,8 +89,9 @@ describe('ChatComposer store: persistence per user', () => {
         const afterReload = makeStore({ id: 7 }, storage).store.load('c:1');
         assert.equal(afterReload.text, 'unsent');
         assert.equal(afterReload.file, null);
+        assert.equal(afterReload.missingFile, 'a.pdf');
         assert.equal(afterReload.edit, null);
-        assert.equal(afterReload.reply, null);
+        assert.equal(afterReload.reply.id, 2);
         const editChat = makeStore({ id: 7 }, storage).store.load('c:2');
         assert.equal(editChat.edit, null);
         assert.equal(editChat.text, 'before edit');
@@ -178,6 +179,111 @@ describe('ChatComposer store: logout', () => {
     });
 });
 
+describe('ChatComposer store: the same draft in two tabs', () => {
+    // Both tabs opened the chat when the shared draft said "start".
+    function twoTabs() {
+        const storage = memoryStorage();
+        makeStore({ id: 7 }, storage).store.save('c:1', { text: 'start' });
+        const a = makeStore({ id: 7 }, storage).store;
+        const b = makeStore({ id: 7 }, storage).store;
+        a.load('c:1');
+        b.load('c:1');
+        return { storage, a, b, fresh: () => makeStore({ id: 7 }, storage).store.load('c:1') };
+    }
+
+    it('a tab without edits takes the newer draft instead of overwriting it', () => {
+        const { a, b, fresh } = twoTabs();
+        a.save('c:1', { text: 'newer' });
+        assert.equal(b.save('c:1', { text: 'start' }).adopted.text, 'newer');
+        assert.equal(fresh().text, 'newer');
+    });
+
+    it('a tab without edits also follows a draft that was sent', () => {
+        const { a, b, fresh } = twoTabs();
+        a.save('c:1', { text: '' });
+        assert.equal(b.save('c:1', { text: 'start' }).adopted.text, '');
+        assert.equal(fresh().text, '');
+    });
+
+    it('two edited drafts become a conflict and neither is lost', () => {
+        for (const [choice, expected] of [['mine', 'from B'], ['other', 'from A']]) {
+            const { a, b, fresh } = twoTabs();
+            a.save('c:1', { text: 'from A' });
+            assert.equal(b.save('c:1', { text: 'from B' }).conflict.text, 'from A');
+            assert.equal(fresh().text, 'from A', 'nothing is written before the choice');
+            assert.equal(b.load('c:1').text, 'from B');
+            assert.equal(b.load('c:1').conflict.text, 'from A');
+            assert.equal(b.resolve('c:1', choice, { text: 'from B' }).text, expected);
+            assert.equal(fresh().text, expected);
+            assert.equal(b.save('c:1', { text: expected }), null, 'the conflict is over');
+        }
+    });
+
+    // localStorage of two browser processes: B writes before it sees what A has just written.
+    function writeAtOnce() {
+        const tabs = twoTabs();
+        const bucket = ChatComposer.STORAGE_PREFIX + 7;
+        const before = tabs.storage.getItem(bucket);
+        tabs.a.save('c:1', { text: 'from A' });
+        tabs.storage.setItem(bucket, before);
+        tabs.b.save('c:1', { text: 'from B' });
+        return tabs;
+    }
+
+    it('two drafts written at the same moment are a conflict, not a silent replacement', () => {
+        const { a, b } = writeAtOnce();
+        assert.equal(a.save('c:1', { text: 'from A' }).conflict.text, 'from B');
+        assert.equal(a.save('c:1', { text: 'from A' }).conflict.text, 'from B', 'the conflict stays until the choice');
+        assert.equal(a.load('c:1').text, 'from A');
+        a.resolve('c:1', 'mine', { text: 'from A' });
+        assert.equal(b.save('c:1', { text: 'from B' }).adopted.text, 'from A', 'B was asked for nothing: A chose with both in view');
+    });
+
+    it('such a conflict survives a reload of the tab', () => {
+        const storage = memoryStorage();
+        const session = memoryStorage();
+        const open = own => ChatComposer.createStore({ storage, session: own, getUserId: () => 7 });
+        const a = open(session);
+        const b = open(memoryStorage());
+        a.load('c:1');
+        b.load('c:1');
+        a.save('c:1', { text: 'from A' });
+        storage.setItem(ChatComposer.STORAGE_PREFIX + 7, '{}');
+        b.save('c:1', { text: 'from B' });
+        assert.equal(a.save('c:1', { text: 'from A' }).conflict.text, 'from B');
+        const reloaded = open(session).load('c:1');
+        assert.equal(reloaded.text, 'from A');
+        assert.equal(reloaded.conflict.text, 'from B');
+    });
+
+    it('a tab that slept through several saves and a reload of the other one is not asked', () => {
+        const { storage, a, b } = twoTabs();
+        a.save('c:1', { text: 'from A' });
+        b.save('c:1', { text: 'start' });
+        b.save('c:1', { text: 'from A, then B' });
+        b.save('c:1', { text: 'from A, then B again' });
+        const reloaded = makeStore({ id: 7 }, storage).store;
+        reloaded.load('c:1');
+        reloaded.save('c:1', { text: 'the newest' });
+        assert.equal(a.save('c:1', { text: 'from A' }).adopted.text, 'the newest');
+    });
+
+    it('saving one chat does not bring back an old copy of another', () => {
+        const { a, b, storage } = twoTabs();
+        a.save('c:2', { text: 'second chat' });
+        b.save('c:3', { text: 'third chat' });
+        const reader = makeStore({ id: 7 }, storage).store;
+        assert.equal(reader.load('c:2').text, 'second chat');
+        assert.equal(reader.load('c:3').text, 'third chat');
+    });
+
+    it('an empty field that never loaded the draft does not delete it', () => {
+        const { storage, fresh } = twoTabs();
+        makeStore({ id: 7 }, storage).store.save('c:1', {});
+        assert.equal(fresh().text, 'start');
+    });
+});
+
 describe('chat page wiring: switching chats never carries composer state', () => {
     it('loads the composer module before chat-page.js', () => {
         const composerAt = chatHtml.indexOf('js/chat-composer.js');
@@ -217,12 +323,13 @@ describe('chat page wiring: switching chats never carries composer state', () =>
         const send = functionBody(chatPage, '_sendMessage');
         assert.match(send, /_queueOutboxEntry\(/, 'reliable send still stores the entry first');
         assert.match(send, /clientMessageId: _newClientMessageId\('msg'\)/, 'stable client message id kept');
-        assert.match(send, /_composerDropSentText\(sendChannel, content\)/);
+        assert.match(send, /_composerDropSentText\(sendChannel, content, sendReply\)/);
         const drop = functionBody(chatPage, '_composerDropSentText');
         assert.match(drop, /_composerStore\.save\(key, state\)/, 'another chat draft is edited in the store, not on screen');
         const upload = functionBody(chatPage, '_uploadFile');
         assert.match(upload, /_queueOutboxEntry\(/);
-        assert.match(upload, /_composerStore\.clear\(_composerKey\(channel\)\)/);
+        assert.match(upload, /_composerDropSentText\(channel, [^;]*, reply, file\)/);
+        assert.doesNotMatch(upload, /_composerStore\.clear/, 'a newer file or text of that chat stays');
     });
 
     it('clears drafts on the existing crm:auth-cleared event without touching auth.js', () => {

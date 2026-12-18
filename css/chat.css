@@ -1136,9 +1136,33 @@ body.dark-mode .chat-bubble-username.role-cashier {
     }
 }
 
+/* A phone on its side is wider than the limit above, and its recording row needs the same room. */
+@media (max-height:500px) {
+    /* CRM menu + chat list + chat side by side left the text box one letter wide. */
+    .chat-layout {
+        --chat-sidebar-width: 220px;
+    }
+
+    .chat-input-row:has(.chat-voice-recording[style*="flex"]) > :is(.chat-input, .chat-plus-wrap, .chat-input-icon-btn) {
+        display: none;
+    }
+
+    /* The keyboard leaves about 160px here: the page title goes and the chat header gets lower,
+       otherwise the recording's send button ends up under the keyboard. */
+    .eg-viewport-inset .chat-topbar {
+        display: none;
+    }
+
+    .eg-viewport-inset .chat-header {
+        min-height: 40px;
+        padding-top: 0;
+        padding-bottom: 0;
+    }
+}
+
 /* Narrow phones: the microphone and send share one slot (like in Telegram). The microphone shows while
    the box is empty, send shows once there is text or a pending attachment. Touch targets stay 44px. */
-@media (max-width:480px) {
+@media (max-width:480px), (max-height:500px) {
     .chat-input-area:not(:has(#chatFilePreview:not([style*="none"]))) .chat-input-row:has(#chatInput:placeholder-shown) .chat-send-btn {
         display: none;
     }
@@ -1664,8 +1688,129 @@ body.dark-mode .chat-dialog-hint {
 .chat-file-preview-content {
     display: flex;
     align-items: center;
+    gap: 10px;
     flex: 1;
     min-width: 0;
+}
+
+.chat-file-preview-icon {
+    flex-shrink: 0;
+    line-height: 1;
+}
+
+.chat-file-preview-thumb {
+    width: 56px;
+    height: 56px;
+    flex-shrink: 0;
+    object-fit: cover;
+    border-radius: 6px;
+}
+
+.chat-file-preview-text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    flex: 1;
+    min-width: 0;
+}
+
+/* One line, cut at the end; a tap shows the whole name. */
+.chat-file-preview-name {
+    max-width: 100%;
+    padding: 4px 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: 600 13px "Nunito", sans-serif;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+}
+
+.chat-file-preview-name[aria-expanded="true"] {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    max-height: 6em;
+    overflow-y: auto;
+}
+
+.chat-file-preview-meta {
+    font-size: 12px;
+    color: var(--chat-text-muted);
+}
+
+.chat-file-preview-again {
+    min-height: 32px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--danger, #ef4444);
+    font: 700 13px "Nunito", sans-serif;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.chat-file-preview .chat-reply-close {
+    width: 40px;
+    height: 40px;
+}
+
+.chat-voice-elsewhere {
+    display: block;
+    width: 100%;
+    min-height: 40px;
+    padding: 6px 12px;
+    border: none;
+    border-bottom: 1px solid rgba(0,0,0,0.06);
+    background: rgba(239,68,68,0.08);
+    color: #B91C1C;
+    font: 600 13px "Nunito", sans-serif;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.chat-voice-elsewhere[hidden] {
+    display: none;
+}
+
+.chat-draft-conflict {
+    padding: 8px 12px;
+    border-left: 3px solid #F59E0B;
+    background: rgba(245,158,11,0.1);
+    font-size: 13px;
+}
+
+.chat-draft-conflict-title {
+    font-weight: 700;
+}
+
+.chat-draft-conflict-text {
+    max-height: 4.5em;
+    margin: 4px 0;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    color: var(--chat-text-muted);
+}
+
+.chat-draft-conflict-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.chat-draft-conflict-actions button {
+    min-height: 36px;
+    padding: 0 12px;
+    border: 1px solid currentColor;
+    border-radius: 18px;
+    background: transparent;
+    color: inherit;
+    font: 600 13px "Nunito", sans-serif;
+    cursor: pointer;
 }
 
 .chat-file-attachment {
@@ -4034,6 +4179,7 @@ body.dark-mode .guardian-system-msg .chat-system-text {
     position: sticky;
     top: 0;
     z-index: 5;
+    pointer-events: none; /* the stuck pill must not swallow taps on the message buttons under it */
 }
 
 .chat-date-divider span {
@@ -5180,6 +5326,11 @@ body.dark-mode .chat-file-preview {
     border-color: rgba(255,255,255,0.1);
 }
 
+body.dark-mode .chat-voice-elsewhere {
+    color: #FCA5A5;
+    border-color: rgba(255,255,255,0.1);
+}
+
 body.dark-mode .chat-link-preview:hover {
     background: rgba(255,255,255,0.08);
 }
@@ -5893,6 +6044,10 @@ body.dark-mode .chat-gif-search {
 .chat-failed-text {
     flex: 1 1 auto;
     min-width: 0;
+}
+
+.chat-failed-bar.is-choice .chat-failed-text {
+    flex-basis: 100%;
 }
 
 /* Send state under an outbox bubble (pilot users only) */

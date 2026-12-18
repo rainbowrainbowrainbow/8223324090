@@ -58,8 +58,9 @@ function tokenFor(userId = 1, role = 'creator') {
     );
 }
 
-async function upload(pathname, filename, mimeType, content = 'file-bytes') {
+async function upload(pathname, filename, mimeType, content = 'file-bytes', fields = {}) {
     const body = new FormData();
+    for (const [name, value] of Object.entries(fields)) body.append(name, value);
     body.append('file', new Blob([Buffer.from(content)], { type: mimeType }), filename);
     const res = await fetch(`${baseUrl}${pathname}`, {
         method: 'POST',
@@ -97,6 +98,12 @@ function resetState() {
 function fakeChatService() {
     return {
         isMember: async (channelId, userId) => state.memberships.has(`${channelId}:${userId}`),
+        // 41 is live in channel 1, 42 was deleted there, 43 belongs to another channel.
+        getMessageById: async (id) => ({
+            41: { id: 41, channel_id: 1, deleted_at: null },
+            42: { id: 42, channel_id: 1, deleted_at: '2026-12-01' },
+            43: { id: 43, channel_id: 2, deleted_at: null }
+        })[id] || null,
         ensureDefaultMemberships: async () => {},
         updateActivityStats: async () => {},
         sendFileMessage: async (channelId, userId, content, contentType, metadata) => {
@@ -250,6 +257,25 @@ describe('chat upload route storage and safety', () => {
         assert.equal(res.status, 201);
         assert.equal(state.uploads[0].originalname, 'Схема залу.png');
         assert.equal(state.sentFiles[0].metadata.file.name, 'Схема залу.png');
+    });
+
+    it('passes the quoted message on, and sends without a quote when the field is empty', async () => {
+        const quoted = await upload('/api/chat/channels/1/upload', 'photo.png', 'image/png', 'x', { replyTo: '41' });
+        assert.equal(quoted.status, 201);
+        assert.equal(state.sentFiles[0].upload.replyTo, 41);
+        const plain = await upload('/api/chat/channels/1/upload', 'photo.png', 'image/png', 'x', { replyTo: '' });
+        assert.equal(plain.status, 201);
+        assert.equal(state.sentFiles[1].upload.replyTo, null);
+    });
+
+    it('refuses a deleted, foreign, unknown or malformed quote before storing the file', async () => {
+        for (const replyTo of ['42', '43', '999', 'abc']) {
+            const res = await upload('/api/chat/channels/1/upload', 'photo.png', 'image/png', 'x', { replyTo });
+            assert.equal(res.status, 400, replyTo);
+            assert.equal(res.data.code, 'reply_unavailable');
+        }
+        assert.deepEqual(state.uploads, []);
+        assert.deepEqual(state.sentFiles, []);
     });
 
     it('denies unauthenticated upload before storage is attempted', async () => {

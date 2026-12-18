@@ -382,6 +382,17 @@ async function getActiveChatBlock(channelId, userId, db = pool) {
     }
 }
 
+/** A quote must point at a live message of the same channel, checked inside the send transaction. */
+async function requireLiveReply(client, channelId, replyTo) {
+    if (replyTo == null) return;
+    const parent = await client.query(`SELECT id FROM chat_messages
+        WHERE id = $1 AND channel_id = $2 AND deleted_at IS NULL
+          AND (expires_at IS NULL OR expires_at > NOW())`, [replyTo, channelId]);
+    if (parent.rows.length !== 1) {
+        throw Object.assign(new Error('Invalid channel reply'), { statusCode: 400, code: 'reply_unavailable' });
+    }
+}
+
 /**
  * Send a message in a channel. Uses transaction for seq atomicity.
  * A repeated clientMessageId from the same sender returns the stored message
@@ -404,12 +415,7 @@ async function sendMessage(channelId, userId, options) {
             return { message: await loadFullMessage(pool, existingId), mentionedUserIds: [], duplicate: true };
         }
 
-        if (replyTo != null) {
-            const parent = await client.query(`SELECT id FROM chat_messages
-                WHERE id = $1 AND channel_id = $2 AND deleted_at IS NULL
-                  AND (expires_at IS NULL OR expires_at > NOW())`, [replyTo, channelId]);
-            if (parent.rows.length !== 1) throw Object.assign(new Error('Invalid channel reply'), { statusCode: 400 });
-        }
+        await requireLiveReply(client, channelId, replyTo);
 
         // Get next seq (within transaction, UNIQUE constraint prevents dupes)
         const seqResult = await client.query(
@@ -482,6 +488,7 @@ async function sendMessage(channelId, userId, options) {
  */
 async function sendFileMessage(channelId, userId, content, contentType, metadata, options = {}) {
     const clientMessageId = normalizeClientMessageId(options && options.clientMessageId);
+    const replyTo = (options && options.replyTo) || null;
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
@@ -493,14 +500,16 @@ async function sendFileMessage(channelId, userId, content, contentType, metadata
             return { message: await loadFullMessage(pool, existingId), mentionedUserIds: [], duplicate: true };
         }
 
+        await requireLiveReply(client, channelId, replyTo);
+
         const seqResult = await client.query('SELECT next_chat_seq($1) AS seq', [channelId]);
         const seq = seqResult.rows[0].seq;
 
         const msgResult = await client.query(`
-            INSERT INTO chat_messages (channel_id, user_id, seq, content, content_type, metadata, client_message_id)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            INSERT INTO chat_messages (channel_id, user_id, seq, content, content_type, metadata, client_message_id, reply_to)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
             RETURNING *
-        `, [channelId, userId, seq, content, contentType, JSON.stringify(metadata), clientMessageId]);
+        `, [channelId, userId, seq, content, contentType, JSON.stringify(metadata), clientMessageId, replyTo]);
         const msg = msgResult.rows[0];
 
         // Update sender's last_read_seq
@@ -511,13 +520,7 @@ async function sendFileMessage(channelId, userId, content, contentType, metadata
 
         await client.query('COMMIT');
 
-        const fullMsg = await pool.query(`
-            SELECT cm.*, u.username, u.name AS display_name,
-                   (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url
-            FROM chat_messages cm
-            JOIN users u ON u.id = cm.user_id
-            WHERE cm.id = $1
-        `, [msg.id]);
+        const fullMsg = await pool.query(FULL_MESSAGE_SQL, [msg.id]);
 
         return {
             message: mapMessageRow(fullMsg.rows[0]),
@@ -541,6 +544,7 @@ async function sendFileMessageWithUpload(channelId, userId, content, contentType
     database = pool, authorize
 } = {}) {
     const clientMessageId = normalizeClientMessageId(upload && upload.clientMessageId);
+    const replyTo = (upload && upload.replyTo) || null;
     const client = await database.connect();
     try {
         await client.query('BEGIN');
@@ -553,14 +557,16 @@ async function sendFileMessageWithUpload(channelId, userId, content, contentType
             return { message: await loadFullMessage(client, existingId), mentionedUserIds: [], storage: null, duplicate: true };
         }
 
+        await requireLiveReply(client, channelId, replyTo);
+
         const seqResult = await client.query('SELECT next_chat_seq($1) AS seq', [channelId]);
         const seq = seqResult.rows[0].seq;
 
         const msgResult = await client.query(`
-            INSERT INTO chat_messages (channel_id, user_id, seq, content, content_type, metadata, client_message_id)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            INSERT INTO chat_messages (channel_id, user_id, seq, content, content_type, metadata, client_message_id, reply_to)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
             RETURNING *
-        `, [channelId, userId, seq, content, contentType, JSON.stringify(metadata), clientMessageId]);
+        `, [channelId, userId, seq, content, contentType, JSON.stringify(metadata), clientMessageId, replyTo]);
         const msg = msgResult.rows[0];
 
         let stored = upload.storage || null;
@@ -596,13 +602,7 @@ async function sendFileMessageWithUpload(channelId, userId, content, contentType
 
         await client.query('COMMIT');
 
-        const fullMsg = await client.query(`
-            SELECT cm.*, u.username, u.name AS display_name,
-                   (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url
-            FROM chat_messages cm
-            JOIN users u ON u.id = cm.user_id
-            WHERE cm.id = $1
-        `, [msg.id]);
+        const fullMsg = await client.query(FULL_MESSAGE_SQL, [msg.id]);
 
         invalidateChannelsCache();
         return {

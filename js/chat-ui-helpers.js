@@ -84,9 +84,17 @@
     function formatFileSize(bytes) {
         var n = Number(bytes);
         if (!isFinite(n) || n < 0) return '';
-        if (n < 1024) return Math.round(n) + ' Б';
+        if (n === 0) return '0 Б';
+        if (n < 1024) return '< 1 КБ';
         if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' КБ';
         return (n / (1024 * 1024)).toFixed(1) + ' МБ';
+    }
+
+    /** "PDF", "JPEG": the extension of the name, else the MIME subtype, else "Файл". */
+    function fileTypeLabel(name, type) {
+        var ext = /\.([a-z0-9]{1,5})$/i.exec(String(name || ''));
+        var subtype = /\/([a-z0-9]{1,5})$/i.exec(String(type || ''));
+        return ext ? ext[1].toUpperCase() : subtype ? subtype[1].toUpperCase() : 'Файл';
     }
 
     // Keys used by the automatic chat rule templates (db/migrations/098_chat_system_events.sql).
@@ -115,6 +123,7 @@
         kyivTomorrowAt: kyivTomorrowAt,
         formatKyivShort: formatKyivShort,
         formatFileSize: formatFileSize,
+        fileTypeLabel: fileTypeLabel,
         stripPlaceholders: stripPlaceholders
     };
 }));

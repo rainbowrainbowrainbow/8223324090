@@ -611,11 +611,7 @@ router.post('/channels/:id/messages', async (req, res) => {
         }
 
         if (replyTo != null) {
-            const replyId = positiveId(replyTo);
-            const parent = replyId && await chat.getMessageById(replyId);
-            if (!parent || Number(parent.channel_id) !== channelId || parent.deleted_at) {
-                return res.status(400).json({ error: 'Reply must reference a live message in this channel' });
-            }
+            if (!await findLiveReply(replyTo, channelId)) return res.status(400).json(REPLY_UNAVAILABLE);
         }
 
         // v33.7.0: Announce mode — only admins can write
@@ -716,11 +712,25 @@ router.post('/channels/:id/messages', async (req, res) => {
 
         res.status(201).json(message);
     } catch (err) {
+        if (err?.code === 'reply_unavailable') return res.status(400).json(REPLY_UNAVAILABLE);
         if (err && err.statusCode === 400) return res.status(400).json({ error: err.message });
         log.error('Error sending message', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });
+
+// The client offers to send without the quote (or go back to the draft) on this code.
+const REPLY_UNAVAILABLE = Object.freeze({
+    error: 'Reply must reference a live message in this channel',
+    code: 'reply_unavailable'
+});
+
+/** The id of the quoted message when it is live and belongs to the channel, or null. */
+async function findLiveReply(replyTo, channelId) {
+    const replyId = positiveId(replyTo);
+    const parent = replyId && await chat.getMessageById(replyId);
+    return parent && Number(parent.channel_id) === channelId && !parent.deleted_at ? replyId : null;
+}
 
 // POST /api/chat/channels/:id/upload — upload file to channel
 router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, async (req, res) => {
@@ -736,6 +746,13 @@ router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, asyn
         const existing = await findDuplicateClientMessage(channelId, userId, clientKey);
         if (existing) return res.status(200).json(existing);
         if (await respondIfChatBlocked(channelId, userId, res)) return;
+
+        // A form field is a string: an empty one means the file is sent without a quote.
+        let replyTo = null;
+        if (req.body.replyTo !== undefined && req.body.replyTo !== '') {
+            replyTo = await findLiveReply(req.body.replyTo, channelId);
+            if (!replyTo) return res.status(400).json(REPLY_UNAVAILABLE);
+        }
 
         const file = req.file;
         const stored = prepareChatUploadBlob(file, { channelId });
@@ -767,7 +784,7 @@ router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, asyn
             ? chat.sendFileMessageWithUpload.bind(chat)
             : chat.sendFileMessage.bind(chat);
         const result = await sendFile(channelId, userId, content, contentType, metadata, {
-            file, storage: stored, clientMessageId: clientKey
+            file, storage: stored, clientMessageId: clientKey, replyTo
         });
         const { message, mentionedUserIds } = result;
         if (result.duplicate) return res.status(200).json(message);
@@ -783,6 +800,7 @@ router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, asyn
 
         res.status(201).json(message);
     } catch (err) {
+        if (err?.code === 'reply_unavailable') return res.status(400).json(REPLY_UNAVAILABLE);
         // Size/type refusals from the storage policy are the user's to fix, not a server fault.
         if (err && (err.statusCode === 400 || err.statusCode === 413)) {
             return res.status(err.statusCode).json({ error: err.message });

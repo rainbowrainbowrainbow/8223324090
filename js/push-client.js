@@ -167,7 +167,8 @@
         return navigator.serviceWorker.ready;
     }
 
-    async function subscribe({ fromUserAction } = {}) {
+    /** renew: the push service refused the current subscription, so saving it again would not help. */
+    async function subscribe({ fromUserAction, renew } = {}) {
         if (!isSupported() || !isSignedIn()) return false;
         if (Notification.permission === 'denied') return false;
         if (Notification.permission !== 'granted') {
@@ -186,7 +187,7 @@
             && bufferToBase64Url(subscription.options && subscription.options.applicationServerKey) !== publicKey;
         const userChanged = subscription && storageGet(USER_STORAGE_KEY) && userId
             && storageGet(USER_STORAGE_KEY) !== userId;
-        if (subscription && (keyChanged || userChanged)) {
+        if (subscription && (renew || keyChanged || userChanged)) {
             // A new endpoint makes the old server row dead, so a previous user stops getting this device's pushes.
             await subscription.unsubscribe().catch(() => {});
             subscription = null;
@@ -204,9 +205,9 @@
         return true;
     }
 
-    async function enable() {
+    async function enable({ renew } = {}) {
         try {
-            const ok = await subscribe({ fromUserAction: true });
+            const ok = await subscribe({ fromUserAction: true, renew: renew === true });
             if (ok) notify('Сповіщення увімкнено', 'success');
             else if ('Notification' in global && Notification.permission === 'denied') {
                 notify('Сповіщення заборонені в налаштуваннях браузера', 'error');
@@ -221,6 +222,60 @@
     function syncIfGranted() {
         if (!isSupported() || Notification.permission !== 'granted') return Promise.resolve(false);
         return subscribe({ fromUserAction: false }).catch(() => false);
+    }
+
+    // ---------- self-check (js/push-check.js) ----------
+
+    function isStandalone() {
+        try {
+            if (global.matchMedia('(display-mode: standalone)').matches) return true;
+        } catch (e) { /* old browser */ }
+        return Boolean(navigator.standalone);
+    }
+
+    async function ownSubscription() {
+        // Not serviceWorker.ready: it never settles when the worker failed to register.
+        const reg = await navigator.serviceWorker.getRegistration();
+        return reg && reg.pushManager ? reg.pushManager.getSubscription() : null;
+    }
+
+    /** Facts about push on this device. Throws when the server cannot be asked. */
+    async function checkDevice() {
+        const facts = {
+            supported: isSupported(),
+            standalone: isStandalone(),
+            ios: /iPhone|iPad|iPod/i.test(navigator.userAgent)
+                || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1),
+            host: global.location.host,
+            permission: 'Notification' in global ? Notification.permission : 'unsupported',
+            serverReady: false,
+            subscribed: false,
+            keyMatches: false,
+            saved: false
+        };
+        const subscription = facts.supported ? await ownSubscription() : null;
+        const server = await apiJson('POST', '/chat/push/check', { endpoint: subscription ? subscription.endpoint : '' });
+        facts.serverReady = server.ready === true;
+        if (subscription) {
+            facts.subscribed = true;
+            facts.saved = server.saved === true;
+            facts.keyMatches = Boolean(server.publicKey)
+                && bufferToBase64Url(subscription.options && subscription.options.applicationServerKey) === server.publicKey;
+        }
+        return facts;
+    }
+
+    /** Test push to this device only: { accepted } or { accepted: false, step }. */
+    async function sendTest() {
+        const subscription = await ownSubscription();
+        if (!subscription) return { accepted: false, step: 'not_saved' };
+        const res = await fetch(`${API}/chat/push/test`, {
+            method: 'POST',
+            headers: authHeaders(true),
+            body: JSON.stringify({ endpoint: subscription.endpoint })
+        });
+        if (!res.ok && res.status !== 429) throw new Error(`HTTP ${res.status}`);
+        return res.json();
     }
 
     // ---------- hint slot (shared with js/install-hint.js) ----------
@@ -360,5 +415,8 @@
     if (isSignedIn()) onRuntimeReady();
     else global.addEventListener('crm:authenticated-runtime-ready', onRuntimeReady, { once: true });
 
-    return Object.freeze({ ...pure, isSupported, enable, syncIfGranted, showHint, handlePushTarget });
+    return Object.freeze({
+        ...pure, isSupported, enable, syncIfGranted, showHint, handlePushTarget, checkDevice, sendTest,
+        getAdminStatus: () => apiJson('GET', '/chat/push/status')
+    });
 }));

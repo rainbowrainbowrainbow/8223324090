@@ -714,7 +714,8 @@ function pushNotificationContent(data) {
             body,
             icon: PUSH_ICON,
             badge: PUSH_BADGE,
-            tag: id ? `${kind}-${id}` : kind,
+            // The self-check has its own tag, so a test never replaces a chat notification.
+            tag: payload.kind === 'test' ? 'push-test' : (id ? `${kind}-${id}` : kind),
             renotify: true,
             vibrate: [100, 50, 100, 50, 200],
             data: routing

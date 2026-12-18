@@ -967,6 +967,10 @@
             if (!btn) return;
             var target = document.getElementById(actionTargets[btn.dataset.chatMoreAction] || '');
             closeMenu(true);
+            if (btn.dataset.chatMoreAction === 'push-check') {
+                if (window.CrmPushCheck) window.CrmPushCheck.open();
+                return;
+            }
             if (target) target.click();
         });
         document.addEventListener('click', function (event) {

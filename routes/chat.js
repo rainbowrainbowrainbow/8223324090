@@ -122,7 +122,9 @@ const _chatRateLimitCleanup = setInterval(() => {
 if (_chatRateLimitCleanup.unref) _chatRateLimitCleanup.unref();
 
 // Web Push (VAPID setup and privacy-safe payloads) lives in services/chatPush.js.
-const { sendPushToChannel, initChatPush } = require('../services/chatPush');
+const {
+    sendPushToChannel, initChatPush, getPublicVapidKey, checkSubscription, sendTestPush, getPushStatus
+} = require('../services/chatPush');
 initChatPush();
 
 // File upload config
@@ -2380,8 +2382,40 @@ router.delete('/push/unsubscribe', async (req, res) => {
 
 // GET /api/chat/push/vapid-key — return public VAPID key
 router.get('/push/vapid-key', async (req, res) => {
-    const vapidPublicKey = process.env.VAPID_PUBLIC_KEY || '';
-    res.json({ publicKey: vapidPublicKey });
+    // Empty while push is off, so a phone never subscribes with a key the server cannot sign for.
+    res.json({ publicKey: getPublicVapidKey() });
+});
+
+// POST /api/chat/push/check — is this device of the signed-in user saved, and which key does the server use
+router.post('/push/check', async (req, res) => {
+    try {
+        res.json(await checkSubscription({ userId: req.user.id || req.user.userId, endpoint: req.body?.endpoint }));
+    } catch (err) {
+        log.error('Error checking push subscription', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// POST /api/chat/push/test — fixed-text push to this device of the signed-in user only
+router.post('/push/test', async (req, res) => {
+    try {
+        const result = await sendTestPush({ userId: req.user.id || req.user.userId, endpoint: req.body?.endpoint });
+        if (result.step === 'rate_limited') res.status(429).set('Retry-After', String(result.retryAfterSeconds));
+        res.json(result);
+    } catch (err) {
+        log.error('Error sending test push', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// GET /api/chat/push/status — key state and subscription counts, without endpoints or keys
+router.get('/push/status', requireAction('manage_settings'), async (_req, res) => {
+    try {
+        res.json(await getPushStatus());
+    } catch (err) {
+        log.error('Error loading push status', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
 });
 
 // ============================================================

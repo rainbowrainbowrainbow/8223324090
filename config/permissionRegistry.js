@@ -1001,6 +1001,7 @@ const ACTION_PERMISSIONS = Object.freeze([
         frontendConsumers: [
             source('js/auth.js', "canAccess('manage_settings')", { enforces: true }),
             source('js/chat-settings-page.js', "resolveCapability(user, 'manage_settings'", { enforces: true }),
+            source('js/push-check.js', "resolveCapability(user, 'manage_settings'", { enforces: true }),
             source('js/center-page.js', "canAccess('manage_settings')", { enforces: true }),
             source('js/demo-page.js', "canAccess('manage_settings')", { enforces: true }),
             source('js/graduation.js', "canUseGraduationCapability('manage_settings')", { enforces: true }),
@@ -1012,6 +1013,7 @@ const ACTION_PERMISSIONS = Object.freeze([
         ],
         backendConsumers: [
             source('routes/demo.js', "canUseAction(req.user, 'manage_settings')", { enforces: true }),
+            source('routes/chat.js', "requireAction('manage_settings')", { enforces: true }),
             source('routes/packages.js', "requireAction('manage_settings')", { enforces: true }),
             source('routes/subscription.js', "requireAction('manage_settings')", { enforces: true }),
             source('routes/settings.js', "requireSettingsManagement = requireAction('manage_settings')", { enforces: true }),
@@ -1021,6 +1023,7 @@ const ACTION_PERMISSIONS = Object.freeze([
         ],
         apiConsumers: [
             api('routes/backup.js', '/api/backup recovery metadata and restore', 'manage_settings'),
+            api('routes/chat.js', '/api/chat/push/status delivery state and device counts', 'manage_settings'),
             api('routes/center.js', '/api/center settings-backed prices and goals', 'manage_settings'),
             api('routes/demo.js', '/api/demo/toggle', 'manage_settings'),
             api('routes/event-queue.js', '/api/events/rules configuration and logs', 'manage_settings'),

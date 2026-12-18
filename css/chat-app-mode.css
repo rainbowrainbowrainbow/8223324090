@@ -1,0 +1,10 @@
+/* Only in the "Genix Чат" Home Screen app (js/chat-app-mode.js): keep chat and tasks in the menu. */
+html.chat-app-mode .nav-link:not([href^="/chat"]):not([href^="/tasks"]),
+html.chat-app-mode .sidebar-rail-flyout-link:not([href^="/chat"]):not([href^="/tasks"]),
+html.chat-app-mode .sidebar-mini-link:not([href^="/chat"]):not([href^="/tasks"]),
+html.chat-app-mode .sidebar-design-extra-link,
+html.chat-app-mode .sidebar-design-timeline-main,
+html.chat-app-mode .sidebar-design-timeline-segment,
+html.chat-app-mode .focus-chip--funnel {
+    display: none !important;
+}

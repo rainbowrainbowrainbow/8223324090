@@ -662,6 +662,10 @@ app.get('/leads', (req, res) => {
 app.get('/chat', (req, res) => {
     res.sendFile(path.join(__dirname, 'chat.html'));
 });
+// Public install page for the chat+tasks Home Screen app (static, no data, no login).
+app.get(['/install', '/install.html'], (req, res) => {
+    res.sendFile(path.join(__dirname, 'install.html'));
+});
 app.get('/chat-settings', (req, res) => {
     res.sendFile(path.join(__dirname, 'chat-settings.html'));
 });

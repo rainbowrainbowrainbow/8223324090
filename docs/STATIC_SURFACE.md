@@ -32,6 +32,7 @@ and focused tests in the same pack.
 | `content.html` | `/content` | content | canonical-page | Content matrix page. |
 | `customers.html` | `/customers` | customers | canonical-page | Customer CRM page. |
 | `data-deletion.html` | `/data-deletion.html` | legal | public-page | User-data deletion instructions for Meta integrations. |
+| `install.html` | `/install` | chat | public-page | Public install steps and QR for the Genix Chat Home Screen app; static, no data, no login script. |
 | `dashboard.html` | `/dashboard` | dashboard | canonical-page | Authenticated dashboard page. |
 | `demo.html` | `/demo` | demo | canonical-page | Demo mode page. |
 | `designer.html` | `/designer` | designer | canonical-page | Designer production workspace. |
@@ -101,7 +102,8 @@ Static root files are not all equivalent:
 
 - Public root pages: `invite.html` at `/invite`, `privacy-policy.html` at
   `/privacy-policy.html`, `terms-of-service.html` at `/terms-of-service.html`,
-  and `data-deletion.html` at `/data-deletion.html`.
+  `data-deletion.html` at `/data-deletion.html`, and `install.html` at `/install`
+  (static install steps and QR for the Genix Chat Home Screen app; no data).
 - CRM exchange shell: `secret-santa.html` at `/secret-santa.html`. All exchange data uses authenticated CRM routes.
 - Public game creation: `secret-santa-organizer.html` at `/santa/create`. Only the owner link permits management.
 - Guest registration: `secret-santa-guest.html` at `/santa`. The shell contains no participant data.

@@ -1,5 +1,13 @@
 const ROOT_HTML_SURFACE = [
     {
+        file: 'install.html',
+        canonicalPath: '/install',
+        owner: 'chat',
+        status: 'public-page',
+        aliases: ["/install.html"],
+        purpose: 'Public install steps and QR for the Genix Chat Home Screen app; static, no data, no login script.'
+    },
+    {
         file: 'attendance-upload.html', canonicalPath: '/attendance-upload.html', owner: 'hr',
         status: 'public-page', aliases: [], purpose: 'Scoped worker attendance-sheet upload shell; no staff records without guarded API access.'
     },
@@ -408,7 +416,7 @@ const LEGACY_STATIC_REDIRECTS = [
 ];
 
 const STATIC_PAGE_EXPOSURE = {
-    publicRootFiles: ['attendance-upload.html', 'data-deletion.html', 'invite.html', 'privacy-policy.html', 'secret-santa-guest.html', 'secret-santa-organizer.html', 'secret-santa.html', 'terms-of-service.html'],
+    publicRootFiles: ['attendance-upload.html', 'data-deletion.html', 'install.html', 'invite.html', 'privacy-policy.html', 'secret-santa-guest.html', 'secret-santa-organizer.html', 'secret-santa.html', 'terms-of-service.html'],
     rootShellFiles: ['index.html'],
     publicLandingFiles: ['landing/index.html'],
     embeddedAliases: ['/embed/designs', '/embed/programs', '/embed/graduation'],

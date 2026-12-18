@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="robots" content="noindex">
+    <meta name="theme-color" content="#0D0D0D">
+    <title>Event Genix | Застосунок Чат і задачі</title>
+    <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
+    <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
+    <link rel="stylesheet" href="css/install.css?v=0.86.12">
+</head>
+<body>
+    <main class="install" id="installRoot" data-device="other">
+        <img class="install__logo" src="/images/favicon-192.png?v=brand-07" width="72" height="72" alt="">
+        <h1>Genix Чат — чат і задачі на телефоні</h1>
+        <p class="install__lead">Окрема іконка на екрані «Додому». Решта CRM залишається на сайті.</p>
+
+        <section class="install__block" data-show="ios-other" hidden>
+            <p class="install__warn">Відкрийте цю сторінку в Safari. У Chrome на iPhone кроки такі самі, але найнадійніше — Safari.</p>
+        </section>
+
+        <section class="install__block" data-show="ios ios-other">
+            <h2>iPhone (iOS 16.4 або новіша)</h2>
+            <ol class="install__steps">
+                <li>Натисніть кнопку нижче — відкриється чат. Увійдіть у свій акаунт.</li>
+                <li>Натисніть <strong>«Поділитися»</strong> (квадрат зі стрілкою вгору внизу екрана Safari).</li>
+                <li>Прокрутіть і виберіть <strong>«На екран Додому»</strong>, потім <strong>«Додати»</strong>.</li>
+                <li>Відкрийте <strong>Genix Чат</strong> з екрана «Додому» і натисніть «Увімкнути» у банері сповіщень.</li>
+            </ol>
+            <p class="install__arrow" aria-hidden="true">⬇ Поділитися — внизу екрана Safari</p>
+        </section>
+
+        <section class="install__block" data-show="android" hidden>
+            <h2>Android</h2>
+            <ol class="install__steps">
+                <li>Натисніть кнопку нижче — відкриється чат. Увійдіть у свій акаунт.</li>
+                <li>У меню браузера (три крапки) виберіть <strong>«Встановити застосунок»</strong>.</li>
+            </ol>
+        </section>
+
+        <section class="install__block" data-show="desktop" hidden>
+            <h2>Відскануйте QR телефоном</h2>
+            <img class="install__qr" src="/images/install-qr.svg" width="220" height="220" alt="QR-код: eventgenix.app/install">
+        </section>
+
+        <a class="install__button" href="/chat?app=chat" id="installOpen">Відкрити чат</a>
+        <button class="install__button install__button--ghost" type="button" id="installCopy">Скопіювати посилання</button>
+        <p class="install__note" id="installNote" role="status" aria-live="polite"></p>
+        <p class="install__fine">Якщо вже стоїть стара іконка CRM, вона нікуди не дінеться — це окремий застосунок. Сповіщення на iPhone працюють лише з іконки на екрані «Додому».</p>
+    </main>
+    <script src="js/install.js?v=0.86.12"></script>
+</body>
+</html>

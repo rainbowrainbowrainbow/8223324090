@@ -1,0 +1,33 @@
+/* Public install page (install.html). Self-contained: no CRM shell, dark by default. */
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body {
+    margin: 0;
+    min-height: 100vh;
+    background: #0d0d0d;
+    color: #f4f1e8;
+    font-family: Inter, -apple-system, 'Segoe UI', sans-serif;
+    padding: env(safe-area-inset-top, 0px) 16px env(safe-area-inset-bottom, 0px);
+}
+.install { max-width: 460px; margin: 0 auto; padding: 28px 0 40px; text-align: center; }
+.install__logo { border-radius: 16px; }
+.install h1 { font-size: 22px; line-height: 1.25; margin: 14px 0 8px; }
+.install h2 { font-size: 16px; margin: 0 0 10px; color: #c9a84c; }
+.install__lead { margin: 0 0 20px; color: #b9b4a6; font-size: 15px; line-height: 1.45; }
+.install__block { text-align: left; background: #181818; border: 1px solid #2a2a2a; border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+.install__block[hidden] { display: none; }
+.install__steps { margin: 0; padding-left: 22px; font-size: 15px; line-height: 1.55; }
+.install__steps li { margin-bottom: 8px; }
+.install__warn { margin: 0; font-size: 14px; color: #e8c872; }
+.install__arrow { margin: 12px 0 0; font-size: 14px; color: #c9a84c; text-align: center; }
+.install__qr { display: block; margin: 0 auto; background: #fff; border-radius: 12px; }
+.install__button {
+    display: block; width: 100%; min-height: 48px; margin: 0 0 12px; padding: 13px 16px;
+    border: 0; border-radius: 12px; background: #c9a84c; color: #0d0d0d;
+    font: 700 16px Inter, sans-serif; text-align: center; text-decoration: none; cursor: pointer;
+}
+.install__button[hidden] { display: none; }
+.install__button--ghost { background: transparent; color: #f4f1e8; border: 1px solid #3a3a3a; }
+.install__button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.install__note { min-height: 20px; margin: 0 0 8px; font-size: 14px; color: #b9b4a6; }
+.install__fine { margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: #8d8878; }

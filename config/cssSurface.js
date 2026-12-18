@@ -165,6 +165,20 @@ const CSS_SURFACE = [
         reason: 'Built-in sticker/GIF picker panel and catalog sticker/GIF message styles, linked directly by chat.html.'
     },
     {
+        file: 'css/chat-app-mode.css',
+        owner: 'chat',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Hides non-chat/tasks menu items in the Genix Chat Home Screen app, linked directly by chat.html and tasks.html.'
+    },
+    {
+        file: 'css/install.css',
+        owner: 'chat',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Public install page (/install) styles, linked directly by install.html.'
+    },
+    {
         file: 'css/chat-settings.css',
         owner: 'chat',
         category: 'page-scoped',

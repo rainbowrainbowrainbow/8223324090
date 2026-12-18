@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
+const { parseMultipart } = require('./helpers/multipart-form');
 
 const ROOT = path.join(__dirname, '..');
 const uiSource = fs.readFileSync(path.join(ROOT, 'js/ui.js'), 'utf8');
@@ -48,6 +49,7 @@ function loadChat(extraHtml = '') {
     const timers = [];
 
     window.__EVENT_GENIX_CHAT_RENDER_TEST__ = true;
+    window.TextEncoder = TextEncoder;
     window.SoundEngine = { init() {}, play() {} };
     window.ParkWS = { connect() {}, disconnect() {}, sendChatTyping() {}, isConnected() { return true; } };
     window.Audio = function AudioStub() {
@@ -246,8 +248,8 @@ describe('chat reliable send (client)', () => {
         };
         chat.window.XMLHttpRequest.prototype.open = function (method, url) { this.url = url; };
         chat.window.XMLHttpRequest.prototype.setRequestHeader = function (name, value) { this.headers[name] = value; };
-        chat.window.XMLHttpRequest.prototype.send = function (form) {
-            sent.push(form);
+        chat.window.XMLHttpRequest.prototype.send = function (body) {
+            sent.push(parseMultipart(body, this.headers['Content-Type']));
             this.status = 503;
             this.responseText = JSON.stringify({ error: 'Service unavailable' });
             Promise.resolve().then(() => this.onload());
@@ -263,7 +265,9 @@ describe('chat reliable send (client)', () => {
         const [entry] = chat.hooks.entries();
         assert.equal(entry.state, 'failed');
         assert.equal(entry.kind, 'upload');
-        assert.equal(entry.file, file);
+        assert.notEqual(entry.file, file, 'the queue keeps its own copy of the bytes');
+        assert.deepEqual([entry.file.name, entry.file.type, entry.file.size], ['voice-1.webm', 'audio/webm', 5]);
+        assert.equal(sent[0].get('file').bytes.toString(), 'voice');
         assert.match(chat.bubbles()[0].textContent, /Не надіслано/);
     });
 });
@@ -304,11 +308,11 @@ async function loadVoiceChat({ supported = [], actual, failConstructor = false, 
         }
     };
     window.XMLHttpRequest = class {
-        constructor() { this.upload = {}; }
+        constructor() { this.upload = {}; this.headers = {}; }
         open() {}
-        setRequestHeader() {}
-        send(form) {
-            state.uploads.push(form);
+        setRequestHeader(name, value) { this.headers[name] = value; }
+        send(body) {
+            state.uploads.push(parseMultipart(body, this.headers['Content-Type']));
             this.status = 503;
             this.responseText = '{}';
             Promise.resolve().then(() => this.onload());

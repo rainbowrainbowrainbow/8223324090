@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
+const { parseMultipart } = require('./helpers/multipart-form');
 
 const ROOT = path.join(__dirname, '..');
 const SOURCES = ['js/ui.js', 'js/chat-outbox.js', 'js/chat-composer.js', 'js/chat-ui-helpers.js', 'js/chat-page.js']
@@ -32,6 +33,7 @@ function loadChat({ storage = {}, deferUploads = false } = {}) {
     window.__EVENT_GENIX_CHAT_RENDER_TEST__ = true;
     window.console.error = () => {};
     window.console.warn = () => {};
+    window.TextEncoder = TextEncoder;
     window.SoundEngine = { init() {}, play() {} };
     window.ParkWS = { connect() {}, disconnect() {}, sendChatTyping() {}, isConnected() { return true; } };
     window.Audio = function AudioStub() {
@@ -83,10 +85,11 @@ function loadChat({ storage = {}, deferUploads = false } = {}) {
     window.URL.createObjectURL = () => 'blob:test';
     window.URL.revokeObjectURL = () => {};
     window.XMLHttpRequest = class {
-        constructor() { this.upload = {}; }
+        constructor() { this.upload = {}; this.headers = {}; }
         open(method, url) { this.url = url; }
-        setRequestHeader() {}
-        send(form) {
+        setRequestHeader(name, value) { this.headers[name] = value; }
+        send(body) {
+            const form = parseMultipart(body, this.headers['Content-Type']);
             state.uploads.push({ url: this.url, form });
             const reply = uploadReplies.shift();
             const [status, payload] = reply ? reply(form) : [503, {}];
@@ -253,6 +256,65 @@ describe('a voice message belongs to the chat it was started in', () => {
     });
 });
 
+describe('Ctrl+V puts a screenshot into the composer', () => {
+    function paste(chat, { files = [], types = ['Files'], items = [], target = chat.$('chatInput') } = {}) {
+        const event = new chat.window.Event('paste', { bubbles: true, cancelable: true });
+        event.clipboardData = { files, types, items };
+        target.dispatchEvent(event);
+        return event;
+    }
+    async function pasteReady() {
+        const chat = await openedIn(A);
+        // jsdom has no layout, so an input that is on screen has to say so.
+        Object.defineProperty(chat.$('chatInput'), 'offsetParent', { value: chat.window.document.body });
+        return chat;
+    }
+    const shot = (chat, name = 'image.png') => new chat.window.File(['PNG!'], name, { type: 'image/png' });
+
+    it('shows it as the attachment, names it by its time and sends it with the typed text', async () => {
+        const chat = await pasteReady();
+        chat.$('chatInput').value = 'дивись';
+        assert.equal(paste(chat, { files: [shot(chat)] }).defaultPrevented, true);
+        assert.match(chat.$('chatFilePreview').textContent, /Знімок екрана \d{4}-\d\d-\d\d \d\d-\d\d-\d\d\.png/);
+        await chat.click('chatSendBtn');
+        const { form } = chat.state.uploads[0];
+        assert.match(form.get('file').name, /^Знімок екрана .+\.png$/);
+        assert.equal(form.get('file').bytes.toString(), 'PNG!');
+        assert.equal(form.get('caption'), 'дивись');
+    });
+
+    it('works when nothing is focused and when the browser lists the picture only among the items', async () => {
+        const chat = await pasteReady();
+        const item = { kind: 'file', getAsFile: () => shot(chat) };
+        assert.equal(paste(chat, { items: [item], target: chat.window.document.body }).defaultPrevented, true);
+        assert.equal(chat.shown('chatFilePreview'), true);
+    });
+
+    it('a copied file keeps its own name', async () => {
+        const chat = await pasteReady();
+        paste(chat, { files: [shot(chat, 'афіша.png')] });
+        assert.match(chat.$('chatFilePreview').textContent, /афіша\.png/);
+    });
+
+    it('text stays text, and other fields keep their own paste', async () => {
+        const chat = await pasteReady();
+        const search = chat.window.document.body.appendChild(chat.window.document.createElement('input'));
+        assert.equal(paste(chat, { files: [shot(chat)], types: ['text/plain', 'text/html', 'Files'] }).defaultPrevented, false);
+        assert.equal(paste(chat, { types: ['text/plain'] }).defaultPrevented, false);
+        assert.equal(paste(chat, { files: [shot(chat)], target: search }).defaultPrevented, false);
+        assert.equal(chat.shown('chatFilePreview'), false);
+    });
+
+    it('a picture over the limit is refused with the reason', async () => {
+        const chat = await pasteReady();
+        const big = shot(chat);
+        Object.defineProperty(big, 'size', { value: 11 * 1024 * 1024 });
+        paste(chat, { files: [new Proxy(big, { get: (target, key) => (key === 'name' ? 'big.png' : Reflect.get(target, key, target)) })] });
+        assert.match(chat.state.notices[0], /Файл завеликий: 11\.0 МБ/);
+        assert.equal(chat.shown('chatFilePreview'), false);
+    });
+});
+
 describe('the preview shows the file that will be sent', () => {
     it('a slow photo does not replace the document picked after it', async () => {
         const chat = await openedIn(A);
@@ -285,6 +347,24 @@ describe('the preview shows the file that will be sent', () => {
         assert.equal(chat.shown('chatFilePreview'), true);
         assert.match(chat.$('chatFilePreview').textContent, /second\.pdf/);
         assert.deepEqual(chat.state.uploads.map((upload) => upload.form.get('file').name), ['first.pdf']);
+    });
+
+    it('a file the phone cannot read any more is reported, and the text and the file stay', async () => {
+        const chat = await openedIn(A);
+        const file = await chat.pick('photo.jpg', { type: 'image/jpeg' });
+        chat.$('chatInput').value = 'підпис';
+        file.arrayBuffer = async () => { throw new chat.window.DOMException('gone', 'NotReadableError'); };
+        await chat.click('chatSendBtn');
+        assert.equal(chat.state.uploads.length, 0);
+        assert.equal(chat.entries().length, 0);
+        assert.deepEqual(chat.state.notices, ['Файл не вдалося прочитати. Додай його ще раз.']);
+        assert.equal(chat.$('chatInput').value, 'підпис');
+        assert.equal(chat.shown('chatFilePreview'), true);
+        delete file.arrayBuffer;
+        await chat.click('chatSendBtn');
+        const photo = chat.state.uploads[0].form.get('file');
+        assert.deepEqual([photo.name, photo.type, photo.bytes.toString()], ['photo.jpg', 'image/jpeg', 'xxxxx']);
+        assert.equal(chat.state.uploads[0].form.get('caption'), 'підпис');
     });
 
     it('a double press sends the file once', async () => {

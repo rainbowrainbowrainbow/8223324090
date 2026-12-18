@@ -45,6 +45,40 @@
         return 'rejected';
     }
 
+    function readBytes(blob) {
+        if (typeof blob.arrayBuffer === 'function') return blob.arrayBuffer();
+        return new Promise(function (resolve, reject) {
+            var reader = new FileReader();
+            reader.onload = function () { resolve(reader.result); };
+            reader.onerror = function () { reject(reader.error); };
+            reader.readAsArrayBuffer(blob);
+        });
+    }
+
+    // The same form a browser builds from FormData, but as plain bytes. iPhone sent the
+    // FormData of a picked photo with an empty body, while plain bodies always arrived.
+    function multipartBody(fields, file) {
+        var boundary = '----EventGenixChat' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+        var encoder = new TextEncoder();
+        function quoted(value) {
+            return String(value).replace(/\r/g, '%0D').replace(/\n/g, '%0A').replace(/"/g, '%22');
+        }
+        var head = Object.keys(fields || {}).map(function (name) {
+            return '--' + boundary + '\r\nContent-Disposition: form-data; name="' + quoted(name) + '"\r\n\r\n' +
+                String(fields[name]).replace(/\r\n|\r|\n/g, '\r\n') + '\r\n';
+        }).join('') +
+            '--' + boundary + '\r\nContent-Disposition: form-data; name="file"; filename="' + quoted(file.name) + '"\r\n' +
+            'Content-Type: ' + (String(file.type || '').replace(/[\r\n]/g, '') || 'application/octet-stream') + '\r\n\r\n';
+        var before = encoder.encode(head);
+        var bytes = new Uint8Array(file.bytes);
+        var after = encoder.encode('\r\n--' + boundary + '--\r\n');
+        var body = new Uint8Array(before.length + bytes.length + after.length);
+        body.set(before, 0);
+        body.set(bytes, before.length);
+        body.set(after, before.length + bytes.length);
+        return { body: body, contentType: 'multipart/form-data; boundary=' + boundary };
+    }
+
     function memoryBackend() {
         var items = new Map();
         return {
@@ -250,6 +284,8 @@
         LEGACY_QUEUE_KEY: LEGACY_QUEUE_KEY,
         newClientMessageId: newClientMessageId,
         classifyFailure: classifyFailure,
+        readBytes: readBytes,
+        multipartBody: multipartBody,
         memoryBackend: memoryBackend,
         indexedDbBackend: indexedDbBackend,
         dropLegacyQueue: dropLegacyQueue,

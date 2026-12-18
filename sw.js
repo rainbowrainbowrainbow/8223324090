@@ -401,6 +401,9 @@ self.addEventListener('fetch', (event) => {
 
     // --- Mutations (POST/PUT/DELETE/PATCH to /api/*) ---
     if (isApiRequest && method !== 'GET') {
+        // Files go straight to the network: on iPhone a multipart body forwarded from
+        // here reached the server empty ("Unexpected end of form").
+        if (/^multipart\/form-data/i.test(event.request.headers.get('content-type') || '')) return;
         event.respondWith(handleMutation(event.request));
         return;
     }

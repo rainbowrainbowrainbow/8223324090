@@ -600,6 +600,8 @@ body.dark-mode {
     display: flex;
     flex-direction: column;
     gap: 6px;
+    /* "auto" on one axis makes the other scroll too: hover buttons added a horizontal scrollbar. */
+    overflow-x: hidden;
     overflow-y: auto;
     padding: var(--space-base) var(--space-lg);
     background-color: var(--chat-canvas);

@@ -45,8 +45,8 @@ describe('chat GIF and sticker message types', () => {
 describe('chat page media behaviour', () => {
     it('sends files through the outbox and shows the upload response without a reload', () => {
         assert.match(chatPageSource, /kind: 'upload'/);
-        assert.match(chatPageSource, /function _xhrUpload\(channelId, formData, onProgress\)/);
-        assert.match(chatPageSource, /formData\.append\('clientMessageId', entry\.clientMessageId\)/);
+        assert.match(chatPageSource, /function _xhrUpload\(channelId, form, onProgress\)/);
+        assert.match(chatPageSource, /ChatOutbox\.multipartBody\(fields,/);
         assert.match(chatPageSource, /_settleOutboxEntry\(entry, sent\)/);
     });
 

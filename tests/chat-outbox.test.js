@@ -126,3 +126,39 @@ describe('chat outbox', () => {
         }
     });
 });
+
+// multer, which receives the upload on the server, reads it with busboy.
+function readWithBusboy(form) {
+    return new Promise((resolve, reject) => {
+        const parser = require('busboy')({ headers: { 'content-type': form.contentType }, defParamCharset: 'utf8' });
+        const read = { fields: {}, file: null };
+        parser.on('field', (name, value) => { read.fields[name] = value; });
+        parser.on('file', (name, stream) => {
+            const chunks = [];
+            stream.on('data', (chunk) => chunks.push(chunk)).on('end', () => { read.file = Buffer.concat(chunks); });
+        });
+        parser.on('error', reject).on('close', () => resolve(read));
+        parser.end(Buffer.from(form.body));
+    });
+}
+
+describe('chat upload body', () => {
+    it('is the form a server reads: fields first, Cyrillic name, exact bytes', async () => {
+        const bytes = Uint8Array.from({ length: 70000 }, (_, i) => i % 256);
+        const form = ChatOutbox.multipartBody(
+            { clientMessageId: 'file-1', caption: 'два\nрядки' },
+            { name: 'Фото "зал"\r\n.jpg', type: 'image/jpeg', bytes: bytes.buffer }
+        );
+        assert.ok(form.body instanceof Uint8Array);
+        const busboy = await readWithBusboy(form);
+        assert.deepEqual(busboy.fields, { clientMessageId: 'file-1', caption: 'два\r\nрядки' });
+        assert.deepEqual(new Uint8Array(busboy.file), bytes);
+        const read = await new Response(form.body, { headers: { 'Content-Type': form.contentType } }).formData();
+        assert.deepEqual([...read.keys()], ['clientMessageId', 'caption', 'file']);
+        assert.equal(read.get('clientMessageId'), 'file-1');
+        assert.equal(read.get('caption'), 'два\r\nрядки');
+        assert.equal(read.get('file').type, 'image/jpeg');
+        assert.match(read.get('file').name, /^Фото ("|%22)зал/);
+        assert.deepEqual(new Uint8Array(await read.get('file').arrayBuffer()), bytes);
+    });
+});

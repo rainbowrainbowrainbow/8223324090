@@ -326,6 +326,21 @@ describe('Service Worker cache safety policy', () => {
         }
     });
 
+    it('leaves file uploads to the browser and still handles other changes', async () => {
+        const runtimePolicy = loadPolicy();
+        const handled = (request) => {
+            let taken = false;
+            runtimePolicy.__listeners.fetch({ request, respondWith() { taken = true; } });
+            return taken;
+        };
+        const post = (path, body, headers) => new Request('https://event-genix.test' + path, { method: 'POST', body, headers });
+        const form = new FormData();
+        form.append('file', new Blob(['photo'], { type: 'image/jpeg' }), 'photo.jpg');
+        assert.equal(handled(post('/api/chat/channels/36/upload', form)), false);
+        assert.equal(handled(post('/api/chat/channels/36/upload', 'x', { 'Content-Type': 'multipart/form-data; boundary=b' })), false);
+        assert.equal(handled(post('/api/chat/channels/36/messages', '{}', { 'Content-Type': 'application/json' })), true);
+    });
+
     it('clears API and runtime caches, restores the public shell, and deletes the legacy offline DB', async () => {
         const runtimePolicy = loadPolicy({
             cacheKeys: [

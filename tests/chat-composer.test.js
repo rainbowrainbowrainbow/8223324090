@@ -431,7 +431,7 @@ describe('composer layout: one row and a «+» menu', () => {
     });
 
     it('one attachment per message: a new pick replaces the pending file', () => {
-        assert.match(chatPage, /_pendingFile = picked;/);
+        assert.match(chatPage, /_composerAttach\(_fileInput\.files\[0\]\)/);
         assert.doesNotMatch(chatHtml, /id="chatFileInput"[^>]*multiple/);
     });
 });

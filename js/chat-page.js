@@ -1534,20 +1534,54 @@
     if (_fileBtn && _fileInput) {
         _fileBtn.addEventListener('click', function () { _fileInput.click(); });
         _fileInput.addEventListener('change', function () {
-            if (_fileInput.files && _fileInput.files[0]) {
-                var picked = _fileInput.files[0];
-                var tooBigPick = _uploadTooBigMessage(picked);
-                if (tooBigPick) {
-                    showNotification(tooBigPick, 'error');
-                    _fileInput.value = '';
-                    return;
-                }
-                _pendingFile = picked;
-                _showFilePreview(_pendingFile);
-                _composerSaveSoon();
-            }
+            if (!_fileInput.files || !_fileInput.files[0]) return;
+            if (!_composerAttach(_fileInput.files[0])) _fileInput.value = '';
         });
     }
+
+    // Picked, dropped or pasted: one way into the composer, with the same size limit.
+    function _composerAttach(file) {
+        var tooBig = _uploadTooBigMessage(file);
+        if (tooBig) {
+            showNotification(tooBig, 'error');
+            return false;
+        }
+        _composerShowFile(file);
+        _composerSaveSoon();
+        return true;
+    }
+
+    // Ctrl+V with a screenshot or a copied file. Copied text stays text, even when the
+    // program that copied it (Word, Excel) adds a picture of it.
+    function _pastedFile(data) {
+        if (!data || Array.prototype.indexOf.call(data.types || [], 'text/plain') !== -1) return null;
+        var file = data.files && data.files[0];
+        if (!file) {
+            var item = Array.prototype.find.call(data.items || [], function (one) { return one.kind === 'file'; });
+            file = item ? item.getAsFile() : null;
+        }
+        if (!file) return null;
+        // Every browser calls a screenshot "image.png": name it by its time instead.
+        if (!/^image\//.test(file.type || '') || !/^(image\.\w+)?$/i.test(file.name || '')) return file;
+        var now = new Date();
+        var two = function (n) { return String(n).padStart(2, '0'); };
+        var ext = file.type.slice(6).replace(/\W.*$/, '').replace('jpeg', 'jpg') || 'png';
+        var stamp = now.getFullYear() + '-' + two(now.getMonth() + 1) + '-' + two(now.getDate()) +
+            ' ' + two(now.getHours()) + '-' + two(now.getMinutes()) + '-' + two(now.getSeconds());
+        return new File([file], 'Знімок екрана ' + stamp + '.' + ext, { type: file.type });
+    }
+
+    document.addEventListener('paste', function (e) {
+        var input = document.getElementById('chatInput');
+        var target = e.target;
+        // Another field (search, a dialog, a thread) keeps its own paste.
+        if (target !== input && target && target.closest && target.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return;
+        if (!_currentChannel || !input || input.disabled || input.offsetParent === null) return;
+        var file = _pastedFile(e.clipboardData);
+        if (!file) return;
+        e.preventDefault();
+        if (_composerAttach(file)) input.focus();
+    });
     if (_filePreviewClose) {
         _filePreviewClose.addEventListener('click', function () {
             _composerShowFile(null);
@@ -1664,11 +1698,20 @@
 
         _queueingFiles.push(file);
         try {
+            // Keep the bytes, not a link to the picked file: a phone may drop that file
+            // as soon as the file field is cleared.
+            var kept;
+            try {
+                kept = new File([await _readFileBytes(file)], file.name || 'file', { type: file.type || '' });
+            } catch (err) {
+                showNotification(err.message, 'error');
+                return;
+            }
             await _queueOutboxEntry({
                 kind: 'upload',
                 channelId: channel.id,
                 clientMessageId: clientMessageId,
-                file: file,
+                file: kept,
                 fileName: file.name || 'file',
                 fileType: file.type || '',
                 fields: fields,
@@ -1683,19 +1726,26 @@
         _sendOutboxEntry(clientMessageId);
     }
 
+    var UPLOAD_ERROR_TEXTS = {
+        'Unsupported file type': 'Такий тип файлу не підтримується',
+        'Empty upload': 'Файл порожній. Вибери інший.',
+        'Unexpected end of form': 'Файл не дійшов до сервера повністю. Надішли його ще раз.'
+    };
+
     function _uploadErrorMessage(err) {
         var status = err && err.status;
-        var uploadMsg = err && err.message === 'Unsupported file type' ? 'Такий тип файлу не підтримується' : (err && err.message);
+        var uploadMsg = err && (UPLOAD_ERROR_TEXTS[err.message] || err.message);
         return status === 413 || status === 400 || status === 415 ? uploadMsg : 'Файл не завантажено. Перевірте зʼєднання і спробуйте ще раз.';
     }
 
     // XHR rather than fetch: only XHR reports upload progress.
-    function _xhrUpload(channelId, formData, onProgress) {
+    function _xhrUpload(channelId, form, onProgress) {
         return new Promise(function (resolve, reject) {
             var xhr = new XMLHttpRequest();
             xhr.open('POST', API_BASE + '/channels/' + encodeURIComponent(channelId) + '/upload');
             var headers = _headers(false) || {};
             Object.keys(headers).forEach(function (name) { xhr.setRequestHeader(name, headers[name]); });
+            xhr.setRequestHeader('Content-Type', form.contentType);
             xhr.upload.onprogress = function (e) {
                 if (e.lengthComputable && typeof onProgress === 'function') onProgress(Math.round((e.loaded / e.total) * 100));
             };
@@ -1710,17 +1760,28 @@
             };
             xhr.onerror = function () { reject(new Error('Upload network error')); };
             xhr.ontimeout = function () { reject(new Error('Upload timeout')); };
-            xhr.send(formData);
+            xhr.send(form.body);
         });
     }
 
-    function _uploadFormData(entry) {
-        var formData = new FormData();
+    // A status of 400 means "this file will never go": it returns to the composer with the reason.
+    async function _readFileBytes(file) {
+        var bytes = null;
+        try { bytes = await ChatOutbox.readBytes(file); } catch (_) { bytes = null; }
+        if (bytes && bytes.byteLength && bytes.byteLength === file.size) return bytes;
+        var unread = new Error(file && file.size === 0 ? UPLOAD_ERROR_TEXTS['Empty upload'] : 'Файл не вдалося прочитати. Додай його ще раз.');
+        unread.status = 400;
+        throw unread;
+    }
+
+    async function _uploadForm(entry) {
         // The key goes first so the server reads it before the file body.
-        formData.append('clientMessageId', entry.clientMessageId);
-        Object.keys(entry.fields || {}).forEach(function (name) { formData.append(name, entry.fields[name]); });
-        formData.append('file', entry.file, entry.fileName || 'file');
-        return formData;
+        var fields = Object.assign({ clientMessageId: entry.clientMessageId }, entry.fields);
+        return ChatOutbox.multipartBody(fields, {
+            name: entry.fileName || 'file',
+            type: entry.fileType || entry.file.type,
+            bytes: await _readFileBytes(entry.file)
+        });
     }
 
     function _showUploadProgress() {
@@ -1758,8 +1819,7 @@
             e.preventDefault();
             _chatMain.classList.remove('drag-over');
             if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-                _composerShowFile(e.dataTransfer.files[0]);
-                _composerSaveSoon();
+                _composerAttach(e.dataTransfer.files[0]);
             }
         });
     }
@@ -8052,11 +8112,13 @@
     function _deliverOutboxEntry(entry) {
         if (entry.kind === 'upload') {
             var progressBar = _showUploadProgress();
-            return _xhrUpload(entry.channelId, _uploadFormData(entry), function (pct) {
-                if (progressBar) { progressBar.bar.style.width = pct + '%'; progressBar.text.textContent = pct + '%'; }
-                _outboxProgress[entry.clientMessageId] = pct;
-                var current = _outboxStore().get(entry.clientMessageId);
-                if (current) _paintOutboxEntry(current);
+            return _uploadForm(entry).then(function (form) {
+                return _xhrUpload(entry.channelId, form, function (pct) {
+                    if (progressBar) { progressBar.bar.style.width = pct + '%'; progressBar.text.textContent = pct + '%'; }
+                    _outboxProgress[entry.clientMessageId] = pct;
+                    var current = _outboxStore().get(entry.clientMessageId);
+                    if (current) _paintOutboxEntry(current);
+                });
             }).finally(function () {
                 _hideUploadProgress(progressBar);
                 delete _outboxProgress[entry.clientMessageId];

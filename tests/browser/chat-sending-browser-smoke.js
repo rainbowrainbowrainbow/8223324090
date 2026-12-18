@@ -21,6 +21,7 @@ const VIEWPORTS = [
     { label: 'landscape-568', width: 568, height: 320, keyboard: 160 },
     { label: 'landscape-844', width: 844, height: 390, keyboard: 200 }
 ];
+const PICTURE = path.join(ROOT, 'images', 'favicon-512.png');
 const LONG_NAME = 'Кошторис на день народження у великій залі з аніматорами та піньятою остаточний.pdf';
 const MIME = {
     '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8',
@@ -48,7 +49,7 @@ const CHANNELS = [
 ];
 const MESSAGES = Array.from({ length: 12 }, (_, index) => ({
     id: 1001 + index, seq: index + 1, channelId: 1, userId: 2, username: 'anna', senderName: 'Анна', displayName: 'Анна',
-    content: `Fixture message ${index + 1}`, createdAt: new Date(Date.now() - (13 - index) * 60000).toISOString()
+    content: index === 11 ? 'Ок' : `Fixture message ${index + 1}`, ...(index === 11 && { userId: USER.id, username: USER.username, senderName: USER.name, displayName: USER.name }), createdAt: new Date(Date.now() - (13 - index) * 60000).toISOString()
 }));
 
 function requirePlaywright() {
@@ -99,17 +100,20 @@ async function installRoutes(context, baseUrl, state) {
             const field = name => new RegExp(`name="${name}"\\r\\n\\r\\n([^\\r]*)`).exec(body)?.[1];
             const sent = {
                 channelId: Number(upload[1]), name: /name="file"; filename="([^"]+)"/.exec(body)?.[1],
+                mimeType: /name="file"; [^\r]+\r\nContent-Type: ([^\r]+)/.exec(body)?.[1],
                 replyTo: field('replyTo'), key: field('clientMessageId')
             };
             state.uploads.push(sent);
             if (sent.replyTo && state.quoteGone) return json(route, { error: 'gone', code: 'reply_unavailable' }, 400);
+            const image = /^image\//.test(sent.mimeType);
             return json(route, {
                 id: 9000 + state.uploads.length, seq: 100 + state.uploads.length, channelId: sent.channelId, userId: USER.id,
                 username: USER.username, content: '', contentType: 'file', clientMessageId: sent.key, createdAt: new Date().toISOString(),
                 replyTo: sent.replyTo ? Number(sent.replyTo) : null,
-                metadata: { file: { url: `/uploads/chat/channels/${sent.channelId}/a`, name: sent.name, type: 'file', mimeType: 'application/pdf', size: 500 } }
+                metadata: { file: { url: `/uploads/chat/channels/${sent.channelId}/a`, name: sent.name, type: image ? 'image' : 'file', mimeType: sent.mimeType, size: 500 } }
             }, 201);
         }
+        if (url.pathname.startsWith('/api/chat/uploads/')) return route.fulfill({ status: 200, contentType: 'image/png', body: fs.readFileSync(PICTURE) });
         if (request.method() !== 'GET') {
             if (/\/messages$/.test(url.pathname)) state.posts.push(url.pathname);
             return json(route, { success: true });
@@ -313,6 +317,7 @@ async function checkAttachment(page, baseUrl, label, state, query) {
     await shot(page, `${label}-8-quote-gone`);
     await page.click('.chat-failed-noquote');
     await page.waitForSelector('.chat-failed-noquote', { state: 'detached' });
+    await page.waitForSelector('#chatMessages [data-message-id="9002"]');
     assert.equal(state.uploads.length, 2);
     assert.ok(!state.uploads[1].replyTo, `${label}: sent without the quote`);
     const card = page.locator('.chat-file-attachment', { hasText: LONG_NAME }).last();
@@ -380,12 +385,72 @@ async function checkViewport(browser, baseUrl, size) {
     }
 }
 
+// A computer: a real Ctrl+V of a picture, then the mouse over the sent photo.
+async function checkPaste(chromium, baseUrl) {
+    const label = 'desktop paste';
+    // Playwright hides scrollbars by default, and a scrollbar is exactly what is checked here.
+    const browser = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
+    const state = { uploads: [], posts: [], quoteGone: false };
+    const context = await browser.newContext({
+        serviceWorkers: 'block', locale: 'uk-UA', viewport: { width: 1280, height: 720 }, permissions: ['clipboard-read', 'clipboard-write']
+    });
+    await context.addInitScript(installPhone, { user: USER, permissions: PERMISSIONS });
+    await installRoutes(context, baseUrl, state);
+    const page = await context.newPage();
+    page.setDefaultTimeout(15000);
+    try {
+        await ready(page, baseUrl);
+        await page.addStyleTag({ content: '#pwaHintSlot { display: none !important; }' });
+        await page.evaluate(async base64 => {
+            const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0));
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': new Blob([bytes], { type: 'image/png' }) })]);
+        }, fs.readFileSync(PICTURE).toString('base64'));
+        await page.click('#chatInput');
+        await page.keyboard.press('Control+V');
+        await page.waitForSelector('#chatFilePreview img');
+        assert.match(await page.textContent('#chatFilePreview'), /Знімок екрана .+\.png/);
+        await shot(page, 'desktop-1-pasted');
+        await page.keyboard.press('Enter');
+        await page.waitForSelector('#chatMessages [data-message-id="9001"] img');
+        assert.deepEqual([state.uploads.length, state.uploads[0].channelId, state.uploads[0].mimeType], [1, 1, 'image/png']);
+        assert.match(state.uploads[0].name, /^Знімок екрана .+\.png$/);
+
+        await page.mouse.move(2, 2);
+        await page.waitForTimeout(600);
+        const size = () => page.$eval('#chatMessages', el => ({ width: el.clientWidth, height: el.clientHeight, bar: el.offsetHeight - el.clientHeight, left: el.scrollLeft }));
+        const before = await size();
+        // A bubble narrower than its row of buttons is where they ran off the side.
+        for (const [name, id] of [['photo', 9001], ['one-word', 1012]]) {
+            const message = `#chatMessages [data-message-id="${id}"]`;
+            await page.locator(message).scrollIntoViewIfNeeded();
+            await page.hover(`${message} .chat-bubble`);
+            await page.waitForSelector(`${message} .chat-msg-actions`, { state: 'visible' });
+            await page.mouse.wheel(200, 0);
+            await page.waitForTimeout(200);
+            assert.deepEqual(await size(), before, `${label}: the mouse over a ${name} message adds no scrollbar and moves nothing`);
+            await shot(page, `desktop-2-hover-${name}`);
+        }
+        console.log(`${label}: ok`);
+    } catch (error) {
+        await shot(page, 'desktop-failed');
+        throw error;
+    } finally {
+        await browser.close();
+    }
+}
+
 async function main() {
     const { chromium } = requirePlaywright();
     const fixture = await createStaticServer();
     const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
     let failed = false;
     try {
+        if (!process.env.CHAT_SENDING_ONLY || process.env.CHAT_SENDING_ONLY === 'desktop') {
+            await checkPaste(chromium, fixture.baseUrl).catch(error => {
+                failed = true;
+                console.error('desktop paste failed:', error);
+            });
+        }
         for (const size of VIEWPORTS) {
             if (process.env.CHAT_SENDING_ONLY && process.env.CHAT_SENDING_ONLY !== size.label) continue;
             await checkViewport(browser, fixture.baseUrl, size).catch(error => {

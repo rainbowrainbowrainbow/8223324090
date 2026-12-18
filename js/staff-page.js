@@ -871,14 +871,38 @@ function scheduleSegmentGaps(segments = []) {
     return gaps;
 }
 
-function scheduleEntryTitle(emp, date, entry, shiftStart, shiftEnd) {
+// What fills the time between two blocks of a row: the day's other work by name, or a real pause.
+function scheduleGapParts(previous, next, daySegments = []) {
+    const from = scheduleSegmentAbsoluteBounds(previous)?.end;
+    const to = scheduleSegmentAbsoluteBounds(next)?.start;
+    if (!(from < to)) return [];
+    const range = (start, end) => scheduleShortTimeRange(scheduleMinutesToTime(start), scheduleMinutesToTime(end));
+    const covered = daySegments.map(segment => ({ segment, bounds: scheduleSegmentAbsoluteBounds(segment) }))
+        .filter(item => item.bounds && item.bounds.start < to && item.bounds.end > from)
+        .sort((left, right) => left.bounds.start - right.bounds.start);
+    const parts = [];
+    let cursor = from;
+    for (const { segment, bounds } of covered) {
+        const start = Math.max(cursor, bounds.start);
+        const end = Math.min(to, bounds.end);
+        if (end <= start) continue;
+        if (start > cursor) parts.push(`пауза ${range(cursor, start)}`);
+        parts.push(`${professionLabel(segment.professionKey)} ${range(start, end)}`);
+        cursor = end;
+    }
+    if (cursor < to) parts.push(`пауза ${range(cursor, to)}`);
+    return parts;
+}
+
+function scheduleEntryTitle(emp, date, entry, shiftStart, shiftEnd, dayEntry = null) {
     const parts = [`${scheduleStaffDisplayName(emp) || emp.name} · ${date}`];
     const segments = scheduleEntrySegmentsForUi(entry, entry?.profession_key || emp.role_type);
     if (segments.length) {
         const gaps = scheduleSegmentGaps(segments);
         segments.forEach((segment, index) => {
             const gap = gaps.find(item => item.index === index);
-            if (gap) parts.push(`Пауза ${gap.start}–${gap.end}`);
+            if (gap) parts.push(...scheduleGapParts(segments[index - 1], segment, scheduleEntrySegmentsForUi(dayEntry, emp.role_type))
+                .map(part => part[0].toUpperCase() + part.slice(1)));
             const additional = segment.additionalProfessionKeys.length
                 ? ` + ${segment.additionalProfessionKeys.map(professionLabel).join(', ')}`
                 : '';
@@ -900,7 +924,7 @@ function scheduleEntryTitle(emp, date, entry, shiftStart, shiftEnd) {
     return parts.join('\n');
 }
 
-function scheduleCellAriaLabel(emp, date, entry, status, shiftStart, shiftEnd, attendanceDetails = {}, healthIssues = [], substitutionLabels = [], overnightCarry = null) {
+function scheduleCellAriaLabel(emp, date, entry, status, shiftStart, shiftEnd, attendanceDetails = {}, healthIssues = [], substitutionLabels = [], overnightCarry = null, dayEntry = null) {
     const employeeName = String(emp.display_name || emp.name || '').trim() || 'Співробітник';
     const statusLabel = status === 'unset'
         ? 'Не заповнено'
@@ -916,7 +940,7 @@ function scheduleCellAriaLabel(emp, date, entry, status, shiftStart, shiftEnd, a
         const gaps = scheduleSegmentGaps(segments);
         segments.forEach((segment, index) => {
             const gap = gaps.find(item => item.index === index);
-            if (gap) parts.push(`пауза ${gap.start}–${gap.end}`);
+            if (gap) parts.push(...scheduleGapParts(segments[index - 1], segment, scheduleEntrySegmentsForUi(dayEntry, emp.role_type)));
             const additionalRoles = segment.additionalProfessionKeys
                 .map(professionLabel)
                 .filter(Boolean);
@@ -968,7 +992,7 @@ function scheduleSegmentShortLabel(segment) {
     return `${from || segment.shiftStart}${segment.startDayOffset === 1 ? nextDay : ''}–${to || segment.shiftEnd}${segment.endDayOffset === 1 ? nextDay : ''}`;
 }
 
-function renderScheduleCellSegments(entry, fallbackProfessionKey, sectionProfessionKey, fullRange = false, date = '') {
+function renderScheduleCellSegments(entry, fallbackProfessionKey, sectionProfessionKey, fullRange = false, date = '', dayEntry = null) {
     const segments = scheduleEntrySegmentsForUi(entry, fallbackProfessionKey);
     if (!segments.length) return '';
     const freelanceMarkHtml = '<abbr class="sch-freelance-mark" title="Фріланс">ФР</abbr>';
@@ -1016,8 +1040,11 @@ function renderScheduleCellSegments(entry, fallbackProfessionKey, sectionProfess
         const segmentRef = segment.id ? ' data-schedule-segment-ref="' + Number(segment.id) + '"'
             + (segment.workMode === 'freelance' ? ' data-schedule-freelance-ref="' + Number(segment.id) + '"' : '') : '';
         const gap = gaps.find(item => item.index === index);
-        const gapLine = gap
-            ? `<span class="sch-segment-gap" title="${escapeHtml(`Пауза між блоками ${gap.start}–${gap.end}`)}">пауза ${escapeHtml(scheduleCompactSegmentTime(gap.start))}–${escapeHtml(scheduleCompactSegmentTime(gap.end))}</span>`
+        const gapText = gap
+            ? scheduleGapParts(segments[index - 1], segment, dayEntry ? scheduleEntrySegmentsForUi(dayEntry, fallbackProfessionKey) : []).join(' · ')
+            : '';
+        const gapLine = gapText
+            ? `<span class="sch-segment-gap" title="${escapeHtml(`Між змінами: ${gapText}`)}">${escapeHtml(gapText)}</span>`
             : '';
         return `${gapLine}<span class="sch-segment-line ${matchesSection ? 'is-section-role' : ''}${segment.workMode === 'freelance' ? ' is-freelance' : ''}" title="${escapeHtml(summary.text)}"${segmentRef}>
             <span class="sch-time" data-schedule-compact-time="${escapeHtml(summary.compactTime)}">${escapeHtml(summary.compactTime)}</span>${nextDay}${freelanceMark}
@@ -1025,10 +1052,12 @@ function renderScheduleCellSegments(entry, fallbackProfessionKey, sectionProfess
         </span>`;
     }).join('');
     const hiddenSummary = hiddenSegments.map(segment => segmentSummary(segment).text).join(' | ');
+    const hiddenRef = hiddenSegments[0]?.id ? ` data-schedule-segment-ref="${Number(hiddenSegments[0].id)}"`
+        + (hiddenSegments[0].workMode === 'freelance' ? ` data-schedule-freelance-ref="${Number(hiddenSegments[0].id)}"` : '') : '';
     const hiddenFreelanceMark = hiddenSegments.some(segment => segment.workMode === 'freelance')
         ? ' · ' + freelanceMarkHtml : '';
     const more = hiddenSegments.length
-        ? `<span class="sch-segment-more ${hasHiddenSectionMatch ? 'is-section-role' : ''}" title="${escapeHtml(hiddenSummary)}">+${hiddenSegments.length}${hiddenFreelanceMark}</span>`
+        ? `<span class="sch-segment-more ${hasHiddenSectionMatch ? 'is-section-role' : ''}"${hiddenRef} title="${escapeHtml(hiddenSummary)}">+${hiddenSegments.length}${hiddenFreelanceMark}</span>`
         : '';
     return `<span class="sch-segment-lines ${hasVisibleSectionMatch ? 'has-section-match' : ''}${segments.length > 1 ? ' is-multi' : ''}">${visible}${more}</span>`;
 }
@@ -5139,7 +5168,8 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
                 entry?.profession_key || emp.role_type,
                 scheduleProfessionKey,
                 isScheduleCompactMonth(dates.length),
-                ds
+                ds,
+                dayEntry
             );
             if (isReplacement) {
                 metaContent.push(`<span class="sch-replacement-badge">Заміна</span>`);
@@ -5171,12 +5201,12 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
         const cellContent = `${carryContent}<span class="sch-cell-main">${primaryContent}</span>${attendanceIndicator ? `<span class="sch-cell-attendance">${attendanceIndicator}</span>` : ''}${metaContent.length ? `<span class="sch-cell-meta">${metaContent.join('')}</span>` : ''}${substitutionContent}`;
 
         const cellTitle = [
-            scheduleEntryTitle(emp, ds, entry, shiftStart, shiftEnd),
+            scheduleEntryTitle(emp, ds, entry, shiftStart, shiftEnd, dayEntry),
             overnightCarry ? `Нічна зміна: ${overnightCarry.label}` : '',
             attendanceDetails.tooltip || '',
             scheduleHealthIssueSummary(cellHealthIssues)
         ].filter(Boolean).join('\n');
-        const cellAriaLabel = scheduleCellAriaLabel(emp, ds, entry, status, shiftStart, shiftEnd, attendanceDetails, cellHealthIssues, substitutionLabels, overnightCarry);
+        const cellAriaLabel = scheduleCellAriaLabel(emp, ds, entry, status, shiftStart, shiftEnd, attendanceDetails, cellHealthIssues, substitutionLabels, overnightCarry, dayEntry);
         const dayClasses = `${isToday ? 'today-col' : ''} ${isWeekend ? 'is-weekend' : ''} ${isReplacement ? 'is-replacement' : ''}`;
 
         html += `<td class="schedule-day-cell status-${status} ${dayClasses} ${cellHealthClass}">
@@ -5195,17 +5225,22 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
     return html;
 }
 
+// Which professions belong to a person's row in this department.
+// A block of a profession outside the person's departments has no row of its own: the main row keeps it.
+function scheduleRowProfessionMatcher(staff = {}, departmentKey = '') {
+    const canonical = scheduleCanonicalDisplayGroupKey(staff);
+    const ownDepartments = new Set(staffScheduleDepartmentKeys(staff));
+    return professionKey => {
+        const group = scheduleProfessionDisplayGroupKey(professionKey);
+        return group && ownDepartments.has(group) ? group === departmentKey : canonical === departmentKey;
+    };
+}
+
 // Г16: a person in two departments shows in each department row only the blocks of that department's
 // professions. Returns the entry as is, a copy with the matching blocks, or null when every block is elsewhere.
 function scheduleEntryForDepartmentRow(entry, staff = {}, departmentKey = '') {
     if (!entry || !departmentKey || !schedulePlanIsWorkingStatus(entry.status)) return entry;
-    const canonical = scheduleCanonicalDisplayGroupKey(staff);
-    const ownDepartments = new Set(staffScheduleDepartmentKeys(staff));
-    // A block of a profession outside the person's departments has no row of its own: keep it in the main row.
-    const belongsHere = professionKey => {
-        const group = scheduleProfessionDisplayGroupKey(professionKey);
-        return group && ownDepartments.has(group) ? group === departmentKey : canonical === departmentKey;
-    };
+    const belongsHere = scheduleRowProfessionMatcher(staff, departmentKey);
     const segments = scheduleEntrySegmentsForUi(entry, staff.role_type);
     const kept = segments.filter(segment => belongsHere(segment.professionKey));
     if (kept.length === segments.length) return entry;
@@ -5263,21 +5298,124 @@ function openScheduleCell(cell, target = null) {
     });
 }
 
-// The quick cell dialog edits one regular block or sets the day type; replacements, freelance blocks,
-// extra paid roles and closed past days stay in the full day plan.
+// Option A: a profession row manages only its own work. The cell opens the row's own regular block, or an
+// add form with the row's profession when the row has none that day, whatever the person does in other rows.
+// The row's freelance, combined and replacement blocks and closed past days stay in the full day plan.
 function scheduleCellQuickDialogTarget(staff, entry, cell, selectedSegmentId) {
     const date = cell.dataset.date;
     if (!entry || !canManageStaffScheduleRecord(staff.id, date)) return null;
-    if (entry.original_staff_id || entry.replaced_by) return null;
     const department = cell.dataset.scheduleDepartment || '';
     const rowProfession = cell.dataset.scheduleProfession || scheduleProfessionKeyForDepartment(staff, department);
     const segments = scheduleEntrySegmentsForUi(entry, rowProfession);
-    if (segments.some(segment => segment.workMode === 'freelance' || (segment.additionalRoles || []).length)) return null;
+    const split = Boolean(department) && staffScheduleDepartmentKeys(staff).length > 1;
+    const belongsHere = split ? scheduleRowProfessionMatcher(staff, department) : () => true;
+    const rowSegments = segments.filter(segment => belongsHere(segment.professionKey));
+    const replacement = entry.original_staff_id || entry.replaced_by;
+    if (replacement && (rowSegments.length || !segments.length)) return null;
+    const editable = segment => segment.workMode !== 'freelance' && !(segment.additionalRoles || []).length;
     const segment = selectedSegmentId
         ? segments.find(item => Number(item.id) === Number(selectedSegmentId))
-        : (segments.length === 1 ? segments[0] : null);
-    if (selectedSegmentId && !segment) return null;
+        : rowSegments.find(editable);
+    if ((selectedSegmentId || rowSegments.length) && !(segment && editable(segment))) return null;
     return { staff, date, department, professionKey: segment?.professionKey || rowProfession, ...(segment ? { segment } : {}) };
+}
+
+// «Офіціант + Бариста»: the block's profession and everything combined with it.
+function scheduleSegmentRolesLabel(segment) {
+    return [segment.professionKey, ...(segment.additionalProfessionKeys || [])].map(professionLabel).filter(Boolean).join(' + ');
+}
+
+// «11–14 Офіціант · 14–17 Батути» for the cell dialog.
+function scheduleDaySegmentsSummary(segments = []) {
+    return segments.map(segment => `${scheduleSegmentShortLabel(segment)} ${scheduleSegmentRolesLabel(segment)}`.trim()).join(' · ');
+}
+
+function scheduleBusyIntervals(segments = []) {
+    const merged = [];
+    for (const bounds of segments.map(scheduleSegmentAbsoluteBounds).filter(Boolean).sort((left, right) => left.start - right.start)) {
+        const last = merged.at(-1);
+        if (last && bounds.start <= last.end) last.end = Math.max(last.end, bounds.end);
+        else merged.push({ start: bounds.start, end: bounds.end });
+    }
+    return merged;
+}
+
+function scheduleTimesAreFree(startTime, endTime, busySegments = []) {
+    const bounds = scheduleSegmentAbsoluteBounds({ shiftStart: startTime, shiftEnd: endTime });
+    return Boolean(bounds) && scheduleBusyIntervals(busySegments).every(busy => bounds.start >= busy.end || bounds.end <= busy.start);
+}
+
+// Hour suggestions that fit the day's free time: full shifts, half of the typical shift by hours (not by pay),
+// and the free stretch left inside the typical shift.
+function scheduleFitShiftChoices(baseChoices = [], busySegments = []) {
+    const busy = scheduleBusyIntervals(busySegments);
+    const choices = [];
+    const add = (choice, start, end) => {
+        if (start >= 24 * 60 || end <= start || busy.some(item => start < item.end && item.start < end)) return;
+        const startTime = scheduleMinutesToTime(start);
+        const endTime = scheduleMinutesToTime(end);
+        if (choices.some(item => item.startTime === startTime && item.endTime === endTime)) return;
+        choices.push({ ...choice, startTime, endTime, label: scheduleShortTimeRange(startTime, endTime) });
+    };
+    const boundsOf = choice => scheduleSegmentAbsoluteBounds({ shiftStart: choice.startTime, shiftEnd: choice.endTime });
+    const main = baseChoices.find(choice => choice.typical) || baseChoices[0];
+    const typical = main && boundsOf(main);
+    if (typical) {
+        add(main, typical.start, typical.end);
+        const part = { typical: false, hint: main.hint };
+        const half = Math.round((typical.end - typical.start) / 10) * 5;
+        const free = [];
+        let cursor = typical.start;
+        for (const item of busy) {
+            if (item.start >= typical.end) break;
+            if (item.start > cursor) free.push({ start: cursor, end: item.start });
+            cursor = Math.max(cursor, item.end);
+        }
+        if (cursor < typical.end) free.push({ start: cursor, end: typical.end });
+        if (free.length === 1 && free[0].start === typical.start && free[0].end === typical.end) {
+            add({ ...part, tag: 'пів зміни' }, typical.start, typical.start + half);
+            add({ ...part, tag: 'пів зміни' }, typical.start + half, typical.end);
+        } else {
+            const fitting = free.find(item => item.end - item.start >= half);
+            if (fitting) add({ ...part, tag: 'пів зміни' }, fitting.start, fitting.start + half);
+            for (const item of free) {
+                if (item.end - item.start >= 30) add({ ...part, tag: 'вільний час' }, item.start, item.end);
+            }
+        }
+    }
+    for (const choice of baseChoices) {
+        const bounds = choice !== main && boundsOf(choice);
+        if (bounds) add(choice, bounds.start, bounds.end);
+    }
+    return choices;
+}
+
+// Why two shifts at once cannot become a paid combination, in words for the manager.
+function scheduleCombinationBlockerText(blocker = '') {
+    const texts = [
+        ['понад два', 'У цей час уже кілька інших змін. Суміщати можна лише дві роботи одночасно. Змініть години.'],
+        ['нічних', 'Суміщення, що переходить за північ, тут не налаштувати. Змініть години або відкрийте «Детальніше».'],
+        ['однакову основну', 'У цей час людина вже працює за цією ж професією. Змініть години.'],
+        ['уже має оплачувану', 'У цей час людина вже суміщає дві роботи. Третю одночасно додати не можна. Змініть години.'],
+        ['додаткові ролі', 'Ця зміна вже містить суміщення, тому поєднати її ще раз не можна. Змініть години.'],
+        ['перерву', 'Перерва не вміщується в такі години. Змініть години або перерву в «Детальніше».']
+    ];
+    return texts.find(([part]) => String(blocker || '').includes(part))?.[1] || 'Ці дві зміни не можна поєднати. Змініть години.';
+}
+
+const SCHEDULE_SERVER_CHECKED_RATE_CODES = new Set(['HR_SHIFT_PAID_ROLE_RATE_CHECK_PENDING',
+    'HR_SHIFT_PAID_ROLE_RATE_REQUIRED', 'HR_SHIFT_PAID_ROLE_RATE_UNIT_UNSUPPORTED']);
+
+// Paid combination of overlapping shifts through the day plan's own conversion rules.
+function scheduleCombinationProposal(staff, segments = []) {
+    const { candidate, blocker } = scheduleOverlapConversionAnalysis(segments);
+    if (!candidate) return { error: scheduleCombinationBlockerText(blocker) };
+    const rate = scheduleExplicitProfessionRate(staff, candidate.professionKey);
+    // A rate this page cannot judge is checked by the server on save.
+    if (!rate.available && !SCHEDULE_SERVER_CHECKED_RATE_CODES.has(rate.code)) {
+        return { error: `Суміщення з професією «${professionLabel(candidate.professionKey)}» недоступне. ${rate.reason || ''}`.trim() };
+    }
+    return { candidate };
 }
 
 function bindScheduleCellActivation(tbody) {
@@ -5857,6 +5995,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
             hoursEdited = true;
             input.setCustomValidity('');
             updateNightHint();
+            hideQuestion();
         };
         input.onblur = () => {
             const time = normalizeSchedulePlanTimeInput(input);
@@ -5873,20 +6012,47 @@ async function chooseFreelanceStaff(button, fixed = null) {
     segmentNote.value = editingFreelance ? original.note || '' : '';
     existing.hidden = editingFreelance;
     advanced.hidden = !fixed || editingFreelance;
+    const unsavedHours = () => {
+        const unsaved = original ? (form.elements.shiftStart.value !== original.shiftStart || form.elements.shiftEnd.value !== original.shiftEnd
+            || mode.value !== original.workMode) : hoursEdited;
+        if (unsaved) reportError('Збережіть введені години або закрийте форму, щоб їх відкинути.');
+        return unsaved;
+    };
     const openDayEditor = () => {
         if (saving) return false;
-        if ((original && (form.elements.shiftStart.value !== original.shiftStart || form.elements.shiftEnd.value !== original.shiftEnd
-            || mode.value !== original.workMode || form.elements.profession.value !== original.professionKey))
-            || (!original && hoursEdited)) {
-            reportError('Збережіть введені години або закрийте форму, щоб їх відкинути.');
-            return false;
-        }
+        // A tapped profession pill is not typed work: only unsaved hours stop the switch.
+        if (unsavedHours()) return false;
         dialog.close();
         openEditModal(Number(fixed.staff.id), fixedDate, { trigger: button, department: freelanceDepartment,
             professionKey: fixed.professionKey, selectedSegmentId: original?.id, reserveStaff: fixed.reserve ? fixed.staff : null });
         return true;
     };
     advanced.onclick = fixed ? openDayEditor : null;
+    const addAnother = form.querySelector('[data-add-another-shift]');
+    addAnother.hidden = !original || Boolean(fixed.reserve) || original.workMode !== 'regular';
+    addAnother.onclick = addAnother.hidden ? null : () => {
+        if (saving || unsavedHours()) return;
+        const professionKey = form.elements.profession.value || fixed.professionKey;
+        dialog.close();
+        chooseFreelanceStaff(button, { staff: fixed.staff, date: fixed.date, department: fixed.department, professionKey });
+    };
+    const question = form.querySelector('[data-combination-question]');
+    const professionHint = form.querySelector('[data-profession-change]');
+    let combinationApproval = null;
+    const hideQuestion = () => {
+        question.hidden = true;
+        combinationApproval = null;
+    };
+    hideQuestion();
+    professionHint.hidden = true;
+    // Editing keeps one shift: say out loud that another pill replaces its profession.
+    const updateProfessionHint = () => {
+        const key = form.elements.profession.value;
+        const changed = Boolean(original && !editingFreelance && key && key !== original.professionKey);
+        professionHint.hidden = !changed;
+        professionHint.textContent = changed ? `Ця зміна стане «${professionLabel(key)}» замість «${professionLabel(original.professionKey)}».`
+            + (addAnother.hidden ? '' : ' Щоб додати ще одну роботу, натисніть «+ Ще зміна».') : '';
+    };
     if (original) {
         form.elements.shiftStart.value = original.shiftStart;
         form.elements.shiftEnd.value = original.shiftEnd;
@@ -5953,15 +6119,16 @@ async function chooseFreelanceStaff(button, fixed = null) {
         form.querySelector('[data-shift-role]').hidden = availableRoles.length < 2;
         renderScheduleRolePills(form.querySelector('[data-shift-role-pills]'), profession);
         const segments = candidate ? scheduleEntrySegmentsForUi(currentEntry(candidate), candidate.professionKey) : [];
-        existing.textContent = candidate ? (segments.length ? 'У графіку: ' + segments.map(scheduleSegmentTimeLabel).join(', ') : 'На цей день виходів ще немає.') : '';
+        existing.textContent = candidate ? (segments.length ? 'У графіку: ' + scheduleDaySegmentsSummary(segments) : 'На цей день виходів ще немає.') : '';
         submitButton.disabled = saving || !candidate;
         // Г13: the header «Додати зміну» fills in the person's typical shift once they are picked.
         if (!pinned && candidate && !candidate.isReserve && !original && !hoursEdited && mode.value === 'regular') {
             const prefillKey = `${selectedValue}:${profession.value}:${dateInput.value}`;
             if (prefillKey !== prefilledFor) {
                 prefilledFor = prefillKey;
-                const typical = scheduleTypicalPlanForCell(candidate.staff.id, dateInput.value,
+                const plan = scheduleTypicalPlanForCell(candidate.staff.id, dateInput.value,
                     profession.value || candidate.professionKey);
+                const typical = plan && (scheduleFitShiftChoices([plan], segments)[0] || { startTime: '', endTime: '' });
                 if (typical) {
                     startInput.value = typical.startTime;
                     endInput.value = typical.endTime;
@@ -6137,6 +6304,31 @@ async function chooseFreelanceStaff(button, fixed = null) {
     const isCurrent = () => dialog.open && form.onsubmit === submit
         && context === staffScheduleRequestContext() && range === scheduleCommittedRangeKey()
         && scheduleRangeDataReady() && StaffState.canManageSchedule;
+    // Two jobs at the same time are saved only after an explicit «Так»; changed hours or profession ask again.
+    const askCombination = (combination, conflict, signature, remoteDay) => {
+        error.textContent = '';
+        question.querySelector('[data-combination-text]').textContent = `Людина вже працює в цей час: ${scheduleDaySegmentsSummary([conflict])}. `
+            + `Працює на обох роботах одночасно (${scheduleShortTimeRange(combination.start, combination.end)}) і отримує оплату за обидві?`;
+        const breakField = question.querySelector('[data-combination-break]');
+        const breakSelect = breakField.querySelector('select');
+        const needsBreak = Number(combination.breakMinutes || 0) > 0;
+        breakField.hidden = !needsBreak;
+        breakSelect.replaceChildren(...(needsBreak ? combination.breakTargets : []).map(target => new Option(target.label, target.key)));
+        question.querySelector('[data-combination-yes]').onclick = () => {
+            if (saving) return;
+            combinationApproval = { signature, breakTarget: needsBreak ? breakSelect.value : '' };
+            quickStatus = remoteDay ? 'remote' : '';
+            submit({ preventDefault() {} });
+        };
+        question.querySelector('[data-combination-no]').onclick = () => {
+            hideQuestion();
+            setTimeFieldsHidden(false);
+            startInput.focus();
+        };
+        question.hidden = false;
+        question.focus();
+        question.scrollIntoView?.({ block: 'nearest' });
+    };
     const submit = async event => {
         event.preventDefault();
         if (saving) return;
@@ -6148,6 +6340,8 @@ async function chooseFreelanceStaff(button, fixed = null) {
         const dayOff = Boolean(offStatus);
         const remoteDay = quickStatus === 'remote';
         quickStatus = '';
+        const approval = combinationApproval;
+        hideQuestion();
         const shiftStart = normalizeSchedulePlanTimeInput(startInput);
         const shiftEnd = normalizeSchedulePlanTimeInput(endInput);
         if (!dayOff && !(shiftStart && shiftEnd)) setTimeFieldsHidden(false);
@@ -6261,8 +6455,31 @@ async function chooseFreelanceStaff(button, fixed = null) {
             const other = scheduleSegmentAbsoluteBounds(item);
             return other && bounds.start < other.end && other.start < bounds.end;
         });
+        if (index >= 0) segments[index] = segment;
+        else segments.push(segment);
+        let savedSegments = segments;
         if (conflict) {
-            reportError('Години перетинаються з виходом ' + scheduleSegmentTimeLabel(conflict) + '.');
+            if (isReserve || [segment, conflict].some(item => item.workMode === 'freelance')
+                || conflict.professionKey === segment.professionKey) {
+                reportError('Години перетинаються зі зміною ' + scheduleDaySegmentsSummary([conflict]) + '.');
+                return;
+            }
+            const { candidate: combination, error: refusal } = scheduleCombinationProposal(staff, segments);
+            if (refusal) {
+                reportError(refusal);
+                return;
+            }
+            // clientKey is regenerated on every read, so it cannot identify what the user confirmed.
+            const signature = JSON.stringify([staff.id, date, scheduleEntryPlanUpdatedAt(entry), segments],
+                (key, value) => (key === 'clientKey' ? undefined : value));
+            if (approval?.signature !== signature) {
+                askCombination(combination, conflict, signature, remoteDay);
+                return;
+            }
+            savedSegments = buildScheduleOverlapConversionSegments(segments, combination, approval.breakTarget).segments;
+        }
+        if (savedSegments.length > STAFF_SCHEDULE_MAX_SEGMENTS) {
+            reportError(`На один день можна запланувати не більше ${STAFF_SCHEDULE_MAX_SEGMENTS} змін.`);
             return;
         }
         const refreshSavedHours = async () => {
@@ -6280,10 +6497,9 @@ async function chooseFreelanceStaff(button, fixed = null) {
             renderSchedule();
             return true;
         };
-        if (index >= 0) segments[index] = segment;
-        else segments.push(segment);
-        const metrics = schedulePlanMetrics(segments);
-        const primary = entry?.primary_profession_key || entry?.primaryProfessionKey || segments[0].professionKey;
+        const metrics = schedulePlanMetrics(savedSegments);
+        const storedPrimary = normalizeProfessionKey(entry?.primary_profession_key || entry?.primaryProfessionKey);
+        const primary = savedSegments.some(item => item.professionKey === storedPrimary) ? storedPrimary : savedSegments[0].professionKey;
         saving = true;
         submitButton.disabled = true;
         form.inert = true;
@@ -6292,7 +6508,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
         try {
             const result = await saveScheduleEntry(staff.id, date, metrics.envelopeStart, metrics.envelopeEnd,
                 remoteDay ? 'remote' : (schedulePlanIsWorkingStatus(entry?.status) ? entry.status : 'working'), entry?.note || null, primary, {
-                    segments, primaryProfessionKey: primary, reserveFreelance: isReserve,
+                    segments: savedSegments, primaryProfessionKey: primary, reserveFreelance: isReserve,
                     ...(!customFreelanceAmount.disabled && { customFreelanceAmount: customFreelanceAmount.valueAsNumber }),
                     expectedUpdatedAt: scheduleEntryPlanUpdatedAt(entry)
                 });
@@ -6353,6 +6569,11 @@ async function chooseFreelanceStaff(button, fixed = null) {
             // Adding: time fields wait behind «Інше…». Editing a block keeps its hours visible.
             setTimeFieldsHidden(!original && mode.value === 'regular');
             // One-tap templates: «Вихідний», the person's typical shifts, «Інше…» for custom hours.
+            const busySegments = scheduleEntrySegmentsForUi(currentEntry(pinned), pinned.professionKey)
+                .filter(item => !original || (original.id ? Number(item.id) !== Number(original.id)
+                    : item.shiftStart !== original.shiftStart || item.shiftEnd !== original.shiftEnd));
+            const quickChoices = (preferences, role) =>
+                scheduleFitShiftChoices(scheduleTypicalShiftChoices(preferences, role, fixedDate), busySegments);
             const renderTemplates = (preferences = null) => {
                 if (mode.value !== 'regular') return;
                 const role = form.elements.profession.value || pinned.professionKey;
@@ -6407,13 +6628,14 @@ async function chooseFreelanceStaff(button, fixed = null) {
                     quickSubmit();
                 };
                 // The person's typical shift comes first: one tap saves it (Г13).
-                for (const choice of preferences ? scheduleTypicalShiftChoices(preferences, role, fixedDate) : []) {
+                for (const choice of preferences ? quickChoices(preferences, role) : []) {
                     chips.push(chip(choice.label, choice.hint, () => applyHours(choice.startTime, choice.endTime),
                         choice.typical ? 'is-typical' : '', choice.tag));
                 }
                 chips.push(offGroup);
                 // Г13: the profession's other named shifts. One applies at once; several open a chooser.
-                const shiftTemplates = scheduleShiftTemplatesForCell(role, fixedDate);
+                const shiftTemplates = scheduleShiftTemplatesForCell(role, fixedDate)
+                    .filter(template => original || scheduleTimesAreFree(template.start, template.end, busySegments));
                 if (shiftTemplates.length) {
                     const only = shiftTemplates.length === 1 ? shiftTemplates[0] : null;
                     const pick = template => applyHours(template.start, template.end);
@@ -6442,13 +6664,21 @@ async function chooseFreelanceStaff(button, fixed = null) {
                 templates.hidden = false;
             };
             renderTemplates();
+            form.elements.profession.onchange = () => {
+                hideQuestion();
+                updateProfessionHint();
+                renderTemplates();
+            };
             const result = await fetchScheduleShiftPreferences(pinned.staff.id);
             if (!isCurrent() || !result.success) return;
             const applyHours = () => {
+                hideQuestion();
+                updateProfessionHint();
                 renderTemplates(result.data);
                 if (original || hoursEdited || saving || mode.value !== 'regular') return;
                 const role = form.elements.profession.value || pinned.professionKey;
-                const preference = scheduleShiftPreferenceForProfessionDate(result.data, role, fixedDate);
+                const preference = quickChoices(result.data, role)[0] || (busySegments.length ? { startTime: '', endTime: '' }
+                    : scheduleShiftPreferenceForProfessionDate(result.data, role, fixedDate));
                 form.elements.shiftStart.value = preference.startTime;
                 form.elements.shiftEnd.value = preference.endTime;
                 updateNightHint();
@@ -8133,7 +8363,7 @@ function renderSchedulePlanSegmentCard(scope, segment, index, segmentCount) {
                 <summary>Додаткова роль без доплати</summary>
                 <div class="sch-additional-role-options">${unpaidHtml}</div>
             </details>
-            <details class="sch-additional-roles sch-paid-role-editor sch-plan-disclosure" ${paidRole ? 'open' : ''}>
+            <details class="sch-additional-roles sch-paid-role-editor sch-plan-disclosure" ${paidRole ? 'open' : (scope === 'schedule' ? 'hidden' : '')}>
                 <summary>${paidRole ? 'Оплачуване суміщення' : 'Додати оплачуване суміщення'}</summary>
                 ${paidRole ? `<div class="sch-paid-period-options" role="group" aria-label="Час суміщення">
                     <button type="button" class="btn-page-secondary" data-paid-period="full">Уся зміна</button>
@@ -9408,7 +9638,8 @@ function bindSchedulePlanEditor(scope) {
             const focusTarget = paidProfession
                 ? nextCard?.querySelector('[data-segment-field="paid-start"]')
                 : nextCard?.querySelector('[data-segment-field="paid-profession"]');
-            focusTarget?.focus();
+            // In the schedule an empty paid role has no editor: a new combination starts in the small window.
+            (disclosure?.hidden ? nextCard.querySelector('[data-segment-more] > summary') : focusTarget)?.focus();
             return;
         }
         if (event.target.matches('[data-segment-field="profession"]')) {
@@ -11321,6 +11552,18 @@ async function scheduleMarkerTargetEntry(marker, staffId, date, cell, entry) {
     if (!config) return { error: 'Оберіть маркер.' };
     if (config.erase) {
         if (!entry) return { error: 'тут порожньо.' };
+        // The eraser clears this row's work only; the person's shifts in other rows stay.
+        const department = cell?.dataset.scheduleDepartment || '';
+        const person = scheduleStaffById(staffId);
+        if (department && person && schedulePlanIsWorkingStatus(entry.status) && staffScheduleDepartmentKeys(person).length > 1) {
+            const belongsHere = scheduleRowProfessionMatcher(person, department);
+            const segments = scheduleEntrySegmentsForUi(entry, person.role_type);
+            const others = segments.filter(segment => !belongsHere(segment.professionKey));
+            if (segments.length && others.length === segments.length) return { error: 'у цьому рядку порожньо.' };
+            if (others.length) {
+                return { erasedRow: true, entry: scheduleMarkerBulkEntry(staffId, date, entry.status, others, entry.note || null) };
+            }
+        }
         return { entry: { staffId: Number(staffId), date, clear: true, ...scheduleMarkerClearGuard(entry) } };
     }
     if (!schedulePlanIsWorkingStatus(config.status)) {
@@ -11458,8 +11701,11 @@ async function applyScheduleMarkerToCell(cell) {
         return;
     }
     const overwrite = document.querySelector('#scheduleMarkerBar [data-marker-overwrite]')?.checked;
-    const currentSegments = schedulePlanIsWorkingStatus(entry?.status) ? scheduleEntrySegmentsForUi(entry) : [];
-    if (!target.entry.clear && currentSegments.length && !overwrite) {
+    // Painting a profession replaces only that profession's shift, so work in other rows needs no «Перезаписувати».
+    const painted = schedulePlanIsWorkingStatus(target.entry.status) ? target.entry.segments?.at(-1)?.professionKey : '';
+    const currentSegments = (schedulePlanIsWorkingStatus(entry?.status) ? scheduleEntrySegmentsForUi(entry) : [])
+        .filter(segment => !painted || segment.professionKey === painted);
+    if (!target.entry.clear && !target.erasedRow && currentSegments.length && !overwrite) {
         setScheduleMarkerMessage(scheduleBrushOpen()
             ? `${label}: тут уже ${currentSegments.map(scheduleSegmentTimeLabel).join(', ')} — увімкніть ⟳ «Перезаписувати зміни».`
             : `${label}: тут уже є зміна. Увімкніть «Перезаписувати зміни».`);

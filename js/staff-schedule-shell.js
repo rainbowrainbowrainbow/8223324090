@@ -262,9 +262,21 @@
                             <label for="scheduleQuickShiftNote">Примітка зміни</label>
                             <input type="text" id="scheduleQuickShiftNote" name="segmentNote">
                         </div>
+                        <p class="schedule-profession-change" data-profession-change role="status" hidden></p>
                         <p data-existing-shifts role="status"></p>
-                        <button type="button" data-full-day-editor class="btn-page-secondary" hidden>Детальніше</button>
+                        <div class="schedule-quick-more">
+                            <button type="button" data-add-another-shift class="btn-page-secondary" hidden>+ Ще зміна</button>
+                            <button type="button" data-full-day-editor class="btn-page-secondary" hidden>Детальніше</button>
+                        </div>
                         <p data-shift-error role="alert" tabindex="-1"></p>
+                        <div class="schedule-combination-question" data-combination-question role="group" aria-labelledby="scheduleCombinationText" tabindex="-1" hidden>
+                            <p id="scheduleCombinationText" data-combination-text></p>
+                            <label data-combination-break hidden>Коли перерва<select></select></label>
+                            <div class="schedule-combination-actions">
+                                <button type="button" class="btn-page-primary" data-combination-yes>Так, оплатити обидві</button>
+                                <button type="button" class="btn-page-secondary" data-combination-no>Ні, змінити години</button>
+                            </div>
+                        </div>
                         <div class="schedule-freelance-dialog-actions">
                             <button type="button" class="btn-page-secondary" onclick="this.closest('dialog').close()">Закрити</button>
                             <button type="submit" class="btn-page-primary">Зберегти зміну</button>

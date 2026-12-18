@@ -29,6 +29,7 @@ function rowFilter() {
         const scheduleProfessionDisplayGroupKey = key => deps.GROUPS[normalizeProfessionKey(key)] || '';
         const scheduleEntrySegmentsForUi = entry => (entry.segments || [])
             .map(raw => deps.segment(normalizeProfessionKey(raw.profession_key), raw.shift_start, raw.shift_end));
+        ${extractFunction(pageSource, 'scheduleRowProfessionMatcher')}
         ${extractFunction(pageSource, 'scheduleEntryForDepartmentRow')}
         return scheduleEntryForDepartmentRow;`)({ normalizeProfessionKey, GROUPS, segment });
 }

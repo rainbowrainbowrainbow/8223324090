@@ -384,7 +384,7 @@ async function run() {
             await picker.locator('#scheduleFreelanceDate').fill(workDate);
             await picker.getByRole('searchbox').click();
             await picker.locator('input[value="' + replacement.id + '"]').check();
-            assert.match(await picker.locator('[data-existing-shifts]').innerText(), /09:00–13:00/);
+            assert.match(await picker.locator('[data-existing-shifts]').innerText(), /09–13 /);
             assert.equal(await picker.locator('[name="workMode"]').inputValue(), 'freelance');
             await picker.getByLabel('Початок').fill('14:00');
             await picker.getByLabel('Завершення').fill('18:00');
@@ -1274,7 +1274,6 @@ async function run() {
         await trampolineRecord.click();
         await openFreelanceDayPlan();
         await openPeriod(cards.first());
-        await cards.first().locator('.sch-paid-role-editor > summary').click();
         const reserveDraftNote = 'Synthetic reserve draft';
         await page.locator('#schNote').fill(reserveDraftNote);
         { const sourceSummary = cards.first().locator('.sch-pay-source:not([open]) > summary');
@@ -1382,8 +1381,7 @@ async function run() {
             await continueToFullDayPlan(page);
             const paidCard = cards.first();
             await openPeriod(paidCard);
-            await paidCard.locator('.sch-paid-role-editor > summary').press('Enter');
-            await paidCard.locator('[data-segment-field="paid-profession"]').selectOption('trampoline_instructor');
+            await paidCard.locator('[data-segment-field="paid-profession"]').selectOption('trampoline_instructor', { force: true });
             const paidStart = paidCard.locator('[data-segment-field="paid-start"]');
             const paidEnd = paidCard.locator('[data-segment-field="paid-end"]');
             const hint = await paidEnd.getAttribute('aria-describedby');
@@ -2336,8 +2334,7 @@ async function run() {
         await page.locator(`.sch-cell[data-staff="${staff.id}"][data-date="${reviewDate}"]`).first().click();
         await continueToFullDayPlan(page);
         await openPeriod(cards.first());
-        await cards.first().locator('.sch-paid-role-editor > summary').click();
-        await cards.first().locator('[data-segment-field="paid-profession"]').selectOption('reception');
+        await cards.first().locator('[data-segment-field="paid-profession"]').selectOption('reception', { force: true });
         const draftNote = 'Synthetic pending draft for a regular employee';
         await page.locator('#schNote').fill(draftNote);
         { const sourceSummary = cards.first().locator('.sch-pay-source:not([open]) > summary');

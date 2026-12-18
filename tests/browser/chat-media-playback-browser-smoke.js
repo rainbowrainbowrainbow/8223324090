@@ -325,17 +325,17 @@ const SCENARIOS = [
         await page.waitForTimeout(300);
         const now = await page.evaluate(s => {
             const audio = window.__audios.find(a => !a.paused);
-            const [m, sec] = document.querySelector(s).textContent.split(':').map(Number);
-            return { position: audio.currentTime, drift: Math.abs((audio.duration - audio.currentTime) - (m * 60 + sec)) };
+            const [m, sec] = document.querySelector(s).textContent.split(' ')[0].split(':').map(Number);
+            return { position: audio.currentTime, drift: Math.abs(audio.currentTime - (m * 60 + sec)) };
         }, `${voice(ID.voiceA)} .chat-voice-duration`);
-        assert.match(pausedA, /^0:0[678]$/, `paused A keeps its remaining time, got ${pausedA}`);
+        assert.match(pausedA, /^0:0[123] з 0:09$/, `paused A keeps its second, got ${pausedA}`);
         assert.ok(now.position > 1.5 && now.position < 5, `A resumed at ${now.position}`);
         assert.ok(now.drift <= 1, `digits are ${now.drift}s away from the sound`);
     }],
     ['12', 'voice that fails to load says so and one tap retries it', [PHONE], true, async ({ page, state, device, label }) => {
         state.fail['voice-a.webm'] = 'abort';
         await tap(page, device, voiceButton(ID.voiceA));
-        await until(page, s => /ще раз/i.test(document.querySelector(s).getAttribute('aria-label') || ''), voiceButton(ID.voiceA), 'no failed state with a retry name');
+        await until(page, s => /Повторити/.test(document.querySelector(s).getAttribute('aria-label') || ''), voiceButton(ID.voiceA), 'no failed state with a retry name');
         await shot(page, `${label}-voice-failed`);
         delete state.fail['voice-a.webm'];
         await tap(page, device, voiceButton(ID.voiceA));
@@ -459,6 +459,23 @@ const SCENARIOS = [
         assert.ok(box.panel.top >= 0 && box.panel.bottom <= box.height && box.panel.left >= 0 && box.panel.right <= box.width, `panel leaves the screen: ${JSON.stringify(box.panel)}`);
         assert.deepEqual({ search: box.search, upload: box.upload, close: box.close, scrolls: box.scrolls }, { search: true, upload: true, close: true, scrolls: true });
         assert.ok(box.row >= 44, `only ${Math.round(box.row)}px of the first tile row is visible`);
+    }],
+    ['12', 'progress line: arrow keys and a tap on it move the sound without starting it', [PHONE, DESKTOP], false, async ({ page, device, label }) => {
+        const line = `${voice(ID.voiceA)} .chat-voice-seek`;
+        const text = () => page.textContent(`${voice(ID.voiceA)} .chat-voice-duration`);
+        await page.focus(line);
+        for (let i = 0; i < 4; i += 1) await page.keyboard.press('ArrowRight');
+        assert.equal(await text(), '0:02 з 0:09');
+        assert.equal(await page.getAttribute(line, 'aria-valuetext'), '0:02 з 0:09', 'a screen reader says the same time');
+        const box = await page.locator(line).boundingBox();
+        assert.ok(box.height >= 24, 'the line is tall enough for a finger');
+        const at = { position: { x: box.width * 0.67, y: box.height / 2 } };
+        if (device.hasTouch) await page.tap(line, at); else await page.click(line, at);
+        assert.match(await text(), /^0:0[567] з 0:09$/);
+        assert.equal(await page.getAttribute(voice(ID.voiceA), 'data-voice-state'), 'paused');
+        assert.equal(await page.evaluate(() => window.__sounding()), 0, 'nothing sounds after a move');
+        assert.equal(await page.isDisabled(`${voice(ID.voiceUnknown)} .chat-voice-seek`), true, 'an unknown length cannot be moved');
+        await shot(page, `${label}-voice-moved`);
     }],
     ['15', 'gallery opens the tapped photo even when one address is there twice', [PHONE, DESKTOP], false, async ({ page, device, label }) => {
         for (const [id, at] of [[ID.red2, 3], [ID.blue, 2], [ID.red1, 1]]) {

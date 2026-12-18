@@ -11,7 +11,7 @@ const ROOT = path.join(__dirname, '..');
 const tick = async (rounds = 5) => { for (let i = 0; i < rounds; i++) await new Promise((resolve) => setImmediate(resolve)); };
 
 const VOICE = (id, duration) => `<div class="chat-voice-player" id="v${id}" data-voice-id="${id}" data-voice-url="/uploads/chat/channels/1/${id}.webm" data-voice-duration="${duration || ''}">
-    <button type="button" class="chat-voice-play-btn" aria-label="Відтворити голосове"></button><span class="chat-voice-duration"></span></div>`;
+    <button type="button" class="chat-voice-play-btn" aria-label="Відтворити голосове"></button><div class="chat-voice-track"><input type="range" class="chat-voice-seek" min="0" max="${duration || 1}" step="0.5" value="0"${duration ? '' : ' disabled'}></div><span class="chat-voice-title"></span><span class="chat-voice-duration"></span></div>`;
 
 function load(files, body) {
     const dom = new JSDOM('<!doctype html><body>' + body + '</body>', { url: 'https://event-genix.test/chat.html', runScripts: 'outside-only', pretendToBeVisual: true });
@@ -59,7 +59,8 @@ describe('voice notes', () => {
         page.$('#v2 button').click(); await tick();
         assert.deepEqual(page.playing(), [page.media[1]], 'only B sounds');
         assert.equal(page.$('#v1 button').getAttribute('aria-label'), 'Відтворити голосове');
-        assert.equal(page.$('#v1 .chat-voice-duration').textContent, '0:06');
+        assert.equal(page.$('#v1 .chat-voice-duration').textContent, '0:04 з 0:10');
+        assert.equal(page.$('#v1 .chat-voice-track').style.getPropertyValue('--voice-progress'), '40.00%');
 
         page.$('#v1 button').click(); await tick();
         assert.deepEqual(page.playing(), [first]);
@@ -76,16 +77,20 @@ describe('voice notes', () => {
         }));
         const button = page.$('#v1 button');
         button.click();
-        assert.equal(button.getAttribute('aria-label'), 'Завантаження голосового');
+        assert.equal(button.getAttribute('aria-label'), 'Голосове завантажується');
+        assert.equal(page.$('.chat-voice-duration').textContent, 'Завантажується…');
         assert.equal(button.getAttribute('aria-busy'), 'true');
         release(); await tick();
-        assert.match(button.getAttribute('aria-label'), /не завантажилося. Спробувати ще раз/);
-        assert.equal(page.$('.chat-voice-duration').textContent, 'Ще раз');
+        assert.equal(button.getAttribute('aria-label'), 'Повторити завантаження голосового');
+        assert.equal(page.$('.chat-voice-title').textContent, 'Не завантажилося');
+        assert.equal(page.$('.chat-voice-duration').textContent, 'Натисни, щоб повторити');
 
         online = true;
         button.click(); release(); await tick();
         assert.equal(page.$('#v1').dataset.voiceState, 'playing');
         assert.equal(button.hasAttribute('aria-busy'), false);
+        assert.equal(page.$('.chat-voice-title').textContent, '');
+        assert.equal(page.$('.chat-voice-duration').textContent, '0:00 з 0:10');
     });
 
     it('a slow download does not start over a later tap', async () => {
@@ -113,6 +118,34 @@ describe('voice notes', () => {
         page.media[0].fakeTime = 5;
         page.event(page.media[0], 'ended');
         assert.equal(page.$('.chat-voice-duration').textContent, '0:05', 'the length is known after the first listening');
+    });
+
+    it('the progress line moves the sound, before and during playing, and a tap on it does not start or stop', async () => {
+        const page = load(['chat-voice-player.js'], VOICE(1, 10));
+        privateFiles(page, async () => 'blob:a');
+        const card = page.$('#v1');
+        const seek = page.$('.chat-voice-seek');
+        const move = (value) => { seek.value = value; seek.dispatchEvent(new page.window.Event('input', { bubbles: true })); seek.click(); };
+        move('6'); await tick();
+        assert.equal(card.dataset.voiceState, 'paused');
+        assert.equal(page.media.length, 0, 'nothing is downloaded for a move alone');
+        assert.equal(page.$('.chat-voice-duration').textContent, '0:06 з 0:10');
+        assert.equal(seek.getAttribute('aria-valuetext'), '0:06 з 0:10');
+
+        page.$('#v1 button').click(); await tick();
+        assert.equal(page.media[0].currentTime, 6, 'it starts from the chosen second');
+        move('2'); await tick();
+        assert.equal(card.dataset.voiceState, 'playing');
+        assert.equal(page.media[0].currentTime, 2);
+        assert.equal(page.window.ChatVoicePlayer.durationLabel(10, 1), '0:02 з 0:10', 'a redrawn card shows the same second');
+        assert.equal(page.window.ChatVoicePlayer.progress(10, 1), 20);
+    });
+
+    it('the line of a voice without a known length cannot be moved', async () => {
+        const page = load(['chat-voice-player.js'], VOICE(1));
+        privateFiles(page, async () => 'blob:a');
+        page.$('#v1 button').click(); await tick();
+        assert.equal(page.$('.chat-voice-seek').disabled, true);
     });
 });
 

@@ -4441,6 +4441,7 @@
             ? renderPersonAvatar(dmUser?.avatarUrl, dmUser?.displayName || ch.name)
             : _esc(_channelInitial(ch.name));
         var preview = _channelPreviewText(ch);
+        var unsentVoice = _voiceStaysIn(ch.id);
 
         var timeStr = '';
         if (ch.lastMessageAt) {
@@ -4462,7 +4463,9 @@
                     (timeStr ? '<span class="chat-channel-time">' + timeStr + '</span>' : '') +
                 '</div>' +
                 '<div class="chat-channel-preview-row">' +
-                    '<div class="chat-channel-preview">' + _esc(_truncate(preview, 35)) + '</div>' +
+                    (unsentVoice
+                        ? '<div class="chat-channel-preview is-unsent-voice">Голосове не надіслано</div>'
+                        : '<div class="chat-channel-preview">' + _esc(_truncate(preview, 35)) + '</div>') +
                     (hasUnread ? '<div class="chat-channel-badge' + (ch.muted ? ' is-muted' : '') + '">' + ch.unreadCount + '</div>' : '') +
                 '</div>' +
             '</div>';
@@ -5205,21 +5208,24 @@
                 '<span class="chat-video-meta">Відео' + (videoSize ? ' · ' + _esc(videoSize) : '') + '</span>' +
             '</div>';
         }
-        // Audio/voice message — Telegram-style player
+        // Voice note or another sound file: one big button, the progress line and the time under it.
         if (/\.(webm|ogg|mp3|wav|m4a)$/i.test(f.name)) {
             var vmId = msg.id;
             var vmDuration = (msg.metadata && msg.metadata.duration) ? msg.metadata.duration : ((meta.file && meta.file.duration) ? meta.file.duration : 0);
-            var vmDurStr = window.ChatVoicePlayer ? window.ChatVoicePlayer.durationLabel(vmDuration) : 'Голосове';
-            var vmBars = '';
-            for (var bi = 0; bi < 20; bi++) {
-                var bh = 4 + Math.floor(Math.abs(Math.sin(bi * 1.7 + vmId)) * 20);
-                vmBars += '<div class="chat-voice-bar" style="height:' + bh + 'px" data-bar="' + bi + '"></div>';
-            }
+            vmDuration = Number(vmDuration) || 0;
+            var vmDurStr = window.ChatVoicePlayer ? window.ChatVoicePlayer.durationLabel(vmDuration, vmId) : 'Голосове';
+            var vmProgress = window.ChatVoicePlayer ? window.ChatVoicePlayer.progress(vmDuration, vmId) : 0;
             var voiceUrl = _safeUrl(f.url);
             return '<div class="chat-voice-player" data-voice-url="' + _esc(voiceUrl) + '" data-voice-duration="' + vmDuration + '" data-voice-id="' + vmId + '">' +
                 '<button type="button" class="chat-voice-play-btn" data-voice-id="' + vmId + '" aria-label="Відтворити голосове"></button>' +
-                '<div class="chat-voice-waveform-bars">' + vmBars + '</div>' +
-                '<span class="chat-voice-duration">' + _esc(vmDurStr) + '</span>' +
+                '<div class="chat-voice-body">' +
+                    '<div class="chat-voice-track" style="--voice-progress:' + vmProgress.toFixed(2) + '%">' +
+                        '<input type="range" class="chat-voice-seek" min="0" max="' + (vmDuration || 1) + '" step="0.5" value="' + (vmProgress * vmDuration / 100) + '"' +
+                            ' aria-label="Перемотати голосове" aria-valuetext="' + _esc(vmDurStr) + '"' + (vmDuration ? '' : ' disabled') + '>' +
+                    '</div>' +
+                    '<span class="chat-voice-title"></span>' +
+                    '<span class="chat-voice-duration">' + _esc(vmDurStr) + '</span>' +
+                '</div>' +
             '</div>';
         }
         // File attachment
@@ -6601,10 +6607,10 @@
     var _voiceTimer = document.getElementById('chatVoiceTimer');
     var _voiceCancel = document.getElementById('chatVoiceCancel');
     var _voiceSend = document.getElementById('chatVoiceSend');
-    var _voiceElsewhere = document.getElementById('chatVoiceElsewhere');
     // The one recording in progress. Its chat is fixed when the button is pressed, so neither the
     // microphone prompt nor a move to another chat can change the recipient.
     var _voiceSession = null;
+    var _voiceMarkedRow = ''; // the chat whose row says «Голосове не надіслано»
     var _voiceFinishing = []; // "Надіслати" pressed, the recorder has not delivered the sound yet
 
     if (_voiceBtn) {
@@ -6615,11 +6621,6 @@
     }
     if (_voiceSend) {
         _voiceSend.addEventListener('click', _sendVoiceMessage);
-    }
-    if (_voiceElsewhere) {
-        _voiceElsewhere.addEventListener('click', function () {
-            if (_voiceSession) _selectChannel(_voiceSession.channel);
-        });
     }
 
     // iPhones cannot record webm, so the first format this browser supports is used.
@@ -6655,7 +6656,12 @@
         return !!(_voiceSession && _currentChannel && String(_voiceSession.channel.id) === String(_currentChannel.id));
     }
 
-    // The recorder row shows only in the chat of the recording; other chats get a mark that leads back.
+    // True for a chat whose recording goes on while another chat is open: its row in the list says so.
+    function _voiceStaysIn(channelId) {
+        return !!(_voiceSession && _voiceSession.recorder && !_voiceIsHere() && String(_voiceSession.channel.id) === String(channelId));
+    }
+
+    // The recorder row shows only in the chat of the recording.
     function _voicePaint() {
         var recording = !!(_voiceSession && _voiceSession.recorder);
         var here = recording && _voiceIsHere();
@@ -6663,9 +6669,8 @@
         if (_voiceRecording) _voiceRecording.style.display = here ? 'flex' : 'none';
         if (_voiceBtn) _voiceBtn.style.display = here ? 'none' : '';
         if (_sendBtn) _sendBtn.style.display = here ? 'none' : '';
-        if (!_voiceElsewhere) return;
-        _voiceElsewhere.hidden = !recording || here;
-        if (recording && !here) _voiceElsewhere.textContent = '🎤 Запис триває в чаті «' + _voiceSession.channel.name + '». Повернутися';
+        var marked = recording && !here ? String(_voiceSession.channel.id) : '';
+        if (marked !== _voiceMarkedRow) { _voiceMarkedRow = marked; _scheduleChannelsRender(); }
     }
 
     function _voicePaintTimer() {
@@ -8507,7 +8512,8 @@
 
         container.addEventListener('touchstart', function (e) {
             var msgEl = e.target.closest('.chat-message');
-            if (!msgEl) return;
+            // A finger on the progress line of a voice note moves the sound, not the message.
+            if (!msgEl || e.target.closest('.chat-voice-seek')) return;
             startX = e.touches[0].clientX;
             currentEl = msgEl;
             swiping = false;

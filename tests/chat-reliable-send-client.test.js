@@ -401,8 +401,8 @@ describe('chat voice player', () => {
         return { label, notices: voice.state.notices, playing: player.querySelector('button').classList.contains('playing') };
     }
 
-    it('counts down from the stored duration when the file has no length', async () => {
-        assert.deepEqual(await play(null), { label: '0:05', notices: [], playing: true });
+    it('shows the second and the stored duration when the file has no length', async () => {
+        assert.deepEqual(await play(null), { label: '0:02 з 0:07', notices: [], playing: true });
     });
 
     it('says that the device cannot play the recording instead of staying silent', async () => {

@@ -1759,25 +1759,6 @@ body.dark-mode .chat-dialog-hint {
     height: 40px;
 }
 
-.chat-voice-elsewhere {
-    display: block;
-    width: 100%;
-    min-height: 40px;
-    padding: 6px 12px;
-    border: none;
-    border-bottom: 1px solid rgba(0,0,0,0.06);
-    background: rgba(239,68,68,0.08);
-    color: #B91C1C;
-    font: 600 13px "Nunito", sans-serif;
-    text-align: left;
-    overflow-wrap: anywhere;
-    cursor: pointer;
-}
-
-.chat-voice-elsewhere[hidden] {
-    display: none;
-}
-
 .chat-draft-conflict {
     padding: 8px 12px;
     border-left: 3px solid #F59E0B;
@@ -2250,128 +2231,275 @@ body.dark-mode .chat-dialog-hint {
     object-fit: cover;
 }
 
+/* Voice notes: the microphone, the recording bar and the card (approved mockup, 18.12.2026).
+   One palette for all three; dark mode only swaps the values. */
+:root {
+    --voice-action: #047857;
+    --voice-action-ink: #fff;
+    --voice-soft: #ECFDF5;
+    --voice-note: #475569;
+    --voice-track: #CBD5E1;
+    --voice-track-own: #C9DAD4;
+    --voice-danger: #B91C1C;
+    --voice-danger-ink: #fff;
+}
+
+body.dark-mode {
+    --voice-action: #34D399;
+    --voice-action-ink: #0B2A20;
+    --voice-soft: rgba(52,211,153,0.14);
+    --voice-note: #B6BECB;
+    --voice-track: #4B4B70;
+    --voice-track-own: #3D6659;
+    --voice-danger: #FCA5A5;
+    --voice-danger-ink: #3B0A0A;
+}
+
+.chat-voice-btn,
+.chat-voice-btn:hover {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: var(--voice-soft);
+    color: var(--voice-action);
+}
+
 .chat-voice-recording {
     display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 6px 12px;
-    background: rgba(239,68,68,0.08);
-    border-radius: 20px;
     flex: 1;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 0 0 0 4px;
 }
 
 .chat-voice-dot {
+    flex-shrink: 0;
     width: 10px;
     height: 10px;
-    background: #EF4444;
     border-radius: 50%;
+    background: #DC2626;
     animation: voicePulse 1s ease-in-out infinite;
 }
 
 .chat-voice-timer {
-    font-size: 14px;
-    font-weight: 700;
+    flex: 1;
+    color: var(--voice-danger);
+    font-size: 16px;
+    font-weight: 800;
     font-variant-numeric: tabular-nums;
-    color: #EF4444;
-    min-width: 40px;
+}
+
+.chat-voice-cancel,
+.chat-voice-send {
+    flex-shrink: 0;
+    height: 44px;
+    border: none;
+    border-radius: 22px;
+    font: 700 15px "Nunito", sans-serif;
+    cursor: pointer;
 }
 
 .chat-voice-cancel {
-    border: none;
-    font-family: "Nunito",sans-serif;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    padding: 4px 10px;
-    border-radius: 12px;
-    transition: background 0.2s;
+    padding: 0 10px;
     background: none;
-    color: var(--gray-400);
+    color: var(--voice-note);
 }
 
 .chat-voice-cancel:hover {
-    background: rgba(0,0,0,0.05);
+    background: var(--chat-surface-muted);
 }
 
 .chat-voice-send {
-    transition: background 0.2s;
-    border-radius: 12px;
-    padding: 4px 10px;
-    cursor: pointer;
-    font-weight: 600;
-    font-size: 13px;
-    font-family: "Nunito",sans-serif;
-    border: none;
-    color: var(--primary-dark);
-    background: rgba(16,185,129,0.1);
+    padding: 0 16px;
+    background: var(--voice-action);
+    color: var(--voice-action-ink);
+    font-weight: 800;
 }
 
 .chat-voice-send:hover {
-    background: rgba(16,185,129,0.2);
+    filter: brightness(0.93);
+}
+
+/* The card is the bubble itself, so there is no box inside a box. */
+.chat-message.media-voice .chat-bubble {
+    box-sizing: border-box;
+    width: 272px;
+    max-width: 100%;
+    padding: 12px 14px 28px;
+}
+
+.chat-message.media-voice:not(.grouped, .own) .chat-bubble-header {
+    margin-bottom: 8px;
+}
+
+.chat-message.media-voice .chat-bubble .chat-bubble-header .chat-bubble-time {
+    position: absolute;
+    right: 14px;
+    bottom: 8px;
+    color: var(--voice-note);
+    font-size: 12px;
+    line-height: 16px;
+}
+
+/* A caption and reactions keep their distance from the card. */
+.chat-voice-player ~ .chat-bubble-content,
+.chat-voice-player ~ .chat-reactions {
+    margin-top: 8px;
 }
 
 .chat-voice-player {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 8px 12px;
-    background: var(--glass-bg, rgba(255,255,255,0.1));
-    border-radius: 18px;
-    min-width: 200px;
-    max-width: 280px;
+    gap: 12px;
     cursor: pointer;
-    margin: 4px 0;
+    -webkit-tap-highlight-color: transparent;
 }
 
 .chat-voice-play-btn {
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    background: var(--primary, var(--chat-accent));
-    border: none;
-    cursor: pointer;
     display: flex;
+    flex-shrink: 0;
     align-items: center;
     justify-content: center;
-    flex-shrink: 0;
-    transition: transform 0.15s,opacity 0.15s;
-    color: #fff;
-    font-size: 14px;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: var(--voice-action);
+    color: var(--voice-action-ink);
+    cursor: pointer;
 }
 
 .chat-voice-play-btn:hover {
-    transform: scale(1.08);
-    opacity: 0.9;
+    filter: brightness(0.93);
+}
+
+/* The sign on the button follows the state of the sound. */
+.chat-voice-play-btn::before {
+    --voice-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M8 5v14l11-7z'/%3E%3C/svg%3E");
+    content: "";
+    width: 22px;
+    height: 22px;
+    background: currentColor;
+    -webkit-mask: var(--voice-sign) center / contain no-repeat;
+    mask: var(--voice-sign) center / contain no-repeat;
 }
 
 .chat-voice-play-btn.playing::before {
-    content: "⏸";
+    --voice-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 5h4v14H6zM14 5h4v14h-4z'/%3E%3C/svg%3E");
 }
 
-.chat-voice-play-btn:not(.playing)::before {
-    content: "▶";
+.chat-voice-player[data-voice-state="loading"] .chat-voice-play-btn::before {
+    --voice-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M12 3a9 9 0 0 1 9 9'/%3E%3C/svg%3E");
+    width: 24px;
+    height: 24px;
+    animation: voiceSpin 1s linear infinite;
 }
 
-.chat-voice-waveform-bars {
-    flex: 1;
+.chat-voice-player[data-voice-state="failed"] .chat-voice-play-btn {
+    background: var(--voice-danger);
+    color: var(--voice-danger-ink);
+}
+
+.chat-voice-player[data-voice-state="failed"] .chat-voice-play-btn::before {
+    --voice-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 11a8 8 0 1 0-2.3 6.3'/%3E%3Cpath d='M20 4v7h-7'/%3E%3C/svg%3E");
+}
+
+.chat-voice-body {
     display: flex;
-    align-items: center;
+    flex: 1;
+    flex-direction: column;
     gap: 2px;
-    height: 28px;
-    overflow: hidden;
+    min-width: 0;
 }
 
-.chat-voice-bar.active {
-    opacity: 1;
+.chat-voice-track {
+    position: relative;
+    height: 24px;
+}
+
+.chat-voice-track::before,
+.chat-voice-track::after {
+    position: absolute;
+    top: 9px;
+    left: 0;
+    width: 100%;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--voice-track);
+    content: "";
+    pointer-events: none;
+}
+
+.chat-message.own .chat-voice-track::before {
+    background: var(--voice-track-own);
+}
+
+.chat-voice-track::after {
+    width: var(--voice-progress, 0%);
+    background: var(--voice-action);
+}
+
+.chat-voice-track:has(.chat-voice-seek:focus-visible) {
+    border-radius: 6px;
+    outline: 2px solid var(--voice-action);
+    outline-offset: 2px;
+}
+
+/* The real slider lies over the painted line: finger, mouse, keyboard and screen reader all use it. */
+.chat-voice-seek {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+    touch-action: pan-y;
+}
+
+.chat-voice-title {
+    display: none;
+    color: var(--chat-text);
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 24px;
+}
+
+.chat-voice-player[data-voice-state="failed"] .chat-voice-title {
+    display: block;
+}
+
+.chat-voice-player[data-voice-state="failed"] .chat-voice-track {
+    display: none;
 }
 
 .chat-voice-duration {
-    font-size: 11px;
-    color: var(--gray-400);
-    white-space: nowrap;
-    flex-shrink: 0;
-    min-width: 32px;
-    text-align: right;
+    color: var(--voice-note);
+    font-size: 14px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+/* The recording waits in this chat while another one is open. */
+.chat-channel-item .chat-channel-preview.is-unsent-voice {
+    color: var(--voice-danger);
+    font-size: 14px;
+    font-weight: 700;
+}
+
+@keyframes voiceSpin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .chat-voice-dot,
+    .chat-voice-player[data-voice-state="loading"] .chat-voice-play-btn::before {
+        animation: none;
+    }
 }
 
 .chat-slash-popup {
@@ -2784,6 +2912,12 @@ body.dark-mode .chat-dialog-hint {
 .chat-message.own:hover .chat-msg-actions {
     right: auto;
     left: 8px;
+}
+
+/* A tap on a phone shows these buttons too: under a voice card they leave its progress line free. */
+.chat-message.media-voice .chat-msg-actions {
+    top: auto;
+    bottom: -22px;
 }
 
 /* An unsent message has its own buttons (retry, discard); nobody else can see it to react or reply. */
@@ -4279,51 +4413,6 @@ body.dark-mode .guardian-system-msg .chat-system-text {
     color: #2563EB;
 }
 
-.chat-voice-play {
-    width: 32px;
-    height: 32px;
-    border-radius: 50%;
-    background: var(--primary);
-    color: white;
-    border: none;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 14px;
-    transition: all 0.2s;
-    flex-shrink: 0;
-}
-
-.chat-voice-play:hover {
-    background: var(--primary-dark);
-    transform: scale(1.08);
-}
-
-.chat-voice-waveform {
-    flex: 1;
-    display: flex;
-    align-items: center;
-    gap: 1.5px;
-    height: 28px;
-}
-
-.chat-voice-bar {
-    flex-shrink: 0;
-    width: 3px;
-    border-radius: 2px;
-    background: var(--primary);
-    opacity: 0.4;
-    transition: opacity 0.15s;
-}
-
-.chat-voice-time {
-    font-size: 11px;
-    color: var(--gray-400);
-    flex-shrink: 0;
-    min-width: 32px;
-}
-
 .chat-reply-block {
     background: rgba(16,185,129,0.08);
     border-left: 3px solid var(--primary);
@@ -5331,11 +5420,6 @@ body.dark-mode .chat-file-name {
 
 body.dark-mode .chat-file-preview {
     background: var(--chat-accent-soft);
-    border-color: rgba(255,255,255,0.1);
-}
-
-body.dark-mode .chat-voice-elsewhere {
-    color: #FCA5A5;
     border-color: rgba(255,255,255,0.1);
 }
 

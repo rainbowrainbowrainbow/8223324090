@@ -193,7 +193,7 @@ async function ready(page, baseUrl, query = '') {
     await page.waitForSelector('.chat-message');
 }
 
-async function selectChat(page, index) {
+async function showList(page) {
     const closed = await page.evaluate(() => {
         const toggle = document.getElementById('chatToggleSidebar');
         return !!toggle.getClientRects().length && !document.getElementById('chatSidebar').classList.contains('open');
@@ -202,6 +202,10 @@ async function selectChat(page, index) {
         await page.click('#chatToggleSidebar');
         await page.waitForTimeout(400);
     }
+}
+
+async function selectChat(page, index) {
+    await showList(page);
     await page.locator('#chatChannelsList .chat-channel-item').nth(index).click();
     await page.waitForFunction(name => document.getElementById('chatHeaderName')?.textContent.includes(name) ||
         document.querySelector('.chat-header').textContent.includes(name), CHANNELS[index].name);
@@ -235,14 +239,17 @@ async function checkRecording(page, size, label, state) {
     await selectChat(page, 1);
     assert.equal(await visible(page, '#chatVoiceRecording'), false, `${label}: no foreign timer or send button`);
     await page.fill('#chatInput', 'Текст другого чату');
-    await assertReachable(page, '#chatVoiceElsewhere', `${label}: the mark of a recording elsewhere`);
     await assertReachable(page, '#chatSendBtn', `${label}: the second chat can send`);
     await assertNoSideScroll(page, `${label}: recording elsewhere`);
     await shot(page, `${label}-4-recording-elsewhere`);
 
-    await page.click('#chatVoiceElsewhere');
+    const mark = page.locator('.chat-channel-preview.is-unsent-voice');
+    assert.equal(await mark.textContent(), 'Голосове не надіслано', `${label}: the list says where the recording stayed`);
+    await showList(page);
+    await shot(page, `${label}-4-recording-elsewhere-list`);
+    await mark.click();
     await page.waitForSelector('#chatVoiceRecording', { state: 'visible' });
-    assert.equal(await visible(page, '#chatVoiceElsewhere'), false);
+    await mark.waitFor({ state: 'detached' });
     await page.click('#chatVoiceSend');
     await page.waitForSelector('#chatVoiceRecording', { state: 'hidden' });
     await assert.doesNotReject(async () => {

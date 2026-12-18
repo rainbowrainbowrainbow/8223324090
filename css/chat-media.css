@@ -389,15 +389,6 @@ body.dark-mode .chat-media-tile {
     display: none;
 }
 
-/* Voice: the card looks the same, only the sign on the button follows the state. */
-.chat-voice-player[data-voice-state="loading"] .chat-voice-play-btn::before {
-    content: "…";
-}
-
-.chat-voice-player[data-voice-state="failed"] .chat-voice-play-btn::before {
-    content: "↻";
-}
-
 /* Video: the card stays until there is a picture to show. */
 .chat-video-attachment .chat-attached-video {
     position: absolute;

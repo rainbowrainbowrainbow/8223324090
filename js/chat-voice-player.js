@@ -28,12 +28,13 @@
     }, true);
 
     // ── Voice notes ──────────────────────────────────────────────────────────
-    var NAMES = { idle: 'Відтворити голосове', paused: 'Відтворити голосове', loading: 'Завантаження голосового', playing: 'Поставити на паузу' };
+    var NAMES = { idle: 'Відтворити голосове', paused: 'Відтворити голосове', loading: 'Голосове завантажується', playing: 'Поставити на паузу' };
     var FAILED = {
-        network: { name: 'Голосове не завантажилося. Спробувати ще раз', label: 'Ще раз' },
-        gone: { name: 'Голосове недоступне. Спробувати ще раз', label: 'Недоступне' },
-        unsupported: { name: 'Цей пристрій не може відтворити голосове. Спробувати ще раз', label: '' }
+        network: { title: 'Не завантажилося', name: 'Повторити завантаження голосового' },
+        gone: { title: 'Недоступне', name: 'Голосове недоступне. Повторити завантаження голосового' },
+        unsupported: { title: 'Не відтворюється тут', name: 'Цей пристрій не може відтворити голосове. Повторити спробу' }
     };
+    var RETRY = 'Натисни, щоб повторити';
     var players = new WeakMap();
     // By message, so a redrawn card continues from the same second.
     var positions = new Map();
@@ -63,29 +64,48 @@
         return Number(player.card.dataset.voiceDuration) || player.learned;
     }
 
+    /** «0:24» before listening, «0:10 з 0:24» once it has started. */
+    function timeLabel(position, length, started) {
+        // Nobody knows how long it is: count up while it plays instead of showing a false 0:00.
+        if (!(length > 0)) return started ? clock(position) : 'Голосове';
+        var whole = clock(Math.max(1, length));
+        // Whole seconds that have passed, so the first second of the sound reads 0:00 and not 0:01.
+        return started ? clock(Math.floor(Math.min(position, length))) + ' з ' + whole : whole;
+    }
+
+    function percent(position, length) {
+        return length > 0 ? Math.min(100, position / length * 100) : 0;
+    }
+
+    function paintTrack(card, position, length, text) {
+        var track = card.querySelector('.chat-voice-track');
+        var seek = card.querySelector('.chat-voice-seek');
+        if (track) track.style.setProperty('--voice-progress', percent(position, length).toFixed(2) + '%');
+        if (!seek) return;
+        seek.disabled = !(length > 0);
+        if (length > 0) seek.max = String(length);
+        seek.value = String(position);
+        if (seek.getAttribute('aria-valuetext') !== text) seek.setAttribute('aria-valuetext', text);
+    }
+
     function paint(player) {
         var card = player.card;
         var button = card.querySelector('.chat-voice-play-btn');
         var label = card.querySelector('.chat-voice-duration');
+        var title = card.querySelector('.chat-voice-title');
         var length = total(player);
         var position = positions.get(player.id) || 0;
         var failure = player.state === 'failed' ? FAILED[player.failure] : null;
+        var time = timeLabel(position, length, position > 0 || player.state === 'playing');
         card.dataset.voiceState = player.state;
         if (button) {
             button.classList.toggle('playing', player.state === 'playing');
             button.setAttribute('aria-label', failure ? failure.name : NAMES[player.state]);
             if (player.state === 'loading') button.setAttribute('aria-busy', 'true'); else button.removeAttribute('aria-busy');
         }
-        if (label) {
-            if (failure && failure.label) label.textContent = failure.label;
-            else if (length > 0) label.textContent = clock(position ? length - position : Math.max(1, length));
-            // Nobody knows how long it is: count up while it plays instead of showing a false 0:00.
-            else label.textContent = position || player.state === 'playing' ? clock(position) : 'Голосове';
-        }
-        var bars = card.querySelectorAll('.chat-voice-bar');
-        bars.forEach(function (bar, i) {
-            bar.classList.toggle('active', position > 0 && length > 0 && i / bars.length <= position / length);
-        });
+        if (title) title.textContent = failure ? failure.title : '';
+        if (label) label.textContent = failure ? RETRY : player.state === 'loading' ? 'Завантажується…' : time;
+        paintTrack(card, position, length, time);
     }
 
     function setState(player, state, failure) {
@@ -192,6 +212,16 @@
         });
     }
 
+    /** The person moved the progress line; the sound follows, and a paused one starts from there. */
+    function seekTo(player, seconds) {
+        var position = Math.max(0, Math.min(Number(seconds) || 0, total(player)));
+        if (position) positions.set(player.id, position); else positions.delete(player.id);
+        // Without a loaded file the position waits for the first play.
+        if (player.audio && player.url) player.audio.currentTime = position;
+        if (player.state === 'idle' || player.state === 'paused') player.state = position ? 'paused' : 'idle';
+        paint(player);
+    }
+
     function handleVoiceClick(card) {
         var player = playerFor(card);
         if (player.state === 'loading') return Promise.resolve();
@@ -199,15 +229,28 @@
         return start(player);
     }
 
-    /** Label of a card that has not been touched yet. */
-    function durationLabel(duration) {
-        return Number(duration) > 0 ? clock(Math.max(1, Number(duration))) : 'Голосове';
+    /** Text of a card that is being drawn; a message that was paused earlier keeps its second. */
+    function durationLabel(duration, id) {
+        var position = positions.get(String(id)) || 0;
+        return timeLabel(position, Number(duration), position > 0);
+    }
+
+    /** How much of the line is filled on a card that is being drawn, 0–100. */
+    function progress(duration, id) {
+        return percent(positions.get(String(id)) || 0, Number(duration));
     }
 
     // The whole card is the touch target; the button inside is what the keyboard and screen readers use.
     document.addEventListener('click', function (event) {
-        var card = event.target && event.target.closest && event.target.closest('.chat-voice-player');
-        if (card) handleVoiceClick(card);
+        var target = event.target && event.target.closest ? event.target : null;
+        var card = target && target.closest('.chat-voice-player');
+        // A tap on the line moves the sound; it must not also start or stop it.
+        if (card && !target.closest('.chat-voice-seek:not(:disabled)')) handleVoiceClick(card);
+    });
+    document.addEventListener('input', function (event) {
+        var target = event.target;
+        if (!target || !target.classList || !target.classList.contains('chat-voice-seek')) return;
+        seekTo(playerFor(target.closest('.chat-voice-player')), target.value);
     });
     window.addEventListener('crm:auth-cleared', function () {
         ChatMediaCoordinator.pauseAll();
@@ -215,5 +258,5 @@
     });
 
     window._handleVoiceClick = handleVoiceClick;
-    window.ChatVoicePlayer = Object.freeze({ toggle: handleVoiceClick, durationLabel: durationLabel });
+    window.ChatVoicePlayer = Object.freeze({ toggle: handleVoiceClick, durationLabel: durationLabel, progress: progress });
 }());

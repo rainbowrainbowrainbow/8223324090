@@ -21,7 +21,7 @@ const composerHtml = new JSDOM(chatHtml).window.document.querySelector('.chat-in
 
 function loadChat({ storage = {}, deferUploads = false } = {}) {
     const dom = new JSDOM(
-        '<!doctype html><html><body><div id="mainApp"></div><div id="chatMessages"></div>' + composerHtml + '</body></html>',
+        '<!doctype html><html><body><div id="mainApp"></div><div id="chatChannelsList"></div><div id="chatMessages"></div>' + composerHtml + '</body></html>',
         { url: 'https://event-genix.test/chat.html', runScripts: 'outside-only', pretendToBeVisual: true }
     );
     const { window } = dom;
@@ -143,6 +143,17 @@ async function openedIn(channel, options) {
     return chat;
 }
 
+// The chat in the list that says «Голосове не надіслано»; an animation frame redraws the list.
+async function markedRow(chat) {
+    await new Promise((resolve) => chat.window.requestAnimationFrame(resolve));
+    await chat.flush();
+    const marks = chat.window.document.querySelectorAll('.chat-channel-preview.is-unsent-voice');
+    assert.ok(marks.length < 2);
+    if (!marks.length) return '';
+    assert.equal(marks[0].textContent, 'Голосове не надіслано');
+    return marks[0].closest('.chat-channel-item').dataset.channelId;
+}
+
 describe('a voice message belongs to the chat it was started in', () => {
     it('is delivered to chat A when the person presses send and moves to B before the recorder finishes', async () => {
         const chat = await openedIn(A);
@@ -167,14 +178,12 @@ describe('a voice message belongs to the chat it was started in', () => {
         await chat.open(B);
         assert.equal(chat.shown('chatVoiceRecording'), false, 'the timer of A is not shown in B');
         assert.equal(chat.shown('chatSendBtn'), true, 'B can send its own text');
-        assert.equal(chat.shown('chatVoiceElsewhere'), true);
-        assert.match(chat.$('chatVoiceElsewhere').textContent, /Аніматори/);
+        assert.equal(await markedRow(chat), '7', 'the row of A says that the voice is not sent');
         assert.equal(chat.state.tracksStopped, 0, 'moving does not stop the recording');
 
-        await chat.click('chatVoiceElsewhere');
-        assert.equal(chat.hooks.receive.currentChannel().id, 7, 'the mark leads back to the recording');
+        await chat.open(A);
         assert.equal(chat.shown('chatVoiceRecording'), true);
-        assert.equal(chat.shown('chatVoiceElsewhere'), false);
+        assert.equal(await markedRow(chat), '', 'the mark goes away when the person is back');
         await chat.click('chatVoiceSend');
         assert.match(chat.state.uploads[0].url, /\/channels\/7\/upload$/);
         assert.equal(chat.state.tracksStopped, 1);
@@ -189,7 +198,7 @@ describe('a voice message belongs to the chat it was started in', () => {
         grant();
         await chat.flush();
         assert.equal(chat.shown('chatVoiceRecording'), false);
-        assert.equal(chat.shown('chatVoiceElsewhere'), true);
+        assert.equal(await markedRow(chat), '7');
     });
 
     it('does not start a second recording over the first one', async () => {

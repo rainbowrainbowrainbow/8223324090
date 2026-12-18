@@ -277,8 +277,6 @@
                             <div class="chat-file-preview-content" id="chatFilePreviewContent"></div>
                             <button type="button" class="chat-reply-close" id="chatFilePreviewClose" aria-label="Прибрати файл">&times;</button>
                         </div>
-                        <!-- A voice recording keeps running in the chat where it was started -->
-                        <button type="button" class="chat-voice-elsewhere" id="chatVoiceElsewhere" hidden></button>
                         <input type="file" id="chatFileInput" style="display:none" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip,.mp3,.mp4,.ogg,.wav,.webm">
                         <div class="chat-input-row">
                             <div class="chat-plus-wrap" id="chatPlusWrap">
@@ -298,8 +296,8 @@
                                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
                             </button>
                             <textarea class="chat-input" id="chatInput" aria-label="Написати повідомлення..." placeholder="Написати повідомлення..." rows="1" disabled></textarea>
-                            <button type="button" class="chat-voice-btn" id="chatVoiceBtn" title="Голосове повідомлення">
-                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+                            <button type="button" class="chat-voice-btn" id="chatVoiceBtn" title="Записати голосове" aria-label="Записати голосове">
+                                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
                             </button>
                             <div class="chat-voice-recording" id="chatVoiceRecording" style="display:none">
                                 <span class="chat-voice-dot"></span>

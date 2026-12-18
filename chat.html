@@ -258,7 +258,7 @@
                                 <div class="chat-reply-preview-user" id="chatReplyUser"></div>
                                 <div class="chat-reply-preview-content" id="chatReplyContent"></div>
                             </div>
-                            <button type="button" class="chat-reply-close" id="chatReplyClose">&times;</button>
+                            <button type="button" class="chat-reply-close" id="chatReplyClose" aria-label="Прибрати цитату">&times;</button>
                         </div>
                         <!-- Edit preview -->
                         <div class="chat-edit-preview" id="chatEditPreview" style="display:none">
@@ -267,7 +267,7 @@
                                 <div class="chat-edit-preview-label">Редагування</div>
                                 <div class="chat-edit-preview-content" id="chatEditContent"></div>
                             </div>
-                            <button type="button" class="chat-reply-close" id="chatEditClose">&times;</button>
+                            <button type="button" class="chat-reply-close" id="chatEditClose" aria-label="Скасувати редагування">&times;</button>
                         </div>
                         <div class="chat-mention-popup" id="chatMentionPopup"></div>
                         <!-- Full emoji picker popup -->
@@ -275,8 +275,10 @@
                         <!-- File upload preview -->
                         <div class="chat-file-preview" id="chatFilePreview" style="display:none">
                             <div class="chat-file-preview-content" id="chatFilePreviewContent"></div>
-                            <button type="button" class="chat-reply-close" id="chatFilePreviewClose">&times;</button>
+                            <button type="button" class="chat-reply-close" id="chatFilePreviewClose" aria-label="Прибрати файл">&times;</button>
                         </div>
+                        <!-- A voice recording keeps running in the chat where it was started -->
+                        <button type="button" class="chat-voice-elsewhere" id="chatVoiceElsewhere" hidden></button>
                         <input type="file" id="chatFileInput" style="display:none" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip,.mp3,.mp4,.ogg,.wav,.webm">
                         <div class="chat-input-row">
                             <div class="chat-plus-wrap" id="chatPlusWrap">

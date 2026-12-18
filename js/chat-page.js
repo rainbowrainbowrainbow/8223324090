@@ -18,6 +18,7 @@
     var _chatBoundScope = _chatScopeKey();
     function _invalidateChatWorkspace(reload) {
         _chatContextEpoch++;
+        _voiceAbort();
         _setChatActionError('Робочий простір змінився. Відкрийте чат знову.');
         _currentChannel = null;
         _channels = [];
@@ -38,7 +39,7 @@
             if (_chatScopeReady) _invalidateChatWorkspace(true);
         });
     });
-    window.addEventListener('crm:auth-cleared', function () { _chatScopeReady = false; _forgetOutboxUser(); _forgetHistoryCache(); _invalidateChatWorkspace(false); });
+    window.addEventListener('crm:auth-cleared', function () { _chatScopeReady = false; _voiceAbort(); _forgetOutboxUser(); _forgetHistoryCache(); _invalidateChatWorkspace(false); });
     var ASSISTANT_CHAT_RETURN_URL_KEY = 'eg_assistant_chat_return_url';
     var ASSISTANT_CHAT_RETURN_LABEL_KEY = 'eg_assistant_chat_return_label';
     var ASSISTANT_CHAT_REOPEN_KEY = 'eg_assistant_chat_reopen_panel';
@@ -55,19 +56,21 @@
     // edit mode and self-destruct mode. Switching saves the old one and restores
     // the new one, so nothing travels between chats.
     function _composerEmptyState() {
-        return { text: '', file: null, reply: null, edit: null, preEditText: '', selfDestruct: null };
+        return { text: '', file: null, missingFile: '', reply: null, edit: null, preEditText: '', selfDestruct: null };
     }
     var _composerSaveTimer = null;
     var _composerStore = (typeof window.ChatComposer !== 'undefined')
         ? window.ChatComposer.createStore({
             storage: (function () { try { return window.localStorage; } catch (e) { return null; } })(),
-            getUserId: function () { return _currentUserId; }
+            getUserId: function () { return _currentUserId; },
+            session: (function () { try { return window.sessionStorage; } catch (e) { return null; } })()
         })
         : {
             channelKey: function (id) { return 'c:' + id; },
             threadKey: function (id) { return 't:' + id; },
             save: function () {}, clear: function () {}, clearAll: function () {},
-            load: _composerEmptyState
+            load: _composerEmptyState, resolve: _composerEmptyState,
+            ownsStorageKey: function () { return false; }
         };
 
     function _composerKey(channel) {
@@ -81,25 +84,83 @@
 
     function _composerSaveThread() {
         if (_currentThreadId && _threadInput) {
-            _composerStore.save(_composerThreadKey(_currentThreadId), { text: _threadInput.value });
+            var saved = _composerStore.save(_composerThreadKey(_currentThreadId), { text: _threadInput.value });
+            if (saved && saved.adopted) _threadInput.value = saved.adopted.text;
+            _composerPaintConflict(_threadInput, _composerThreadKey(_currentThreadId), saved && saved.conflict);
         }
+    }
+
+    function _composerLiveState() {
+        var input = document.getElementById('chatInput');
+        return {
+            text: input ? input.value : '',
+            file: _pendingFile,
+            missingFile: _missingFile,
+            reply: _replyTo,
+            edit: _editingMsg
+                ? { id: _editingMsg.id, channelId: _editingMsg.channelId, previewText: _editingMsg.previewText || '' }
+                : null,
+            preEditText: _preEditText,
+            selfDestruct: _selfDestructMode
+        };
+    }
+
+    // Shows a draft that came from another tab. Never takes the focus: the person did not act here.
+    function _composerShowDraft(state) {
+        var input = document.getElementById('chatInput');
+        _preEditText = state.preEditText || '';
+        if (state.file !== _pendingFile || (state.missingFile || '') !== _missingFile) _composerShowFile(state.file, state.missingFile);
+        _cancelReply();
+        if (state.reply) _showReply(state.reply);
+        if (input && input.value !== state.text) {
+            input.value = state.text || '';
+            _autoGrow(input);
+        }
+    }
+
+    // Two tabs changed the same draft: both versions stay until the person picks one.
+    function _composerPaintConflict(input, key, entry) {
+        if (!input) return;
+        var row = input.closest('.chat-input-row') || input.parentNode;
+        var bar = row.parentNode.querySelector('.chat-draft-conflict');
+        if (!entry) {
+            if (bar) bar.remove();
+            return;
+        }
+        if (!bar) {
+            bar = document.createElement('div');
+            bar.className = 'chat-draft-conflict';
+            bar.setAttribute('role', 'group');
+            bar.setAttribute('aria-label', 'Різні чернетки у двох вкладках');
+            bar.innerHTML = '<div class="chat-draft-conflict-title" role="status">В іншій вкладці ця чернетка інша:</div>' +
+                '<div class="chat-draft-conflict-text"></div>' +
+                '<div class="chat-draft-conflict-actions">' +
+                '<button type="button" class="chat-draft-keep-mine">Залишити мою</button>' +
+                '<button type="button" class="chat-draft-take-other">Взяти іншу</button></div>';
+            row.parentNode.insertBefore(bar, row);
+        }
+        bar.querySelector('.chat-draft-conflict-text').textContent = entry.text ||
+            (entry.fileName ? '📎 ' + entry.fileName : 'Без тексту, лише цитата');
+        bar.querySelector('.chat-draft-keep-mine').onclick = function () { _composerResolve(input, key, 'mine'); };
+        bar.querySelector('.chat-draft-take-other').onclick = function () { _composerResolve(input, key, 'other'); };
+    }
+
+    function _composerResolve(input, key, choice) {
+        var isThread = input === _threadInput;
+        var state = _composerStore.resolve(key, choice, isThread ? { text: input.value } : _composerLiveState());
+        if (isThread) input.value = state.text;
+        else if (choice === 'other') _composerShowDraft(state);
+        _composerPaintConflict(input, key, null);
+        input.focus();
     }
 
     function _composerSaveCurrent() {
         clearTimeout(_composerSaveTimer);
         var key = _composerKey();
         if (key) {
-            var input = document.getElementById('chatInput');
-            _composerStore.save(key, {
-                text: input ? input.value : '',
-                file: _pendingFile,
-                reply: _replyTo,
-                edit: _editingMsg
-                    ? { id: _editingMsg.id, channelId: _editingMsg.channelId, previewText: _editingMsg.previewText || '' }
-                    : null,
-                preEditText: _preEditText,
-                selfDestruct: _selfDestructMode
-            });
+            var saved = _composerStore.save(key, _composerLiveState());
+            if (saved && saved.adopted) _composerShowDraft(saved.adopted);
+            _composerPaintConflict(document.getElementById('chatInput'), key, saved && saved.conflict);
         }
         _composerSaveThread();
     }
@@ -109,14 +170,11 @@
         _composerSaveTimer = setTimeout(_composerSaveCurrent, 400);
     }
 
-    function _composerShowFile(file) {
+    function _composerShowFile(file, missingFile) {
         _pendingFile = file || null;
-        if (_pendingFile) {
-            _showFilePreview(_pendingFile);
-        } else {
-            if (_filePreview) _filePreview.style.display = 'none';
-            if (_fileInput) _fileInput.value = '';
-        }
+        if (_pendingFile) _showFilePreview(_pendingFile);
+        else if (missingFile) _showMissingFile(missingFile);
+        else _hideFilePreview();
     }
 
     function _composerShowEdit(edit) {
@@ -140,7 +198,7 @@
             ? { id: state.edit.id, el: null, channelId: state.edit.channelId, previewText: state.edit.previewText || '' }
             : null;
         _composerShowEdit(_editingMsg);
-        _composerShowFile(state.file);
+        _composerShowFile(state.file, state.missingFile);
         _replyTo = null;
         _cancelReply();
         if (state.reply) _startReply(state.reply);
@@ -148,6 +206,7 @@
             input.value = state.text || '';
             _autoGrow(input);
         }
+        _composerPaintConflict(input, key, state.conflict);
     }
 
     // The edit survives a chat switch by id; the message element is new after a reload.
@@ -173,19 +232,27 @@
         _composerStore.save(key, state);
     }
 
-    // The text (and the reply it answered) is now in the outbox: drop it from the draft of its chat.
-    function _composerDropSentText(channel, content) {
+    function _sameReply(a, b) {
+        return !!a && !!b && String(a.id) === String(b.id);
+    }
+
+    // The text, its quote and its file are now in the outbox: drop exactly these from the draft of
+    // their chat. Whatever the person typed, quoted or attached meanwhile stays.
+    function _composerDropSentText(channel, content, reply, file) {
         if (!channel) return;
         if (_currentChannel && String(_currentChannel.id) === String(channel.id)) {
             var input = document.getElementById('chatInput');
-            if (input && input.value.trim() === content) { input.value = ''; _autoGrow(input); }
+            if (input && content && input.value.trim() === content) { input.value = ''; _autoGrow(input); }
+            if (_sameReply(_replyTo, reply)) _cancelReply();
+            if (file && _pendingFile === file) _composerShowFile(null);
             _composerSaveSoon();
             return;
         }
         var key = _composerKey(channel);
         var state = _composerStore.load(key);
-        if ((state.text || '').trim() === content) state.text = '';
-        state.reply = null;
+        if (content && (state.text || '').trim() === content) state.text = '';
+        if (_sameReply(state.reply, reply)) state.reply = null;
+        if (file && state.file === file) state.file = null;
         _composerStore.save(key, state);
     }
 
@@ -200,8 +267,14 @@
         _cancelReply();
         _selfDestructMode = null;
         if (_threadInput) _threadInput.value = '';
+        _composerPaintConflict(input, '', null);
+        _composerPaintConflict(_threadInput, '', null);
     }
 
+    // Another tab changed a draft: an untouched field follows it, an edited one asks.
+    window.addEventListener('storage', function (event) {
+        if (_composerStore.ownsStorageKey(event.key)) _composerSaveCurrent();
+    });
     window.addEventListener('crm:auth-cleared', function () {
         clearTimeout(_composerSaveTimer);
         _composerStore.clearAll();
@@ -1445,6 +1518,9 @@
     var _filePreviewContent = document.getElementById('chatFilePreviewContent');
     var _filePreviewClose = document.getElementById('chatFilePreviewClose');
     var _pendingFile = null;
+    var _missingFile = '';      // name of an attachment lost with the page: it has to be added again
+    var _filePreviewToken = 0;  // a slow read paints only the preview it was started for
+    var _queueingFiles = [];    // files on their way into the outbox
 
     if (_fileBtn && _fileInput) {
         _fileBtn.addEventListener('click', function () { _fileInput.click(); });
@@ -1465,34 +1541,78 @@
     }
     if (_filePreviewClose) {
         _filePreviewClose.addEventListener('click', function () {
-            _pendingFile = null;
-            if (_filePreview) _filePreview.style.display = 'none';
-            if (_fileInput) _fileInput.value = '';
+            _composerShowFile(null);
             _composerSaveSoon();
         });
     }
 
-    function _showFilePreview(file) {
-        if (!_filePreview || !_filePreviewContent) return;
-        var isImage = file.type.startsWith('image/');
-        if (isImage) {
-            var reader = new FileReader();
-            reader.onload = function (e) {
-                _filePreviewContent.innerHTML = '<img src="' + e.target.result + '" style="max-height:80px;border-radius:6px;object-fit:cover">' +
-                    '<span class="chat-file-preview-name">' + _esc(file.name) + ' (' + _formatFileSize(file.size) + ')</span>';
-            };
-            reader.readAsDataURL(file);
-        } else {
-            _filePreviewContent.innerHTML = '<span class="chat-file-preview-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg></span>' +
-                '<span class="chat-file-preview-name">' + _esc(file.name) + ' (' + _formatFileSize(file.size) + ')</span>';
-        }
+    var FILE_PREVIEW_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>';
+
+    function _hideFilePreview() {
+        _filePreviewToken++;
+        _missingFile = '';
+        if (_filePreview) _filePreview.style.display = 'none';
+        if (_filePreviewContent) _filePreviewContent.replaceChildren();
+        if (_fileInput) _fileInput.value = '';
+    }
+
+    // Icon, name cut at the end (a tap opens it in full), and a second line the caller fills.
+    function _drawFilePreview(name) {
+        _filePreviewContent.innerHTML = '<span class="chat-file-preview-icon">' + FILE_PREVIEW_ICON + '</span>' +
+            '<span class="chat-file-preview-text">' +
+            '<button type="button" class="chat-file-preview-name" aria-expanded="false"></button>' +
+            '<span class="chat-file-preview-meta"></span></span>';
+        var nameBtn = _filePreviewContent.querySelector('.chat-file-preview-name');
+        nameBtn.textContent = name;
+        nameBtn.title = name;
+        nameBtn.addEventListener('click', function () {
+            nameBtn.setAttribute('aria-expanded', nameBtn.getAttribute('aria-expanded') === 'true' ? 'false' : 'true');
+        });
         _filePreview.style.display = 'flex';
+        return _filePreviewContent.querySelector('.chat-file-preview-meta');
+    }
+
+    function _showFilePreview(file) {
+        var token = ++_filePreviewToken;
+        _missingFile = '';
+        if (!_filePreview || !_filePreviewContent) return;
+        var name = file.name || 'Файл';
+        _drawFilePreview(name).textContent = _fileTypeLabel(name, file.type) + ' · ' + _formatFileSize(file.size);
+        if (!/^image\//.test(file.type || '')) return;
+        var reader = new FileReader();
+        reader.onload = function (e) {
+            // Cancelled, replaced or another chat meanwhile: this picture belongs to nobody now.
+            if (token !== _filePreviewToken || _pendingFile !== file) return;
+            var thumb = document.createElement('img');
+            thumb.className = 'chat-file-preview-thumb';
+            thumb.alt = '';
+            thumb.src = e.target.result;
+            _filePreviewContent.querySelector('.chat-file-preview-icon').replaceWith(thumb);
+        };
+        reader.readAsDataURL(file);
+    }
+
+    // The page was reloaded with an unsent attachment: the name is known, the bytes are gone.
+    function _showMissingFile(name) {
+        _filePreviewToken++;
+        _missingFile = name;
+        if (!_filePreview || !_filePreviewContent) return;
+        var again = document.createElement('button');
+        again.type = 'button';
+        again.className = 'chat-file-preview-again';
+        again.textContent = 'Додай файл повторно';
+        again.addEventListener('click', function () { if (_fileInput) _fileInput.click(); });
+        _drawFilePreview(name).appendChild(again);
+    }
+
+    function _fileTypeLabel(name, type) {
+        return typeof ChatUiHelpers !== 'undefined' ? ChatUiHelpers.fileTypeLabel(name, type) : 'Файл';
     }
 
     function _formatFileSize(bytes) {
-        // Bytes stay bytes below 1 KB ("49 Б", never "0.0 КБ").
+        // "0 Б" is only for an empty file; anything else below 1 KB is "< 1 КБ".
         if (typeof ChatUiHelpers !== 'undefined') return ChatUiHelpers.formatFileSize(bytes);
-        if (bytes < 1024) return bytes + ' B';
+        if (bytes < 1024) return bytes ? '< 1 КБ' : '0 Б';
         if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' КБ';
         return (bytes / (1024 * 1024)).toFixed(1) + ' МБ';
     }
@@ -1513,11 +1633,13 @@
 
     // Files, photos, voice notes and uploaded GIFs go through the same outbox as text:
     // the file is saved before the composer is cleared and a failed upload keeps it.
+    // The chat, the file, the text and the quote are fixed here, before anything asynchronous.
     async function _uploadFile(options) {
         var opts = options || {};
         var file = opts.file || _pendingFile;
-        var channel = _currentChannel;
-        if (!file || !channel) return;
+        var channel = opts.channel || _currentChannel;
+        if (!file || !channel || _queueingFiles.indexOf(file) !== -1) return;
+        var reply = opts.replyTo !== undefined ? opts.replyTo : _replyTo;
         var tooBig = _uploadTooBigMessage(file);
         if (tooBig) {
             showNotification(tooBig, 'error');
@@ -1528,32 +1650,27 @@
         var fields = {};
         if (caption) fields.caption = caption;
         if (opts.duration != null) fields.duration = String(opts.duration);
+        if (reply) fields.replyTo = String(reply.id);
         var clientMessageId = _newClientMessageId(opts.prefix || 'file');
 
-        await _queueOutboxEntry({
-            kind: 'upload',
-            channelId: channel.id,
-            clientMessageId: clientMessageId,
-            file: file,
-            fileName: file.name || 'file',
-            fileType: file.type || '',
-            fields: fields,
-            preview: { content: opts.previewText || caption || ('📎 ' + (file.name || 'Файл')) }
-        });
-
-        // The file is safe in the outbox now. Clear the composer only if the person is still in the
-        // chat it was sent from; otherwise that chat's saved draft is cleared and the open chat is untouched.
-        if (_currentChannel && String(_currentChannel.id) === String(channel.id)) {
-            if (!opts.file) {
-                _pendingFile = null;
-                if (_filePreview) _filePreview.style.display = 'none';
-                if (_fileInput) _fileInput.value = '';
-                if (input && input.value.trim() === caption) { input.value = ''; if (typeof _autoGrow === 'function') _autoGrow(input); }
-            }
-            _composerSaveSoon();
-        } else if (!opts.file) {
-            _composerStore.clear(_composerKey(channel));
+        _queueingFiles.push(file);
+        try {
+            await _queueOutboxEntry({
+                kind: 'upload',
+                channelId: channel.id,
+                clientMessageId: clientMessageId,
+                file: file,
+                fileName: file.name || 'file',
+                fileType: file.type || '',
+                fields: fields,
+                preview: Object.assign({ content: opts.previewText || caption || ('📎 ' + (file.name || 'Файл')) }, _replyPreview(reply))
+            });
+        } finally {
+            _queueingFiles.splice(_queueingFiles.indexOf(file), 1);
         }
+
+        // The file is safe in the outbox now: its own chat loses exactly what was sent, nothing newer.
+        _composerDropSentText(channel, opts.file ? '' : caption, reply, file);
         _sendOutboxEntry(clientMessageId);
     }
 
@@ -1632,8 +1749,7 @@
             e.preventDefault();
             _chatMain.classList.remove('drag-over');
             if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-                _pendingFile = e.dataTransfer.files[0];
-                _showFilePreview(_pendingFile);
+                _composerShowFile(e.dataTransfer.files[0]);
                 _composerSaveSoon();
             }
         });
@@ -2820,6 +2936,7 @@
         if (_threadInput) {
             var threadDraft = _composerStore.load(_composerThreadKey(messageId));
             _threadInput.value = threadDraft ? threadDraft.text : '';
+            _composerPaintConflict(_threadInput, _composerThreadKey(messageId), threadDraft && threadDraft.conflict);
         }
 
         // Show root message
@@ -2858,6 +2975,7 @@
         if (_threadPanel) _threadPanel.style.display = 'none';
         _currentThreadId = null;
         if (_threadInput) _threadInput.value = '';
+        _composerPaintConflict(_threadInput, '', null);
     }
 
     if (_threadClose) {
@@ -4237,6 +4355,7 @@
         _resetChannelSubstitutions(channel);
         _closeThreadPanel();
         _composerRestore();
+        _voicePaint();
         try {
             localStorage.setItem(CHAT_LAST_ACTIVE_CHANNEL_KEY, String(channel.id));
         } catch (e) { /* ignore storage errors */ }
@@ -4968,15 +5087,15 @@
         else if (/\.(mp3|wav|ogg)$/i.test(f.name)) icon = 'AUDIO';
         else if (/\.(mp4|webm)$/i.test(f.name)) icon = 'VIDEO';
 
-        var sizeStr = f.size ? _formatFileSize(f.size) : '';
+        var sizeStr = f.size != null && f.size !== '' ? _formatFileSize(f.size) : '';
         var fileUrl = _safeUrl(f.url);
         var privateFile = typeof ChatPrivateUploads !== 'undefined' && ChatPrivateUploads.apiPath(fileUrl);
         return '<a class="chat-file-attachment" href="' + _esc(fileUrl) + '"' +
             (privateFile ? ' data-chat-private-url="' + _esc(fileUrl) + '" data-chat-filename="' + _esc(f.name) + '"' : ' target="_blank"') + ' rel="noopener" download>' +
             '<span class="chat-file-icon">' + icon + '</span>' +
             '<div class="chat-file-info">' +
-                '<div class="chat-file-name">' + _esc(f.name) + '</div>' +
-                '<div class="chat-file-size">' + _esc(sizeStr) + '</div>' +
+                '<div class="chat-file-name" title="' + _esc(f.name) + '">' + _esc(f.name) + '</div>' +
+                (sizeStr ? '<div class="chat-file-size">' + _esc(sizeStr) + '</div>' : '') +
             '</div>' +
         '</a>';
     }
@@ -5055,6 +5174,10 @@
         // If there's a pending file, upload it instead
         if (_pendingFile) {
             await _uploadFile();
+            return;
+        }
+        if (_missingFile) {
+            showNotification('Додай файл повторно або прибери його, щоб надіслати лише текст', 'warning');
             return;
         }
 
@@ -5230,9 +5353,10 @@
         }
 
         var sendChannel = _currentChannel;
+        var sendReply = _replyTo;
         var msgData = {
             content: content,
-            replyTo: _replyTo ? _replyTo.id : null,
+            replyTo: sendReply ? sendReply.id : null,
             clientMessageId: _newClientMessageId('msg')
         };
         if (_isAssistantDialogChannel(sendChannel)) {
@@ -5258,7 +5382,7 @@
                 clientMessageId: msgData.clientMessageId,
                 path: '/channels/' + sendChannel.id + '/messages',
                 body: msgData,
-                preview: { content: content }
+                preview: Object.assign({ content: content }, _replyPreview(sendReply))
             });
         } finally {
             _sendInFlight = false;
@@ -5266,11 +5390,8 @@
 
         // The chat may have changed while the entry was being stored: only the chat the text was
         // written in loses its draft.
-        _composerDropSentText(sendChannel, content);
-        if (_currentChannel && String(_currentChannel.id) === String(sendChannel.id)) {
-            _closeMentionPopup();
-            _cancelReply();
-        }
+        _composerDropSentText(sendChannel, content, sendReply);
+        if (_currentChannel && String(_currentChannel.id) === String(sendChannel.id)) _closeMentionPopup();
 
         // Animate send button
         var sendBtn = document.querySelector('.chat-send-btn');
@@ -5293,6 +5414,11 @@
         var check = el.querySelector('.chat-read-check');
         if (check) { check.textContent = '!'; check.title = 'Не надіслано'; check.className = 'chat-read-check failed'; }
         var bar = el.querySelector('.chat-failed-bar');
+        if (entry.replyUnavailable) {
+            if (bar) bar.remove();
+            _markQuoteUnavailable(el, entry);
+            return;
+        }
         if (!bar) {
             bar = document.createElement('div');
             bar.className = 'chat-failed-bar';
@@ -5305,6 +5431,7 @@
             (bubble || el).appendChild(bar);
         }
         bar.classList.remove('is-busy');
+        _keepFailedInView(el);
         var text = bar.querySelector('.chat-failed-text');
         if (text) text.textContent = entry.state === 'blocked' && entry.lastError ? 'Не надіслано: ' + entry.lastError : 'Не надіслано';
         bar.querySelector('.chat-failed-retry').onclick = function () {
@@ -5313,6 +5440,34 @@
         };
         var copyBtn = bar.querySelector('.chat-failed-copy');
         if (copyBtn) copyBtn.onclick = function () { _copyOutboxText(entry); };
+        bar.querySelector('.chat-failed-discard').onclick = function () { _discardOutboxEntry(clientMessageId); };
+    }
+
+    // The last message grows by its buttons: without this they end up below the edge of the list.
+    function _keepFailedInView(el) {
+        var list = document.getElementById('chatMessages');
+        if (list && el.parentNode === list && el === list.lastElementChild && _isNearBottom(list)) list.scrollTop = list.scrollHeight;
+    }
+
+    // The quoted message was deleted or is closed to this person: they decide what happens to the answer.
+    function _markQuoteUnavailable(el, entry) {
+        var clientMessageId = entry.clientMessageId;
+        var isVoice = /^voice-/.test(clientMessageId);
+        var bar = document.createElement('div');
+        bar.className = 'chat-failed-bar is-choice';
+        bar.setAttribute('role', 'status');
+        bar.innerHTML = '<span class="chat-failed-text">Не надіслано: цитоване повідомлення недоступне</span>' +
+            '<button type="button" class="chat-failed-noquote">Надіслати без цитати</button>' +
+            (isVoice ? '' : '<button type="button" class="chat-failed-draft">Повернути в чернетку</button>') +
+            '<button type="button" class="chat-failed-discard" aria-label="Видалити чернетку">✕</button>';
+        (el.querySelector('.chat-bubble') || el).appendChild(bar);
+        _keepFailedInView(el);
+        bar.querySelector('.chat-failed-noquote').onclick = function () {
+            bar.classList.add('is-busy');
+            _resendWithoutQuote(clientMessageId);
+        };
+        var draftBtn = bar.querySelector('.chat-failed-draft');
+        if (draftBtn) draftBtn.onclick = function () { _returnOutboxToDraft(clientMessageId); };
         bar.querySelector('.chat-failed-discard').onclick = function () { _discardOutboxEntry(clientMessageId); };
     }
 
@@ -5364,6 +5519,9 @@
             content: content,
             contentType: opts.contentType || 'text',
             metadata: opts.metadata || null,
+            replyTo: opts.replyTo || null,
+            replyContent: opts.replyContent || '',
+            replyUsername: opts.replyUsername || '',
             createdAt: opts.createdAt || new Date().toISOString()
         }, !!(lastMsg && String(lastMsg.dataset.userId) === String(_currentUserId)));
         el.classList.add('is-pending', 'is-outbox');
@@ -5431,7 +5589,20 @@
     // REPLY
     // ==========================================
 
+    // What an outbox bubble needs to show the quote before the server answers.
+    function _replyPreview(reply) {
+        return reply
+            ? { replyTo: reply.id, replyContent: reply.content || '', replyUsername: reply.displayName || reply.username || '' }
+            : {};
+    }
+
     function _startReply(msg) {
+        _showReply(msg);
+        var input = document.getElementById('chatInput');
+        if (input) input.focus();
+    }
+
+    function _showReply(msg) {
         _replyTo = msg;
         var preview = document.getElementById('chatReplyPreview');
         if (preview) preview.classList.add('visible');
@@ -5439,8 +5610,6 @@
         if (replyUser) replyUser.textContent = msg.displayName || msg.username;
         var replyContent = document.getElementById('chatReplyContent');
         if (replyContent) replyContent.textContent = _truncate(_clean(msg.content), 100);
-        var input = document.getElementById('chatInput');
-        if (input) input.focus();
     }
 
     function _cancelReply() {
@@ -6279,10 +6448,11 @@
     var _voiceTimer = document.getElementById('chatVoiceTimer');
     var _voiceCancel = document.getElementById('chatVoiceCancel');
     var _voiceSend = document.getElementById('chatVoiceSend');
-    var _mediaRecorder = null;
-    var _audioChunks = [];
-    var _voiceInterval = null;
-    var _voiceStart = 0;
+    var _voiceElsewhere = document.getElementById('chatVoiceElsewhere');
+    // The one recording in progress. Its chat is fixed when the button is pressed, so neither the
+    // microphone prompt nor a move to another chat can change the recipient.
+    var _voiceSession = null;
+    var _voiceFinishing = []; // "Надіслати" pressed, the recorder has not delivered the sound yet
 
     if (_voiceBtn) {
         _voiceBtn.addEventListener('click', _startVoiceRecording);
@@ -6292,6 +6462,11 @@
     }
     if (_voiceSend) {
         _voiceSend.addEventListener('click', _sendVoiceMessage);
+    }
+    if (_voiceElsewhere) {
+        _voiceElsewhere.addEventListener('click', function () {
+            if (_voiceSession) _selectChannel(_voiceSession.channel);
+        });
     }
 
     // iPhones cannot record webm, so the first format this browser supports is used.
@@ -6323,77 +6498,121 @@
             : 'Не вдалося записати голос на цьому пристрої.', 'error');
     }
 
+    function _voiceIsHere() {
+        return !!(_voiceSession && _currentChannel && String(_voiceSession.channel.id) === String(_currentChannel.id));
+    }
+
+    // The recorder row shows only in the chat of the recording; other chats get a mark that leads back.
+    function _voicePaint() {
+        var recording = !!(_voiceSession && _voiceSession.recorder);
+        var here = recording && _voiceIsHere();
+        if (here) _voicePaintTimer();
+        if (_voiceRecording) _voiceRecording.style.display = here ? 'flex' : 'none';
+        if (_voiceBtn) _voiceBtn.style.display = here ? 'none' : '';
+        if (_sendBtn) _sendBtn.style.display = here ? 'none' : '';
+        if (!_voiceElsewhere) return;
+        _voiceElsewhere.hidden = !recording || here;
+        if (recording && !here) _voiceElsewhere.textContent = '🎤 Запис триває в чаті «' + _voiceSession.channel.name + '». Повернутися';
+    }
+
+    function _voicePaintTimer() {
+        if (!_voiceTimer) return;
+        var secs = Math.floor((Date.now() - _voiceSession.startedAt) / 1000);
+        _voiceTimer.textContent = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
+    }
+
+    // Takes the recording off the screen; the caller decides what happens to the sound.
+    function _voiceDetach() {
+        var session = _voiceSession;
+        _voiceSession = null;
+        if (session) clearInterval(session.interval);
+        _voicePaint();
+        window.ViewportFrame?.captureEnded();
+        return session;
+    }
+
+    function _voiceDrop(session) {
+        session.aborted = true;
+        session.chunks = [];
+        if (session.recorder) {
+            session.recorder.onerror = null;
+            session.recorder.onstop = null;
+            if (session.recorder.state !== 'inactive') session.recorder.stop();
+        }
+        _stopVoiceStream(session.stream);
+        session.stream = null;
+    }
+
     async function _startVoiceRecording() {
+        if (!_currentChannel) return;
+        if (_voiceSession) {
+            showNotification(_voiceSession.recorder
+                ? 'Спершу завершіть запис у чаті «' + _voiceSession.channel.name + '»'
+                : 'Очікуємо доступу до мікрофона', 'warning');
+            return;
+        }
+        var session = _voiceSession = {
+            channel: _currentChannel, recorder: null, stream: null, chunks: [], startedAt: 0, interval: null, aborted: false
+        };
         window.ViewportFrame?.captureStarting();
-        var stream = null;
         try {
-            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-            _mediaRecorder = _createVoiceRecorder(stream);
-            _audioChunks = [];
-            _mediaRecorder.onerror = function (e) {
-                _cancelVoiceRecording();
+            var stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            // Signed out while the browser was asking: nobody is left to record for.
+            if (session.aborted) { _stopVoiceStream(stream); return; }
+            session.stream = stream;
+            var recorder = _createVoiceRecorder(stream);
+            recorder.onerror = function (e) {
+                if (_voiceSession === session) _cancelVoiceRecording();
                 _voiceRecordingFailed(e.error);
             };
-
-            _mediaRecorder.ondataavailable = function (e) {
-                if (e.data.size > 0) _audioChunks.push(e.data);
+            recorder.ondataavailable = function (e) {
+                if (e.data.size > 0) session.chunks.push(e.data);
             };
-
-            _mediaRecorder.start();
-            _voiceStart = Date.now();
-
-            // Show recording UI
-            if (_voiceRecording) _voiceRecording.style.display = 'flex';
-            if (_voiceBtn) _voiceBtn.style.display = 'none';
-            if (_sendBtn) _sendBtn.style.display = 'none';
-
-            _voiceInterval = setInterval(function () {
-                var secs = Math.floor((Date.now() - _voiceStart) / 1000);
-                if (_voiceTimer) _voiceTimer.textContent = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
-            }, 1000);
+            recorder.start();
+            session.recorder = recorder;
+            session.startedAt = Date.now();
+            session.interval = setInterval(function () { if (_voiceIsHere()) _voicePaintTimer(); }, 1000);
+            _voicePaint();
         } catch (err) {
-            _stopVoiceStream(stream);
-            _mediaRecorder = null;
+            if (session.aborted) return;
+            _voiceDrop(session);
+            _voiceDetach();
             _voiceRecordingFailed(err);
         }
         window.ViewportFrame?.refresh();
     }
 
     function _cancelVoiceRecording() {
-        if (_mediaRecorder) {
-            if (_mediaRecorder.state !== 'inactive') _mediaRecorder.stop();
-            _stopVoiceStream(_mediaRecorder.stream);
-        }
-        _mediaRecorder = null;
-        _audioChunks = [];
-        clearInterval(_voiceInterval);
-        if (_voiceRecording) _voiceRecording.style.display = 'none';
-        if (_voiceBtn) _voiceBtn.style.display = '';
-        if (_sendBtn) _sendBtn.style.display = '';
-        window.ViewportFrame?.captureEnded();
+        var session = _voiceDetach();
+        if (session) _voiceDrop(session);
+    }
+
+    // Sign-out or another workspace: the microphone goes off and no sound is left for the next person.
+    function _voiceAbort() {
+        (_voiceFinishing || []).splice(0).forEach(_voiceDrop);
+        if (_voiceSession) _cancelVoiceRecording();
     }
 
     function _sendVoiceMessage() {
-        if (!_mediaRecorder || !_currentChannel) return;
+        if (!_voiceSession || !_voiceSession.recorder || !_voiceIsHere()) return;
 
-        var recorder = _mediaRecorder;
+        var replyTo = _replyTo;
+        var session = _voiceDetach();
+        var recorder = session.recorder;
+        var duration = Math.floor((Date.now() - session.startedAt) / 1000);
+        _voiceFinishing.push(session);
         recorder.onerror = null;
         recorder.onstop = async function () {
-            _stopVoiceStream(recorder.stream);
-            clearInterval(_voiceInterval);
-            if (_voiceRecording) _voiceRecording.style.display = 'none';
-            if (_voiceBtn) _voiceBtn.style.display = '';
-            if (_sendBtn) _sendBtn.style.display = '';
-            window.ViewportFrame?.captureEnded();
-
-            var duration = Math.floor((Date.now() - _voiceStart) / 1000);
-            var file = _voiceFile(recorder, _audioChunks);
-            _audioChunks = [];
-            _mediaRecorder = null;
+            recorder.onstop = null;
+            _stopVoiceStream(session.stream);
+            if (session.aborted) return;
+            _voiceFinishing.splice(_voiceFinishing.indexOf(session), 1);
 
             // The recording is kept in the outbox until the server has it.
             await _uploadFile({
-                file: file,
+                file: _voiceFile(recorder, session.chunks),
+                channel: session.channel,
+                replyTo: replyTo,
                 caption: 'Голосове повідомлення (' + duration + ' с)',
                 duration: duration,
                 prefix: 'voice',
@@ -6401,7 +6620,9 @@
             });
         };
 
-        recorder.stop();
+        // A call or the system may have ended the recording already: the sound is here, send it.
+        if (recorder.state === 'inactive') recorder.onstop();
+        else recorder.stop();
     }
 
     // ==========================================
@@ -7790,6 +8011,12 @@
             return;
         }
 
+        if (err && err.code === 'reply_unavailable') {
+            store.update(clientMessageId, { state: 'failed', replyUnavailable: true, lastError: '' }).then(_paintOutboxEntry);
+            _playSoundAlways('error');
+            return;
+        }
+
         if (kind === 'rejected' && _restoreOutboxDraft(entry)) {
             // The server will never take it as it is (too long, no access…): give it back to edit.
             _discardOutboxEntry(clientMessageId);
@@ -7838,8 +8065,8 @@
         var input = document.getElementById('chatInput');
         if (entry.kind === 'upload') {
             if (_pendingFile || !entry.file || /^(voice|gif)-/.test(entry.clientMessageId)) return false;
-            _pendingFile = entry.file;
-            _showFilePreview(entry.file);
+            _composerShowFile(entry.file);
+            _composerSaveSoon();
             if (input && !input.value && entry.fields && entry.fields.caption) { input.value = entry.fields.caption; _autoGrow(input); }
             return true;
         }
@@ -7906,6 +8133,46 @@
         store.update(clientMessageId, { state: 'queued', autoRetried: true, lastError: '' }).then(function () {
             _sendOutboxEntry(clientMessageId);
         });
+    }
+
+    // The same operation with the same key, only the quote is gone.
+    function _resendWithoutQuote(clientMessageId) {
+        var store = _outboxStore();
+        var entry = store.get(clientMessageId);
+        if (!entry) return;
+        var patch = {
+            state: 'queued', replyUnavailable: false, autoRetried: false, lastError: '',
+            preview: Object.assign({}, entry.preview, { replyTo: null, replyContent: '', replyUsername: '' })
+        };
+        if (entry.kind === 'upload') {
+            patch.fields = Object.assign({}, entry.fields);
+            delete patch.fields.replyTo;
+        } else {
+            patch.body = Object.assign({}, entry.body, { replyTo: null });
+        }
+        store.update(clientMessageId, patch).then(function () {
+            var el = _findOutboxEl(clientMessageId);
+            var quote = el && el.querySelector('.chat-reply-block');
+            if (quote) quote.remove();
+            _sendOutboxEntry(clientMessageId);
+        });
+    }
+
+    function _returnOutboxToDraft(clientMessageId) {
+        var entry = _outboxStore().get(clientMessageId);
+        if (!entry || !_currentChannel || String(_currentChannel.id) !== String(entry.channelId)) return;
+        var isUpload = entry.kind === 'upload';
+        if (isUpload && _pendingFile) {
+            showNotification('Спершу надішліть або приберіть інший файл у полі', 'warning');
+            return;
+        }
+        if (isUpload) _composerShowFile(entry.file);
+        _returnTextToChannel(_currentChannel, (isUpload ? entry.fields && entry.fields.caption : entry.body && entry.body.content) || '');
+        // Saved before the entry goes, so the text always exists in one of the two places.
+        _composerSaveCurrent();
+        _discardOutboxEntry(clientMessageId);
+        var input = document.getElementById('chatInput');
+        if (input) input.focus();
     }
 
     function _discardOutboxEntry(clientMessageId) {

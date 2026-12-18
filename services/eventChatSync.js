@@ -74,7 +74,9 @@ const STAFF_AND_CHANNEL_SQL = `
                 ), '{}') AS member_ids,
                 EXISTS (
                     SELECT 1 FROM chat_channels c
-                     WHERE c.linked_entity_type = 'booking' AND c.linked_entity_key = r.id AND COALESCE(c.is_archived, false) = true
+                     WHERE COALESCE(c.is_archived, false) = true
+                       AND ((c.linked_entity_type = 'booking' AND c.linked_entity_key = r.id)
+                            OR c.slug = 'event-' || r.date || '-' || r.id)
                 ) AS has_archived,
                 EXISTS (
                     SELECT 1 FROM chat_channels c

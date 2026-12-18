@@ -1108,6 +1108,10 @@
                 if (window.CrmPushCheck) window.CrmPushCheck.open();
                 return;
             }
+            if (btn.dataset.chatMoreAction === 'scheduled') {
+                _openScheduledList();
+                return;
+            }
             if (target) target.click();
         });
         document.addEventListener('click', function (event) {
@@ -5829,91 +5833,98 @@
         _scheduleBtn.addEventListener('click', _showScheduleDialog);
     }
 
+    var _closeSchedulePopup = function () { return false; };
+    window.addEventListener('chat:channel-selected', function () { _closeSchedulePopup(false); });
+
+    // One schedule pop-up at a time: an outside click, Escape or another chat closes it.
+    function _openSchedulePopup(popup, host, returnFocusEl) {
+        _closeSchedulePopup(false);
+        popup.setAttribute('role', 'dialog');
+        popup.tabIndex = -1;
+        // Capture phase: the click is judged before a button inside redraws the content.
+        function onDocumentClick(event) {
+            if (!popup.contains(event.target)) close(false);
+        }
+        function close(returnFocus) {
+            if (!popup.isConnected) return false;
+            popup.remove();
+            document.removeEventListener('click', onDocumentClick, true);
+            if (returnFocus && returnFocusEl) returnFocusEl.focus();
+            return true;
+        }
+        popup.addEventListener('keydown', function (event) {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            event.stopPropagation();
+            close(true);
+        });
+        document.addEventListener('click', onDocumentClick, true);
+        _closeSchedulePopup = close;
+        host.appendChild(popup);
+        _keepPopupInView(popup, { shrink: true });
+        popup.focus({ preventScroll: true });
+    }
+
     function _showScheduleDialog() {
         var input = document.getElementById('chatInput');
         var content = input ? input.value.trim() : '';
-        if (!content || !_currentChannel) {
+        var inputArea = document.querySelector('.chat-input-area');
+        if (!content || !_currentChannel || !inputArea) {
             showNotification('Спочатку напишіть повідомлення', 'error');
             return;
         }
-
-        // Create quick time options
-        var now = new Date();
-        var options = [
-            { label: 'Через 5 хв', time: new Date(now.getTime() + 5 * 60000) },
-            { label: 'Через 10 хв', time: new Date(now.getTime() + 10 * 60000) },
-            { label: 'Через 30 хв', time: new Date(now.getTime() + 30 * 60000) },
-            { label: 'Через 1 год', time: new Date(now.getTime() + 60 * 60000) },
-            { label: 'Через 3 год', time: new Date(now.getTime() + 180 * 60000) },
-            { label: 'Завтра о 9:00', time: _nextDayAt(9) },
-            { label: 'Завтра о 12:00', time: _nextDayAt(12) }
-        ];
-
+        var channel = _currentChannel;
         var popup = document.createElement('div');
         popup.className = 'chat-schedule-popup';
-        popup.innerHTML = '<div class="chat-schedule-header">Надіслати пізніше</div>';
+        popup.setAttribute('aria-label', 'Надіслати пізніше, час за Києвом');
+        popup.innerHTML = '<div class="chat-schedule-header">Надіслати пізніше · час за Києвом</div>';
+        _appendScheduleTimes(popup, null, function (date) {
+            _closeSchedulePopup(false);
+            _scheduleMessage(channel, content, date);
+        });
+        _openSchedulePopup(popup, inputArea, input);
+    }
 
-        options.forEach(function (opt) {
+    // Ready-made times and an own one, all shown and read as Kyiv time.
+    function _appendScheduleTimes(box, current, onPick) {
+        var now = Date.now();
+        [
+            { label: 'Через 5 хв', time: new Date(now + 5 * 60000) },
+            { label: 'Через 10 хв', time: new Date(now + 10 * 60000) },
+            { label: 'Через 30 хв', time: new Date(now + 30 * 60000) },
+            { label: 'Через 1 год', time: new Date(now + 60 * 60000) },
+            { label: 'Через 3 год', time: new Date(now + 180 * 60000) },
+            { label: 'Завтра о 9:00', time: _nextDayAt(9) },
+            { label: 'Завтра о 12:00', time: _nextDayAt(12) }
+        ].forEach(function (opt) {
             var btn = document.createElement('button');
+            btn.type = 'button';
             btn.className = 'chat-schedule-option';
-            btn.innerHTML = opt.label + '<span class="chat-schedule-time">' +
-                _kyivShort(opt.time) + '</span>';
-            btn.addEventListener('click', function () {
-                _scheduleMessage(content, opt.time.toISOString());
-                popup.remove();
-            });
-            popup.appendChild(btn);
+            btn.innerHTML = opt.label + '<span class="chat-schedule-time">' + _kyivShort(opt.time) + '</span>';
+            btn.addEventListener('click', function () { onPick(opt.time); });
+            box.appendChild(btn);
         });
 
-        // Custom datetime — inline input instead of prompt()
-        var customDiv = document.createElement('div');
-        customDiv.style.cssText = 'padding:6px 12px;border-top:1px solid var(--border-color,#e5e7eb);margin-top:4px;';
-        customDiv.innerHTML = '<label for="_schedCustomTime" style="font-size:11px;color:var(--gray-400);display:block;margin-bottom:4px;">Свій час (за київським часом):</label>' +
-            '<div style="display:flex;gap:6px;align-items:center;">' +
-                '<input type="datetime-local" id="_schedCustomTime" style="flex:1;padding:6px 8px;border:1px solid var(--border-color,#ddd);border-radius:8px;font-size:13px;font-family:Nunito,sans-serif;">' +
-                '<button id="_schedCustomSend" style="padding:6px 12px;background:var(--primary,#6366f1);color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:13px;font-weight:600;">OK</button>' +
+        var custom = document.createElement('div');
+        custom.className = 'chat-schedule-custom';
+        custom.innerHTML = '<label for="_schedCustomTime">Свій час за Києвом:</label>' +
+            '<div class="chat-schedule-custom-row">' +
+                '<input type="datetime-local" id="_schedCustomTime">' +
+                '<button type="button" id="_schedCustomSend">OK</button>' +
             '</div>';
-        popup.appendChild(customDiv);
-        setTimeout(function() {
-            var dtInput = popup.querySelector('#_schedCustomTime');
-            var sendBtn = popup.querySelector('#_schedCustomSend');
-            if (dtInput) {
-                // The field is read as Kyiv time, whatever the device clock says.
-                dtInput.min = _kyivWall(new Date(now.getTime() + 60000));
-                dtInput.value = _kyivWall(new Date(now.getTime() + 3600000));
+        // The field is read as Kyiv time, whatever the device clock says.
+        var field = custom.querySelector('#_schedCustomTime');
+        field.min = _kyivWall(new Date(now + 60000));
+        field.value = _kyivWall(current || new Date(now + 3600000));
+        custom.querySelector('#_schedCustomSend').addEventListener('click', function () {
+            var date = field.value ? _kyivWallToDate(field.value) : null;
+            if (!date || date.getTime() <= Date.now()) {
+                showNotification('Оберіть майбутній час за київським часом', 'error');
+                return;
             }
-            if (sendBtn) {
-                sendBtn.addEventListener('click', function() {
-                    var val = dtInput ? dtInput.value : '';
-                    if (val) {
-                        var date = _kyivWallToDate(val);
-                        if (!date || date.getTime() <= Date.now()) {
-                            showNotification('Оберіть майбутній час за київським часом', 'error');
-                            return;
-                        }
-                        _scheduleMessage(content, date.toISOString());
-                        popup.remove();
-                    }
-                });
-            }
-        }, 0);
-
-        // Position near button
-        var inputArea = document.querySelector('.chat-input-area');
-        if (inputArea) {
-            inputArea.appendChild(popup);
-            _keepPopupInView(popup, { shrink: true });
-        }
-
-        // Close on outside click
-        setTimeout(function () {
-            document.addEventListener('click', function close(e) {
-                if (!popup.contains(e.target)) {
-                    popup.remove();
-                    document.removeEventListener('click', close);
-                }
-            });
-        }, 100);
+            onPick(date);
+        });
+        box.appendChild(custom);
     }
 
     function _nextDayAt(hour) {
@@ -5942,26 +5953,189 @@
         if (typeof ChatUiHelpers !== 'undefined') return ChatUiHelpers.formatKyivShort(date);
         return date.toLocaleString('uk-UA', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
     }
+    // Names the year when it is not this one, so a mistyped year is noticed.
+    function _scheduledWhen(value) {
+        var date = new Date(value);
+        var year = _kyivWall(date).slice(0, 4);
+        return _kyivShort(date) + (year === _kyivWall(new Date()).slice(0, 4) ? '' : ' ' + year + ' р.') + ' за Києвом';
+    }
 
-    async function _scheduleMessage(content, scheduledAt) {
+    // The text stays in the field of its own chat until the server confirms it. A repeated try of
+    // the same text carries the same key, so a lost answer never becomes a second message.
+    async function _scheduleMessage(channel, content, date) {
+        var keyText = channel.id + '\u0000' + content;
         try {
-            await _api('POST', '/channels/' + _currentChannel.id + '/schedule', {
-                content: content,
-                scheduledAt: scheduledAt
-            });
-            var input = document.getElementById('chatInput');
-            if (input) { input.value = ''; if (typeof _autoGrow === 'function') _autoGrow(input); }
-
-            // Brief notification
-            var toast = document.createElement('div');
-            toast.className = 'chat-bookmark-toast';
-            toast.style.cssText = 'position:fixed;top:20px;right:20px;z-index:9999';
-            toast.textContent = '⏰ Заплановано';
-            document.body.appendChild(toast);
-            setTimeout(function () { toast.remove(); }, 2000);
+            var stored = await _requestSchedule(channel, content, date, _stableSendKey('sched', keyText));
+            if (stored.state === 'cancelled') {
+                // An earlier try reached the server and was cancelled since: this is a new message.
+                _forgetStableSendKey('sched', keyText);
+                stored = await _requestSchedule(channel, content, date, _stableSendKey('sched', keyText));
+            }
+            if (stored.state === 'scheduled' && stored.duplicate
+                && new Date(stored.scheduledAt).getTime() !== date.getTime()) {
+                // The earlier try was stored with another time: the last choice wins.
+                stored = await _scheduledRequest('PATCH', stored.id, { scheduledAt: date.toISOString() });
+            }
+            _forgetStableSendKey('sched', keyText);
+            _composerDropSentText(channel, content, null, null);
+            showNotification(stored.state === 'sent'
+                ? 'Повідомлення вже надіслано'
+                : 'Буде надіслано ' + _scheduledWhen(stored.scheduledAt), 'success');
         } catch (err) {
             console.error('[Chat] Schedule error:', err);
+            var retry = _classifySendFailure(err) === 'retry';
+            if (!retry) _forgetStableSendKey('sched', keyText);
+            showNotification(retry
+                ? 'Не вдалося запланувати. Текст лишився в полі, спробуйте ще раз.'
+                : (err.message || 'Не вдалося запланувати повідомлення.'), 'error');
         }
+    }
+
+    async function _requestSchedule(channel, content, date, key) {
+        var stored = await _api('POST', '/channels/' + channel.id + '/schedule', {
+            content: content,
+            scheduledAt: date.toISOString(),
+            clientMessageId: key
+        });
+        if (!stored) throw new Error('Немає відповіді сервера');
+        return stored;
+    }
+
+    async function _scheduledRequest(method, id, body) {
+        var result = await _api(method, '/scheduled/' + id, body);
+        if (!result) throw new Error('Немає відповіді сервера');
+        return result;
+    }
+
+    // «Заплановані»: the person's own waiting messages of the open chat.
+    var _scheduledList = null;
+
+    function _openScheduledList() {
+        var moreBtn = document.getElementById('chatMoreBtn');
+        var host = moreBtn && moreBtn.closest('.chat-more-wrapper');
+        if (!_currentChannel || !host) return;
+        var popup = document.createElement('div');
+        popup.className = 'chat-scheduled-popup';
+        popup.setAttribute('aria-label', 'Заплановані повідомлення');
+        _scheduledList = { popup: popup, channel: _currentChannel, items: null, failed: false, mode: 'list', itemId: null, request: 0 };
+        _drawScheduledList(_scheduledList);
+        _openSchedulePopup(popup, host, moreBtn);
+        _loadScheduledList(_scheduledList);
+    }
+
+    function _refreshScheduledList(channelId) {
+        var list = _scheduledList;
+        if (list && list.popup.isConnected && String(list.channel.id) === String(channelId)) _loadScheduledList(list);
+    }
+
+    async function _loadScheduledList(list) {
+        var request = ++list.request;
+        try {
+            var items = await _api('GET', '/scheduled?channelId=' + encodeURIComponent(list.channel.id));
+            if (request !== list.request) return;
+            list.failed = !Array.isArray(items);
+            if (!list.failed) list.items = items;
+        } catch (err) {
+            if (request !== list.request) return;
+            console.error('[Chat] Scheduled list error:', err);
+            list.failed = true;
+        }
+        // Leave an open time choice alone while its message still waits.
+        var waiting = list.items && list.items.some(function (item) { return String(item.id) === list.itemId; });
+        if (list.mode !== 'list' && waiting) return;
+        list.mode = 'list';
+        _drawScheduledList(list);
+    }
+
+    function _drawScheduledList(list) {
+        var popup = list.popup;
+        var focused = popup.contains(document.activeElement) ? document.activeElement : null;
+        var focusKey = focused ? focused.getAttribute('data-scheduled-focus') : null;
+        popup.innerHTML = '';
+
+        function add(parent, tag, className, text) {
+            var el = document.createElement(tag);
+            if (className) el.className = className;
+            if (text) el.textContent = text;
+            if (tag === 'button') el.type = 'button';
+            parent.appendChild(el);
+            return el;
+        }
+        function button(parent, text, key, onClick) {
+            var el = add(parent, 'button', 'chat-scheduled-btn', text);
+            el.setAttribute('data-scheduled-focus', key);
+            el.addEventListener('click', onClick);
+            return el;
+        }
+        function show(mode, id) {
+            list.mode = mode;
+            list.itemId = id;
+            _drawScheduledList(list);
+        }
+
+        var picked = list.mode !== 'list' && (list.items || []).find(function (item) { return String(item.id) === list.itemId; });
+        if (picked && list.mode === 'time') {
+            add(popup, 'div', 'chat-schedule-header', 'Змінити час · час за Києвом');
+            add(popup, 'div', 'chat-scheduled-text', picked.content);
+            _appendScheduleTimes(popup, new Date(picked.scheduledAt), function (date) {
+                _changeScheduled(list, 'PATCH', picked.id, { scheduledAt: date.toISOString() });
+            });
+            button(popup, 'Назад до списку', 'back', function () { show('list', list.itemId); });
+        } else {
+            add(popup, 'div', 'chat-schedule-header', 'Заплановані · час за Києвом');
+            if (list.failed) {
+                add(popup, 'div', 'chat-scheduled-note', 'Не вдалося завантажити список.').setAttribute('role', 'alert');
+                button(popup, 'Спробувати ще раз', 'retry', function () { _loadScheduledList(list); });
+            } else if (!list.items) {
+                add(popup, 'div', 'chat-scheduled-note', 'Завантаження…').setAttribute('role', 'status');
+            } else if (!list.items.length) {
+                add(popup, 'div', 'chat-scheduled-note', 'У цій розмові немає запланованих повідомлень.').setAttribute('role', 'status');
+            }
+            (list.failed ? [] : list.items || []).forEach(function (item) {
+                var id = String(item.id);
+                var row = add(popup, 'div', 'chat-scheduled-item');
+                row.setAttribute('data-scheduled-id', id);
+                add(row, 'div', 'chat-scheduled-text', item.content);
+                add(row, 'div', 'chat-scheduled-when', _scheduledWhen(item.scheduledAt));
+                var actions = add(row, 'div', 'chat-scheduled-actions');
+                if (list.mode === 'cancel' && list.itemId === id) {
+                    add(actions, 'span', 'chat-scheduled-ask', 'Не надсилати це повідомлення?');
+                    button(actions, 'Не надсилати', 'cancel-' + id, function () { _changeScheduled(list, 'DELETE', item.id); })
+                        .classList.add('is-danger');
+                    button(actions, 'Залишити', 'keep-' + id, function () { show('list', id); });
+                } else {
+                    button(actions, 'Змінити час', 'time-' + id, function () { show('time', id); });
+                    button(actions, 'Скасувати', 'cancel-' + id, function () { show('cancel', id); });
+                }
+            });
+        }
+
+        if (!popup.isConnected) return;
+        _keepPopupInView(popup, { shrink: true });
+        if (!focused) return;
+        // The redraw removed the focused button: stay on the same place of the list.
+        var next = popup.querySelector('[data-scheduled-focus="' + focusKey + '"]')
+            || (list.mode === 'list' && popup.querySelector('[data-scheduled-focus="time-' + list.itemId + '"]')) || popup;
+        next.focus({ preventScroll: next === popup });
+    }
+
+    async function _changeScheduled(list, method, id, body) {
+        if (list.busy) return;
+        list.busy = true;
+        try {
+            var changed = await _scheduledRequest(method, id, body);
+            showNotification(method === 'DELETE'
+                ? 'Скасовано, повідомлення не надійде'
+                : 'Буде надіслано ' + _scheduledWhen(changed.scheduledAt), 'success');
+        } catch (err) {
+            console.error('[Chat] Scheduled change error:', err);
+            showNotification(_classifySendFailure(err) !== 'retry' && err.message
+                || 'Не вдалося зберегти зміну. Перевірте список і спробуйте ще раз.', 'error');
+        } finally {
+            list.busy = false;
+        }
+        list.mode = 'list';
+        await _loadScheduledList(list);
     }
 
     // ==========================================
@@ -6929,6 +7103,9 @@
                 break;
             case 'chat:channel-invite':
                 _loadChannels();
+                break;
+            case 'chat:scheduled-changed':
+                _refreshScheduledList(payload && payload.channelId);
                 break;
             case 'chat:message-edited':
                 _onEditMessage(payload);
@@ -8871,6 +9048,7 @@
         if (e.key !== 'Escape') return;
         if (_closeChatModalOverlays()) return;
         if (_closeChatMoreMenu(true)) return;
+        if (_closeSchedulePopup(true)) return;
         if (_closeChatTransientPanels()) return;
         var lightbox = document.querySelector('.chat-lightbox-overlay');
         if (lightbox) { lightbox.remove(); return; }

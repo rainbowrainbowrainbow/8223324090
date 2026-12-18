@@ -1582,6 +1582,7 @@ module.exports = {
     sendFileMessageWithUpload,
     normalizeClientMessageId,
     lockClientMessageKey,
+    findClientMessageRowId,
     findExistingClientMessage,
     getActiveChatBlock,
     updateActivityStats,

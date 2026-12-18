@@ -1641,7 +1641,8 @@ async function checkScheduledChatMessages() {
         const rows = await claimDueScheduledChatMessages(now, 20);
         if (rows.length === 0) return;
 
-        const { broadcastToChannel } = require('./websocket');
+        const { broadcastToChannel, sendToUser } = require('./websocket');
+        const { sendPushToChannel } = require('./chatPush');
         const chatService = require('./chatService');
 
         for (const row of rows) {
@@ -1656,6 +1657,9 @@ async function checkScheduledChatMessages() {
                         channelId: row.channel_id,
                         message
                     });
+                    // Same phone notification as a normal message; mute and access rules live in chatPush.
+                    sendPushToChannel(row.channel_id, row.user_id, message.displayName || message.username, message.content);
+                    sendToUser(String(row.user_id), 'chat:scheduled-changed', { channelId: row.channel_id });
                 }
                 log.info(`Scheduled chat message ${row.id} sent`);
             } catch (err) {

@@ -37,6 +37,9 @@ const { listChannelSubstitutions } = require('../services/staffSubstitutionChann
 const { describeChatMessageTask } = require('../services/chatMessageTask');
 const { DEFAULT_BUSINESS_CONTEXT } = require('../services/businessContext');
 const { positiveId, canReadParkChatBooking, canReadParkChatChannel, loadReadableParkChatChannelIds, requireParkChatUpload, projectParkChatResponse } = require('../services/parkChatAccess');
+const {
+    parseScheduledContent, parseScheduledTime, mapScheduledRow, rescheduleScheduledChatMessage, cancelScheduledChatMessage
+} = require('../services/chatScheduledAccess');
 const { requireParkWorkModule, loadParkWorkParticipantIds, loadParkWorkParticipants } = require('../services/parkWorkModuleAccess');
 const { deliverChatReadEvent } = require('../services/chatReadEvents');
 
@@ -1296,6 +1299,12 @@ router.delete('/messages/:id', async (req, res) => {
         const deleted = await chat.deleteMessage(messageId, userId, canModerateChatMessages(req.user));
         if (!deleted) return res.status(403).json({ error: 'Cannot delete this message' });
 
+        // Nobody else has seen a waiting message, so the channel must not hear about it.
+        if (deleted.is_scheduled === true) {
+            notifyScheduledChanged(deleted.user_id, deleted.channel_id);
+            return res.json({ success: true });
+        }
+
         // One event updates the open conversation, the list preview and unread badges.
         let preview = null;
         try {
@@ -2028,68 +2037,163 @@ router.post('/channels/:id/ephemeral', requireChannelMember, async (req, res) =>
 // SCHEDULED MESSAGES
 // ==========================================
 
+const SCHEDULED_CREATE_ATTEMPTS = 3;
+
+function sendScheduledError(res, err, context) {
+    if (err?.scheduledCode) return res.status(err.statusCode).json({ error: err.message, code: err.scheduledCode });
+    log.error(context, err);
+    return res.status(500).json({ error: 'Internal server error' });
+}
+
+// Only the author sees a waiting message, so only the author's tabs hear about changes.
+function notifyScheduledChanged(userId, channelId) {
+    sendToUser(String(userId), 'chat:scheduled-changed', { channelId });
+}
+
+async function storeScheduledMessage({ channelId, userId, content, scheduledAt, clientKey }) {
+    const client = await require('../db').pool.connect();
+    try {
+        await client.query('BEGIN');
+        if (clientKey) {
+            await chat.lockClientMessageKey(client, channelId, userId, clientKey);
+            const existingId = await chat.findClientMessageRowId(client, channelId, userId, clientKey);
+            if (existingId) {
+                await client.query('COMMIT');
+                return { existingId };
+            }
+        }
+        const result = await client.query(`
+            INSERT INTO chat_messages (channel_id, user_id, seq, content, is_scheduled, scheduled_at, client_message_id)
+            VALUES ($1, $2, next_chat_seq($1), $3, true, $4, $5)
+            RETURNING id, channel_id, content, scheduled_at
+        `, [channelId, userId, content, scheduledAt, clientKey]);
+        await client.query('COMMIT');
+        return { row: result.rows[0] };
+    } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+    } finally {
+        client.release();
+    }
+}
+
+// The stored result of an earlier attempt with the same key, or null.
+async function loadScheduledDuplicate(channelId, userId, clientKey) {
+    if (!clientKey) return null;
+    const result = await require('../db').pool.query(`
+        SELECT id, channel_id, content, scheduled_at, is_scheduled, deleted_at FROM chat_messages
+        WHERE channel_id = $1 AND user_id = $2 AND client_message_id = $3
+        ORDER BY id LIMIT 1`, [channelId, userId, clientKey]);
+    const row = result.rows[0];
+    if (!row) return null;
+    const state = row.deleted_at ? 'cancelled' : (row.is_scheduled === true ? 'scheduled' : 'sent');
+    return { ...mapScheduledRow(row), state, duplicate: true };
+}
+
 // POST /api/chat/channels/:id/schedule — schedule a message
 router.post('/channels/:id/schedule', requireChannelMember, async (req, res) => {
     try {
         const userId = getCurrentUserId(req);
         const channelId = req.chatChannelId;
-        const { content, scheduledAt } = req.body;
-        if (isNaN(channelId) || !content || !scheduledAt) {
-            return res.status(400).json({ error: 'Missing parameters' });
-        }
+        const content = parseScheduledContent(req.body.content);
+        const clientKey = readClientMessageId(req.body.clientMessageId, res);
+        if (clientKey === undefined) return;
 
-        const pool = require('../db').pool;
-        const client = await pool.connect();
-        try {
-            await client.query('BEGIN');
-            const seqResult = await client.query('SELECT next_chat_seq($1) AS seq', [channelId]);
-            const seq = seqResult.rows[0].seq;
-            const result = await client.query(`
-                INSERT INTO chat_messages (channel_id, user_id, seq, content, is_scheduled, scheduled_at)
-                VALUES ($1, $2, $3, $4, true, $5)
-                RETURNING *
-            `, [channelId, userId, seq, content, scheduledAt]);
-            await client.query('COMMIT');
+        // Answered before the time check: a late retry must report the stored message, not "past time".
+        const existing = await loadScheduledDuplicate(channelId, userId, clientKey);
+        if (existing) return res.status(200).json(existing);
+        const scheduledAt = parseScheduledTime(req.body.scheduledAt);
 
-            res.status(201).json({
-                id: result.rows[0].id,
-                content,
-                scheduledAt,
-                channelId
-            });
-        } catch (err) {
-            await client.query('ROLLBACK');
-            throw err;
-        } finally {
-            client.release();
+        const announce = await require('../db').pool.query('SELECT is_announce FROM chat_channels WHERE id = $1', [channelId]);
+        if (announce.rows[0]?.is_announce === true && !canPostChatAnnouncements(req.user)) {
+            return res.status(403).json({ error: '📢 Цей канал тільки для оголошень. Тільки адміністратори можуть писати.' });
         }
+        if (await respondIfChatBlocked(channelId, userId, res)) return;
+
+        let stored;
+        for (let attempt = 1; !stored; attempt++) {
+            try {
+                stored = await storeScheduledMessage({ channelId, userId, content, scheduledAt, clientKey });
+            } catch (err) {
+                // A concurrent send may take the same number; nothing was stored, so try again.
+                if (attempt >= SCHEDULED_CREATE_ATTEMPTS || err.code !== '23505') throw err;
+            }
+        }
+        if (stored.existingId) return res.status(200).json(await loadScheduledDuplicate(channelId, userId, clientKey));
+        notifyScheduledChanged(userId, channelId);
+        res.status(201).json({ ...mapScheduledRow(stored.row), state: 'scheduled' });
     } catch (err) {
-        log.error('Error scheduling message', err);
+        sendScheduledError(res, err, 'Error scheduling message');
+    }
+});
+
+// GET /api/chat/scheduled[?channelId=] — the caller's messages that were not sent yet.
+// A message whose time just came stays listed until it is really sent.
+router.get('/scheduled', async (req, res) => {
+    try {
+        const userId = getCurrentUserId(req);
+        const pool = require('../db').pool;
+        const channelId = req.query.channelId === undefined ? null : parseId(req.query.channelId);
+        if (req.query.channelId !== undefined && !channelId) return res.status(400).json({ error: 'Invalid channel ID' });
+        const allowed = await loadReadableParkChatChannelIds(pool, req.user);
+        const channelIds = [...allowed].filter(id => !channelId || Number(id) === channelId);
+        const result = await pool.query(`
+            SELECT cm.id, cm.channel_id, cm.content, cm.scheduled_at, cc.name AS channel_name
+            FROM chat_messages cm
+            JOIN chat_channels cc ON cc.id = cm.channel_id
+            WHERE cm.user_id = $1 AND cm.is_scheduled = true
+              AND cm.deleted_at IS NULL AND cm.channel_id = ANY($2::integer[])
+            ORDER BY cm.scheduled_at, cm.id
+        `, [userId, channelIds]);
+        res.set('Cache-Control', 'no-store').json(result.rows.map(r => ({ ...mapScheduledRow(r), channelName: r.channel_name })));
+    } catch (err) {
+        log.error('Error listing scheduled', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });
 
-// GET /api/chat/scheduled — list user's scheduled messages
-router.get('/scheduled', async (req, res) => {
+// Someone else's message answers exactly like a missing one.
+async function requireOwnScheduled(req, res) {
+    const messageId = parseId(req.params.id);
+    if (!messageId) {
+        res.status(400).json({ error: 'Invalid message ID' });
+        return null;
+    }
+    const userId = getCurrentUserId(req);
+    const found = await require('../db').pool.query(
+        'SELECT channel_id FROM chat_messages WHERE id = $1 AND user_id = $2 AND scheduled_at IS NOT NULL', [messageId, userId]);
+    if (!found.rows[0]) {
+        res.status(404).json({ error: 'Заплановане повідомлення не знайдено або вже скасовано', code: 'scheduled_not_found' });
+        return null;
+    }
+    if (!await requireChannelMemberOrRespond(found.rows[0].channel_id, userId, res)) return null;
+    return { messageId, userId };
+}
+
+// PATCH /api/chat/scheduled/:id — the author moves a waiting message to another time
+router.patch('/scheduled/:id', async (req, res) => {
     try {
-        const userId = req.user.id || req.user.userId;
-        const pool = require('../db').pool;
-        const allowed = await loadReadableParkChatChannelIds(pool, req.user);
-        const result = await pool.query(`
-            SELECT cm.*, cc.name AS channel_name
-            FROM chat_messages cm
-            JOIN chat_channels cc ON cc.id = cm.channel_id
-            WHERE cm.user_id = $1 AND cm.is_scheduled = true AND cm.scheduled_at > NOW()
-              AND cm.deleted_at IS NULL AND cm.channel_id = ANY($2::integer[])
-            ORDER BY cm.scheduled_at
-        `, [userId, [...allowed]]);
-        res.json(result.rows.map(r => ({
-            id: r.id, content: r.content, channelId: r.channel_id,
-            channelName: r.channel_name, scheduledAt: r.scheduled_at
-        })));
+        const own = await requireOwnScheduled(req, res);
+        if (!own) return;
+        const scheduledAt = parseScheduledTime(req.body.scheduledAt);
+        const message = await rescheduleScheduledChatMessage(require('../db').pool, { ...own, scheduledAt });
+        notifyScheduledChanged(own.userId, message.channelId);
+        res.json(message);
     } catch (err) {
-        log.error('Error listing scheduled', err);
-        res.status(500).json({ error: 'Internal server error' });
+        sendScheduledError(res, err, 'Error rescheduling message');
+    }
+});
+
+// DELETE /api/chat/scheduled/:id — the author cancels a waiting message; it is never sent
+router.delete('/scheduled/:id', async (req, res) => {
+    try {
+        const own = await requireOwnScheduled(req, res);
+        if (!own) return;
+        const message = await cancelScheduledChatMessage(require('../db').pool, own);
+        notifyScheduledChanged(own.userId, message.channelId);
+        res.json({ success: true, id: message.id, channelId: message.channelId });
+    } catch (err) {
+        sendScheduledError(res, err, 'Error cancelling scheduled message');
     }
 });
 

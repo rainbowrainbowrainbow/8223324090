@@ -103,10 +103,19 @@ async function run() {
     try {
         const first = await channel('Перший');
         const second = await channel('Другий');
-        for (let i = 0; i < 12; i++) await say(sender, first, 'Старе повідомлення ' + i);
+        for (let i = 0; i < 20; i++) await say(sender, first, 'Старе повідомлення ' + i);
         a = await openAs(browser, f, sender, first, { width: 1280, height: 800 });
         b = await openAs(browser, f, reader, first, { width: 1280, height: 800 });
-        await poll(async () => await serverUnread(first) === 0, 'the open conversation is read');
+        // Opened at the first unread message: the rest stays unread until it is scrolled to.
+        await b.locator('#chatMessages').getByText('Старе повідомлення 0').waitFor();
+        await b.waitForTimeout(1000);
+        assert.equal(await serverUnread(first), 20);
+        assert.equal(await item(b, first).locator('.chat-channel-badge').innerText(), '20');
+        await b.locator('#chatMessages').hover();
+        await b.mouse.wheel(0, 5000);
+        await poll(async () => await serverUnread(first) === 0, 'read after scrolling down');
+        await poll(async () => await item(b, first).locator('.chat-channel-badge').count() === 0, 'badge gone after scrolling down');
+        passed('9: opened higher up is read only at the end');
 
         // 9. Another chat: preview and counter change, nothing is read.
         await section('9: other chat shows preview and unread', async () => {

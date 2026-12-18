@@ -4455,8 +4455,8 @@
                 // Load read receipts and mark own messages
                 _loadReadReceipts(channel.id);
 
-                // Update local unread count
-                if (_isConversationInView(channel.id)) channel.unreadCount = 0;
+                // The badge goes only when the messages are read, not when they are opened higher up.
+                if (!_pendingReadSeq) channel.unreadCount = 0;
                 _renderChannels();
             } else {
                 _oldestSeq = 0;
@@ -6787,13 +6787,13 @@
             // from another tab/device still shows up here without duplicates.
             _appendMessage(msg);
             if (isOwnMsg) return;
-            // Delivered is not read: nobody is looking at this conversation right now.
+            _readUpTo(msg.channelId, msg.seq);
+            // Delivered is not read: nobody is looking, or the person reads higher up.
             var openChannel = _findChannel(msg.channelId);
-            if (openChannel && !isRepeat && !_isConversationInView(msg.channelId)) {
+            if (openChannel && !isRepeat && _pendingReadSeq) {
                 openChannel.unreadCount = (Number(openChannel.unreadCount) || 0) + 1;
                 _scheduleChannelsRender();
             }
-            _readUpTo(msg.channelId, msg.seq);
         } else {
             var ch = _findChannel(msg.channelId);
             if (ch) {
@@ -7057,7 +7057,7 @@
         if (payload.preview && typeof payload.preview === 'object') _applyChannelPreview(ch, payload.preview);
         else _scheduleChannelListRefresh();
         var othersMessage = payload.userId != null && String(payload.userId) !== String(_currentUserId);
-        if (!_isConversationInView(payload.channelId) && othersMessage && ch.unreadCount > 0) {
+        if (othersMessage && ch.unreadCount > 0) {
             if (payload.seq != null && ch.lastReadSeq != null) {
                 if (Number(payload.seq) > Number(ch.lastReadSeq)) ch.unreadCount -= 1;
             } else {
@@ -7315,7 +7315,7 @@
                     return prev;
                 });
                 var open = _currentChannel ? _findChannel(_currentChannel.id) : null;
-                if (open && _isConversationInView(open.id)) open.unreadCount = 0;
+                if (open && !_pendingReadSeq && _isConversationInView(open.id)) open.unreadCount = 0;
                 _syncChannelSubscriptions();
                 _renderChannels();
                 _scheduleHistorySave();

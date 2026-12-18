@@ -147,6 +147,7 @@
     "test:browser:chat-header-menu": "npx --yes --package playwright node tests/browser/chat-header-menu-pinned-browser-smoke.js",
     "test:browser:chat-composer": "npx --yes --package playwright node tests/browser/chat-composer-layout-browser-smoke.js",
     "test:browser:chat-app-install": "npx --yes --package playwright node tests/browser/chat-app-install-browser-smoke.js",
+    "test:browser:chat-app-shell": "npx --yes --package playwright node tests/browser/chat-app-shell-browser-smoke.js",
     "test:browser:chat-voice-layout": "npx --yes --package playwright node tests/browser/chat-voice-layout-browser-smoke.js",
     "test:browser:chat-media": "npx --yes --package playwright node tests/browser/chat-media-picker-browser-smoke.js",
     "test:browser:my-day-fast-close": "npx --yes --package playwright node tests/browser/my-day-fast-close-mobile-smoke.js",

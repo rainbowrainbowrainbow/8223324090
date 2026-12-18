@@ -200,6 +200,8 @@ html.chat-app body {
 /* Ways into the full CRM that shared markup offers; the modules stay in the CRM app. */
 html.chat-app #sidebarNav,
 html.chat-app #headerSettingsBtn,
+html.chat-app #globalHeaderSearchBtn,
+html.chat-app .telegram-crm-offer,
 html.chat-app #currentUser,
 html.chat-app .crm-dashboard-shortcut,
 html.chat-app #chatSettingsBtn,

@@ -570,6 +570,8 @@ document.addEventListener('keydown', event => {
 
 function startAlertRuntime() {
     if (_alertRuntimeStarted) return false;
+    // Genix Чат has no alert bell, so it must not poll for one.
+    if (window.CrmChatApp?.active) return false;
     if (typeof window.isAuthenticatedRuntimeReady !== 'function' || !window.isAuthenticatedRuntimeReady()) return false;
 
     _alertRuntimeStarted = true;

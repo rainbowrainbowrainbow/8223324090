@@ -142,6 +142,7 @@ describe('chat forward + readers routes', () => {
             readChatUploadBlobByPath: async (_db, key) => state.blobs[key] || null,
             prepareChatUploadBlob(file, options) {
                 state.prepared.push({ name: file.originalname, channelId: options.channelId });
+                if (state.realPrepare) return realChatUploadStorage.prepareChatUploadBlob(file, options);
                 return {
                     provider: 'postgres', bucket: 'chat_upload_blobs', key: `channels/${options.channelId}/copy.pdf`,
                     path: `channels/${options.channelId}/copy.pdf`, publicUrl: `/uploads/chat/channels/${options.channelId}/copy.pdf`,
@@ -168,7 +169,11 @@ describe('chat forward + readers routes', () => {
         ({ server, baseUrl } = await listen(app));
     });
 
-    beforeEach(() => { resetState(); });
+    // Forwards share the 500 ms per-user limit: every test starts a second later.
+    const realNow = Date.now;
+    let skew = 0;
+    after(() => { Date.now = realNow; });
+    beforeEach(() => { resetState(); skew += 1000; Date.now = () => realNow() + skew; });
 
     after(async () => {
         if (server) await close(server);
@@ -190,6 +195,35 @@ describe('chat forward + readers routes', () => {
             assert.equal(sent.metadata.file.url, '/uploads/chat/channels/20/copy.pdf');
             assert.deepEqual(sent.metadata.forwarded, { fromChannelId: 10, fromMessageId: 100, fromChannelName: 'Source' });
             assert.equal(state.broadcasts[0][1], 'chat:message');
+        });
+
+        // The stored blob name is ASCII-only, so a Cyrillic name is left as «.txt» or «-.png».
+        for (const [type, ext, mime, bytes] of [['file', 'txt', 'text/plain', 'вміст звіту'], ['image', 'png', 'image/png', '\x89PNG']]) {
+            for (const caption of ['Ось файл', '']) {
+                it(`keeps the name and bytes of a Cyrillic .${ext} ${caption ? 'with' : 'without'} a caption`, async () => {
+                    const name = `звіт квітень.${ext}`;
+                    const data = Buffer.from(bytes);
+                    state.realPrepare = true;
+                    state.messages[110] = { id: 110, channel_id: 10, user_id: 1, seq: 9, content: caption, metadata: { file: { name, storageKey: 'channels/10/x' } } };
+                    state.blobs['channels/10/x'] = { message_id: 110, channel_id: 10, original_name: realChatUploadStorage.safeFilename(name), content_type: mime, file_size: data.length, data };
+                    const res = await call('POST', '/api/chat/messages/110/forward', 1, { channelId: 20 });
+                    assert.equal(res.status, 201, JSON.stringify(res.data));
+                    const sent = state.sent[0];
+                    assert.equal(sent.metadata.file.name, name);
+                    assert.equal(sent.contentType, type);
+                    assert.ok(sent.upload.file.buffer.equals(data));
+                    assert.match(sent.metadata.file.storageKey, new RegExp(`^channels/20/.+\\.${ext}$`));
+                    assert.equal(sent.content, caption || (type === 'image' ? '📷 Фото' : '📎 ' + name));
+                });
+            }
+        }
+
+        it('a display name cannot change the type of the stored file', async () => {
+            state.realPrepare = true;
+            state.messages[100].metadata.file.name = '../звіт.exe';
+            const res = await call('POST', '/api/chat/messages/100/forward', 1, { channelId: 20 });
+            assert.equal(res.status, 201, JSON.stringify(res.data));
+            assert.equal(state.sent[0].metadata.file.name, 'plan.pdf');
         });
 
         it('rejects text-only messages', async () => {

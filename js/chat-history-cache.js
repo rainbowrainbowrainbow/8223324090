@@ -91,7 +91,7 @@
     }
 
     // A deleted message keeps its place in the history, never its content.
-    function storableMessage(msg) {
+    function storableMessage(msg, deletedIds) {
         if (!msg || typeof msg !== 'object') return null;
         var copy = {};
         Object.keys(msg).forEach(function (key) { copy[key] = msg[key]; });
@@ -100,6 +100,12 @@
             copy.metadata = null;
             copy.replyContent = null;
             copy.reactions = [];
+        }
+        // Nor may its text stay on the device inside somebody's quote.
+        if (copy.replyDeleted || (deletedIds && copy.replyTo && deletedIds[copy.replyTo])) {
+            copy.replyDeleted = true;
+            copy.replyContent = null;
+            copy.replyUsername = null;
         }
         return copy;
     }
@@ -119,8 +125,11 @@
     }
 
     function newestMessages(messages, limit) {
-        var list = (Array.isArray(messages) ? messages : [])
-            .map(storableMessage)
+        var source = Array.isArray(messages) ? messages : [];
+        var deletedIds = {};
+        source.forEach(function (msg) { if (msg && msg.deletedAt) deletedIds[msg.id] = true; });
+        var list = source
+            .map(function (msg) { return storableMessage(msg, deletedIds); })
             .filter(function (msg) { return msg && msg.id != null && msg.seq != null; });
         list.sort(function (a, b) { return Number(a.seq) - Number(b.seq); });
         return list.slice(-(limit || MESSAGE_LIMIT));

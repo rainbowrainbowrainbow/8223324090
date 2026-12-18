@@ -37,6 +37,15 @@ describe('chat reliable receive service', () => {
                 if (text.includes('cm.seq <= $2')) {
                     return { rows: [{ id: 9, channel_id: 10, seq: 1, user_id: 2, content: 'secret', deleted_at: '2026-12-17T10:00:00Z' }] };
                 }
+                // A quote of a live message, a quote of a deleted one (as if the text slipped through), a deleted message.
+                if (text.includes('ORDER BY cm.seq DESC') && text.includes('reply_content')) {
+                    const row = { channel_id: 10, user_id: 2, created_at: '2026-12-17T10:00:00Z' };
+                    return { rows: [
+                        { ...row, id: 7, seq: 7, content: 'таємниця', metadata: { file: { name: 'таємниця.txt' } }, deleted_at: '2026-12-17T10:01:00Z' },
+                        { ...row, id: 6, seq: 6, content: 'b', reply_to: 4, reply_content: 'таємниця', reply_username: 'ann', reply_deleted: true },
+                        { ...row, id: 5, seq: 5, content: 'a', reply_to: 3, reply_content: 'видно', reply_username: 'ann', reply_deleted: false }
+                    ] };
+                }
                 if (text.includes('cm.seq > $2')) {
                     return { rows: [1, 2, 3].map((seq) => ({ id: seq, channel_id: 10, seq, user_id: 2, content: 'm' + seq, created_at: '2026-12-17T10:00:00Z' })) };
                 }
@@ -82,6 +91,32 @@ describe('chat reliable receive service', () => {
         assert.ok(lookup, 'the edit lookup runs with a valid cursor');
         assert.deepEqual(lookup.params, [10, 5, '2026-12-17 09:00:00']);
         assert.deepEqual(result.changed, [{ id: 9, channelId: 10, seq: 1, userId: 2, deletedAt: '2026-12-17T10:00:00Z' }]);
+    });
+
+    it('history returns only a flag for the quote of a deleted message, never its text', async () => {
+        const [plain, deleted, own] = await chat.getChannelMessages(10);
+        assert.equal(plain.replyContent, 'видно');
+        assert.equal(plain.replyDeleted, false);
+        assert.equal(deleted.replyDeleted, true);
+        assert.equal(deleted.replyTo, 4);
+        assert.equal(deleted.replyContent, null);
+        assert.equal(deleted.replyUsername, null);
+        assert.equal(own.content, '', 'a deleted message itself comes without its text');
+        assert.equal(own.metadata, null);
+        assert.doesNotMatch(JSON.stringify([plain, deleted, own]), /таємниця/);
+    });
+
+    it('every query that brings a quote selects the flag and hides the deleted text in SQL', async () => {
+        await chat.getChannelMessages(10);
+        await chat.getChannelChanges(10, { afterSeq: 1 });
+        const quoting = queries.filter((q) => q.text.includes('reply_content'));
+        assert.ok(quoting.length >= 2, 'history and catch-up');
+        quoting.forEach(({ text }) => {
+            assert.match(text, /CASE WHEN rm\.deleted_at IS NULL THEN rm\.content END AS reply_content/);
+            assert.match(text, /\(rm\.deleted_at IS NOT NULL\) AS reply_deleted/);
+            assert.doesNotMatch(text, /AND rm\.deleted_at IS NULL/, 'the join must still find the deleted original');
+            assert.match(text, /rm\.channel_id = cm\.channel_id/);
+        });
     });
 
     it('gives an empty preview for a conversation with no messages left', async () => {

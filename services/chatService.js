@@ -27,17 +27,29 @@ function invalidateChannelsCache() {
     // Preserve the producer hook; channel lists no longer cache authorization or content.
 }
 
-// snake_case → camelCase for API responses
+// The quoted message of a reply. A deleted original is still found, so the reply can say
+// so, but its text and author never leave the database.
+const REPLY_FIELDS = `CASE WHEN rm.deleted_at IS NULL THEN rm.content END AS reply_content,
+            CASE WHEN rm.deleted_at IS NULL THEN ru.username END AS reply_username,
+            (rm.deleted_at IS NOT NULL) AS reply_deleted`;
+const REPLY_JOIN = `LEFT JOIN chat_messages rm ON rm.id = cm.reply_to AND rm.channel_id = cm.channel_id AND rm.is_scheduled IS DISTINCT FROM TRUE
+        LEFT JOIN users ru ON ru.id = rm.user_id`;
+
+// snake_case → camelCase for API responses. A deleted message keeps its place, not its content.
 function mapMessageRow(row) {
+    const deleted = Boolean(row.deleted_at);
+    const replyDeleted = row.reply_deleted === true;
+    const quoteHidden = deleted || replyDeleted;
     return {
         id: row.id,
         channelId: row.channel_id,
         userId: row.user_id,
         seq: row.seq,
-        content: row.content,
+        content: deleted ? '' : row.content,
         replyTo: row.reply_to || null,
-        replyContent: row.reply_content || null,
-        replyUsername: row.reply_username || null,
+        replyContent: quoteHidden ? null : row.reply_content || null,
+        replyUsername: quoteHidden ? null : row.reply_username || null,
+        replyDeleted,
         isBot: row.is_bot || false,
         contentType: row.content_type || 'text',
         editedAt: row.edited_at || null,
@@ -46,7 +58,7 @@ function mapMessageRow(row) {
         username: row.username,
         displayName: row.display_name || row.username,
         avatarUrl: row.avatar_url || null,
-        metadata: row.metadata ? (typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata) : null,
+        metadata: row.metadata && !deleted ? (typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata) : null,
         threadRootId: row.thread_root_id || null,
         threadReplyCount: row.thread_reply_count || 0,
         expiresAt: row.expires_at || null,
@@ -161,11 +173,10 @@ async function getChannelMessages(channelId, userId, { before, limit = 50 } = {}
     const result = await pool.query(`
         SELECT cm.*, u.username, u.name AS display_name,
                    (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url,
-            rm.content AS reply_content, ru.username AS reply_username
+            ${REPLY_FIELDS}
         FROM chat_messages cm
         JOIN users u ON u.id = cm.user_id
-        LEFT JOIN chat_messages rm ON rm.id = cm.reply_to AND rm.channel_id = cm.channel_id AND rm.deleted_at IS NULL AND rm.is_scheduled IS DISTINCT FROM TRUE
-        LEFT JOIN users ru ON ru.id = rm.user_id
+        ${REPLY_JOIN}
         WHERE ${whereClause}
         ORDER BY cm.seq DESC
         LIMIT $2
@@ -219,11 +230,10 @@ function mapChangedRow(row) {
 const MESSAGE_SELECT = `
         SELECT cm.*, u.username, u.name AS display_name,
                    (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url,
-            rm.content AS reply_content, ru.username AS reply_username
+            ${REPLY_FIELDS}
         FROM chat_messages cm
         JOIN users u ON u.id = cm.user_id
-        LEFT JOIN chat_messages rm ON rm.id = cm.reply_to AND rm.channel_id = cm.channel_id AND rm.deleted_at IS NULL AND rm.is_scheduled IS DISTINCT FROM TRUE
-        LEFT JOIN users ru ON ru.id = rm.user_id`;
+        ${REPLY_JOIN}`;
 
 /**
  * New messages after `afterSeq` plus recent messages edited or deleted since `since`.
@@ -294,11 +304,10 @@ const CLIENT_MESSAGE_ID_PATTERN = /^[A-Za-z0-9_.:-]+$/;
 const FULL_MESSAGE_SQL = `
     SELECT cm.*, u.username, u.name AS display_name,
            (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url,
-           rm.content AS reply_content, ru.username AS reply_username
+           ${REPLY_FIELDS}
     FROM chat_messages cm
     JOIN users u ON u.id = cm.user_id
-    LEFT JOIN chat_messages rm ON rm.id = cm.reply_to AND rm.channel_id = cm.channel_id AND rm.deleted_at IS NULL AND rm.is_scheduled IS DISTINCT FROM TRUE
-    LEFT JOIN users ru ON ru.id = rm.user_id
+    ${REPLY_JOIN}
     WHERE cm.id = $1
 `;
 
@@ -1008,11 +1017,10 @@ async function editMessage(messageId, userId, newContent) {
     const full = await pool.query(`
         SELECT cm.*, u.username, u.name AS display_name,
                    (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url,
-            rm.content AS reply_content, ru.username AS reply_username
+            ${REPLY_FIELDS}
         FROM chat_messages cm
         JOIN users u ON u.id = cm.user_id
-        LEFT JOIN chat_messages rm ON rm.id = cm.reply_to AND rm.channel_id = cm.channel_id AND rm.deleted_at IS NULL AND rm.is_scheduled IS DISTINCT FROM TRUE
-        LEFT JOIN users ru ON ru.id = rm.user_id
+        ${REPLY_JOIN}
         WHERE cm.id = $1
     `, [msg.id]);
     return mapMessageRow(full.rows[0]);
@@ -1539,6 +1547,8 @@ module.exports = {
     isMember,
     getMessageById,
     mapMessageRow,
+    REPLY_FIELDS,
+    REPLY_JOIN,
     createChannel,
     getOrCreateAssistantChannel,
     importAssistantTranscript,

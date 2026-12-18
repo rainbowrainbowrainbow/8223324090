@@ -350,10 +350,11 @@
                 </div>
 
                 <!-- Thread panel (slides from right) -->
-                <div class="chat-thread-panel" id="chatThreadPanel" style="display:none">
+                <div class="chat-thread-panel" id="chatThreadPanel" role="region" aria-labelledby="chatThreadTitle" tabindex="-1" style="display:none">
                     <div class="chat-thread-header">
-                        <h3 class="chat-thread-title">Тред</h3>
-                        <button type="button" class="chat-thread-close" id="chatThreadClose">&times;</button>
+                        <button type="button" class="chat-thread-back" id="chatThreadBack"><span aria-hidden="true">‹ </span>Назад до чату</button>
+                        <h3 class="chat-thread-title" id="chatThreadTitle">Тред</h3>
+                        <button type="button" class="chat-thread-close" id="chatThreadClose" aria-label="Закрити тред">&times;</button>
                     </div>
                     <div class="chat-thread-root" id="chatThreadRoot"></div>
                     <div class="chat-thread-messages" id="chatThreadMessages"></div>
@@ -399,7 +400,7 @@
             </button>
             <button type="button" class="chat-context-item" data-action="thread">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8"/><path d="M8 13h6"/></svg>
-                Тред
+                <span>Почати тред</span>
             </button>
             <button type="button" class="chat-context-item" data-action="forward">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="15 17 20 12 15 7"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/></svg>

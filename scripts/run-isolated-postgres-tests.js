@@ -38,6 +38,7 @@ const MODES = {
     'frontline-pilot-qa': ['tests/integration/frontline-pilot-qa.integration.test.js'],
     'frontline-pilot-isolation': ['tests/integration/frontline-pilot-isolation.integration.test.js'],
     'park-chat-browser': ['tests/browser/park-chat-private-uploads.js'],
+    'chat-recipient-browser': ['tests/browser/chat-recipient-actual-app.js'],
     'work-readiness': ['tests/integration/work-readiness-workflow.test.js'],
     'park-chat': ['tests/integration/park-chat-workflow.test.js'],
     'park-training': ['tests/integration/park-training-workflow.test.js'],

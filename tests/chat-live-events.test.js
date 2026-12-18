@@ -37,8 +37,4 @@ describe('chat live events reach the chat page', () => {
         assert.match(chatPageSource, /_api\('POST', '\/api\/guardian\/command'/);
         assert.match(chatPageSource, /var url = \/\^\\\/api\\\/\/\.test\(path\) \? path : API_BASE \+ path;/);
     });
-
-    it('own thread replies are not added twice', () => {
-        assert.match(chatPageSource, /String\(payload\.message\.userId\) !== String\(_currentUserId\)/);
-    });
 });

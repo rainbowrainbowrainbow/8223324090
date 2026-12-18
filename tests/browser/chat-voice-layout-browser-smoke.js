@@ -208,12 +208,13 @@ async function assertRestored(page, selector, label, before) {
         `${label}: composer returned to its place: ${JSON.stringify({ before, after })}`);
 }
 
-async function open(browser, baseUrl, route, errors) {
+async function open(browser, baseUrl, route, errors, missingFile = '') {
     const context = await browser.newContext({
         serviceWorkers: 'block', locale: 'uk-UA', viewport: PHONE, isMobile: true, hasTouch: true, permissions: ['microphone']
     });
     await context.addInitScript(installPhone, { user: USER, permissions: AUTH_PERMISSIONS });
     await installRoutes(context, baseUrl);
+    if (missingFile) await context.route(url => url.pathname === missingFile, request => request.abort('failed'));
     const page = await context.newPage();
     page.setDefaultTimeout(20000);
     page.on('pageerror', error => errors.push(error.message));
@@ -341,9 +342,24 @@ async function checkMyDayDialog(browser, baseUrl) {
         const covered = await box();
         assert.ok(covered.top >= PAN && covered.bottom <= PAN + PHONE.height - KEYBOARD_HEIGHT,
             `My Day dialog: above the keyboard: ${JSON.stringify(covered)}`);
+        assert.ok(Math.abs((covered.top + covered.bottom) / 2 - (PAN + (PHONE.height - KEYBOARD_HEIGHT) / 2)) <= 1,
+            `My Day dialog: centred in the visible area: ${JSON.stringify(covered)}`);
         await page.evaluate(() => window.__phone.show(0, 0));
         assert.deepEqual(await box(), before, 'My Day dialog: returned to its place');
         console.log('My Day task dialog: stays above the keyboard - ok');
+    } finally {
+        await context.close();
+    }
+}
+
+async function checkRailWithoutHelper(browser, baseUrl) {
+    const { context, page } = await open(browser, baseUrl, '/profile', [], '/js/viewport-frame.js');
+    try {
+        await page.waitForFunction(() => document.getElementById('crmAssistantMicBtn'));
+        assert.equal(await page.evaluate(() => typeof window.ViewportFrame), 'undefined', 'the helper did not load');
+        await page.evaluate(() => window.CrmAssistantRail.expand());
+        await page.waitForSelector('#crmAssistantPromptInput');
+        console.log('assistant panel without viewport-frame.js: still loads and opens - ok');
     } finally {
         await context.close();
     }
@@ -380,7 +396,7 @@ async function main() {
     const only = process.env.CHAT_VOICE_ONLY;
     const failures = [];
     try {
-        for (const check of [checkChat, checkMyDayAssistant, checkMyDayDialog, checkOmni]) {
+        for (const check of [checkChat, checkMyDayAssistant, checkMyDayDialog, checkRailWithoutHelper, checkOmni]) {
             if (only && check.name !== only) continue;
             try {
                 await check(browser, fixture.baseUrl);

@@ -876,7 +876,7 @@
 
     function _watchChatViewportOffset() {
         _syncChatViewportOffset();
-        window.ViewportFrame.onChange(_syncChatViewportOffset);
+        window.ViewportFrame?.onChange(_syncChatViewportOffset);
         _keepLatestMessageInView();
         var header = document.querySelector('.header');
         if (header && typeof ResizeObserver === 'function') {
@@ -6196,7 +6196,7 @@
     }
 
     async function _startVoiceRecording() {
-        window.ViewportFrame.captureStarting();
+        window.ViewportFrame?.captureStarting();
         try {
             var stream = await navigator.mediaDevices.getUserMedia({ audio: true });
             _mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm' });
@@ -6222,7 +6222,7 @@
             console.error('[Chat] Mic access error:', err);
             showNotification('Немає доступу до мікрофону', 'error');
         }
-        window.ViewportFrame.refresh();
+        window.ViewportFrame?.refresh();
     }
 
     function _cancelVoiceRecording() {
@@ -6236,7 +6236,7 @@
         if (_voiceRecording) _voiceRecording.style.display = 'none';
         if (_voiceBtn) _voiceBtn.style.display = '';
         if (_sendBtn) _sendBtn.style.display = '';
-        window.ViewportFrame.captureEnded();
+        window.ViewportFrame?.captureEnded();
     }
 
     function _sendVoiceMessage() {
@@ -6248,7 +6248,7 @@
             if (_voiceRecording) _voiceRecording.style.display = 'none';
             if (_voiceBtn) _voiceBtn.style.display = '';
             if (_sendBtn) _sendBtn.style.display = '';
-            window.ViewportFrame.captureEnded();
+            window.ViewportFrame?.captureEnded();
 
             var blob = new Blob(_audioChunks, { type: 'audio/webm' });
             var duration = Math.floor((Date.now() - _voiceStart) / 1000);

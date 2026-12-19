@@ -42,7 +42,7 @@ const ago = () => new Date(Date.now() - 1000).toISOString();
 
 function resetState() {
     state = {
-        blocked: false, role: 'creator', direct: false, pins: [],
+        blocked: false, role: 'creator', direct: false, pins: [], announce: false, edits: [], deletes: [],
         members: new Set(['10:1', '20:1']), // channel 30 is foreign
         messages: new Map([
             [100, { id: 100, channel_id: 20, user_id: 5, content: 'Оригінал', content_type: 'text', metadata: {} }],
@@ -92,9 +92,12 @@ before(async () => {
     installMock('../db', { pool, query: pool.query });
     installMock('../services/chatService', {
         isMember: async (c, u) => state.members.has(`${c}:${u}`),
-        getChannelById: async id => ({ id, type: 'channel', is_dm: state.direct }),
+        getChannelById: async id => ({ id, type: 'channel', is_dm: state.direct, is_announce: state.announce }),
         pinMessage: async (c, id) => { state.pins.push(['pin', Number(id)]); },
         unpinMessage: async (c, id) => { state.pins.push(['unpin', Number(id)]); },
+        editMessage: async (id, userId, content) => { state.edits.push(content); return { id, channelId: 20, content }; },
+        deleteMessage: async id => { state.deletes.push(id); return { id, channel_id: 20, user_id: 1 }; },
+        getChannelPreview: async () => null,
         getMessageById: async id => state.messages.get(Number(id)) || null,
         findClientMessage: async () => null,
         lockClientMessageKey: async () => {},
@@ -243,6 +246,42 @@ describe('pinning', () => {
         state.direct = true;
         assert.equal((await pin(100)).status, 200);
         assert.equal((await unpin(100)).status, 200);
+    });
+});
+
+describe('editing', () => {
+    const edit = id => call('PUT', `/messages/${id}`, { content: 'Новий текст' });
+
+    beforeEach(() => {
+        state.role = 'animator';
+        state.messages.set(110, { id: 110, channel_id: 20, user_id: 1, content: 'Моє', content_type: 'text', metadata: {} });
+    });
+
+    it('changes only an own message', async () => {
+        assert.equal((await edit(110)).status, 200);
+        assert.equal((await edit(100)).status, 403);
+        assert.deepEqual(state.edits, ['Новий текст']);
+    });
+
+    it('is closed while writing is blocked, deleting is not', async () => {
+        state.blocked = true;
+        const res = await edit(110);
+        assert.equal(res.status, 403);
+        assert.equal(res.data.code, 'chat_muted');
+        assert.deepEqual(state.edits, []);
+        assert.equal((await call('DELETE', '/messages/110')).status, 200);
+        assert.deepEqual(state.deletes, [110]);
+    });
+
+    it('needs the right to post in an announcement channel, deleting does not', async () => {
+        state.announce = true;
+        const res = await edit(110);
+        assert.equal(res.status, 403);
+        assert.match(res.data.error, /оголошень/);
+        assert.deepEqual(state.edits, []);
+        assert.equal((await call('DELETE', '/messages/110')).status, 200);
+        state.role = 'senior_manager';
+        assert.equal((await edit(110)).status, 200);
     });
 });
 

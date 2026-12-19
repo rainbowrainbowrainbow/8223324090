@@ -1275,9 +1275,19 @@ router.put('/messages/:id', async (req, res) => {
         if (content.length > 4000) {
             return res.status(400).json({ error: 'Message too long (max 4000 chars)' });
         }
-        if (!await getMessageForChannelMember(messageId, userId, res)) return;
+        const original = await getMessageForChannelMember(messageId, userId, res);
+        if (!original) return;
+        if (Number(original.user_id) !== Number(userId)) {
+            return res.status(403).json({ error: 'Редагувати можна лише свої повідомлення.' });
+        }
+        // Owner decision 2026-12-19: whoever may not write here now may not rewrite old messages either.
+        const channel = await chat.getChannelById(original.channel_id);
+        if (channel?.is_announce === true && !canPostChatAnnouncements(req.user)) {
+            return res.status(403).json({ error: '📢 Цей канал тільки для оголошень, тому редагувати в ньому повідомлення не можна.' });
+        }
+        if (await respondIfChatBlocked(original.channel_id, userId, res)) return;
         const msg = await chat.editMessage(messageId, userId, content.trim());
-        if (!msg) return res.status(403).json({ error: 'Cannot edit this message' });
+        if (!msg) return res.status(403).json({ error: 'Це повідомлення не можна редагувати.' });
 
         broadcastToChannel(msg.channelId, 'chat:edit', {
             channelId: msg.channelId,

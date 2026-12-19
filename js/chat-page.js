@@ -5397,7 +5397,7 @@
             });
         } catch (e) {
             checkbox.checked = !checkbox.checked;
-            if (typeof showNotification === 'function') showNotification('Помилка збереження', 'error');
+            if (typeof showNotification === 'function') showNotification(e && e.status === 403 ? e.message : 'Помилка збереження', 'error');
         }
     };
 

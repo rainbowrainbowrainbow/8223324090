@@ -127,6 +127,7 @@ function respondIfTooManyMessages(userId, channelId, res) {
 }
 
 const CHAT_TEXT_MAX = 4000;
+const MESSAGE_TOO_LONG = `Повідомлення задовге: не більше ${CHAT_TEXT_MAX} символів`;
 
 /** Trimmed message text, or null after a 400 answer: the same rule for every way of sending. */
 function readMessageText(value, res) {
@@ -135,7 +136,7 @@ function readMessageText(value, res) {
         return null;
     }
     if (value.length > CHAT_TEXT_MAX) {
-        res.status(400).json({ error: 'Message too long (max 4000 chars)' });
+        res.status(400).json({ error: MESSAGE_TOO_LONG });
         return null;
     }
     return value.trim();
@@ -630,7 +631,7 @@ router.post('/channels/:id/messages', async (req, res) => {
             return res.status(400).json({ error: 'Message content is required' });
         }
         if (content.length > 4000) {
-            return res.status(400).json({ error: 'Message too long (max 4000 chars)' });
+            return res.status(400).json({ error: MESSAGE_TOO_LONG });
         }
         // For everyone: a new sticker is a catalog ID or an emoji, never an outside image link.
         // GIPHY GIF links stay valid for old clients; old messages keep rendering as stored.
@@ -1273,7 +1274,7 @@ router.put('/messages/:id', async (req, res) => {
             return res.status(400).json({ error: 'Invalid message ID or content' });
         }
         if (content.length > 4000) {
-            return res.status(400).json({ error: 'Message too long (max 4000 chars)' });
+            return res.status(400).json({ error: MESSAGE_TOO_LONG });
         }
         const original = await getMessageForChannelMember(messageId, userId, res);
         if (!original) return;
@@ -2284,7 +2285,7 @@ router.post('/translate', async (req, res) => {
     try {
         const { text, targetLang } = req.body;
         if (!text || typeof text !== 'string') return res.status(400).json({ error: 'Missing text' });
-        if (text.length > CHAT_TEXT_MAX) return res.status(400).json({ error: 'Message too long (max 4000 chars)' });
+        if (text.length > CHAT_TEXT_MAX) return res.status(400).json({ error: MESSAGE_TOO_LONG });
 
         const lang = targetLang || 'en';
         const result = await callUnifiedChatCompletion({

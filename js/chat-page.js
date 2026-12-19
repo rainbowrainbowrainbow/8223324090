@@ -78,6 +78,81 @@
         return target ? _composerStore.channelKey(target.id) : '';
     }
 
+    // ── Long messages: counter, error, «Не згортати», collapsing ──
+    var MESSAGE_TEXT_MAX = 4000; // CHAT_TEXT_MAX in routes/chat.js
+    var MESSAGE_TOO_LONG_TEXT = 'Повідомлення задовге: не більше ' + MESSAGE_TEXT_MAX + ' символів';
+    // Longer than either limit, the bubble shows its first lines (css/chat.css .chat-long-collapsed).
+    var LONG_MESSAGE_CHARS = 1200;
+    var LONG_MESSAGE_LINES = 14;
+    var _expandedLongMessages = new Set();
+
+    function _isLongMessageText(text) {
+        return text.length > LONG_MESSAGE_CHARS || text.split('\n').length > LONG_MESSAGE_LINES;
+    }
+
+    // Everything under the field that depends on its text. Runs after every change of the
+    // text, the attached file or the edited message.
+    function _composerRefresh() {
+        var input = document.getElementById('chatInput');
+        if (!input) return;
+        var length = input.value.trim().length;
+        var tooLong = length > MESSAGE_TEXT_MAX;
+        var long = _isLongMessageText(input.value.trim());
+        input.setAttribute('aria-invalid', tooLong ? 'true' : 'false');
+        var row = document.getElementById('chatLongRow');
+        if (!row) return;
+        row.hidden = !long;
+        row.classList.toggle('is-over', tooLong);
+        document.getElementById('chatLongCounter').textContent = length + ' / ' + MESSAGE_TEXT_MAX;
+        document.getElementById('chatLongError').textContent = tooLong ? MESSAGE_TOO_LONG_TEXT : '';
+        // Only a new text message carries the choice: not a file caption, an edit or a vanishing message.
+        var keepAllowed = long && !_pendingFile && !_editingMsg && !_selfDestructMode;
+        document.getElementById('chatKeepExpandedLabel').hidden = !keepAllowed;
+        if (!keepAllowed) document.getElementById('chatKeepExpanded').checked = false;
+    }
+
+    function _composerKeepExpanded() {
+        var box = document.getElementById('chatKeepExpanded');
+        return !!(box && box.checked);
+    }
+
+    // Collapses a long text in its bubble, or removes the collapsing after an edit made it short.
+    function _paintLongMessage(el, text) {
+        var contentEl = el.querySelector('.chat-bubble-content');
+        var toggle = el.querySelector('.chat-long-toggle');
+        if (!contentEl || !text || el.dataset.keepExpanded === '1' || !_isLongMessageText(text)) {
+            if (toggle) toggle.remove();
+            if (contentEl) contentEl.classList.remove('chat-long-collapsed');
+            return;
+        }
+        if (!toggle) {
+            toggle = document.createElement('button');
+            toggle.type = 'button';
+            toggle.className = 'chat-long-toggle';
+            toggle.addEventListener('click', function (e) {
+                e.stopPropagation();
+                var id = el.dataset.messageId || el.dataset.clientMessageId;
+                if (_expandedLongMessages.has(id)) _expandedLongMessages.delete(id);
+                else _expandedLongMessages.add(id);
+                _paintLongToggle(el);
+            });
+        }
+        contentEl.after(toggle);
+        _paintLongToggle(el);
+    }
+
+    function _paintLongToggle(el) {
+        var toggle = el.querySelector('.chat-long-toggle');
+        var contentEl = el.querySelector('.chat-bubble-content');
+        if (!toggle || !contentEl) return;
+        // Reactions and link previews are inserted right after the text: the button stays first.
+        if (contentEl.nextElementSibling !== toggle) contentEl.after(toggle);
+        var expanded = _expandedLongMessages.has(el.dataset.messageId || el.dataset.clientMessageId);
+        contentEl.classList.toggle('chat-long-collapsed', !expanded);
+        toggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+        toggle.textContent = expanded ? 'Згорнути' : 'Показати повністю';
+    }
+
     function _composerThreadKey(threadId) {
         return _composerStore.threadKey(threadId);
     }
@@ -175,6 +250,7 @@
         if (_pendingFile) _showFilePreview(_pendingFile);
         else if (missingFile) _showMissingFile(missingFile);
         else _hideFilePreview();
+        _composerRefresh();
     }
 
     function _composerShowEdit(edit) {
@@ -199,6 +275,8 @@
             : null;
         _composerShowEdit(_editingMsg);
         _composerShowFile(state.file, state.missingFile);
+        var keepExpanded = document.getElementById('chatKeepExpanded');
+        if (keepExpanded) keepExpanded.checked = false; // the choice belongs to the text of the other chat
         _replyTo = null;
         _cancelReply();
         if (state.reply) _startReply(state.reply);
@@ -3833,6 +3911,7 @@
             bubble.appendChild(contentEl);
         }
         contentEl.innerHTML = DELETED_TEXT;
+        _paintLongMessage(msgEl, '');
         var check = msgEl.querySelector('.chat-read-check');
         if (check) check.remove();
     }
@@ -5275,6 +5354,9 @@
             '</div>' +
             '<span class="chat-swipe-reply-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg></span>';
 
+        if (msg.metadata && msg.metadata.keepExpanded === true) el.dataset.keepExpanded = '1';
+        _paintLongMessage(el, msg.deletedAt ? '' : String(msg.content || ''));
+
         // Action handlers
         var replyBtn = el.querySelector('[data-action="reply"]');
         if (replyBtn) {
@@ -5656,6 +5738,11 @@
     // ==========================================
 
     async function _sendMessage() {
+        var typedInput = document.getElementById('chatInput');
+        if (typedInput && typedInput.value.trim().length > MESSAGE_TEXT_MAX) {
+            showNotification(MESSAGE_TOO_LONG_TEXT, 'error');
+            return;
+        }
         // If there's a pending file, upload it instead
         if (_pendingFile) {
             await _uploadFile();
@@ -5756,6 +5843,7 @@
                 if (editEl) {
                     var contentEl = editEl.querySelector('.chat-bubble-content');
                     if (contentEl) contentEl.innerHTML = _formatContent(updated.content);
+                    _paintLongMessage(editEl, updated.content);
                     // Add edited indicator
                     if (!editEl.querySelector('.chat-bubble-edited')) {
                         var timeEl = editEl.querySelector('.chat-bubble-time');
@@ -5832,6 +5920,8 @@
             };
         }
 
+        if (_composerKeepExpanded()) msgData.metadata = Object.assign({}, msgData.metadata, { keepExpanded: true });
+
         // Saved before the input is cleared: a reload, a crash or a failed request never loses the text.
         _sendInFlight = true;
         try {
@@ -5841,7 +5931,7 @@
                 clientMessageId: msgData.clientMessageId,
                 path: '/channels/' + sendChannel.id + '/messages',
                 body: msgData,
-                preview: Object.assign({ content: content }, _replyPreview(sendReply))
+                preview: Object.assign({ content: content, metadata: msgData.metadata || null }, _replyPreview(sendReply))
             });
         } finally {
             _sendInFlight = false;
@@ -7699,6 +7789,7 @@
         var fakeMsg = { metadata: { linkPreview: payload.linkPreview } };
         var html = _renderLinkPreview(fakeMsg);
         if (html) contentEl.insertAdjacentHTML('afterend', html);
+        _paintLongToggle(msgEl);
     }
 
     var _readReceipts = {};
@@ -7782,7 +7873,7 @@
             // Media-only bubbles have no text block: put reactions before the action bar.
             var content = msgEl.querySelector('.chat-bubble-content');
             var actions = msgEl.querySelector('.chat-msg-actions');
-            if (content) content.insertAdjacentHTML('afterend', newHtml);
+            if (content) { content.insertAdjacentHTML('afterend', newHtml); _paintLongToggle(msgEl); }
             else if (actions) actions.insertAdjacentHTML('beforebegin', newHtml);
         }
 
@@ -7813,6 +7904,7 @@
         if (contentEl) {
             var isBot = msgEl.classList.contains('bot') || msgEl.classList.contains('guardian');
             contentEl.innerHTML = isBot ? _formatBotContent(content) : _formatContent(content);
+            _paintLongMessage(msgEl, content);
         }
         if (!msgEl.querySelector('.chat-bubble-edited')) {
             var timeEl = msgEl.querySelector('.chat-bubble-time');
@@ -8940,6 +9032,7 @@
         var wanted = textarea.scrollHeight + Math.max(0, borders);
         textarea.style.height = Math.min(wanted, 150) + 'px';
         textarea.style.overflowY = wanted > 150 ? 'auto' : 'hidden';
+        if (textarea.id === 'chatInput') _composerRefresh();
     }
 
     // ── Forwarded Badge (v33.5) ──────────────────────

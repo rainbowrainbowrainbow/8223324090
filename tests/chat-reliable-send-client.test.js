@@ -524,3 +524,83 @@ describe('chat slash templates', () => {
         assert.doesNotMatch(routes, /router\.post\('\/slash'/);
     });
 });
+
+describe('long chat messages', () => {
+    const LIMIT_ERROR = 'Повідомлення задовге: не більше 4000 символів';
+    const COMPOSER = fs.readFileSync(path.join(ROOT, 'chat.html'), 'utf8').match(/<div class="chat-long-row"[\s\S]*?<\/div>/)?.[0] || '';
+    const LONG = 'слово '.repeat(400).trim();
+    const typeOnly = (chat, text) => {
+        chat.input.value = text;
+        chat.input.dispatchEvent(new chat.window.Event('input', { bubbles: true }));
+    };
+    const byId = (chat, id) => chat.window.document.getElementById(id);
+
+    it('counts the characters of a long text and marks one over the limit', () => {
+        const chat = loadChat(COMPOSER);
+        typeOnly(chat, 'Привіт');
+        assert.equal(byId(chat, 'chatLongRow').hidden, true);
+        typeOnly(chat, 'а'.repeat(4000));
+        assert.equal(byId(chat, 'chatLongRow').hidden, false);
+        assert.equal(byId(chat, 'chatLongCounter').textContent, '4000 / 4000');
+        assert.equal(byId(chat, 'chatLongError').textContent, '');
+        typeOnly(chat, 'а'.repeat(4100));
+        assert.equal(byId(chat, 'chatLongCounter').textContent, '4100 / 4000');
+        assert.equal(byId(chat, 'chatLongError').textContent, LIMIT_ERROR);
+        assert.ok(byId(chat, 'chatLongRow').classList.contains('is-over'));
+        assert.equal(chat.input.getAttribute('aria-invalid'), 'true');
+    });
+
+    it('does not send 4100 characters and keeps the text in the field', async () => {
+        const chat = loadChat(COMPOSER);
+        await chat.hooks.setSession(5, CHANNEL);
+        const errors = [];
+        chat.window.showNotification = (text) => errors.push(text);
+        await type(chat, 'а'.repeat(4100));
+        assert.equal(chat.requests.filter((request) => request.method === 'POST').length, 0);
+        assert.equal(chat.input.value.length, 4100);
+        assert.deepEqual(errors, [LIMIT_ERROR]);
+    });
+
+    it('collapses a long message and opens it with a button', async () => {
+        const chat = loadChat(COMPOSER);
+        await chat.hooks.setSession(5, CHANNEL);
+        chat.hooks.appendMessage(serverMessage({ content: LONG }, 301));
+        chat.hooks.appendMessage(serverMessage({ content: 'Коротке' }, 302));
+        const [long, short] = chat.bubbles();
+        const toggle = long.querySelector('.chat-long-toggle');
+        const content = long.querySelector('.chat-bubble-content');
+        assert.ok(toggle, 'a long message has the button');
+        assert.ok(content.classList.contains('chat-long-collapsed'));
+        assert.equal(toggle.textContent, 'Показати повністю');
+        toggle.click();
+        assert.equal(content.classList.contains('chat-long-collapsed'), false);
+        assert.equal(toggle.textContent, 'Згорнути');
+        assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+        assert.equal(short.querySelector('.chat-long-toggle'), null);
+    });
+
+    it('sends the choice «Не згортати» and shows such a message in full', async () => {
+        const chat = loadChat(COMPOSER);
+        await chat.hooks.setSession(5, CHANNEL);
+        typeOnly(chat, LONG);
+        assert.equal(byId(chat, 'chatKeepExpandedLabel').hidden, false);
+        byId(chat, 'chatKeepExpanded').checked = true;
+        chat.respond((request) => jsonResponse(201, Object.assign(serverMessage(request.body, 303), { metadata: request.body.metadata })));
+        await type(chat, LONG);
+        const post = chat.requests.find((request) => request.method === 'POST');
+        assert.deepEqual(post.body.metadata, { keepExpanded: true });
+        assert.equal(chat.bubbles()[0].querySelector('.chat-long-toggle'), null);
+        assert.equal(byId(chat, 'chatKeepExpanded').checked, false, 'the next message starts without it');
+        chat.hooks.appendMessage(Object.assign(serverMessage({ content: LONG }, 304), { metadata: { keepExpanded: true } }));
+        assert.equal(chat.bubbles()[1].querySelector('.chat-long-toggle'), null);
+    });
+
+    it('lets the choice through on the server and answers in Ukrainian', () => {
+        const { pickClientMetadata } = require('../services/chatMessageMetadata');
+        assert.deepEqual(pickClientMetadata({ keepExpanded: true }), { keepExpanded: true });
+        assert.equal(pickClientMetadata({ keepExpanded: 'yes' }), null);
+        const routes = fs.readFileSync(path.join(ROOT, 'routes/chat.js'), 'utf8');
+        assert.doesNotMatch(routes, /Message too long/);
+        assert.equal(routes.match(/error: MESSAGE_TOO_LONG/g).length, 4);
+    });
+});

@@ -243,6 +243,12 @@
                             <button type="button" class="chat-reply-close" id="chatFilePreviewClose" aria-label="Прибрати файл">&times;</button>
                         </div>
                         <input type="file" id="chatFileInput" style="display:none" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip,.mp3,.mp4,.ogg,.wav,.webm">
+                        <!-- Long text: counter, limit error and the sender's choice to show it in full -->
+                        <div class="chat-long-row" id="chatLongRow" hidden>
+                            <label class="chat-keep-expanded" id="chatKeepExpandedLabel"><input type="checkbox" id="chatKeepExpanded"><span>Не згортати</span></label>
+                            <span class="chat-long-error" id="chatLongError" role="alert"></span>
+                            <span class="chat-long-counter" id="chatLongCounter"></span>
+                        </div>
                         <div class="chat-input-row">
                             <div class="chat-plus-wrap" id="chatPlusWrap">
                                 <button type="button" class="chat-input-icon-btn chat-plus-btn" id="chatPlusBtn" title="Ще: стікери, GIF, відкласти" aria-label="Ще: стікери, GIF, відкласти" aria-haspopup="menu" aria-expanded="false" aria-controls="chatPlusMenu">

@@ -6607,3 +6607,77 @@ body:has(#authServiceWorkerUpdatePrompt) .toast-container {
     }
 }
 /* ==== end of stream D ==== */
+
+/* ==== Package 4, stream C: composer ==== */
+/* Item 18: long messages. Counter and error above the field, collapsed text in the feed. */
+.chat-long-row:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    padding: 4px 12px;
+    font-size: 13px;
+    color: var(--chat-text-muted);
+}
+
+.chat-long-counter {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.chat-keep-expanded:not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    cursor: pointer;
+}
+
+.chat-keep-expanded input {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--chat-accent);
+}
+
+.chat-long-row.is-over :is(.chat-long-counter, .chat-long-error) {
+    color: #B91C1C;
+    font-weight: 700;
+}
+
+body.dark-mode .chat-long-row.is-over :is(.chat-long-counter, .chat-long-error) {
+    color: #FCA5A5;
+}
+
+.chat-bubble-content.chat-long-collapsed {
+    max-height: calc(1.45em * 9);
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(#000 calc(100% - 2.9em), transparent);
+    mask-image: linear-gradient(#000 calc(100% - 2.9em), transparent);
+}
+
+.chat-long-toggle {
+    display: block;
+    min-height: 36px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: 700 13px "Nunito", sans-serif;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+.chat-long-toggle:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+
+@media (pointer:coarse) {
+    .chat-long-toggle {
+        min-height: 44px;
+    }
+}
+/* ==== end of stream C ==== */

@@ -25,6 +25,8 @@ function pickClientMetadata(raw) {
     if (typeof raw.gifPreview === 'string' && raw.gifPreview.length <= 1000 && GIPHY_URL.test(raw.gifPreview)) {
         picked.gifPreview = raw.gifPreview;
     }
+    // «Не згортати»: the sender wants a long message shown in full.
+    if (raw.keepExpanded === true) picked.keepExpanded = true;
     return Object.keys(picked).length ? picked : null;
 }
 

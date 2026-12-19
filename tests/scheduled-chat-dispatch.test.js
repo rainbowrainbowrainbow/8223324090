@@ -51,7 +51,9 @@ function resetState() {
         failClaim: false,
         failBroadcast: false,
         senderAllowed: true,
-        channelAllowed: true
+        channelAllowed: true,
+        announceChannel: false,
+        sender: { id: 7 }
     };
 }
 
@@ -71,6 +73,10 @@ function createFakePool() {
         }
         if (text.startsWith('SELECT DISTINCT user_id FROM chat_messages')) {
             return { rows: state.senderAllowed ? [{ user_id: 7 }] : [] };
+        }
+
+        if (text === 'SELECT id FROM chat_channels WHERE is_announce IS TRUE') {
+            return { rows: state.announceChannel ? [{ id: 10 }] : [] };
         }
 
         if (/WITH due AS/i.test(text) && /FOR UPDATE OF cm SKIP LOCKED/i.test(text) && /UPDATE chat_messages cm SET is_scheduled = false/i.test(text)) {
@@ -108,7 +114,7 @@ function loadScheduler() {
     clearModules();
     installMock('../db', { pool: createFakePool() });
     installMock('../services/parkWorkModuleAccess', { loadParkWorkParticipants: async () =>
-        state.senderAllowed ? new Map([[7, { id: 7 }]]) : new Map() });
+        state.senderAllowed ? new Map([[7, state.sender]]) : new Map() });
     installMock('../services/parkChatAccess', { loadReadableParkChatChannelIds: async () =>
         state.channelAllowed ? new Set([10]) : new Set() });
     installMock('../services/websocket', {
@@ -239,6 +245,20 @@ describe('scheduled chat message dispatch atomic claim', () => {
         assert.deepEqual(state.messages.map(row => row.is_scheduled), [true, true]);
         assert.equal(state.broadcasts.length, 0);
         state.channelAllowed = true;
+        await scheduler.checkScheduledChatMessages();
+        assert.deepEqual(state.messages.map(row => row.is_scheduled), [false, false]);
+        assert.equal(state.broadcasts.length, 2);
+    });
+
+    it('holds an announce-channel message while its author lacks the posting right', async () => {
+        const scheduler = loadScheduler();
+        state.announceChannel = true;
+        state.sender = { id: 7, role: 'animator' };
+        await scheduler.checkScheduledChatMessages();
+        assert.deepEqual(state.messages.map(row => row.is_scheduled), [true, true]);
+        assert.equal(state.broadcasts.length, 0);
+
+        state.sender = { id: 7, role: 'admin' };
         await scheduler.checkScheduledChatMessages();
         assert.deepEqual(state.messages.map(row => row.is_scheduled), [false, false]);
         assert.equal(state.broadcasts.length, 2);

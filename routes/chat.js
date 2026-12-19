@@ -29,6 +29,7 @@ const { canViewTimelinePage } = require('../services/timelineContext');
 const { loadGameZoneAccess } = require('../services/gameZoneAccess');
 const { userBusinessModuleState } = require('../services/businessModuleRegistry');
 const { resolveCapability } = require('../services/accountAccessPolicy');
+const { canPostChatAnnouncements } = require('../services/chatAnnounceAccess');
 
 const { requireAction, authenticateToken } = require('../middleware/auth');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
@@ -328,11 +329,6 @@ function canManageChatChannel(user, channel) {
 // registry right (default creator, director, admin), never a primary-role check.
 function canModerateChatMessages(user) {
     return resolveCapability(user, 'chat.messages.moderate').allowed === true;
-}
-
-// Announce-channel posting (AC-20/AC-37): chat.announcements.post, or moderation rights.
-function canPostChatAnnouncements(user) {
-    return canModerateChatMessages(user) || resolveCapability(user, 'chat.announcements.post').allowed === true;
 }
 
 async function requireChannelMember(req, res, next) {

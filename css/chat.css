@@ -492,7 +492,7 @@ body.dark-mode {
     display: none;
 }
 
-/* DM and channel headers differ: pinned + members are for channels, profile is for DMs. */
+/* DM and channel headers differ: members are for channels, profile is for DMs. */
 .chat-header:not([data-chat-kind="dm"]) [data-kind-only="dm"],
 .chat-header:not([data-chat-kind="channel"]) [data-kind-only="channel"] {
     display: none;

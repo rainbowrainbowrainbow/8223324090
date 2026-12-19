@@ -251,6 +251,14 @@ async function runViewport(chromium, fixture, device) {
         await remove.scrollIntoViewIfNeeded();
         await remove.evaluate(el => el.focus());
         const before = await scrolled(page);
+        const listTop = () => page.evaluate(() => document.getElementById('infoTab-members').scrollTop);
+        const listBefore = await listTop();
+        assert.ok(listBefore > 500, label + ': the list is scrolled down');
+        // As on a real network, the new list takes a moment; the old one must not collapse meanwhile.
+        await page.route('**/channels/1/members', async route => {
+            await new Promise(resolve => setTimeout(resolve, 300));
+            await route.fallback();
+        });
         await remove.click();
         await page.waitForSelector('.confirm-overlay');
         await settle();
@@ -260,7 +268,10 @@ async function runViewport(chromium, fixture, device) {
         await page.waitForFunction(() => document.querySelectorAll('.chat-info-member').length === 30);
         await settle();
         const after = await scrolled(page);
-        console.log(label, '\n  before', before, '\n  during', during, '\n  after ', after);
+        assert.equal(during, before, label + ': the dialog does not move the page');
+        assert.equal(after, before, label + ': the page stays in place after the dialog');
+        const listAfter = await listTop();
+        assert.ok(listBefore - listAfter < 80, label + ': the member list stays in place: ' + listBefore + ' -> ' + listAfter);
         await shot(page, label + '-after-remove');
         assert.match(await page.textContent('.chat-header'), /30 учасників/, label + ': the header shows the new number');
 

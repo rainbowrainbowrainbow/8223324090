@@ -398,3 +398,117 @@ describe('threads', () => {
         assert.match(chat.$('#chatThreadRoot').textContent, new RegExp(DELETED_TEXT));
     });
 });
+
+describe('the right-hand panels', () => {
+    const people = (count) => Array.from({ length: count }, (_, i) => ({ id: 100 + i, username: 'member' + i, displayName: 'Учасник ' + i, role: 'user' }));
+    const threadOpen = (chat) => chat.$('#chatThreadPanel').style.display === 'flex';
+    const infoOpen = (chat) => chat.$('#chatInfoPanel').classList.contains('open');
+
+    async function openWithMembers(extra = {}) {
+        const chat = loadChat();
+        const state = { members: people(3) };
+        chat.route('GET', /\/channels\/7\/members$/, () => [200, state.members]);
+        chat.route('GET', /\/messages\/1\/thread$/, () => [200, [message(30, 30, { replyTo: 1 })]]);
+        await openChannel(chat, channel(7, extra), [message(1, 1, { threadReplyCount: 1 }), message(2, 2)]);
+        return { chat, state };
+    }
+    const openThread = async (chat) => { chat.bubble(1).querySelector('.chat-thread-badge').click(); await chat.flush(); };
+
+    it('opening the members closes the thread and keeps its unfinished reply', async () => {
+        const { chat } = await openWithMembers();
+        await openThread(chat);
+        assert.equal(threadOpen(chat), true);
+        const input = chat.$('#chatThreadInput');
+        input.value = 'Недописане';
+        input.dispatchEvent(new chat.window.Event('input', { bubbles: true }));
+        chat.$('#chatInfoBtn').click();
+        await chat.flush();
+        assert.deepEqual([threadOpen(chat), infoOpen(chat)], [false, true]);
+        await openThread(chat);
+        assert.deepEqual([threadOpen(chat), infoOpen(chat)], [true, false]);
+        assert.equal(input.value, 'Недописане');
+    });
+
+    it('a slow panel does not open over a thread opened after it', async () => {
+        const { chat } = await openWithMembers();
+        let release;
+        chat.route('GET', /\/messages\/2\/readers$/, () => new Promise((resolve) => { release = () => resolve([200, { readBy: [], unreadBy: [] }]); }));
+        chat.route('GET', /\/channels\/7\/messages$/, () => [200, [message(1, 1, { threadReplyCount: 1 }), message(2, 2, { userId: ME })]]);
+        await chat.hooks.selectChannel(chat.hooks.channels()[0]);
+        await chat.flush();
+        chat.bubble(2).querySelector('.chat-read-check').click();
+        await chat.flush();
+        assert.ok(release, 'the readers were requested');
+        await openThread(chat);
+        release();
+        await chat.flush();
+        assert.deepEqual([threadOpen(chat), infoOpen(chat)], [true, false]);
+    });
+
+    it('removing a member updates the header at once and keeps the old list until the new one is ready', async () => {
+        const { chat, state } = await openWithMembers({ canManage: true });
+        chat.$('#chatInfoBtn').click();
+        await chat.flush();
+        assert.match(chat.$('.chat-header').textContent, /3 учасники/);
+        chat.window.confirmModal = async () => true;
+        chat.route('DELETE', /\/channels\/7\/members\/102$/, () => { state.members = people(2); return [200, {}]; });
+        let release;
+        chat.route('GET', /\/channels\/7\/members$/, () => new Promise((resolve) => { release = () => resolve([200, state.members]); }));
+        chat.$('[data-remove-uid="102"]').click();
+        await chat.flush();
+        assert.ok(release, 'the list is requested again');
+        assert.equal(chat.doc.querySelectorAll('#chatInfoPanelBody .chat-info-member').length, 3, 'an emptied panel would scroll to the top');
+        release();
+        await chat.flush();
+        assert.equal(chat.doc.querySelectorAll('#chatInfoPanelBody .chat-info-member').length, 2);
+        assert.match(chat.$('.chat-header').textContent, /2 учасники/);
+    });
+
+    it('pinned messages show the Kyiv date of the feed on a device in another time zone', async () => {
+        const zone = process.env.TZ;
+        process.env.TZ = 'America/New_York';
+        try {
+            const chat = loadChat();
+            const late = message(1, 1, { createdAt: '2026-12-09T22:30:00.000Z', pinned: true });
+            chat.route('GET', /\/pinned/, () => [200, [late]]);
+            await openChannel(chat, channel(7), [late]);
+            chat.$('#chatPinBtn').click();
+            await chat.flush();
+            assert.match(chat.$('#chatMessages .chat-date-divider').textContent, /10 грудня/);
+            assert.match(chat.$('.chat-pinned-item').textContent, /10 груд/);
+            assert.match(chat.bubble(1).textContent, /00:30/);
+        } finally {
+            if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+        }
+    });
+});
+
+describe('message menu and reactions window', () => {
+    it('a deleted message has neither buttons nor a menu', async () => {
+        const chat = loadChat();
+        await openChannel(chat, channel(7), [message(1, 1, { deletedAt: '2026-12-17T10:10:00Z' }), message(2, 2)]);
+        const rightClick = (id) => chat.bubble(id).querySelector('.chat-bubble-content').dispatchEvent(new chat.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+        const menu = chat.$('#chatContextMenu');
+        rightClick(2);
+        assert.notEqual(menu.style.display, 'none');
+        rightClick(1);
+        assert.equal(menu.style.display, 'none');
+        assert.equal(chat.bubble(1).querySelector('.chat-msg-actions'), null);
+        chat.event('chat:delete', { channelId: 7, messageId: 2, seq: 2, userId: OTHER, preview: {} });
+        assert.equal(chat.bubble(2).querySelector('.chat-msg-actions'), null, 'also right after a live deletion');
+    });
+
+    it('the reactions window starts no closing timer and closes on a click outside', async () => {
+        const chat = loadChat();
+        await openChannel(chat, channel(7), [message(1, 1)]);
+        const delays = [];
+        const timer = chat.window.setTimeout;
+        chat.window.setTimeout = (fn, ms) => { delays.push(ms || 0); return timer(fn, ms); };
+        const react = async () => { chat.bubble(1).querySelector('[data-action="react"]').click(); await chat.flush(); };
+        await react();
+        assert.ok(chat.$('.chat-emoji-picker'));
+        assert.deepEqual(delays.filter((ms) => ms >= 1000), [], 'nothing will close it later');
+        chat.$('#chatHeaderName').click();
+        assert.equal(chat.$('.chat-emoji-picker'), null);
+    });
+});

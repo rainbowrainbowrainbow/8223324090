@@ -293,17 +293,14 @@ async function checkBack(page, device) {
         assert.match(page.url(), /\/chat/);
     });
     await check(`${device.name} Escape closes the members panel and returns the focus`, async () => {
-        // Where the members button is hidden, pins from «Ще» open the same panel, and «Ще» keeps the focus after it.
+        // Where the members button is hidden, the pinned button opens the same panel.
         const direct = await visible(page, '#chatInfoBtn');
         if (direct) await page.click('#chatInfoBtn');
-        else {
-            await page.click('#chatMoreBtn');
-            await page.click('#chatMoreMenu [data-chat-more-action="pins"]');
-        }
+        else await page.click('#chatPinBtn');
         await page.waitForSelector('#chatInfoPanel.open');
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('#chatInfoPanel.open'));
-        await waitFocus(page, direct ? 'chatInfoBtn' : 'chatMoreBtn');
+        await waitFocus(page, direct ? 'chatInfoBtn' : 'chatPinBtn');
         assert.equal(await page.inputValue('#chatInput'), DRAFT);
     });
     if (await visible(page, '#chatToggleSidebar')) {

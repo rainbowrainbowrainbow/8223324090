@@ -605,4 +605,3 @@ test('shared substitution form: desktop/mobile clicks, explicit pay choice and s
         await page.close();
     }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 });
-

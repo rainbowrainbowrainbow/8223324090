@@ -2342,7 +2342,7 @@
                     await _api('POST', '/channels/' + _currentChannel.id + '/members', { userId: u.id });
                     _channelMembers.push({ id: u.id, username: u.username, displayName: u.displayName || u.username, role: u.role });
                     _renderAddMemberList(query);
-                    _renderInfoPanel();
+                    _renderInfoPanel(true);
                 } catch (err) {
                     console.error('[Chat] Add member error:', err);
                 }
@@ -3950,10 +3950,12 @@
         });
     }
 
-    async function _renderInfoPanel() {
+    // keepPlace: the open panel is refreshed after a change to its member list. The old
+    // list stays until the new one is ready: an empty panel would scroll back to the top.
+    async function _renderInfoPanel(keepPlace) {
         var body = document.getElementById('chatInfoPanelBody');
         if (!body || !_currentChannel) return;
-        body.innerHTML = '<div style="padding:16px;text-align:center;color:var(--gray-400);font-size:13px">Завантаження...</div>';
+        if (!keepPlace) body.innerHTML = '<div style="padding:16px;text-align:center;color:var(--gray-400);font-size:13px">Завантаження...</div>';
 
         // AC-19: the server decides who manages a channel (chat.channels.manage
         // or channel creator) and sends it as channel.canManage.
@@ -4095,7 +4097,7 @@
                 if (!await confirmModal('Видалити учасника з каналу?', { type: 'danger' })) return;
                 try {
                     await _api('DELETE', '/channels/' + _currentChannel.id + '/members/' + uid);
-                    _renderInfoPanel();
+                    _renderInfoPanel(true);
                 } catch(e2) { if (typeof showNotification === 'function') showNotification('Помилка видалення', 'error'); }
             });
         });
@@ -4107,7 +4109,7 @@
                 try {
                     await _api('POST', '/channels/' + _currentChannel.id + '/members', { username: 'guardian' });
                     guardianInvite.innerHTML = '<div class="chat-info-inline-status">Модерацію додано до каналу.</div>';
-                    setTimeout(function () { _renderInfoPanel(); }, 1500);
+                    setTimeout(function () { _renderInfoPanel(true); }, 1500);
                 } catch (err) {
                     console.error('[Chat] Guardian invite error:', err);
                     guardianInvite.innerHTML = '<div class="chat-info-inline-status is-error">Не вдалося додати модерацію.</div>';

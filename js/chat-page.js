@@ -601,8 +601,6 @@
         return isDark;
     }
 
-    var READ_TIMEOUT_MS = 20000;
-
     // A read that never ends would hold the page on "loading". Sending has its own timeout and
     // retry in the outbox; other changes wait for the server, so none is reported as failed after it was saved.
     async function _api(method, path, body) {
@@ -613,7 +611,7 @@
             timer = setTimeout(function () {
                 reject(new Error('Сервер довго не відповідає. Перевір зв’язок і спробуй ще раз.'));
                 if (ctl) ctl.abort();
-            }, READ_TIMEOUT_MS);
+            }, 20000);
         });
         try { return await Promise.race([_apiRequest(method, path, body, ctl && ctl.signal), expired]); }
         finally { clearTimeout(timer); }

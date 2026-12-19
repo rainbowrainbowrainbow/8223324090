@@ -138,6 +138,10 @@ function fakePool() {
                 return { rows: [], rowCount: 0 };
             }
 
+            if (/SELECT is_announce FROM chat_channels/i.test(text)) {
+                return { rows: [{ is_announce: false }], rowCount: 1 };
+            }
+
             if (text === 'BEGIN' || text === 'COMMIT' || text === 'ROLLBACK') {
                 state.tx.push(text);
                 if (txState && text === 'COMMIT') {

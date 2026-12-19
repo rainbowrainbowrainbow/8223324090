@@ -107,9 +107,9 @@ describe('chat send paths deliver any text as written (routes over the real chat
                 page_denylist: [], action_allowlist: [], action_denylist: [], business_contexts: ['event_genix'],
                 default_business_context: 'event_genix', is_active: true }]);
         }
-        if (/next_chat_seq/i.test(text)) return answer([{ seq: state.messages.length + 1 }]);
+        if (/^SELECT next_chat_seq/i.test(text)) return answer([{ seq: state.messages.length + 1 }]);
         if (/FROM chat_upload_blobs/i.test(text) && state.sourceBlob) return answer([state.sourceBlob]);
-        const insert = /^INSERT INTO chat_messages \(([^)]+)\) VALUES \(([^)]+)\)/i.exec(text);
+        const insert = /^INSERT INTO chat_messages \(([^)]+)\) VALUES \(([^)]+)\)/i.exec(text.replace('next_chat_seq($1)', '1'));
         if (insert) {
             const values = insert[2].split(',').map(value => value.trim());
             return answer([addMessage(Object.fromEntries(insert[1].split(',').map((column, index) => {

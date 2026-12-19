@@ -7,6 +7,7 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const wsSource = fs.readFileSync(path.join(ROOT, 'js/ws.js'), 'utf8');
 const chatPageSource = fs.readFileSync(path.join(ROOT, 'js/chat-page.js'), 'utf8');
+const chatNotesSource = fs.readFileSync(path.join(ROOT, 'js/chat-notes.js'), 'utf8');
 const accessSource = fs.readFileSync(path.join(ROOT, 'services/websocketEventAccess.js'), 'utf8');
 
 function allowedChatEvents() {
@@ -33,7 +34,8 @@ describe('chat live events reach the chat page', () => {
 
     it('notes and moderation commands call their real APIs', () => {
         assert.doesNotMatch(chatPageSource, /\.\.\/\.\.\/api\/notes/);
-        assert.match(chatPageSource, /_api\('POST', '\/api\/notes'/);
+        assert.match(chatNotesSource, /deps\.api\(draft\.noteId \? 'PUT' : 'POST', '\/api\/notes'/);
+        assert.doesNotMatch(chatNotesSource, /\.\.\/\.\.\/api\/notes/);
         assert.match(chatPageSource, /_api\('POST', '\/api\/guardian\/command'/);
         assert.match(chatPageSource, /var url = \/\^\\\/api\\\/\/\.test\(path\) \? path : API_BASE \+ path;/);
     });

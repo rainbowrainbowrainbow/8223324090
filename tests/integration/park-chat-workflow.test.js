@@ -85,6 +85,11 @@ test('actual authenticated Park Chat enforces channels, recipients, files and bo
             assert.equal(claimed.every(row => row.seq > blocked.seq), true, 'publication gets unread sequences after newer messages');
             assert.equal(new Set(claimed.map(row => row.seq)).size, 2);
             assert.equal((await db.query('SELECT is_scheduled FROM chat_messages WHERE id = $1', [blocked.id])).rows[0].is_scheduled, true);
+            const stale = await insertQueued(a);
+            await db.query("UPDATE chat_messages SET scheduled_at = NOW() - INTERVAL '25 hours' WHERE id = $1", [stale.id]);
+            assert.deepEqual(await claimDueScheduledChatMessages(db, new Date().toISOString(), 20), [], 'a message a day late is not posted');
+            assert.ok((await api(a, 'GET', prefix + '/scheduled')).data.some(row => row.id === stale.id), 'its author still sees it');
+            await db.query('DELETE FROM chat_messages WHERE id = $1', [stale.id]);
             const deniedAfterQueue = await insertQueued(a);
             await db.query("UPDATE business_memberships SET page_denylist = ARRAY['/chat'] WHERE business_id = $1 AND user_id = $2", [park.id, a.id]);
             assert.deepEqual(await claimDueScheduledChatMessages(db, new Date().toISOString(), 20), []);

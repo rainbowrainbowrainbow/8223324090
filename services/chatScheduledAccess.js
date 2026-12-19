@@ -3,6 +3,10 @@
 const { loadParkWorkParticipants } = require('./parkWorkModuleAccess');
 const { loadReadableParkChatChannelIds } = require('./parkChatAccess');
 
+// A message that could not go out in time (its chat was archived, or the author lost access) is not
+// posted long after the fact: it stays in the author's «Заплановані», to be moved or cancelled.
+const SCHEDULED_LATE_HOURS = 24;
+
 async function claimDueScheduledChatMessages(db, now, limit = 20) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new TypeError('Invalid scheduled claim limit');
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -20,6 +24,7 @@ async function claimOnce(db, now, limit) {
         const participants = await loadParkWorkParticipants(client, 'chat');
         const senders = await client.query(`SELECT DISTINCT user_id FROM chat_messages
             WHERE is_scheduled IS TRUE AND scheduled_at <= $1 AND deleted_at IS NULL
+              AND scheduled_at > $1::timestamptz - INTERVAL '${SCHEDULED_LATE_HOURS} hours'
               AND user_id = ANY($2::integer[])`, [now, [...participants.keys()]]);
         const permitted = [];
         for (const row of senders.rows) {
@@ -33,6 +38,7 @@ async function claimOnce(db, now, limit) {
             JOIN jsonb_to_recordset($3::jsonb) permitted(user_id integer, channel_ids integer[])
               ON permitted.user_id = cm.user_id AND cm.channel_id = ANY(permitted.channel_ids)
             WHERE cm.is_scheduled IS TRUE AND cm.scheduled_at <= $1 AND cm.deleted_at IS NULL
+              AND cm.scheduled_at > $1::timestamptz - INTERVAL '${SCHEDULED_LATE_HOURS} hours'
               AND (cm.expires_at IS NULL OR cm.expires_at > $1)
             ORDER BY cm.scheduled_at ASC, cm.id ASC LIMIT $2
             FOR UPDATE OF cm SKIP LOCKED

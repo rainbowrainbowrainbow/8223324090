@@ -143,7 +143,8 @@ async function checkProfile(browser, baseUrl, width) {
     await shot(page, `${name}-push-check`);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert.ok(overflow <= 0, `${name}: no horizontal scroll`);
-    assert.ok(await page.getByRole('button', { name: 'Вийти', exact: true }).count() > 0, `${name}: «Вийти» in the profile`);
+    assert.equal(await shown(page, '.profile-signout-phone'), width <= 768, `${name}: «Вийти» in the account panel on phones only`);
+    assert.ok(width <= 768 || await shown(page, '#logoutBtn'), `${name}: «Вийти» in the header on wide screens`);
     assert.deepEqual(state.errors, [], `${name}: no page errors`);
     await context.close();
 }

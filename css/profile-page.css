@@ -2166,6 +2166,10 @@ html:has(.park-my-day.is-completing-task)::view-transition-new(*) {
 .snd-state[hidden] { display: none; }
 .snd-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .snd-link { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+/* A wide screen has «Вийти» in the page header; the panel repeats it only for phones. */
+@media (min-width: 769px) {
+  .profile-security-actions .profile-signout-phone { display: none; }
+}
 .profile-chat-app-sounds { margin-top: 16px; }
 .profile-chat-app-sounds > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; }
 @media (max-width: 560px) {

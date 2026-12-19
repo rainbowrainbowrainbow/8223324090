@@ -279,6 +279,8 @@ The manifest records test files where direct coverage exists:
 - `tests/training.test.js`
 - `tests/guardian-ops.test.js`
 - `tests/guardian-convergence.test.js`
+- `tests/chat-mention-ladder.test.js`
+- `tests/integration/chat-mention-ladder.integration.test.js`
 
 `tests/event-queue.test.js` is a live API suite and requires the configured app
 credentials/env described in `README.md`; it is not part of the self-contained

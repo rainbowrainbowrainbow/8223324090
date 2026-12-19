@@ -55,6 +55,8 @@ test('thread replies stay out of the feed and are read with it; saved messages a
 
         await t.test('a quote and the list of people carry the name and the job title of the staff card', async () => {
             await db.query("UPDATE staff SET name = 'Коваль Сергій', family_name = 'Коваль', given_name = 'Сергій', position = 'Синтетична посада' WHERE id = $1", [member.staffId]);
+            // The chat refuses a second message from one person within 500 ms; root wrote ROOT just before.
+            await new Promise(resolve => setTimeout(resolve, 550));
             const answer = ok(await api(root, 'POST', `${CHAT}/${id.channel}/messages`, { content: 'ANSWER', replyTo: next.id }));
             const inFeed = ok(await api(root, 'GET', `${CHAT}/${id.channel}/messages`)).find(m => m.id === answer.id);
             for (const quoted of [answer, inFeed]) {

@@ -245,8 +245,20 @@
     }
 
     /** Facts about push on this device. Throws when the server cannot be asked. */
+    async function deviceModel() {
+        try {
+            const hints = await navigator.userAgentData.getHighEntropyValues(['model']);
+            return String(hints.model || '');
+        } catch (e) {
+            return ''; // Firefox, Samsung Internet and old browsers do not name the phone this way.
+        }
+    }
+
     async function checkDevice() {
         const facts = {
+            android: /Android/i.test(navigator.userAgent),
+            userAgent: navigator.userAgent,
+            model: await deviceModel(),
             supported: isSupported(),
             standalone: isStandalone(),
             ios: /iPhone|iPad|iPod/i.test(navigator.userAgent)

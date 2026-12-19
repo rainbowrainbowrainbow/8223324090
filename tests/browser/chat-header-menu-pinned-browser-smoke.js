@@ -400,7 +400,10 @@ async function runViewport(chromium, fixture, device) {
         await page.click('.chat-message[data-message-id="1003"] .chat-file-attachment', { button: 'right' });
         await page.click('.chat-context-menu [data-action="forward"]');
         await page.waitForSelector('#chatForwardOverlay .chat-forward-item');
-        await page.locator('#chatForwardOverlay .chat-forward-item', { hasText: LONG_DM.slice(0, 10) }).click();
+        await page.locator('#chatForwardOverlay .chat-forward-item', { hasText: LONG_DM.slice(0, 10) }).first().click();
+        assert.ok(!state.writes.includes('POST /api/chat/messages/1003/forward'), `${label}: choosing a chat sends nothing`);
+        await shot(page, `${label}-4b-forward-chosen`);
+        await page.click('#chatForwardSend');
         await page.waitForFunction(() => document.getElementById('chatForwardOverlay').style.display === 'none' || !document.getElementById('chatForwardOverlay').getClientRects().length);
         assert.ok(state.writes.includes('POST /api/chat/messages/1003/forward'), `${label}: a file without caption is forwarded through the file endpoint`);
 

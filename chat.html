@@ -182,6 +182,7 @@
                                     <button type="button" role="menuitem" data-chat-more-action="mute" id="chatMoreMute">Вимкнути сповіщення для цього чату</button>
                                     <button type="button" role="menuitem" data-chat-more-action="wallpaper">Фон чату</button>
                                     <button type="button" role="menuitem" data-chat-more-action="scheduled">Заплановані</button>
+                                    <button type="button" role="menuitem" data-chat-more-action="saved">Збережені</button>
                                 </div>
                             </div>
                         </div>
@@ -382,13 +383,15 @@
         <div class="chat-modal-overlay" id="chatForwardOverlay" style="display:none">
             <div class="chat-modal" role="dialog" aria-modal="true" aria-label="Переслати повідомлення">
                 <h3 class="chat-modal-title">Переслати повідомлення</h3>
-                <div id="chatForwardPreview" style="margin-bottom:12px;"></div>
+                <div id="chatForwardPreview" class="chat-forward-preview"></div>
                 <div class="chat-modal-field">
-                    <label>Оберіть канал:</label>
-                    <div id="chatForwardChannelList" class="chat-forward-list" style="max-height:240px;overflow-y:auto;"></div>
+                    <label for="chatForwardSearch">Кому переслати</label>
+                    <input type="search" id="chatForwardSearch" placeholder="Пошук чату" autocomplete="off">
+                    <div id="chatForwardChannelList" class="chat-forward-list"></div>
                 </div>
                 <div class="chat-modal-actions">
                     <button type="button" class="chat-modal-btn chat-modal-btn-cancel" id="chatForwardCancel">Скасувати</button>
+                    <button type="button" class="chat-modal-btn chat-modal-btn-primary" id="chatForwardSend" disabled>Надіслати</button>
                 </div>
             </div>
         </div>

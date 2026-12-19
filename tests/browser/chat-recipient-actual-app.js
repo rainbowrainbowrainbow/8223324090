@@ -200,7 +200,8 @@ async function run() {
                     const source = await uploaded.json();
                     await bubble(b, source.id).waitFor();
                     await menu(b, source.id, 'forward');
-                    await b.locator('#chatForwardChannelList button', { hasText: 'Другий' }).click();
+                    await b.locator('#chatForwardChannelList button', { hasText: 'Другий' }).first().click();
+                    await b.locator('#chatForwardSend').click();
                     await b.locator('#chatForwardOverlay').waitFor({ state: 'hidden' });
                     const copy = (await history(sender, second)).filter((msg) => msg.metadata && msg.metadata.file).pop();
                     assert.ok(copy && copy.id !== source.id, name + ' arrived');

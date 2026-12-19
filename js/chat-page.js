@@ -1170,6 +1170,10 @@
                 _openScheduledList();
                 return;
             }
+            if (btn.dataset.chatMoreAction === 'saved') {
+                _openSavedPanel();
+                return;
+            }
             if (target) target.click();
         });
         document.addEventListener('click', function (event) {
@@ -3486,122 +3490,254 @@
         }
     }
 
-    // Forward message
+    // Forward message: choose a chat, then «Надіслати». Choosing alone sends nothing.
+    var _forwardState = null;
+    var FORWARD_RECENT = 5;
+
+    function _closeForward() {
+        var overlay = document.getElementById('chatForwardOverlay');
+        var opener = _forwardState && _forwardState.opener;
+        _forwardState = null;
+        if (overlay) overlay.style.display = 'none';
+        if (opener && typeof opener.focus === 'function' && document.contains(opener)) opener.focus();
+    }
+
     async function _forwardFromContext() {
         if (!_contextMsg) return;
         var overlay = document.getElementById('chatForwardOverlay');
         var list = document.getElementById('chatForwardChannelList');
-        var cancelBtn = document.getElementById('chatForwardCancel');
         var preview = document.getElementById('chatForwardPreview');
+        var search = document.getElementById('chatForwardSearch');
         if (!overlay || !list) return;
 
-        // Show preview of original message
+        // Everything about the message is taken now: the bubble may change while the dialog is open.
+        var msgEl = _contextMsg.el;
+        var contentEl = msgEl.querySelector('.chat-bubble-content');
+        var userEl = msgEl.querySelector('.chat-bubble-username');
+        var shownText = contentEl ? contentEl.textContent : '';
+        var fileName = msgEl.dataset.hasFile === '1' ? (msgEl.dataset.fileName || 'Файл') : '';
+        var state = _forwardState = {
+            opener: document.activeElement,
+            messageId: _contextMsg.id,
+            fromChannelId: _currentChannel ? _currentChannel.id : null,
+            fromChannelName: _currentChannel ? _currentChannel.name : null,
+            fromUsername: userEl ? userEl.textContent : '?',
+            // The text as it was typed: the bubble has lost its line breaks and formatting marks.
+            text: msgEl._rawText || shownText,
+            hasFile: Boolean(fileName),
+            media: msgEl.dataset.catalogMedia ? {
+                contentType: msgEl.dataset.catalogKind,
+                catalogMediaId: msgEl.dataset.catalogMedia
+            } : null,
+            channels: null,
+            failed: false,
+            targetId: null,
+            sendKeys: {},
+            sending: false
+        };
+
         if (preview) {
-            var preContentEl = _contextMsg.el.querySelector('.chat-bubble-content');
-            var preUserEl = _contextMsg.el.querySelector('.chat-bubble-username');
-            var preText = preContentEl ? preContentEl.textContent.slice(0, 200) : '';
-            if (_contextMsg.el.dataset.hasFile === '1') {
-                preText = '📎 ' + (_contextMsg.el.dataset.fileName || 'Файл') + (preText && preText.indexOf(_contextMsg.el.dataset.fileName || '\u0000') === -1 ? ' — ' + preText : '');
-            }
-            preview.innerHTML =
-                '<div style="font-size:11px;color:var(--gray-400);margin-bottom:4px;">Переслати повідомлення від <b>' + _esc(preUserEl ? preUserEl.textContent : '?') + '</b>:</div>' +
-                '<div style="padding:8px 12px;background:var(--glass-bg);border-left:3px solid var(--primary);border-radius:0 8px 8px 0;font-size:13px;max-height:80px;overflow:hidden;">' +
-                _esc(preText) + '</div>';
+            var preText = shownText.slice(0, 200);
+            if (fileName) preText = '📎 ' + fileName + (preText && preText.indexOf(fileName) === -1 ? ' — ' + preText : '');
+            preview.innerHTML = '<div class="chat-forward-from">Повідомлення від <b>' + _esc(state.fromUsername) + '</b>:</div>' +
+                '<div class="chat-forward-quote">' + _esc(preText) + '</div>';
         }
-
-        // Load channels
-        var channels = await _api('GET', '/channels');
-        list.innerHTML = '';
-        _listedChannels(channels || []).forEach(function (ch) {
-            if (ch.id === (_currentChannel ? _currentChannel.id : -1)) return;
-            var item = document.createElement('button');
-            item.className = 'chat-forward-item';
-            var targetName = String(ch.name || '').replace(/^#/, '');
-            item.type = 'button';
-            item.innerHTML = '<span class="chat-forward-verb">Переслати в</span> ' + _esc((ch.isDm ? '' : '# ') + targetName);
-            item.setAttribute('aria-label', 'Переслати в ' + (ch.isDm ? '' : 'канал ') + targetName);
-            item.addEventListener('click', async function () {
-                var msgEl = _contextMsg.el;
-                var contentEl = msgEl.querySelector('.chat-bubble-content');
-                var usernameEl = msgEl.querySelector('.chat-bubble-username');
-                var fromName = usernameEl ? usernameEl.textContent : '?';
-                var origText = contentEl ? contentEl.textContent : '';
-                var forwarded = {
-                    fromChannelId: _currentChannel ? _currentChannel.id : null,
-                    fromChannelName: _currentChannel ? _currentChannel.name : null,
-                    fromMessageId: _contextMsg.id,
-                    fromUsername: fromName
-                };
-                var forwardMedia = _contextMsg.el.dataset.catalogMedia ? {
-                    contentType: _contextMsg.el.dataset.catalogKind,
-                    catalogMediaId: _contextMsg.el.dataset.catalogMedia
-                } : null;
-                try {
-                    if (msgEl.dataset.hasFile === '1') {
-                        // A file message is copied on the server (the file itself moves with it); no caption is needed.
-                        await _api('POST', '/messages/' + _contextMsg.id + '/forward', {
-                            channelId: ch.id,
-                            clientMessageId: _newClientMessageId('fwd'),
-                            forwarded: { fromChannelName: forwarded.fromChannelName, fromUsername: fromName }
-                        });
-                    } else {
-                        await _api('POST', '/channels/' + ch.id + '/messages', Object.assign({
-                            content: origText || (forwardMedia && forwardMedia.contentType === 'gif' ? 'GIF' : 'Стікер'),
-                            metadata: { forwarded: forwarded }
-                        }, forwardMedia || {}));
-                    }
-                    closeForward();
-                    if (typeof showNotification === 'function') showNotification('Переслано в ' + targetName, 'success');
-                } catch (err) {
-                    console.error('[Chat] Forward error:', err);
-                    var text = err && err.code === 'file_not_forwardable'
-                        ? 'Цей файл не можна переслати: він надто старий. Завантажте його знову.'
-                        : (err && err.status === 403 ? 'Немає прав писати в цей чат' : 'Не вдалося переслати');
-                    if (typeof showNotification === 'function') showNotification(text, 'error');
-                }
-            });
-            list.appendChild(item);
-        });
-
-        var forwardOpener = document.activeElement;
-        var closeForward = function () {
-            overlay.style.display = 'none';
-            overlay.removeEventListener('keydown', onForwardKey);
-            if (forwardOpener && typeof forwardOpener.focus === 'function' && document.contains(forwardOpener)) forwardOpener.focus();
-        };
-        var onForwardKey = function (e) {
-            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeForward(); }
-        };
-        overlay.addEventListener('keydown', onForwardKey);
+        if (search) search.value = '';
+        _drawForwardTargets();
         overlay.style.display = 'flex';
-        var firstForwardItem = list.querySelector('.chat-forward-item');
-        if (firstForwardItem) firstForwardItem.focus();
-        if (cancelBtn) {
-            cancelBtn.onclick = closeForward;
+        // A phone keyboard would cover the recent chats, so it opens only when the person taps the search.
+        if (search && !(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)) search.focus();
+        else document.getElementById('chatForwardCancel')?.focus();
+
+        try {
+            var channels = await _api('GET', '/channels');
+            state.channels = _listedChannels(channels || []).filter(function (ch) { return String(ch.id) !== String(state.fromChannelId); });
+        } catch (err) {
+            console.error('[Chat] Forward list error:', err);
+            state.failed = true;
         }
-        overlay.onclick = function (e) {
-            if (e.target === overlay) closeForward();
-        };
+        if (_forwardState === state) _drawForwardTargets();
     }
+
+    function _forwardTargetName(ch) {
+        return String(ch.name || '').replace(/^#/, '');
+    }
+
+    function _drawForwardTargets() {
+        var state = _forwardState;
+        var list = document.getElementById('chatForwardChannelList');
+        var send = document.getElementById('chatForwardSend');
+        if (!state || !list) return;
+        if (send) send.disabled = state.targetId == null || state.sending;
+        if (!state.channels) {
+            list.innerHTML = '<div class="chat-forward-note">' + (state.failed ? 'Не вдалося завантажити чати. Закрийте вікно і спробуйте ще раз.' : 'Завантаження...') + '</div>';
+            return;
+        }
+        var query = (document.getElementById('chatForwardSearch')?.value || '').trim().toLocaleLowerCase('uk');
+        var group = function (title, channels) {
+            if (!channels.length) return '';
+            return '<div class="chat-forward-group" role="group" aria-label="' + title + '"><div class="chat-forward-heading" aria-hidden="true">' + title + '</div>' +
+                channels.map(function (ch) {
+                    var name = _forwardTargetName(ch);
+                    var chosen = String(ch.id) === String(state.targetId);
+                    return '<button type="button" class="chat-forward-item" data-forward-to="' + _esc(String(ch.id)) + '" aria-pressed="' + chosen + '"' +
+                        (ch.isDm ? '' : ' aria-label="Канал ' + _esc(name) + '"') + '>' + _esc((ch.isDm ? '' : '# ') + name) + '</button>';
+                }).join('') + '</div>';
+        };
+        var byTime = state.channels.slice().sort(function (a, b) { return _channelSortTime(b) - _channelSortTime(a); });
+        var byName = function (a, b) { return _forwardTargetName(a).localeCompare(_forwardTargetName(b), 'uk'); };
+        var html;
+        if (query) {
+            html = group('Знайдені чати', byTime.filter(function (ch) {
+                return _forwardTargetName(ch).toLocaleLowerCase('uk').indexOf(query) !== -1;
+            }));
+        } else {
+            html = group('Недавні', byTime.slice(0, FORWARD_RECENT)) + group('Усі чати', byTime.slice(FORWARD_RECENT).sort(byName));
+        }
+        list.innerHTML = html || '<div class="chat-forward-note">' + (query ? 'Нічого не знайдено' : 'Немає інших чатів') + '</div>';
+    }
+
+    async function _sendForward() {
+        var state = _forwardState;
+        if (!state || state.sending || state.targetId == null) return;
+        var target = state.channels.find(function (ch) { return String(ch.id) === String(state.targetId); });
+        if (!target) return;
+        // One key per chosen chat: pressing «Надіслати» again after a lost answer makes no second copy.
+        var key = state.sendKeys[target.id] || (state.sendKeys[target.id] = _newClientMessageId('fwd'));
+        state.sending = true;
+        _drawForwardTargets();
+        try {
+            if (state.hasFile) {
+                // A file message is copied on the server (the file itself moves with it); no caption is needed.
+                await _api('POST', '/messages/' + state.messageId + '/forward', {
+                    channelId: target.id,
+                    clientMessageId: key,
+                    forwarded: { fromChannelName: state.fromChannelName, fromUsername: state.fromUsername }
+                });
+            } else {
+                await _api('POST', '/channels/' + target.id + '/messages', Object.assign({
+                    content: state.text || (state.media && state.media.contentType === 'gif' ? 'GIF' : 'Стікер'),
+                    clientMessageId: key,
+                    metadata: { forwarded: {
+                        fromChannelId: state.fromChannelId,
+                        fromChannelName: state.fromChannelName,
+                        fromMessageId: state.messageId,
+                        fromUsername: state.fromUsername
+                    } }
+                }, state.media || {}));
+            }
+            if (_forwardState === state) _closeForward();
+            if (typeof showNotification === 'function') showNotification('Переслано в ' + _forwardTargetName(target), 'success');
+        } catch (err) {
+            console.error('[Chat] Forward error:', err);
+            var text = err && err.code === 'file_not_forwardable'
+                ? 'Цей файл не можна переслати: він надто старий. Завантажте його знову.'
+                : (err && err.status === 403 ? 'Немає прав писати в цей чат' : 'Не вдалося переслати');
+            if (typeof showNotification === 'function') showNotification(text, 'error');
+        } finally {
+            state.sending = false;
+            if (_forwardState === state) _drawForwardTargets();
+        }
+    }
+
+    (function _bindForwardDialog() {
+        var overlay = document.getElementById('chatForwardOverlay');
+        if (!overlay) return;
+        overlay.addEventListener('click', function (e) {
+            if (e.target === overlay || e.target.closest('#chatForwardCancel')) { _closeForward(); return; }
+            if (e.target.closest('#chatForwardSend')) { _sendForward(); return; }
+            var item = e.target.closest('[data-forward-to]');
+            if (!item || !_forwardState || _forwardState.sending) return;
+            _forwardState.targetId = item.dataset.forwardTo;
+            overlay.querySelectorAll('[data-forward-to]').forEach(function (other) {
+                other.setAttribute('aria-pressed', other === item ? 'true' : 'false');
+            });
+            document.getElementById('chatForwardSend').disabled = false;
+        });
+        overlay.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); _closeForward(); }
+        });
+        document.getElementById('chatForwardSearch')?.addEventListener('input', function () {
+            // A chat that the search hides must not stay chosen unseen.
+            if (_forwardState) _forwardState.targetId = null;
+            _drawForwardTargets();
+        });
+    })();
 
     // Bookmark message
     async function _bookmarkFromContext() {
         if (!_contextMsg) return;
         try {
             await _api('POST', '/bookmarks', { messageId: parseInt(_contextMsg.id, 10) });
-            // Show brief notification
-            var el = _contextMsg.el;
-            if (el) {
-                var badge = document.createElement('span');
-                badge.className = 'chat-bookmark-toast';
-                badge.textContent = 'Збережено';
-                el.appendChild(badge);
-                setTimeout(function () { badge.remove(); }, 2000);
-            }
+            if (typeof showNotification === 'function') showNotification('Збережено. Знайти: «Ще» → «Збережені»', 'success');
+            if (_chatPanelState.active === 'saved') _renderSavedPanel();
         } catch (err) {
             console.error('[Chat] Bookmark error:', err);
+            if (typeof showNotification === 'function') showNotification('Не вдалося зберегти повідомлення', 'error');
         }
     }
+
+    // «Ще» → «Збережені»: the person's own saved messages from all their chats.
+    function _openSavedPanel() {
+        return _toggleChatPanelAsync('saved', function () {
+            _setInfoPanelTitle('Збережені');
+            return _renderSavedPanel();
+        });
+    }
+
+    async function _renderSavedPanel() {
+        var body = document.getElementById('chatInfoPanelBody');
+        if (!body) return;
+        var epoch = _panelEpoch;
+        var html;
+        try {
+            var saved = await _api('GET', '/bookmarks');
+            html = saved && saved.length ? '<ul class="chat-pinned-list" role="list">' + saved.map(function (item) {
+                var author = item.displayName || item.username || '';
+                // The list of chats knows how a direct chat is called for this person; the stored name is technical.
+                var chatName = (_findChannel(item.channelId) || {}).name || '';
+                return '<li class="chat-pinned-item" data-bookmark-id="' + _esc(String(item.id)) + '" data-message-id="' + _esc(String(item.messageId)) +
+                    '" data-channel-id="' + _esc(String(item.channelId)) + '" data-seq="' + _esc(String(item.seq || '')) + '"' +
+                    (item.threadRootId ? ' data-thread-root="' + _esc(String(item.threadRootId)) + '"' : '') + '>' +
+                    '<button type="button" class="chat-pinned-jump" data-saved-jump>' +
+                        '<span class="chat-pinned-author">' + _esc(author) + ' <span class="chat-pinned-date">' +
+                            _esc((chatName && chatName !== author ? chatName + ' · ' : '') + _chatDateText(item.messageDate, { day: 'numeric', month: 'short' })) + '</span></span>' +
+                        '<span class="chat-pinned-text">' + _esc(_pinnedItemText(item)) + '</span>' +
+                    '</button>' +
+                    '<button type="button" class="chat-pinned-unpin" data-saved-remove aria-label="Прибрати зі збережених">Прибрати</button>' +
+                '</li>';
+            }).join('') + '</ul>' : '<div class="chat-pinned-empty">Немає збережених повідомлень</div>';
+        } catch (err) {
+            console.error('[Chat] Saved list error:', err);
+            html = '<div class="chat-pinned-empty chat-pinned-error">Помилка завантаження</div>';
+        }
+        // Another panel may have taken the place while the list was loading.
+        if (epoch === _panelEpoch) body.innerHTML = html;
+    }
+
+    document.getElementById('chatInfoPanelBody')?.addEventListener('click', async function (e) {
+        var item = e.target.closest && e.target.closest('[data-bookmark-id]');
+        if (!item) return;
+        if (e.target.closest('[data-saved-remove]')) {
+            try {
+                await _api('DELETE', '/bookmarks/' + item.dataset.bookmarkId);
+                await _renderSavedPanel();
+                if (_chatPanelState.active === 'saved') document.getElementById('chatInfoPanelClose')?.focus();
+            } catch (err) {
+                console.error('[Chat] Saved remove error:', err);
+                if (typeof showNotification === 'function') showNotification('Не вдалося прибрати зі збережених', 'error');
+            }
+        } else if (e.target.closest('[data-saved-jump]')) {
+            // On a phone the panel covers the chat: close it so the message is visible.
+            if (window.matchMedia && window.matchMedia('(max-width: 768px)').matches) _closeChatPanelsFromUser();
+            await _openSearchHit({
+                id: item.dataset.messageId,
+                channelId: item.dataset.channelId,
+                seq: parseInt(item.dataset.seq, 10) || null,
+                threadRootId: item.dataset.threadRoot || null
+            });
+        }
+    });
 
     // v33.7.0: Remind from context menu
     function _remindFromContext() {
@@ -4445,7 +4581,10 @@
                 init: _init,
                 loadChannels: _loadChannels,
                 rememberPendingOpen: _rememberPendingDialogOpen,
-                pinnedListHtml: _pinnedListHtml
+                pinnedListHtml: _pinnedListHtml,
+                forwardMessage: function (id) { _contextMsg = { id: id, el: _bubbleById(id) }; return _forwardFromContext(); },
+                openSaved: _openSavedPanel,
+                bookmarkMessage: function (id) { _contextMsg = { id: id, el: _bubbleById(id) }; return _bookmarkFromContext(); }
             })
         });
     } else {
@@ -5202,6 +5341,7 @@
         el.dataset.seq = msg.seq;
         el.dataset.userId = msg.userId;
         el.dataset.createdAt = msg.createdAt || '';
+        el._rawText = msg.deletedAt ? '' : (msg.content || '');
         if (!msg.deletedAt && msg.metadata && msg.metadata.file && typeof msg.metadata.file === 'object') {
             // The forward dialog needs to know this is a file message and what to call it.
             el.dataset.hasFile = '1';
@@ -7879,6 +8019,7 @@
         _updateHistoryMessage(messageId, { content: content, editedAt: editedAt || new Date().toISOString() });
         var msgEl = document.querySelector('.chat-message[data-message-id="' + String(messageId).replace(/"/g, '') + '"]');
         if (!msgEl || msgEl.classList.contains('is-deleted')) return;
+        msgEl._rawText = content;
         var contentEl = msgEl.querySelector('.chat-bubble-content');
         if (contentEl) {
             var isBot = msgEl.classList.contains('bot') || msgEl.classList.contains('guardian');
@@ -9554,7 +9695,11 @@
                 _overlayLayer('chatNewChannelOverlay', _toOpener('chatNewChannel')),
                 _overlayLayer('chatDmOverlay', _toOpener('chatNewDm')),
                 _overlayLayer('chatAddMemberOverlay', _toOpener('chatInfoBtn')),
-                _overlayLayer('chatForwardOverlay', _focusContextMessage),
+                {
+                    name: 'chatForwardOverlay',
+                    isOpen: function () { return _isElementVisible(document.getElementById('chatForwardOverlay')); },
+                    close: function () { _closeForward(); _focusContextMessage(); }
+                },
                 {
                     name: 'photo',
                     isOpen: function () { return Boolean(document.querySelector('.chat-lightbox-overlay')); },

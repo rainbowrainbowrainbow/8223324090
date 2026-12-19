@@ -90,6 +90,7 @@ const MODES = {
         'tests/integration/park-chat-workflow.test.js',
         'tests/integration/chat-foreign-ids.test.js',
         'tests/integration/chat-notes-archive.test.js',
+        'tests/integration/chat-thread-saved.test.js',
         'tests/integration/business-general-chat.test.js',
         'tests/integration/work-readiness-workflow.test.js',
         'tests/integration/baseline-access-qa-lifecycle.test.js',

@@ -1973,7 +1973,7 @@ router.get('/bookmarks', async (req, res) => {
         const allowed = await loadReadableParkChatChannelIds(pool, req.user);
 
         let query = `
-            SELECT b.*, cm.content, cm.created_at AS message_date, cm.channel_id,
+            SELECT b.*, cm.content, cm.metadata, cm.created_at AS message_date, cm.channel_id, cm.seq, cm.thread_root_id,
                    u.username, u.name AS display_name, cc.name AS channel_name
             FROM chat_bookmarks b
             JOIN chat_messages cm ON cm.id = b.message_id
@@ -1995,7 +1995,11 @@ router.get('/bookmarks', async (req, res) => {
         res.json(result.rows.map(r => ({
             id: r.id,
             messageId: r.message_id,
+            seq: r.seq == null ? null : Number(r.seq),
+            threadRootId: r.thread_root_id || null,
             content: r.content,
+            // Only the name of a file: the list shows it when there is no text.
+            metadata: r.metadata?.file?.name ? { file: { name: r.metadata.file.name } } : {},
             messageDate: r.message_date,
             channelId: r.channel_id,
             channelName: r.channel_name,

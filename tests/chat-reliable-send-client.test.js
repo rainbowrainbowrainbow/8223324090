@@ -9,6 +9,7 @@ const { parseMultipart } = require('./helpers/multipart-form');
 const ROOT = path.join(__dirname, '..');
 const uiSource = fs.readFileSync(path.join(ROOT, 'js/ui.js'), 'utf8');
 const outboxSource = fs.readFileSync(path.join(ROOT, 'js/chat-outbox.js'), 'utf8');
+const composerSource = fs.readFileSync(path.join(ROOT, 'js/chat-composer.js'), 'utf8');
 const voiceSource = fs.readFileSync(path.join(ROOT, 'js/chat-voice-player.js'), 'utf8');
 const chatSource = fs.readFileSync(path.join(ROOT, 'js/chat-page.js'), 'utf8');
 
@@ -79,6 +80,7 @@ function loadChat(extraHtml = '') {
     const context = dom.getInternalVMContext();
     vm.runInContext(uiSource, context, { filename: 'js/ui.js' });
     vm.runInContext(outboxSource, context, { filename: 'js/chat-outbox.js' });
+    vm.runInContext(composerSource, context, { filename: 'js/chat-composer.js' });
     vm.runInContext(voiceSource, context, { filename: 'js/chat-voice-player.js' });
     vm.runInContext(chatSource, context, { filename: 'js/chat-page.js' });
     window.showNotification = () => {};
@@ -190,6 +192,78 @@ describe('chat reliable send (client)', () => {
         assert.equal(chat.input.value, 'Задовгий текст');
         assert.equal(chat.hooks.entries().length, 0);
         assert.equal(chat.bubbles().length, 0);
+    });
+
+    async function startEdit(chat) {
+        await chat.hooks.setSession(5, CHANNEL);
+        chat.hooks.appendMessage(serverMessage({ content: 'Було' }, 41));
+        chat.input.value = 'Моя чернетка';
+        chat.hooks.startEdit({ id: 41, el: chat.bubbles()[0], isOwn: true });
+        assert.equal(chat.input.value, 'Було');
+    }
+
+    it('keeps edit mode after a failed edit, so the next try saves the edit and posts nothing new', async () => {
+        const chat = loadChat('<div id="chatEditPreview"></div><div id="chatEditContent"></div>');
+        await startEdit(chat);
+        const before = chat.requests.length;
+        chat.respond(() => jsonResponse(503, { error: 'Сервер недоступний' }));
+        await type(chat, 'Стало');
+
+        assert.equal(chat.input.value, 'Стало');
+        assert.equal(chat.window.document.getElementById('chatEditPreview').style.display, 'flex');
+
+        chat.respond((request) => jsonResponse(200, { ...serverMessage(request.body, 41) }));
+        await chat.hooks.sendMessage();
+        await flush(chat);
+
+        const writes = chat.requests.slice(before).filter((request) => request.method !== 'GET');
+        assert.deepEqual(writes.map((request) => [request.method, /\/messages\/41$/.test(request.url)]), [['PUT', true], ['PUT', true]]);
+        assert.match(chat.bubbles()[0].textContent, /Стало/);
+        assert.equal(chat.bubbles().length, 1);
+        assert.equal(chat.input.value, 'Моя чернетка');
+    });
+
+    it('cancelling a failed edit gives the draft from before it back', async () => {
+        const chat = loadChat();
+        await startEdit(chat);
+        chat.respond(() => jsonResponse(503, { error: 'Сервер недоступний' }));
+        await type(chat, 'Стало');
+        chat.hooks.cancelEdit();
+        assert.equal(chat.input.value, 'Моя чернетка');
+    });
+
+    it('a failed edit waits in its own chat when another chat is open by then', async () => {
+        const chat = loadChat('<div id="chatEditPreview"></div>');
+        const other = { id: 8, name: 'Інший', type: 'public' };
+        chat.window.__chatRenderSafetyHooks.receive.setChannels([CHANNEL, other]);
+        await startEdit(chat);
+        let fail;
+        chat.respond(() => new Promise((resolve) => { fail = () => resolve(jsonResponse(503, { error: 'Сервер недоступний' })); }));
+        chat.input.value = 'Стало';
+        const saving = chat.hooks.sendMessage();
+        await flush(chat);
+        await chat.window.__chatRenderSafetyHooks.receive.selectChannel(other);
+        await flush(chat);
+        fail();
+        await saving;
+        assert.equal(chat.input.value, '', 'the open chat is not touched');
+
+        await chat.window.__chatRenderSafetyHooks.receive.selectChannel(CHANNEL);
+        await flush(chat);
+        assert.equal(chat.input.value, 'Стало');
+        assert.equal(chat.window.document.getElementById('chatEditPreview').style.display, 'flex');
+        chat.hooks.cancelEdit();
+        assert.equal(chat.input.value, 'Моя чернетка');
+    });
+
+    it('leaves edit mode when the message can no longer be edited, and keeps the text', async () => {
+        const chat = loadChat('<div id="chatEditPreview"></div>');
+        await startEdit(chat);
+        chat.respond(() => jsonResponse(403, { error: 'Cannot edit this message' }));
+        await type(chat, 'Стало');
+        assert.match(chat.input.value, /Стало/);
+        assert.match(chat.input.value, /Моя чернетка/);
+        assert.equal(chat.window.document.getElementById('chatEditPreview').style.display, 'none');
     });
 
     it('keeps the message when the sender is blocked', async () => {

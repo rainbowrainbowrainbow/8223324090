@@ -204,14 +204,16 @@ test('a history request that never answers is given up and can be repeated', asy
     await chat.ready;
     const ch = channel(7);
     await chat.open(ch, feed(31, 40));
+    let signal = null;
     chat.route('GET', /\/channels\/7\/messages\?before=/, (req) => new Promise((_, reject) => {
-        assert.ok(req.signal, 'the request can be stopped');
+        signal = req.signal;
         req.signal.addEventListener('abort', () => reject(new Error('aborted')));
     }));
     const stuck = chat.feed.loadOlder();
     await chat.flush();
     chat.timers.splice(0).filter((t) => t.ms >= 10000).forEach((t) => t.fn());
     await stuck;
+    assert.ok(signal && signal.aborted, 'the stuck request is stopped');
     chat.route('GET', /\/channels\/7\/messages\?before=/, () => jsonResponse(200, feed(21, 30)));
     await chat.feed.loadOlder();
     assert.equal(ids(chat).length, 20);

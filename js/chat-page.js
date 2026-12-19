@@ -5947,7 +5947,7 @@
         var bubble = target.closest('.chat-bubble');
         if (bubble) {
             bubble.appendChild(picker);
-            _keepPopupInView(picker, { flip: bubble });
+            _keepPopupInView(picker, { flip: bubble, avoid: document.getElementById('chatScrollBottom') });
         }
 
         setTimeout(function () { if (picker.parentNode) picker.remove(); }, 5000);
@@ -9173,12 +9173,13 @@
         }
     });
 
-    // The hover buttons are wider than a one-word bubble: keep them inside the conversation.
+    // The hover buttons are wider than a one-word bubble: keep them inside the conversation
+    // and clear of the round "scroll down" button.
     if (_messagesEl) {
         _messagesEl.addEventListener('mouseover', function (e) {
             var message = e.target && e.target.closest ? e.target.closest('.chat-message') : null;
             if (!message || message.contains(e.relatedTarget)) return;
-            _keepPopupInView(message.querySelector('.chat-msg-actions'), { maxDrop: 30 });
+            _keepPopupInView(message.querySelector('.chat-msg-actions'), { maxDrop: 30, avoid: _scrollBottomBtn });
         });
     }
 

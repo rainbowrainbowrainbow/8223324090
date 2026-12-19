@@ -56,7 +56,7 @@ test('every floating chat element goes through the shared positioning', () => {
     const page = fs.readFileSync(path.join(__dirname, '..', 'js', 'chat-page.js'), 'utf8');
     const html = fs.readFileSync(path.join(__dirname, '..', 'chat.html'), 'utf8');
     assert.ok(html.indexOf('js/chat-popup-position.js') > 0 && html.indexOf('js/chat-popup-position.js') < html.indexOf('js/chat-page.js'));
-    ['picker, { flip: bubble }', '_wallpaperPopup,', 'moreMenu,', 'panel,', '_stickerPanel,', '_gifPanel,', '_plusMenu,', '_slashPopup,']
+    ['picker, { flip: bubble', '_wallpaperPopup,', 'moreMenu,', 'panel,', '_stickerPanel,', '_gifPanel,', '_plusMenu,', '_slashPopup,']
         .forEach(call => assert.ok(page.includes('_keepPopupInView(' + call), call));
 });
 
@@ -69,6 +69,16 @@ test('a pop-up wider than the screen is narrowed instead of running past the rig
 test('hover buttons do not slide down over a message whose top is scrolled away', () => {
     assert.equal(fit(box(100, -14, 180, 36), screen, { maxDrop: 30 }).dy, 22);
     assert.equal(fit(box(100, -200, 180, 36), screen, { maxDrop: 30 }).dy, 30);
+});
+
+test('hover buttons slide left of the round scroll button instead of going under it', () => {
+    const avoid = { left: 250, top: 100, right: 290, bottom: 140 };
+    const over = fit(box(120, 105, 160, 36), screen, { avoid });
+    assert.equal(120 + over.dx + 160, avoid.left - 8);
+    assert.equal(over.dy, 0);
+    assert.equal(fit(box(120, 200, 160, 36), screen, { avoid }).dx, 0);
+    // No room on the left: stay inside the screen rather than leave it.
+    assert.equal(fit(box(60, 105, 240, 36), screen, { avoid }).dx, 0);
 });
 
 test('an unsent message keeps its own buttons free of the hover buttons', () => {

@@ -7,7 +7,8 @@
  * visible viewport and every ancestor that clips it, then:
  *   1. flips it to the other side of `flip` (an element) when there is room there,
  *   2. with `shrink`, makes it shorter and scrollable instead of covering its button,
- *   3. narrows it when it is wider than the screen, then moves it by the missing pixels.
+ *   3. narrows it when it is wider than the screen, then moves it by the missing pixels,
+ *   4. slides it left of `avoid` (a floating button) when the two would overlap.
  * The move uses the CSS `translate` property, so open animations on `transform` still work.
  */
 (function (root, factory) {
@@ -63,8 +64,14 @@
         var left = Math.max(bounds.left, Math.min(rect.left, bounds.right - width));
         top = Math.max(bounds.top, Math.min(top, bounds.bottom - height));
         var dy = top - rect.top;
+        var avoid = opts.avoid;
         // Hover buttons follow a scrolled-off message only a little, or they would cover what is inside it.
         if (typeof opts.maxDrop === 'number') dy = Math.min(dy, opts.maxDrop);
+        if (avoid && left < avoid.right + GAP && left + width > avoid.left - GAP &&
+            rect.top + dy < avoid.bottom && rect.top + dy + height > avoid.top &&
+            avoid.left - GAP - width >= bounds.left) {
+            left = avoid.left - GAP - width;
+        }
         return { dx: Math.round(left - rect.left), dy: dy, maxHeight: maxHeight, maxWidth: maxWidth };
     }
 
@@ -120,20 +127,22 @@
         // `docked` panels span the whole chat, so they may touch its side edges.
         var gap = opts.docked ? 0 : GAP;
         var flip = opts.flip ? opts.flip.getBoundingClientRect() : null;
-        var move = fit(rect, visibleBounds(el, gap), { flip: flip, shrink: opts.shrink, maxDrop: opts.maxDrop });
+        // A hidden floating button has no box to avoid.
+        var avoid = opts.avoid && opts.avoid.getClientRects().length ? opts.avoid.getBoundingClientRect() : null;
+        var move = fit(rect, visibleBounds(el, gap), { flip: flip, shrink: opts.shrink, maxDrop: opts.maxDrop, avoid: avoid });
         if (move.maxWidth !== null) {
             // Narrower means taller: size the width first, then look at the height again.
             el.style.boxSizing = 'border-box';
             el.style.minWidth = '0';
             el.style.maxWidth = move.maxWidth + 'px';
-            move = fit(measure(el), visibleBounds(el, gap), { flip: flip, shrink: opts.shrink });
+            move = fit(measure(el), visibleBounds(el, gap), { flip: flip, shrink: opts.shrink, avoid: avoid });
         }
         if (move.maxHeight !== null) {
             el.style.boxSizing = 'border-box';
             el.style.maxHeight = move.maxHeight + 'px';
             if (opts.scroll !== false) el.style.overflowY = 'auto';
             // Content decides where a shorter box ends up, so fit the new size again.
-            move = fit(measure(el), visibleBounds(el, gap), { flip: flip });
+            move = fit(measure(el), visibleBounds(el, gap), { flip: flip, avoid: avoid });
         }
         if (move.dx || move.dy) el.style.translate = move.dx + 'px ' + move.dy + 'px';
         if (scrolled) el.scrollTop = scrolled;

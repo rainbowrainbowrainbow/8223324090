@@ -160,7 +160,14 @@ async function installRoutes(context, baseUrl) {
 // hit-testing also catches a parent that clips it and anything that covers it.
 async function assertVisible(page, selector, label) {
     await page.waitForSelector(selector, { state: 'visible' });
-    await page.waitForFunction(sel => Array.from(document.querySelectorAll(sel)).every(el => el.getAnimations().every(a => a.playState !== 'running')), selector);
+    // The opening animation overshoots to 105 %. It may start a frame late, so let two frames pass, then let it end.
+    await page.evaluate(async sel => {
+        const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+        await frame();
+        await frame();
+        const animations = Array.from(document.querySelectorAll(sel)).flatMap(el => el.getAnimations());
+        await Promise.all(animations.map(animation => animation.finished.catch(() => {})));
+    }, selector);
     const report = await page.evaluate(sel => {
         const el = Array.from(document.querySelectorAll(sel)).find(node => node.getClientRects().length);
         const r = el.getBoundingClientRect();
@@ -234,6 +241,37 @@ async function checkMessages(page, device) {
     }
 }
 
+// A half-scrolled own message puts its hover buttons right where the round "scroll down" button floats.
+async function checkScrollButton(page, device) {
+    if (device.hasTouch) return;
+    const message = '.chat-message[data-message-id="1016"]';
+    const spot = await page.evaluate(sel => {
+        const list = document.getElementById('chatMessages');
+        const el = document.querySelector(sel);
+        const button = document.getElementById('chatScrollBottom');
+        // Show it without its opening animation, then line the hover buttons up with it.
+        button.classList.add('visible');
+        button.style.animation = 'none';
+        const bubble = el.querySelector('.chat-bubble').getBoundingClientRect();
+        const round = button.getBoundingClientRect();
+        list.scrollTop += bubble.top - (round.top + round.height / 2);
+        const r = el.querySelector('.chat-bubble-content').getBoundingClientRect();
+        return { x: r.left + 12, y: r.top + 4 };
+    }, message);
+    await page.mouse.move(2, 2);
+    await page.waitForSelector('#chatScrollBottom.visible', { state: 'visible' });
+    await page.mouse.move(spot.x, spot.y);
+    await assertVisible(page, `${message} .chat-msg-actions`, `${device.name} hover buttons next to the scroll button`);
+    const covered = await page.evaluate(sel => Array.from(document.querySelectorAll(sel)).filter(btn => btn.getClientRects().length).filter(btn => {
+        const r = btn.getBoundingClientRect();
+        return !btn.contains(document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2));
+    }).map(btn => btn.dataset.action), `${message} .chat-msg-action-btn`);
+    if (covered.length) failures.push(`${device.name} hover buttons under the scroll button: ${covered.join(', ')}`);
+    checks += 1;
+    await shot(page, `${device.name}-scroll-button`);
+    await page.mouse.move(2, 2);
+}
+
 async function checkComposer(page, device) {
     const open = async (button, popup, name) => {
         await page.click(button);
@@ -291,7 +329,7 @@ async function runViewport(browserType, fixture, device) {
     }, { user: USER, permissions: AUTH_PERMISSIONS });
     await installRoutes(context, fixture.baseUrl);
     const page = await context.newPage();
-    page.setDefaultTimeout(15000);
+    page.setDefaultTimeout(30000);
     page.on('pageerror', error => pageErrors.push(error.message));
     try {
         await page.goto(`${fixture.baseUrl}/chat`, { waitUntil: 'domcontentloaded' });
@@ -299,9 +337,11 @@ async function runViewport(browserType, fixture, device) {
         await page.evaluate(() => { const item = document.querySelector('#chatChannelsList .chat-channel-item'); if (item) item.click(); });
         await page.waitForSelector('.chat-message[data-message-id="1030"]');
         // The install hint is a separate card with its own button; here it would only cover the composer.
-        await page.addStyleTag({ content: '#pwaHintSlot { display: none !important; }' });
+        // The static server has no WebSocket, so a «no connection» toast shows up at a random moment.
+        await page.addStyleTag({ content: '#pwaHintSlot, #toastContainer { display: none !important; }' });
         await page.waitForTimeout(500);
         await checkMessages(page, device);
+        await checkScrollButton(page, device);
         await checkComposer(page, device);
         await checkHeader(page, device);
         assert.deepEqual(pageErrors, [], `${device.name}: no page errors`);

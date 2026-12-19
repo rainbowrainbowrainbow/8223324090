@@ -393,6 +393,27 @@ async function requireLiveReply(client, channelId, replyTo) {
     }
 }
 
+/** Saves the @mentions of active channel members other than the author; returns their ids. */
+async function storeMentions(db, { messageId, channelId, userId, content }) {
+    const matches = content.match(/\B@(\w+)/g);
+    if (!matches) return [];
+    const usersResult = await db.query(
+        `SELECT u.id, u.username FROM users u JOIN chat_channel_members member ON member.user_id = u.id
+         WHERE u.username = ANY($1) AND member.channel_id = $2 AND u.is_active IS TRUE`,
+        [matches.map(m => m.slice(1)), channelId]
+    );
+    const mentionedUserIds = [];
+    for (const user of usersResult.rows) {
+        if (user.id === userId) continue;
+        await db.query(
+            'INSERT INTO chat_mentions (message_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+            [messageId, user.id]
+        );
+        mentionedUserIds.push(user.id);
+    }
+    return mentionedUserIds;
+}
+
 /**
  * Send a message in a channel. Uses transaction for seq atomicity.
  * A repeated clientMessageId from the same sender returns the stored message
@@ -431,26 +452,7 @@ async function sendMessage(channelId, userId, options) {
         `, [channelId, userId, seq, content, replyTo || null, clientMessageId, metadata ? JSON.stringify(metadata) : null, storedContentType]);
         const msg = msgResult.rows[0];
 
-        // Parse @mentions
-        const mentionMatches = content.match(/\B@(\w+)/g);
-        const mentionedUserIds = [];
-        if (mentionMatches) {
-            const usernames = mentionMatches.map(m => m.slice(1));
-            const usersResult = await client.query(
-                `SELECT u.id, u.username FROM users u JOIN chat_channel_members member ON member.user_id = u.id
-                 WHERE u.username = ANY($1) AND member.channel_id = $2 AND u.is_active IS TRUE`,
-                [usernames, channelId]
-            );
-            for (const u of usersResult.rows) {
-                if (u.id !== userId) { // Don't mention yourself
-                    await client.query(
-                        'INSERT INTO chat_mentions (message_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
-                        [msg.id, u.id]
-                    );
-                    mentionedUserIds.push(u.id);
-                }
-            }
-        }
+        const mentionedUserIds = await storeMentions(client, { messageId: msg.id, channelId, userId, content });
 
         // Update sender's last_read_seq
         await client.query(
@@ -1028,20 +1030,23 @@ async function editMessage(messageId, userId, newContent) {
 
 /**
  * Soft-delete a message (only its author, or a holder of chat.messages.moderate).
+ * A deleted thread reply lowers the counter of its root in the same statement;
+ * the new value comes back as thread_root_reply_count.
  */
 async function deleteMessage(messageId, userId, canModerate) {
-    let result;
-    if (canModerate === true) {
-        result = await pool.query(
-            'UPDATE chat_messages SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL RETURNING *',
-            [messageId]
-        );
-    } else {
-        result = await pool.query(
-            'UPDATE chat_messages SET deleted_at = NOW() WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL RETURNING *',
-            [messageId, userId]
-        );
-    }
+    const result = await pool.query(`
+        WITH deleted AS (
+            UPDATE chat_messages SET deleted_at = NOW()
+            WHERE id = $1 AND ($2::integer IS NULL OR user_id = $2) AND deleted_at IS NULL
+            RETURNING *
+        ), thread AS (
+            UPDATE chat_messages root
+            SET thread_reply_count = GREATEST(COALESCE(root.thread_reply_count, 0) - 1, 0)
+            FROM deleted WHERE root.id = deleted.thread_root_id
+            RETURNING root.thread_reply_count
+        )
+        SELECT deleted.*, (SELECT thread_reply_count FROM thread) AS thread_root_reply_count FROM deleted
+    `, [messageId, canModerate === true ? null : userId]);
     const deleted = result.rows[0] || null;
     // v38.4.0: Clean up uploaded file on message delete
     const file = deleted?.metadata?.file;
@@ -1536,6 +1541,9 @@ module.exports = {
     getChannelPreview,
     parseChangesCursor,
     sendMessage,
+    loadFullMessage,
+    requireLiveReply,
+    storeMentions,
     invalidateChannelsCache,
     markAsRead,
     addReaction,

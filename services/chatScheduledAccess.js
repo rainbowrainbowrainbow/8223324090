@@ -17,6 +17,8 @@ async function claimDueScheduledChatMessages(db, now, limit = 20) {
     }
 }
 
+// Returns the rows to deliver, each with its author's account. A quote whose original is gone by
+// now is dropped: the text still goes out on time.
 async function claimOnce(db, now, limit) {
     const client = await db.connect();
     try {
@@ -42,10 +44,13 @@ async function claimOnce(db, now, limit) {
               AND (cm.expires_at IS NULL OR cm.expires_at > $1)
             ORDER BY cm.scheduled_at ASC, cm.id ASC LIMIT $2
             FOR UPDATE OF cm SKIP LOCKED
-        ) UPDATE chat_messages cm SET is_scheduled = false, seq = next_chat_seq(cm.channel_id), created_at = NOW()
+        ) UPDATE chat_messages cm SET is_scheduled = false, seq = next_chat_seq(cm.channel_id), created_at = NOW(),
+            reply_to = (SELECT quoted.id FROM chat_messages quoted
+                WHERE quoted.id = cm.reply_to AND quoted.channel_id = cm.channel_id AND quoted.deleted_at IS NULL
+                  AND (quoted.expires_at IS NULL OR quoted.expires_at > $1))
           FROM due WHERE cm.id = due.id RETURNING cm.*`, [now, limit, JSON.stringify(permitted)]);
         await client.query('COMMIT');
-        return result.rows;
+        return result.rows.map(row => ({ ...row, actor: participants.get(Number(row.user_id)) }));
     } catch (error) {
         await client.query('ROLLBACK');
         throw error;

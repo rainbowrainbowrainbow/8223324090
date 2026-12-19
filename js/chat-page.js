@@ -500,6 +500,8 @@
         var url = /^\/api\//.test(path) ? path : API_BASE + path;
         try { resp = await (typeof safeFetch === 'function' ? safeFetch(url, opts) : fetch(url, opts)); }
         catch (error) {
+            // safeFetch turns a refusal into an error and leaves the server's code in its payload.
+            if (!error.code && error.payload) error.code = error.payload.code;
             if (['chat_not_migrated', 'chat_park_access_required', 'business_context_unavailable'].includes(error.code)) _setChatActionError(error.message);
             throw error;
         }
@@ -2915,7 +2917,10 @@
         if (impItem) impItem.style.display = canModerate ? 'flex' : 'none';
 
         var hasThread = !!msgEl.querySelector('.chat-thread-badge');
-        var threadLabel = _contextMenu.querySelector('[data-action="thread"] span');
+        var threadItem = _contextMenu.querySelector('[data-action="thread"]');
+        // Two people do not need a new thread in their own chat; an existing one stays reachable.
+        if (threadItem) threadItem.style.display = (_currentChannel.isDm && !hasThread) ? 'none' : 'flex';
+        var threadLabel = threadItem && threadItem.querySelector('span');
         if (threadLabel) threadLabel.textContent = hasThread ? 'Відкрити тред' : 'Почати тред';
 
         _setContextPinActionState(msgId);
@@ -3040,6 +3045,26 @@
             _threadCountLabel(count) + '</button>';
     }
 
+    // The counter under a message: added with the first reply, gone with the last one.
+    function _setThreadCount(rootId, count) {
+        var rootEl = _bubbleById(rootId);
+        if (!rootEl) return;
+        var badge = rootEl.querySelector('.chat-thread-badge');
+        if (!(count > 0)) {
+            if (badge) badge.remove();
+            return;
+        }
+        if (badge) {
+            badge.dataset.count = count;
+            badge.textContent = _threadCountLabel(count);
+            return;
+        }
+        var insertPoint = rootEl.querySelector('.chat-reactions') || rootEl.querySelector('.chat-msg-actions');
+        if (!insertPoint) return;
+        insertPoint.insertAdjacentHTML('beforebegin', _threadBadgeHtml(rootId, count));
+        _bindThreadBadge(rootEl);
+    }
+
     function _bindThreadBadge(msgEl) {
         var badge = msgEl.querySelector('.chat-thread-badge');
         if (badge) badge.addEventListener('click', function () { _openThread(msgEl.dataset.messageId, msgEl); });
@@ -3085,8 +3110,9 @@
         _threadMessages.appendChild(state);
     }
 
+    // Resolves to true once the replies are on screen.
     async function _openThread(messageId, msgEl) {
-        if (!_threadPanel) return;
+        if (!_threadPanel) return false;
         // Each thread keeps its own unfinished reply.
         _composerSaveThread();
         _currentThreadId = messageId;
@@ -3107,7 +3133,7 @@
         _threadPanel.style.display = 'flex';
         if (_threadLayout) _threadLayout.classList.add('chat-thread-open');
         _threadPanel.focus({ preventScroll: true });
-        await _loadThreadReplies(messageId);
+        return _loadThreadReplies(messageId);
     }
 
     async function _loadThreadReplies(messageId) {
@@ -3117,12 +3143,12 @@
             replies = await _api('GET', '/messages/' + messageId + '/thread');
         } catch (err) {
             console.error('[Chat] Thread load error:', err);
-            if (String(_currentThreadId) !== String(messageId)) return;
+            if (String(_currentThreadId) !== String(messageId)) return false;
             _showThreadState('Не вдалося завантажити відповіді.', function () { _loadThreadReplies(messageId); });
-            return;
+            return false;
         }
         // Another thread may be open by the time this one answers.
-        if (String(_currentThreadId) !== String(messageId) || !_threadMessages) return;
+        if (String(_currentThreadId) !== String(messageId) || !_threadMessages) return false;
         _showThreadState(null);
         // Replies that came over the socket meanwhile are newer than this answer.
         var early = Array.prototype.slice.call(_threadMessages.children);
@@ -3135,6 +3161,22 @@
             if (!known) _threadMessages.appendChild(node);
         });
         _threadMessages.scrollTop = _threadMessages.scrollHeight;
+        return true;
+    }
+
+    // Scrolls the open thread to one reply and marks it, like a jump in the main list.
+    function _showThreadReply(replyId) {
+        var reply = Array.prototype.find.call(_threadMessages.children, function (node) {
+            return node.dataset.threadMessageId === String(replyId);
+        });
+        if (!reply) return false;
+        _threadMessages.querySelectorAll('.search-highlight').forEach(function (node) { node.classList.remove('search-highlight'); });
+        reply.classList.add('search-highlight');
+        reply.scrollIntoView({ block: 'center' });
+        reply.tabIndex = -1;
+        reply.focus({ preventScroll: true });
+        setTimeout(function () { reply.classList.remove('search-highlight'); }, 3500);
+        return true;
     }
 
     // Hides the thread panel but keeps its unfinished reply for the next time.
@@ -3806,7 +3848,8 @@
             return;
         }
         if (hit.threadRootId) {
-            await _openThread(hit.threadRootId, msgEl);
+            var opened = await _openThread(hit.threadRootId, msgEl);
+            if (opened && !_showThreadReply(hit.id)) tell('Не вдалося показати цю відповідь у треді');
             return;
         }
         msgEl.tabIndex = -1;
@@ -6091,13 +6134,14 @@
             return;
         }
         var channel = _currentChannel;
+        var reply = _replyTo;
         var popup = document.createElement('div');
         popup.className = 'chat-schedule-popup';
         popup.setAttribute('aria-label', 'Надіслати пізніше, час за Києвом');
         popup.innerHTML = '<div class="chat-schedule-header">Надіслати пізніше · час за Києвом</div>';
         _appendScheduleTimes(popup, null, function (date) {
             _closeSchedulePopup(false);
-            _scheduleMessage(channel, content, date);
+            _scheduleMessage(channel, content, reply, date);
         });
         _openSchedulePopup(popup, inputArea, input);
     }
@@ -6179,14 +6223,14 @@
 
     // The text stays in the field of its own chat until the server confirms it. A repeated try of
     // the same text carries the same key, so a lost answer never becomes a second message.
-    async function _scheduleMessage(channel, content, date) {
-        var keyText = channel.id + '\u0000' + content;
+    async function _scheduleMessage(channel, content, reply, date) {
+        var keyText = [channel.id, reply ? reply.id : '', content].join('\u0000');
         try {
-            var stored = await _requestSchedule(channel, content, date, _stableSendKey('sched', keyText));
+            var stored = await _requestSchedule(channel, content, reply, date, _stableSendKey('sched', keyText));
             if (stored.state === 'cancelled') {
                 // An earlier try reached the server and was cancelled since: this is a new message.
                 _forgetStableSendKey('sched', keyText);
-                stored = await _requestSchedule(channel, content, date, _stableSendKey('sched', keyText));
+                stored = await _requestSchedule(channel, content, reply, date, _stableSendKey('sched', keyText));
             }
             if (stored.state === 'scheduled' && stored.duplicate
                 && new Date(stored.scheduledAt).getTime() !== date.getTime()) {
@@ -6194,7 +6238,7 @@
                 stored = await _scheduledRequest('PATCH', stored.id, { scheduledAt: date.toISOString() });
             }
             _forgetStableSendKey('sched', keyText);
-            _composerDropSentText(channel, content, null, null);
+            _composerDropSentText(channel, content, reply, null);
             showNotification(stored.state === 'sent'
                 ? 'Повідомлення вже надіслано'
                 : 'Буде надіслано ' + _scheduledWhen(stored.scheduledAt), 'success');
@@ -6202,15 +6246,17 @@
             console.error('[Chat] Schedule error:', err);
             var retry = _classifySendFailure(err) === 'retry';
             if (!retry) _forgetStableSendKey('sched', keyText);
-            showNotification(retry
-                ? 'Не вдалося запланувати. Текст лишився в полі, спробуйте ще раз.'
-                : (err.message || 'Не вдалося запланувати повідомлення.'), 'error');
+            var failure = err.message || 'Не вдалося запланувати повідомлення.';
+            if (retry) failure = 'Не вдалося запланувати. Текст лишився в полі, спробуйте ще раз.';
+            if (err.code === 'reply_unavailable') failure = 'Повідомлення, яке ви цитуєте, вже видалено. Приберіть цитату й заплануйте ще раз.';
+            showNotification(failure, 'error');
         }
     }
 
-    async function _requestSchedule(channel, content, date, key) {
+    async function _requestSchedule(channel, content, reply, date, key) {
         var stored = await _api('POST', '/channels/' + channel.id + '/schedule', {
             content: content,
+            replyTo: reply ? reply.id : null,
             scheduledAt: date.toISOString(),
             clientMessageId: key
         });
@@ -7500,23 +7546,9 @@
 
     function _onThreadReply(payload) {
         if (!_currentChannel || String(payload.channelId) !== String(_currentChannel.id)) return;
-        // Update thread badge on root message
         var rootEl = _bubbleById(payload.rootMessageId);
-        if (rootEl) {
-            var badge = rootEl.querySelector('.chat-thread-badge');
-            if (badge) {
-                var count = (Number(badge.dataset.count) || 0) + 1;
-                badge.dataset.count = count;
-                badge.textContent = _threadCountLabel(count);
-            } else {
-                var reactionsEl = rootEl.querySelector('.chat-reactions');
-                var insertPoint = reactionsEl || rootEl.querySelector('.chat-msg-actions');
-                if (insertPoint) {
-                    insertPoint.insertAdjacentHTML('beforebegin', _threadBadgeHtml(payload.rootMessageId, 1));
-                    _bindThreadBadge(rootEl);
-                }
-            }
-        }
+        var badge = rootEl && rootEl.querySelector('.chat-thread-badge');
+        _setThreadCount(payload.rootMessageId, (badge ? Number(badge.dataset.count) || 0 : 0) + 1);
         if (String(_currentThreadId) === String(payload.rootMessageId)) _appendThreadMessage(payload.message);
     }
 
@@ -7658,6 +7690,9 @@
         if (!payload || payload.channelId == null) return;
         var isOpen = _currentChannel && String(payload.channelId) === String(_currentChannel.id);
         if (isOpen && payload.messageId != null) _applyMessageDeleted(payload.messageId, new Date().toISOString());
+        if (isOpen && payload.threadRootId != null && payload.threadReplyCount != null) {
+            _setThreadCount(payload.threadRootId, Number(payload.threadReplyCount));
+        }
         var ch = _findChannel(payload.channelId);
         if (!ch) return;
         if (payload.preview && typeof payload.preview === 'object') _applyChannelPreview(ch, payload.preview);

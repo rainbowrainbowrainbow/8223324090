@@ -59,7 +59,7 @@ function fakeChatService() {
         ensureDefaultMemberships: async () => {},
         getChannelById: async (id) => ({ id, type: 'group', is_dm: false, created_by: 1 }),
         getMessageById: async (id) => ({ id, channel_id: 10, user_id: 1, seq: 7, is_scheduled: false, deleted_at: null }),
-        deleteMessage: async (id) => ({ id, channel_id: 10, user_id: 1, seq: 7 }),
+        deleteMessage: async (id) => ({ id, channel_id: 10, user_id: 1, seq: 7, ...state.deletedReply }),
         getChannelPreview: async () => {
             if (state.previewFails) throw new Error('preview down');
             return { lastMessageContent: 'earlier', lastMessageAt: '2026-12-17T10:00:00.000Z', lastMessageUser: 'User 2' };
@@ -160,9 +160,17 @@ describe('chat reliable receive routes', () => {
         assert.equal(channelId, 10);
         assert.equal(event, 'chat:delete');
         assert.deepEqual(payload, {
-            channelId: 10, messageId: 55, seq: 7, userId: 1,
+            channelId: 10, messageId: 55, seq: 7, userId: 1, threadRootId: null, threadReplyCount: null,
             preview: { lastMessageContent: 'earlier', lastMessageAt: '2026-12-17T10:00:00.000Z', lastMessageUser: 'User 2' }
         });
+    });
+
+    it('tells the open chats how many replies are left after a thread reply is deleted', async () => {
+        state.deletedReply = { thread_root_id: 40, thread_root_reply_count: 0 };
+        const res = await call('DELETE', '/api/chat/messages/55', 1);
+        assert.equal(res.status, 200);
+        const payload = state.broadcasts[0][2];
+        assert.deepEqual([payload.threadRootId, payload.threadReplyCount], [40, 0]);
     });
 
     it('still deletes and broadcasts when the preview lookup fails', async () => {

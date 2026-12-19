@@ -15,6 +15,7 @@ function clearModules() {
         '../services/websocket',
         '../services/chatService',
         '../services/chatPush',
+        '../services/chatMessageEffects',
         '../services/telegram',
         '../services/booking',
         '../services/backup',
@@ -44,6 +45,8 @@ function resetState() {
         broadcasts: [],
         pushes: [],
         authorEvents: [],
+        effects: [],
+        failMentions: false,
         releases: 0,
         failClaim: false,
         failBroadcast: false,
@@ -56,14 +59,6 @@ function createFakePool() {
     async function rootQuery(sql, params = []) {
         const text = normalizeSql(sql);
         state.rootQueries.push({ text, params });
-
-        if (/SELECT cm\.\*, u\.username, u\.name AS display_name FROM chat_messages cm JOIN users u ON u\.id = cm\.user_id WHERE cm\.id = \$1/i.test(text)) {
-            const msg = state.messages.find(row => row.id === Number(params[0]));
-            return {
-                rows: msg ? [{ ...msg, username: 'scheduler-user', display_name: 'Scheduler User' }] : [],
-                rowCount: msg ? 1 : 0
-            };
-        }
 
         throw new Error(`Unexpected root query: ${text}`);
     }
@@ -125,12 +120,20 @@ function loadScheduler() {
     });
     installMock('../services/chatPush', { sendPushToChannel: async (...args) => { state.pushes.push(args); } });
     installMock('../services/chatService', {
-        mapMessageRow: row => ({
-            id: row.id,
-            channelId: row.channel_id,
-            content: row.content,
-            username: row.username
-        })
+        loadFullMessage: async (db, id) => {
+            const row = state.messages.find(item => item.id === Number(id));
+            return row && {
+                id: row.id, channelId: row.channel_id, content: row.content,
+                username: 'scheduler-user', replyTo: row.reply_to || null
+            };
+        },
+        storeMentions: async (db, { messageId }) => {
+            if (state.failMentions) throw new Error('simulated mention failure');
+            return messageId === 1 ? [8] : [];
+        }
+    });
+    installMock('../services/chatMessageEffects', {
+        runChatMessageEffects: async event => { state.effects.push(event); }
     });
     installMock('../services/telegram', {
         sendTelegramMessage: async () => ({ ok: true }),
@@ -185,6 +188,31 @@ describe('scheduled chat message dispatch atomic claim', () => {
         assert.equal(state.claimQueries.length, 2);
         assert.equal(state.broadcasts.length, 2);
         assert.equal(state.pushes.length, 2);
+    });
+
+    it('gives a scheduled message the same follow-up as a normal one, on behalf of its author', async () => {
+        state.messages[0].reply_to = 5;
+        const scheduler = loadScheduler();
+
+        await scheduler.checkScheduledChatMessages();
+
+        assert.deepEqual(state.effects.map(event => [event.channelId, event.message.id, event.actor, event.mentionedUserIds]), [
+            [10, 1, { id: 7 }, [8]],
+            [10, 2, { id: 7 }, []]
+        ]);
+        assert.equal(state.broadcasts[0].payload.message.replyTo, 5, 'the quote goes out with the message');
+        assert.match(state.claimQueries[0].text, /reply_to = \(SELECT quoted\.id .*quoted\.channel_id = cm\.channel_id AND quoted\.deleted_at IS NULL/,
+            'a quote deleted while the message waited is dropped');
+    });
+
+    it('delivers every message when mentions cannot be stored', async () => {
+        state.failMentions = true;
+        const scheduler = loadScheduler();
+
+        await scheduler.checkScheduledChatMessages();
+
+        assert.equal(state.broadcasts.length, 2);
+        assert.deepEqual(state.effects.map(event => event.mentionedUserIds), [[], []]);
     });
 
     it('rolls back claim failure so scheduled messages can be retried', async () => {

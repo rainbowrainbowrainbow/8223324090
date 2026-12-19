@@ -146,9 +146,9 @@ async function processMessageLinks(messageId, content) {
     const ogData = await fetchOgData(url);
     if (!ogData) return null;
 
-    // Update message metadata
+    // Added to what the message already has, such as its booking card.
     await pool.query(
-        'UPDATE chat_messages SET metadata = $1 WHERE id = $2',
+        `UPDATE chat_messages SET metadata = COALESCE(metadata, '{}'::jsonb) || $1::jsonb WHERE id = $2`,
         [JSON.stringify({ linkPreview: ogData }), messageId]
     );
 

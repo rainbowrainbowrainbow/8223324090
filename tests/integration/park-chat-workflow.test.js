@@ -200,6 +200,38 @@ test('actual authenticated Park Chat enforces channels, recipients, files and bo
             await db.query('DELETE FROM chat_messages WHERE channel_id = $1 AND user_id = $2 AND is_scheduled IS TRUE', [privateChannel, a.id]);
         });
 
+        await t.test('a scheduled message keeps a live quote only, and a deleted thread reply lowers the counter once', async () => {
+            const { claimDueScheduledChatMessages } = require('../../services/chatScheduledAccess');
+            const schedule = replyTo => api(a, 'POST', `${prefix}/channels/${privateChannel}/schedule`, {
+                content: 'SYNTHETIC_QUOTING', replyTo, scheduledAt: new Date(Date.now() + 3600000).toISOString()
+            });
+            const [kept, removed] = [await insertMessage(privateChannel, root.id, 'Synthetic quoted'), await insertMessage(privateChannel, a.id, 'Synthetic removed')];
+            const queued = [];
+            for (const quoted of [kept, removed]) {
+                const created = await schedule(quoted);
+                assert.equal(created.status, 201);
+                queued.push(created.data.id);
+            }
+            assert.equal((await api(a, 'DELETE', `${prefix}/messages/${removed}`)).status, 200);
+            const refused = await schedule(removed);
+            assert.deepEqual([refused.status, refused.data.code], [400, 'reply_unavailable']);
+            await db.query("UPDATE chat_messages SET scheduled_at = NOW() - INTERVAL '1 minute' WHERE id = ANY($1)", [queued]);
+            const sent = await claimDueScheduledChatMessages(db, new Date().toISOString(), 20);
+            assert.deepEqual(queued.map(id => sent.find(row => row.id === id)).map(row => [row.reply_to, row.actor.id]),
+                [[kept, a.id], [null, a.id]]);
+
+            const replies = [];
+            for (const content of ['Synthetic reply one', 'Synthetic reply two']) {
+                replies.push((await api(a, 'POST', `${prefix}/messages/${kept}/thread`, { content })).data.id);
+            }
+            const counter = async () => Number((await db.query('SELECT thread_reply_count FROM chat_messages WHERE id = $1', [kept])).rows[0].thread_reply_count);
+            assert.equal(await counter(), 2);
+            const twice = await Promise.all([0, 1].map(() => api(a, 'DELETE', `${prefix}/messages/${replies[0]}`)));
+            assert.equal(twice.filter(res => res.status === 200).length, 1);
+            assert.equal(await counter(), 1, 'deleting one reply twice counts once');
+            assert.equal((await api(a, 'DELETE', `${prefix}/messages/${replies[1]}`)).status, 200);
+            assert.equal(await counter(), 0);
+        });
         await t.test('a retried text or file reaches the recipient exactly once, also when retries run at the same time', async () => {
             const parent = await insertMessage(privateChannel, root.id, 'Synthetic question');
             const copies = async key => (await db.query('SELECT id, reply_to FROM chat_messages WHERE client_message_id = $1', [key])).rows;

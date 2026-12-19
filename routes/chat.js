@@ -14,9 +14,8 @@ const {
     buildChatUploadBlobFallbackHandler,
     MAX_CHAT_VIDEO_UPLOAD_BYTES
 } = require('../services/chatUploadStorage');
-const { processMessage: processBotMessage } = require('../services/chat-bot');
+const { runChatMessageEffects } = require('../services/chatMessageEffects');
 const { getChatFeatures } = require('../config/chatPilot');
-const linkPreview = require('../services/linkPreview');
 const { buildStickerPackList } = require('../services/chatStickerPacks');
 const { resolveClientMessageContentType } = require('../services/chatMessageContentType');
 const { resolveCatalogMessage } = require('../services/chatMediaCatalog');
@@ -650,69 +649,11 @@ router.post('/channels/:id/messages', async (req, res) => {
             message
         });
 
-        // v33.7.0: BK preview — fire-and-forget
-        const _bkMatch = content.match(/\bBK-\d{4}-\d{4,}\b/i);
-        if (_bkMatch) {
-            const _bkId = _bkMatch[0].toUpperCase();
-            const _msgId = message.id;
-            setImmediate(async () => {
-                try {
-                    const bkParams = [_bkId];
-                    const bkScope = getVisibleBookingScope(req.user, bkParams, 'b');
-                    const bkData = await pool.query(
-                        `SELECT b.id, b.date, b.time, b.program_name, b.label, b.status
-                         FROM bookings b
-                         WHERE b.id = $1 AND b.business_context = 'event_genix'
-                         ${bkScope.sql}`,
-                        bkParams
-                    );
-                    if (!bkData.rowCount) return;
-                    const b = bkData.rows[0];
-                    const preview = {
-                        id: b.id, date: b.date, time: String(b.time).slice(0, 5),
-                        programName: b.program_name, label: b.label, status: b.status
-                    };
-                    await pool.query(
-                        `UPDATE chat_messages SET metadata = COALESCE(metadata, '{}'::jsonb) || $1::jsonb WHERE id = $2`,
-                        [JSON.stringify({ bookingPreview: preview }), _msgId]
-                    );
-                    broadcastToChannel(channelId, 'chat:booking-preview', {
-                        channelId, messageId: _msgId, bookingPreview: preview
-                    });
-                } catch (e) { /* silent */ }
-            });
-        }
-
-        // Send mention notifications to specific users
-        for (const mentionedId of mentionedUserIds) {
-            sendToUser(String(mentionedId), 'chat:mention', {
-                channelId,
-                messageId: message.id,
-                mentionedBy: message.username,
-                content: message.content
-            });
-        }
-
         // Push notifications for offline users (fire-and-forget)
         sendPushToChannel(channelId, userId, message.displayName || message.username, message.content);
 
-        // Bot processing (fire-and-forget — don't block response)
-        processBotMessage(message).catch(err => {
-            log.error('Bot processing error', err);
-        });
-
-        // Link preview processing (fire-and-forget — sends WS update when ready)
-        linkPreview.processMessageLinks(message.id, content).then(ogData => {
-            if (ogData) {
-                broadcastToChannel(channelId, 'chat:link-preview', {
-                    channelId,
-                    messageId: message.id,
-                    linkPreview: ogData
-                });
-            }
-        }).catch(err => {
-            log.debug('Link preview error: ' + err.message);
-        });
+        // Mentions, booking card, bot answer and link preview: the response does not wait for them.
+        runChatMessageEffects({ channelId, message, actor: req.user, mentionedUserIds });
 
         res.status(201).json(message);
     } catch (err) {
@@ -1318,6 +1259,8 @@ router.delete('/messages/:id', async (req, res) => {
             messageId: deleted.id,
             seq: deleted.seq,
             userId: deleted.user_id,
+            threadRootId: deleted.thread_root_id || null,
+            threadReplyCount: deleted.thread_root_reply_count ?? null,
             preview
         });
 
@@ -2067,6 +2010,7 @@ router.post('/channels/:id/ephemeral', requireChannelMember, async (req, res) =>
 const SCHEDULED_CREATE_ATTEMPTS = 3;
 
 function sendScheduledError(res, err, context) {
+    if (err?.code === 'reply_unavailable') return res.status(400).json(REPLY_UNAVAILABLE);
     if (err?.scheduledCode) return res.status(err.statusCode).json({ error: err.message, code: err.scheduledCode });
     log.error(context, err);
     return res.status(500).json({ error: 'Internal server error' });
@@ -2077,7 +2021,7 @@ function notifyScheduledChanged(userId, channelId) {
     sendToUser(String(userId), 'chat:scheduled-changed', { channelId });
 }
 
-async function storeScheduledMessage({ channelId, userId, content, scheduledAt, clientKey }) {
+async function storeScheduledMessage({ channelId, userId, content, replyTo, scheduledAt, clientKey }) {
     const client = await require('../db').pool.connect();
     try {
         await client.query('BEGIN');
@@ -2089,11 +2033,12 @@ async function storeScheduledMessage({ channelId, userId, content, scheduledAt, 
                 return { existingId };
             }
         }
+        if (replyTo) await chat.requireLiveReply(client, channelId, replyTo);
         const result = await client.query(`
-            INSERT INTO chat_messages (channel_id, user_id, seq, content, is_scheduled, scheduled_at, client_message_id)
-            VALUES ($1, $2, next_chat_seq($1), $3, true, $4, $5)
+            INSERT INTO chat_messages (channel_id, user_id, seq, content, is_scheduled, scheduled_at, client_message_id, reply_to)
+            VALUES ($1, $2, next_chat_seq($1), $3, true, $4, $5, $6)
             RETURNING id, channel_id, content, scheduled_at
-        `, [channelId, userId, content, scheduledAt, clientKey]);
+        `, [channelId, userId, content, scheduledAt, clientKey, replyTo]);
         await client.query('COMMIT');
         return { row: result.rows[0] };
     } catch (err) {
@@ -2130,6 +2075,8 @@ router.post('/channels/:id/schedule', requireChannelMember, async (req, res) => 
         const existing = await loadScheduledDuplicate(channelId, userId, clientKey);
         if (existing) return res.status(200).json(existing);
         const scheduledAt = parseScheduledTime(req.body.scheduledAt);
+        const replyTo = req.body.replyTo == null ? null : positiveId(req.body.replyTo);
+        if (req.body.replyTo != null && !replyTo) return res.status(400).json(REPLY_UNAVAILABLE);
 
         const announce = await require('../db').pool.query('SELECT is_announce FROM chat_channels WHERE id = $1', [channelId]);
         if (announce.rows[0]?.is_announce === true && !canPostChatAnnouncements(req.user)) {
@@ -2140,7 +2087,7 @@ router.post('/channels/:id/schedule', requireChannelMember, async (req, res) => 
         let stored;
         for (let attempt = 1; !stored; attempt++) {
             try {
-                stored = await storeScheduledMessage({ channelId, userId, content, scheduledAt, clientKey });
+                stored = await storeScheduledMessage({ channelId, userId, content, replyTo, scheduledAt, clientKey });
             } catch (err) {
                 // A concurrent send may take the same number; nothing was stored, so try again.
                 if (attempt >= SCHEDULED_CREATE_ATTEMPTS || err.code !== '23505') throw err;

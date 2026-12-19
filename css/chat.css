@@ -2880,6 +2880,10 @@ body.dark-mode {
     margin-bottom: 10px;
 }
 
+.chat-thread-msg.search-highlight {
+    border-radius: 6px;
+}
+
 .chat-thread-msg.own .chat-thread-msg-user {
     color: var(--primary-dark);
 }

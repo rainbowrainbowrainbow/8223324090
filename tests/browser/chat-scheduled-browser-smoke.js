@@ -153,12 +153,13 @@ function scheduledApi() {
         server.next = null;
         if (method === 'POST') {
             if (server.hold) await server.hold;
+            if (next === 'quote-gone') return json(route, { error: 'Invalid channel reply', code: 'reply_unavailable' }, 400);
             if (next === 'reject') return json(route, { error: 'Вам тимчасово обмежено чат', code: 'chat_muted' }, 403);
             let row = server.rows.find(item => item.key === body.clientMessageId);
             const duplicate = Boolean(row);
             if (!row) {
                 row = {
-                    id: 500 + server.rows.length, channelId: Number(url.pathname.split('/')[4]), content: body.content,
+                    id: 500 + server.rows.length, channelId: Number(url.pathname.split('/')[4]), content: body.content, replyTo: body.replyTo,
                     scheduledAt: body.scheduledAt, key: body.clientMessageId, state: 'scheduled'
                 };
                 server.rows.push(row);
@@ -361,6 +362,24 @@ async function checkScheduling(page, device, server) {
     await shot(page, `${device.name}-list-dark`);
     await page.evaluate(() => document.body.classList.remove('dark-mode'));
     await page.keyboard.press('Escape');
+
+    // The quote is scheduled with the text; one whose original is gone says so and stays until removed.
+    const quote = '#chatReplyPreview';
+    await page.fill('#chatInput', 'З цитатою');
+    await page.evaluate(() => document.querySelector('.chat-message[data-message-id="1029"] [data-action="reply"]').click());
+    await page.waitForSelector(quote, { state: 'visible' });
+    server.next = 'quote-gone';
+    await openScheduleDialog(page);
+    await page.click('.chat-schedule-option:has-text("Через 1 год")');
+    await toast(page, 'яке ви цитуєте, вже видалено');
+    assert.equal(await page.inputValue('#chatInput'), 'З цитатою');
+    assert.equal(await page.isVisible(quote), true);
+    // Another time than the next step uses: the page shows an identical toast only once in a few seconds.
+    await openScheduleDialog(page);
+    await page.click('.chat-schedule-option:has-text("Через 3 год")');
+    await composerIs(page, '');
+    await page.waitForSelector(quote, { state: 'hidden' });
+    assert.equal(server.rows.at(-1).replyTo, 1029);
 
     // The answer arrives after the person moved to another chat: the text written there stays.
     let release;

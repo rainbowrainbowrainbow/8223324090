@@ -6707,4 +6707,18 @@ body.dark-mode .chat-forward-item[aria-pressed="true"] {
     transition: width 0.25s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s linear 0.25s;
 }
 
+/* Three columns do not fit a small window: an open panel takes the place of the chat list. */
+@media (min-width: 769px) and (max-width: 1180px) and (min-height: 501px) {
+    .chat-layout.chat-thread-open,
+    .chat-layout:has(.chat-info-panel.open) {
+        grid-template-columns: 0 minmax(0, 1fr) auto;
+    }
+
+    .chat-thread-open .chat-sidebar,
+    .chat-layout:has(.chat-info-panel.open) .chat-sidebar {
+        visibility: hidden;
+        border-right: 0;
+    }
+}
+
 /* ==== end of stream F ==== */

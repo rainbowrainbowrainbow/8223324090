@@ -1840,6 +1840,13 @@ router.post('/messages/:id/thread', async (req, res) => {
         const rootMsg = await getMessageForChannelMember(rootMessageId, userId, res);
         if (!rootMsg) return;
         const channelId = rootMsg.channel_id;
+        const existing = await findDuplicateClientMessage(channelId, userId, clientKey);
+        if (existing) return res.status(200).json(existing);
+
+        const announce = await pool.query('SELECT is_announce FROM chat_channels WHERE id = $1', [channelId]);
+        if (announce.rows[0]?.is_announce === true && !canPostChatAnnouncements(req.user)) {
+            return res.status(403).json({ error: '📢 Цей канал тільки для оголошень. Тільки адміністратори можуть писати.' });
+        }
         if (await respondIfChatBlocked(channelId, userId, res)) return;
 
         const client = await pool.connect();
@@ -2008,11 +2015,18 @@ router.post('/channels/:id/ephemeral', requireChannelMember, async (req, res) =>
         }
         const clientKey = readClientMessageId(req.body.clientMessageId, res);
         if (clientKey === undefined) return;
+        const existing = await findDuplicateClientMessage(channelId, userId, clientKey);
+        if (existing) return res.status(200).json(existing);
+
+        const pool = require('../db').pool;
+        const announce = await pool.query('SELECT is_announce FROM chat_channels WHERE id = $1', [channelId]);
+        if (announce.rows[0]?.is_announce === true && !canPostChatAnnouncements(req.user)) {
+            return res.status(403).json({ error: '📢 Цей канал тільки для оголошень. Тільки адміністратори можуть писати.' });
+        }
         if (await respondIfChatBlocked(channelId, userId, res)) return;
 
         const expiresAt = new Date(Date.now() + expiresInMinutes * 60000).toISOString();
 
-        const pool = require('../db').pool;
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
@@ -2614,6 +2628,11 @@ router.post('/channels/:id/poll', requireChannelMember, async (req, res) => {
 
         if (!question || !Array.isArray(options) || options.length < 2 || options.length > 10) {
             return res.status(400).json({ error: 'Потрібно питання та 2-10 варіантів' });
+        }
+
+        const announce = await require('../db').pool.query('SELECT is_announce FROM chat_channels WHERE id = $1', [channelId]);
+        if (announce.rows[0]?.is_announce === true && !canPostChatAnnouncements(req.user)) {
+            return res.status(403).json({ error: '📢 Цей канал тільки для оголошень. Тільки адміністратори можуть писати.' });
         }
 
         const pollOptions = options.map(o => ({ text: typeof o === 'string' ? o : o.text, votes: 0 }));

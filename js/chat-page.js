@@ -2668,12 +2668,11 @@
         }) || {};
         login = login || String(user.username || '').toLowerCase();
         var bot = login === 'guardian' ? 'Модерація' : login === 'openclaw' ? 'Помічник' : '';
-        var known = user.role === 'admin' || user.role === 'manager' || user.role === 'animator';
         return {
             id: ref.id != null ? ref.id : user.id,
             name: bot || ref.shortName || user.shortName ||
                 ChatUiHelpers.shortPersonName(user.displayName || ref.displayName || ref.username || user.username),
-            job: bot ? '' : ref.position || user.position || (known ? _roleLabel(user.role) : ''),
+            job: bot ? '' : ref.position || user.position || ROLE_LABELS[user.role] || '',
             avatarUrl: ref.avatarUrl || user.avatarUrl || null
         };
     }
@@ -2691,11 +2690,11 @@
         return _esc(person.name) + (person.job ? ' <span class="' + jobClass + '">' + _esc(person.job) + '</span>' : '');
     }
 
+    // Words on the screen only: what a person may do is decided by their permissions.
+    var ROLE_LABELS = { admin: 'Адмін', manager: 'Менеджер', animator: 'Аніматор' };
+
     function _roleLabel(role) {
-        if (role === 'admin') return 'Адмін';
-        if (role === 'manager') return 'Менеджер';
-        if (role === 'animator') return 'Аніматор';
-        return 'Користувач';
+        return ROLE_LABELS[role] || 'Користувач';
     }
 
     // ==========================================

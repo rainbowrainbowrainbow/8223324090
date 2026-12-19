@@ -39,10 +39,7 @@
    "role-compare|else if (msg.role === 'animator') roleUsernameClass = ' role-animator';": 1,
    "role-compare|if (msg.role === 'admin' || msg.role === 'owner') roleBadgeHtml = '<span class=\"chat-role-badge admin\">адмін</span>';": 1,
    "role-compare|if (msg.role === 'admin' || msg.role === 'owner') roleClass = ' role-admin-msg';": 1,
-   "role-compare|if (msg.role === 'admin' || msg.role === 'owner') roleUsernameClass = ' role-admin';": 1,
-   "role-compare|if (role === 'admin') return 'Адмін';": 1,
-   "role-compare|if (role === 'animator') return 'Аніматор';": 1,
-   "role-compare|if (role === 'manager') return 'Менеджер';": 1
+   "role-compare|if (msg.role === 'admin' || msg.role === 'owner') roleUsernameClass = ' role-admin';": 1
   },
   "js/demo-page.js": {
    "includes-role|isAdminUser = ADMIN_ROLES.includes(user.role);": 1,

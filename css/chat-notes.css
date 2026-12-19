@@ -289,6 +289,12 @@
     margin-top: 8px;
 }
 
+.chat-sidebar-footer {
+    flex-shrink: 0;
+    padding: var(--space-sm);
+    border-top: 1px solid var(--chat-border-soft);
+}
+
 .chat-archive-btn {
     display: flex;
     align-items: center;

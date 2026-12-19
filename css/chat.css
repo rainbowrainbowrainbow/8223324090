@@ -309,58 +309,72 @@ body.dark-mode {
     text-align: center;
 }
 
-.chat-sidebar-footer {
-    flex-shrink: 0;
-    padding: var(--space-sm);
-    border-top: 1px solid var(--chat-border-soft);
-}
-
 .chat-status-area {
     position: relative;
-}
-
-.chat-status-btn {
     display: flex;
     align-items: center;
     gap: var(--space-sm);
-    width: 100%;
-    min-height: 36px;
-    padding: 0 var(--space-sm);
-    border: 1px solid transparent;
-    border-radius: var(--radius-md);
-    background: transparent;
-    color: var(--chat-text-muted);
+    min-width: 0;
+}
+
+.chat-status-btn {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 2px solid var(--chat-border);
+    border-radius: 50%;
+    background: var(--chat-accent-soft);
+    color: var(--chat-text);
     font: inherit;
-    font-size: var(--font-sm);
-    text-align: left;
+    font-size: var(--font-xs);
+    font-weight: 700;
     cursor: pointer;
 }
 
-.chat-status-btn:hover {
-    background: var(--chat-surface-muted);
-    color: var(--chat-text);
+.chat-status-btn:hover,
+.chat-status-btn[aria-expanded="true"] {
+    border-color: var(--chat-accent);
+}
+
+.chat-status-who {
+    min-width: 0;
 }
 
 .chat-status-text {
-    min-width: 0;
+    display: block;
     overflow: hidden;
+    color: var(--chat-text-muted);
+    font-size: var(--font-xs);
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
 .chat-status-picker {
     position: absolute;
+    top: calc(100% + 6px);
     left: 0;
-    right: 0;
-    bottom: calc(100% + 6px);
     z-index: var(--z-dropdown);
     display: grid;
     gap: 2px;
+    width: 220px;
     padding: var(--space-xs);
     border: 1px solid var(--chat-border);
     border-radius: var(--radius-md);
     background: var(--chat-surface);
     box-shadow: var(--shadow-md);
+}
+
+.chat-status-option[aria-checked="true"] {
+    font-weight: 700;
+}
+
+.chat-status-option[aria-checked="true"]::after {
+    content: " ✓";
+    color: var(--chat-accent);
 }
 
 .chat-status-option {
@@ -436,7 +450,14 @@ body.dark-mode {
     overflow: hidden;
 }
 
+.chat-header-name-row {
+    display: flex;
+    align-items: baseline;
+    min-width: 0;
+}
+
 .chat-header-name {
+    min-width: 0;
     font-size: var(--font-md);
     font-weight: 700;
     color: var(--chat-text);
@@ -1480,6 +1501,11 @@ body.dark-mode .chat-dialog-hint {
 .chat-message.search-highlight .chat-bubble {
     outline: 2px solid var(--primary);
     outline-offset: 1px;
+}
+
+/* The bubble already shows where the jump landed; the row ring returns when the highlight fades. */
+.chat-message.search-highlight:focus-visible {
+    outline: none;
 }
 
 .chat-message.own {
@@ -2908,48 +2934,96 @@ body.dark-mode {
     background: rgba(16,185,129,0.2);
 }
 
+/* In the flow under the search bar, so the messages stay reachable below it. */
 .chat-search-results {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    right: 0;
-    background: var(--chat-surface);
-    border: 1px solid rgba(0,0,0,0.1);
-    border-radius: 0 0 12px 12px;
-    box-shadow: 0 8px 24px rgba(0,0,0,0.12);
-    max-height: 300px;
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: min(50vh, 360px);
     overflow-y: auto;
-    z-index: 100;
+    border-bottom: 1px solid var(--chat-border);
+    background: var(--chat-surface);
+}
+
+.chat-search-results[hidden] {
+    display: none;
+}
+
+.chat-search-status {
+    margin: 0;
+    padding: 10px 16px;
+    color: var(--chat-text-muted);
+    font-size: var(--font-sm);
+}
+
+.chat-search-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
 }
 
 .chat-search-result-item {
-    padding: 10px 14px;
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 16px;
+    border: none;
+    border-top: 1px solid var(--chat-border-soft);
+    background: transparent;
+    color: var(--chat-text);
+    font: inherit;
+    text-align: left;
     cursor: pointer;
-    border-bottom: 1px solid rgba(0,0,0,0.05);
-    transition: background 0.15s;
 }
 
-.chat-search-result-item:hover {
-    background: rgba(16,185,129,0.08);
+.chat-search-result-item:hover,
+.chat-search-result-item:focus-visible {
+    background: var(--chat-accent-soft);
 }
 
-.chat-search-result-channel {
-    font-size: 11px;
-    color: var(--primary);
+.chat-search-result-meta,
+.chat-search-result-text {
+    display: block;
+    overflow: hidden;
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.chat-search-result-meta {
+    color: var(--chat-text-muted);
+    font-size: 12px;
+}
+
+.chat-search-result-text mark {
+    border-radius: 2px;
+    background: var(--chat-accent-soft);
+    color: inherit;
     font-weight: 700;
 }
 
-.chat-search-result-user {
-    font-size: 12px;
-    color: var(--gray-400);
+.chat-search-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 16px;
+    border-top: 1px solid var(--chat-border-soft);
 }
 
-.chat-search-result-text {
-    font-size: 13px;
-    color: var(--gray-600);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+.chat-search-action {
+    min-height: 44px;
+    padding: 0 14px;
+    border: 1px solid var(--chat-border);
+    border-radius: var(--radius-md);
+    background: var(--chat-surface);
+    color: var(--chat-text);
+    font: inherit;
+    font-size: var(--font-sm);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.chat-search-action:hover {
+    background: var(--chat-surface-muted);
 }
 
 .chat-link-preview-text {
@@ -5360,6 +5434,41 @@ body.dark-mode .guardian-system-msg .chat-system-text {
     white-space: nowrap;
 }
 
+.chat-peer-status:empty {
+    display: none;
+}
+
+.chat-channel-name-row .chat-peer-status,
+.chat-header-name-row .chat-peer-status {
+    flex: 0 1 auto;
+    min-width: 40px;
+    color: var(--chat-text-muted);
+}
+
+.chat-channel-name-row .chat-peer-status {
+    margin-left: 0;
+    margin-right: auto;
+}
+
+.chat-header-name-row .chat-peer-status {
+    max-width: 45%;
+    margin-left: var(--space-sm);
+    font-size: var(--font-xs);
+}
+
+/* A narrow header has no room for both on one line: the status goes under the name. */
+@media (max-width: 480px) {
+    .chat-header-name-row {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .chat-header-name-row .chat-peer-status {
+        margin-left: 0;
+        max-width: 100%;
+    }
+}
+
 .chat-modal-btn {
     font-weight: 600;
     font-family: "Inter",sans-serif;
@@ -6414,4 +6523,12 @@ body.dark-mode .chat-gif-search {
     font-size: 12px;
     color: var(--accent, var(--chat-accent));
     align-self: flex-end;
+}
+
+/* A finger needs 44px, and the avatar has to stay a circle. */
+@media (max-width: 768px) {
+    .chat-status-btn {
+        width: 44px;
+        height: 44px;
+    }
 }

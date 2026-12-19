@@ -417,6 +417,22 @@ describe('composer layout: one row and a «+» menu', () => {
         assert.match(chatHtml, /id="chatPlusBtn"[^>]*aria-haspopup="menu"[^>]*aria-expanded="false"/);
     });
 
+    it('shows the microphone for an empty field and «Надіслати» for a text or a file on every width', () => {
+        const plain = css.replace(/\/\*[\s\S]*?\*\//g, '');
+        const shared = [
+            '.chat-input-row:has(#chatInput:placeholder-shown) .chat-send-btn',
+            '.chat-input-row:has(#chatInput:not(:placeholder-shown)) .chat-voice-btn',
+            '.chat-input-area:has(#chatFilePreview:not([style*="none"])) .chat-voice-btn'
+        ];
+        for (const selector of shared) {
+            const at = plain.indexOf(selector);
+            assert.ok(at > 0, selector);
+            const before = plain.slice(0, at);
+            assert.equal(before.split('{').length, before.split('}').length, `${selector} is not limited to narrow screens`);
+            assert.match(plain.slice(at, plain.indexOf('}', at)), /display: none;/);
+        }
+    });
+
     it('does not wrap the composer into two rows on a phone', () => {
         const mobile = css.slice(css.indexOf('/* One row on phones'));
         assert.match(mobile.slice(0, 400), /flex-wrap: nowrap;/);

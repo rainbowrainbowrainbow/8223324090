@@ -24,6 +24,7 @@ const MIME = {
     '.woff2': 'font/woff2'
 };
 const VIEWPORTS = [
+    { name: 'phone-320', viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true },
     { name: 'phone-360', viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true },
     { name: 'tablet-768', viewport: { width: 768, height: 1024 }, isMobile: false, hasTouch: false },
     { name: 'desktop-1280', viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false }
@@ -213,20 +214,15 @@ async function runViewport(chromium, fixture, device) {
                 })
             };
         });
-        const narrow = device.viewport.width <= 480;
         for (const [id, box] of Object.entries(row.boxes)) {
-            // On a narrow phone the microphone and send share one slot: one of them is always there.
-            if (narrow && (id === 'chatVoiceBtn' || id === 'chatSendBtn')) continue;
+            // The microphone and send share one slot: one of them is always there.
+            if (id === 'chatVoiceBtn' || id === 'chatSendBtn') continue;
             assert.ok(box && box.width > 0, `${label}: ${id} is visible`);
         }
-        if (narrow) {
-            assert.ok(row.voiceShown && !row.sendShown, `${label}: empty box shows the microphone, not send`);
-        } else {
-            assert.ok(row.voiceShown && row.sendShown, `${label}: microphone and send are both visible`);
-        }
+        assert.ok(row.voiceShown && !row.sendShown, `${label}: empty box shows the microphone, not send`);
         const mid = box => (box.top + box.bottom) / 2;
         const textareaMid = mid(row.boxes.chatInput);
-        for (const id of ['chatPlusBtn', 'chatFileBtn', 'chatEmojiToggle', narrow ? 'chatVoiceBtn' : 'chatSendBtn']) {
+        for (const id of ['chatPlusBtn', 'chatFileBtn', 'chatEmojiToggle', 'chatVoiceBtn']) {
             assert.ok(Math.abs(mid(row.boxes[id]) - textareaMid) < 30, `${label}: ${id} sits on the same row as the text box`);
             assert.ok(row.boxes[id].right <= row.innerW + 0.5, `${label}: ${id} is inside the window`);
         }
@@ -297,7 +293,7 @@ async function runViewport(chromium, fixture, device) {
             send: !!document.getElementById('chatSendBtn').getClientRects().length
         }));
         assert.equal(typed.send, true, `${label}: send is visible once there is text`);
-        if (narrow) assert.equal(typed.voice, false, `${label}: the microphone makes room for send`);
+        assert.equal(typed.voice, false, `${label}: the microphone makes room for send`);
         await openList();
         await secondItem.click();
         await page.waitForFunction(() => document.getElementById('chatInput').value === 'draft in the second chat');

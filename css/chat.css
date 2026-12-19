@@ -1202,17 +1202,15 @@ body.dark-mode .chat-bubble-username.role-cashier {
     }
 }
 
-/* Narrow phones: the microphone and send share one slot (like in Telegram). The microphone shows while
+/* The microphone and send share one slot (like in Telegram). The microphone shows while
    the box is empty, send shows once there is text or a pending attachment. Touch targets stay 44px. */
-@media (max-width:480px), (max-height:500px) {
-    .chat-input-area:not(:has(#chatFilePreview:not([style*="none"]))) .chat-input-row:has(#chatInput:placeholder-shown) .chat-send-btn {
-        display: none;
-    }
+.chat-input-area:not(:has(#chatFilePreview:not([style*="none"]))) .chat-input-row:has(#chatInput:placeholder-shown) .chat-send-btn {
+    display: none;
+}
 
-    .chat-input-row:has(#chatInput:not(:placeholder-shown)) .chat-voice-btn,
-    .chat-input-area:has(#chatFilePreview:not([style*="none"])) .chat-voice-btn {
-        display: none;
-    }
+.chat-input-row:has(#chatInput:not(:placeholder-shown)) .chat-voice-btn,
+.chat-input-area:has(#chatFilePreview:not([style*="none"])) .chat-voice-btn {
+    display: none;
 }
 
 @media (max-width:380px) {

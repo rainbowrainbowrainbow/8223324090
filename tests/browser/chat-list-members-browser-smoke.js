@@ -309,6 +309,7 @@ async function checkMembersAndArchive(page, state, name) {
     await page.waitForSelector('#chatAddMemberOverlay', { state: 'hidden' });
     assert.deepEqual(state.added.map(([, userId]) => userId), [21, 22, 23, 24, 25, 26, 27, 28, 29]);
 
+    await page.waitForFunction(() => document.getElementById('chatHeaderDesc').textContent.startsWith('11 '));
     await page.locator('#_infoPanelArchiveHint').scrollIntoViewIfNeeded();
     await shot(page, `${ENGINE}-${name}-archive-button`);
     await page.click('#_infoPanelArchive');

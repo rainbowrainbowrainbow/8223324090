@@ -2480,7 +2480,10 @@
                 _addMemberSubmit.textContent = 'Додаємо ' + done + ' з ' + total;
             });
             _addMemberOverlay.style.display = 'none';
-            if (_currentChannel && String(_currentChannel.id) === String(channel.id)) _renderInfoPanel();
+            if (_currentChannel && String(_currentChannel.id) === String(channel.id)) {
+                _renderInfoPanel();
+                _renderChatHeader(_currentChannel);
+            }
         });
     }
 

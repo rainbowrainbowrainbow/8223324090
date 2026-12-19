@@ -5041,6 +5041,7 @@
 
         // Close active info/guardian surface on channel switch.
         _closeAllChatPanels();
+        _dropMuteOverlay();
 
         // Set mute button state from channel data
         _paintMuteState(!!channel.muted);
@@ -8045,14 +8046,19 @@
         }
     }
 
+    /** The notice and its timer belong to one chat: its end must not unlock the field of another. */
+    function _dropMuteOverlay() {
+        clearInterval(_muteTimerInterval);
+        _muteTimerInterval = null;
+        var overlay = document.getElementById('chatMuteOverlay');
+        if (overlay) overlay.remove();
+    }
+
     function _showMuteCountdown(mutedUntil, reason) {
         var chatMain = document.querySelector('.chat-main');
         if (!chatMain) return;
 
-        // Clear previous
-        if (_muteTimerInterval) clearInterval(_muteTimerInterval);
-        var old = document.getElementById('chatMuteOverlay');
-        if (old) old.remove();
+        _dropMuteOverlay();
 
         var endTime = new Date(mutedUntil).getTime();
         var totalDuration = endTime - Date.now();

@@ -149,7 +149,7 @@ async function installRoutes(context, baseUrl, state) {
         if (url.pathname === '/api/chat/users') return json(route, CHAT_USERS);
         const messages = url.pathname.match(/^\/api\/chat\/channels\/(\d+)\/messages$/);
         if (messages) return json(route, messagesFor(Number(messages[1])));
-        if (url.pathname === '/api/guardian/mutes/active') return json(route, []);
+        if (url.pathname === '/api/guardian/mutes/active') return json(route, state.mutes || []);
         if (url.pathname.startsWith('/api/chat/')) return json(route, []);
         return json(route, { success: true });
     });
@@ -308,11 +308,132 @@ async function runViewport(chromium, fixture, device) {
     }
 }
 
+const LAYOUTS = [
+    { name: 'width-1920', viewport: { width: 1920, height: 1000 } },
+    { name: 'width-1280', viewport: { width: 1280, height: 800 } },
+    { name: 'width-1024', viewport: { width: 1024, height: 768 } },
+    { name: 'width-1024-menu', viewport: { width: 1024, height: 768 }, menuOpen: true },
+    { name: 'width-1024-dark', viewport: { width: 1024, height: 768 }, dark: true },
+    { name: 'width-390', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+    { name: 'width-390-dark', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, dark: true },
+    { name: 'width-320', viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true }
+];
+
+// Package 4: every button of the message field can be pressed with the members panel open, with the
+// "turn on notifications" card shown and under a long text; a block notice stays in its own chat.
+async function runReachable(chromium, fixture, device) {
+    const browser = await chromium.launch({ headless: HEADLESS });
+    const state = { writes: [], mutes: [] };
+    const label = device.name;
+    const context = await browser.newContext({
+        serviceWorkers: 'block', locale: 'uk-UA', viewport: device.viewport, isMobile: !!device.isMobile, hasTouch: !!device.hasTouch
+    });
+    await context.addInitScript(({ user, permissions, dark, menuOpen }) => {
+        localStorage.setItem('pzp_token', 'chat-composer-fixture');
+        localStorage.setItem('pzp_access_token', 'chat-composer-fixture');
+        localStorage.setItem('pzp_current_user', JSON.stringify({ ...user, permissions }));
+        localStorage.setItem('pzp_crm_business_context', 'event_genix');
+        localStorage.setItem('pzp_dark_mode', String(dark));
+        localStorage.setItem('crm:push:banner-dismissed-at', String(Date.now())); // the check shows the card itself
+        localStorage.setItem('pzp_sidebar_collapsed', String(!menuOpen));
+    }, { user: USER, permissions: AUTH_PERMISSIONS, dark: !!device.dark, menuOpen: !!device.menuOpen });
+    await installRoutes(context, fixture.baseUrl, state);
+    const longText = 'Довгий план свята. '.repeat(90).trim();
+    await context.route(url => url.pathname === '/api/chat/channels/1/messages', route => json(route, [
+        ...messagesFor(1),
+        { ...messagesFor(1)[0], id: 1003, seq: 3, content: longText },
+        { ...messagesFor(1)[1], id: 1004, seq: 4, content: longText }
+    ]));
+    const page = await context.newPage();
+    page.setDefaultTimeout(20000);
+    const unreachable = ids => page.evaluate(list => list.filter(id => {
+        const r = document.getElementById(id).getBoundingClientRect();
+        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return !(r.width > 0 && r.right <= innerWidth + 0.5 && top && top.closest('#' + id));
+    }), ids);
+    const EMPTY = ['chatPlusBtn', 'chatFileBtn', 'chatEmojiToggle', 'chatInput', 'chatVoiceBtn'];
+    const TYPED = ['chatPlusBtn', 'chatFileBtn', 'chatEmojiToggle', 'chatInput', 'chatSendBtn'];
+    const wide = device.viewport.width > 768;
+    const failures = [];
+    const check = (value, message) => { if (!value) failures.push(message); };
+    try {
+        await page.goto(`${fixture.baseUrl}/chat`, { waitUntil: 'domcontentloaded' });
+        await page.waitForSelector('#chatInput:not([disabled])');
+        await page.waitForSelector('.chat-message');
+        await page.evaluate(() => window.CrmPush.showHint({
+            id: 'push', text: 'Увімкніть сповіщення, щоб не пропускати повідомлення і нові задачі.', actionLabel: 'Увімкнути'
+        }));
+        await page.waitForSelector('.pwa-hint');
+        await page.waitForTimeout(400);
+        await shot(page, `${label}-5-hint`);
+        let bad = await unreachable(EMPTY);
+        check(!bad.length, `the notification card covers ${bad}`);
+        const hint = await page.$eval('.pwa-hint', el => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
+        check(hint, 'the notification card fits in the window');
+        await page.locator('.pwa-hint__btn', { hasText: 'Не зараз' }).click();
+
+        assert.equal(await page.locator('.chat-message .chat-long-toggle, .chat-message [aria-expanded="false"]').count() > 0, true, `${label}: long messages are collapsed`);
+        await shot(page, `${label}-6-collapsed`);
+        await page.fill('#chatInput', longText);
+        await page.waitForSelector('#chatLongRow:not([hidden])');
+        bad = await unreachable(TYPED);
+        check(!bad.length, `with a long text: ${bad}`);
+        await shot(page, `${label}-7-long-text`);
+        await page.fill('#chatInput', 'а'.repeat(4100));
+        await page.waitForFunction(() => document.getElementById('chatLongError').textContent.trim());
+        await shot(page, `${label}-8-over-limit`);
+        await page.fill('#chatInput', 'Готово');
+
+        if (wide) {
+            await page.click('#chatInfoBtn');
+            await page.waitForSelector('#chatInfoPanel.open');
+            await page.waitForTimeout(400);
+            await shot(page, `${label}-9-members`);
+            bad = await unreachable(TYPED);
+            check(!bad.length, `with the members panel: ${bad}`);
+            const sizes = await page.evaluate(() => {
+                const width = selector => document.querySelector(selector).getBoundingClientRect();
+                const main = width('.chat-main');
+                return ['.chat-header', '.chat-input-area'].filter(selector => width(selector).right > main.right + 0.5 || width(selector).width > main.width + 0.5);
+            });
+            check(await page.$eval('#chatInput', el => el.getBoundingClientRect().width) >= 180, 'no room to type beside the members panel');
+            check(!sizes.length, `wider than the conversation: ${sizes}`);
+            await page.click('#chatInfoPanelClose');
+        }
+
+        // Blocked in the first chat only.
+        state.mutes = [{ userId: USER.id, channelId: 1, mutedUntil: new Date(Date.now() + 600000).toISOString(), reason: 'Тест' }];
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.waitForSelector('#chatMuteOverlay');
+        if (await page.locator('#chatToggleSidebar').isVisible()) {
+            await page.click('#chatToggleSidebar');
+            await page.waitForTimeout(450);
+        }
+        await page.locator('#chatChannelsList .chat-channel-item').nth(1).click();
+        await page.waitForSelector('#chatMessages [data-message-id="2002"]');
+        await page.waitForTimeout(500);
+        check(await page.locator('#chatMuteOverlay').count() === 0, 'the block notice of one chat stays over another');
+        check(await page.isEnabled('#chatInput'), 'the other chat can be written to');
+        assert.deepEqual(failures, [], `${label}: ${failures.join('; ')}`);
+        console.log(`${label}: buttons reachable beside panels and cards, long text, block notice - ok`);
+    } finally {
+        await context.close().catch(() => {});
+        await browser.close().catch(() => {});
+    }
+}
+
 async function main() {
     const { chromium } = requirePlaywright();
     const fixture = await createStaticServer();
     try {
-        for (const device of VIEWPORTS) await runViewport(chromium, fixture, device);
+        let failed = false;
+        const only = process.env.CHAT_COMPOSER_ONLY; // one layout name for a quick local run
+        for (const device of VIEWPORTS) if (!only) await runViewport(chromium, fixture, device);
+        for (const device of LAYOUTS) {
+            if (only && !device.name.startsWith(only)) continue;
+            await runReachable(chromium, fixture, device).catch(error => { failed = true; console.error(error.message); });
+        }
+        if (failed) process.exitCode = 1;
     } finally {
         await new Promise(resolve => fixture.server.close(resolve));
     }

@@ -6678,4 +6678,33 @@ body.dark-mode .chat-long-row.is-over :is(.chat-long-counter, .chat-long-error) 
         min-height: 44px;
     }
 }
+
+/* The "turn on notifications" card of js/push-client.js: below the headers, clear of the message field. */
+.pwa-hint-slot {
+    top: calc(var(--chat-header-height) + 118px);
+    bottom: auto;
+}
+
+@media (max-width:768px) {
+    .pwa-hint-slot {
+        top: calc(var(--chat-header-height) + 60px);
+    }
+}
+
+/* A side panel on a narrow desktop: the list of chats gives its place, or the field shrinks to one letter. */
+@media (min-width:769px) and (max-width:1199px) {
+    .chat-layout:has(.chat-info-panel.open) {
+        grid-template-columns: 0 minmax(0, 1fr) auto;
+    }
+
+    .chat-layout:has(.chat-info-panel.open) .chat-sidebar {
+        visibility: hidden;
+    }
+}
+
+/* Blocked in one chat: the header stays usable, on a phone it holds the only way to the other chats. */
+.chat-header:has(~ .chat-mute-overlay) {
+    position: relative;
+    z-index: 61;
+}
 /* ==== end of stream C ==== */

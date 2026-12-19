@@ -11,7 +11,7 @@ const uiSource = fs.readFileSync(path.join(ROOT, 'js/ui.js'), 'utf8');
 const guardianSource = fs.readFileSync(path.join(ROOT, 'services/guardian.js'), 'utf8');
 const chatRouteSource = fs.readFileSync(path.join(ROOT, 'routes/chat.js'), 'utf8');
 
-function loadHooks() {
+function loadHooks(extraHtml = '') {
     const dom = new JSDOM(
         '<!doctype html><html><body>' +
             '<div id="mainApp"></div>' +
@@ -22,7 +22,7 @@ function loadHooks() {
             '<button id="guardianDigestClose" type="button"></button>' +
             '<button id="guardianDigestPrev" type="button"></button>' +
             '<button id="guardianDigestNext" type="button"></button>' +
-        '</body></html>',
+        extraHtml + '</body></html>',
         {
         url: 'https://event-genix.test/chat.html',
         runScripts: 'outside-only',
@@ -245,6 +245,78 @@ describe('chat render safety helpers', () => {
             assert.equal(messageEl.querySelector('.chat-file-name')?.textContent, 'payload <script>alert(4)</script>.pdf');
             assert.equal(messageEl.querySelector('.chat-link-preview-title')?.textContent, '<script>alert(5)</script>');
             assert.equal(messageEl.querySelector('.chat-link-preview-desc')?.textContent, '<img src=x onerror=alert(6)>');
+        } finally {
+            dom.window.close();
+        }
+    });
+});
+
+// Old rows may hold anything, whatever the server accepts now: the page shows it as text.
+describe('chat shows stored values as text', () => {
+    const EVIL = '"><img src=x onerror=alert(1)>';
+
+    function assertTextOnly(root) {
+        assertNoExecutableNodes(root);
+        assert.equal(root.querySelector('img[src="x"]'), null);
+        root.querySelectorAll('*').forEach((el) => {
+            for (const attr of el.attributes) {
+                if (/^on/i.test(attr.name)) assert.doesNotMatch(attr.value, /alert/, el.outerHTML);
+            }
+        });
+    }
+
+    it('in reactions, message ids, guardian buttons, names, quotes and files', () => {
+        const { dom, hooks } = loadHooks();
+        try {
+            const el = hooks.createMessageEl({
+                id: 5, seq: 5, userId: EVIL, username: EVIL, displayName: EVIL, role: EVIL,
+                content: EVIL, createdAt: '2026-12-17T09:00:00.000Z',
+                replyTo: 4, replyContent: EVIL, replyUsername: EVIL,
+                reactions: [{ emoji: EVIL, userId: 1, username: EVIL }, { emoji: '__proto__', userId: 1, username: 'a' }],
+                metadata: {
+                    forwarded: { fromUser: EVIL, fromChannel: EVIL },
+                    linkPreview: { url: 'https://example.test/', title: EVIL, siteName: EVIL, description: EVIL },
+                    file: { name: EVIL + '.webm', url: '/api/chat/uploads/x' }
+                }
+            }, false);
+            assertTextOnly(el);
+            const chips = el.querySelectorAll('.chat-reaction-chip');
+            assert.equal(chips.length, 2);
+            assert.equal(chips[0].dataset.emoji, EVIL);
+            assert.ok(chips[0].textContent.startsWith(EVIL));
+            assert.equal(el.querySelector('.chat-online-dot').dataset.userId, EVIL);
+        } finally {
+            dom.window.close();
+        }
+    });
+
+    it('in the typing line', () => {
+        const { dom, hooks } = loadHooks();
+        try {
+            dom.window.document.body.insertAdjacentHTML('beforeend', '<div id="chatTyping"></div>');
+            hooks.reliableSend.setSession(1, { id: 7, name: 'A', type: 'public' });
+            hooks.receive.handleChatEvent({ eventType: 'chat:typing', payload: { channelId: 7, userId: 2, username: EVIL } });
+            const line = dom.window.document.getElementById('chatTyping');
+            assertTextOnly(line);
+            assert.ok(line.textContent.includes(EVIL));
+        } finally {
+            dom.window.close();
+        }
+    });
+
+    it('in a person profile, and only a hex colour reaches the style', async () => {
+        const { dom, hooks } = loadHooks('<div id="chatInfoPanel"><h3 id="chatInfoPanelTitle"></h3><div id="chatInfoPanelBody"></div></div>');
+        try {
+            dom.window.fetch = async () => new Response(JSON.stringify({
+                id: 9, username: EVIL, displayName: EVIL, role: EVIL, department: EVIL, position: EVIL, phone: EVIL, telegram: EVIL,
+                avatarColor: 'red" onclick="alert(1)', joinedAt: '2026-01-01T00:00:00.000Z'
+            }), { status: 200, headers: { 'content-type': 'application/json' } });
+            await hooks.showUserProfile(9);
+            const body = dom.window.document.getElementById('chatInfoPanelBody');
+            assertTextOnly(body);
+            assert.equal(body.querySelector('[data-tasks-user]').dataset.tasksUser, EVIL);
+            assert.equal(body.querySelector('.chat-profile-avatar').getAttribute('style'), null);
+            assert.equal(body.querySelector('.chat-profile-avatar').getAttribute('onclick'), null);
         } finally {
             dom.window.close();
         }

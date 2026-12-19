@@ -2456,8 +2456,8 @@
             var profileAvatar = renderPersonAvatar(profile.avatarUrl, profile.displayName || profile.username, {
                 fallback: isProfileGuardian ? 'М' : isProfileBot ? 'П' : ''
             });
-            var colorClass = isProfileGuardian ? 'chat-avatar-guardian' : isProfileBot ? 'chat-avatar-bot' : (profile.avatarColor ? '' : 'chat-avatar-color-' + _colorIdx(profile.id));
-            var avatarStyle = profile.avatarColor ? 'background:' + profile.avatarColor : '';
+            var avatarStyle = /^#[0-9a-f]{3,8}$/i.test(profile.avatarColor || '') ? 'background:' + profile.avatarColor : '';
+            var colorClass = isProfileGuardian ? 'chat-avatar-guardian' : isProfileBot ? 'chat-avatar-bot' : (avatarStyle ? '' : 'chat-avatar-color-' + _colorIdx(profile.id));
             var roleLabel = isProfileGuardian ? 'Модерація' : isProfileBot ? 'Помічник' : _roleLabel(profile.role);
             var isOwnProfile = String(profile.id) === _currentUserId;
             var profileStatus = _chatUserStatus(profile.id);
@@ -2501,11 +2501,11 @@
                     '<div class="chat-profile-username">@' + _esc(profile.username) + '</div>' +
                     presenceHtml +
                     (profileStatus ? '<div class="chat-peer-status chat-profile-status" data-user-id="' + _esc(String(profile.id)) + '">' + _esc(profileStatus) + '</div>' : '') +
-                    '<div class="chat-profile-role-badge">' + roleLabel + '</div>' +
+                    '<div class="chat-profile-role-badge">' + _esc(roleLabel) + '</div>' +
                     '<div class="chat-profile-fields">' + fields + '</div>' +
                     '<div class="chat-profile-actions">' +
-                        '<button class="chat-profile-action-btn" data-dm-user="' + profile.id + '"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> Написати</button>' +
-                        '<button class="chat-profile-action-btn" data-tasks-user="' + profile.username + '"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg> Задачі</button>' +
+                        '<button class="chat-profile-action-btn" data-dm-user="' + _esc(String(profile.id)) + '"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> Написати</button>' +
+                        '<button class="chat-profile-action-btn" data-tasks-user="' + _esc(profile.username) + '"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg> Задачі</button>' +
                     '</div>' +
                 '</div>';
 
@@ -4245,6 +4245,7 @@
             renderFileAttachment: _renderFileAttachment,
             renderLinkPreview: _renderLinkPreview,
             createMessageEl: _createMessageEl,
+            showUserProfile: _showUserProfile,
             plainStatusText: _plainStatusText,
             recentGifs: Object.freeze({
                 setUser: function (userId) { _currentUserId = String(userId); },
@@ -5102,7 +5103,7 @@
         }
 
         // Online dot
-        var onlineDotHtml = '<span class="chat-online-dot" data-user-id="' + msg.userId + '"></span>';
+        var onlineDotHtml = '<span class="chat-online-dot" data-user-id="' + _esc(String(msg.userId)) + '"></span>';
 
         // v33.7.0: Booking preview card
         var bookingPreviewHtml = '';
@@ -5305,7 +5306,7 @@
     function _renderReactions(msg) {
         if (!msg.reactions || msg.reactions.length === 0) return '';
 
-        var groups = {};
+        var groups = Object.create(null);
         msg.reactions.forEach(function (r) {
             if (!groups[r.emoji]) groups[r.emoji] = [];
             groups[r.emoji].push(r);
@@ -5316,8 +5317,8 @@
             var count = groups[emoji].length;
             var isOwn = groups[emoji].some(function (r) { return String(r.userId) === _currentUserId; });
             var names = groups[emoji].map(function (r) { return r.username || ''; }).join(', ');
-            html += '<button class="chat-reaction-chip' + (isOwn ? ' own' : '') + '" data-emoji="' + emoji + '" title="' + _esc(names) + '">' +
-                emoji + ' <span class="chat-reaction-count">' + count + '</span></button>';
+            html += '<button class="chat-reaction-chip' + (isOwn ? ' own' : '') + '" data-emoji="' + _esc(emoji) + '" title="' + _esc(names) + '">' +
+                _esc(emoji) + ' <span class="chat-reaction-count">' + count + '</span></button>';
         }
         html += '</div>';
         return html;
@@ -5439,7 +5440,7 @@
         }
         // Voice note or another sound file: one big button, the progress line and the time under it.
         if (/\.(webm|ogg|mp3|wav|m4a)$/i.test(f.name)) {
-            var vmId = msg.id;
+            var vmId = _esc(String(msg.id));
             var vmDuration = (msg.metadata && msg.metadata.duration) ? msg.metadata.duration : ((meta.file && meta.file.duration) ? meta.file.duration : 0);
             vmDuration = Number(vmDuration) || 0;
             var vmDurStr = window.ChatVoicePlayer ? window.ChatVoicePlayer.durationLabel(vmDuration, vmId) : 'Голосове';
@@ -5512,8 +5513,8 @@
         var html = '<div class="guardian-action-buttons">';
         meta.actions.forEach(function (act) {
             html += '<button class="guardian-action-btn" data-guardian-action="' + _esc(act.action) + '"' +
-                (act.channelId ? ' data-channel="' + act.channelId + '"' : '') +
-                (act.userId ? ' data-user="' + act.userId + '"' : '') +
+                (act.channelId ? ' data-channel="' + _esc(String(act.channelId)) + '"' : '') +
+                (act.userId ? ' data-user="' + _esc(String(act.userId)) + '"' : '') +
                 (act.username ? ' data-username="' + _esc(act.username) + '"' : '') +
                 (act.actionToken ? ' data-action-token="' + _esc(act.actionToken) + '"' : '') +
                 '>' + _esc(act.label) + '</button>';
@@ -6054,7 +6055,9 @@
     async function _toggleReaction(messageId, emoji) {
         try {
             var msgEl = document.querySelector('[data-message-id="' + messageId + '"]');
-            var existingChip = msgEl ? msgEl.querySelector('.chat-reaction-chip.own[data-emoji="' + emoji + '"]') : null;
+            var existingChip = msgEl && Array.from(msgEl.querySelectorAll('.chat-reaction-chip.own')).some(function (chip) {
+                return chip.dataset.emoji === emoji;
+            });
 
             if (existingChip) {
                 await _api('DELETE', '/messages/' + messageId + '/reactions/' + encodeURIComponent(emoji));
@@ -7557,7 +7560,7 @@
 
         // Wave animation instead of dots
         var waveHtml = '<span class="chat-typing-wave"><span></span><span></span><span></span><span></span><span></span></span>';
-        el.innerHTML = '<span class="chat-typing-text' + extraClass + '"><span class="chat-typing-avatar">' + avatarHtml + '</span> ' + text + ' ' + waveHtml + '</span>';
+        el.innerHTML = '<span class="chat-typing-text' + extraClass + '"><span class="chat-typing-avatar">' + avatarHtml + '</span> ' + _esc(text) + ' ' + waveHtml + '</span>';
     }
 
     function _onReadReceipt(payload) {

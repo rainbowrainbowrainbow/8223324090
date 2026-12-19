@@ -6637,4 +6637,33 @@ body.dark-mode .chat-forward-item[aria-pressed="true"] {
 #chatForwardOverlay .chat-modal-actions { flex-shrink: 0; }
 #chatForwardOverlay .chat-modal-btn { min-height: 44px; }
 #chatForwardSend:disabled { opacity: .5; cursor: default; }
+
+/* Who is quoted: photo, «Сергій К.» and a small job title. */
+.chat-reply-block { display: flex; align-items: center; gap: 8px; }
+.chat-reply-block-body { min-width: 0; flex: 1; }
+.chat-reply-block-user,
+.chat-reply-preview-user { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-reply-block-avatar,
+.chat-reply-preview-avatar {
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    overflow: hidden;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+}
+.chat-reply-preview-avatar { width: 28px; height: 28px; }
+.chat-reply-preview-avatar:empty,
+.chat-reply-preview.is-note .chat-reply-preview-avatar { display: none; }
+.chat-reply-block-avatar img,
+.chat-reply-preview-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.chat-reply-job { margin-left: 4px; font-size: 11px; font-weight: 400; color: var(--gray-500); }
+
+/* Two read ticks lie on each other with a small shift: about the room of one. */
+.chat-read-check.read { letter-spacing: -.5em; padding-right: .5em; }
 /* ==== end of stream F ==== */

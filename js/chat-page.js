@@ -697,8 +697,8 @@
         var latest = Array.isArray(pinned) && pinned.length ? pinned[0] : null;
         var textEl = document.getElementById('chatPinnedText');
         if (latest && textEl) {
-            var author = latest.displayName || latest.username || 'користувач';
-            textEl.textContent = '@' + author + ': ' + _truncate(_pinnedItemText(latest), 120);
+            var author = _person({ id: latest.userId, username: latest.username, displayName: latest.displayName }).name || 'Користувач';
+            textEl.textContent = author + ': ' + _truncate(_pinnedItemText(latest), 120);
             bar.classList.add('visible');
         } else {
             bar.classList.remove('visible');
@@ -2398,7 +2398,7 @@
                 '<div class="chat-dm-user-item-avatar ' + colorClass + '">' + renderPersonAvatar(u.avatarUrl, u.displayName || u.username) + '</div>' +
                 '<div class="chat-dm-user-item-info">' +
                     '<div class="chat-dm-user-item-name">' + _esc(u.displayName || u.username) + '</div>' +
-                    '<div class="chat-dm-user-item-role">@' + _esc(u.username) + ' · ' + _esc(_roleLabel(u.role)) + '</div>' +
+                    '<div class="chat-dm-user-item-role">' + _esc(u.position || _roleLabel(u.role)) + '</div>' +
                 '</div>';
             item.addEventListener('click', function () {
                 _startDm(u.id);
@@ -2455,6 +2455,40 @@
         document.querySelectorAll('#chatStatusPicker [role="menuitemradio"]').forEach(function (option) {
             option.setAttribute('aria-checked', String(option.textContent.trim() === status));
         });
+    }
+
+    // How a person is shown where there is no room for the full name: «Сергій К.», the job title
+    // and the photo. A login is only the last resort. `who`: { id, username, displayName, ... }.
+    function _person(who) {
+        var ref = who || {};
+        var login = String(ref.username || '').toLowerCase();
+        var user = _chatUsers.find(function (u) {
+            return ref.id != null ? String(u.id) === String(ref.id)
+                : (login && String(u.username || '').toLowerCase() === login) || (ref.displayName && u.displayName === ref.displayName);
+        }) || {};
+        login = login || String(user.username || '').toLowerCase();
+        var bot = login === 'guardian' ? 'Модерація' : login === 'openclaw' ? 'Помічник' : '';
+        var known = user.role === 'admin' || user.role === 'manager' || user.role === 'animator';
+        return {
+            id: ref.id != null ? ref.id : user.id,
+            name: bot || ref.shortName || user.shortName ||
+                ChatUiHelpers.shortPersonName(user.displayName || ref.displayName || ref.username || user.username),
+            job: bot ? '' : ref.position || user.position || (known ? _roleLabel(user.role) : ''),
+            avatarUrl: ref.avatarUrl || user.avatarUrl || null
+        };
+    }
+
+    // «@Сергій К.» for a login in a text; empty when nobody has such a login.
+    function _mentionName(login) {
+        var lower = String(login).toLowerCase();
+        var known = _chatUsers.some(function (u) { return String(u.username || '').toLowerCase() === lower; });
+        return known ? _person({ username: login }).name : '';
+    }
+
+    function _mentionNameHtml(login) { return _esc(_mentionName(login)); }
+
+    function _personNameHtml(person, jobClass) {
+        return _esc(person.name) + (person.job ? ' <span class="' + jobClass + '">' + _esc(person.job) + '</span>' : '');
     }
 
     function _roleLabel(role) {
@@ -2669,7 +2703,6 @@
                         avatarEditBtn +
                     '</div>' +
                     '<div class="chat-profile-name">' + _esc(profile.displayName) + '</div>' +
-                    '<div class="chat-profile-username">@' + _esc(profile.username) + '</div>' +
                     presenceHtml +
                     (profileStatus ? '<div class="chat-peer-status chat-profile-status" data-user-id="' + _esc(String(profile.id)) + '">' + _esc(profileStatus) + '</div>' : '') +
                     '<div class="chat-profile-role-badge">' + _esc(roleLabel) + '</div>' +
@@ -2764,8 +2797,8 @@
     }
 
     function _pinnedItemText(msg) {
-        var text = _clean(String(msg.content || '')).trim();
-        if (text) return _truncate(text, 100);
+        var text = _quoteText(String(msg.content || ''), 100).trim();
+        if (text) return text;
         var file = msg.metadata && msg.metadata.file;
         if (file && file.name) return '\uD83D\uDCCE ' + file.name;
         return 'Повідомлення без тексту';
@@ -3178,7 +3211,7 @@
                 case 'copy':
                     if (_contextMsg) {
                         var contentEl = _contextMsg.el.querySelector('.chat-bubble-content');
-                        var text = contentEl ? contentEl.textContent.trim() : '';
+                        var text = _plainMessageText(_contextMsg.el, contentEl).trim();
                         if (text) {
                             navigator.clipboard.writeText(text).then(function() {
                                 if (typeof showNotification === 'function') showNotification('Скопійовано', 'success');
@@ -3245,14 +3278,22 @@
     }
 
     function _startReplyFromContext() {
-        if (!_contextMsg) return;
-        var contentEl = _contextMsg.el.querySelector('.chat-bubble-content');
-        var usernameEl = _contextMsg.el.querySelector('.chat-bubble-username');
+        if (_contextMsg) _replyToBubble(_contextMsg.el);
+    }
+
+    // The menu and the swipe answer a message through here. A deleted message has nothing to answer.
+    function _replyToBubble(el) {
+        if (!el.dataset.messageId || el.classList.contains('is-deleted')) return;
+        var contentEl = el.querySelector('.chat-bubble-content');
+        var usernameEl = el.querySelector('.chat-bubble-username');
+        var name = usernameEl ? usernameEl.textContent : '';
         _startReply({
-            id: _contextMsg.id,
-            content: contentEl ? contentEl.textContent : '',
-            displayName: usernameEl ? usernameEl.textContent : '',
-            username: usernameEl ? usernameEl.textContent : ''
+            id: el.dataset.messageId,
+            userId: el.dataset.userId,
+            // A photo or a sticker has no text block: the stored stand-in («📷 Фото») names it.
+            content: contentEl ? contentEl.textContent : (el._rawText || el.dataset.fileName || ''),
+            displayName: name,
+            username: name
         });
     }
 
@@ -3906,6 +3947,13 @@
         });
     }
 
+    // The text as it was typed: the bubble shows names for logins and has lost the line breaks.
+    // Texts of the assistant hold HTML tags, so they are taken as shown.
+    function _plainMessageText(el, contentEl) {
+        var shown = contentEl ? contentEl.textContent : '';
+        return contentEl && !el.classList.contains('bot') && !el.classList.contains('guardian') ? (el._rawText || shown) : shown;
+    }
+
     function _startEdit() {
         if (!_contextMsg || !_contextMsg.isOwn) return;
         var contentEl = _contextMsg.el.querySelector('.chat-bubble-content');
@@ -3916,7 +3964,7 @@
         _editingMsg = { id: _contextMsg.id, el: _contextMsg.el, channelId: _currentChannel ? _currentChannel.id : null, previewText: _truncate(contentEl.textContent, 80) };
         _composerShowEdit(_editingMsg);
         if (input) {
-            input.value = contentEl.textContent;
+            input.value = _plainMessageText(_contextMsg.el, contentEl);
             input.focus();
             _autoGrow(input);
         }
@@ -4027,14 +4075,23 @@
         if (rootText) rootText.innerHTML = DELETED_TEXT;
     }
 
+    function _quoteText(text, max) {
+        return _truncate(ChatUiHelpers.nameMentions(_clean(text), _mentionName), max);
+    }
+
     // The quoted message above a reply. Works for every kind of message, files included.
     function _quoteHtml(msg) {
         if (msg.deletedAt || !msg.replyTo || !(msg.replyContent || msg.replyDeleted)) return '';
+        var author = _person({
+            id: msg.replyUserId, username: msg.replyUsername, displayName: msg.replyUsername,
+            shortName: msg.replyShortName, position: msg.replyPosition, avatarUrl: msg.replyAvatarUrl
+        });
         return '<div class="chat-reply-block' + (msg.replyDeleted ? ' is-deleted' : '') + '" data-reply-to="' + _esc(String(msg.replyTo)) + '">' +
             (msg.replyDeleted
                 ? '<div class="chat-reply-block-text">Повідомлення видалено</div>'
-                : '<div class="chat-reply-block-user">' + _esc(msg.replyUsername || '') + '</div>' +
-                  '<div class="chat-reply-block-text">' + _esc(_truncate(_clean(msg.replyContent), 60)) + '</div>') +
+                : '<span class="chat-reply-block-avatar chat-avatar-color-' + _colorIdx(author.id || 0) + '">' + renderPersonAvatar(author.avatarUrl, author.name) + '</span>' +
+                  '<div class="chat-reply-block-body"><div class="chat-reply-block-user">' + _personNameHtml(author, 'chat-reply-job') + '</div>' +
+                  '<div class="chat-reply-block-text">' + _esc(_quoteText(msg.replyContent, 60)) + '</div></div>') +
             '</div>';
     }
 
@@ -4355,7 +4412,7 @@
                 '<div class="chat-info-member-avatar ' + colorClass + '"' + (avatarStyle ? ' style="' + avatarStyle + '"' : '') + '>' + memberAvatar + '</div>' +
                 '<div style="flex:1">' +
                     '<div class="chat-info-member-name">' + _esc(u.displayName || u.username) + badgeHtml + '</div>' +
-                    '<div class="chat-info-member-role">@' + _esc(u.username) + ' · ' + _esc(_roleLabel(u.role)) + '</div>' +
+                    '<div class="chat-info-member-role">' + _esc(u.position || _roleLabel(u.role)) + '</div>' +
                     '<div class="chat-peer-status chat-info-member-status">' + _esc(_chatUserStatus(u.id || u.userId)) + '</div>' +
                 '</div>' +
                 removeBtn +
@@ -4584,6 +4641,8 @@
                 pinnedListHtml: _pinnedListHtml,
                 forwardMessage: function (id) { _contextMsg = { id: id, el: _bubbleById(id) }; return _forwardFromContext(); },
                 openSaved: _openSavedPanel,
+                reply: function (id) { _replyToBubble(_bubbleById(id)); },
+                edit: function (id) { _contextMsg = { id: id, el: _bubbleById(id), isOwn: true }; _startEdit(); },
                 bookmarkMessage: function (id) { _contextMsg = { id: id, el: _bubbleById(id) }; return _bookmarkFromContext(); }
             })
         });
@@ -4859,7 +4918,7 @@
     }
 
     function _channelPreviewText(ch) {
-        var content = _clean(ch.lastMessageContent || '');
+        var content = ChatUiHelpers.nameMentions(_clean(ch.lastMessageContent || ''), _mentionName);
         var type = ch.lastMessageContentType || '';
         var text = content;
         if (type === 'gif' || /^https:\/\/media\d*\.giphy\.com\//i.test(content)) text = 'GIF';
@@ -5601,7 +5660,7 @@
         for (var emoji in groups) {
             var count = groups[emoji].length;
             var isOwn = groups[emoji].some(function (r) { return String(r.userId) === _currentUserId; });
-            var names = groups[emoji].map(function (r) { return r.username || ''; }).join(', ');
+            var names = groups[emoji].map(function (r) { return _person({ id: r.userId, username: r.username }).name; }).join(', ');
             html += '<button class="chat-reaction-chip' + (isOwn ? ' own' : '') + '" data-emoji="' + _esc(emoji) + '" title="' + _esc(names) + '">' +
                 _esc(emoji) + ' <span class="chat-reaction-count">' + count + '</span></button>';
         }
@@ -5646,7 +5705,7 @@
         safe = safe.replace(/\*(.+?)\*/g, '<em>$1</em>');
         safe = safe.replace(/~~(.+?)~~/g, '<del>$1</del>');
         safe = safe.replace(/(?:^|(?<=\n))&gt; ?(.+)/g, '<blockquote class="chat-blockquote">$1</blockquote>');
-        if (typeof ChatUiHelpers !== 'undefined') safe = ChatUiHelpers.highlightMentions(safe);
+        if (typeof ChatUiHelpers !== 'undefined') safe = ChatUiHelpers.highlightMentions(safe, _mentionNameHtml);
         safe = safe.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener" style="color:var(--primary-dark);text-decoration:underline">$1</a>');
         safe = safe.replace(/\n/g, '<br>');
         safe = safe.replace(/([\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{1F900}-\u{1F9FF}\u{1FA00}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{2702}-\u{27B0}\u{2764}\u{2728}\u{2705}\u{274C}\u{2B50}][\u{FE0F}\u{200D}]?)/gu, '<span class="chat-animated-emoji">$1</span>');
@@ -5821,7 +5880,7 @@
         safe = safe.replace(/&lt;ul&gt;/g, '<ul>').replace(/&lt;\/ul&gt;/g, '</ul>');
         safe = safe.replace(/&lt;em&gt;/g, '<em>').replace(/&lt;\/em&gt;/g, '</em>');
         // Format @mentions
-        if (typeof ChatUiHelpers !== 'undefined') safe = ChatUiHelpers.highlightMentions(safe);
+        if (typeof ChatUiHelpers !== 'undefined') safe = ChatUiHelpers.highlightMentions(safe, _mentionNameHtml);
         // Format URLs
         safe = safe.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener" style="color:var(--primary-dark);text-decoration:underline">$1</a>');
         // Newlines to <br>
@@ -6188,6 +6247,7 @@
             replyTo: opts.replyTo || null,
             replyContent: opts.replyContent || '',
             replyUsername: opts.replyUsername || '',
+            replyUserId: opts.replyUserId,
             createdAt: opts.createdAt || new Date().toISOString()
         }, !!(lastMsg && String(lastMsg.dataset.userId) === String(_currentUserId)));
         el.classList.add('is-pending', 'is-outbox');
@@ -6258,7 +6318,7 @@
     // What an outbox bubble needs to show the quote before the server answers.
     function _replyPreview(reply) {
         return reply
-            ? { replyTo: reply.id, replyContent: reply.content || '', replyUsername: reply.displayName || reply.username || '' }
+            ? { replyTo: reply.id, replyContent: reply.content || '', replyUserId: reply.userId, replyUsername: reply.displayName || reply.username || '' }
             : {};
     }
 
@@ -6273,9 +6333,15 @@
         var preview = document.getElementById('chatReplyPreview');
         if (preview) { preview.classList.remove('is-note'); preview.classList.add('visible'); }
         var replyUser = document.getElementById('chatReplyUser');
-        if (replyUser) replyUser.textContent = msg.displayName || msg.username;
+        var author = _person({ id: msg.userId, username: msg.username, displayName: msg.displayName });
+        if (replyUser) replyUser.innerHTML = _personNameHtml(author, 'chat-reply-job');
+        var replyAvatar = document.getElementById('chatReplyAvatar');
+        if (replyAvatar) {
+            replyAvatar.className = 'chat-reply-preview-avatar chat-avatar-color-' + _colorIdx(author.id || 0);
+            replyAvatar.innerHTML = renderPersonAvatar(author.avatarUrl, author.name);
+        }
         var replyContent = document.getElementById('chatReplyContent');
-        if (replyContent) replyContent.textContent = _truncate(_clean(msg.content), 100);
+        if (replyContent) replyContent.textContent = _quoteText(msg.content, 100);
     }
 
     function _cancelReply() {
@@ -7620,7 +7686,7 @@
                 '<div class="chat-mention-item-avatar ' + avatarColor + '">' + renderPersonAvatar(u.avatarUrl, u.displayName || u.username) + '</div>' +
                 '<div>' +
                     '<div class="chat-mention-item-name">' + _esc(u.displayName || u.username) + '</div>' +
-                    '<div class="chat-mention-item-role">@' + _esc(u.username) + '</div>' +
+                    '<div class="chat-mention-item-role">' + _esc(u.position || _roleLabel(u.role)) + '</div>' +
                 '</div>';
             item.addEventListener('click', function () {
                 _insertMention(u.username);
@@ -7843,7 +7909,7 @@
                 avatarHtml += '<span class="chat-typing-mini-avatar ' + colorClass + '">'
                     + renderPersonAvatar(user.avatarUrl, user.displayName || user.username) + '</span>';
             }
-            return n;
+            return _person({ username: n }).name;
         });
         var text = displayNames.length === 1
             ? displayNames[0] + ' пише'
@@ -9278,18 +9344,7 @@
             if (swiping) {
                 var icon = currentEl.querySelector('.chat-swipe-reply-icon');
                 if (icon && icon.classList.contains('ready')) {
-                    var msgId = currentEl.dataset.messageId;
-                    // Find message data and trigger reply
-                    var usernameEl = currentEl.querySelector('.chat-bubble-username');
-                    var contentEl = currentEl.querySelector('.chat-bubble-content');
-                    if (msgId && contentEl) {
-                        _startReply({
-                            id: msgId,
-                            displayName: usernameEl ? usernameEl.textContent : '',
-                            username: usernameEl ? usernameEl.textContent : '',
-                            content: contentEl.textContent
-                        });
-                    }
+                    _replyToBubble(currentEl);
                 }
                 currentEl.classList.remove('swiping');
                 currentEl.style.transform = '';

@@ -11,7 +11,7 @@ const { JSDOM } = require('jsdom');
 
 const ROOT = path.join(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
-const SOURCES = ['js/ui.js', 'js/chat-outbox.js', 'js/chat-history-cache.js', 'js/chat-page.js'].map((file) => [file, read(file)]);
+const SOURCES = ['js/ui.js', 'js/chat-outbox.js', 'js/chat-history-cache.js', 'js/chat-ui-helpers.js', 'js/chat-page.js'].map((file) => [file, read(file)]);
 // The real page markup, without its scripts: labels and fields are checked as people see them.
 const PAGE = read('chat.html').replace(/<script\b[\s\S]*?<\/script>/g, '');
 const ME = 5;

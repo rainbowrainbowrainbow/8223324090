@@ -157,7 +157,7 @@ describe('catalog media picker hooks', () => {
     });
 
     it('forwards a catalog sticker by id and keeps the message list preview readable', () => {
-        assert.match(page, /catalogMediaId: _contextMsg\.el\.dataset\.catalogMedia/);
+        assert.match(page, /catalogMediaId: msgEl\.dataset\.catalogMedia/);
         assert.match(page, /\^Стікер «/);
     });
 });

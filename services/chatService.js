@@ -10,7 +10,7 @@ const {
     storeChatUploadBlob
 } = require('./chatUploadStorage');
 const { isListedChatChannel } = require('./chatListing');
-const { mentionedLogins } = require('../js/chat-ui-helpers');
+const { mentionedLogins, shortPersonName } = require('../js/chat-ui-helpers');
 
 const log = createLogger('Chat');
 
@@ -29,13 +29,38 @@ function invalidateChannelsCache() {
     // Preserve the producer hook; channel lists no longer cache authorization or content.
 }
 
+// The staff card behind an account: the job title, and the name parts when the card keeps them.
+function staffCardJoin(user, card) {
+    return `LEFT JOIN LATERAL (
+            SELECT s.position,
+                   CASE WHEN s.name = s.family_name || ' ' || s.given_name THEN s.given_name END AS given_name,
+                   CASE WHEN s.name = s.family_name || ' ' || s.given_name THEN s.family_name END AS family_name
+            FROM employee_profiles ep
+            JOIN staff s ON s.id = ep.staff_id AND s.is_active IS TRUE
+            WHERE ep.user_id = ${user}.id AND ep.is_active IS TRUE
+            ORDER BY ep.id LIMIT 1
+        ) ${card} ON true`;
+}
+
+function shortName(name, givenName, familyName) {
+    return shortPersonName(name, { givenName, familyName });
+}
+
 // The quoted message of a reply. A deleted original is still found, so the reply can say
 // so, but its text and author never leave the database.
 const REPLY_FIELDS = `CASE WHEN rm.deleted_at IS NULL THEN rm.content END AS reply_content,
             CASE WHEN rm.deleted_at IS NULL THEN ru.username END AS reply_username,
+            CASE WHEN rm.deleted_at IS NULL THEN ru.id END AS reply_user_id,
+            CASE WHEN rm.deleted_at IS NULL THEN ru.name END AS reply_name,
+            CASE WHEN rm.deleted_at IS NULL THEN rs.given_name END AS reply_given_name,
+            CASE WHEN rm.deleted_at IS NULL THEN rs.family_name END AS reply_family_name,
+            CASE WHEN rm.deleted_at IS NULL THEN rs.position END AS reply_position,
+            CASE WHEN rm.deleted_at IS NULL THEN
+                (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = ru.username) END AS reply_avatar_url,
             (rm.deleted_at IS NOT NULL) AS reply_deleted`;
 const REPLY_JOIN = `LEFT JOIN chat_messages rm ON rm.id = cm.reply_to AND rm.channel_id = cm.channel_id AND rm.is_scheduled IS DISTINCT FROM TRUE
-        LEFT JOIN users ru ON ru.id = rm.user_id`;
+        LEFT JOIN users ru ON ru.id = rm.user_id
+        ${staffCardJoin('ru', 'rs')}`;
 
 // snake_case → camelCase for API responses. A deleted message keeps its place, not its content.
 function mapMessageRow(row) {
@@ -51,6 +76,11 @@ function mapMessageRow(row) {
         replyTo: row.reply_to || null,
         replyContent: quoteHidden ? null : row.reply_content || null,
         replyUsername: quoteHidden ? null : row.reply_username || null,
+        replyUserId: quoteHidden ? null : row.reply_user_id || null,
+        replyShortName: quoteHidden ? null
+            : shortName(row.reply_name || row.reply_username, row.reply_given_name, row.reply_family_name) || null,
+        replyPosition: quoteHidden ? null : row.reply_position || null,
+        replyAvatarUrl: quoteHidden ? null : row.reply_avatar_url || null,
         replyDeleted,
         isBot: row.is_bot || false,
         contentType: row.content_type || 'text',
@@ -827,17 +857,21 @@ async function ensureDefaultMemberships(userId) {
 async function getChatUsers() {
     const result = await pool.query(
         `SELECT u.id, u.username, u.name AS display_name, u.role, p.avatar_url,
+                card.position, card.given_name, card.family_name,
                 CASE WHEN chat_status_until IS NOT NULL AND chat_status_until < NOW()
                      THEN NULL ELSE chat_status END AS chat_status,
                 CASE WHEN chat_status_until IS NOT NULL AND chat_status_until < NOW()
                      THEN NULL ELSE chat_status_emoji END AS chat_status_emoji
          FROM users u LEFT JOIN user_profiles_ext p ON p.username = u.username
+         ${staffCardJoin('u', 'card')}
          WHERE u.is_active = true ORDER BY u.username`
     );
     return result.rows.map(r => ({
         id: r.id,
         username: r.username,
         displayName: r.display_name || r.username,
+        shortName: shortName(r.display_name || r.username, r.given_name, r.family_name),
+        position: r.position || null,
         role: r.role,
         avatarUrl: r.avatar_url || null,
         chatStatus: r.chat_status || null,
@@ -1163,10 +1197,11 @@ async function setChannelPinned(channelId, userId, pinned) {
  */
 async function getChannelMembers(channelId) {
     const result = await pool.query(`
-        SELECT u.id, u.username, u.name AS display_name, u.role, m.joined_at, m.muted, p.avatar_url
+        SELECT u.id, u.username, u.name AS display_name, u.role, m.joined_at, m.muted, p.avatar_url, card.position
         FROM chat_channel_members m
         JOIN users u ON u.id = m.user_id
         LEFT JOIN user_profiles_ext p ON p.username = u.username
+        ${staffCardJoin('u', 'card')}
         WHERE m.channel_id = $1 AND u.is_active = true
         ORDER BY u.username
     `, [channelId]);
@@ -1175,6 +1210,7 @@ async function getChannelMembers(channelId) {
         username: r.username,
         displayName: r.display_name || r.username,
         role: r.role,
+        position: r.position || null,
         avatarUrl: r.avatar_url || null,
         joinedAt: r.joined_at,
         muted: r.muted

@@ -52,6 +52,26 @@ test('thread replies stay out of the feed and are read with it; saved messages a
             ok(await api(root, 'DELETE', `/api/chat/bookmarks/${saved.id}`));
             assert.deepEqual(ok(await api(root, 'GET', '/api/chat/bookmarks')), []);
         });
+
+        await t.test('a quote and the list of people carry the name and the job title of the staff card', async () => {
+            await db.query("UPDATE staff SET name = 'Коваль Сергій', family_name = 'Коваль', given_name = 'Сергій', position = 'Синтетична посада' WHERE id = $1", [member.staffId]);
+            const answer = ok(await api(root, 'POST', `${CHAT}/${id.channel}/messages`, { content: 'ANSWER', replyTo: next.id }));
+            const inFeed = ok(await api(root, 'GET', `${CHAT}/${id.channel}/messages`)).find(m => m.id === answer.id);
+            for (const quoted of [answer, inFeed]) {
+                assert.equal(quoted.replyUserId, member.id);
+                assert.equal(quoted.replyUsername, member.username);
+                assert.equal(quoted.replyPosition, 'Синтетична посада');
+                assert.equal(quoted.replyShortName, 'Сергій К.');
+            }
+            const person = ok(await api(root, 'GET', '/api/chat/users')).find(u => u.id === member.id);
+            assert.equal(person.shortName, 'Сергій К.');
+            assert.equal(person.position, 'Синтетична посада');
+            const inChannel = ok(await api(root, 'GET', `${CHAT}/${id.channel}/members`)).find(u => u.id === member.id);
+            assert.equal(inChannel.position, 'Синтетична посада');
+            ok(await api(member, 'DELETE', `/api/chat/messages/${next.id}`));
+            const after = ok(await api(root, 'GET', `${CHAT}/${id.channel}/messages`)).find(m => m.id === answer.id);
+            assert.deepEqual([after.replyUserId, after.replyShortName, after.replyPosition, after.replyAvatarUrl], [null, null, null, null]);
+        });
     } finally {
         await db.end();
     }

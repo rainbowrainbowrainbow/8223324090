@@ -57,6 +57,7 @@ function loadHooks(extraHtml = '') {
 
     const context = dom.getInternalVMContext();
     vm.runInContext(uiSource, context, { filename: 'js/ui.js' });
+    vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/chat-ui-helpers.js'), 'utf8'), context, { filename: 'js/chat-ui-helpers.js' });
     vm.runInContext(chatSource, context, { filename: 'js/chat-page.js' });
 
     assert.ok(window.__chatRenderSafetyHooks, 'chat render test hooks should be exposed in test mode');
@@ -254,6 +255,8 @@ describe('chat render safety helpers', () => {
 // Old rows may hold anything, whatever the server accepts now: the page shows it as text.
 describe('chat shows stored values as text', () => {
     const EVIL = '"><img src=x onerror=alert(1)>';
+    // One word: a name of several words is shortened to «Ім'я П.» before it is shown.
+    const EVIL_NAME = '<img/src=x/onerror=alert(1)>';
 
     function assertTextOnly(root) {
         assertNoExecutableNodes(root);
@@ -295,10 +298,10 @@ describe('chat shows stored values as text', () => {
         try {
             dom.window.document.body.insertAdjacentHTML('beforeend', '<div id="chatTyping"></div>');
             hooks.reliableSend.setSession(1, { id: 7, name: 'A', type: 'public' });
-            hooks.receive.handleChatEvent({ eventType: 'chat:typing', payload: { channelId: 7, userId: 2, username: EVIL } });
+            hooks.receive.handleChatEvent({ eventType: 'chat:typing', payload: { channelId: 7, userId: 2, username: EVIL_NAME } });
             const line = dom.window.document.getElementById('chatTyping');
             assertTextOnly(line);
-            assert.ok(line.textContent.includes(EVIL));
+            assert.ok(line.textContent.includes(EVIL_NAME));
         } finally {
             dom.window.close();
         }

@@ -173,13 +173,63 @@
         return logins;
     }
 
-    /** Wraps mentions for display. The argument must already be escaped HTML. */
-    function highlightMentions(safeHtml) {
-        return String(safeHtml).replace(MENTION_RE, '<span class="chat-mention">@$1</span>');
+    /**
+     * Wraps mentions for display. The argument must already be escaped HTML.
+     * nameOf(login) gives the escaped name to show instead of the login.
+     */
+    function highlightMentions(safeHtml, nameOf) {
+        return String(safeHtml).replace(MENTION_RE, function (match, login) {
+            return '<span class="chat-mention">@' + ((nameOf && nameOf(login)) || login) + '</span>';
+        });
+    }
+
+    /** The same for one-line previews: plain text in, plain text out. */
+    function nameMentions(text, nameOf) {
+        return String(text == null ? '' : text).replace(MENTION_RE, function (match, login) {
+            return '@' + (nameOf(login) || login);
+        });
+    }
+
+    // Names are stored both ways: «Коваль Сергій» on staff cards, «Сергій Коваль» on old accounts.
+    // Where the card keeps the parts they decide; otherwise a known first name does.
+    var FIRST_NAMES = (' адам аліна аліса алла альбіна анастасія анатолій ангеліна андрій анжела анна антон антоніна аріна ' +
+        'артем артур богдан богдана борис вадим валентин валентина валерій валерія варвара василь василина вероніка ' +
+        'вікторія віктор віолетта віра віталій віталіна владислав владислава володимир вʼячеслав галина ганна георгій ' +
+        'гліб григорій данило дарина дарія дарʼя денис діана дмитро едуард ельвіра емма євген євгеній євгенія єва єгор ' +
+        'єлизавета жанна захар зінаїда зоряна зоя іван іванна ігор ілля ілона інга інна ірина каміла карина каріна ' +
+        'катерина кирило кіра кіріл клавдія костянтин крістіна ксенія лариса леонід леся лідія лілія любов людмила ' +
+        'максим маргарита марина марія марʼяна марк марко марта матвій мелана милана микита микола мирослав мирослава ' +
+        'михайло надія назар назарій наталія наталя нестор ніка ніна оксана олег олександр олександра олексій олена ' +
+        'олеся ольга орест остап павло петро поліна раїса регіна роман руслан руслана світлана святослав семен сергій ' +
+        'соломія софія станіслав станіслава степан таїсія тамара тарас тетяна тимофій тимур уляна федір христина ' +
+        'юліан юліана юлія юрій ярина ярослав ярослава яна ').replace(/[ʼ’`]/g, "'");
+    var PATRONYMIC_RE = /(?:ович|йович|івна|ївна|льович|ич)$/i;
+
+    function isFirstName(word) {
+        return FIRST_NAMES.indexOf(' ' + String(word).toLowerCase().replace(/[ʼ’`]/g, "'") + ' ') !== -1;
+    }
+
+    /** «Сергій К.»: the first name and the first letter of the family name. */
+    function shortPersonName(name, parts) {
+        var given = parts && parts.givenName && String(parts.givenName).trim();
+        var family = parts && parts.familyName && String(parts.familyName).trim();
+        if (!given || !family) {
+            var words = String(name == null ? '' : name).trim().split(/\s+/).filter(function (word) {
+                return /^[A-Za-z\u00C0-\u024F\u0400-\u04FF]/.test(word);
+            });
+            if (words.length < 2) return words[0] || String(name == null ? '' : name).trim();
+            var familyFirst = (words.length > 2 && PATRONYMIC_RE.test(words[2])) ||
+                (!isFirstName(words[0]) && (isFirstName(words[1]) || /^[\u0400-\u04FF]/.test(words[0])));
+            given = words[familyFirst ? 1 : 0];
+            family = words[familyFirst ? 0 : words.length - 1];
+        }
+        return given + ' ' + family.charAt(0).toLocaleUpperCase('uk-UA') + '.';
     }
 
     return {
         KYIV_TZ: KYIV_TZ,
+        shortPersonName: shortPersonName,
+        nameMentions: nameMentions,
         mentionedLogins: mentionedLogins,
         highlightMentions: highlightMentions,
         kyivWallToDate: kyivWallToDate,

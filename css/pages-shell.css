@@ -92,6 +92,22 @@ body.dark-mode .auth-session-recovery-overlay .page-fatal-error {
     padding: 8px 14px;
 }
 
+@media (max-width: 480px) {
+    .auth-session-update-prompt .page-fatal-error {
+        gap: 8px;
+        padding: 8px 10px;
+    }
+
+    .auth-session-update-prompt .page-fatal-error h3 {
+        font-size: 13px;
+    }
+
+    .auth-session-update-prompt .auth-session-bootstrap-actions > button {
+        padding: 8px 10px;
+        font-size: 13px;
+    }
+}
+
 body.dark-mode .auth-session-update-prompt .page-fatal-error {
     background: #172033;
     color: #f8fafc;

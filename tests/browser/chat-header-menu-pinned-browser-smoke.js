@@ -425,10 +425,11 @@ async function runViewport(chromium, fixture, device) {
         assert.equal(kyiv.iso, '2026-12-20T07:30:00.000Z', `${label}: 09:30 Kyiv in winter is 07:30 UTC regardless of the device zone`);
         assert.equal(kyiv.back, '2026-12-20T09:30', `${label}: and reads back as Kyiv wall time`);
 
-        // 7. «Перевірити сповіщення»: device facts, test push to this device, administrator block only with the capability.
+        // 7. «Перевірити сповіщення» (opened from the profile, the chat menu has no entry): device facts, test push to this device, administrator block only with the capability.
+        assert.equal(await page.locator('#chatMoreMenu').getByText(/Звук|Перевірити сповіщення|Налаштування/).count(), 0, `${label}: sound and device settings live in the profile`);
+        await page.addScriptTag({ url: '/js/push-check.js' });
         const openCheck = async () => {
-            await page.click('#chatMoreBtn');
-            await page.click('#chatMoreMenu [data-chat-more-action="push-check"]');
+            await page.evaluate(() => { window.CrmPushCheck.open(); });
             await page.waitForSelector('#pushCheckDialog[open] .push-check__row');
         };
         await openCheck();

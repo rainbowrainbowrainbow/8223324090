@@ -6420,6 +6420,39 @@ body.dark-mode .chat-gif-search {
 /* The header bell appears only while this chat is muted, crossed out; a tap turns it back on. */
 .chat-header-secondary.muted-bell {
     display: inline-flex;
+    border-color: transparent;
+    background: transparent;
+    color: inherit;
+}
+
+.chat-header-secondary.muted-bell svg {
+    opacity: 0.85;
+}
+
+/* The extra bell must not squeeze the chat name out of the smallest screens. */
+@media (max-width: 374px) {
+    .chat-header:has(.muted-bell) {
+        gap: 4px;
+        padding-inline: 4px;
+    }
+
+    /* :not(#touch-target) matches the weight of the 44px rule in responsive.css. */
+    .chat-header .chat-header-secondary.muted-bell:not(#touch-target) {
+        width: 36px;
+        min-width: 36px !important;
+    }
+
+    /* Only the arrow stays; the button keeps its full name for screen readers. */
+    .chat-header:has(.muted-bell) #chatToggleSidebar.chat-header-toggle {
+        width: 44px;
+        min-width: 44px;
+        padding: 0;
+        font-size: 0;
+    }
+
+    .chat-header:has(.muted-bell) #chatToggleSidebar > span {
+        font-size: 18px;
+    }
 }
 
 /* A phone keeps «Вийти» in the profile only. */
@@ -6432,7 +6465,7 @@ body.dark-mode .chat-gif-search {
 /* Toasts («Синхронізовано», «Немає з'єднання») go under the chat header: at the bottom they lay
    over the message field and swallowed its taps for several seconds. */
 body .toast-container {
-    top: calc(env(safe-area-inset-top, 0px) + 124px);
+    top: var(--update-prompt-top);
     bottom: auto;
 }
 
@@ -6445,8 +6478,25 @@ body .toast-container {
     pointer-events: auto;
 }
 
-/* The update notice (js/auth.js) also stays below the chat header and above the message field. */
+/* The update notice (js/auth.js) also stays below the chat header and above the message field;
+   while it is open, toasts line up under it. */
 :root {
-    --update-prompt-top: calc(env(safe-area-inset-top, 0px) + 124px);
+    --update-prompt-top: calc(env(safe-area-inset-top, 0px) + 186px);
+}
+
+@media (max-width: 768px) {
+    :root {
+        --update-prompt-top: calc(env(safe-area-inset-top, 0px) + 124px);
+    }
+}
+
+body:has(#authServiceWorkerUpdatePrompt) .toast-container {
+    top: calc(var(--update-prompt-top) + 76px);
+}
+
+@media (max-width: 374px) {
+    body:has(#authServiceWorkerUpdatePrompt) .toast-container {
+        top: calc(var(--update-prompt-top) + 112px);
+    }
 }
 /* ==== end of stream D ==== */

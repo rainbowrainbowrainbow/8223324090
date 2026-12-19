@@ -3670,6 +3670,7 @@
             }
         });
         _scheduleHistorySave();
+        _dropDeletedReply(id);
         _showMessageDeleted(_bubbleById(id));
         document.querySelectorAll('#chatMessages .chat-reply-block').forEach(function (quote) {
             if (quote.dataset.replyTo === id) quote.outerHTML = _quoteHtml({ replyTo: id, replyDeleted: true });
@@ -4844,6 +4845,7 @@
             _showingCachedHistory = false;
             _renderMessages(messages || []);
             _historyMessages = (messages || []).slice();
+            _dropReplyDeletedMeanwhile(_historyMessages);
             var unreadDivider = _chatFeatureOn('openAtFirstUnread')
                 ? _placeUnreadDivider(messages || [], openReadSeq, openUnread)
                 : null;
@@ -5994,6 +5996,21 @@
         _replyTo = null;
         var preview = document.getElementById('chatReplyPreview');
         if (preview) preview.classList.remove('visible');
+    }
+
+    // The message being answered is gone: the quote goes with a note, the typed text and file stay.
+    function _dropDeletedReply(messageId) {
+        if (!_replyTo || String(_replyTo.id) !== String(messageId)) return;
+        _cancelReply();
+        _composerSaveSoon();
+        showNotification('Повідомлення, на яке готувалась відповідь, видалено. Цитату прибрано, твій текст лишився.', 'warning');
+    }
+
+    // A draft kept its quote while the chat was closed; the loaded history knows it was deleted.
+    function _dropReplyDeletedMeanwhile(messages) {
+        messages.forEach(function (msg) {
+            if (msg.deletedAt) _dropDeletedReply(msg.id);
+        });
     }
 
     // ==========================================

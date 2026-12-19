@@ -712,7 +712,7 @@ router.post('/channels/:id/messages', async (req, res) => {
 
 // The client offers to send without the quote (or go back to the draft) on this code.
 const REPLY_UNAVAILABLE = Object.freeze({
-    error: 'Reply must reference a live message in this channel',
+    error: 'Повідомлення, на яке ти відповідаєш, видалене або недоступне. Прибери цитату й надішли ще раз.',
     code: 'reply_unavailable'
 });
 

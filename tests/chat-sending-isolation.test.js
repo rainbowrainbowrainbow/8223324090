@@ -45,6 +45,9 @@ function loadChat({ storage = {}, deferUploads = false } = {}) {
         const isSend = opts && opts.method === 'POST' && /\/messages$/.test(url);
         if (isSend) state.posts.push({ url, body });
         const reply = isSend && postReplies.shift();
+        if (!isSend && state.history && /\/channels\/7\/messages$/.test(url)) {
+            return new Response(JSON.stringify(state.history), { status: 200, headers: { 'content-type': 'application/json' } });
+        }
         const [status, payload] = reply ? reply(body) : [200, /\/(messages|pins|pinned|reads?|receipts)(\?|$)/.test(url) ? [] : {}];
         return new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } });
     };
@@ -129,6 +132,7 @@ function loadChat({ storage = {}, deferUploads = false } = {}) {
         },
         uploadReply(fn) { uploadReplies.push(fn); },
         postReply(fn) { postReplies.push(fn); },
+        history(messages) { state.history = messages; },
         entries: () => Array.from(hooks.reliableSend.entries()),
         shown: (id) => $(id) && $(id).style.display !== 'none' && !$(id).hidden
     };
@@ -449,7 +453,7 @@ describe('a file sent as a reply keeps its quote', () => {
         assert.ok(chat.$('chatReplyPreview').classList.contains('visible'));
     });
 
-    const gone = () => [400, { error: 'Reply must reference a live message in this channel', code: 'reply_unavailable' }];
+    const gone = () => [400, { error: 'Повідомлення видалене', code: 'reply_unavailable' }];
 
     it('offers to send without the quote when the original is gone, as the same operation', async () => {
         const chat = await openedIn(A);
@@ -466,6 +470,38 @@ describe('a file sent as a reply keeps its quote', () => {
         assert.equal(chat.state.posts[1].body.replyTo, null);
         assert.equal(chat.state.posts[1].body.clientMessageId, chat.state.posts[0].body.clientMessageId);
         assert.equal(chat.entries().length, 0);
+    });
+
+    const notice = /Цитату прибрано, твій текст лишився/;
+
+    it('drops the quote when its message is deleted while the answer is being typed, and sends without an error', async () => {
+        const chat = await openedIn(A);
+        chat.reply(41, 'Питання');
+        chat.$('chatInput').value = 'Моя відповідь';
+        chat.hooks.receive.handleChatEvent({ eventType: 'chat:delete', payload: { channelId: 7, messageId: 40 } });
+        assert.ok(chat.$('chatReplyPreview').classList.contains('visible'), 'another message does not touch the quote');
+        chat.hooks.receive.handleChatEvent({ eventType: 'chat:delete', payload: { channelId: 7, messageId: 41 } });
+        await chat.flush();
+        assert.ok(!chat.$('chatReplyPreview').classList.contains('visible'));
+        assert.equal(chat.$('chatInput').value, 'Моя відповідь');
+        assert.equal(chat.state.notices.filter((text) => notice.test(text)).length, 1);
+        chat.postReply((body) => [201, { id: 900, channelId: 7, userId: 5, content: body.content, clientMessageId: body.clientMessageId, createdAt: new Date().toISOString() }]);
+        await chat.click('chatSendBtn');
+        assert.equal(chat.state.posts[0].body.replyTo, null);
+        assert.equal(chat.state.posts[0].body.content, 'Моя відповідь');
+        assert.equal(chat.window.document.querySelector('#chatMessages .chat-failed-bar'), null);
+    });
+
+    it('drops the quote of a draft whose message was deleted while the chat was closed', async () => {
+        const chat = await openedIn(A);
+        chat.reply(41, 'Питання');
+        chat.$('chatInput').value = 'Моя відповідь';
+        await chat.open(B);
+        chat.history([{ id: 41, seq: 41, channelId: 7, userId: 9, content: '', deletedAt: new Date().toISOString(), createdAt: new Date().toISOString(), reactions: [] }]);
+        await chat.open(A);
+        assert.ok(!chat.$('chatReplyPreview').classList.contains('visible'));
+        assert.equal(chat.$('chatInput').value, 'Моя відповідь');
+        assert.equal(chat.state.notices.filter((text) => notice.test(text)).length, 1);
     });
 
     it('can go back to the draft, text and file included', async () => {

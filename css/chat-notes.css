@@ -1,0 +1,319 @@
+/* Chat notes tab and channel archive panel (package 3, stream H). */
+
+.chat-info-tab-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.chat-notes,
+.chat-archive {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-md);
+}
+
+.chat-notes {
+    padding: 12px;
+}
+
+.chat-notes .chat-modal-btn,
+.chat-archive .chat-modal-btn {
+    min-height: 44px;
+    text-align: center;
+}
+
+.chat-notes button:focus-visible,
+.chat-archive button:focus-visible,
+.chat-archive-btn:focus-visible {
+    outline: 2px solid var(--chat-accent);
+    outline-offset: 2px;
+}
+
+.chat-notes-add,
+.chat-archive-restore {
+    width: 100%;
+}
+
+.chat-notes [hidden],
+.chat-archive [hidden] {
+    display: none;
+}
+
+.chat-notes-cards,
+.chat-archive-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.chat-note-card,
+.chat-archive-card {
+    padding: 10px 12px;
+    border: 1px solid var(--chat-border);
+    border-radius: var(--radius-sm, 10px);
+    background: var(--chat-surface);
+    color: var(--chat-text);
+}
+
+.chat-note-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.chat-note-scope {
+    padding: 2px 8px;
+    border: 1px solid var(--chat-border);
+    border-radius: 999px;
+    color: var(--chat-text-muted);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.chat-note-scope--channel {
+    border-color: var(--chat-accent);
+    color: var(--chat-accent-strong, var(--chat-accent));
+}
+
+.chat-note-menu-wrap {
+    position: relative;
+    margin: -6px -8px -6px 0;
+}
+
+.chat-note-menu-btn {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: none;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--chat-text-muted);
+    cursor: pointer;
+}
+
+.chat-note-menu-btn:hover,
+.chat-note-menu-btn[aria-expanded="true"] {
+    background: var(--chat-surface-muted);
+    color: var(--chat-text);
+}
+
+.chat-note-menu {
+    position: absolute;
+    right: 0;
+    top: 100%;
+    z-index: 2;
+    display: grid;
+    min-width: 180px;
+    padding: var(--space-xs);
+    border: 1px solid var(--chat-border);
+    border-radius: var(--radius-md);
+    background: var(--chat-surface);
+    box-shadow: var(--shadow-md);
+}
+
+.chat-note-menu button {
+    min-height: 44px;
+    padding: 0 var(--space-md);
+    border: none;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--chat-text);
+    font: inherit;
+    font-size: var(--font-sm);
+    text-align: left;
+    cursor: pointer;
+}
+
+.chat-note-menu button:hover,
+.chat-note-menu button:focus-visible {
+    background: var(--chat-surface-muted);
+}
+
+.chat-note-menu .chat-note-menu-danger {
+    color: var(--danger, #dc2626);
+}
+
+.chat-note-text {
+    margin: 4px 0 6px;
+    font-size: 14px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.chat-note-meta {
+    color: var(--chat-text-muted);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.chat-note-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.chat-note-editor-label {
+    color: var(--chat-text);
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.chat-note-editor textarea,
+.chat-archive-search {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 10px;
+    border: 1px solid var(--chat-border);
+    border-radius: 8px;
+    background: var(--chat-surface);
+    color: var(--chat-text);
+    font: inherit;
+    font-size: 16px;
+}
+
+.chat-archive-search {
+    min-height: 44px;
+}
+
+.chat-note-editor textarea {
+    min-height: 96px;
+    resize: vertical;
+}
+
+.chat-note-editor textarea:focus-visible,
+.chat-archive-search:focus-visible,
+.chat-note-scope-option:focus-within {
+    outline: 2px solid var(--chat-accent);
+    outline-offset: 1px;
+}
+
+.chat-note-editor textarea[aria-invalid="true"] {
+    border-color: var(--danger, #dc2626);
+}
+
+.chat-note-counter {
+    color: var(--chat-text-muted);
+    font-size: 12px;
+    text-align: right;
+}
+
+.chat-note-counter:empty,
+.chat-note-error:empty {
+    display: none;
+}
+
+.chat-note-scopes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+}
+
+.chat-note-scopes legend {
+    padding: 0;
+    color: var(--chat-text-muted);
+    font-size: 12px;
+}
+
+.chat-note-scope-option {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    border-radius: 8px;
+    color: var(--chat-text);
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.chat-note-scope-option input {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--chat-accent);
+}
+
+.chat-note-error {
+    color: var(--danger, #dc2626);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.chat-note-editor-actions {
+    display: flex;
+    gap: 8px;
+}
+
+.chat-note-editor-actions .chat-modal-btn {
+    flex: 1 1 0;
+}
+
+.chat-notes-state {
+    padding: 12px 4px;
+    color: var(--chat-text-muted);
+    font-size: 14px;
+    text-align: center;
+}
+
+.chat-notes-state--error {
+    color: var(--danger, #dc2626);
+}
+
+.chat-notes-state p {
+    margin: 0 0 8px;
+}
+
+.chat-archive-name {
+    font-size: 14px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.chat-archive-desc {
+    margin: 2px 0 4px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.chat-archive-restore {
+    margin-top: 8px;
+}
+
+.chat-archive-btn {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    width: 100%;
+    min-height: 44px;
+    padding: 0 var(--space-sm);
+    border: none;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--chat-text-muted);
+    font: inherit;
+    font-size: var(--font-sm);
+    text-align: left;
+    cursor: pointer;
+}
+
+.chat-archive-btn:hover {
+    background: var(--chat-surface-muted);
+    color: var(--chat-text);
+}
+
+/* A phone has no room for a side panel next to the conversation. */
+@media (max-width: 600px) {
+    .chat-info-panel.open {
+        width: 100%;
+    }
+}

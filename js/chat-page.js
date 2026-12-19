@@ -3875,7 +3875,7 @@
         if (isAdmin && !isDm) {
             html += '<div class="chat-info-danger">' +
                 '<button class="chat-info-danger-btn" id="_infoPanelArchive">Архівувати канал</button>' +
-                '<button class="chat-info-danger-btn chat-info-danger-btn--red" id="_infoPanelDelete">Видалити канал</button>' +
+                '<button class="chat-info-danger-btn chat-info-danger-btn--red" id="_infoPanelDelete">Прибрати канал зі списку</button>' +
             '</div>';
         }
 
@@ -3959,12 +3959,13 @@
         if (archiveBtn) {
             archiveBtn.addEventListener('click', async function() {
                 if (!await confirmModal('Архівувати канал "' + _currentChannel.name + '"?', { type: 'danger' })) return;
+                _archivingChannelId = _currentChannel.id;
                 try {
                     await _api('PATCH', '/channels/' + _currentChannel.id, { isArchived: true });
                     _closeAllChatPanels();
                     _loadChannels();
                     if (typeof showNotification === 'function') showNotification('Канал архівовано', 'success');
-                } catch(e) { if (typeof showNotification === 'function') showNotification('Помилка архівування', 'error'); }
+                } catch(e) { _archivingChannelId = null; if (typeof showNotification === 'function') showNotification('Помилка архівування', 'error'); }
             });
         }
 
@@ -3972,13 +3973,15 @@
         var deleteBtn = body.querySelector('#_infoPanelDelete');
         if (deleteBtn) {
             deleteBtn.addEventListener('click', async function() {
-                if (!await confirmModal('Видалити канал "' + _currentChannel.name + '"? Це незворотньо!', { type: 'danger' })) return;
+                // DELETE only archives the channel, so the text must not promise a deletion.
+                if (!await confirmModal('Прибрати канал "' + _currentChannel.name + '" зі списку? Він перейде в «Архів»: повідомлення, файли й учасники збережуться, канал можна буде відновити.', { type: 'danger', okText: 'Прибрати' })) return;
+                _archivingChannelId = _currentChannel.id;
                 try {
                     await _api('DELETE', '/channels/' + _currentChannel.id);
                     _closeAllChatPanels();
                     _loadChannels();
-                    if (typeof showNotification === 'function') showNotification('Канал видалено', 'success');
-                } catch(e) { if (typeof showNotification === 'function') showNotification('Помилка видалення', 'error'); }
+                    if (typeof showNotification === 'function') showNotification('Канал перенесено в архів', 'success');
+                } catch(e) { _archivingChannelId = null; if (typeof showNotification === 'function') showNotification('Не вдалося прибрати канал', 'error'); }
             });
         }
 
@@ -4189,52 +4192,64 @@
         document.querySelectorAll('.chat-info-tab-content').forEach(function(c) {
             c.style.display = c.id === 'infoTab-' + tabName ? '' : 'none';
         });
-        if (tabName === 'notes') _loadNotes();
+        if (tabName === 'notes' && _notes) _notes.load();
         if (tabName === 'pinned') _loadPinnedInPanel();
     };
 
-    window._saveNote = async function() {
-        var text = document.getElementById('newNoteText')?.value?.trim();
-        if (!text) return;
-        var vis = document.getElementById('newNoteVisibility')?.value || 'private';
-        try {
-            await _api('POST', '/api/notes', {
-                title: '', content: text,
-                is_shared: vis === 'shared',
-                channel_id: _currentChannel?.id || null
-            });
-            document.getElementById('newNoteText').value = '';
-            _loadNotes();
-        } catch (e) { if (typeof showNotification === 'function') showNotification('Помилка', 'error'); }
-    };
+    // «Нотатки» live in js/chat-notes.js; the page only supplies its own helpers.
+    var _notesRoot = document.getElementById('infoTab-notes');
+    var _notes = _notesRoot && window.ChatNotes ? window.ChatNotes.create({
+        root: _notesRoot,
+        getChannelId: function () { return _currentChannel && _currentChannel.id; },
+        isOpen: function () { return _chatPanelState.active === 'info' && _notesRoot.style.display !== 'none'; },
+        api: _api,
+        notify: _notifyChat,
+        confirm: function (text) { return confirmModal(text, { type: 'danger', okText: 'Видалити' }); },
+        copy: _copyChatText
+    }) : null;
+    window.addEventListener('ws:reconnected', function () { if (_notes) _notes.refreshIfOpen(); });
 
-    async function _loadNotes() {
-        var container = document.getElementById('notesList');
-        if (!container) return;
-        container.innerHTML = '<p style="color:var(--gray-400);font-size:12px;padding:8px">Завантаження...</p>';
-        try {
-            var token = localStorage.getItem('pzp_token');
-            var resp = await fetch('/api/notes', { headers: { 'Authorization': 'Bearer ' + token } });
-            var notes = await resp.json();
-            if (!Array.isArray(notes)) notes = notes.notes || notes || [];
-            if (!notes.length) { container.innerHTML = '<p style="color:var(--gray-400);font-size:12px;padding:8px">Нотаток немає</p>'; return; }
-            container.innerHTML = notes.map(function(n) {
-                var visLabel = n.isShared ? 'Для всіх' : 'Тільки я';
-                return '<div style="padding:8px;border-bottom:1px solid var(--border-color,#e5e7eb)">' +
-                    '<div style="font-size:13px;margin-bottom:4px">' + _esc(n.content || n.title || '') + '</div>' +
-                    '<div style="display:flex;justify-content:space-between;align-items:center">' +
-                    '<span style="font-size:10px;color:var(--gray-400)">' + visLabel + '</span>' +
-                    '<button onclick="_deleteNote(' + n.id + ')" style="background:none;border:none;cursor:pointer;color:var(--gray-300);font-size:12px">✕</button>' +
-                    '</div></div>';
-            }).join('');
-        } catch { container.innerHTML = '<p style="color:#ef4444;font-size:12px;padding:8px">Помилка</p>'; }
+    // «Архів»: the server lists archived channels and checks the right to restore them.
+    var _archivingChannelId = null;
+    var _archive = window.ChatArchive ? window.ChatArchive.create({
+        api: _api,
+        notify: _notifyChat,
+        confirm: function (text) { return confirmModal(text, { okText: 'Відновити' }); },
+        onRestored: async function (channelId) {
+            await _loadChannels({ showLoading: false, reselect: false });
+            var channel = _findChannelById(_channels, channelId);
+            if (channel) await _selectChannel(channel);
+            else _archive.refresh();
+        }
+    }) : null;
+    document.getElementById('chatArchiveBtn')?.addEventListener('click', function () {
+        if (!_archive) return;
+        _toggleChatPanel('archive', function () {
+            _setInfoPanelTitle('Архів каналів');
+            _archive.open(document.getElementById('chatInfoPanelBody'));
+        });
+        // On a phone the list of chats is a drawer over the panel.
+        if (_sidebar) _sidebar.classList.remove('open');
+        if (_overlay) _overlay.classList.remove('visible');
+    });
+
+    function _onChannelArchiveChange(channelId, archived) {
+        // The person who archives is already served by the button handler.
+        var own = archived && Number(channelId) === Number(_archivingChannelId);
+        if (!archived && Number(channelId) === Number(_archivingChannelId)) _archivingChannelId = null;
+        if (_archive && _chatPanelState.active === 'archive') _archive.refresh();
+        if (own) return;
+        var isOpen = archived && _currentChannel && Number(_currentChannel.id) === Number(channelId);
+        if (isOpen) {
+            _closeAllChatPanels();
+            _notifyChat('Канал «' + _currentChannel.name + '» перенесено в архів', 'info');
+        }
+        _loadChannels(isOpen ? {} : { showLoading: false, reselect: false });
     }
 
-    window._deleteNote = async function(id) {
-        var token = localStorage.getItem('pzp_token');
-        await fetch('/api/notes/' + id, { method: 'DELETE', headers: { 'Authorization': 'Bearer ' + token } });
-        _loadNotes();
-    };
+    function _notifyChat(text, type) {
+        if (typeof showNotification === 'function') showNotification(text, type);
+    }
 
     async function _loadPinnedInPanel() {
         var container = document.getElementById('chatPinnedList');
@@ -6968,6 +6983,13 @@
             case 'chat:message':
                 _onNewMessage(payload);
                 break;
+            case 'chat:note':
+                if (_notes) _notes.onNoteEvent(payload);
+                break;
+            case 'chat:channel-archived':
+            case 'chat:channel-restored':
+                _onChannelArchiveChange(payload.channelId, type === 'chat:channel-archived');
+                break;
             case 'chat:typing':
                 _onTyping(payload);
                 break;
@@ -8354,6 +8376,10 @@
         var text = entry.kind === 'upload'
             ? (entry.fields && entry.fields.caption) || entry.fileName || ''
             : (entry.body && entry.body.content) || '';
+        _copyChatText(text);
+    }
+
+    function _copyChatText(text) {
         var done = function () { if (typeof showNotification === 'function') showNotification('Текст скопійовано', 'success'); };
         if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(text).then(done, function () {

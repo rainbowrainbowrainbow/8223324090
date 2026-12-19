@@ -15,6 +15,8 @@ const {
     pushBusinessScopeCondition
 } = require('../services/businessContext');
 
+const { noteTextSql, loadNoteChannelIds, isChannelNote, loadOwnNote, emitChannelNoteEvent } = require('../services/channelNotes');
+
 const log = createLogger('Board');
 
 // GET /api/board/stats — today's KPI for command panel
@@ -127,15 +129,16 @@ router.get('/stats', async (req, res) => {
     }
 });
 
-// GET /api/board/notes — user's notes + shared notes
+// GET /api/board/notes — user's notes + shared notes; a channel note only for its channel's members
 router.get('/notes', async (req, res) => {
     try {
         const result = await pool.query(
-            `SELECT qn.id, qn.text, qn.is_shared, qn.created_at, u.name as author
+            `SELECT qn.id, ${noteTextSql('qn')} AS text, qn.is_shared, qn.created_at, u.name as author
              FROM quick_notes qn LEFT JOIN users u ON qn.user_id = u.id
-             WHERE qn.user_id = $1 OR qn.is_shared = true
+             WHERE CASE WHEN qn.is_shared = true AND qn.channel_id IS NOT NULL THEN qn.channel_id = ANY($2::integer[])
+                   ELSE qn.user_id = $1 OR qn.is_shared = true END
              ORDER BY qn.created_at DESC LIMIT 20`,
-            [req.user.id]
+            [req.user.id, await loadNoteChannelIds(pool, req)]
         );
         res.json(result.rows);
     } catch (err) {
@@ -171,8 +174,12 @@ router.post('/notes', async (req, res) => {
 router.delete('/notes/:id', async (req, res) => {
     try {
         const { id } = req.params;
-        const note = await pool.query('SELECT user_id FROM quick_notes WHERE id = $1', [parseInt(id)]);
+        const note = await pool.query('SELECT user_id, channel_id, is_shared FROM quick_notes WHERE id = $1', [parseInt(id)]);
         if (note.rows.length === 0) return res.status(404).json({ error: 'Замітку не знайдено' });
+        // A note kept in a chat belongs to its author; the board's wider delete is for board notes.
+        if (note.rows[0].channel_id && !await loadOwnNote(pool, req, id)) {
+            return res.status(404).json({ error: 'Замітку не знайдено' });
+        }
 
         // Only note owner or creator/director can delete
         const ADMIN_ROLES = ['creator', 'director'];
@@ -181,6 +188,7 @@ router.delete('/notes/:id', async (req, res) => {
         }
 
         await pool.query('DELETE FROM quick_notes WHERE id = $1', [parseInt(id)]);
+        if (isChannelNote(note.rows[0])) emitChannelNoteEvent(note.rows[0].channel_id, parseInt(id), 'deleted');
         res.json({ success: true });
     } catch (err) {
         log.error('Delete note error', err);
@@ -197,16 +205,20 @@ router.patch('/notes/:id', async (req, res) => {
             return res.status(400).json({ error: 'Текст замітки (макс. 200 символів)' });
         }
 
-        const note = await pool.query('SELECT user_id FROM quick_notes WHERE id = $1', [parseInt(id)]);
+        const note = await pool.query('SELECT user_id, channel_id, is_shared FROM quick_notes WHERE id = $1', [parseInt(id)]);
         if (note.rows.length === 0) return res.status(404).json({ error: 'Замітку не знайдено' });
+        if (note.rows[0].channel_id && !await loadOwnNote(pool, req, id)) {
+            return res.status(404).json({ error: 'Замітку не знайдено' });
+        }
         if (note.rows[0].user_id !== req.user.id) {
             return res.status(403).json({ error: 'Можна редагувати тільки свої замітки' });
         }
 
         const result = await pool.query(
-            'UPDATE quick_notes SET text = $1 WHERE id = $2 RETURNING id, text, is_shared, created_at',
+            'UPDATE quick_notes SET text = $1, full_text = NULL, updated_at = NOW() WHERE id = $2 RETURNING id, text, is_shared, created_at',
             [text.trim(), parseInt(id)]
         );
+        if (isChannelNote(note.rows[0])) emitChannelNoteEvent(note.rows[0].channel_id, parseInt(id), 'updated');
         res.json(result.rows[0]);
     } catch (err) {
         log.error('Update note error', err);

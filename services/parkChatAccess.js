@@ -102,13 +102,15 @@ async function canReadParkChatBooking(db, user, bookingId) {
     return result.rows.length === 1;
 }
 
-async function canReadParkChatChannel(db, user, channelId) {
+// `archived: true` asks the same question about an archived channel: could this person
+// see it before it was archived? Every other caller keeps archived channels closed.
+async function canReadParkChatChannel(db, user, channelId, { archived = false } = {}) {
     const id = positiveId(channelId);
     if (!id || !canUseParkWorkModule(user, 'chat')) return false;
     const result = await db.query(`SELECT c.id, c.type, c.is_dm, c.dm_user_ids, c.created_by,
         c.linked_booking_id, c.linked_entity_type, c.linked_entity_id
         FROM chat_channels c JOIN chat_channel_members member ON member.channel_id = c.id
-        WHERE c.id = $1 AND member.user_id = $2 AND COALESCE(c.is_archived, false) = false ${hiddenBusinessChatSql('c')}`, [id, user.id]);
+        WHERE c.id = $1 AND member.user_id = $2 AND COALESCE(c.is_archived, false) = ${archived === true} ${hiddenBusinessChatSql('c')}`, [id, user.id]);
     if (result.rows.length !== 1) return false;
     const channel = result.rows[0];
     if (!hasParkChatPrivateIdentity(channel, user.id)) return false;
@@ -118,7 +120,7 @@ async function canReadParkChatChannel(db, user, channelId) {
     return links.length === 0 || canReadParkChatBooking(db, user, links[0]);
 }
 
-async function loadReadableParkChatChannelIds(db, user) {
+async function loadReadableParkChatChannelIds(db, user, { archived = false } = {}) {
     if (!canUseParkWorkModule(user, 'chat')) return new Set();
     const actor = { ...user, gameZoneResourceIds: await loadGameZoneResourceIds(db, user, 'event_genix') };
     const params = [user.id];
@@ -127,7 +129,7 @@ async function loadReadableParkChatChannelIds(db, user) {
         JOIN chat_channel_members member ON member.channel_id = c.id AND member.user_id = $1
         CROSS JOIN LATERAL (SELECT NULLIF(btrim(c.linked_booking_id::text), '') AS booking_id,
             CASE WHEN c.linked_entity_type = 'booking' THEN NULLIF(btrim(c.linked_entity_id::text), '') END AS entity_id) links
-        WHERE COALESCE(c.is_archived, false) = false ${hiddenBusinessChatSql('c')}
+        WHERE COALESCE(c.is_archived, false) = ${archived === true} ${hiddenBusinessChatSql('c')}
           AND ((COALESCE(c.is_dm, false) = false AND c.type IS DISTINCT FROM 'dm')
             OR (array_length(c.dm_user_ids, 1) = 2 AND c.dm_user_ids[1] <> c.dm_user_ids[2] AND $1 = ANY(c.dm_user_ids)))
           AND ((c.type IS DISTINCT FROM 'assistant' AND c.linked_entity_type IS DISTINCT FROM 'assistant_dialog')

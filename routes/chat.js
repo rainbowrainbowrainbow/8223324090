@@ -39,6 +39,7 @@ const { DEFAULT_BUSINESS_CONTEXT } = require('../services/businessContext');
 const { positiveId, canReadParkChatBooking, canReadParkChatChannel, loadReadableParkChatChannelIds, requireParkChatUpload, projectParkChatResponse } = require('../services/parkChatAccess');
 const { requireParkWorkModule, loadParkWorkParticipantIds, loadParkWorkParticipants } = require('../services/parkWorkModuleAccess');
 const { deliverChatReadEvent } = require('../services/chatReadEvents');
+const { listArchivedChannels, restoreChannel, notifyChannelArchiveChange } = require('../services/chatChannelArchive');
 
 const log = createLogger('ChatAPI');
 
@@ -1586,6 +1587,7 @@ router.patch('/channels/:id', requireChannelMember, async (req, res) => {
         // Archive via dedicated method if requested
         if (isArchived === true) {
             await chat.archiveChannel(channelId);
+            notifyChannelArchiveChange(require('../db').pool, channelId, true);
             return res.json({ success: true });
         }
         const updated = await chat.updateChannel(channelId, { name, description });
@@ -1606,9 +1608,34 @@ router.delete('/channels/:id', requireChannelMember, async (req, res) => {
             return res.status(403).json({ error: 'channel_manage_required' });
         }
         await chat.archiveChannel(channelId);
+        notifyChannelArchiveChange(require('../db').pool, channelId, true);
         res.json({ success: true });
     } catch (err) {
         log.error('Error archiving channel', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// GET /api/chat/archived-channels — archived channels the person could open before archiving
+router.get('/archived-channels', async (req, res) => {
+    try {
+        res.json(await listArchivedChannels(require('../db').pool, req.user, canManageChatChannel));
+    } catch (err) {
+        log.error('Error fetching archived channels', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// POST /api/chat/channels/:id/restore — return the same channel from the archive; repeating is harmless
+router.post('/channels/:id/restore', async (req, res) => {
+    try {
+        const pool = require('../db').pool;
+        const { status, ...result } = await restoreChannel(pool, req.user, req.params.id, canManageChatChannel);
+        if (status !== 200) return res.status(status).json(result);
+        if (result.restored) notifyChannelArchiveChange(pool, parseId(req.params.id), false);
+        res.json({ success: true, ...result });
+    } catch (err) {
+        log.error('Error restoring channel', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });

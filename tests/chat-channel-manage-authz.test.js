@@ -85,6 +85,7 @@ function fakePool() {
             } else if (/UPDATE employee_profiles SET last_activity_at|UPDATE users SET last_seen_at/i.test(text)) {
                 rows = [];
             }
+            if (!rows && text.startsWith('SELECT user_id FROM chat_channel_members WHERE channel_id = $1')) rows = [];
             if (!rows) throw new Error(`Unexpected chat channel manage test query: ${text}`);
             return { rows, rowCount: rows.length };
         },

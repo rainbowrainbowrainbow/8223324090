@@ -698,6 +698,8 @@ async function clearPrivateCaches() {
 // and the page re-checks access (chat list) or task state before showing it.
 
 const PUSH_ICON = '/images/favicon-192.png?v=brand-07';
+// Only our own photo files: a push must not make the phone call an outside address.
+const PUSH_AVATAR_PATH = /^\/uploads\/profile-avatars\/[\w-][\w.-]{0,200}$/;
 const PUSH_BADGE = '/images/brand/event-genix-notification-badge.png';
 
 function pushPositiveId(value) {
@@ -721,10 +723,12 @@ function pushNotificationContent(data) {
         title,
         options: {
             body,
-            icon: PUSH_ICON,
+            icon: trusted && PUSH_AVATAR_PATH.test(payload.icon || '') ? payload.icon : PUSH_ICON,
             badge: PUSH_BADGE,
             // The self-check has its own tag, so a test never replaces a chat notification.
-            tag: payload.kind === 'test' ? 'push-test' : (id ? `${kind}-${id}` : kind),
+            // A mention stays beside the chat's ordinary notification instead of being replaced by it.
+            tag: payload.kind === 'test' ? 'push-test'
+                : (id ? `${kind === 'chat' && payload.mention === true ? 'mention' : kind}-${id}` : kind),
             renotify: true,
             vibrate: [100, 50, 100, 50, 200],
             data: routing

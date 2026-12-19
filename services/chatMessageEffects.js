@@ -81,4 +81,4 @@ function runChatMessageEffects({ channelId, message, actor, mentionedUserIds = [
     ]);
 }
 
-module.exports = { runChatMessageEffects };
+module.exports = { runChatMessageEffects, notifyMentioned };

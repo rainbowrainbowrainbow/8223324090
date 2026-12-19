@@ -204,6 +204,43 @@
     margin-bottom: 12px;
 }
 
+.settings-working-hours {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 24px;
+    margin-bottom: 12px;
+}
+
+.settings-working-hours fieldset {
+    display: flex;
+    gap: 12px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.settings-working-hours legend {
+    margin-bottom: 4px;
+    font-weight: 700;
+}
+
+.settings-working-hours ~ .btn {
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: 8px;
+}
+
+.settings-working-hours input {
+    min-height: 44px;
+    padding: 0 8px;
+    border: 1px solid var(--gray-300);
+    border-radius: 8px;
+    background: var(--white);
+    color: inherit;
+    font: inherit;
+}
+
 .timeline-resources-card {
     margin-top: 14px;
     padding: 14px;

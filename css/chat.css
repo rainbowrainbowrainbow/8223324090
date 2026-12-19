@@ -6708,3 +6708,97 @@ body.dark-mode .chat-long-row.is-over :is(.chat-long-counter, .chat-long-error) 
     z-index: 61;
 }
 /* ==== end of stream C ==== */
+
+/* ==== chat package 4, stream G: the person's own reminders under the chat header ==== */
+.chat-reminders-bar {
+    flex-shrink: 0;
+    min-width: 0;
+    background: var(--chat-surface);
+    border-bottom: 1px solid var(--chat-border);
+    color: var(--chat-text);
+    font-size: var(--font-sm);
+}
+
+.chat-reminders-bar summary {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 var(--space-base);
+    cursor: pointer;
+}
+
+.chat-reminders-bar summary::after {
+    content: '▾';
+    margin-left: auto;
+    padding-left: var(--space-sm);
+    color: var(--chat-text-muted);
+}
+
+.chat-reminders-bar[open] summary::after {
+    content: '▴';
+}
+
+.chat-reminders-bar.is-due summary {
+    font-weight: 600;
+}
+
+.chat-reminders-bar :is(summary, button):focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+}
+
+.chat-reminders-list {
+    max-height: 30vh;
+    margin: 0;
+    padding: 0 var(--space-base) var(--space-sm);
+    overflow-y: auto;
+    list-style: none;
+}
+
+.chat-reminders-list li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+}
+
+.chat-reminders-list button {
+    min-height: 44px;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.chat-reminder-jump {
+    display: flex;
+    flex: 1;
+    gap: var(--space-sm);
+    min-width: 0;
+    padding: 0;
+    align-items: center;
+    text-align: left;
+}
+
+.chat-reminder-jump:disabled {
+    cursor: default;
+}
+
+.chat-reminder-jump time {
+    flex-shrink: 0;
+    color: var(--chat-text-muted);
+}
+
+.chat-reminder-jump span {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.chat-reminders-list .chat-reminder-done {
+    flex-shrink: 0;
+    padding: 0 var(--space-sm);
+    font-weight: 600;
+}
+/* ==== end of stream G ==== */

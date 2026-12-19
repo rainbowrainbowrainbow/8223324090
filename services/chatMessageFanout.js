@@ -1,0 +1,66 @@
+'use strict';
+
+/**
+ * The one path from a stored chat message to the people who must learn about it: the live event,
+ * the phone push, mentions and the rest of the follow-up (`chatMessageEffects`).
+ * Every way of sending calls it after its own transaction, and never for a repeated request.
+ */
+const { createLogger } = require('../utils/logger');
+
+const log = createLogger('ChatMessageFanout');
+
+// What each way of sending does. A new way of sending gets a row here, not its own broadcast.
+const SENDING_PATHS = Object.freeze({
+    message: { push: true, followUp: true },
+    scheduled: { push: true, followUp: true, storesMentions: true },
+    upload: { push: true },
+    forward: { push: true },
+    thread: { push: true, liveEvent: 'chat:thread-reply', storesMentions: true },
+    ephemeral: { push: true, storesMentions: true },
+    poll: { push: true, skipsAuthor: true }
+});
+
+// The message is already in the chat, so nothing here may make it look unsent.
+async function storeMentions({ channelId, message, senderId }) {
+    try {
+        return await require('./chatService').storeMentions(require('../db').pool, {
+            messageId: message.id, channelId, userId: senderId, content: message.content
+        });
+    } catch (err) {
+        log.warn(`Chat message ${message.id}: mentions were not stored: ${err.message}`);
+        return [];
+    }
+}
+
+/**
+ * The live event leaves before the first await. The push waits for the mentions, because a mentioned
+ * person gets another push, also in a muted chat. The promise ends when mentions are known; push
+ * services, a slow bot or a link preview are not waited for.
+ *
+ * @param {object} event
+ * @param {keyof typeof SENDING_PATHS} event.via
+ * @param {object} event.message   the stored message as the client sees it
+ * @param {number} event.senderId
+ * @param {object} event.actor     the author's account with its access
+ * @param {number[]} [event.mentionedUserIds] when the path has already stored them
+ * @param {object} [event.live]    extra fields of the live event
+ */
+async function fanOutChatMessage({ via, channelId, message, senderId, actor, mentionedUserIds = [], live = {} }) {
+    const path = SENDING_PATHS[via];
+    if (!path) throw new Error(`Unknown chat sending path: ${via}`);
+
+    const { broadcastToChannel } = require('./websocket');
+    broadcastToChannel(channelId, path.liveEvent || 'chat:message', { channelId, ...live, message },
+        ...(path.skipsAuthor ? [String(senderId)] : []));
+
+    const mentioned = path.storesMentions ? await storeMentions({ channelId, message, senderId }) : mentionedUserIds;
+    if (path.push) {
+        require('./chatPush').sendPushToChannel(channelId, senderId, message.displayName || message.username, message.content,
+            { mentionedUserIds: mentioned });
+    }
+    const { runChatMessageEffects, notifyMentioned } = require('./chatMessageEffects');
+    if (path.followUp) runChatMessageEffects({ channelId, message, actor, mentionedUserIds: mentioned });
+    else if (mentioned.length) notifyMentioned({ channelId, message, mentionedUserIds: mentioned });
+}
+
+module.exports = { SENDING_PATHS, fanOutChatMessage };

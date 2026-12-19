@@ -837,6 +837,7 @@ module.exports = {
     getAvailability,
     getSchedulePolicy,
     hasSchedulePayload,
+    kyivWallTimeToUtc,
     normalizeScheduleRequest,
     processMissedSlots,
     scheduleSortMeta,

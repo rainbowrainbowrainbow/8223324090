@@ -977,6 +977,8 @@ initializeRuntime().catch(err => {
         schedulerIntervals.push(setInterval(guardScheduler('checkHotLeads', checkHotLeads, { dedup: 'hourly' }), 60000));
         // Chat: scheduled messages (every 30s) + expired messages (every 60s)
         schedulerIntervals.push(setInterval(guardScheduler('checkScheduledChatMessages', checkScheduledChatMessages, { dedup: null }), 30000));
+        const { checkChatMentionLadder } = require('./services/chatMentionLadder');
+        schedulerIntervals.push(setInterval(guardScheduler('checkChatMentionLadder', checkChatMentionLadder, { dedup: null }), 30000));
         schedulerIntervals.push(setInterval(guardScheduler('checkExpiredChatMessages', checkExpiredChatMessages, { dedup: null }), 60000));
         // v19.15: Telegram notification retry queue (every 30s)
         schedulerIntervals.push(setInterval(() => processRetryQueue().catch(err => log.error('Retry queue error', err)), 30000));

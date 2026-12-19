@@ -184,6 +184,12 @@ describe('test push', () => {
         assert.equal((await push.checkSubscription({ userId: 3, endpoint: ENDPOINT })).saved, false);
     });
 
+    it('does not call an address saved when the server never sends to it', async () => {
+        const endpoint = 'https://push.example.org/old';
+        const { push } = setup({ rows: [{ ...OWN, endpoint }] });
+        assert.equal((await push.checkSubscription({ userId: 2, endpoint })).saved, false);
+    });
+
     it('keeps the status route behind the settings capability', () => {
         const routes = fs.readFileSync(path.join(__dirname, '../routes/chat.js'), 'utf8');
         assert.match(routes, /router\.get\('\/push\/status', requireAction\('manage_settings'\)/);
@@ -193,7 +199,7 @@ describe('test push', () => {
     });
 });
 
-function loadPushClient({ deviceKey, serverKey, workerReady = true }) {
+function loadPushClient({ deviceKey, serverKey, workerReady = true, refuse = () => false }) {
     const calls = [];
     const log = { unsubscribed: 0, subscribed: [] };
     const makeSubscription = (endpoint, key) => ({
@@ -232,7 +238,9 @@ function loadPushClient({ deviceKey, serverKey, workerReady = true }) {
         document: { readyState: 'loading', addEventListener() {} },
         navigator: { userAgent: '', serviceWorker: { ready: workerReady ? Promise.resolve(reg) : new Promise(() => {}), getRegistration: async () => reg, addEventListener() {} } },
         fetch: async (url, init) => {
-            calls.push({ url, body: init.body ? JSON.parse(init.body) : null });
+            const body = init.body ? JSON.parse(init.body) : null;
+            calls.push({ url, body });
+            if (url.endsWith('/push/subscribe') && refuse(body.endpoint)) return { ok: false, status: refuse(body.endpoint), json: async () => ({}) };
             return { ok: true, json: async () => (url.endsWith('/push/vapid-key') ? { publicKey: Buffer.from(serverKey).toString('base64url') } : {}) };
         }
     };
@@ -260,6 +268,26 @@ describe('client re-subscribe', () => {
         assert.equal(await client.enable({ renew: true }), true);
         assert.equal(log.unsubscribed, 1);
         assert.equal(calls.at(-1).body.endpoint, 'https://push.test/new');
+    });
+
+    it('gets a fresh address by itself when the server no longer takes the old one', async () => {
+        const { client, calls, log } = loadPushClient({
+            deviceKey: [4, 5, 6], serverKey: [4, 5, 6], refuse: (endpoint) => endpoint.endsWith('/old') && 400
+        });
+        assert.equal(await client.syncIfGranted(), true);
+        assert.equal(log.unsubscribed, 1);
+        assert.equal(calls.at(-1).body.endpoint, 'https://push.test/new');
+        await client.syncIfGranted();
+        assert.equal(log.unsubscribed, 1, 'and then settles');
+    });
+
+    it('does not re-subscribe on every page when no address is taken, nor on a server fault', async () => {
+        const never = loadPushClient({ deviceKey: [4, 5, 6], serverKey: [4, 5, 6], refuse: () => 400 });
+        for (let page = 0; page < 3; page += 1) assert.equal(await never.client.syncIfGranted(), false);
+        assert.equal(never.log.unsubscribed, 1);
+        const fault = loadPushClient({ deviceKey: [4, 5, 6], serverKey: [4, 5, 6], refuse: () => 500 });
+        assert.equal(await fault.client.syncIfGranted(), false);
+        assert.equal(fault.log.unsubscribed, 0);
     });
 });
 

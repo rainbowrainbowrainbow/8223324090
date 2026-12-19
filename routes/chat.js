@@ -14,7 +14,7 @@ const {
     buildChatUploadBlobFallbackHandler,
     MAX_CHAT_VIDEO_UPLOAD_BYTES
 } = require('../services/chatUploadStorage');
-const { runChatMessageEffects } = require('../services/chatMessageEffects');
+const { fanOutChatMessage } = require('../services/chatMessageFanout');
 const { getChatFeatures } = require('../config/chatPilot');
 const { buildStickerPackList } = require('../services/chatStickerPacks');
 const { resolveClientMessageContentType } = require('../services/chatMessageContentType');
@@ -45,6 +45,8 @@ const {
 const { listChatDepartments } = require('../services/chatDepartments');
 const { requireParkWorkModule, loadParkWorkParticipantIds, loadParkWorkParticipants } = require('../services/parkWorkModuleAccess');
 const { deliverChatReadEvent } = require('../services/chatReadEvents');
+const { listOpenChatReminders } = require('../services/chatReminders');
+const { loadCompanyWorkingHours, weekReminderAt } = require('../services/companyWorkingHours');
 const { listArchivedChannels, restoreChannel, notifyChannelArchiveChange } = require('../services/chatChannelArchive');
 
 const log = createLogger('ChatAPI');
@@ -127,6 +129,11 @@ function respondIfTooManyMessages(userId, channelId, res) {
     return true;
 }
 
+// The message is stored: the answer never waits for the others to be told, nor fails with it.
+function fanOut(event) {
+    fanOutChatMessage(event).catch(err => log.error(`Chat message ${event.message?.id}: others were not told`, err));
+}
+
 const CHAT_TEXT_MAX = 4000;
 const MESSAGE_TOO_LONG = `Повідомлення задовге: не більше ${CHAT_TEXT_MAX} символів`;
 
@@ -157,7 +164,7 @@ if (_chatRateLimitCleanup.unref) _chatRateLimitCleanup.unref();
 
 // Web Push (VAPID setup and privacy-safe payloads) lives in services/chatPush.js.
 const {
-    sendPushToChannel, initChatPush, getPublicVapidKey, checkSubscription, sendTestPush, getPushStatus,
+    initChatPush, getPublicVapidKey, checkSubscription, sendTestPush, getPushStatus,
     isPushSubscription
 } = require('../services/chatPush');
 initChatPush();
@@ -693,18 +700,8 @@ router.post('/channels/:id/messages', async (req, res) => {
         // A concurrent request stored this key first: same answer, no second broadcast.
         if (duplicate) return res.status(200).json(message);
 
-        // Broadcast to channel members via WebSocket (fire-and-forget after commit)
         // Sent to the author too: their other tabs/devices show it; the sending tab dedupes by id.
-        broadcastToChannel(channelId, 'chat:message', {
-            channelId,
-            message
-        });
-
-        // Push notifications for offline users (fire-and-forget)
-        sendPushToChannel(channelId, userId, message.displayName || message.username, message.content);
-
-        // Mentions, booking card, bot answer and link preview: the response does not wait for them.
-        runChatMessageEffects({ channelId, message, actor: req.user, mentionedUserIds });
+        fanOut({ via: 'message', channelId, message, senderId: userId, actor: req.user, mentionedUserIds });
 
         res.status(201).json(message);
     } catch (err) {
@@ -795,14 +792,7 @@ router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, asyn
         const { message, mentionedUserIds } = result;
         if (result.duplicate) return res.status(200).json(message);
 
-        broadcastToChannel(channelId, 'chat:message', { channelId, message });
-
-        for (const mentionedId of mentionedUserIds) {
-            sendToUser(String(mentionedId), 'chat:mention', {
-                channelId, messageId: message.id,
-                mentionedBy: message.username, content: message.content
-            });
-        }
+        fanOut({ via: 'upload', channelId, message, senderId: userId, actor: req.user, mentionedUserIds });
 
         res.status(201).json(message);
     } catch (err) {
@@ -908,7 +898,7 @@ router.post('/messages/:id/forward', async (req, res) => {
             file: upload, storage: stored, clientMessageId: clientKey
         });
         if (result.duplicate) return res.status(200).json(result.message);
-        broadcastToChannel(targetChannelId, 'chat:message', { channelId: targetChannelId, message: result.message });
+        fanOut({ via: 'forward', channelId: targetChannelId, message: result.message, senderId: userId, actor: req.user });
         res.status(201).json(result.message);
     } catch (err) {
         if (err && (err.statusCode === 400 || err.statusCode === 413)) {
@@ -1355,6 +1345,19 @@ router.get('/channels/:id/pinned', requireChannelMember, async (req, res) => {
         res.json(pinned);
     } catch (err) {
         log.error('Error fetching pinned messages', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// GET /api/chat/channels/:id/reminders — the caller's own open reminders in this channel
+router.get('/channels/:id/reminders', requireChannelMember, async (req, res) => {
+    try {
+        res.json(await listOpenChatReminders(require('../db').pool, {
+            userId: getCurrentUserId(req),
+            channelId: req.chatChannelId
+        }));
+    } catch (err) {
+        log.error('Error fetching chat reminders', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });
@@ -1914,12 +1917,7 @@ router.post('/messages/:id/thread', async (req, res) => {
 
             const message = chat.mapMessageRow(fullMsg.rows[0]);
 
-            // Broadcast thread reply
-            broadcastToChannel(channelId, 'chat:thread-reply', {
-                channelId,
-                rootMessageId,
-                message
-            });
+            fanOut({ via: 'thread', channelId, message, senderId: userId, actor: req.user, live: { rootMessageId } });
 
             res.status(201).json(message);
         } catch (err) {
@@ -2090,7 +2088,7 @@ router.post('/channels/:id/ephemeral', requireChannelMember, async (req, res) =>
             `, [result.rows[0].id]);
             const message = chat.mapMessageRow(fullMsg.rows[0]);
 
-            broadcastToChannel(channelId, 'chat:message', { channelId, message });
+            fanOut({ via: 'ephemeral', channelId, message, senderId: userId, actor: req.user });
             res.status(201).json(message);
         } catch (err) {
             await client.query('ROLLBACK');
@@ -2656,13 +2654,9 @@ router.post('/channels/:id/poll', requireChannelMember, async (req, res) => {
             client.release();
         }
 
-        // Broadcast via WebSocket
-        try {
-            broadcastToChannel(channelId, 'chat:message', {
-                channelId,
-                message: { ...chat.mapMessageRow(message), poll }
-            }, String(userId));
-        } catch (e) { /* ws not ready */ }
+        fanOut({
+            via: 'poll', channelId, message: { ...chat.mapMessageRow(message), poll }, senderId: userId, actor: req.user
+        });
 
         res.json({ success: true, poll, message });
     } catch (err) {
@@ -2927,7 +2921,10 @@ router.post('/messages/:id/remind', async (req, res) => {
         const messageId = parseInt(req.params.id, 10);
         if (isNaN(messageId)) return res.status(400).json({ error: 'Невірний ID повідомлення' });
 
-        const { remindAt } = req.body;
+        // «За тиждень» is the start of the company's working day, so the server works it out.
+        const remindAt = req.body.when === 'week'
+            ? weekReminderAt(await loadCompanyWorkingHours(pool))
+            : req.body.remindAt;
         if (!remindAt) return res.status(400).json({ error: 'Потрібен час нагадування' });
         const remindDate = new Date(remindAt);
         if (isNaN(remindDate.getTime()) || remindDate <= new Date()) {

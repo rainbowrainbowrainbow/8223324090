@@ -64,9 +64,31 @@ describe('service worker push', () => {
     it('shows the who/where line of a versioned payload', async () => {
         const { listeners, shown } = loadServiceWorker();
         await fire(listeners.push, {
-            data: { json: () => ({ v: 1, kind: 'chat', title: 'Нове повідомлення', body: 'від Олена у #Адміни', channelId: 4 }) }
+            data: { json: () => ({ v: 1, kind: 'chat', title: 'Олена в Адміни', body: 'Нове повідомлення', channelId: 4 }) }
         });
-        assert.equal(shown[0].options.body, 'від Олена у #Адміни');
+        assert.equal(shown[0].title, 'Олена в Адміни');
+        assert.equal(shown[0].options.body, 'Нове повідомлення');
+        assert.deepEqual({ ...shown[0].options.data }, { kind: 'chat', channelId: 4, taskId: null });
+    });
+
+    it('shows the sender photo only from our own uploads', () => {
+        const { api } = loadServiceWorker();
+        const icon = (value, v = 1) => api.pushNotificationContent({ v, kind: 'chat', title: 'Олена', channelId: 4, icon: value }).options.icon;
+        assert.equal(icon('/uploads/profile-avatars/olena-1.jpg'), '/uploads/profile-avatars/olena-1.jpg');
+        const fallback = icon(undefined);
+        assert.match(fallback, /favicon/);
+        for (const bad of ['https://evil.test/a.png', '//evil.test/a.png', '/uploads/profile-avatars/../chat/a.png', { a: 1 }]) {
+            assert.equal(icon(bad), fallback);
+        }
+        assert.equal(icon('/uploads/profile-avatars/olena-1.jpg', null), fallback, 'a payload without a version is not trusted');
+    });
+
+    it('keeps a mention apart from the ordinary notice of the same chat', async () => {
+        const { listeners, shown } = loadServiceWorker();
+        await fire(listeners.push, {
+            data: { json: () => ({ v: 1, kind: 'chat', title: 'Тебе згадали в Кухня', body: 'Олена', channelId: 4, mention: true }) }
+        });
+        assert.equal(shown[0].options.tag, 'mention-4');
         assert.deepEqual({ ...shown[0].options.data }, { kind: 'chat', channelId: 4, taskId: null });
     });
 

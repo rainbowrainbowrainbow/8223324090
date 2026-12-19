@@ -1574,6 +1574,24 @@
                         <p class="digest-hint" id="settingsScheduleUnlockApproverStatus" role="status" aria-live="polite"></p>
                     </fieldset>
                 </section>
+                <section class="settings-section" id="settingsWorkingHoursSection" hidden>
+                    <h4>🕘 Робочий час компанії</h4>
+                    <p class="digest-hint">Нагадування «За тиждень» у чаті приходить на початок робочого дня. Години бронювання поки сталі: будні 12:00–20:00, вихідні 10:00–20:00.</p>
+                    <div class="settings-working-hours">
+                        <fieldset>
+                            <legend>Будні</legend>
+                            <label>з <input type="time" id="settingsWeekdayStart" aria-label="Будні: початок роботи"></label>
+                            <label>до <input type="time" id="settingsWeekdayEnd" aria-label="Будні: кінець роботи"></label>
+                        </fieldset>
+                        <fieldset>
+                            <legend>Вихідні</legend>
+                            <label>з <input type="time" id="settingsWeekendStart" aria-label="Вихідні: початок роботи"></label>
+                            <label>до <input type="time" id="settingsWeekendEnd" aria-label="Вихідні: кінець роботи"></label>
+                        </fieldset>
+                    </div>
+                    <button type="button" class="btn btn-secondary btn-sm" id="settingsWorkingHoursSave">Зберегти робочий час</button>
+                    <p class="digest-hint" id="settingsWorkingHoursStatus" role="status" aria-live="polite"></p>
+                </section>
                 <!-- v12.6: Contractors Management -->
                 <div class="settings-section" id="settingsContractorsSection">
                     <h4>🤝 Підрядники</h4>

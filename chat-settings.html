@@ -162,6 +162,40 @@
                     <button type="button" class="chat-settings-primary" id="guardianSaveBtn">Зберегти модерацію</button>
                 </article>
 
+                <article class="chat-settings-section chat-settings-section-wide" aria-labelledby="chatMentionsTitle">
+                    <div class="chat-settings-section-head">
+                        <div>
+                            <h2 id="chatMentionsTitle">Згадки через @</h2>
+                            <p>Про згадку сповіщаємо одразу, навіть якщо чат заглушено. Якщо повідомлення не прочитали, нагадуємо ще раз.</p>
+                        </div>
+                    </div>
+                    <div class="chat-settings-form chat-settings-form--pair">
+                        <label>
+                            <span>Повторити сповіщення</span>
+                            <select id="chatMentionRepeat">
+                                <option value="0">Не повторювати</option>
+                                <option value="3">Через 3 хв</option>
+                                <option value="5">Через 5 хв</option>
+                                <option value="10">Через 10 хв</option>
+                                <option value="15">Через 15 хв</option>
+                                <option value="30">Через 30 хв</option>
+                            </select>
+                        </label>
+                        <label>
+                            <span>Потім написати в Telegram</span>
+                            <select id="chatMentionTelegram">
+                                <option value="0">Не писати</option>
+                                <option value="5">Ще через 5 хв</option>
+                                <option value="10">Ще через 10 хв</option>
+                                <option value="15">Ще через 15 хв</option>
+                                <option value="30">Ще через 30 хв</option>
+                                <option value="60">Ще через 60 хв</option>
+                            </select>
+                        </label>
+                    </div>
+                    <button type="button" class="chat-settings-primary" id="chatMentionSaveBtn">Зберегти згадки</button>
+                </article>
+
                 <article class="chat-settings-section chat-settings-section-wide" aria-labelledby="aiProviderDiagnosticsTitle">
                     <div class="chat-settings-section-head">
                         <div>

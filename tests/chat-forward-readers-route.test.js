@@ -64,6 +64,7 @@ function resetState() {
             { userId: 2, username: 'user-2', displayName: 'User 2', lastReadSeq: 6 },
             { userId: 3, username: 'user-3', displayName: 'User 3', lastReadSeq: 4 }
         ],
+        privateSource: false,
         prepared: [],
         pins: [],
         sent: [],
@@ -117,6 +118,9 @@ describe('chat forward + readers routes', () => {
                 if (/SELECT is_announce FROM chat_channels/i.test(text)) {
                     const rows = [{ is_announce: state.announce.has(Number(params[0])) }];
                     return { rows, rowCount: 1 };
+                }
+                if (/AS is_private FROM chat_messages cm/i.test(text)) {
+                    return { rows: [{ author_name: 'User 1', author_username: 'user-1', channel_name: 'Source', is_private: state.privateSource }], rowCount: 1 };
                 }
                 return { rows: [], rowCount: 0 };
             }
@@ -186,7 +190,7 @@ describe('chat forward + readers routes', () => {
 
     describe('POST /messages/:id/forward', () => {
         it('copies the file into the target channel without needing a caption', async () => {
-            const res = await call('POST', '/api/chat/messages/100/forward', 1, { channelId: 20, forwarded: { fromChannelName: 'Source' } });
+            const res = await call('POST', '/api/chat/messages/100/forward', 1, { channelId: 20, forwarded: { fromChannelName: 'Каса', fromUsername: 'Директор', fromChannelId: 1 } });
             assert.equal(res.status, 201, JSON.stringify(res.data));
             assert.deepEqual(state.prepared, [{ name: 'plan.pdf', channelId: 20 }]);
             assert.equal(state.sent.length, 1);
@@ -195,8 +199,15 @@ describe('chat forward + readers routes', () => {
             assert.equal(sent.upload.file.originalname, 'plan.pdf');
             assert.equal(sent.metadata.file.storageKey, 'channels/20/copy.pdf');
             assert.equal(sent.metadata.file.url, '/uploads/chat/channels/20/copy.pdf');
-            assert.deepEqual(sent.metadata.forwarded, { fromChannelId: 10, fromMessageId: 100, fromChannelName: 'Source' });
+            assert.deepEqual(sent.metadata.forwarded, { fromChannelId: 10, fromMessageId: 100, fromChannelName: 'Source', fromUsername: 'User 1' });
             assert.equal(state.broadcasts[0][1], 'chat:message');
+        });
+
+        it('does not name a private dialog as the source', async () => {
+            state.privateSource = true;
+            const res = await call('POST', '/api/chat/messages/100/forward', 1, { channelId: 20, forwarded: { fromChannelName: 'Каса' } });
+            assert.equal(res.status, 201, JSON.stringify(res.data));
+            assert.deepEqual(state.sent[0].metadata.forwarded, { fromChannelId: 10, fromMessageId: 100, fromUsername: 'User 1' });
         });
 
         // The stored blob name is ASCII-only, so a Cyrillic name is left as «.txt» or «-.png».
@@ -274,10 +285,10 @@ describe('chat forward + readers routes', () => {
             assert.equal(res.data.total, 2);
         });
 
-        it('lets management see it for someone else\'s message', async () => {
+        it('hides it from management for someone else\'s message', async () => {
             const res = await call('GET', '/api/chat/messages/101/readers', 9);
-            assert.equal(res.status, 200);
-            assert.equal(res.data.readBy.length, 1);
+            assert.equal(res.status, 403);
+            assert.equal(res.data.readBy, undefined);
         });
 
         it('hides it from other members', async () => {

@@ -3473,6 +3473,15 @@ body.dark-mode {
     font-size: 12px;
 }
 
+/* The quoted message was deleted: a note stands in place of the quote. */
+.chat-reply-preview.is-note .chat-reply-preview-bar {
+    background: var(--gray-400);
+}
+
+.chat-reply-preview.is-note .chat-reply-preview-content {
+    white-space: normal;
+}
+
 .chat-reply-close {
     width: 28px;
     height: 28px;

@@ -88,6 +88,7 @@ const MODES = {
         'tests/integration/timeline-membership-postgres.test.js',
         'tests/integration/park-training-workflow.test.js',
         'tests/integration/park-chat-workflow.test.js',
+        'tests/integration/chat-foreign-ids.test.js',
         'tests/integration/chat-notes-archive.test.js',
         'tests/integration/business-general-chat.test.js',
         'tests/integration/work-readiness-workflow.test.js',

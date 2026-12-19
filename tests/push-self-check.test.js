@@ -143,6 +143,13 @@ describe('VAPID settings', () => {
 });
 
 describe('test push', () => {
+    it('never posts to an address outside the browser push services, and keeps the row', async () => {
+        const row = { ...OWN, endpoint: 'https://127.0.0.1/internal' };
+        const { push, sent, deleted } = setup({ rows: [row] });
+        assert.deepEqual(await push.sendTestPush({ userId: 2, endpoint: row.endpoint }), { accepted: false, step: 'rejected' });
+        assert.deepEqual([sent, deleted], [[], []]);
+    });
+
     it('goes only to a subscription saved for the signed-in user', async () => {
         const { push, sent } = setup();
         assert.deepEqual(await push.sendTestPush({ userId: 3, endpoint: ENDPOINT }), { accepted: false, step: 'not_saved' });

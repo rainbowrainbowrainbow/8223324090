@@ -5301,10 +5301,12 @@ body.dark-mode .guardian-system-msg .chat-system-text {
 
 .chat-info-danger-btn {
     width: 100%;
-    padding: 8px;
+    min-height: 44px;
+    padding: 8px 12px;
     border-radius: 8px;
-    border: 1px solid var(--border-color);
-    background: none;
+    border: 1px solid var(--chat-border);
+    background: var(--chat-surface);
+    color: var(--chat-text);
     cursor: pointer;
     font-size: 13px;
     margin-bottom: 6px;
@@ -5313,7 +5315,7 @@ body.dark-mode .guardian-system-msg .chat-system-text {
 }
 
 .chat-info-danger-btn:hover {
-    background: var(--gray-100);
+    background: var(--chat-surface-muted);
 }
 
 .chat-info-danger-hint {

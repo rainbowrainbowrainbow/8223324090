@@ -143,7 +143,8 @@ async function checkProfile(browser, baseUrl, width) {
     await shot(page, `${name}-push-check`);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert.ok(overflow <= 0, `${name}: no horizontal scroll`);
-    assert.ok(await page.getByRole('button', { name: 'Вийти', exact: true }).count() > 0, `${name}: «Вийти» in the profile`);
+    assert.equal(await page.locator('.profile-security-actions').getByRole('button', { name: 'Вийти', exact: true }).count(), width <= 768 ? 1 : 0,
+        `${name}: one «Вийти» among the account actions, on phones only`);
     assert.deepEqual(state.errors, [], `${name}: no page errors`);
     await context.close();
 }

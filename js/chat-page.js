@@ -2538,12 +2538,12 @@
         }) || {};
         login = login || String(user.username || '').toLowerCase();
         var bot = login === 'guardian' ? 'Модерація' : login === 'openclaw' ? 'Помічник' : '';
-        var known = user.role === 'admin' || user.role === 'manager' || user.role === 'animator';
+        var label = _roleLabel(user.role);
         return {
             id: ref.id != null ? ref.id : user.id,
             name: bot || ref.shortName || user.shortName ||
                 ChatUiHelpers.shortPersonName(user.displayName || ref.displayName || ref.username || user.username),
-            job: bot ? '' : ref.position || user.position || (known ? _roleLabel(user.role) : ''),
+            job: bot ? '' : ref.position || user.position || (label === 'Користувач' ? '' : label),
             avatarUrl: ref.avatarUrl || user.avatarUrl || null
         };
     }

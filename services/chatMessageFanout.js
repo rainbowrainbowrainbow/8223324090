@@ -13,11 +13,11 @@ const log = createLogger('ChatMessageFanout');
 const SENDING_PATHS = Object.freeze({
     message: { push: true, followUp: true },
     scheduled: { push: true, followUp: true, storesMentions: true },
-    upload: {},
-    forward: {},
-    thread: { liveEvent: 'chat:thread-reply' },
-    ephemeral: {},
-    poll: { skipsAuthor: true }
+    upload: { push: true },
+    forward: { push: true },
+    thread: { push: true, liveEvent: 'chat:thread-reply', storesMentions: true },
+    ephemeral: { push: true, storesMentions: true },
+    poll: { push: true, skipsAuthor: true }
 });
 
 // The message is already in the chat, so nothing here may make it look unsent.

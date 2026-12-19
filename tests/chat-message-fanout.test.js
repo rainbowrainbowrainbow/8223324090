@@ -155,14 +155,16 @@ const SEND = {
 
 const TOLD = {
     'a normal message': ['live chat:message to 1', 'push 1 from 1 User 1', 'personal chat:mention to 8', 'bot 500', 'links 500'],
-    'a file': ['live chat:message to 1'],
-    'a forwarded file': ['live chat:message to 2'],
-    'a thread reply': ['live chat:thread-reply to 1, root 41'],
-    'a self-destruct message': ['live chat:message to 1'],
-    'a poll': ['live chat:message to 1, with poll, except 1'],
+    'a file': ['live chat:message to 1', 'push 1 from 1 User 1'],
+    'a forwarded file': ['live chat:message to 2', 'push 2 from 1 User 1'],
+    'a thread reply': ['live chat:thread-reply to 1, root 41', 'push 1 from 1 User 1', 'personal chat:mention to 8'],
+    'a self-destruct message': ['live chat:message to 1', 'push 1 from 1 User 1', 'personal chat:mention to 8'],
+    'a poll': ['live chat:message to 1, with poll, except 1', 'push 1 from 1 User 1'],
     'a scheduled message': ['live chat:message to 1', 'push 1 from 1 User 1', 'personal chat:scheduled-changed to 1',
         'personal chat:mention to 8', 'bot 500', 'links 500']
 };
+
+const STORES_MENTIONS_AFTER_SENDING = ['a thread reply', 'a self-destruct message', 'a scheduled message'];
 
 describe('who is told about a new chat message', () => {
     before(async () => {
@@ -193,7 +195,7 @@ describe('who is told about a new chat message', () => {
             const res = await send();
             assert.ok([200, 201].includes(res.status), JSON.stringify(res));
             assert.deepEqual(log, TOLD[name]);
-            assert.deepEqual(storedMentions, name === 'a scheduled message' ? [500] : []);
+            assert.deepEqual(storedMentions, STORES_MENTIONS_AFTER_SENDING.includes(name) ? [500] : []);
         });
     }
 

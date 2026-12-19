@@ -1764,7 +1764,7 @@ function renderProfileSecurityPanel() {
     const actions = `<div class="profile-security-actions">
                 <button type="button" class="profile-settings-primary" onclick="openProfilePasswordModal()">Змінити пароль</button>
                 <button type="button" class="profile-security-danger" onclick="revokeProfileSessions()">Вийти з усіх пристроїв</button>
-                <button type="button" onclick="profileSignOut()">Вийти</button>
+                <button type="button" class="profile-phone-sign-out" onclick="profileSignOut()">Вийти</button>
             </div>`;
     if (!profileSecurityData) {
         return `

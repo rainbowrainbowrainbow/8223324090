@@ -1333,6 +1333,13 @@
     color: #b91c1c;
 }
 
+/* The chat header has no «Вийти» on a phone; wider screens keep the one in the header. */
+@media (min-width: 769px) {
+    .profile-security-actions .profile-phone-sign-out {
+        display: none;
+    }
+}
+
 .profile-security-columns {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

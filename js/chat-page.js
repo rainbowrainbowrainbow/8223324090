@@ -774,6 +774,25 @@
         }
     }
 
+    // The address always names the open conversation, so a reload, a bookmark or a copied
+    // address returns to it. The entry is replaced, not added: Back belongs to ChatLayers.
+    var _urlFollowsChat = false;
+
+    function _syncChatUrl() {
+        if (!_currentChannel || !_toPositiveId(_currentChannel.id)) return;
+        _urlFollowsChat = true;
+        try {
+            var url = new URL(window.location.href);
+            var id = String(_currentChannel.id);
+            if (url.searchParams.get('channelId') === id) return;
+            url.searchParams.set('channelId', id);
+            window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+        } catch (e) { /* the address stays as it was */ }
+    }
+
+    // Closing a panel steps back to a history entry that may still name an earlier conversation.
+    window.addEventListener('popstate', _syncChatUrl);
+
     function _getLastActiveChannelId() {
         try {
             return _toPositiveId(localStorage.getItem(CHAT_LAST_ACTIVE_CHANNEL_KEY) || '');
@@ -820,9 +839,11 @@
     function _resolveInitialChannelTarget(channels) {
         var list = channels || [];
         var urlChannelId = _getUrlChannelId();
-        if (urlChannelId) return _findChannelById(list, urlChannelId);
+        // An address the person came with opens that conversation or nothing at all.
+        if (urlChannelId && !_urlFollowsChat) return _findChannelById(list, urlChannelId);
         var listed = _listedChannels(list);
         return _findChannelById(listed, window.__chatPendingOpenChannelId)
+            || _findChannelById(list, urlChannelId)
             || _findChannelById(listed, _getLastActiveChannelId())
             || listed[0]
             || null;
@@ -830,7 +851,7 @@
 
     function _getInitialDialogEmptyState(channels) {
         var urlChannelId = _getUrlChannelId();
-        if (urlChannelId) {
+        if (urlChannelId && !_urlFollowsChat) {
             return {
                 title: 'Діалог не знайдено',
                 hint: 'Розмову видалено або у вас немає до неї доступу. Виберіть іншу у списку.'
@@ -4413,6 +4434,11 @@
                 newWhileAway: function () { return _newWhileAway; },
                 pendingReadSeq: function () { return _pendingReadSeq; },
                 changesCursor: function () { return _changesCursor; }
+            }),
+            feed: Object.freeze({
+                init: _init,
+                loadChannels: _loadChannels,
+                rememberPendingOpen: _rememberPendingDialogOpen
             })
         });
     } else {
@@ -4874,6 +4900,7 @@
         if (_currentChannel && String(_currentChannel.id) !== String(channel.id)) _leaveChannelUnlessListed(_currentChannel.id);
 
         _currentChannel = channel;
+        _syncChatUrl();
         try { window.dispatchEvent(new CustomEvent('chat:channel-selected', { detail: { id: channel.id, isDm: !!channel.isDm } })); } catch (_) { /* ignore */ }
         var openReadSeq = channel.lastReadSeq;
         var openUnread = Number(channel.unreadCount) || 0;

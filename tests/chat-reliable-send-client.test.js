@@ -37,7 +37,7 @@ function serverMessage(body, id) {
 }
 
 // Loads the chat page in test mode with a scripted fetch and manual long timers.
-function loadChat(extraHtml = '') {
+function loadChat(extraHtml = '', { templates = [] } = {}) {
     const dom = new JSDOM(
         '<!doctype html><html><body><div id="mainApp"></div>' +
             '<div id="chatMessages"></div><textarea id="chatInput"></textarea>' + extraHtml +
@@ -60,7 +60,7 @@ function loadChat(extraHtml = '') {
         const request = { url, method: opts && opts.method, body: opts && opts.body ? JSON.parse(opts.body) : null };
         requests.push(request);
         const responder = responders.shift();
-        if (!responder) return jsonResponse(200, {});
+        if (!responder) return jsonResponse(200, /\/templates$/.test(url) ? templates : {});
         return responder(request);
     };
     // Short delays run at once; long ones (auto retry, rate-limit pause) wait for the test.
@@ -490,5 +490,37 @@ describe('chat voice player', () => {
         assert.deepEqual(blocked.notices, ['Торкніться ще раз, щоб прослухати.']);
         assert.equal(blocked.playing, false);
         assert.deepEqual((await play('AbortError')).notices, []);
+    });
+});
+
+describe('chat slash templates', () => {
+    const TEMPLATES = [{ id: 1, shortcut: 'броня', content: 'Ваше бронювання підтверджено' }];
+
+    for (const command of ['/вільно', '/броні сьогодні', '/задачі', '/склад кулі']) {
+        it(`does not run the removed CRM command ${command}`, async () => {
+            const chat = loadChat();
+            await chat.hooks.setSession(5, CHANNEL);
+            chat.respond((request) => jsonResponse(201, serverMessage(request.body, 101)));
+
+            await type(chat, command);
+
+            assert.equal(chat.requests.filter((request) => /\/slash$/.test(request.url)).length, 0);
+            const posts = chat.requests.filter((request) => request.method === 'POST');
+            assert.deepEqual(posts.map((request) => request.body.content), [command]);
+        });
+    }
+
+    it('offers only saved templates and the template creator after "/"', async () => {
+        const chat = loadChat('<div class="chat-input-area"></div>', { templates: TEMPLATES });
+        await flush(chat);
+        chat.input.value = '/';
+        chat.input.dispatchEvent(new chat.window.Event('input', { bubbles: true }));
+        const commands = Array.from(chat.window.document.querySelectorAll('.chat-slash-cmd'), (node) => node.textContent);
+        assert.deepEqual(commands, ['/броня', '/шаблон']);
+    });
+
+    it('has no CRM command route on the server', () => {
+        const routes = fs.readFileSync(path.join(ROOT, 'routes/chat.js'), 'utf8');
+        assert.doesNotMatch(routes, /router\.post\('\/slash'/);
     });
 });

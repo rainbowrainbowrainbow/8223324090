@@ -5737,33 +5737,6 @@
             return;
         }
 
-        // v33.7.0: CRM slash commands (/вільно, /броні, /задачі, /склад)
-        var CRM_SLASH = ['вільно','free','броні','bookings','задачі','tasks','склад'];
-        var slashM = content.match(/^\/([а-яёіїєґa-z]+)\s*(.*)/iu);
-        if (slashM && CRM_SLASH.indexOf(slashM[1].toLowerCase()) !== -1) {
-            var slashCmd = slashM[1];
-            var slashArgs = slashM[2].trim();
-            input.value = '';
-            if (typeof _autoGrow === 'function') _autoGrow(input);
-            try {
-                var slashResp = await _api('POST', '/slash', { command: slashCmd, args: slashArgs });
-                if (!slashResp) throw new Error('Команду не виконано. Перевірте зʼєднання.');
-                if (slashResp.reply && _currentChannel) {
-                    var slashMsg = await _api('POST', '/channels/' + _currentChannel.id + '/messages', {
-                        content: slashResp.reply,
-                        clientMessageId: _newClientMessageId('slash')
-                    });
-                    if (!slashMsg) throw new Error('Відповідь команди не надіслано. Перевірте зʼєднання.');
-                    _appendMessage(slashMsg);
-                }
-            } catch (slashErr) {
-                // The command text comes back so it can be sent again.
-                if (!input.value) { input.value = content; _autoGrow(input); }
-                _appendSystemMessage((slashErr.message || 'Помилка команди'));
-            }
-            return;
-        }
-
         // Handle edit mode
         if (_editingMsg) {
             var failedEdit = _editingMsg;

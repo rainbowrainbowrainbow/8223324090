@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Genix Chat — нові фони (прев'ю)</title>
+<style>
+:root { color-scheme: light dark; --white:#fff; --dark-bg:#0f0f1a; }
+* { box-sizing: border-box; }
+body { margin:0; font-family: Nunito, 'Segoe UI', system-ui, sans-serif; background:#f3f4f6; color:#1f2937; }
+header.top { position:sticky; top:0; z-index:10; background:#fff; border-bottom:1px solid #e5e7eb; padding:12px 20px; display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
+header.top h1 { font-size:18px; margin:0; flex:1 1 280px; }
+header.top .sub { font-size:13px; color:#6b7280; font-weight:600; }
+.btn { border:1px solid #d1d5db; background:#fff; border-radius:10px; padding:8px 14px; font:700 13px inherit; font-family:inherit; cursor:pointer; min-height:44px; }
+.btn[aria-pressed="true"], .btn.on { background:#10b981; border-color:#10b981; color:#fff; }
+main { max-width:1200px; margin:0 auto; padding:20px; display:grid; gap:24px; }
+.card { background:#fff; border-radius:16px; box-shadow:0 2px 10px rgba(0,0,0,.06); padding:16px; border:2px solid transparent; }
+.card.picked { border-color:#10b981; }
+.card h2 { margin:0 0 2px; font-size:17px; display:flex; gap:8px; align-items:center; }
+.card h2 .num { background:#111827; color:#fff; border-radius:8px; padding:1px 9px; font-size:14px; }
+.card .mood { color:#6b7280; font-size:13px; font-weight:700; }
+.card p.note { margin:6px 0 12px; font-size:14px; color:#374151; }
+.panes { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+body.narrow .panes { grid-template-columns:1fr; max-width:390px; margin:0 auto; }
+.pane { border-radius:14px; overflow:hidden; border:1px solid rgba(0,0,0,.1); }
+.pane .tag { font-size:11px; font-weight:800; padding:4px 10px; text-transform:uppercase; letter-spacing:.06em; }
+.pane[data-theme="light"] .tag { background:#f9fafb; color:#6b7280; }
+.pane[data-theme="dark"] .tag { background:#1b1b2c; color:#9ca3af; }
+.chat-messages { padding:14px 14px 16px; display:flex; flex-direction:column; gap:4px; min-height:300px; }
+.day { align-self:center; font-size:11px; font-weight:800; padding:3px 12px; border-radius:99px; background:rgba(255,255,255,.82); color:#4b5563; margin:2px 0 6px; box-shadow:0 1px 2px rgba(0,0,0,.06); }
+[data-theme="dark"] .day { background:rgba(30,30,48,.85); color:#c7c9d9; }
+.msg { max-width:82%; padding:8px 12px 6px; border-radius:18px; font-size:14px; line-height:1.4; box-shadow:0 1px 2px rgba(0,0,0,.08); }
+.msg.other { align-self:flex-start; background:#fff; color:#1f2937; border-bottom-left-radius:6px; }
+.msg.own { align-self:flex-end; background:#dcfce7; color:#14532d; border-bottom-right-radius:6px; }
+[data-theme="dark"] .msg.other { background:#2a2a3e; color:#e5e7eb; }
+[data-theme="dark"] .msg.own { background:#5c3d99; color:#f5f3ff; }
+.msg .who { display:block; font-size:12px; font-weight:800; color:#059669; margin-bottom:1px; }
+[data-theme="dark"] .msg .who { color:#6ee7b7; }
+.msg .time { display:block; text-align:right; font-size:10px; opacity:.6; margin-top:2px; }
+.msg .mention { background:rgba(16,185,129,.15); color:#047857; border-radius:6px; padding:0 4px; font-weight:800; }
+[data-theme="dark"] .msg .mention { background:rgba(124,92,191,.25); color:#c4b5fd; }
+.pick { margin-top:12px; display:flex; gap:8px; align-items:center; }
+#summary { font-size:13px; font-weight:700; color:#047857; }
+@media (max-width:760px) { .panes { grid-template-columns:1fr; } }
+
+/* ==========================================
+   CHAT WALLPAPERS (v2 proposal, 8 variants)
+   Drop-in replacement for the block between "CHAT WALLPAPERS" and "Wallpaper picker" in css/chat.css.
+   Pure CSS + inline SVG data URIs, no network requests. Pattern contrast stays under ~1.2:1
+   so message bubbles (opaque) keep full readability. Fixed to the scroll box: nothing repaints on scroll.
+   ========================================== */
+
+.chat-messages[data-wallpaper="none"] {
+    background: var(--white);
+}
+
+[data-theme="dark"] .chat-messages[data-wallpaper="none"] {
+    background: var(--dark-bg);
+}
+
+/* 1. Листя — Спокійний парк */
+.chat-messages[data-wallpaper="leaves"],
+.chat-wallpaper-option[data-wp="leaves"] {
+    background-color: #eef5ee;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cg fill='none' stroke='%233f8f5a' stroke-opacity='0.22' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg transform='translate(14 34) rotate(-30) scale(1)'%3E%3Cpath d='M0 0C6-12 22-12 30 0C22 12 6 12 0 0Z'/%3E%3Cpath d='M0 0H30'/%3E%3C/g%3E%3Cg transform='translate(96 20) rotate(40) scale(0.8)'%3E%3Cpath d='M0 0C6-12 22-12 30 0C22 12 6 12 0 0Z'/%3E%3Cpath d='M0 0H30'/%3E%3C/g%3E%3Cg transform='translate(58 84) rotate(100) scale(1.1)'%3E%3Cpath d='M0 0C6-12 22-12 30 0C22 12 6 12 0 0Z'/%3E%3Cpath d='M0 0H30'/%3E%3C/g%3E%3Cg transform='translate(130 100) rotate(-60) scale(0.9)'%3E%3Cpath d='M0 0C6-12 22-12 30 0C22 12 6 12 0 0Z'/%3E%3Cpath d='M0 0H30'/%3E%3C/g%3E%3Cg transform='translate(22 132) rotate(20) scale(0.8)'%3E%3Cpath d='M0 0C6-12 22-12 30 0C22 12 6 12 0 0Z'/%3E%3Cpath d='M0 0H30'/%3E%3C/g%3E%3Cg transform='translate(100 146) rotate(150) scale(1)'%3E%3Cpath d='M0 0C6-12 22-12 30 0C22 12 6 12 0 0Z'/%3E%3Cpath d='M0 0H30'/%3E%3C/g%3E%3Ccircle cx='56' cy='30' r='2'/%3E%3Ccircle cx='142' cy='56' r='2'/%3E%3Ccircle cx='84' cy='124' r='2'/%3E%3Ccircle cx='8' cy='84' r='2'/%3E%3C/g%3E%3C/svg%3E");
+    background-size: 160px;
+}
+.chat-wallpaper-option[data-wp="leaves"] { background-size: 80px; }
+[data-theme="dark"] .chat-messages[data-wallpaper="leaves"],
+[data-theme="dark"] .chat-wallpaper-option[data-wp="leaves"] {
+    background-color: #0e1612;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cg fill='none' stroke='%236fcf97' stroke-opacity='0.13' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg transform='translate(14 34) rotate(-30) scale(1)'%3E%3Cpath d='M0 0C6-12 22-12 30 0C22 12 6 12 0 0Z'/%3E%3Cpath d='M0 0H30'/%3E%3C/g%3E%3Cg transform='translate(96 20) rotate(40) scale(0.8)'%3E%3Cpath d='M0 0C6-12 22-12 30 0C22 12 6 12 0 0Z'/%3E%3Cpath d='M0 0H30'/%3E%3C/g%3E%3Cg transform='translate(58 84) rotate(100) scale(1.1)'%3E%3Cpath d='M0 0C6-12 22-12 30 0C22 12 6 12 0 0Z'/%3E%3Cpath d='M0 0H30'/%3E%3C/g%3E%3Cg transform='translate(130 100) rotate(-60) scale(0.9)'%3E%3Cpath d='M0 0C6-12 22-12 30 0C22 12 6 12 0 0Z'/%3E%3Cpath d='M0 0H30'/%3E%3C/g%3E%3Cg transform='translate(22 132) rotate(20) scale(0.8)'%3E%3Cpath d='M0 0C6-12 22-12 30 0C22 12 6 12 0 0Z'/%3E%3Cpath d='M0 0H30'/%3E%3C/g%3E%3Cg transform='translate(100 146) rotate(150) scale(1)'%3E%3Cpath d='M0 0C6-12 22-12 30 0C22 12 6 12 0 0Z'/%3E%3Cpath d='M0 0H30'/%3E%3C/g%3E%3Ccircle cx='56' cy='30' r='2'/%3E%3Ccircle cx='142' cy='56' r='2'/%3E%3Ccircle cx='84' cy='124' r='2'/%3E%3Ccircle cx='8' cy='84' r='2'/%3E%3C/g%3E%3C/svg%3E");
+    background-size: 160px;
+}
+[data-theme="dark"] .chat-wallpaper-option[data-wp="leaves"] { background-size: 80px; }
+
+/* 2. Сліди діно — Динозаври парку */
+.chat-messages[data-wallpaper="tracks"],
+.chat-wallpaper-option[data-wp="tracks"] {
+    background-color: #f7f1e6;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200' viewBox='0 0 200 200'%3E%3Cg fill='%23b08a52' fill-opacity='0.17'%3E%3Cg transform='translate(36 176) rotate(-12)'%3E%3Cellipse cx='0' cy='6' rx='8' ry='10'/%3E%3Cpath d='M-4-4Q-11-22-14-12Q-12-4-4-4Z'/%3E%3Cpath d='M-3-6Q0-30 3-6Z'/%3E%3Cpath d='M4-4Q11-22 14-12Q12-4 4-4Z'/%3E%3C/g%3E%3Cg transform='translate(80 138) rotate(12)'%3E%3Cellipse cx='0' cy='6' rx='8' ry='10'/%3E%3Cpath d='M-4-4Q-11-22-14-12Q-12-4-4-4Z'/%3E%3Cpath d='M-3-6Q0-30 3-6Z'/%3E%3Cpath d='M4-4Q11-22 14-12Q12-4 4-4Z'/%3E%3C/g%3E%3Cg transform='translate(52 96) rotate(-12)'%3E%3Cellipse cx='0' cy='6' rx='8' ry='10'/%3E%3Cpath d='M-4-4Q-11-22-14-12Q-12-4-4-4Z'/%3E%3Cpath d='M-3-6Q0-30 3-6Z'/%3E%3Cpath d='M4-4Q11-22 14-12Q12-4 4-4Z'/%3E%3C/g%3E%3Cg transform='translate(96 58) rotate(12)'%3E%3Cellipse cx='0' cy='6' rx='8' ry='10'/%3E%3Cpath d='M-4-4Q-11-22-14-12Q-12-4-4-4Z'/%3E%3Cpath d='M-3-6Q0-30 3-6Z'/%3E%3Cpath d='M4-4Q11-22 14-12Q12-4 4-4Z'/%3E%3C/g%3E%3Cg transform='translate(72 18) rotate(-12)'%3E%3Cellipse cx='0' cy='6' rx='8' ry='10'/%3E%3Cpath d='M-4-4Q-11-22-14-12Q-12-4-4-4Z'/%3E%3Cpath d='M-3-6Q0-30 3-6Z'/%3E%3Cpath d='M4-4Q11-22 14-12Q12-4 4-4Z'/%3E%3C/g%3E%3Ccircle cx='150' cy='150' r='3'/%3E%3Ccircle cx='168' cy='120' r='2'/%3E%3Ccircle cx='140' cy='60' r='2.5'/%3E%3Ccircle cx='176' cy='40' r='2'/%3E%3C/g%3E%3C/svg%3E");
+    background-size: 200px;
+}
+.chat-wallpaper-option[data-wp="tracks"] { background-size: 100px; }
+[data-theme="dark"] .chat-messages[data-wallpaper="tracks"],
+[data-theme="dark"] .chat-wallpaper-option[data-wp="tracks"] {
+    background-color: #16130f;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200' viewBox='0 0 200 200'%3E%3Cg fill='%23d9b26b' fill-opacity='0.1'%3E%3Cg transform='translate(36 176) rotate(-12)'%3E%3Cellipse cx='0' cy='6' rx='8' ry='10'/%3E%3Cpath d='M-4-4Q-11-22-14-12Q-12-4-4-4Z'/%3E%3Cpath d='M-3-6Q0-30 3-6Z'/%3E%3Cpath d='M4-4Q11-22 14-12Q12-4 4-4Z'/%3E%3C/g%3E%3Cg transform='translate(80 138) rotate(12)'%3E%3Cellipse cx='0' cy='6' rx='8' ry='10'/%3E%3Cpath d='M-4-4Q-11-22-14-12Q-12-4-4-4Z'/%3E%3Cpath d='M-3-6Q0-30 3-6Z'/%3E%3Cpath d='M4-4Q11-22 14-12Q12-4 4-4Z'/%3E%3C/g%3E%3Cg transform='translate(52 96) rotate(-12)'%3E%3Cellipse cx='0' cy='6' rx='8' ry='10'/%3E%3Cpath d='M-4-4Q-11-22-14-12Q-12-4-4-4Z'/%3E%3Cpath d='M-3-6Q0-30 3-6Z'/%3E%3Cpath d='M4-4Q11-22 14-12Q12-4 4-4Z'/%3E%3C/g%3E%3Cg transform='translate(96 58) rotate(12)'%3E%3Cellipse cx='0' cy='6' rx='8' ry='10'/%3E%3Cpath d='M-4-4Q-11-22-14-12Q-12-4-4-4Z'/%3E%3Cpath d='M-3-6Q0-30 3-6Z'/%3E%3Cpath d='M4-4Q11-22 14-12Q12-4 4-4Z'/%3E%3C/g%3E%3Cg transform='translate(72 18) rotate(-12)'%3E%3Cellipse cx='0' cy='6' rx='8' ry='10'/%3E%3Cpath d='M-4-4Q-11-22-14-12Q-12-4-4-4Z'/%3E%3Cpath d='M-3-6Q0-30 3-6Z'/%3E%3Cpath d='M4-4Q11-22 14-12Q12-4 4-4Z'/%3E%3C/g%3E%3Ccircle cx='150' cy='150' r='3'/%3E%3Ccircle cx='168' cy='120' r='2'/%3E%3Ccircle cx='140' cy='60' r='2.5'/%3E%3Ccircle cx='176' cy='40' r='2'/%3E%3C/g%3E%3C/svg%3E");
+    background-size: 200px;
+}
+[data-theme="dark"] .chat-wallpaper-option[data-wp="tracks"] { background-size: 100px; }
+
+/* 3. Свято — Дитяче свято */
+.chat-messages[data-wallpaper="confetti"],
+.chat-wallpaper-option[data-wp="confetti"] {
+    background-color: #fbf7ff;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cg fill-opacity='0.5'%3E%3Crect x='18' y='26' width='12' height='4' rx='2' fill='%23f472b6' transform='rotate(30 24 28)'/%3E%3Ccircle cx='84' cy='20' r='3.5' fill='%23fbbf24'/%3E%3Cpath d='M140 30l6 10h-12z' fill='%2334d399' transform='rotate(20 140 36)'/%3E%3Crect x='54' y='70' width='12' height='4' rx='2' fill='%2360a5fa' transform='rotate(-40 60 72)'/%3E%3Cpath d='M110 80q5-8 10 0t10 0' fill='none' stroke='%23a78bfa' stroke-width='2.4' stroke-linecap='round' stroke-opacity='0.5'/%3E%3Ccircle cx='20' cy='110' r='3' fill='%2334d399'/%3E%3Cpath d='M44 140l6 10h-12z' fill='%23f472b6' transform='rotate(-25 44 146)'/%3E%3Crect x='122' y='134' width='12' height='4' rx='2' fill='%23fbbf24' transform='rotate(60 128 136)'/%3E%3Ccircle cx='160' cy='96' r='3.5' fill='%2360a5fa'/%3E%3Ccircle cx='90' cy='160' r='3' fill='%23a78bfa'/%3E%3C/g%3E%3C/svg%3E");
+    background-size: 180px;
+}
+.chat-wallpaper-option[data-wp="confetti"] { background-size: 90px; }
+[data-theme="dark"] .chat-messages[data-wallpaper="confetti"],
+[data-theme="dark"] .chat-wallpaper-option[data-wp="confetti"] {
+    background-color: #14111d;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cg fill-opacity='0.3'%3E%3Crect x='18' y='26' width='12' height='4' rx='2' fill='%23f472b6' transform='rotate(30 24 28)'/%3E%3Ccircle cx='84' cy='20' r='3.5' fill='%23fbbf24'/%3E%3Cpath d='M140 30l6 10h-12z' fill='%2334d399' transform='rotate(20 140 36)'/%3E%3Crect x='54' y='70' width='12' height='4' rx='2' fill='%2360a5fa' transform='rotate(-40 60 72)'/%3E%3Cpath d='M110 80q5-8 10 0t10 0' fill='none' stroke='%23a78bfa' stroke-width='2.4' stroke-linecap='round' stroke-opacity='0.3'/%3E%3Ccircle cx='20' cy='110' r='3' fill='%2334d399'/%3E%3Cpath d='M44 140l6 10h-12z' fill='%23f472b6' transform='rotate(-25 44 146)'/%3E%3Crect x='122' y='134' width='12' height='4' rx='2' fill='%23fbbf24' transform='rotate(60 128 136)'/%3E%3Ccircle cx='160' cy='96' r='3.5' fill='%2360a5fa'/%3E%3Ccircle cx='90' cy='160' r='3' fill='%23a78bfa'/%3E%3C/g%3E%3C/svg%3E");
+    background-size: 180px;
+}
+[data-theme="dark"] .chat-wallpaper-option[data-wp="confetti"] { background-size: 90px; }
+
+/* 4. Небо — Легкість */
+.chat-messages[data-wallpaper="sky"],
+.chat-wallpaper-option[data-wp="sky"] {
+    background-color: #e6f3fd;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='180' viewBox='0 0 260 180'%3E%3Cg fill='%23ffffff' fill-opacity='0.75'%3E%3Cg transform='translate(40 50) scale(1)'%3E%3Ccircle cx='0' cy='0' r='14'/%3E%3Ccircle cx='18' cy='-9' r='19'/%3E%3Ccircle cx='40' cy='0' r='14'/%3E%3Crect x='-14' y='0' width='68' height='14' rx='7'/%3E%3C/g%3E%3Cg transform='translate(170 130) scale(0.8)'%3E%3Ccircle cx='0' cy='0' r='14'/%3E%3Ccircle cx='18' cy='-9' r='19'/%3E%3Ccircle cx='40' cy='0' r='14'/%3E%3Crect x='-14' y='0' width='68' height='14' rx='7'/%3E%3C/g%3E%3Ccircle cx='215' cy='40' r='3'/%3E%3Ccircle cx='100' cy='120' r='2.5'/%3E%3C/g%3E%3C/svg%3E"), linear-gradient(180deg,#d8edfc 0%,#f2f9ff 100%);
+    background-size: 260px 180px, auto;
+}
+.chat-wallpaper-option[data-wp="sky"] { background-size: 130px 90px, auto; }
+[data-theme="dark"] .chat-messages[data-wallpaper="sky"],
+[data-theme="dark"] .chat-wallpaper-option[data-wp="sky"] {
+    background-color: #0d1424;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='180' viewBox='0 0 260 180'%3E%3Cg fill='%239db4ff' fill-opacity='0.07'%3E%3Cg transform='translate(40 50) scale(1)'%3E%3Ccircle cx='0' cy='0' r='14'/%3E%3Ccircle cx='18' cy='-9' r='19'/%3E%3Ccircle cx='40' cy='0' r='14'/%3E%3Crect x='-14' y='0' width='68' height='14' rx='7'/%3E%3C/g%3E%3Cg transform='translate(170 130) scale(0.8)'%3E%3Ccircle cx='0' cy='0' r='14'/%3E%3Ccircle cx='18' cy='-9' r='19'/%3E%3Ccircle cx='40' cy='0' r='14'/%3E%3Crect x='-14' y='0' width='68' height='14' rx='7'/%3E%3C/g%3E%3Ccircle cx='215' cy='40' r='3'/%3E%3Ccircle cx='100' cy='120' r='2.5'/%3E%3C/g%3E%3C/svg%3E"), linear-gradient(180deg,#0f1a36 0%,#0b1020 100%);
+    background-size: 260px 180px, auto;
+}
+[data-theme="dark"] .chat-wallpaper-option[data-wp="sky"] { background-size: 130px 90px, auto; }
+
+/* 5. Креслення — Технічний, як на вході */
+.chat-messages[data-wallpaper="blueprint"],
+.chat-wallpaper-option[data-wp="blueprint"] {
+    background-color: #edf3fa;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cg fill='none' stroke='%233b6ea5'%3E%3Cpath d='M0 24H120M24 0V120M0 48H120M48 0V120M0 72H120M72 0V120M0 96H120M96 0V120' stroke-opacity='0.11000000000000001' stroke-width='0.6'/%3E%3Cpath d='M0.5 0V120M0 0.5H120' stroke-opacity='0.2' stroke-width='1'/%3E%3Cpath d='M-6 0.5H6M0.5 -6V6M114 0.5H126M119.5 -6V6M-6 120.5H6M0.5 114V126' stroke-opacity='0.30000000000000004' stroke-width='1'/%3E%3Ccircle cx='60' cy='60' r='3' stroke-opacity='0.27999999999999997'/%3E%3C/g%3E%3C/svg%3E");
+    background-size: 120px;
+}
+.chat-wallpaper-option[data-wp="blueprint"] { background-size: 60px; }
+[data-theme="dark"] .chat-messages[data-wallpaper="blueprint"],
+[data-theme="dark"] .chat-wallpaper-option[data-wp="blueprint"] {
+    background-color: #0b1524;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cg fill='none' stroke='%235aa0ff'%3E%3Cpath d='M0 24H120M24 0V120M0 48H120M48 0V120M0 72H120M72 0V120M0 96H120M96 0V120' stroke-opacity='0.08800000000000001' stroke-width='0.6'/%3E%3Cpath d='M0.5 0V120M0 0.5H120' stroke-opacity='0.16' stroke-width='1'/%3E%3Cpath d='M-6 0.5H6M0.5 -6V6M114 0.5H126M119.5 -6V6M-6 120.5H6M0.5 114V126' stroke-opacity='0.24' stroke-width='1'/%3E%3Ccircle cx='60' cy='60' r='3' stroke-opacity='0.22399999999999998'/%3E%3C/g%3E%3C/svg%3E");
+    background-size: 120px;
+}
+[data-theme="dark"] .chat-wallpaper-option[data-wp="blueprint"] { background-size: 60px; }
+
+/* 6. Механізм — Шестерні Genix */
+.chat-messages[data-wallpaper="gears"],
+.chat-wallpaper-option[data-wp="gears"] {
+    background-color: #f1f1f7;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200' viewBox='0 0 200 200'%3E%3Cg fill='none' stroke='%236b6fa8' stroke-opacity='0.32' stroke-width='1.3' stroke-linejoin='round'%3E%3Cpath d='M79.7 51.9L85.9 53.2L85.9 58.8L79.7 60.1L77.5 66.6L81.8 71.3L78.5 75.8L72.8 73.2L67.2 77.2L67.9 83.5L62.5 85.3L59.5 79.7L52.5 79.7L49.5 85.3L44.1 83.5L44.8 77.2L39.2 73.2L33.5 75.8L30.2 71.3L34.5 66.6L32.3 60.1L26.1 58.8L26.1 53.2L32.3 51.9L34.5 45.4L30.2 40.7L33.5 36.2L39.2 38.8L44.8 34.8L44.1 28.5L49.5 26.7L52.5 32.3L59.5 32.3L62.5 26.7L67.9 28.5L67.2 34.8L72.8 38.8L78.5 36.2L81.8 40.7L77.5 45.4Z'/%3E%3Ccircle cx='56' cy='56' r='10.8'/%3E%3Ccircle cx='56' cy='56' r='2.9'/%3E%3Cpath d='M146.6 88.4L150.8 89.4L150.8 94.6L146.6 95.6L143.9 101.1L145.7 105.1L141.7 108.3L138.3 105.6L132.3 107L130.3 110.9L125.3 109.8L125.3 105.4L120.4 101.6L116.1 102.5L113.9 97.9L117.3 95.1L117.3 88.9L113.9 86.1L116.1 81.5L120.4 82.4L125.3 78.6L125.3 74.2L130.3 73.1L132.3 77L138.3 78.4L141.7 75.7L145.7 78.9L143.9 82.9Z'/%3E%3Ccircle cx='132' cy='92' r='6.8'/%3E%3Ccircle cx='132' cy='92' r='1.8'/%3E%3Cpath d='M183.7 160.3L189.9 161.5L189.9 166.5L183.7 167.7L182.1 173.7L186.9 177.8L184.4 182.1L178.5 180L174 184.5L176.1 190.4L171.8 192.9L167.7 188.1L161.7 189.7L160.5 195.9L155.5 195.9L154.3 189.7L148.3 188.1L144.2 192.9L139.9 190.4L142 184.5L137.5 180L131.6 182.1L129.1 177.8L133.9 173.7L132.3 167.7L126.1 166.5L126.1 161.5L132.3 160.3L133.9 154.3L129.1 150.2L131.6 145.9L137.5 148L142 143.5L139.9 137.6L144.2 135.1L148.3 139.9L154.3 138.3L155.5 132.1L160.5 132.1L161.7 138.3L167.7 139.9L171.8 135.1L176.1 137.6L174 143.5L178.5 148L184.4 145.9L186.9 150.2L182.1 154.3Z'/%3E%3Ccircle cx='158' cy='164' r='11.7'/%3E%3Ccircle cx='158' cy='164' r='3.1'/%3E%3Cpath d='M41.5 156.7L44.8 157.7L44.8 162.3L41.5 163.3L38.7 168.3L39.4 171.7L35.4 174L32.9 171.7L27.1 171.7L24.6 174L20.6 171.7L21.3 168.3L18.5 163.3L15.2 162.3L15.2 157.7L18.5 156.7L21.3 151.7L20.6 148.3L24.6 146L27.1 148.3L32.9 148.3L35.4 146L39.4 148.3L38.7 151.7Z'/%3E%3Ccircle cx='30' cy='160' r='5.4'/%3E%3Ccircle cx='30' cy='160' r='1.4'/%3E%3C/g%3E%3C/svg%3E");
+    background-size: 200px;
+}
+.chat-wallpaper-option[data-wp="gears"] { background-size: 100px; }
+[data-theme="dark"] .chat-messages[data-wallpaper="gears"],
+[data-theme="dark"] .chat-wallpaper-option[data-wp="gears"] {
+    background-color: #101119;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200' viewBox='0 0 200 200'%3E%3Cg fill='none' stroke='%239195e0' stroke-opacity='0.22' stroke-width='1.3' stroke-linejoin='round'%3E%3Cpath d='M79.7 51.9L85.9 53.2L85.9 58.8L79.7 60.1L77.5 66.6L81.8 71.3L78.5 75.8L72.8 73.2L67.2 77.2L67.9 83.5L62.5 85.3L59.5 79.7L52.5 79.7L49.5 85.3L44.1 83.5L44.8 77.2L39.2 73.2L33.5 75.8L30.2 71.3L34.5 66.6L32.3 60.1L26.1 58.8L26.1 53.2L32.3 51.9L34.5 45.4L30.2 40.7L33.5 36.2L39.2 38.8L44.8 34.8L44.1 28.5L49.5 26.7L52.5 32.3L59.5 32.3L62.5 26.7L67.9 28.5L67.2 34.8L72.8 38.8L78.5 36.2L81.8 40.7L77.5 45.4Z'/%3E%3Ccircle cx='56' cy='56' r='10.8'/%3E%3Ccircle cx='56' cy='56' r='2.9'/%3E%3Cpath d='M146.6 88.4L150.8 89.4L150.8 94.6L146.6 95.6L143.9 101.1L145.7 105.1L141.7 108.3L138.3 105.6L132.3 107L130.3 110.9L125.3 109.8L125.3 105.4L120.4 101.6L116.1 102.5L113.9 97.9L117.3 95.1L117.3 88.9L113.9 86.1L116.1 81.5L120.4 82.4L125.3 78.6L125.3 74.2L130.3 73.1L132.3 77L138.3 78.4L141.7 75.7L145.7 78.9L143.9 82.9Z'/%3E%3Ccircle cx='132' cy='92' r='6.8'/%3E%3Ccircle cx='132' cy='92' r='1.8'/%3E%3Cpath d='M183.7 160.3L189.9 161.5L189.9 166.5L183.7 167.7L182.1 173.7L186.9 177.8L184.4 182.1L178.5 180L174 184.5L176.1 190.4L171.8 192.9L167.7 188.1L161.7 189.7L160.5 195.9L155.5 195.9L154.3 189.7L148.3 188.1L144.2 192.9L139.9 190.4L142 184.5L137.5 180L131.6 182.1L129.1 177.8L133.9 173.7L132.3 167.7L126.1 166.5L126.1 161.5L132.3 160.3L133.9 154.3L129.1 150.2L131.6 145.9L137.5 148L142 143.5L139.9 137.6L144.2 135.1L148.3 139.9L154.3 138.3L155.5 132.1L160.5 132.1L161.7 138.3L167.7 139.9L171.8 135.1L176.1 137.6L174 143.5L178.5 148L184.4 145.9L186.9 150.2L182.1 154.3Z'/%3E%3Ccircle cx='158' cy='164' r='11.7'/%3E%3Ccircle cx='158' cy='164' r='3.1'/%3E%3Cpath d='M41.5 156.7L44.8 157.7L44.8 162.3L41.5 163.3L38.7 168.3L39.4 171.7L35.4 174L32.9 171.7L27.1 171.7L24.6 174L20.6 171.7L21.3 168.3L18.5 163.3L15.2 162.3L15.2 157.7L18.5 156.7L21.3 151.7L20.6 148.3L24.6 146L27.1 148.3L32.9 148.3L35.4 146L39.4 148.3L38.7 151.7Z'/%3E%3Ccircle cx='30' cy='160' r='5.4'/%3E%3Ccircle cx='30' cy='160' r='1.4'/%3E%3C/g%3E%3C/svg%3E");
+    background-size: 200px;
+}
+[data-theme="dark"] .chat-wallpaper-option[data-wp="gears"] { background-size: 100px; }
+
+/* 7. Хвилі — Прохолода */
+.chat-messages[data-wallpaper="scales"],
+.chat-wallpaper-option[data-wp="scales"] {
+    background-color: #e8f5f3;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='20' viewBox='0 0 40 20'%3E%3Cg fill='%23e8f5f3' stroke='%23c3e3de' stroke-width='1'%3E%3Ccircle cx='20' cy='-10' r='20'/%3E%3Ccircle cx='20' cy='-10' r='14' fill='none'/%3E%3Ccircle cx='20' cy='-10' r='8' fill='none'/%3E%3C/g%3E%3Cg fill='%23e8f5f3' stroke='%23c3e3de' stroke-width='1'%3E%3Ccircle cx='0' cy='0' r='20'/%3E%3Ccircle cx='0' cy='0' r='14' fill='none'/%3E%3Ccircle cx='0' cy='0' r='8' fill='none'/%3E%3C/g%3E%3Cg fill='%23e8f5f3' stroke='%23c3e3de' stroke-width='1'%3E%3Ccircle cx='40' cy='0' r='20'/%3E%3Ccircle cx='40' cy='0' r='14' fill='none'/%3E%3Ccircle cx='40' cy='0' r='8' fill='none'/%3E%3C/g%3E%3Cg fill='%23e8f5f3' stroke='%23c3e3de' stroke-width='1'%3E%3Ccircle cx='20' cy='10' r='20'/%3E%3Ccircle cx='20' cy='10' r='14' fill='none'/%3E%3Ccircle cx='20' cy='10' r='8' fill='none'/%3E%3C/g%3E%3Cg fill='%23e8f5f3' stroke='%23c3e3de' stroke-width='1'%3E%3Ccircle cx='0' cy='20' r='20'/%3E%3Ccircle cx='0' cy='20' r='14' fill='none'/%3E%3Ccircle cx='0' cy='20' r='8' fill='none'/%3E%3C/g%3E%3Cg fill='%23e8f5f3' stroke='%23c3e3de' stroke-width='1'%3E%3Ccircle cx='40' cy='20' r='20'/%3E%3Ccircle cx='40' cy='20' r='14' fill='none'/%3E%3Ccircle cx='40' cy='20' r='8' fill='none'/%3E%3C/g%3E%3Cg fill='%23e8f5f3' stroke='%23c3e3de' stroke-width='1'%3E%3Ccircle cx='20' cy='30' r='20'/%3E%3Ccircle cx='20' cy='30' r='14' fill='none'/%3E%3Ccircle cx='20' cy='30' r='8' fill='none'/%3E%3C/g%3E%3C/svg%3E");
+    background-size: 40px 20px;
+}
+.chat-wallpaper-option[data-wp="scales"] { background-size: 20px 10px; }
+[data-theme="dark"] .chat-messages[data-wallpaper="scales"],
+[data-theme="dark"] .chat-wallpaper-option[data-wp="scales"] {
+    background-color: #0e1a1f;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='20' viewBox='0 0 40 20'%3E%3Cg fill='%230e1a1f' stroke='%23183036' stroke-width='1'%3E%3Ccircle cx='20' cy='-10' r='20'/%3E%3Ccircle cx='20' cy='-10' r='14' fill='none'/%3E%3Ccircle cx='20' cy='-10' r='8' fill='none'/%3E%3C/g%3E%3Cg fill='%230e1a1f' stroke='%23183036' stroke-width='1'%3E%3Ccircle cx='0' cy='0' r='20'/%3E%3Ccircle cx='0' cy='0' r='14' fill='none'/%3E%3Ccircle cx='0' cy='0' r='8' fill='none'/%3E%3C/g%3E%3Cg fill='%230e1a1f' stroke='%23183036' stroke-width='1'%3E%3Ccircle cx='40' cy='0' r='20'/%3E%3Ccircle cx='40' cy='0' r='14' fill='none'/%3E%3Ccircle cx='40' cy='0' r='8' fill='none'/%3E%3C/g%3E%3Cg fill='%230e1a1f' stroke='%23183036' stroke-width='1'%3E%3Ccircle cx='20' cy='10' r='20'/%3E%3Ccircle cx='20' cy='10' r='14' fill='none'/%3E%3Ccircle cx='20' cy='10' r='8' fill='none'/%3E%3C/g%3E%3Cg fill='%230e1a1f' stroke='%23183036' stroke-width='1'%3E%3Ccircle cx='0' cy='20' r='20'/%3E%3Ccircle cx='0' cy='20' r='14' fill='none'/%3E%3Ccircle cx='0' cy='20' r='8' fill='none'/%3E%3C/g%3E%3Cg fill='%230e1a1f' stroke='%23183036' stroke-width='1'%3E%3Ccircle cx='40' cy='20' r='20'/%3E%3Ccircle cx='40' cy='20' r='14' fill='none'/%3E%3Ccircle cx='40' cy='20' r='8' fill='none'/%3E%3C/g%3E%3Cg fill='%230e1a1f' stroke='%23183036' stroke-width='1'%3E%3Ccircle cx='20' cy='30' r='20'/%3E%3Ccircle cx='20' cy='30' r='14' fill='none'/%3E%3Ccircle cx='20' cy='30' r='8' fill='none'/%3E%3C/g%3E%3C/svg%3E");
+    background-size: 40px 20px;
+}
+[data-theme="dark"] .chat-wallpaper-option[data-wp="scales"] { background-size: 20px 10px; }
+
+/* 8. Сутінки — Зірки та місяць */
+.chat-messages[data-wallpaper="night"],
+.chat-wallpaper-option[data-wp="night"] {
+    background-color: #f0ecfb;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cg fill='%237c5cbf' fill-opacity='0.2'%3E%3Cpath transform='translate(30 40)' d='M0-7Q0 0 7 0Q0 0 0 7Q0 0-7 0Q0 0 0-7Z'/%3E%3Cpath transform='translate(150 30)' d='M0-5Q0 0 5 0Q0 0 0 5Q0 0-5 0Q0 0 0-5Z'/%3E%3Cpath transform='translate(90 100)' d='M0-9Q0 0 9 0Q0 0 0 9Q0 0-9 0Q0 0 0-9Z'/%3E%3Cpath transform='translate(190 120)' d='M0-6Q0 0 6 0Q0 0 0 6Q0 0-6 0Q0 0 0-6Z'/%3E%3Cpath transform='translate(40 170)' d='M0-6Q0 0 6 0Q0 0 0 6Q0 0-6 0Q0 0 0-6Z'/%3E%3Cpath transform='translate(140 190)' d='M0-8Q0 0 8 0Q0 0 0 8Q0 0-8 0Q0 0 0-8Z'/%3E%3Ccircle cx='70' cy='20' r='1.8'/%3E%3Ccircle cx='120' cy='70' r='1.8'/%3E%3Ccircle cx='20' cy='110' r='1.8'/%3E%3Ccircle cx='170' cy='80' r='1.8'/%3E%3Ccircle cx='100' cy='160' r='1.8'/%3E%3Ccircle cx='200' cy='180' r='1.8'/%3E%3Cpath transform='translate(176 22) rotate(-20)' d='M0-12A12 12 0 1 0 12 0A9 9 0 1 1 0-12Z'/%3E%3C/g%3E%3C/svg%3E"), linear-gradient(180deg,#e9e3fa 0%,#f7f3ff 100%);
+    background-size: 220px, auto;
+}
+.chat-wallpaper-option[data-wp="night"] { background-size: 110px, auto; }
+[data-theme="dark"] .chat-messages[data-wallpaper="night"],
+[data-theme="dark"] .chat-wallpaper-option[data-wp="night"] {
+    background-color: #0f0e22;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cg fill='%23c4b5fd' fill-opacity='0.2'%3E%3Cpath transform='translate(30 40)' d='M0-7Q0 0 7 0Q0 0 0 7Q0 0-7 0Q0 0 0-7Z'/%3E%3Cpath transform='translate(150 30)' d='M0-5Q0 0 5 0Q0 0 0 5Q0 0-5 0Q0 0 0-5Z'/%3E%3Cpath transform='translate(90 100)' d='M0-9Q0 0 9 0Q0 0 0 9Q0 0-9 0Q0 0 0-9Z'/%3E%3Cpath transform='translate(190 120)' d='M0-6Q0 0 6 0Q0 0 0 6Q0 0-6 0Q0 0 0-6Z'/%3E%3Cpath transform='translate(40 170)' d='M0-6Q0 0 6 0Q0 0 0 6Q0 0-6 0Q0 0 0-6Z'/%3E%3Cpath transform='translate(140 190)' d='M0-8Q0 0 8 0Q0 0 0 8Q0 0-8 0Q0 0 0-8Z'/%3E%3Ccircle cx='70' cy='20' r='1.8'/%3E%3Ccircle cx='120' cy='70' r='1.8'/%3E%3Ccircle cx='20' cy='110' r='1.8'/%3E%3Ccircle cx='170' cy='80' r='1.8'/%3E%3Ccircle cx='100' cy='160' r='1.8'/%3E%3Ccircle cx='200' cy='180' r='1.8'/%3E%3Cpath transform='translate(176 22) rotate(-20)' d='M0-12A12 12 0 1 0 12 0A9 9 0 1 1 0-12Z'/%3E%3C/g%3E%3C/svg%3E"), linear-gradient(180deg,#171437 0%,#0c0b1c 100%);
+    background-size: 220px, auto;
+}
+[data-theme="dark"] .chat-wallpaper-option[data-wp="night"] { background-size: 110px, auto; }
+
+</style></head>
+<body>
+<header class="top">
+  <div style="flex:1 1 280px"><h1>Genix Chat — нові фони: 8 варіантів</h1><div class="sub">Кожен показано у світлій і темній темі з прикладами повідомлень. Це лише прев'ю, у CRM нічого не змінено.</div></div>
+  <button class="btn" id="narrowBtn" type="button" aria-pressed="false">📱 Показати як на телефоні</button>
+  <div id="summary">Вибір: ще нічого</div>
+</header>
+<main>
+<div class="card"><h2>Як виглядатиме вибір у чаті (мініатюри)</h2>
+<div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px"><div style="text-align:center;font-size:11px;color:#6b7280"><div class="chat-wallpaper-option" data-wp="none" style="width:56px;height:56px;border-radius:10px;border:2px solid #e5e7eb;background:#fff"></div>Без фону</div><div style="text-align:center;font-size:11px;color:#6b7280"><div class="chat-wallpaper-option" data-wp="leaves" style="width:56px;height:56px;border-radius:10px;border:2px solid #e5e7eb;"></div>Листя</div><div style="text-align:center;font-size:11px;color:#6b7280"><div class="chat-wallpaper-option" data-wp="tracks" style="width:56px;height:56px;border-radius:10px;border:2px solid #e5e7eb;"></div>Сліди діно</div><div style="text-align:center;font-size:11px;color:#6b7280"><div class="chat-wallpaper-option" data-wp="confetti" style="width:56px;height:56px;border-radius:10px;border:2px solid #e5e7eb;"></div>Свято</div><div style="text-align:center;font-size:11px;color:#6b7280"><div class="chat-wallpaper-option" data-wp="sky" style="width:56px;height:56px;border-radius:10px;border:2px solid #e5e7eb;"></div>Небо</div><div style="text-align:center;font-size:11px;color:#6b7280"><div class="chat-wallpaper-option" data-wp="blueprint" style="width:56px;height:56px;border-radius:10px;border:2px solid #e5e7eb;"></div>Креслення</div><div style="text-align:center;font-size:11px;color:#6b7280"><div class="chat-wallpaper-option" data-wp="gears" style="width:56px;height:56px;border-radius:10px;border:2px solid #e5e7eb;"></div>Механізм</div><div style="text-align:center;font-size:11px;color:#6b7280"><div class="chat-wallpaper-option" data-wp="scales" style="width:56px;height:56px;border-radius:10px;border:2px solid #e5e7eb;"></div>Хвилі</div><div style="text-align:center;font-size:11px;color:#6b7280"><div class="chat-wallpaper-option" data-wp="night" style="width:56px;height:56px;border-radius:10px;border:2px solid #e5e7eb;"></div>Сутінки</div></div></div>
+
+<section class="card" data-id="leaves">
+  <h2><span class="num">1</span>Листя<span class="mood">· Спокійний парк</span></h2>
+  <p class="note">Контурне листя на м’якому зеленому. Перегукується з брендом парку, найтихіший за контрастом.</p>
+  <div class="panes">
+    <div class="pane" data-theme="light"><div class="tag">Світла</div><div class="chat-messages" data-wallpaper="leaves">
+<div class="day">Сьогодні</div>
+<div class="msg other"><span class="who">Марина · адміністратор</span>Доброго ранку! Хто бере святкування на 14:00 у залі «Діно»?<span class="time">09:12</span></div>
+<div class="msg own">Я візьму. <span class="mention">@Олена</span>, підготуєш реквізит?<span class="time">09:14</span></div>
+<div class="msg other"><span class="who">Олена · аніматор</span>Так, усе готово. Торт привезуть о 13:30 🎂<span class="time">09:15</span></div>
+<div class="msg own">Дякую, ви найкращі!<span class="time">09:16</span></div></div></div>
+    <div class="pane" data-theme="dark"><div class="tag">Темна</div><div class="chat-messages" data-wallpaper="leaves">
+<div class="day">Сьогодні</div>
+<div class="msg other"><span class="who">Марина · адміністратор</span>Доброго ранку! Хто бере святкування на 14:00 у залі «Діно»?<span class="time">09:12</span></div>
+<div class="msg own">Я візьму. <span class="mention">@Олена</span>, підготуєш реквізит?<span class="time">09:14</span></div>
+<div class="msg other"><span class="who">Олена · аніматор</span>Так, усе готово. Торт привезуть о 13:30 🎂<span class="time">09:15</span></div>
+<div class="msg own">Дякую, ви найкращі!<span class="time">09:16</span></div></div></div>
+  </div>
+  <div class="pick"><button class="btn pickbtn" type="button">Обрати цей</button></div>
+</section>
+
+<section class="card" data-id="tracks">
+  <h2><span class="num">2</span>Сліди діно<span class="mood">· Динозаври парку</span></h2>
+  <p class="note">Слід динозавра стежкою по теплому піску. Замінює старий «Діно»: тепер реально впізнається.</p>
+  <div class="panes">
+    <div class="pane" data-theme="light"><div class="tag">Світла</div><div class="chat-messages" data-wallpaper="tracks">
+<div class="day">Сьогодні</div>
+<div class="msg other"><span class="who">Марина · адміністратор</span>Доброго ранку! Хто бере святкування на 14:00 у залі «Діно»?<span class="time">09:12</span></div>
+<div class="msg own">Я візьму. <span class="mention">@Олена</span>, підготуєш реквізит?<span class="time">09:14</span></div>
+<div class="msg other"><span class="who">Олена · аніматор</span>Так, усе готово. Торт привезуть о 13:30 🎂<span class="time">09:15</span></div>
+<div class="msg own">Дякую, ви найкращі!<span class="time">09:16</span></div></div></div>
+    <div class="pane" data-theme="dark"><div class="tag">Темна</div><div class="chat-messages" data-wallpaper="tracks">
+<div class="day">Сьогодні</div>
+<div class="msg other"><span class="who">Марина · адміністратор</span>Доброго ранку! Хто бере святкування на 14:00 у залі «Діно»?<span class="time">09:12</span></div>
+<div class="msg own">Я візьму. <span class="mention">@Олена</span>, підготуєш реквізит?<span class="time">09:14</span></div>
+<div class="msg other"><span class="who">Олена · аніматор</span>Так, усе готово. Торт привезуть о 13:30 🎂<span class="time">09:15</span></div>
+<div class="msg own">Дякую, ви найкращі!<span class="time">09:16</span></div></div></div>
+  </div>
+  <div class="pick"><button class="btn pickbtn" type="button">Обрати цей</button></div>
+</section>
+
+<section class="card" data-id="confetti">
+  <h2><span class="num">3</span>Свято<span class="mood">· Дитяче свято</span></h2>
+  <p class="note">Кольорове конфеті на дуже світлому тлі. Найвеселіший, але обережний із кольорами.</p>
+  <div class="panes">
+    <div class="pane" data-theme="light"><div class="tag">Світла</div><div class="chat-messages" data-wallpaper="confetti">
+<div class="day">Сьогодні</div>
+<div class="msg other"><span class="who">Марина · адміністратор</span>Доброго ранку! Хто бере святкування на 14:00 у залі «Діно»?<span class="time">09:12</span></div>
+<div class="msg own">Я візьму. <span class="mention">@Олена</span>, підготуєш реквізит?<span class="time">09:14</span></div>
+<div class="msg other"><span class="who">Олена · аніматор</span>Так, усе готово. Торт привезуть о 13:30 🎂<span class="time">09:15</span></div>
+<div class="msg own">Дякую, ви найкращі!<span class="time">09:16</span></div></div></div>
+    <div class="pane" data-theme="dark"><div class="tag">Темна</div><div class="chat-messages" data-wallpaper="confetti">
+<div class="day">Сьогодні</div>
+<div class="msg other"><span class="who">Марина · адміністратор</span>Доброго ранку! Хто бере святкування на 14:00 у залі «Діно»?<span class="time">09:12</span></div>
+<div class="msg own">Я візьму. <span class="mention">@Олена</span>, підготуєш реквізит?<span class="time">09:14</span></div>
+<div class="msg other"><span class="who">Олена · аніматор</span>Так, усе готово. Торт привезуть о 13:30 🎂<span class="time">09:15</span></div>
+<div class="msg own">Дякую, ви найкращі!<span class="time">09:16</span></div></div></div>
+  </div>
+  <div class="pick"><button class="btn pickbtn" type="button">Обрати цей</button></div>
+</section>
+
+<section class="card" data-id="sky">
+  <h2><span class="num">4</span>Небо<span class="mood">· Легкість</span></h2>
+  <p class="note">Градієнт неба й м’які хмарки. Світла тема свіжа, темна — вечірнє небо.</p>
+  <div class="panes">
+    <div class="pane" data-theme="light"><div class="tag">Світла</div><div class="chat-messages" data-wallpaper="sky">
+<div class="day">Сьогодні</div>
+<div class="msg other"><span class="who">Марина · адміністратор</span>Доброго ранку! Хто бере святкування на 14:00 у залі «Діно»?<span class="time">09:12</span></div>
+<div class="msg own">Я візьму. <span class="mention">@Олена</span>, підготуєш реквізит?<span class="time">09:14</span></div>
+<div class="msg other"><span class="who">Олена · аніматор</span>Так, усе готово. Торт привезуть о 13:30 🎂<span class="time">09:15</span></div>
+<div class="msg own">Дякую, ви найкращі!<span class="time">09:16</span></div></div></div>
+    <div class="pane" data-theme="dark"><div class="tag">Темна</div><div class="chat-messages" data-wallpaper="sky">
+<div class="day">Сьогодні</div>
+<div class="msg other"><span class="who">Марина · адміністратор</span>Доброго ранку! Хто бере святкування на 14:00 у залі «Діно»?<span class="time">09:12</span></div>
+<div class="msg own">Я візьму. <span class="mention">@Олена</span>, підготуєш реквізит?<span class="time">09:14</span></div>
+<div class="msg other"><span class="who">Олена · аніматор</span>Так, усе готово. Торт привезуть о 13:30 🎂<span class="time">09:15</span></div>
+<div class="msg own">Дякую, ви найкращі!<span class="time">09:16</span></div></div></div>
+  </div>
+  <div class="pick"><button class="btn pickbtn" type="button">Обрати цей</button></div>
+</section>
+
+<section class="card" data-id="blueprint">
+  <h2><span class="num">5</span>Креслення<span class="mood">· Технічний, як на вході</span></h2>
+  <p class="note">Тонка сітка з рисками-кутиками, у стилі креслення з нової сторінки входу. Діловий.</p>
+  <div class="panes">
+    <div class="pane" data-theme="light"><div class="tag">Світла</div><div class="chat-messages" data-wallpaper="blueprint">
+<div class="day">Сьогодні</div>
+<div class="msg other"><span class="who">Марина · адміністратор</span>Доброго ранку! Хто бере святкування на 14:00 у залі «Діно»?<span class="time">09:12</span></div>
+<div class="msg own">Я візьму. <span class="mention">@Олена</span>, підготуєш реквізит?<span class="time">09:14</span></div>
+<div class="msg other"><span class="who">Олена · аніматор</span>Так, усе готово. Торт привезуть о 13:30 🎂<span class="time">09:15</span></div>
+<div class="msg own">Дякую, ви найкращі!<span class="time">09:16</span></div></div></div>
+    <div class="pane" data-theme="dark"><div class="tag">Темна</div><div class="chat-messages" data-wallpaper="blueprint">
+<div class="day">Сьогодні</div>
+<div class="msg other"><span class="who">Марина · адміністратор</span>Доброго ранку! Хто бере святкування на 14:00 у залі «Діно»?<span class="time">09:12</span></div>
+<div class="msg own">Я візьму. <span class="mention">@Олена</span>, підготуєш реквізит?<span class="time">09:14</span></div>
+<div class="msg other"><span class="who">Олена · аніматор</span>Так, усе готово. Торт привезуть о 13:30 🎂<span class="time">09:15</span></div>
+<div class="msg own">Дякую, ви найкращі!<span class="time">09:16</span></div></div></div>
+  </div>
+  <div class="pick"><button class="btn pickbtn" type="button">Обрати цей</button></div>
+</section>
+
+<section class="card" data-id="gears">
+  <h2><span class="num">6</span>Механізм<span class="mood">· Шестерні Genix</span></h2>
+  <p class="note">Контурні шестерні — той самий мотив, що на сторінці входу. Розмір і кількість спокійні.</p>
+  <div class="panes">
+    <div class="pane" data-theme="light"><div class="tag">Світла</div><div class="chat-messages" data-wallpaper="gears">
+<div class="day">Сьогодні</div>
+<div class="msg other"><span class="who">Марина · адміністратор</span>Доброго ранку! Хто бере святкування на 14:00 у залі «Діно»?<span class="time">09:12</span></div>
+<div class="msg own">Я візьму. <span class="mention">@Олена</span>, підготуєш реквізит?<span class="time">09:14</span></div>
+<div class="msg other"><span class="who">Олена · аніматор</span>Так, усе готово. Торт привезуть о 13:30 🎂<span class="time">09:15</span></div>
+<div class="msg own">Дякую, ви найкращі!<span class="time">09:16</span></div></div></div>
+    <div class="pane" data-theme="dark"><div class="tag">Темна</div><div class="chat-messages" data-wallpaper="gears">
+<div class="day">Сьогодні</div>
+<div class="msg other"><span class="who">Марина · адміністратор</span>Доброго ранку! Хто бере святкування на 14:00 у залі «Діно»?<span class="time">09:12</span></div>
+<div class="msg own">Я візьму. <span class="mention">@Олена</span>, підготуєш реквізит?<span class="time">09:14</span></div>
+<div class="msg other"><span class="who">Олена · аніматор</span>Так, усе готово. Торт привезуть о 13:30 🎂<span class="time">09:15</span></div>
+<div class="msg own">Дякую, ви найкращі!<span class="time">09:16</span></div></div></div>
+  </div>
+  <div class="pick"><button class="btn pickbtn" type="button">Обрати цей</button></div>
+</section>
+
+<section class="card" data-id="scales">
+  <h2><span class="num">7</span>Хвилі<span class="mood">· Прохолода</span></h2>
+  <p class="note">Японський візерунок хвиль у два тони бірюзи. Рівномірна фактура, без «шуму».</p>
+  <div class="panes">
+    <div class="pane" data-theme="light"><div class="tag">Світла</div><div class="chat-messages" data-wallpaper="scales">
+<div class="day">Сьогодні</div>
+<div class="msg other"><span class="who">Марина · адміністратор</span>Доброго ранку! Хто бере святкування на 14:00 у залі «Діно»?<span class="time">09:12</span></div>
+<div class="msg own">Я візьму. <span class="mention">@Олена</span>, підготуєш реквізит?<span class="time">09:14</span></div>
+<div class="msg other"><span class="who">Олена · аніматор</span>Так, усе готово. Торт привезуть о 13:30 🎂<span class="time">09:15</span></div>
+<div class="msg own">Дякую, ви найкращі!<span class="time">09:16</span></div></div></div>
+    <div class="pane" data-theme="dark"><div class="tag">Темна</div><div class="chat-messages" data-wallpaper="scales">
+<div class="day">Сьогодні</div>
+<div class="msg other"><span class="who">Марина · адміністратор</span>Доброго ранку! Хто бере святкування на 14:00 у залі «Діно»?<span class="time">09:12</span></div>
+<div class="msg own">Я візьму. <span class="mention">@Олена</span>, підготуєш реквізит?<span class="time">09:14</span></div>
+<div class="msg other"><span class="who">Олена · аніматор</span>Так, усе готово. Торт привезуть о 13:30 🎂<span class="time">09:15</span></div>
+<div class="msg own">Дякую, ви найкращі!<span class="time">09:16</span></div></div></div>
+  </div>
+  <div class="pick"><button class="btn pickbtn" type="button">Обрати цей</button></div>
+</section>
+
+<section class="card" data-id="night">
+  <h2><span class="num">8</span>Сутінки<span class="mood">· Зірки та місяць</span></h2>
+  <p class="note">Лавандові сутінки з іскорками й місяцем. Гарно виглядає саме у темній темі.</p>
+  <div class="panes">
+    <div class="pane" data-theme="light"><div class="tag">Світла</div><div class="chat-messages" data-wallpaper="night">
+<div class="day">Сьогодні</div>
+<div class="msg other"><span class="who">Марина · адміністратор</span>Доброго ранку! Хто бере святкування на 14:00 у залі «Діно»?<span class="time">09:12</span></div>
+<div class="msg own">Я візьму. <span class="mention">@Олена</span>, підготуєш реквізит?<span class="time">09:14</span></div>
+<div class="msg other"><span class="who">Олена · аніматор</span>Так, усе готово. Торт привезуть о 13:30 🎂<span class="time">09:15</span></div>
+<div class="msg own">Дякую, ви найкращі!<span class="time">09:16</span></div></div></div>
+    <div class="pane" data-theme="dark"><div class="tag">Темна</div><div class="chat-messages" data-wallpaper="night">
+<div class="day">Сьогодні</div>
+<div class="msg other"><span class="who">Марина · адміністратор</span>Доброго ранку! Хто бере святкування на 14:00 у залі «Діно»?<span class="time">09:12</span></div>
+<div class="msg own">Я візьму. <span class="mention">@Олена</span>, підготуєш реквізит?<span class="time">09:14</span></div>
+<div class="msg other"><span class="who">Олена · аніматор</span>Так, усе готово. Торт привезуть о 13:30 🎂<span class="time">09:15</span></div>
+<div class="msg own">Дякую, ви найкращі!<span class="time">09:16</span></div></div></div>
+  </div>
+  <div class="pick"><button class="btn pickbtn" type="button">Обрати цей</button></div>
+</section>
+</main>
+<script>
+(function () {
+  var picked = {};
+  try { picked = JSON.parse(localStorage.getItem('chatBgPick') || '{}'); } catch (e) {}
+  function render() {
+    var ids = Object.keys(picked).filter(function (k) { return picked[k]; });
+    document.querySelectorAll('.card[data-id]').forEach(function (c) {
+      var on = !!picked[c.dataset.id];
+      c.classList.toggle('picked', on);
+      c.querySelector('.pickbtn').textContent = on ? '✓ Обрано' : 'Обрати цей';
+      c.querySelector('.pickbtn').classList.toggle('on', on);
+    });
+    document.getElementById('summary').textContent = ids.length ? 'Вибір: ' + ids.join(', ') : 'Вибір: ще нічого';
+  }
+  document.querySelectorAll('.card[data-id]').forEach(function (c) {
+    c.querySelector('.pickbtn').addEventListener('click', function () {
+      picked[c.dataset.id] = !picked[c.dataset.id];
+      try { localStorage.setItem('chatBgPick', JSON.stringify(picked)); } catch (e) {}
+      render();
+    });
+  });
+  var nb = document.getElementById('narrowBtn');
+  nb.addEventListener('click', function () {
+    var on = document.body.classList.toggle('narrow');
+    nb.setAttribute('aria-pressed', String(on));
+  });
+  render();
+})();
+</script>
+</body></html>

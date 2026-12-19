@@ -1202,17 +1202,15 @@ body.dark-mode .chat-bubble-username.role-cashier {
     }
 }
 
-/* Narrow phones: the microphone and send share one slot (like in Telegram). The microphone shows while
+/* The microphone and send share one slot (like in Telegram). The microphone shows while
    the box is empty, send shows once there is text or a pending attachment. Touch targets stay 44px. */
-@media (max-width:480px), (max-height:500px) {
-    .chat-input-area:not(:has(#chatFilePreview:not([style*="none"]))) .chat-input-row:has(#chatInput:placeholder-shown) .chat-send-btn {
-        display: none;
-    }
+.chat-input-area:not(:has(#chatFilePreview:not([style*="none"]))) .chat-input-row:has(#chatInput:placeholder-shown) .chat-send-btn {
+    display: none;
+}
 
-    .chat-input-row:has(#chatInput:not(:placeholder-shown)) .chat-voice-btn,
-    .chat-input-area:has(#chatFilePreview:not([style*="none"])) .chat-voice-btn {
-        display: none;
-    }
+.chat-input-row:has(#chatInput:not(:placeholder-shown)) .chat-voice-btn,
+.chat-input-area:has(#chatFilePreview:not([style*="none"])) .chat-voice-btn {
+    display: none;
 }
 
 @media (max-width:380px) {
@@ -6607,3 +6605,106 @@ body:has(#authServiceWorkerUpdatePrompt) .toast-container {
     }
 }
 /* ==== end of stream D ==== */
+
+/* ==== Package 4, stream C: composer ==== */
+/* Item 18: long messages. Counter and error above the field, collapsed text in the feed. */
+.chat-long-row:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    padding: 4px 12px;
+    font-size: 13px;
+    color: var(--chat-text-muted);
+}
+
+.chat-long-counter {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.chat-keep-expanded:not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    cursor: pointer;
+}
+
+.chat-keep-expanded input {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--chat-accent);
+}
+
+.chat-long-row.is-over :is(.chat-long-counter, .chat-long-error) {
+    color: #B91C1C;
+    font-weight: 700;
+}
+
+body.dark-mode .chat-long-row.is-over :is(.chat-long-counter, .chat-long-error) {
+    color: #FCA5A5;
+}
+
+.chat-bubble-content.chat-long-collapsed {
+    max-height: calc(1.45em * 9);
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(#000 calc(100% - 2.9em), transparent);
+    mask-image: linear-gradient(#000 calc(100% - 2.9em), transparent);
+}
+
+.chat-long-toggle {
+    display: block;
+    min-height: 36px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: 700 13px "Nunito", sans-serif;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+.chat-long-toggle:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+
+@media (pointer:coarse) {
+    .chat-long-toggle {
+        min-height: 44px;
+    }
+}
+
+/* The "turn on notifications" card of js/push-client.js: below the headers, clear of the message field. */
+.pwa-hint-slot {
+    top: calc(var(--chat-header-height) + 118px);
+    bottom: auto;
+}
+
+@media (max-width:768px) {
+    .pwa-hint-slot {
+        top: calc(var(--chat-header-height) + 60px);
+    }
+}
+
+/* A side panel on a narrow desktop: the list of chats gives its place, or the field shrinks to one letter. */
+@media (min-width:769px) and (max-width:1199px) {
+    .chat-layout:has(.chat-info-panel.open) {
+        grid-template-columns: 0 minmax(0, 1fr) auto;
+    }
+
+    .chat-layout:has(.chat-info-panel.open) .chat-sidebar {
+        visibility: hidden;
+    }
+}
+
+/* Blocked in one chat: the header stays usable, on a phone it holds the only way to the other chats. */
+.chat-header:has(~ .chat-mute-overlay) {
+    position: relative;
+    z-index: 61;
+}
+/* ==== end of stream C ==== */

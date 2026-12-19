@@ -27,7 +27,7 @@ const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const dashboardAssistant = require('../services/dashboardAssistant');
 const { callUnifiedChatCompletion } = require('../services/ai-config');
 const { emitTaskCreatedNotificationOutboxEvent } = require('../services/notificationOutbox');
-const { buildTaskVisibilityScope, canUseTaskRouteCapability } = require('../services/taskPolicy');
+const { canUseTaskRouteCapability } = require('../services/taskPolicy');
 const { canViewTimelinePage } = require('../services/timelineContext');
 const { loadGameZoneAccess } = require('../services/gameZoneAccess');
 const { userBusinessModuleState } = require('../services/businessModuleRegistry');
@@ -128,6 +128,7 @@ function respondIfTooManyMessages(userId, channelId, res) {
 }
 
 const CHAT_TEXT_MAX = 4000;
+const MESSAGE_TOO_LONG = `Повідомлення задовге: не більше ${CHAT_TEXT_MAX} символів`;
 
 /** Trimmed message text, or null after a 400 answer: the same rule for every way of sending. */
 function readMessageText(value, res) {
@@ -136,7 +137,7 @@ function readMessageText(value, res) {
         return null;
     }
     if (value.length > CHAT_TEXT_MAX) {
-        res.status(400).json({ error: 'Message too long (max 4000 chars)' });
+        res.status(400).json({ error: MESSAGE_TOO_LONG });
         return null;
     }
     return value.trim();
@@ -626,7 +627,7 @@ router.post('/channels/:id/messages', async (req, res) => {
             return res.status(400).json({ error: 'Message content is required' });
         }
         if (content.length > 4000) {
-            return res.status(400).json({ error: 'Message too long (max 4000 chars)' });
+            return res.status(400).json({ error: MESSAGE_TOO_LONG });
         }
         // For everyone: a new sticker is a catalog ID or an emoji, never an outside image link.
         // GIPHY GIF links stay valid for old clients; old messages keep rendering as stored.
@@ -1269,7 +1270,7 @@ router.put('/messages/:id', async (req, res) => {
             return res.status(400).json({ error: 'Invalid message ID or content' });
         }
         if (content.length > 4000) {
-            return res.status(400).json({ error: 'Message too long (max 4000 chars)' });
+            return res.status(400).json({ error: MESSAGE_TOO_LONG });
         }
         const original = await getMessageForChannelMember(messageId, userId, res);
         if (!original) return;
@@ -2280,7 +2281,7 @@ router.post('/translate', async (req, res) => {
     try {
         const { text, targetLang } = req.body;
         if (!text || typeof text !== 'string') return res.status(400).json({ error: 'Missing text' });
-        if (text.length > CHAT_TEXT_MAX) return res.status(400).json({ error: 'Message too long (max 4000 chars)' });
+        if (text.length > CHAT_TEXT_MAX) return res.status(400).json({ error: MESSAGE_TOO_LONG });
 
         const lang = targetLang || 'en';
         const result = await callUnifiedChatCompletion({
@@ -2820,120 +2821,6 @@ router.get('/polls/:pollId/results', async (req, res) => {
     } catch (err) {
         log.error('Poll results error', err);
         res.status(500).json({ error: 'Internal server error' });
-    }
-});
-
-// ==========================================
-// v33.7.0: CRM SLASH COMMANDS
-// ==========================================
-
-// POST /api/chat/slash — CRM slash commands (/вільно, /броні, /задачі, /склад)
-router.post('/slash', async (req, res) => {
-    try {
-        const pool = require('../db').pool;
-        const { command, args } = req.body;
-        if (!command) return res.status(400).json({ error: 'command required' });
-        const cmd = command.toLowerCase().trim().replace(/^\/+/, '');
-
-        function parseArgsDate(arg) {
-            if (!arg || ['сьогодні', 'today', 'зараз'].includes(arg.toLowerCase()))
-                return new Date().toISOString().slice(0, 10);
-            const dm = arg.match(/^(\d{1,2})\.(\d{1,2})$/);
-            if (dm) return `${new Date().getFullYear()}-${dm[2].padStart(2, '0')}-${dm[1].padStart(2, '0')}`;
-            const dmy = arg.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
-            if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
-            return arg;
-        }
-
-        let reply = null;
-        switch (cmd) {
-            case 'вільно':
-            case 'free': {
-                if (!canViewTimelinePage(req.user, 'event_genix')
-                    || !userBusinessModuleState(req.user, 'event_genix', 'timeline').available) return res.status(403).json({ error: 'Timeline access required' });
-                const date = parseArgsDate(args);
-                const params = [date];
-                const visibility = getVisibleBookingScope(req.user, params, 'b');
-                const bk = await pool.query(
-                    `SELECT SUBSTRING(b.time, 1, 5) AS t
-                     FROM bookings b
-                     WHERE b.date = $1 AND b.status != 'cancelled' AND b.business_context = 'event_genix'
-                     ${visibility.sql}
-                     ORDER BY b.time`,
-                    params
-                );
-                const busy = bk.rows.map(r => r.t);
-                const slots = ['10:00','11:00','12:00','13:00','14:00','15:00','16:00','17:00','18:00','19:00'];
-                const free = slots.filter(s => !busy.includes(s));
-                reply = free.length
-                    ? `📅 Вільно ${date}:\n${free.join(' · ')}`
-                    : `📅 ${date}: всі слоти зайняті (${busy.length} бронювань)`;
-                break;
-            }
-            case 'броні':
-            case 'bookings': {
-                if (!canViewTimelinePage(req.user, 'event_genix')
-                    || !userBusinessModuleState(req.user, 'event_genix', 'timeline').available) return res.status(403).json({ error: 'Timeline access required' });
-                const date = parseArgsDate(args);
-                const params = [date];
-                const visibility = getVisibleBookingScope(req.user, params, 'b');
-                const rows = await pool.query(
-                    `SELECT SUBSTRING(b.time,1,5) AS t, b.program_name, b.label
-                     FROM bookings b
-                     WHERE b.date = $1 AND b.status != 'cancelled' AND b.business_context = 'event_genix'
-                     ${visibility.sql}
-                     ORDER BY b.time LIMIT 20`,
-                    params
-                );
-                reply = rows.rowCount
-                    ? `📋 Бронювання ${date} (${rows.rowCount}):\n` + rows.rows.map(r => `${r.t} — ${r.program_name} | ${r.label}`).join('\n')
-                    : `📋 ${date}: бронювань немає`;
-                break;
-            }
-            case 'задачі':
-            case 'tasks': {
-                if (!resolveCapability(req.user, '/tasks', { type: 'page' }).allowed
-                    || !userBusinessModuleState(req.user, 'event_genix', 'tasks').available) return res.status(403).json({ error: 'Tasks access required' });
-                const taskParams = [];
-                const taskScope = buildTaskVisibilityScope(req.user, taskParams, 't');
-                const rows = await pool.query(
-                    `SELECT title, priority, deadline FROM tasks t
-                     WHERE t.business_context = 'event_genix' AND status IN ('todo', 'in_progress') ${taskScope}
-                     ORDER BY CASE priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END, deadline NULLS LAST
-                     LIMIT 5`,
-                    taskParams
-                );
-                reply = rows.rowCount
-                    ? `✅ Задачі (${rows.rowCount}):\n` + rows.rows.map(t =>
-                        `• ${t.title.slice(0, 50)}` + (t.deadline ? ` 📅${String(t.deadline).slice(5, 10)}` : '')
-                    ).join('\n')
-                    : '✅ Немає активних задач!';
-                break;
-            }
-            case 'склад': {
-                if (!resolveCapability(req.user, '/warehouse', { type: 'page' }).allowed
-                    || !userBusinessModuleState(req.user, 'event_genix', 'warehouse').available) return res.status(403).json({ error: 'Warehouse access required' });
-                const search = args ? `%${args}%` : '%';
-                const rows = await pool.query(
-                    `SELECT name, quantity, min_quantity, unit FROM warehouse_stock
-                     WHERE name ILIKE $1 AND is_active = true AND business_context = 'event_genix' ORDER BY name LIMIT 5`,
-                    [search]
-                );
-                reply = rows.rowCount
-                    ? `📦 Склад:\n` + rows.rows.map(s =>
-                        `${s.quantity <= s.min_quantity ? '⚠️' : '✅'} ${s.name}: ${s.quantity} ${s.unit}` +
-                        (s.quantity <= s.min_quantity ? ` (мін: ${s.min_quantity})` : '')
-                    ).join('\n')
-                    : '📦 Нічого не знайдено на складі';
-                break;
-            }
-            default:
-                return res.status(404).json({ error: `Невідома команда: /${command}` });
-        }
-        res.json({ success: true, reply, command: cmd, args: args || '' });
-    } catch (err) {
-        log.error('[Slash] Error', err);
-        res.status(500).json({ success: false, error: 'Internal server error' });
     }
 });
 

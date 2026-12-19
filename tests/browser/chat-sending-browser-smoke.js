@@ -215,10 +215,23 @@ async function selectChat(page, index) {
 const visible = (page, selector) => page.$eval(selector, el => el.getClientRects().length > 0);
 const pdf = (name = LONG_NAME, size = 500) => ({ name, mimeType: 'application/pdf', buffer: Buffer.alloc(size, 'x') });
 
-async function checkRecording(page, size, label, state) {
+const recordedSeconds = page => page.$eval('#chatVoiceTimer', el => {
+    const [minutes, seconds] = el.textContent.split(':').map(Number);
+    return minutes * 60 + seconds;
+});
+
+// The timer may show no more than the time since the press, however slow the computer is.
+async function startRecording(page, message) {
+    const pressed = Date.now();
     await page.click('#chatVoiceBtn');
     await page.waitForSelector('#chatVoiceRecording', { state: 'visible' });
-    assert.equal(await page.textContent('#chatVoiceTimer'), '0:00', `${label}: the timer starts at zero`);
+    const shown = await recordedSeconds(page);
+    const passed = (Date.now() - pressed) / 1000;
+    assert.ok(shown <= passed, `${message}: ${shown} s shown, ${passed} s passed`);
+}
+
+async function checkRecording(page, size, label, state) {
+    await startRecording(page, `${label}: the timer starts at zero`);
     await assertReachable(page, '#chatVoiceSend', `${label}: recording`);
     await assertReachable(page, '#chatVoiceCancel', `${label}: recording`);
     await assertNoSideScroll(page, `${label}: recording`);
@@ -250,6 +263,8 @@ async function checkRecording(page, size, label, state) {
     await mark.click();
     await page.waitForSelector('#chatVoiceRecording', { state: 'visible' });
     await mark.waitFor({ state: 'detached' });
+    // Long enough for a second recording that goes on from this time to be noticed.
+    await page.waitForFunction(() => /^0:0[5-9]|^0:[1-5]|^[1-9]/.test(document.getElementById('chatVoiceTimer').textContent));
     await page.click('#chatVoiceSend');
     await page.waitForSelector('#chatVoiceRecording', { state: 'hidden' });
     await assert.doesNotReject(async () => {
@@ -259,9 +274,7 @@ async function checkRecording(page, size, label, state) {
         assert.match(state.uploads[0].name, /^voice-/);
     }, `${label}: the voice message goes to the chat where it was recorded`);
 
-    await page.click('#chatVoiceBtn');
-    await page.waitForSelector('#chatVoiceRecording', { state: 'visible' });
-    assert.equal(await page.textContent('#chatVoiceTimer'), '0:00', `${label}: the second recording starts at zero`);
+    await startRecording(page, `${label}: the second recording starts at zero`);
     await page.click('#chatVoiceCancel');
     await page.waitForSelector('#chatVoiceRecording', { state: 'hidden' });
     assert.equal(state.uploads.length, 1, `${label}: a cancelled recording is not sent`);

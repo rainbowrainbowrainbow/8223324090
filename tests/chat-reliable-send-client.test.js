@@ -37,7 +37,7 @@ function serverMessage(body, id) {
 }
 
 // Loads the chat page in test mode with a scripted fetch and manual long timers.
-function loadChat(extraHtml = '') {
+function loadChat(extraHtml = '', { templates = [] } = {}) {
     const dom = new JSDOM(
         '<!doctype html><html><body><div id="mainApp"></div>' +
             '<div id="chatMessages"></div><textarea id="chatInput"></textarea>' + extraHtml +
@@ -60,7 +60,7 @@ function loadChat(extraHtml = '') {
         const request = { url, method: opts && opts.method, body: opts && opts.body ? JSON.parse(opts.body) : null };
         requests.push(request);
         const responder = responders.shift();
-        if (!responder) return jsonResponse(200, {});
+        if (!responder) return jsonResponse(200, /\/templates$/.test(url) ? templates : {});
         return responder(request);
     };
     // Short delays run at once; long ones (auto retry, rate-limit pause) wait for the test.
@@ -346,6 +346,165 @@ describe('chat reliable send (client)', () => {
     });
 });
 
+describe('chat sending without a connection', () => {
+    const posts = (chat) => chat.requests.filter((request) => request.method === 'POST');
+    const lost = () => { throw new TypeError('Failed to fetch'); };
+    // Reads (the catch-up after a reconnect) get an empty list; the scripted answers are for writes.
+    function loadChatAnsweringPosts(extraHtml) {
+        const chat = loadChat(extraHtml);
+        const scripted = chat.window.fetch;
+        chat.window.fetch = (url, opts) => (opts && opts.method === 'POST' ? scripted(url, opts) : Promise.resolve(jsonResponse(200, [])));
+        return chat;
+    }
+    function setOnline(chat, online) {
+        Object.defineProperty(chat.window.navigator, 'onLine', { value: online, configurable: true });
+        if (online) chat.window.dispatchEvent(new chat.window.Event('online'));
+    }
+    const accept = (id) => (request) => jsonResponse(201, serverMessage(request.body, id));
+
+    it('sends two messages written offline by themselves, once each and in order', async () => {
+        const chat = loadChatAnsweringPosts();
+        await chat.hooks.setSession(5, CHANNEL, PILOT);
+        setOnline(chat, false);
+        await type(chat, 'Перше');
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        await type(chat, 'Друге');
+        assert.equal(posts(chat).length, 0);
+        assert.deepEqual(Array.from(chat.hooks.entries(), (entry) => entry.state), ['queued', 'queued']);
+        chat.bubbles().forEach((bubble) => assert.equal(bubble.querySelector('.chat-read-check').textContent, '🕓'));
+
+        chat.respond(accept(501));
+        chat.respond(accept(502));
+        setOnline(chat, true);
+        await flush(chat, 12);
+        assert.deepEqual(posts(chat).map((request) => request.body.content), ['Перше', 'Друге']);
+        assert.equal(chat.hooks.entries().length, 0);
+        chat.hooks.drain();
+        await flush(chat, 12);
+        assert.equal(posts(chat).length, 2);
+    });
+
+    it('keeps the clock when the connection drops during a send, and sends it after the reconnect', async () => {
+        const chat = loadChatAnsweringPosts();
+        await chat.hooks.setSession(5, CHANNEL, PILOT);
+        chat.respond(() => { setOnline(chat, false); return lost(); });
+        await type(chat, 'У ліфті');
+
+        assert.equal(chat.hooks.entries()[0].state, 'queued');
+        assert.match(chat.bubbles()[0].textContent, /Очікує/);
+        assert.doesNotMatch(chat.bubbles()[0].textContent, /Не надіслано/);
+
+        chat.respond(accept(503));
+        setOnline(chat, true);
+        await flush(chat, 12);
+        assert.equal(posts(chat).length, 2);
+        assert.equal(posts(chat)[1].body.clientMessageId, posts(chat)[0].body.clientMessageId);
+        assert.equal(chat.bubbles()[0].dataset.messageId, '503');
+    });
+
+    it('sends a message the server failed to answer by itself later, also after a restart', async () => {
+        const chat = loadChat();
+        await chat.hooks.setSession(5, CHANNEL);
+        chat.respond(() => jsonResponse(502, { error: 'Bad gateway' }));
+        await type(chat, 'Сам піде');
+        assert.equal(chat.hooks.entries()[0].state, 'failed');
+        assert.match(chat.bubbles()[0].textContent, /Повторити/);
+        assert.ok(chat.timers.some((timer) => timer.ms === 60000), 'a later try is planned');
+
+        chat.respond(accept(504));
+        await chat.hooks.drain();
+        await flush(chat);
+        assert.equal(posts(chat)[1].body.clientMessageId, posts(chat)[0].body.clientMessageId);
+        assert.equal(chat.hooks.entries().length, 0);
+    });
+
+    it('never repeats by itself what the server refused', async () => {
+        const chat = loadChat();
+        await chat.hooks.setSession(5, CHANNEL);
+        chat.respond(() => jsonResponse(409, { error: 'Цитату видалено', code: 'reply_unavailable' }));
+        await type(chat, 'З цитатою');
+        chat.respond(() => jsonResponse(403, { error: 'Вас тимчасово заблоковано', code: 'chat_muted' }));
+        await type(chat, 'Під блоком');
+        await chat.hooks.drain();
+        await flush(chat);
+        assert.equal(posts(chat).length, 2);
+        assert.equal(chat.hooks.entries().length, 2);
+    });
+
+    it('a request that never answers ends as a lost connection instead of a clock forever', async () => {
+        const chat = loadChat();
+        await chat.hooks.setSession(5, CHANNEL, PILOT);
+        chat.respond(() => new Promise(() => {}));
+        await type(chat, 'Зависло');
+        assert.equal(chat.hooks.entries()[0].state, 'sending');
+        const timeout = chat.timers.find((timer) => timer.ms === 30000);
+        assert.ok(timeout, 'the send has a time limit');
+        timeout.fn();
+        await flush(chat);
+        assert.equal(chat.hooks.entries()[0].state, 'checking');
+    });
+
+    it('an upload that stops moving is ended and stays in the queue', async () => {
+        const chat = loadChat();
+        let aborted = 0;
+        chat.window.XMLHttpRequest = class {
+            constructor() { this.upload = {}; }
+            open() {}
+            setRequestHeader() {}
+            send() {}
+            abort() { aborted += 1; }
+        };
+        await chat.hooks.setSession(5, CHANNEL);
+        const file = new chat.window.File(['photo'], 'a.png', { type: 'image/png' });
+        const sending = chat.hooks.uploadFile({ file, caption: '' });
+        await flush(chat);
+        const stall = chat.timers.find((timer) => timer.ms === 90000);
+        assert.ok(stall, 'the upload is watched for silence');
+        stall.fn();
+        await sending;
+        await flush(chat);
+        assert.equal(aborted, 1);
+        assert.equal(chat.hooks.entries()[0].state, 'failed');
+        assert.equal(chat.hooks.entries()[0].resend, true);
+    });
+
+    it('a forward repeated after a lost answer carries the same key', async () => {
+        const chat = loadChat('<div id="chatForwardOverlay"><div id="chatForwardPreview"></div><div id="chatForwardChannelList"></div><button id="chatForwardCancel"></button></div>');
+        await chat.hooks.setSession(5, CHANNEL);
+        chat.hooks.appendMessage(serverMessage({ content: 'Перешли мене' }, 61));
+        const forward = async (answer) => {
+            chat.respond(() => jsonResponse(200, [CHANNEL, { id: 8, name: 'Інший', type: 'public' }]));
+            await chat.hooks.forward({ id: 61, el: chat.bubbles()[0], isOwn: true });
+            chat.respond(answer);
+            chat.window.document.querySelector('.chat-forward-item').click();
+            await flush(chat);
+        };
+        await forward(lost);
+        await forward(accept(62));
+        await forward(accept(63));
+        const keys = posts(chat).map((request) => request.body.clientMessageId);
+        assert.match(keys[0], /^fwd-/);
+        assert.equal(keys[1], keys[0]);
+        assert.notEqual(keys[2], keys[1], 'forwarding again on purpose is a new message');
+    });
+
+    it('a chat opened without a connection opens by itself once the session answers', async () => {
+        const chat = loadChat();
+        let verified = null;
+        let reopened = 0;
+        chat.window.apiVerifyToken = async () => verified;
+        setOnline(chat, false);
+        chat.hooks.reopenWhenSessionAnswers(() => { reopened += 1; });
+        setOnline(chat, true);
+        await flush(chat);
+        assert.equal(reopened, 0);
+        verified = { id: 5 };
+        chat.timers.at(-1).fn();
+        await flush(chat);
+        assert.equal(reopened, 1);
+    });
+});
+
 const VOICE_HTML = '<button id="chatVoiceBtn"></button><div id="chatVoiceRecording" style="display:none">' +
     '<button id="chatVoiceCancel"></button><button id="chatVoiceSend"></button></div>' +
     '<div class="chat-voice-player" id="player" data-voice-url="https://event-genix.test/a.webm" data-voice-id="9" data-voice-duration="7">' +
@@ -490,5 +649,117 @@ describe('chat voice player', () => {
         assert.deepEqual(blocked.notices, ['Торкніться ще раз, щоб прослухати.']);
         assert.equal(blocked.playing, false);
         assert.deepEqual((await play('AbortError')).notices, []);
+    });
+});
+
+describe('chat slash templates', () => {
+    const TEMPLATES = [{ id: 1, shortcut: 'броня', content: 'Ваше бронювання підтверджено' }];
+
+    for (const command of ['/вільно', '/броні сьогодні', '/задачі', '/склад кулі']) {
+        it(`does not run the removed CRM command ${command}`, async () => {
+            const chat = loadChat();
+            await chat.hooks.setSession(5, CHANNEL);
+            chat.respond((request) => jsonResponse(201, serverMessage(request.body, 101)));
+
+            await type(chat, command);
+
+            assert.equal(chat.requests.filter((request) => /\/slash$/.test(request.url)).length, 0);
+            const posts = chat.requests.filter((request) => request.method === 'POST');
+            assert.deepEqual(posts.map((request) => request.body.content), [command]);
+        });
+    }
+
+    it('offers only saved templates and the template creator after "/"', async () => {
+        const chat = loadChat('<div class="chat-input-area"></div>', { templates: TEMPLATES });
+        await flush(chat);
+        chat.input.value = '/';
+        chat.input.dispatchEvent(new chat.window.Event('input', { bubbles: true }));
+        const commands = Array.from(chat.window.document.querySelectorAll('.chat-slash-cmd'), (node) => node.textContent);
+        assert.deepEqual(commands, ['/броня', '/шаблон']);
+    });
+
+    it('has no CRM command route on the server', () => {
+        const routes = fs.readFileSync(path.join(ROOT, 'routes/chat.js'), 'utf8');
+        assert.doesNotMatch(routes, /router\.post\('\/slash'/);
+    });
+});
+
+describe('long chat messages', () => {
+    const LIMIT_ERROR = 'Повідомлення задовге: не більше 4000 символів';
+    const COMPOSER = fs.readFileSync(path.join(ROOT, 'chat.html'), 'utf8').match(/<div class="chat-long-row"[\s\S]*?<\/div>/)?.[0] || '';
+    const LONG = 'слово '.repeat(400).trim();
+    const typeOnly = (chat, text) => {
+        chat.input.value = text;
+        chat.input.dispatchEvent(new chat.window.Event('input', { bubbles: true }));
+    };
+    const byId = (chat, id) => chat.window.document.getElementById(id);
+
+    it('counts the characters of a long text and marks one over the limit', () => {
+        const chat = loadChat(COMPOSER);
+        typeOnly(chat, 'Привіт');
+        assert.equal(byId(chat, 'chatLongRow').hidden, true);
+        typeOnly(chat, 'а'.repeat(4000));
+        assert.equal(byId(chat, 'chatLongRow').hidden, false);
+        assert.equal(byId(chat, 'chatLongCounter').textContent, '4000 / 4000');
+        assert.equal(byId(chat, 'chatLongError').textContent, '');
+        typeOnly(chat, 'а'.repeat(4100));
+        assert.equal(byId(chat, 'chatLongCounter').textContent, '4100 / 4000');
+        assert.equal(byId(chat, 'chatLongError').textContent, LIMIT_ERROR);
+        assert.ok(byId(chat, 'chatLongRow').classList.contains('is-over'));
+        assert.equal(chat.input.getAttribute('aria-invalid'), 'true');
+    });
+
+    it('does not send 4100 characters and keeps the text in the field', async () => {
+        const chat = loadChat(COMPOSER);
+        await chat.hooks.setSession(5, CHANNEL);
+        const errors = [];
+        chat.window.showNotification = (text) => errors.push(text);
+        await type(chat, 'а'.repeat(4100));
+        assert.equal(chat.requests.filter((request) => request.method === 'POST').length, 0);
+        assert.equal(chat.input.value.length, 4100);
+        assert.deepEqual(errors, [LIMIT_ERROR]);
+    });
+
+    it('collapses a long message and opens it with a button', async () => {
+        const chat = loadChat(COMPOSER);
+        await chat.hooks.setSession(5, CHANNEL);
+        chat.hooks.appendMessage(serverMessage({ content: LONG }, 301));
+        chat.hooks.appendMessage(serverMessage({ content: 'Коротке' }, 302));
+        const [long, short] = chat.bubbles();
+        const toggle = long.querySelector('.chat-long-toggle');
+        const content = long.querySelector('.chat-bubble-content');
+        assert.ok(toggle, 'a long message has the button');
+        assert.ok(content.classList.contains('chat-long-collapsed'));
+        assert.equal(toggle.textContent, 'Показати повністю');
+        toggle.click();
+        assert.equal(content.classList.contains('chat-long-collapsed'), false);
+        assert.equal(toggle.textContent, 'Згорнути');
+        assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+        assert.equal(short.querySelector('.chat-long-toggle'), null);
+    });
+
+    it('sends the choice «Не згортати» and shows such a message in full', async () => {
+        const chat = loadChat(COMPOSER);
+        await chat.hooks.setSession(5, CHANNEL);
+        typeOnly(chat, LONG);
+        assert.equal(byId(chat, 'chatKeepExpandedLabel').hidden, false);
+        byId(chat, 'chatKeepExpanded').checked = true;
+        chat.respond((request) => jsonResponse(201, Object.assign(serverMessage(request.body, 303), { metadata: request.body.metadata })));
+        await type(chat, LONG);
+        const post = chat.requests.find((request) => request.method === 'POST');
+        assert.deepEqual(post.body.metadata, { keepExpanded: true });
+        assert.equal(chat.bubbles()[0].querySelector('.chat-long-toggle'), null);
+        assert.equal(byId(chat, 'chatKeepExpanded').checked, false, 'the next message starts without it');
+        chat.hooks.appendMessage(Object.assign(serverMessage({ content: LONG }, 304), { metadata: { keepExpanded: true } }));
+        assert.equal(chat.bubbles()[1].querySelector('.chat-long-toggle'), null);
+    });
+
+    it('lets the choice through on the server and answers in Ukrainian', () => {
+        const { pickClientMetadata } = require('../services/chatMessageMetadata');
+        assert.deepEqual(pickClientMetadata({ keepExpanded: true }), { keepExpanded: true });
+        assert.equal(pickClientMetadata({ keepExpanded: 'yes' }), null);
+        const routes = fs.readFileSync(path.join(ROOT, 'routes/chat.js'), 'utf8');
+        assert.doesNotMatch(routes, /Message too long/);
+        assert.equal(routes.match(/error: MESSAGE_TOO_LONG/g).length, 4);
     });
 });

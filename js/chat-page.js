@@ -78,6 +78,81 @@
         return target ? _composerStore.channelKey(target.id) : '';
     }
 
+    // ── Long messages: counter, error, «Не згортати», collapsing ──
+    var MESSAGE_TEXT_MAX = 4000; // CHAT_TEXT_MAX in routes/chat.js
+    var MESSAGE_TOO_LONG_TEXT = 'Повідомлення задовге: не більше ' + MESSAGE_TEXT_MAX + ' символів';
+    // Longer than either limit, the bubble shows its first lines (css/chat.css .chat-long-collapsed).
+    var LONG_MESSAGE_CHARS = 1200;
+    var LONG_MESSAGE_LINES = 14;
+    var _expandedLongMessages = new Set();
+
+    function _isLongMessageText(text) {
+        return text.length > LONG_MESSAGE_CHARS || text.split('\n').length > LONG_MESSAGE_LINES;
+    }
+
+    // Everything under the field that depends on its text. Runs after every change of the
+    // text, the attached file or the edited message.
+    function _composerRefresh() {
+        var input = document.getElementById('chatInput');
+        if (!input) return;
+        var length = input.value.trim().length;
+        var tooLong = length > MESSAGE_TEXT_MAX;
+        var long = _isLongMessageText(input.value.trim());
+        input.setAttribute('aria-invalid', tooLong ? 'true' : 'false');
+        var row = document.getElementById('chatLongRow');
+        if (!row) return;
+        row.hidden = !long;
+        row.classList.toggle('is-over', tooLong);
+        document.getElementById('chatLongCounter').textContent = length + ' / ' + MESSAGE_TEXT_MAX;
+        document.getElementById('chatLongError').textContent = tooLong ? MESSAGE_TOO_LONG_TEXT : '';
+        // Only a new text message carries the choice: not a file caption, an edit or a vanishing message.
+        var keepAllowed = long && !_pendingFile && !_editingMsg && !_selfDestructMode;
+        document.getElementById('chatKeepExpandedLabel').hidden = !keepAllowed;
+        if (!keepAllowed) document.getElementById('chatKeepExpanded').checked = false;
+    }
+
+    function _composerKeepExpanded() {
+        var box = document.getElementById('chatKeepExpanded');
+        return !!(box && box.checked);
+    }
+
+    // Collapses a long text in its bubble, or removes the collapsing after an edit made it short.
+    function _paintLongMessage(el, text) {
+        var contentEl = el.querySelector('.chat-bubble-content');
+        var toggle = el.querySelector('.chat-long-toggle');
+        if (!contentEl || !text || el.dataset.keepExpanded === '1' || !_isLongMessageText(text)) {
+            if (toggle) toggle.remove();
+            if (contentEl) contentEl.classList.remove('chat-long-collapsed');
+            return;
+        }
+        if (!toggle) {
+            toggle = document.createElement('button');
+            toggle.type = 'button';
+            toggle.className = 'chat-long-toggle';
+            toggle.addEventListener('click', function (e) {
+                e.stopPropagation();
+                var id = el.dataset.messageId || el.dataset.clientMessageId;
+                if (_expandedLongMessages.has(id)) _expandedLongMessages.delete(id);
+                else _expandedLongMessages.add(id);
+                _paintLongToggle(el);
+            });
+        }
+        contentEl.after(toggle);
+        _paintLongToggle(el);
+    }
+
+    function _paintLongToggle(el) {
+        var toggle = el.querySelector('.chat-long-toggle');
+        var contentEl = el.querySelector('.chat-bubble-content');
+        if (!toggle || !contentEl) return;
+        // Reactions and link previews are inserted right after the text: the button stays first.
+        if (contentEl.nextElementSibling !== toggle) contentEl.after(toggle);
+        var expanded = _expandedLongMessages.has(el.dataset.messageId || el.dataset.clientMessageId);
+        contentEl.classList.toggle('chat-long-collapsed', !expanded);
+        toggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+        toggle.textContent = expanded ? 'Згорнути' : 'Показати повністю';
+    }
+
     function _composerThreadKey(threadId) {
         return _composerStore.threadKey(threadId);
     }
@@ -175,6 +250,7 @@
         if (_pendingFile) _showFilePreview(_pendingFile);
         else if (missingFile) _showMissingFile(missingFile);
         else _hideFilePreview();
+        _composerRefresh();
     }
 
     function _composerShowEdit(edit) {
@@ -199,6 +275,8 @@
             : null;
         _composerShowEdit(_editingMsg);
         _composerShowFile(state.file, state.missingFile);
+        var keepExpanded = document.getElementById('chatKeepExpanded');
+        if (keepExpanded) keepExpanded.checked = false; // the choice belongs to the text of the other chat
         _replyTo = null;
         _cancelReply();
         if (state.reply) _startReply(state.reply);
@@ -325,6 +403,10 @@
     // Reliable send (see RELIABLE SEND below and js/chat-outbox.js).
     var OUTBOX_AUTO_RETRY_MS = 15000;
     var OUTBOX_DRAIN_GAP_MS = 600;
+    var OUTBOX_RESEND_MIN_MS = 60000;
+    var OUTBOX_RESEND_MAX_MS = 900000;
+    var SEND_TIMEOUT_MS = 30000;
+    var UPLOAD_STALL_MS = 90000;
     var _outbox = null;
     var _outboxReady = Promise.resolve([]);
     var _outboxInflight = {};
@@ -334,6 +416,7 @@
     var _outboxShim = null;
     var _sendInFlight = false;
     var _outboxDraining = false;
+    var _outboxDrainAgain = false;
     var _stableSendKeys = {};
     var _chatFeatures = { pilot: false, features: {} };
     // Receive side: live feed for every conversation, catch-up after a gap,
@@ -1421,6 +1504,41 @@
         });
     }
 
+    // Like _api, but a request that never answers becomes an ordinary network failure. Only for
+    // writes that are safe to repeat: they carry a clientMessageId or set the same value again.
+    function _apiTimed(method, path, body) {
+        var timer = null;
+        var timeout = new Promise(function (resolve, reject) {
+            timer = setTimeout(function () { reject(new Error('Сервер не відповідає')); }, SEND_TIMEOUT_MS);
+        });
+        return Promise.race([_api(method, path, body), timeout]).finally(function () { clearTimeout(timer); });
+    }
+
+    // The chat was opened without a network: it opens by itself once the session can be verified,
+    // so unsent messages go without a tap on «Повторити».
+    function _reopenWhenSessionAnswers(reopen) {
+        var delay = 5000;
+        var timer = null;
+        var checking = false;
+        function plan() {
+            clearTimeout(timer);
+            timer = setTimeout(check, delay);
+            delay = Math.min(delay * 2, 60000);
+        }
+        async function check() {
+            if (checking) return;
+            if (navigator.onLine === false) return; // the 'online' event continues from here
+            checking = true;
+            var verified = null;
+            try { verified = await apiVerifyToken(); } catch (_) { verified = null; }
+            checking = false;
+            if (verified) reopen();
+            else plan();
+        }
+        window.addEventListener('online', function () { delay = 5000; check(); });
+        plan();
+    }
+
     async function _checkAuthAndInit() {
         _chatBootStep('auth:start');
         _preloadSounds();
@@ -1432,6 +1550,7 @@
         if (!verified) {
             if (typeof handleTransientAuthSessionBootstrap === 'function'
                 && handleTransientAuthSessionBootstrap({ retry: () => window.location.reload() })) {
+                _reopenWhenSessionAnswers(function () { window.location.reload(); });
                 return;
             }
             window.location.href = '/';
@@ -1787,10 +1906,21 @@
             var headers = _headers(false) || {};
             Object.keys(headers).forEach(function (name) { xhr.setRequestHeader(name, headers[name]); });
             xhr.setRequestHeader('Content-Type', form.contentType);
+            // Counts silence, not the total time: a big file on a slow line may take as long as it needs.
+            var stallTimer = null;
+            function watch() {
+                clearTimeout(stallTimer);
+                stallTimer = setTimeout(function () {
+                    reject(new Error('Upload timeout'));
+                    xhr.abort();
+                }, UPLOAD_STALL_MS);
+            }
             xhr.upload.onprogress = function (e) {
+                watch();
                 if (e.lengthComputable && typeof onProgress === 'function') onProgress(Math.round((e.loaded / e.total) * 100));
             };
             xhr.onload = function () {
+                clearTimeout(stallTimer);
                 var body = null;
                 try { body = JSON.parse(xhr.responseText); } catch (_) { body = null; }
                 if (xhr.status >= 200 && xhr.status < 300) { resolve(body); return; }
@@ -1799,8 +1929,8 @@
                 uploadErr.code = body && body.code;
                 reject(uploadErr);
             };
-            xhr.onerror = function () { reject(new Error('Upload network error')); };
-            xhr.ontimeout = function () { reject(new Error('Upload timeout')); };
+            xhr.onerror = function () { clearTimeout(stallTimer); reject(new Error('Upload network error')); };
+            watch();
             xhr.send(form.body);
         });
     }
@@ -3437,7 +3567,7 @@
         var threadKey = _stableSendKey('thread', threadKeyText);
 
         try {
-            var reply = await _api('POST', '/messages/' + threadId + '/thread', { content: content, clientMessageId: threadKey });
+            var reply = await _apiTimed('POST', '/messages/' + threadId + '/thread', { content: content, clientMessageId: threadKey });
             if (!reply) throw new Error('Немає відповіді від сервера');
             _forgetStableSendKey('thread', threadKeyText);
             // The server has the reply: that thread's saved draft is done. The panel may show another
@@ -3509,24 +3639,33 @@
                     contentType: _contextMsg.el.dataset.catalogKind,
                     catalogMediaId: _contextMsg.el.dataset.catalogMedia
                 } : null;
+                // The same key until the server answers: a second tap after a lost answer stores no second copy.
+                var forwardKeyText = ch.id + '\n' + _contextMsg.id;
+                var forwardKey = _stableSendKey('fwd', forwardKeyText);
+                var forwardSent = null;
                 try {
                     if (msgEl.dataset.hasFile === '1') {
                         // A file message is copied on the server (the file itself moves with it); no caption is needed.
-                        await _api('POST', '/messages/' + _contextMsg.id + '/forward', {
+                        forwardSent = await _apiTimed('POST', '/messages/' + _contextMsg.id + '/forward', {
                             channelId: ch.id,
-                            clientMessageId: _newClientMessageId('fwd'),
+                            clientMessageId: forwardKey,
                             forwarded: { fromChannelName: forwarded.fromChannelName, fromUsername: fromName }
                         });
                     } else {
-                        await _api('POST', '/channels/' + ch.id + '/messages', Object.assign({
+                        forwardSent = await _apiTimed('POST', '/channels/' + ch.id + '/messages', Object.assign({
                             content: origText || (forwardMedia && forwardMedia.contentType === 'gif' ? 'GIF' : 'Стікер'),
+                            clientMessageId: forwardKey,
                             metadata: { forwarded: forwarded }
                         }, forwardMedia || {}));
                     }
+                    // safeFetch resolves to null on a network failure instead of throwing.
+                    if (!forwardSent) throw new Error('Немає відповіді від сервера');
+                    _forgetStableSendKey('fwd', forwardKeyText);
                     closeForward();
                     if (typeof showNotification === 'function') showNotification('Переслано в ' + targetName, 'success');
                 } catch (err) {
                     console.error('[Chat] Forward error:', err);
+                    if (_classifySendFailure(err) !== 'retry') _forgetStableSendKey('fwd', forwardKeyText);
                     var text = err && err.code === 'file_not_forwardable'
                         ? 'Цей файл не можна переслати: він надто старий. Завантажте його знову.'
                         : (err && err.status === 403 ? 'Немає прав писати в цей чат' : 'Не вдалося переслати');
@@ -3833,6 +3972,7 @@
             bubble.appendChild(contentEl);
         }
         contentEl.innerHTML = DELETED_TEXT;
+        _paintLongMessage(msgEl, '');
         var check = msgEl.querySelector('.chat-read-check');
         if (check) check.remove();
     }
@@ -4394,6 +4534,8 @@
                 uploadFile: _uploadFile,
                 retry: _retryOutboxEntry,
                 drain: _drainOutbox,
+                forward: function (msg) { _contextMsg = msg; return _forwardFromContext(); },
+                reopenWhenSessionAnswers: _reopenWhenSessionAnswers,
                 appendMessage: _appendMessage,
                 forgetUser: _forgetOutboxUser,
                 entries: function () { return _outboxStore().list(); }
@@ -4899,6 +5041,7 @@
 
         // Close active info/guardian surface on channel switch.
         _closeAllChatPanels();
+        _dropMuteOverlay();
 
         // Set mute button state from channel data
         _paintMuteState(!!channel.muted);
@@ -5274,6 +5417,9 @@
                 '</div>') +
             '</div>' +
             '<span class="chat-swipe-reply-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg></span>';
+
+        if (msg.metadata && msg.metadata.keepExpanded === true) el.dataset.keepExpanded = '1';
+        _paintLongMessage(el, msg.deletedAt ? '' : String(msg.content || ''));
 
         // Action handlers
         var replyBtn = el.querySelector('[data-action="reply"]');
@@ -5656,6 +5802,11 @@
     // ==========================================
 
     async function _sendMessage() {
+        var typedInput = document.getElementById('chatInput');
+        if (typedInput && typedInput.value.trim().length > MESSAGE_TEXT_MAX) {
+            showNotification(MESSAGE_TOO_LONG_TEXT, 'error');
+            return;
+        }
         // If there's a pending file, upload it instead
         if (_pendingFile) {
             await _uploadFile();
@@ -5737,33 +5888,6 @@
             return;
         }
 
-        // v33.7.0: CRM slash commands (/вільно, /броні, /задачі, /склад)
-        var CRM_SLASH = ['вільно','free','броні','bookings','задачі','tasks','склад'];
-        var slashM = content.match(/^\/([а-яёіїєґa-z]+)\s*(.*)/iu);
-        if (slashM && CRM_SLASH.indexOf(slashM[1].toLowerCase()) !== -1) {
-            var slashCmd = slashM[1];
-            var slashArgs = slashM[2].trim();
-            input.value = '';
-            if (typeof _autoGrow === 'function') _autoGrow(input);
-            try {
-                var slashResp = await _api('POST', '/slash', { command: slashCmd, args: slashArgs });
-                if (!slashResp) throw new Error('Команду не виконано. Перевірте зʼєднання.');
-                if (slashResp.reply && _currentChannel) {
-                    var slashMsg = await _api('POST', '/channels/' + _currentChannel.id + '/messages', {
-                        content: slashResp.reply,
-                        clientMessageId: _newClientMessageId('slash')
-                    });
-                    if (!slashMsg) throw new Error('Відповідь команди не надіслано. Перевірте зʼєднання.');
-                    _appendMessage(slashMsg);
-                }
-            } catch (slashErr) {
-                // The command text comes back so it can be sent again.
-                if (!input.value) { input.value = content; _autoGrow(input); }
-                _appendSystemMessage((slashErr.message || 'Помилка команди'));
-            }
-            return;
-        }
-
         // Handle edit mode
         if (_editingMsg) {
             var failedEdit = _editingMsg;
@@ -5778,11 +5902,12 @@
             _cancelEdit();
             _composerSaveSoon();
             try {
-                var updated = await _api('PUT', '/messages/' + editId, { content: content });
+                var updated = await _apiTimed('PUT', '/messages/' + editId, { content: content });
                 if (!updated) throw new Error('Немає відповіді від сервера');
                 if (editEl) {
                     var contentEl = editEl.querySelector('.chat-bubble-content');
                     if (contentEl) contentEl.innerHTML = _formatContent(updated.content);
+                    _paintLongMessage(editEl, updated.content);
                     // Add edited indicator
                     if (!editEl.querySelector('.chat-bubble-edited')) {
                         var timeEl = editEl.querySelector('.chat-bubble-time');
@@ -5811,7 +5936,7 @@
             _composerSaveSoon();
             _sendInFlight = true;
             try {
-                var sdMsg = await _api('POST', '/channels/' + sdChannel.id + '/ephemeral', {
+                var sdMsg = await _apiTimed('POST', '/channels/' + sdChannel.id + '/ephemeral', {
                     content: content,
                     expiresInMinutes: sdMinutes,
                     clientMessageId: sdKey
@@ -5859,6 +5984,8 @@
             };
         }
 
+        if (_composerKeepExpanded()) msgData.metadata = Object.assign({}, msgData.metadata, { keepExpanded: true });
+
         // Saved before the input is cleared: a reload, a crash or a failed request never loses the text.
         _sendInFlight = true;
         try {
@@ -5868,7 +5995,7 @@
                 clientMessageId: msgData.clientMessageId,
                 path: '/channels/' + sendChannel.id + '/messages',
                 body: msgData,
-                preview: Object.assign({ content: content }, _replyPreview(sendReply))
+                preview: Object.assign({ content: content, metadata: msgData.metadata || null }, _replyPreview(sendReply))
             });
         } finally {
             _sendInFlight = false;
@@ -6416,7 +6543,7 @@
     }
 
     async function _requestSchedule(channel, content, reply, date, key) {
-        var stored = await _api('POST', '/channels/' + channel.id + '/schedule', {
+        var stored = await _apiTimed('POST', '/channels/' + channel.id + '/schedule', {
             content: content,
             replyTo: reply ? reply.id : null,
             scheduledAt: date.toISOString(),
@@ -7726,6 +7853,7 @@
         var fakeMsg = { metadata: { linkPreview: payload.linkPreview } };
         var html = _renderLinkPreview(fakeMsg);
         if (html) contentEl.insertAdjacentHTML('afterend', html);
+        _paintLongToggle(msgEl);
     }
 
     var _readReceipts = {};
@@ -7809,7 +7937,7 @@
             // Media-only bubbles have no text block: put reactions before the action bar.
             var content = msgEl.querySelector('.chat-bubble-content');
             var actions = msgEl.querySelector('.chat-msg-actions');
-            if (content) content.insertAdjacentHTML('afterend', newHtml);
+            if (content) { content.insertAdjacentHTML('afterend', newHtml); _paintLongToggle(msgEl); }
             else if (actions) actions.insertAdjacentHTML('beforebegin', newHtml);
         }
 
@@ -7840,6 +7968,7 @@
         if (contentEl) {
             var isBot = msgEl.classList.contains('bot') || msgEl.classList.contains('guardian');
             contentEl.innerHTML = isBot ? _formatBotContent(content) : _formatContent(content);
+            _paintLongMessage(msgEl, content);
         }
         if (!msgEl.querySelector('.chat-bubble-edited')) {
             var timeEl = msgEl.querySelector('.chat-bubble-time');
@@ -7917,14 +8046,19 @@
         }
     }
 
+    /** The notice and its timer belong to one chat: its end must not unlock the field of another. */
+    function _dropMuteOverlay() {
+        clearInterval(_muteTimerInterval);
+        _muteTimerInterval = null;
+        var overlay = document.getElementById('chatMuteOverlay');
+        if (overlay) overlay.remove();
+    }
+
     function _showMuteCountdown(mutedUntil, reason) {
         var chatMain = document.querySelector('.chat-main');
         if (!chatMain) return;
 
-        // Clear previous
-        if (_muteTimerInterval) clearInterval(_muteTimerInterval);
-        var old = document.getElementById('chatMuteOverlay');
-        if (old) old.remove();
+        _dropMuteOverlay();
 
         var endTime = new Date(mutedUntil).getTime();
         var totalDuration = endTime - Date.now();
@@ -8668,7 +8802,7 @@
                 delete _outboxProgress[entry.clientMessageId];
             });
         }
-        return _api('POST', entry.path, entry.body);
+        return _apiTimed('POST', entry.path, entry.body);
     }
 
     async function _sendOutboxEntry(clientMessageId) {
@@ -8702,6 +8836,24 @@
         // The socket echo may have delivered it meanwhile, or the user discarded it.
         if (!store.get(clientMessageId)) return;
         _handleOutboxFailure(store.get(clientMessageId), failure);
+    }
+
+    function _networkIsDown() {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+        return typeof ParkWS !== 'undefined' && typeof ParkWS.isConnected === 'function' && !ParkWS.isConnected();
+    }
+
+    // Slower with every attempt, for an outage the browser gives no 'online' event for.
+    function _outboxResendDelay(entry) {
+        var attempts = Math.max(0, Math.min(10, (Number(entry && entry.attempts) || 0) - 2));
+        return Math.min(OUTBOX_RESEND_MAX_MS, OUTBOX_RESEND_MIN_MS * Math.pow(2, attempts));
+    }
+
+    function _isWaitingToSend(entry) {
+        if (_outboxInflight[entry.clientMessageId] || entry.state === 'blocked' || entry.replyUnavailable) return false;
+        if (entry.state === 'failed') return entry.resend === true;
+        // 'sending' with a timer is the short pause the server asked for.
+        return !(entry.state === 'sending' && _outboxTimers[entry.clientMessageId]);
     }
 
     function _handleOutboxFailure(entry, err) {
@@ -8741,6 +8893,15 @@
             return;
         }
 
+        if (kind === 'retry' && !(err && err.status) && _networkIsDown()) {
+            // Not the message's fault: it keeps the clock and goes when the connection is back.
+            store.update(clientMessageId, { state: 'queued', resend: true, lastError: '' }).then(function (next) {
+                _paintOutboxEntry(next);
+                _scheduleOutboxRetry(clientMessageId, _outboxResendDelay(next));
+            });
+            return;
+        }
+
         if (kind === 'retry' && _chatFeatureOn('reliableSendUi') && !entry.autoRetried) {
             // One quiet retry with the same key; the server keeps a single copy either way.
             store.update(clientMessageId, { state: 'checking', autoRetried: true, lastError: message }).then(function (next) {
@@ -8750,8 +8911,15 @@
             return;
         }
 
-        store.update(clientMessageId, { state: 'failed', lastError: kind === 'rejected' ? message : '' }).then(_paintOutboxEntry);
-        _playSoundAlways('error');
+        // A send the server never answered stays safe to repeat, so it also goes by itself later
+        // («Повторити» sends it at once). A refusal waits for the person.
+        var resend = kind === 'retry';
+        var firstFailure = !(resend && entry.resend);
+        store.update(clientMessageId, { state: 'failed', resend: resend, lastError: kind === 'rejected' ? message : '' }).then(function (next) {
+            _paintOutboxEntry(next);
+            if (resend) _scheduleOutboxRetry(clientMessageId, _outboxResendDelay(next));
+        });
+        if (firstFailure) _playSoundAlways('error');
         if (kind === 'rejected' && message && typeof showNotification === 'function') {
             showNotification(entry.kind === 'upload' ? _uploadErrorMessage(err) : message, 'error');
         }
@@ -8907,17 +9075,15 @@
 
     // Sends what is still waiting, one at a time and spaced out for the server's rate limit.
     async function _drainOutbox() {
-        if (_outboxDraining) return;
+        // The connection came back while an earlier pass was still failing: go through once more.
+        if (_outboxDraining) { _outboxDrainAgain = true; return; }
         _outboxDraining = true;
         try {
             await _outboxReady;
             // Not while the chat is still loading or its workspace is unavailable.
             if (_chatActionError) return;
             if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-            var waiting = _outboxStore().list().filter(function (entry) {
-                return entry.state !== 'failed' && entry.state !== 'blocked' &&
-                    !_outboxInflight[entry.clientMessageId] && !_outboxTimers[entry.clientMessageId];
-            });
+            var waiting = _outboxStore().list().filter(_isWaitingToSend);
             for (var i = 0; i < waiting.length; i++) {
                 if (i > 0) await new Promise(function (resolve) { setTimeout(resolve, OUTBOX_DRAIN_GAP_MS); });
                 await _sendOutboxEntry(waiting[i].clientMessageId);
@@ -8926,6 +9092,7 @@
             console.error('[Chat] Outbox drain error:', err);
         } finally {
             _outboxDraining = false;
+            if (_outboxDrainAgain) { _outboxDrainAgain = false; _drainOutbox(); }
         }
     }
 
@@ -8967,6 +9134,7 @@
         var wanted = textarea.scrollHeight + Math.max(0, borders);
         textarea.style.height = Math.min(wanted, 150) + 'px';
         textarea.style.overflowY = wanted > 150 ? 'auto' : 'hidden';
+        if (textarea.id === 'chatInput') _composerRefresh();
     }
 
     // ── Forwarded Badge (v33.5) ──────────────────────

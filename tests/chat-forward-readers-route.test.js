@@ -337,4 +337,16 @@ describe('chat forward + readers routes', () => {
             assert.equal(state.broadcasts.length, 0);
         });
     });
+
+    it('activity statistics and the team ranking are gone', async () => {
+        for (const path of ['/api/chat/stats/me', '/api/chat/stats/leaderboard']) {
+            assert.equal((await call('GET', path, 1)).status, 404, path);
+        }
+        const fs = require('node:fs');
+        const path = require('node:path');
+        for (const file of ['routes/chat.js', 'services/chatService.js', 'js/chat-page.js', 'css/chat.css', 'chat.html']) {
+            const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+            assert.doesNotMatch(source, /chat-stats|chatStats|ActivityStats|ActivityLeaderboard|chat_activity_stats/, file);
+        }
+    });
 });

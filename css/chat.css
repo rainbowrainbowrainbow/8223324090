@@ -179,6 +179,12 @@ body.dark-mode {
     white-space: nowrap;
 }
 
+@media (max-width: 360px) {
+    .chat-sidebar-action-btn--labelled svg {
+        display: none;
+    }
+}
+
 .chat-sidebar-action-btn:hover,
 .chat-header-action-btn:hover,
 .chat-input-icon-btn:hover,

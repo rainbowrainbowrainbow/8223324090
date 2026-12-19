@@ -191,7 +191,11 @@ async function checkList(page, name) {
         return {
             label: button.innerText.trim(),
             labelInside: box.left >= sidebar.left && box.right <= sidebar.right && box.height > 0 && button.scrollWidth <= button.clientWidth,
-            titleOverlap: document.querySelector('.chat-sidebar-title').getBoundingClientRect().right > document.querySelector('.chat-sidebar-top-actions').getBoundingClientRect().left,
+            titleOverlap: (() => {
+                const range = document.createRange();
+                range.selectNodeContents(document.querySelector('.chat-sidebar-title'));
+                return range.getBoundingClientRect().right > document.querySelector('.chat-sidebar-top-actions').getBoundingClientRect().left;
+            })(),
             rows: Array.from(document.querySelectorAll('#chatChannelsList .chat-channel-item')).map(row => {
                 const r = row.getBoundingClientRect();
                 return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, border: parseFloat(getComputedStyle(row).borderTopWidth) };

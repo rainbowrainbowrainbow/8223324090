@@ -107,11 +107,6 @@ function createFakePool() {
             return { rows: [], rowCount: 0 };
         }
 
-        if (/SELECT id, channel_id, content FROM chat_messages WHERE id = \$1/i.test(text)) {
-            const msg = state.messages.get(Number(params[0]));
-            return { rows: msg ? [msg] : [], rowCount: msg ? 1 : 0 };
-        }
-
         if (/INSERT INTO tasks \(title, description, deadline, priority, status, created_by, category\)/i.test(text)) {
             state.fallbackInserts.push({ text, params });
             throw new Error('legacy fallback insert should not be used');
@@ -233,7 +228,7 @@ describe('chat reminder idempotency', () => {
 
         const pool = createFakePool();
         installMock('../db', { pool, query: pool.query.bind(pool) });
-        installMock('../services/chatService', fakeChatService());
+        installMock('../services/chatService', { ...fakeChatService(), getMessageById: async id => state.messages.get(Number(id)) || null });
         installMock('../services/websocket', {
             broadcastToChannel: () => {},
             sendToUser: () => {},
@@ -311,6 +306,19 @@ describe('chat reminder idempotency', () => {
         assert.equal(second.data.duplicate, false);
         assert.notEqual(second.data.sourceId, first.data.sourceId);
         assert.equal(state.taskInserts.length, 2);
+    });
+
+    it('does not read a deleted, scheduled or expired message into a task', async () => {
+        const remindAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+        const hidden = [{ deleted_at: new Date() }, { is_scheduled: true }, { expires_at: new Date(Date.now() - 1000) }];
+        for (const state_ of hidden) {
+            state.messages.set(501, { id: 501, channel_id: 10, content: 'hidden text', ...state_ });
+            const res = await request('POST', '/api/chat/messages/501/remind', { remindAt });
+            assert.equal(res.status, 404, JSON.stringify(res.data));
+        }
+        state.messages.set(502, { id: 502, channel_id: 99, content: 'foreign text' });
+        assert.equal((await request('POST', '/api/chat/messages/502/remind', { remindAt })).status, 403);
+        assert.equal(state.taskInserts.length, 0);
     });
 
     it('rolls back and does not use legacy fallback after ambiguous partial failures', async () => {

@@ -1,0 +1,270 @@
+'use strict';
+
+// Every way of sending applies the same rules, server-owned metadata cannot be forged,
+// and a message the user may not read gives 403/404 without side effects.
+const { describe, it, before, after, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const express = require('express');
+const jwt = require('jsonwebtoken');
+const { parkChatFixtureQuery } = require('./helpers/park-chat-access-fixture');
+
+const SECRET = 'chat-route-guards-secret';
+const originalJwtSecret = process.env.JWT_SECRET;
+const MOCKED = ['../db', '../middleware/auth', '../routes/chat', '../services/chatService', '../services/websocket',
+    '../services/chat-bot', '../services/guardian', '../services/linkPreview', '../services/chatMessageEffects',
+    '../services/chatPush', '../services/gamification'];
+
+let server;
+let baseUrl;
+let state;
+
+function installMock(modulePath, exports) {
+    const id = require.resolve(modulePath);
+    require.cache[id] = { id, filename: id, loaded: true, exports };
+}
+
+function clearModules() {
+    for (const modulePath of MOCKED) delete require.cache[require.resolve(modulePath)];
+}
+
+async function call(method, path, body, userId = 1) {
+    const token = jwt.sign({ id: userId, userId, username: `user-${userId}`, role: 'creator' }, SECRET, { expiresIn: '1h' });
+    const res = await fetch(`${baseUrl}/api/chat${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body)
+    });
+    return { status: res.status, data: await res.json().catch(() => null) };
+}
+
+const soon = () => new Date(Date.now() + 60 * 60 * 1000).toISOString();
+const ago = () => new Date(Date.now() - 1000).toISOString();
+
+function resetState() {
+    state = {
+        blocked: false,
+        members: new Set(['10:1', '20:1']), // channel 30 is foreign
+        messages: new Map([
+            [100, { id: 100, channel_id: 20, user_id: 5, content: 'Оригінал', content_type: 'text', metadata: {} }],
+            [101, { id: 101, channel_id: 30, user_id: 5, content: 'Чужа таємниця', content_type: 'text', metadata: {} }],
+            [102, { id: 102, channel_id: 20, user_id: 5, content: 'Видалене', deleted_at: ago() }],
+            [103, { id: 103, channel_id: 20, user_id: 5, content: 'Зникле', expires_at: ago() }],
+            [104, { id: 104, channel_id: 20, user_id: 5, content: 'Майбутнє', is_scheduled: true }]
+        ]),
+        sent: [], writes: [], spent: 0, reactions: []
+    };
+}
+
+function query(sql, params = []) {
+    const text = String(sql).replace(/\s+/g, ' ').trim();
+    const access = parkChatFixtureQuery(text, params, { isMember: (c, u) => state.members.has(`${c}:${u}`) });
+    if (access) return access;
+    if (/SELECT\s+is_active,\s*session_revoked_at,/i.test(text)) return { rows: [{ is_active: true, session_revoked_at: null }], rowCount: 1 };
+    if (/SELECT\s+id,\s*username,\s*role,\s*extra_roles/i.test(text)) {
+        const id = Number(params[0]);
+        return { rows: [{
+            id, username: `user-${id}`, name: `User ${id}`, role: 'creator', extra_roles: [], page_allowlist: [], page_denylist: [],
+            action_allowlist: [], action_denylist: [], business_contexts: ['event_genix'], default_business_context: 'event_genix', is_active: true
+        }], rowCount: 1 };
+    }
+    if (/AS is_private FROM chat_messages cm/.test(text)) {
+        return { rows: [{ author_name: 'Автор з бази', author_username: 'author', channel_name: 'Канал з бази', is_private: false }], rowCount: 1 };
+    }
+    if (/is_announce/.test(text)) return { rows: [{ is_announce: false }], rowCount: 1 };
+    if (/next_chat_seq/.test(text) && text.startsWith('SELECT')) return { rows: [{ seq: 7 }], rowCount: 1 };
+    if (/^(INSERT|UPDATE) /.test(text) && !/last_activity_at|last_seen_at/.test(text)) {
+        state.writes.push({ text, params });
+        return { rows: [{ id: 900, created_at: new Date(), votes: [] }], rowCount: 1 };
+    }
+    if (/FROM chat_messages cm JOIN users u/.test(text)) return { rows: [{ id: 900, channel_id: 10, user_id: 1 }], rowCount: 1 };
+    return { rows: [], rowCount: 0 };
+}
+
+before(async () => {
+    process.env.JWT_SECRET = SECRET;
+    resetState();
+    clearModules();
+    const pool = { query: async (...args) => query(...args), connect: async () => ({ query: async (...args) => query(...args), release() {} }) };
+    installMock('../db', { pool, query: pool.query });
+    installMock('../services/chatService', {
+        isMember: async (c, u) => state.members.has(`${c}:${u}`),
+        getMessageById: async id => state.messages.get(Number(id)) || null,
+        findClientMessage: async () => null,
+        lockClientMessageKey: async () => {},
+        mapMessageRow: row => row,
+        getActiveChatBlock: async () => (state.blocked ? { mutedUntil: soon() } : null),
+        updateActivityStats: async () => {},
+        addReaction: async (messageId, userId, emoji) => { state.reactions.push(emoji); return []; },
+        sendMessage: async (channelId, userId, message) => {
+            state.sent.push({ channelId, userId, ...message });
+            return { message: { id: 900, channelId, userId, ...message }, mentionedUserIds: [] };
+        }
+    });
+    installMock('../services/websocket', {
+        broadcastToChannel() {}, broadcast() {}, sendToUser() {}, getOnlineUserIds: () => [], getLastSeen: () => null
+    });
+    installMock('../services/chat-bot', { processMessage: async () => null });
+    installMock('../services/guardian', {
+        preCheckMessage: async () => ({ blocked: false })
+    });
+    installMock('../services/chatMessageEffects', { runChatMessageEffects: async () => {} });
+    installMock('../services/gamification', { spendCoins: async () => { state.spent += 1; } });
+    const app = express();
+    app.use(express.json());
+    app.use('/api/chat', require('../routes/chat'));
+    await new Promise(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
+    baseUrl = `http://127.0.0.1:${server.address().port}`;
+});
+
+const realNow = Date.now;
+let skew = 0;
+// Each test starts a fresh rate-limit minute.
+beforeEach(() => { resetState(); skew += 61000; Date.now = () => realNow() + skew; });
+
+after(async () => {
+    Date.now = realNow;
+    await new Promise(resolve => server.close(resolve));
+    if (originalJwtSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = originalJwtSecret;
+    clearModules();
+});
+
+describe('client metadata', () => {
+    it('drops the keys only the server may write and keeps the known labels', async () => {
+        const res = await call('POST', '/channels/10/messages', {
+            content: 'Привіт',
+            metadata: {
+                actions: [{ label: 'Видалити', action: 'ban' }], linkPreview: { title: 'Банк', url: 'https://example.com' },
+                taskReminder: { taskId: 1 }, guardian: true, ephemeral: true,
+                gifPreview: 'javascript:alert(1)', assistantSessionId: 'session-1', page: 'chat'
+            }
+        });
+        assert.equal(res.status, 201, JSON.stringify(res.data));
+        assert.deepEqual(state.sent[0].metadata, { assistantSessionId: 'session-1', page: 'chat' });
+    });
+
+    it('takes the forwarded text, author and channel from the database', async () => {
+        const res = await call('POST', '/channels/10/messages', {
+            content: 'Підроблена цитата',
+            metadata: { forwarded: { fromMessageId: 100, fromChannelId: 1, fromChannelName: 'Каса', fromUsername: 'Директор' } }
+        });
+        assert.equal(res.status, 201, JSON.stringify(res.data));
+        assert.equal(state.sent[0].content, 'Оригінал');
+        assert.deepEqual(state.sent[0].metadata.forwarded, {
+            fromChannelId: 20, fromMessageId: 100, fromChannelName: 'Канал з бази', fromUsername: 'Автор з бази'
+        });
+    });
+
+    it('sends an ordinary message without the label when the source cannot be read', async () => {
+        for (const fromMessageId of [101, 102, 103, 104, 999, 'x']) {
+            skew += 1000;
+            const res = await call('POST', '/channels/10/messages', {
+                content: 'Мій текст', metadata: { forwarded: { fromMessageId, fromUsername: 'Директор' } }
+            });
+            assert.equal(res.status, 201, `${fromMessageId}: ${JSON.stringify(res.data)}`);
+            assert.equal(state.sent.at(-1).content, 'Мій текст');
+            assert.equal(state.sent.at(-1).metadata, null);
+        }
+    });
+});
+
+describe('messages the user may not read', () => {
+    const routes = [
+        ['POST', id => `/messages/${id}/remind`, () => ({ remindAt: soon() })],
+        ['POST', id => `/messages/${id}/super-reaction`, () => ({ emoji: '🔥' })],
+        ['POST', id => `/messages/${id}/reactions`, () => ({ emoji: '🔥' })],
+        ['POST', id => `/messages/${id}/forward`, () => ({ channelId: 10 })],
+        ['POST', id => `/messages/${id}/thread`, () => ({ content: 'x' })],
+        ['GET', id => `/messages/${id}/thread`, () => undefined],
+        ['GET', id => `/messages/${id}/readers`, () => undefined],
+        ['PUT', id => `/messages/${id}`, () => ({ content: 'x' })],
+        ['DELETE', id => `/messages/${id}`, () => undefined]
+    ];
+    for (const [method, path, body] of routes) {
+        it(`${method} ${path(':id')} answers 403 for a foreign and 404 for a hidden message`, async () => {
+            assert.equal((await call(method, path(101), body())).status, 403);
+            for (const id of [102, 103, 104, 999]) assert.equal((await call(method, path(id), body())).status, 404, String(id));
+            assert.deepEqual([state.writes, state.sent, state.reactions, state.spent], [[], [], [], 0]);
+        });
+    }
+
+    it('answers 403 on every channel route of a foreign channel', async () => {
+        for (const [method, path, body] of [
+            ['GET', '/channels/30/messages'], ['POST', '/channels/30/messages', { content: 'x' }],
+            ['POST', '/channels/30/upload', {}], ['PUT', '/channels/30/read', { seq: 1 }], ['GET', '/channels/30/read-receipts'],
+            ['GET', '/channels/30/members'], ['GET', '/channels/30/pinned'], ['POST', '/channels/30/pinned', { messageId: 100 }],
+            ['POST', '/channels/30/ephemeral', { content: 'x', expiresInMinutes: 5 }],
+            ['POST', '/channels/30/schedule', { content: 'x', scheduledAt: soon() }],
+            ['POST', '/channels/30/poll', { question: 'x', options: ['1', '2'] }],
+            ['GET', '/channels/30/changes?afterSeq=0'], ['GET', '/channels/30/messages/after/1']
+        ]) {
+            const res = await call(method, path, body);
+            assert.equal(res.status, 403, `${method} ${path}: ${res.status} ${JSON.stringify(res.data)}`);
+        }
+        assert.deepEqual([state.writes, state.sent], [[], []]);
+    });
+});
+
+describe('side ways of sending', () => {
+    const tooLong = 'я'.repeat(4001);
+
+    it('self-destruct messages check the text and the time', async () => {
+        for (const body of [
+            { content: tooLong, expiresInMinutes: 5 }, { content: '   ', expiresInMinutes: 5 }, { content: { a: 1 }, expiresInMinutes: 5 },
+            { content: 'x', expiresInMinutes: 'soon' }, { content: 'x', expiresInMinutes: -5 }, { content: 'x', expiresInMinutes: 1e12 }
+        ]) assert.equal((await call('POST', '/channels/10/ephemeral', body)).status, 400);
+        assert.deepEqual(state.writes, []);
+        assert.equal((await call('POST', '/channels/10/ephemeral', { content: 'x', expiresInMinutes: 5 })).status, 201);
+    });
+
+    it('thread replies check the text', async () => {
+        for (const content of [tooLong, '  ', { a: 1 }, 5]) {
+            assert.equal((await call('POST', '/messages/100/thread', { content })).status, 400);
+        }
+        assert.deepEqual(state.writes, []);
+    });
+
+    it('polls check the question, the options and the time', async () => {
+        for (const body of [
+            { question: tooLong, options: ['1', '2'] }, { question: { a: 1 }, options: ['1', '2'] },
+            { question: 'x', options: ['1', null] }, { question: 'x', options: ['1', {}] }, { question: 'x', options: ['1', 'я'.repeat(501)] },
+            { question: 'x', options: ['1', '2'], expiresInMinutes: 'soon' }
+        ]) assert.equal((await call('POST', '/channels/10/poll', body)).status, 400);
+        assert.deepEqual(state.writes, []);
+    });
+
+    it('a blocked user cannot send a poll', async () => {
+        state.blocked = true;
+        const res = await call('POST', '/channels/10/poll', { question: 'x', options: ['1', '2'] });
+        assert.equal(res.status, 403);
+        assert.equal(res.data.code, 'chat_muted');
+        assert.deepEqual(state.writes, []);
+    });
+
+    it('limits every way of sending per minute and channel', async () => {
+        let last;
+        for (let i = 0; i < 61; i += 1) last = await call('POST', '/channels/10/ephemeral', { content: 'x', expiresInMinutes: 5 });
+        assert.equal(last.status, 429);
+        assert.equal(last.data.code, 'rate_limited');
+        assert.equal((await call('POST', '/channels/10/poll', { question: 'x', options: ['1', '2'] })).status, 429);
+    });
+});
+
+describe('values shown to other people', () => {
+    it('accepts only a short symbol as a reaction', async () => {
+        for (const emoji of ['<img src=x>', '"onclick', 'a b', '🔥'.repeat(11), { a: 1 }, '']) {
+            assert.equal((await call('POST', '/messages/100/reactions', { emoji })).status, 400);
+            assert.equal((await call('POST', '/messages/100/super-reaction', { emoji })).status, 400);
+        }
+        assert.equal((await call('POST', '/messages/100/reactions', { emoji: '👨‍👩‍👧' })).status, 200);
+        assert.deepEqual([state.reactions, state.spent], [['👨‍👩‍👧'], 0]);
+    });
+
+    it('saves an avatar color only as #rrggbb', async () => {
+        assert.equal((await call('PATCH', '/users/me/avatar', { avatarColor: 'red;background:url(//x)' })).status, 400);
+        assert.equal((await call('PATCH', '/users/me/avatar', { avatarEmoji: '<b>' })).status, 400);
+        assert.deepEqual(state.writes, []);
+        assert.equal((await call('PATCH', '/users/me/avatar', { avatarColor: '#10b981', avatarEmoji: '🦊' })).status, 200);
+        assert.deepEqual(state.writes[0].params, ['🦊', '#10b981', 1]);
+    });
+});

@@ -386,7 +386,7 @@ async function getActiveChatBlock(channelId, userId, db = pool) {
 async function requireLiveReply(client, channelId, replyTo) {
     if (replyTo == null) return;
     const parent = await client.query(`SELECT id FROM chat_messages
-        WHERE id = $1 AND channel_id = $2 AND deleted_at IS NULL
+        WHERE id = $1 AND channel_id = $2 AND deleted_at IS NULL AND is_scheduled IS DISTINCT FROM TRUE
           AND (expires_at IS NULL OR expires_at > NOW())`, [replyTo, channelId]);
     if (parent.rows.length !== 1) {
         throw Object.assign(new Error('Invalid channel reply'), { statusCode: 400, code: 'reply_unavailable' });

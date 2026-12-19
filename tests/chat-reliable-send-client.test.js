@@ -346,6 +346,165 @@ describe('chat reliable send (client)', () => {
     });
 });
 
+describe('chat sending without a connection', () => {
+    const posts = (chat) => chat.requests.filter((request) => request.method === 'POST');
+    const lost = () => { throw new TypeError('Failed to fetch'); };
+    // Reads (the catch-up after a reconnect) get an empty list; the scripted answers are for writes.
+    function loadChatAnsweringPosts(extraHtml) {
+        const chat = loadChat(extraHtml);
+        const scripted = chat.window.fetch;
+        chat.window.fetch = (url, opts) => (opts && opts.method === 'POST' ? scripted(url, opts) : Promise.resolve(jsonResponse(200, [])));
+        return chat;
+    }
+    function setOnline(chat, online) {
+        Object.defineProperty(chat.window.navigator, 'onLine', { value: online, configurable: true });
+        if (online) chat.window.dispatchEvent(new chat.window.Event('online'));
+    }
+    const accept = (id) => (request) => jsonResponse(201, serverMessage(request.body, id));
+
+    it('sends two messages written offline by themselves, once each and in order', async () => {
+        const chat = loadChatAnsweringPosts();
+        await chat.hooks.setSession(5, CHANNEL, PILOT);
+        setOnline(chat, false);
+        await type(chat, 'Перше');
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        await type(chat, 'Друге');
+        assert.equal(posts(chat).length, 0);
+        assert.deepEqual(Array.from(chat.hooks.entries(), (entry) => entry.state), ['queued', 'queued']);
+        chat.bubbles().forEach((bubble) => assert.equal(bubble.querySelector('.chat-read-check').textContent, '🕓'));
+
+        chat.respond(accept(501));
+        chat.respond(accept(502));
+        setOnline(chat, true);
+        await flush(chat, 12);
+        assert.deepEqual(posts(chat).map((request) => request.body.content), ['Перше', 'Друге']);
+        assert.equal(chat.hooks.entries().length, 0);
+        chat.hooks.drain();
+        await flush(chat, 12);
+        assert.equal(posts(chat).length, 2);
+    });
+
+    it('keeps the clock when the connection drops during a send, and sends it after the reconnect', async () => {
+        const chat = loadChatAnsweringPosts();
+        await chat.hooks.setSession(5, CHANNEL, PILOT);
+        chat.respond(() => { setOnline(chat, false); return lost(); });
+        await type(chat, 'У ліфті');
+
+        assert.equal(chat.hooks.entries()[0].state, 'queued');
+        assert.match(chat.bubbles()[0].textContent, /Очікує/);
+        assert.doesNotMatch(chat.bubbles()[0].textContent, /Не надіслано/);
+
+        chat.respond(accept(503));
+        setOnline(chat, true);
+        await flush(chat, 12);
+        assert.equal(posts(chat).length, 2);
+        assert.equal(posts(chat)[1].body.clientMessageId, posts(chat)[0].body.clientMessageId);
+        assert.equal(chat.bubbles()[0].dataset.messageId, '503');
+    });
+
+    it('sends a message the server failed to answer by itself later, also after a restart', async () => {
+        const chat = loadChat();
+        await chat.hooks.setSession(5, CHANNEL);
+        chat.respond(() => jsonResponse(502, { error: 'Bad gateway' }));
+        await type(chat, 'Сам піде');
+        assert.equal(chat.hooks.entries()[0].state, 'failed');
+        assert.match(chat.bubbles()[0].textContent, /Повторити/);
+        assert.ok(chat.timers.some((timer) => timer.ms === 60000), 'a later try is planned');
+
+        chat.respond(accept(504));
+        await chat.hooks.drain();
+        await flush(chat);
+        assert.equal(posts(chat)[1].body.clientMessageId, posts(chat)[0].body.clientMessageId);
+        assert.equal(chat.hooks.entries().length, 0);
+    });
+
+    it('never repeats by itself what the server refused', async () => {
+        const chat = loadChat();
+        await chat.hooks.setSession(5, CHANNEL);
+        chat.respond(() => jsonResponse(409, { error: 'Цитату видалено', code: 'reply_unavailable' }));
+        await type(chat, 'З цитатою');
+        chat.respond(() => jsonResponse(403, { error: 'Вас тимчасово заблоковано', code: 'chat_muted' }));
+        await type(chat, 'Під блоком');
+        await chat.hooks.drain();
+        await flush(chat);
+        assert.equal(posts(chat).length, 2);
+        assert.equal(chat.hooks.entries().length, 2);
+    });
+
+    it('a request that never answers ends as a lost connection instead of a clock forever', async () => {
+        const chat = loadChat();
+        await chat.hooks.setSession(5, CHANNEL, PILOT);
+        chat.respond(() => new Promise(() => {}));
+        await type(chat, 'Зависло');
+        assert.equal(chat.hooks.entries()[0].state, 'sending');
+        const timeout = chat.timers.find((timer) => timer.ms === 30000);
+        assert.ok(timeout, 'the send has a time limit');
+        timeout.fn();
+        await flush(chat);
+        assert.equal(chat.hooks.entries()[0].state, 'checking');
+    });
+
+    it('an upload that stops moving is ended and stays in the queue', async () => {
+        const chat = loadChat();
+        let aborted = 0;
+        chat.window.XMLHttpRequest = class {
+            constructor() { this.upload = {}; }
+            open() {}
+            setRequestHeader() {}
+            send() {}
+            abort() { aborted += 1; }
+        };
+        await chat.hooks.setSession(5, CHANNEL);
+        const file = new chat.window.File(['photo'], 'a.png', { type: 'image/png' });
+        const sending = chat.hooks.uploadFile({ file, caption: '' });
+        await flush(chat);
+        const stall = chat.timers.find((timer) => timer.ms === 90000);
+        assert.ok(stall, 'the upload is watched for silence');
+        stall.fn();
+        await sending;
+        await flush(chat);
+        assert.equal(aborted, 1);
+        assert.equal(chat.hooks.entries()[0].state, 'failed');
+        assert.equal(chat.hooks.entries()[0].resend, true);
+    });
+
+    it('a forward repeated after a lost answer carries the same key', async () => {
+        const chat = loadChat('<div id="chatForwardOverlay"><div id="chatForwardPreview"></div><div id="chatForwardChannelList"></div><button id="chatForwardCancel"></button></div>');
+        await chat.hooks.setSession(5, CHANNEL);
+        chat.hooks.appendMessage(serverMessage({ content: 'Перешли мене' }, 61));
+        const forward = async (answer) => {
+            chat.respond(() => jsonResponse(200, [CHANNEL, { id: 8, name: 'Інший', type: 'public' }]));
+            await chat.hooks.forward({ id: 61, el: chat.bubbles()[0], isOwn: true });
+            chat.respond(answer);
+            chat.window.document.querySelector('.chat-forward-item').click();
+            await flush(chat);
+        };
+        await forward(lost);
+        await forward(accept(62));
+        await forward(accept(63));
+        const keys = posts(chat).map((request) => request.body.clientMessageId);
+        assert.match(keys[0], /^fwd-/);
+        assert.equal(keys[1], keys[0]);
+        assert.notEqual(keys[2], keys[1], 'forwarding again on purpose is a new message');
+    });
+
+    it('a chat opened without a connection opens by itself once the session answers', async () => {
+        const chat = loadChat();
+        let verified = null;
+        let reopened = 0;
+        chat.window.apiVerifyToken = async () => verified;
+        setOnline(chat, false);
+        chat.hooks.reopenWhenSessionAnswers(() => { reopened += 1; });
+        setOnline(chat, true);
+        await flush(chat);
+        assert.equal(reopened, 0);
+        verified = { id: 5 };
+        chat.timers.at(-1).fn();
+        await flush(chat);
+        assert.equal(reopened, 1);
+    });
+});
+
 const VOICE_HTML = '<button id="chatVoiceBtn"></button><div id="chatVoiceRecording" style="display:none">' +
     '<button id="chatVoiceCancel"></button><button id="chatVoiceSend"></button></div>' +
     '<div class="chat-voice-player" id="player" data-voice-url="https://event-genix.test/a.webm" data-voice-id="9" data-voice-duration="7">' +

@@ -326,10 +326,7 @@ async function checkVoiceFormat(browser, baseUrl) {
         accept = true;
         await page.reload({ waitUntil: 'domcontentloaded' });
         const player = page.locator('.chat-message[data-message-id="9001"] .chat-voice-player');
-        const retry = page.locator('.chat-message button', { hasText: /Повторити/ }).first();
-        await player.or(retry).first().waitFor();
-        if (!await player.count()) await retry.click();
-        await player.waitFor();
+        await player.waitFor(); // sent by itself after the restart, without «Повторити»
         const last = uploads.at(-1);
         assert.deepEqual(last, uploads[0], 'voice: the same file and key are sent after a reload');
         assert.equal(await player.locator('.chat-voice-duration').textContent(), '0:02');

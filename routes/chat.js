@@ -39,6 +39,7 @@ const { positiveId, canReadParkChatBooking, canReadParkChatChannel, loadReadable
 const {
     parseScheduledContent, parseScheduledTime, mapScheduledRow, rescheduleScheduledChatMessage, cancelScheduledChatMessage
 } = require('../services/chatScheduledAccess');
+const { listChatDepartments } = require('../services/chatDepartments');
 const { requireParkWorkModule, loadParkWorkParticipantIds, loadParkWorkParticipants } = require('../services/parkWorkModuleAccess');
 const { deliverChatReadEvent } = require('../services/chatReadEvents');
 const { listArchivedChannels, restoreChannel, notifyChannelArchiveChange } = require('../services/chatChannelArchive');
@@ -1051,6 +1052,16 @@ router.get('/users', async (req, res) => {
         })));
     } catch (err) {
         log.error('Error fetching chat users', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// GET /api/chat/departments — schedule departments with their chat users, for member selection
+router.get('/departments', async (req, res) => {
+    try {
+        res.json(await listChatDepartments(require('../db').pool));
+    } catch (err) {
+        log.error('Error fetching chat departments', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });

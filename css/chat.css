@@ -166,6 +166,19 @@ body.dark-mode {
     height: 32px;
 }
 
+/* Conversation list: «Новий канал» carries its name, not only the plus */
+.chat-sidebar-action-btn--labelled {
+    gap: 4px;
+    width: auto;
+    padding: 0 8px;
+    border-color: var(--chat-border);
+    color: var(--chat-text);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
 .chat-sidebar-action-btn:hover,
 .chat-header-action-btn:hover,
 .chat-input-icon-btn:hover,
@@ -1387,6 +1400,23 @@ body.dark-mode .chat-bubble-username.role-cashier {
 
 body.dark-mode .chat-channel-item.is-pinned .chat-channel-pin {
     color: var(--chat-accent);
+}
+
+/* Conversation list: taller rows, each with its own border and a gap that opens nothing */
+.chat-channels-list .chat-channel-item {
+    min-height: 64px;
+    margin-bottom: 6px;
+    border: 1px solid var(--chat-border);
+    box-sizing: border-box;
+}
+
+.chat-channels-list .chat-channel-item:hover {
+    border-color: var(--chat-text-muted);
+    transform: none;
+}
+
+.chat-channels-list .chat-channel-item.active {
+    border-color: var(--chat-accent);
 }
 
 .chat-search-bar {
@@ -3807,6 +3837,219 @@ body.dark-mode {
     background: var(--chat-surface);
 }
 
+/* Channel name: counter and hint; member selection in the new-channel form and in «Учасники» */
+.chat-name-meta {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 4px;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.chat-name-hint {
+    color: #b91c1c;
+}
+
+.chat-name-count {
+    flex-shrink: 0;
+    margin-left: auto;
+    color: var(--chat-text-muted);
+}
+
+.chat-modal-field input[aria-invalid="true"],
+.chat-info-field input[aria-invalid="true"] {
+    border-color: #dc2626;
+}
+
+.chat-modal--members {
+    display: flex;
+    flex-direction: column;
+    width: 440px;
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
+    box-sizing: border-box;
+    overflow-y: auto;
+}
+
+.chat-modal--members > * {
+    flex-shrink: 0;
+}
+
+.chat-modal--members .chat-modal-actions {
+    position: sticky;
+    bottom: -24px;
+    z-index: 1;
+    margin: 4px -24px -24px;
+    padding: 12px 24px 24px;
+    background: var(--chat-surface);
+}
+
+.chat-member-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.chat-member-tool,
+.chat-member-department,
+.chat-member-summary button {
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid var(--chat-border);
+    border-radius: 10px;
+    background: transparent;
+    color: var(--chat-text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.chat-member-tool {
+    flex: 1;
+}
+
+.chat-member-tool:hover,
+.chat-member-department:hover,
+.chat-member-option:hover {
+    background: var(--chat-surface-muted);
+}
+
+.chat-member-tool[aria-expanded="true"] {
+    border-color: var(--chat-accent);
+    background: var(--chat-accent-soft);
+}
+
+.chat-member-tool:focus-visible,
+.chat-member-department:focus-visible,
+.chat-member-summary button:focus-visible,
+.chat-member-option:focus-visible {
+    outline: 2px solid var(--chat-accent);
+    outline-offset: -2px;
+}
+
+.chat-member-departments {
+    max-height: 200px;
+    margin-bottom: 8px;
+    padding: 4px;
+    border: 1px solid var(--chat-border);
+    border-radius: 10px;
+    overflow-y: auto;
+    font-size: 13px;
+    color: var(--chat-text-muted);
+}
+
+.chat-member-department {
+    display: block;
+    width: 100%;
+    border-color: transparent;
+    text-align: left;
+}
+
+.chat-member-department.is-sub {
+    padding-left: 28px;
+    font-weight: 500;
+}
+
+.chat-member-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--chat-text);
+}
+
+.chat-member-departments[hidden],
+.chat-member-summary[hidden] {
+    display: none;
+}
+
+.chat-member-summary button {
+    border-color: transparent;
+    color: var(--chat-accent-strong);
+}
+
+/* Six and a half rows: the half row shows that the list goes on */
+.chat-member-list {
+    height: 290px;
+    margin-top: 8px;
+    border: 1px solid var(--chat-border);
+    border-radius: 10px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.chat-member-option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 4px 10px;
+    border: 0;
+    background: transparent;
+    color: var(--chat-text);
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.chat-member-option[aria-checked="true"] {
+    background: var(--chat-accent-soft);
+    font-weight: 600;
+}
+
+.chat-member-option-name {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.chat-member-check {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 22px;
+    height: 22px;
+    border: 2px solid var(--chat-text-muted);
+    border-radius: 6px;
+    color: transparent;
+}
+
+.chat-member-option[aria-checked="true"] .chat-member-check {
+    border-color: var(--chat-accent-strong);
+    background: var(--chat-accent-strong);
+    color: #fff;
+}
+
+.chat-member-empty {
+    padding: 16px;
+    font-size: 13px;
+    color: var(--chat-text-muted);
+    text-align: center;
+}
+
+body.dark-mode .chat-name-hint {
+    color: #fca5a5;
+}
+
+body.dark-mode .chat-member-summary button {
+    color: var(--chat-accent);
+}
+
+body.dark-mode .chat-member-option[aria-checked="true"] .chat-member-check {
+    border-color: var(--chat-accent);
+    background: var(--chat-accent);
+    color: #10231c;
+}
+
 .chat-modal-actions {
     display: flex;
     gap: 8px;
@@ -5204,13 +5447,11 @@ body.dark-mode .guardian-system-msg .chat-system-text {
     background: var(--gray-100);
 }
 
-.chat-info-danger-btn--red {
-    color: #ef4444;
-    border-color: rgba(239,68,68,0.3);
-}
-
-.chat-info-danger-btn--red:hover {
-    background: rgba(239,68,68,0.07);
+.chat-info-danger-hint {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--chat-text-muted);
 }
 
 .chat-info-member-remove {

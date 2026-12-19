@@ -61,6 +61,8 @@ async function loadChat() {
     const confirm = { answer: true };
     window.confirmModal = async (text, options) => { confirms.push({ text, options }); return confirm.answer; };
 
+    routes.push({ method: 'GET', pattern: /\/messages(\?|$)/, handler: () => json(200, []) });
+
     const hooks = window.__chatRenderSafetyHooks;
     await hooks.reliableSend.setSession(ME, null);
     const doc = window.document;
@@ -130,5 +132,166 @@ describe('chat list order and pinning', () => {
         const chat = await loadChat();
         await chat.list([channel(1), channel(2, { type: 'assistant', listed: false, unreadCount: 1 })]);
         assert.deepEqual(chat.rows(), [1]);
+    });
+});
+
+const person = (id, displayName) => ({ id, username: 'user' + id, displayName });
+const PEOPLE = [person(ME, 'Я сам'), ...['Анна', 'Арсен', 'Алла', 'Андрій', 'Аліна', 'Артем', 'Антон', 'Анжела', 'Ада', 'Борис'].map((name, i) => person(20 + i, name)),
+    { id: 90, username: 'guardian', displayName: 'Guardian' }];
+const DEPARTMENTS = [
+    { key: 'cafe', label: 'Кафе', parentKey: null, userIds: [20, 21, 22] },
+    { key: 'cafe/kitchen', label: 'Кухня', parentKey: 'cafe', userIds: [20, 21] }
+];
+
+async function withPanel(chat, extra = {}) {
+    await chat.list([channel(1, { name: 'Зміна', ...extra })]);
+    chat.route('GET', /\/channels\/1\/members$/, () => json(200, [PEOPLE[0], PEOPLE[1]]));
+    await chat.hooks.selectChannel(chat.hooks.channels()[0]);
+    await flush();
+    chat.byId('chatInfoBtn').click();
+    await flush();
+}
+
+async function withPeople(chat) {
+    chat.route('GET', /\/api\/chat\/users$/, () => json(200, PEOPLE));
+    chat.route('GET', /\/api\/chat\/departments$/, () => json(200, DEPARTMENTS));
+    chat.route('POST', /\/api\/chat\/channels$/, (request) => json(200, channel(70, { name: request.body.name })));
+}
+
+const options = (root) => [...root.querySelectorAll('.chat-member-option')];
+const checkedNames = (root) => options(root).filter((el) => el.getAttribute('aria-checked') === 'true').map((el) => el.querySelector('.chat-member-option-name').textContent);
+const addedTo = (chat, id) => chat.requests.filter((r) => r.method === 'POST' && r.url === '/api/chat/channels/' + id + '/members').map((r) => r.body.userId);
+const tool = (root, text) => [...root.querySelectorAll('button')].find((el) => el.textContent.startsWith(text));
+
+describe('archiving from the channel panel', () => {
+    it('offers one button that says how to bring the channel back', async () => {
+        const chat = await loadChat();
+        await withPanel(chat);
+        const zone = chat.doc.querySelector('.chat-info-danger');
+        assert.deepEqual([...zone.querySelectorAll('button')].map((el) => el.textContent), ['Архівувати']);
+        assert.match(zone.textContent, /Повернути його можна кнопкою «Архів»/);
+
+        chat.confirm.answer = false;
+        zone.querySelector('button').click();
+        await flush();
+        assert.match(chat.confirms[0].text, /Зміна.*канал можна буде відновити/);
+        assert.equal(chat.requests.some((r) => r.method === 'PATCH' || r.method === 'DELETE'), false);
+
+        chat.confirm.answer = true;
+        zone.querySelector('button').click();
+        await flush();
+        assert.deepEqual(chat.requests.filter((r) => r.method === 'PATCH' || r.method === 'DELETE').map((r) => [r.method, r.url, r.body]),
+            [['PATCH', '/api/chat/channels/1', { isArchived: true }]]);
+    });
+});
+
+describe('channel name field', () => {
+    it('the create button carries a visible name', async () => {
+        const chat = await loadChat();
+        assert.equal(chat.byId('chatNewChannel').textContent.trim(), 'Новий канал');
+    });
+
+    it('an empty name shows a hint and creates nothing', async () => {
+        const chat = await loadChat();
+        await withPeople(chat);
+        chat.byId('chatNewChannel').click();
+        await flush();
+        chat.type(chat.byId('chatNewChannelName'), '   ');
+        chat.byId('chatNewChannelCreate').click();
+        await flush();
+        const hint = chat.byId('chatNewChannelNameHint');
+        assert.equal(hint.textContent, 'Введи назву каналу');
+        assert.equal(chat.byId('chatNewChannelName').getAttribute('aria-invalid'), 'true');
+        assert.equal(chat.requests.some((r) => r.method === 'POST'), false);
+        chat.type(chat.byId('chatNewChannelName'), 'Кухня');
+        assert.equal(hint.textContent, '');
+    });
+
+    it('counts characters in the form and in the panel', async () => {
+        const chat = await loadChat();
+        const name = chat.byId('chatNewChannelName');
+        chat.type(name, 'Нова команда');
+        assert.equal(chat.byId('chatNewChannelNameCount').textContent, '12 з 40');
+        chat.type(name, 'я'.repeat(40));
+        assert.equal(chat.byId('chatNewChannelNameCount').textContent, '40 з 40');
+        assert.equal(name.maxLength, 40);
+
+        await withPanel(chat);
+        assert.equal(chat.byId('_infoPanelNameCount').textContent, '5 з 40');
+        assert.equal(chat.byId('_infoPanelName').maxLength, 40);
+        chat.type(chat.byId('_infoPanelName'), '');
+        chat.byId('_infoPanelSave').click();
+        await flush();
+        assert.equal(chat.byId('_infoPanelNameHint').textContent, 'Введи назву каналу');
+        assert.equal(chat.requests.some((r) => r.method === 'PATCH' || r.method === 'PUT'), false);
+    });
+});
+
+describe('member selection', () => {
+    it('lists everyone found and keeps chosen people visible with a check mark', async () => {
+        const chat = await loadChat();
+        await withPeople(chat);
+        chat.byId('chatNewChannel').click();
+        await flush();
+        const list = chat.byId('chatNewChannelMemberList');
+        assert.equal(options(list).length, 10, 'neither the author nor the bot is offered');
+        chat.type(chat.byId('chatNewChannelMemberSearch'), 'а');
+        assert.equal(options(list).length, 9);
+        options(list)[1].click();
+        assert.equal(options(list).length, 9);
+        assert.deepEqual(checkedNames(list), ['Арсен']);
+        options(list)[1].click();
+        assert.deepEqual(checkedNames(list), []);
+    });
+
+    it('«Додати відділ» picks the whole department for a new channel', async () => {
+        const chat = await loadChat();
+        await withPeople(chat);
+        chat.byId('chatNewChannel').click();
+        await flush();
+        const tools = chat.byId('chatNewChannelMembers');
+        tool(tools, 'Додати відділ').click();
+        await flush();
+        assert.deepEqual([...tools.querySelectorAll('[data-department]')].map((el) => el.textContent), ['Кафе · 3', 'Кухня · 2']);
+        tool(tools, 'Кухня').click();
+        assert.deepEqual(checkedNames(chat.byId('chatNewChannelMemberList')), ['Анна', 'Арсен']);
+        chat.type(chat.byId('chatNewChannelName'), 'Кухня');
+        chat.byId('chatNewChannelCreate').click();
+        await flush(60);
+        assert.deepEqual(addedTo(chat, 70), [20, 21]);
+    });
+
+    it('«Додати всіх» in «Учасники» adds everybody who is not there yet and reports refusals', async () => {
+        const chat = await loadChat();
+        await withPeople(chat);
+        await withPanel(chat);
+        chat.route('POST', /\/channels\/1\/members$/, (request) => (request.body.userId === 25 ? json(403, { error: 'no' }) : json(200, { success: true })));
+        chat.byId('chatAddMemberBtn').click();
+        await flush();
+        const list = chat.byId('chatAddMemberList');
+        const submit = chat.byId('chatAddMemberSubmit');
+        assert.equal(options(list).length, 9, 'Анна is a member already');
+        assert.equal(submit.disabled, true);
+        tool(chat.byId('chatAddMemberPicker'), 'Додати всіх').click();
+        assert.equal(submit.textContent, 'Додати: 9');
+        submit.click();
+        await flush(120);
+        assert.deepEqual(addedTo(chat, 1), [21, 22, 23, 24, 25, 26, 27, 28, 29]);
+        assert.ok(chat.notices.some((n) => n.type === 'error' && n.text === 'Не вдалося додати людей: 1 з 9'));
+        assert.equal(chat.byId('chatAddMemberOverlay').style.display, 'none');
+    });
+
+    it('a failed people list says so and is asked for again next time', async () => {
+        const chat = await loadChat();
+        await withPeople(chat);
+        chat.route('GET', /\/api\/chat\/users$/, () => json(500, { error: 'down' }));
+        chat.byId('chatNewChannel').click();
+        await flush();
+        const list = chat.byId('chatNewChannelMemberList');
+        assert.match(list.textContent, /Не вдалося завантажити людей/);
+        chat.route('GET', /\/api\/chat\/users$/, () => json(200, PEOPLE));
+        chat.byId('chatNewChannel').click();
+        await flush();
+        assert.equal(options(list).length, 10);
     });
 });

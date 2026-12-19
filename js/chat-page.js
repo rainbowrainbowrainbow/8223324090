@@ -2076,78 +2076,220 @@
     var _newChannelDesc = document.getElementById('chatNewChannelDesc');
 
     // v33.10.0: Member selection for new channel
-    var _newChanSelectedMembers = [];
-    var _newChanAllUsers = null;
-
-    async function _loadNewChanUsers() {
-        if (_newChanAllUsers) return;
-        try { _newChanAllUsers = await _api('GET', '/users') || []; } catch { _newChanAllUsers = []; }
+    // Selection of people: one list with check marks, shared by the new-channel form and «Учасники».
+    // It only collects a choice; every person is still added through the usual member route.
+    function _isPickablePerson(user) {
+        return String(user.id) !== String(_currentUserId) && user.username !== 'guardian' && user.username !== 'openclaw';
     }
 
-    function _renderNewChanMemberSearch(filter) {
-        var list = document.getElementById('chatNewChannelMemberList');
-        if (!list || !_newChanAllUsers) return;
-        list.innerHTML = '';
-        var f = (filter || '').toLowerCase();
-        _newChanAllUsers.filter(function(u) {
-            var username = String(u.username || '').toLowerCase();
-            var displayName = String(u.displayName || '').toLowerCase();
-            return (!f || username.includes(f) || displayName.includes(f))
-                && _newChanSelectedMembers.indexOf(u.id) === -1;
-        }).slice(0, 8).forEach(function(u) {
-            var item = document.createElement('div');
-            item.style.cssText = 'padding:6px 8px;cursor:pointer;border-radius:6px;font-size:13px;display:flex;align-items:center;gap:6px';
-            item.innerHTML = '<span style="width:24px;height:24px;border-radius:50%;background:var(--primary-50);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700">' + (u.displayName || u.username).charAt(0).toUpperCase() + '</span>' + _esc(u.displayName || u.username);
-            item.onmouseenter = function() { item.style.background = 'var(--gray-50)'; };
-            item.onmouseleave = function() { item.style.background = ''; };
-            item.onclick = function() {
-                _newChanSelectedMembers.push(u.id);
-                _renderNewChanSelectedBadges();
-                _renderNewChanMemberSearch(document.getElementById('chatNewChannelMemberSearch')?.value);
-            };
-            list.appendChild(item);
+    function _createMemberPicker(opts) {
+        var people = [];
+        var departments = null;
+        var departmentsOpen = false;
+        var loadSeq = 0;
+        var failed = false;
+        var selected = new Set();
+
+        opts.tools.innerHTML =
+            '<div class="chat-member-tools">' +
+                '<button type="button" class="chat-member-tool" data-pick="all">Додати всіх</button>' +
+                '<button type="button" class="chat-member-tool" data-pick="departments" aria-expanded="false">Додати відділ</button>' +
+            '</div>' +
+            '<div class="chat-member-departments" hidden></div>' +
+            '<div class="chat-member-summary" hidden><span role="status"></span><button type="button" data-pick="clear">Зняти вибір</button></div>';
+        var departmentsBtn = opts.tools.querySelector('[data-pick="departments"]');
+        var departmentsEl = opts.tools.querySelector('.chat-member-departments');
+        var summaryEl = opts.tools.querySelector('.chat-member-summary');
+
+        function changed() {
+            renderList();
+            summaryEl.hidden = selected.size === 0;
+            summaryEl.querySelector('span').textContent = selected.size ? 'Вибрано: ' + selected.size : '';
+            if (opts.onChange) opts.onChange(selected.size);
+        }
+
+        function renderList() {
+            var query = opts.search.value.trim().toLowerCase();
+            var found = people.filter(function (u) {
+                return !query || String(u.username || '').toLowerCase().includes(query) || String(u.displayName || '').toLowerCase().includes(query);
+            });
+            opts.list.innerHTML = '';
+            if (!found.length) {
+                var empty = document.createElement('div');
+                empty.className = 'chat-member-empty';
+                empty.textContent = failed ? 'Не вдалося завантажити людей. Відкрий вікно ще раз' : (query ? 'Нікого не знайдено' : 'Всі вже додані');
+                opts.list.appendChild(empty);
+                return;
+            }
+            found.forEach(function (u) {
+                var name = u.displayName || u.username;
+                var row = document.createElement('button');
+                row.type = 'button';
+                row.className = 'chat-member-option';
+                row.dataset.userId = u.id;
+                row.setAttribute('role', 'checkbox');
+                row.setAttribute('aria-checked', selected.has(String(u.id)) ? 'true' : 'false');
+                row.innerHTML = '<span class="chat-dm-user-item-avatar chat-avatar-color-' + _colorIdx(u.id || 0) + '">' + renderPersonAvatar(u.avatarUrl, name) + '</span>' +
+                    '<span class="chat-member-option-name">' + _esc(name) + '</span>' +
+                    '<span class="chat-member-check" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>';
+                opts.list.appendChild(row);
+            });
+        }
+
+        function available(userIds) {
+            var ids = new Set(userIds.map(String));
+            return people.filter(function (u) { return ids.has(String(u.id)); });
+        }
+
+        function showDepartments(open) {
+            departmentsOpen = open;
+            departmentsEl.hidden = !open;
+            departmentsBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            if (!open) return;
+            departmentsEl.innerHTML = '';
+            var shown = (departments || []).filter(function (d) { return available(d.userIds).length; });
+            if (!shown.length) {
+                departmentsEl.textContent = departments ? 'Немає відділів, з яких можна когось додати' : 'Завантажуємо відділи…';
+                return;
+            }
+            shown.forEach(function (d) {
+                var btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'chat-member-department' + (d.parentKey ? ' is-sub' : '');
+                btn.dataset.department = d.key;
+                btn.textContent = d.label + ' · ' + available(d.userIds).length;
+                departmentsEl.appendChild(btn);
+            });
+        }
+
+        opts.search.addEventListener('input', renderList);
+        opts.list.addEventListener('click', function (e) {
+            var row = e.target.closest('.chat-member-option');
+            if (!row) return;
+            var id = row.dataset.userId;
+            if (selected.has(id)) selected.delete(id); else selected.add(id);
+            row.setAttribute('aria-checked', selected.has(id) ? 'true' : 'false');
+            var scroll = opts.list.scrollTop;
+            changed();
+            opts.list.scrollTop = scroll;
+            var same = opts.list.querySelector('.chat-member-option[data-user-id="' + id + '"]');
+            if (same) same.focus({ preventScroll: true });
         });
+        opts.tools.addEventListener('click', async function (e) {
+            var department = e.target.closest('[data-department]');
+            if (department) {
+                var chosen = departments.find(function (d) { return d.key === department.dataset.department; });
+                available(chosen.userIds).forEach(function (u) { selected.add(String(u.id)); });
+                showDepartments(false);
+                departmentsBtn.focus();
+                changed();
+                return;
+            }
+            var action = e.target.closest('[data-pick]');
+            if (!action) return;
+            if (action.dataset.pick === 'all') {
+                people.forEach(function (u) { selected.add(String(u.id)); });
+                changed();
+            } else if (action.dataset.pick === 'clear') {
+                selected.clear();
+                changed();
+            } else {
+                showDepartments(!departmentsOpen);
+                if (departments || !departmentsOpen) return;
+                try {
+                    departments = await _api('GET', '/departments') || [];
+                    if (departmentsOpen) showDepartments(true);
+                } catch (err) {
+                    console.error('[Chat] Departments error:', err);
+                    if (departmentsOpen) departmentsEl.textContent = 'Не вдалося завантажити відділи. Спробуй ще раз';
+                }
+            }
+        });
+
+        return {
+            // excludedIds: people who are in the channel already.
+            open: async function (excludedIds) {
+                var seq = ++loadSeq;
+                var excluded = new Set((excludedIds || []).map(String));
+                opts.search.value = '';
+                selected.clear();
+                people = [];
+                failed = false;
+                showDepartments(false);
+                changed();
+                opts.list.textContent = '';
+                try {
+                    var users = await _api('GET', '/users') || [];
+                    if (seq !== loadSeq) return;
+                    people = users.filter(function (u) { return _isPickablePerson(u) && !excluded.has(String(u.id)); });
+                } catch (err) {
+                    if (seq !== loadSeq) return;
+                    console.error('[Chat] Member list error:', err);
+                    failed = true;
+                }
+                renderList();
+            },
+            selectedUsers: function () { return people.filter(function (u) { return selected.has(String(u.id)); }); }
+        };
     }
 
-    function _renderNewChanSelectedBadges() {
-        var container = document.getElementById('chatNewChannelMembers');
-        if (!container) return;
-        container.innerHTML = '';
-        _newChanSelectedMembers.forEach(function(uid) {
-            var u = _newChanAllUsers?.find(function(x) { return x.id === uid; });
-            if (!u) return;
-            var badge = document.createElement('span');
-            badge.style.cssText = 'background:var(--primary-50);color:var(--primary-dark);padding:2px 8px;border-radius:12px;font-size:12px;display:inline-flex;align-items:center;gap:4px';
-            badge.innerHTML = _esc(u.displayName || u.username) + ' <span style="cursor:pointer;font-size:14px" onclick="this.parentElement.remove()">×</span>';
-            badge.querySelector('span').onclick = function() {
-                _newChanSelectedMembers = _newChanSelectedMembers.filter(function(id) { return id !== uid; });
-                _renderNewChanSelectedBadges();
-                _renderNewChanMemberSearch(document.getElementById('chatNewChannelMemberSearch')?.value);
-            };
-            container.appendChild(badge);
-        });
+    // Adds people one by one and returns those the server accepted.
+    async function _addPeopleToChannel(channelId, users, onProgress) {
+        var added = [];
+        for (var i = 0; i < users.length; i++) {
+            if (onProgress) onProgress(i + 1, users.length);
+            try {
+                await _api('POST', '/channels/' + channelId + '/members', { userId: users[i].id });
+                added.push(users[i]);
+            } catch (err) {
+                console.error('[Chat] Add member error:', err);
+            }
+        }
+        var missed = users.length - added.length;
+        if (missed) showNotification('Не вдалося додати людей: ' + missed + ' з ' + users.length, 'error');
+        return added;
     }
+
+    // Counter «12 з 40» and the hint under a channel name field.
+    function _bindChannelNameField(input, count, hint) {
+        function update() {
+            count.textContent = input.value.length + ' з ' + input.maxLength;
+            if (input.value.trim()) setHint('');
+        }
+        function setHint(text) {
+            hint.textContent = text;
+            input.setAttribute('aria-invalid', text ? 'true' : 'false');
+        }
+        input.addEventListener('input', update);
+        update();
+        return {
+            reset: function () { input.value = ''; setHint(''); update(); },
+            // The trimmed name, or '' after showing the hint.
+            require: function () {
+                var name = input.value.trim();
+                if (!name) { setHint('Введи назву каналу'); input.focus(); }
+                return name;
+            }
+        };
+    }
+
+    var _newChannelNameField = _newChannelName && _bindChannelNameField(_newChannelName,
+        document.getElementById('chatNewChannelNameCount'), document.getElementById('chatNewChannelNameHint'));
+    var _newChannelPicker = _newChannelOverlay && _createMemberPicker({
+        tools: document.getElementById('chatNewChannelMembers'),
+        search: document.getElementById('chatNewChannelMemberSearch'),
+        list: document.getElementById('chatNewChannelMemberList')
+    });
 
     if (_newChannelBtn) {
         _newChannelBtn.addEventListener('click', async function () {
             if (_chatActionError) return;
             _closeChatTransientPanels();
             _newChannelOverlay.style.display = 'flex';
-            _newChannelName.value = '';
+            _newChannelNameField.reset();
             _newChannelDesc.value = '';
-            _newChanSelectedMembers = [];
-            _renderNewChanSelectedBadges();
-            var searchInput = document.getElementById('chatNewChannelMemberSearch');
-            if (searchInput) searchInput.value = '';
-            await _loadNewChanUsers();
-            _renderNewChanMemberSearch('');
             _newChannelName.focus();
-        });
-    }
-    var _newChanMemberSearchInput = document.getElementById('chatNewChannelMemberSearch');
-    if (_newChanMemberSearchInput) {
-        _newChanMemberSearchInput.addEventListener('input', function() {
-            _renderNewChanMemberSearch(this.value);
+            await _newChannelPicker.open();
         });
     }
     if (_newChannelCancel) {
@@ -2163,19 +2305,16 @@
     if (_newChannelCreate) {
         _newChannelCreate.addEventListener('click', async function () {
             if (_newChannelCreate.disabled) return;
-            var name = _newChannelName.value.trim();
+            var name = _newChannelNameField.require();
             if (!name) return;
+            var people = _newChannelPicker.selectedUsers();
             _newChannelCreate.disabled = true;
             try {
                 var channel = await _api('POST', '/channels', { name: name, description: _newChannelDesc.value.trim() });
                 if (channel) {
-                    // Add selected members
-                    for (var i = 0; i < _newChanSelectedMembers.length; i++) {
-                        try {
-                            var u = _newChanAllUsers?.find(function(x) { return x.id === _newChanSelectedMembers[i]; });
-                            if (u) await _api('POST', '/channels/' + channel.id + '/members', u.username ? { username: u.username } : { userId: u.id });
-                        } catch (e) { /* skip */ }
-                    }
+                    await _addPeopleToChannel(channel.id, people, function (done, total) {
+                        _newChannelCreate.textContent = 'Додаємо ' + done + ' з ' + total;
+                    });
                     _channels.unshift(channel);
                     _renderChannels();
                     _rememberPendingDialogOpen(channel.id);
@@ -2186,6 +2325,7 @@
                 if (typeof showNotification === 'function') showNotification(err.message || 'Помилка створення каналу', 'error');
             } finally {
                 _newChannelCreate.disabled = Boolean(_chatActionError);
+                _newChannelCreate.textContent = 'Створити';
             }
         });
     }
@@ -2320,54 +2460,36 @@
     if (_addMemberOverlay) {
         _addMemberOverlay.addEventListener('click', function (e) { if (e.target === _addMemberOverlay) _addMemberOverlay.style.display = 'none'; });
     }
-    if (_addMemberSearch) {
-        _addMemberSearch.addEventListener('input', function () { _renderAddMemberList(this.value.trim()); });
+    var _addMemberSubmit = document.getElementById('chatAddMemberSubmit');
+    var _addMemberPicker = _addMemberOverlay && _createMemberPicker({
+        tools: document.getElementById('chatAddMemberPicker'),
+        search: _addMemberSearch,
+        list: _addMemberList,
+        onChange: function (count) {
+            document.getElementById('chatAddMemberSubmit').disabled = count === 0;
+            document.getElementById('chatAddMemberSubmit').textContent = count ? 'Додати: ' + count : 'Додати';
+        }
+    });
+    if (_addMemberSubmit) {
+        _addMemberSubmit.addEventListener('click', async function () {
+            var channel = _currentChannel;
+            var people = _addMemberPicker.selectedUsers();
+            if (!channel || !people.length || _addMemberSubmit.disabled) return;
+            _addMemberSubmit.disabled = true;
+            await _addPeopleToChannel(channel.id, people, function (done, total) {
+                _addMemberSubmit.textContent = 'Додаємо ' + done + ' з ' + total;
+            });
+            _addMemberOverlay.style.display = 'none';
+            if (_currentChannel && String(_currentChannel.id) === String(channel.id)) _renderInfoPanel();
+        });
     }
 
-    function _openAddMemberModal() {
+    async function _openAddMemberModal() {
         if (!_addMemberOverlay) return;
         _closeChatTransientPanels();
         _addMemberOverlay.style.display = 'flex';
-        _addMemberSearch.value = '';
-        _renderAddMemberList('');
         _addMemberSearch.focus();
-    }
-
-    function _renderAddMemberList(query) {
-        if (!_addMemberList || !_currentChannel) return;
-        var q = query.toLowerCase();
-        var memberIds = _channelMembers.map(function (m) { return String(m.id); });
-        var filtered = _chatUsers.filter(function (u) {
-            if (memberIds.indexOf(String(u.id)) >= 0) return false;
-            if (!q) return true;
-            return (u.username || '').toLowerCase().includes(q) || (u.displayName || '').toLowerCase().includes(q);
-        });
-        _addMemberList.innerHTML = '';
-        filtered.forEach(function (u) {
-            var colorClass = 'chat-avatar-color-' + _colorIdx(u.id || 0);
-            var item = document.createElement('div');
-            item.className = 'chat-dm-user-item';
-            item.innerHTML =
-                '<div class="chat-dm-user-item-avatar ' + colorClass + '">' + renderPersonAvatar(u.avatarUrl, u.displayName || u.username) + '</div>' +
-                '<div class="chat-dm-user-item-info">' +
-                    '<div class="chat-dm-user-item-name">' + _esc(u.displayName || u.username) + '</div>' +
-                    '<div class="chat-dm-user-item-role">@' + _esc(u.username) + '</div>' +
-                '</div>';
-            item.addEventListener('click', async function () {
-                try {
-                    await _api('POST', '/channels/' + _currentChannel.id + '/members', { userId: u.id });
-                    _channelMembers.push({ id: u.id, username: u.username, displayName: u.displayName || u.username, role: u.role });
-                    _renderAddMemberList(query);
-                    _renderInfoPanel();
-                } catch (err) {
-                    console.error('[Chat] Add member error:', err);
-                }
-            });
-            _addMemberList.appendChild(item);
-        });
-        if (filtered.length === 0) {
-            _addMemberList.innerHTML = '<div style="padding:16px;text-align:center;color:var(--gray-400);font-size:13px">Всі вже додані</div>';
-        }
+        await _addMemberPicker.open(_channelMembers.map(function (m) { return m.id; }));
     }
 
     // ==========================================
@@ -4037,8 +4159,9 @@
         // ─── Edit section (admin only, not DM) ───
         if (isAdmin && !isDm) {
             html += '<div class="chat-info-edit-section">' +
-                '<div class="chat-info-field"><label>Назва</label>' +
-                    '<input type="text" id="_infoPanelName" value="' + _esc((_currentChannel.name || '').replace(/^#/, '')) + '" maxlength="40">' +
+                '<div class="chat-info-field"><label for="_infoPanelName">Назва</label>' +
+                    '<input type="text" id="_infoPanelName" value="' + _esc((_currentChannel.name || '').replace(/^#/, '')) + '" maxlength="40" aria-describedby="_infoPanelNameHint _infoPanelNameCount">' +
+                    '<div class="chat-name-meta"><span class="chat-name-hint" id="_infoPanelNameHint" role="alert"></span><span class="chat-name-count" id="_infoPanelNameCount"></span></div>' +
                 '</div>' +
                 '<div class="chat-info-field"><label>Опис</label>' +
                     '<input type="text" id="_infoPanelDesc" value="' + _esc(_currentChannel.description || '') + '" maxlength="200">' +
@@ -4098,8 +4221,8 @@
         // ─── Danger zone (admin only, not DM) ───
         if (isAdmin && !isDm) {
             html += '<div class="chat-info-danger">' +
-                '<button class="chat-info-danger-btn" id="_infoPanelArchive">Архівувати канал</button>' +
-                '<button class="chat-info-danger-btn chat-info-danger-btn--red" id="_infoPanelDelete">Прибрати канал зі списку</button>' +
+                '<button class="chat-info-danger-btn" id="_infoPanelArchive" aria-describedby="_infoPanelArchiveHint">Архівувати</button>' +
+                '<p class="chat-info-danger-hint" id="_infoPanelArchiveHint">Канал зникне зі списку. Повернути його можна кнопкою «Архів» під списком чатів.</p>' +
             '</div>';
         }
 
@@ -4109,10 +4232,12 @@
         // Save channel
         var saveBtn = body.querySelector('#_infoPanelSave');
         if (saveBtn) {
+            var nameField = _bindChannelNameField(body.querySelector('#_infoPanelName'),
+                body.querySelector('#_infoPanelNameCount'), body.querySelector('#_infoPanelNameHint'));
             saveBtn.addEventListener('click', async function() {
-                var newName = (body.querySelector('#_infoPanelName') || {}).value || '';
+                var newName = nameField.require();
                 var newDesc = (body.querySelector('#_infoPanelDesc') || {}).value || '';
-                if (!newName.trim()) return;
+                if (!newName) return;
                 try {
                     await _api('PATCH', '/channels/' + _currentChannel.id, {
                         name: '#' + newName.trim(),
@@ -4182,7 +4307,7 @@
         var archiveBtn = body.querySelector('#_infoPanelArchive');
         if (archiveBtn) {
             archiveBtn.addEventListener('click', async function() {
-                if (!await confirmModal('Архівувати канал "' + _currentChannel.name + '"?', { type: 'danger' })) return;
+                if (!await confirmModal('Архівувати канал "' + _currentChannel.name + '"? Він перейде в «Архів»: повідомлення, файли й учасники збережуться, канал можна буде відновити.', { type: 'warning', okText: 'Архівувати' })) return;
                 _archivingChannelId = _currentChannel.id;
                 try {
                     await _api('PATCH', '/channels/' + _currentChannel.id, { isArchived: true });
@@ -4190,22 +4315,6 @@
                     _loadChannels();
                     if (typeof showNotification === 'function') showNotification('Канал архівовано', 'success');
                 } catch(e) { _archivingChannelId = null; if (typeof showNotification === 'function') showNotification('Помилка архівування', 'error'); }
-            });
-        }
-
-        // Delete channel
-        var deleteBtn = body.querySelector('#_infoPanelDelete');
-        if (deleteBtn) {
-            deleteBtn.addEventListener('click', async function() {
-                // DELETE only archives the channel, so the text must not promise a deletion.
-                if (!await confirmModal('Прибрати канал "' + _currentChannel.name + '" зі списку? Він перейде в «Архів»: повідомлення, файли й учасники збережуться, канал можна буде відновити.', { type: 'danger', okText: 'Прибрати' })) return;
-                _archivingChannelId = _currentChannel.id;
-                try {
-                    await _api('DELETE', '/channels/' + _currentChannel.id);
-                    _closeAllChatPanels();
-                    _loadChannels();
-                    if (typeof showNotification === 'function') showNotification('Канал перенесено в архів', 'success');
-                } catch(e) { _archivingChannelId = null; if (typeof showNotification === 'function') showNotification('Не вдалося прибрати канал', 'error'); }
             });
         }
 

@@ -1346,6 +1346,49 @@ body.dark-mode .chat-bubble-username.role-cashier {
     flex-shrink: 0;
 }
 
+/* Conversation list: the button that keeps a chat on top */
+.chat-channel-pin {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 36px;
+    height: 44px;
+    margin-right: -6px;
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--chat-text-muted);
+    opacity: 0.55;
+    cursor: pointer;
+}
+
+.chat-channel-pin:hover,
+.chat-channel-pin:focus-visible {
+    background: var(--chat-surface-muted);
+    color: var(--chat-text);
+    opacity: 1;
+}
+
+.chat-channel-pin:focus-visible {
+    outline: 2px solid var(--chat-accent);
+    outline-offset: -2px;
+}
+
+.chat-channel-item.is-pinned .chat-channel-pin {
+    color: var(--chat-accent-strong);
+    opacity: 1;
+}
+
+.chat-channel-item.is-pinned .chat-channel-pin svg {
+    fill: currentColor;
+}
+
+body.dark-mode .chat-channel-item.is-pinned .chat-channel-pin {
+    color: var(--chat-accent);
+}
+
 .chat-search-bar {
     display: flex;
     align-items: center;

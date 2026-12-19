@@ -1354,6 +1354,18 @@ router.put('/channels/:id/mute', requireChannelMember, async (req, res) => {
     }
 });
 
+// PUT /api/chat/channels/:id/list-pin — keep a chat on top of my own conversation list
+router.put('/channels/:id/list-pin', requireChannelMember, async (req, res) => {
+    try {
+        if (typeof req.body?.pinned !== 'boolean') return res.status(400).json({ error: 'pinned must be a boolean' });
+        const pinned = await chat.setChannelPinned(req.chatChannelId, getCurrentUserId(req), req.body.pinned);
+        res.json({ pinned });
+    } catch (err) {
+        log.error('Error pinning channel in the list', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
 // GET /api/chat/channels/:id/members — channel members
 router.get('/channels/:id/members', requireChannelMember, async (req, res) => {
     try {

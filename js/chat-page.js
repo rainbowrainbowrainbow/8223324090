@@ -799,7 +799,22 @@
     function _listedChannels(channels) {
         var list = channels || [];
         if (_isAssistantReturnRequest()) return list;
-        return list.filter(function (c) { return !_isAssistantDialogChannel(c); });
+        // The server marks each chat with the same rule its unread counter uses.
+        return list.filter(function (c) {
+            return typeof c.listed === 'boolean' ? c.listed : !_isAssistantDialogChannel(c);
+        });
+    }
+
+    function _channelSortTime(ch) {
+        var time = new Date(ch.lastMessageAt || ch.createdAt || 0).getTime();
+        return Number.isFinite(time) ? time : 0;
+    }
+
+    // Pinned chats on top, then the newest conversation. Equal rows keep their place.
+    function _sortChannelList(channels) {
+        return (channels || []).slice().sort(function (a, b) {
+            return (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || _channelSortTime(b) - _channelSortTime(a);
+        });
     }
 
     function _resolveInitialChannelTarget(channels) {
@@ -2842,6 +2857,22 @@
         if (typeof _renderChannels === 'function') _renderChannels();
     }
 
+    async function _toggleChannelPinned(ch) {
+        var pinned = !ch.pinned;
+        try {
+            var result = await _api('PUT', '/channels/' + ch.id + '/list-pin', { pinned: pinned });
+            var listed = _channels.find(function (c) { return String(c.id) === String(ch.id); });
+            if (listed) listed.pinned = !!(result && result.pinned);
+            _renderChannels();
+            // The list is drawn anew, so give the keyboard back to the same button.
+            var pinBtn = document.querySelector('#chatChannelsList .chat-channel-item[data-channel-id="' + ch.id + '"] .chat-channel-pin');
+            if (pinBtn) pinBtn.focus({ preventScroll: true });
+        } catch (err) {
+            console.error('[Chat] Pin channel error:', err);
+            showNotification(pinned ? 'Не вдалося закріпити чат' : 'Не вдалося відкріпити чат', 'error');
+        }
+    }
+
     // Mute button
     var _muteBtn = document.getElementById('chatMuteBtn');
     if (_muteBtn) {
@@ -4539,12 +4570,10 @@
         if (!list) return;
         list.innerHTML = '';
 
-        // v33.9.0: Group channels by type
-        var shownChannels = _listedChannels(_channels);
-        var regularChannels = shownChannels.filter(function(c) { return c.type !== 'room' && c.type !== 'booking' && !c.isDm; });
-        var roomChannels = shownChannels.filter(function(c) { return c.type === 'room'; });
-        var dmChannels = shownChannels.filter(function(c) { return c.isDm; });
-        var bookingChannels = shownChannels.filter(function(c) { return c.type === 'booking'; });
+        // One list: pinned chats first, then the newest conversation, whatever its kind.
+        var shownChannels = _sortChannelList(_listedChannels(_channels));
+        var pinnedChannels = shownChannels.filter(function (c) { return c.pinned; });
+        var otherChannels = shownChannels.filter(function (c) { return !c.pinned; });
 
         function addSection(label) {
             var lbl = document.createElement('div');
@@ -4553,22 +4582,12 @@
             list.appendChild(lbl);
         }
 
-        if (regularChannels.length) {
-            addSection('КАНАЛИ');
-            regularChannels.forEach(function(ch, idx) { list.appendChild(_createChannelEl(ch, idx)); });
+        if (pinnedChannels.length) {
+            addSection('Закріплені');
+            pinnedChannels.forEach(function(ch, idx) { list.appendChild(_createChannelEl(ch, idx)); });
+            if (otherChannels.length) addSection('Усі чати');
         }
-        if (roomChannels.length) {
-            addSection('КІМНАТИ');
-            roomChannels.forEach(function(ch, idx) { list.appendChild(_createChannelEl(ch, idx)); });
-        }
-        if (bookingChannels.length) {
-            addSection('БРОНЮВАННЯ');
-            bookingChannels.forEach(function(ch, idx) { list.appendChild(_createChannelEl(ch, idx)); });
-        }
-        if (dmChannels.length) {
-            addSection('ОСОБИСТІ');
-            dmChannels.forEach(function(ch, idx) { list.appendChild(_createChannelEl(ch, idx)); });
-        }
+        otherChannels.forEach(function(ch, idx) { list.appendChild(_createChannelEl(ch, idx)); });
         if (!shownChannels.length) {
             list.innerHTML = '<div class="chat-list-empty">Доступних розмов поки немає.</div>';
         }
@@ -4615,12 +4634,7 @@
         ch.lastMessageDisplayName = msg.displayName || msg.username;
         ch.lastMessageUserId = msg.userId;
         ch.lastMessageAt = msg.createdAt;
-        // Newest conversation first, like the server orders them.
-        _channels.sort(function (a, b) {
-            var ta = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : 0;
-            var tb = b.lastMessageAt ? new Date(b.lastMessageAt).getTime() : 0;
-            return tb - ta;
-        });
+        _channels = _sortChannelList(_channels);
         _scheduleChannelsRender();
         return ch;
     }
@@ -4648,7 +4662,7 @@
         var el = document.createElement('div');
         var isActive = _currentChannel && _currentChannel.id === ch.id;
         var hasUnread = ch.unreadCount > 0;
-        el.className = 'chat-channel-item' + (isActive ? ' active' : '') + (hasUnread ? ' has-unread' : '');
+        el.className = 'chat-channel-item' + (isActive ? ' active' : '') + (hasUnread ? ' has-unread' : '') + (ch.pinned ? ' is-pinned' : '');
         el.dataset.channelId = ch.id;
 
         var isDm = ch.isDm || false;
@@ -4687,8 +4701,13 @@
                         : '<div class="chat-channel-preview">' + _esc(_truncate(preview, 35)) + '</div>') +
                     (hasUnread ? '<div class="chat-channel-badge' + (ch.muted ? ' is-muted' : '') + '">' + ch.unreadCount + '</div>' : '') +
                 '</div>' +
-            '</div>';
+            '</div>' +
+            '<button type="button" class="chat-channel-pin" aria-pressed="' + (ch.pinned ? 'true' : 'false') + '" title="' + (ch.pinned ? 'Відкріпити чат' : 'Закріпити чат зверху') + '" aria-label="' + _esc((ch.pinned ? 'Відкріпити чат ' : 'Закріпити чат зверху: ') + ch.name) + '"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="17" x2="12" y2="22"/><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"/></svg></button>';
 
+        el.querySelector('.chat-channel-pin').addEventListener('click', function (e) {
+            e.stopPropagation();
+            _toggleChannelPinned(ch);
+        });
         el.addEventListener('click', function () {
             _rememberPendingDialogOpen(ch.id);
             _selectChannel(ch);

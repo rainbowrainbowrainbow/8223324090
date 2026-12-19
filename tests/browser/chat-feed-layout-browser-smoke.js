@@ -142,7 +142,7 @@ async function checkSaved(page, name, shot) {
 }
 
 async function checkForward(page, name, shot) {
-    await page.locator('#chatMessages .chat-message[data-message-id="1026"] .chat-bubble').dispatchEvent('contextmenu', { bubbles: true, clientX: 200, clientY: 200 });
+    await page.locator('#chatMessages .chat-message[data-message-id="1026"] .chat-bubble').click({ button: 'right' });
     await page.locator('#chatContextMenu').waitFor({ state: 'visible' });
     await shot('menu');
     await page.locator('#chatContextMenu [data-action="forward"]').click();
@@ -154,6 +154,15 @@ async function checkForward(page, name, shot) {
     assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= view.width + 1 && box.y + box.height <= view.height + 1, name + ' the dialog fits the screen');
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
+}
+
+async function checkTitleBesidePanel(page, name, shot) {
+    if (!await page.locator('#chatInfoPanel').evaluate(panel => panel.classList.contains('open'))) await page.locator('#chatInfoBtn').click();
+    await page.locator('#chatInfoPanel.open').waitFor();
+    await page.waitForTimeout(400);
+    await shot('panel');
+    const title = await page.locator('#chatHeaderName').evaluate(el => ({ shown: el.clientWidth, needed: el.scrollWidth }));
+    assert.ok(title.needed <= title.shown + 1, name + ' the chat title is not cut beside an open panel: ' + JSON.stringify(title));
 }
 
 async function main() {
@@ -196,6 +205,7 @@ async function main() {
                     if (size.startsWith('landscape')) await checkLandscape(page, name, height, shot);
                     await checkForward(page, name, shot);
                     await checkSaved(page, name, shot);
+                    if (!mobile) await checkTitleBesidePanel(page, name, shot);
                     assert.deepEqual(errors, [], name);
                 } catch (error) {
                     await shot('failure');

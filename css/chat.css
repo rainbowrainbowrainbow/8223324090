@@ -486,7 +486,7 @@ body.dark-mode {
     display: block;
 }
 
-/* Secondary header actions (alerts, wallpaper, sound, settings) live only under «Ще»,
+/* Secondary header actions (alerts, wallpaper) live only under «Ще»,
    at every width. Summary and statistics are not offered until they are ready. */
 .chat-header-secondary {
     display: none;
@@ -5098,121 +5098,6 @@ body.dark-mode .guardian-system-msg .chat-system-text {
     }
 }
 
-.chat-sound-wrapper {
-    position: relative;
-    display: inline-flex;
-}
-
-.sound-settings-panel {
-    position: fixed;
-    top: 50px;
-    right: 16px;
-    width: 240px;
-    background: var(--card-bg, #fff);
-    border: 1px solid var(--border-color, #e5e7eb);
-    border-radius: 12px;
-    padding: 14px;
-    z-index: var(--z-dropdown);
-    box-shadow: 0 8px 32px rgba(0,0,0,0.18);
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-}
-
-.sound-settings-panel.hidden {
-    display: none;
-}
-
-.sound-settings-title {
-    font-size: 13px;
-    font-weight: 700;
-    color: var(--text-primary, #fff);
-    padding-bottom: 6px;
-    border-bottom: 1px solid var(--border-color, #333);
-}
-
-.sound-setting-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-size: 12px;
-    color: var(--text-secondary, #aaa);
-}
-
-.sound-volume-slider {
-    width: 90px;
-    accent-color: var(--accent, var(--chat-accent));
-    cursor: pointer;
-}
-
-.sound-theme-select {
-    background: var(--bg-tertiary, #2a2a3e);
-    border: 1px solid var(--border-color, #444);
-    border-radius: 6px;
-    color: var(--text-primary, #fff);
-    font-size: 12px;
-    padding: 2px 6px;
-    cursor: pointer;
-}
-
-.sound-test-btn {
-    background: var(--accent, var(--chat-accent));
-    border: none;
-    border-radius: 6px;
-    color: #fff;
-    font-size: 12px;
-    padding: 6px 10px;
-    cursor: pointer;
-    transition: background 0.2s;
-    align-self: flex-end;
-}
-
-.sound-test-btn:hover {
-    background: var(--accent-hover, #9470d8);
-}
-
-.sound-toggle-switch {
-    position: relative;
-    display: inline-block;
-    width: 34px;
-    height: 18px;
-}
-
-.sound-toggle-switch input {
-    opacity: 0;
-    width: 0;
-    height: 0;
-}
-
-.sound-toggle-slider {
-    position: absolute;
-    cursor: pointer;
-    inset: 0;
-    background-color: var(--border-color, #555);
-    border-radius: 18px;
-    transition: background-color 0.2s;
-}
-
-.sound-toggle-slider::before {
-    content: "";
-    position: absolute;
-    width: 12px;
-    height: 12px;
-    left: 3px;
-    top: 3px;
-    background: var(--white);
-    border-radius: 50%;
-    transition: transform 0.2s;
-}
-
-.sound-toggle-switch input:checked+.sound-toggle-slider {
-    background-color: var(--accent, var(--chat-accent));
-}
-
-.sound-toggle-switch input:checked+.sound-toggle-slider::before {
-    transform: translateX(16px);
-}
-
 .chat-forwarded-badge {
     font-size: 11px;
     color: var(--primary, var(--chat-accent));
@@ -6523,12 +6408,6 @@ body.dark-mode .chat-gif-search {
 }
 .chat-task-reminder-open:focus-visible { outline: 2px solid var(--primary, #6366f1); outline-offset: 2px; }
 
-.sound-more-link {
-    font-size: 12px;
-    color: var(--accent, var(--chat-accent));
-    align-self: flex-end;
-}
-
 /* A finger needs 44px, and the avatar has to stay a circle. */
 @media (max-width: 768px) {
     .chat-status-btn {
@@ -6536,3 +6415,38 @@ body.dark-mode .chat-gif-search {
         height: 44px;
     }
 }
+
+/* ==== Package 4, stream D: sounds and notifications ==== */
+/* The header bell appears only while this chat is muted, crossed out; a tap turns it back on. */
+.chat-header-secondary.muted-bell {
+    display: inline-flex;
+}
+
+/* A phone keeps «Вийти» in the profile only. */
+@media (max-width: 768px) {
+    .header #logoutBtn {
+        display: none !important;
+    }
+}
+
+/* Toasts («Синхронізовано», «Немає з'єднання») go under the chat header: at the bottom they lay
+   over the message field and swallowed its taps for several seconds. */
+body .toast-container {
+    top: calc(env(safe-area-inset-top, 0px) + 124px);
+    bottom: auto;
+}
+
+/* Taps go through the text of a toast to the chat; only its own buttons react. */
+.toast-container .toast:not(.is-clickable) {
+    pointer-events: none;
+}
+
+.toast-container .toast :is(button, a) {
+    pointer-events: auto;
+}
+
+/* The update notice (js/auth.js) also stays below the chat header and above the message field. */
+:root {
+    --update-prompt-top: calc(env(safe-area-inset-top, 0px) + 124px);
+}
+/* ==== end of stream D ==== */

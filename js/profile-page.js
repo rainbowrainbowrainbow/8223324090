@@ -1021,7 +1021,8 @@ async function initProfilePage() {
         void window.TelegramCrmProfile?.mount(telegramPanel);
         return;
     }
-    const requestedTab = params.get('tab');
+    // «Усі налаштування звуків» (/profile#sound-settings) has no tab of its own in the address.
+    const requestedTab = params.get('tab') || (window.location.hash === '#sound-settings' ? 'settings' : null);
     const normalizedRequestedTab = normalizeProfileTab(requestedTab);
     if (isOwnProfile) activeTab = isChatAppWindow() ? 'myday' : normalizedRequestedTab;
     syncProfileTabToUrl(activeTab, { replace: true });
@@ -1202,6 +1203,10 @@ function renderProfile() {
             // My Day loads its authorized task projection independently of the profile summary.
             mainContent.innerHTML = `<div class="profile-page profile-work-mode">
                 <div id="tabContent">${renderTabContent()}</div>
+                ${isChatAppWindow() ? `<details class="profile-work-panel profile-chat-app-sounds">
+                    <summary>Звуки та сповіщення</summary>
+                    <section id="sound-settings" data-sound-settings></section>
+                </details>` : ''}
             </div>`;
             attachProfileListeners();
             return;
@@ -1759,6 +1764,7 @@ function renderProfileSecurityPanel() {
     const actions = `<div class="profile-security-actions">
                 <button type="button" class="profile-settings-primary" onclick="openProfilePasswordModal()">Змінити пароль</button>
                 <button type="button" class="profile-security-danger" onclick="revokeProfileSessions()">Вийти з усіх пристроїв</button>
+                <button type="button" onclick="profileSignOut()">Вийти</button>
             </div>`;
     if (!profileSecurityData) {
         return `

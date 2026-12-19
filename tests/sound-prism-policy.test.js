@@ -11,15 +11,53 @@ const root = path.join(__dirname, '..');
 const ev = (kind, extra) => Object.assign({ kind }, extra || {});
 const play = (prefs, e, state, now) => P.decide(prefs, e, state || P.newState(), now === undefined ? 1000 : now);
 
-test('Prism is the default theme with the approved on/off split and 60% volume', () => {
+test('Prism is the default theme with the approved on/off split and full volume', () => {
     const d = P.defaultPrefs();
     assert.equal(d.theme, 'prism');
-    assert.equal(d.volume, 0.6);
+    assert.equal(d.volume, 1);
     assert.equal(d.enabled, true);
     for (const k of ['message-dm', 'mention', 'task-new', 'reminder', 'urgent', 'error']) assert.equal(d.kinds[k], true, k);
     for (const k of ['message-sent', 'message-group', 'task-complete']) assert.equal(d.kinds[k], false, k);
     assert.equal(P.KINDS.length, 9);
     assert.deepEqual(P.THEMES.slice().sort(), ['classic', 'prism', 'rock', 'subtle']);
+});
+
+test('the louder default reaches people who never moved the slider; a chosen volume stays', () => {
+    assert.equal(P.normalizePrefs({ volume: 0.6 }).volume, 1, 'the old default is replaced');
+    assert.equal(P.normalizePrefs({ volume: 0.6, volumeSet: true }).volume, 0.6, 'a chosen 60% stays');
+    assert.equal(P.normalizePrefs({ volume: 0.3 }).volume, 0.3, 'any other saved volume was chosen');
+    assert.equal(P.normalizePrefs({ volume: 0 }).volume, 0);
+});
+
+test('every Prism sound plays louder at full volume and never clips', () => {
+    for (const kind of P.KINDS) {
+        const wav = fs.readFileSync(path.join(root, 'sounds', 'prism', `${kind}.wav`));
+        const start = wav.indexOf('data') + 8;
+        let peak = 0;
+        for (let i = start; i + 1 < wav.length; i += 2) peak = Math.max(peak, Math.abs(wav.readInt16LE(i)) / 32768);
+        assert.ok(P.outputGain(1, peak) * peak > 0.6 * peak * 3, `${kind}: at least three times the old default`);
+        for (const v of [0.05, 0.3, 0.6, 0.9, 1]) assert.ok(P.outputGain(v, peak) * peak <= 1, `${kind} at ${v}`);
+        assert.ok(P.outputGain(0.3, peak) < P.outputGain(0.6, peak) && P.outputGain(0.6, peak) < P.outputGain(1, peak));
+    }
+    assert.equal(P.outputGain(0, 0.3), 0);
+    assert.equal(P.outputGain(1, 0), 1, 'an unknown peak is not boosted');
+});
+
+test('«Звуки чату» and «Інші звуки CRM» are independent', () => {
+    const chatOff = P.normalizePrefs({ groups: { chat: false } });
+    for (const kind of ['message-dm', 'mention', 'error']) assert.deepEqual(play(chatOff, ev(kind)).reason, 'group-off', kind);
+    for (const kind of ['task-new', 'urgent', 'reminder']) assert.equal(play(chatOff, ev(kind)).play, true, kind);
+    const otherOff = P.normalizePrefs({ groups: { other: false } });
+    assert.equal(play(otherOff, ev('message-dm')).play, true);
+    for (const kind of ['task-new', 'urgent', 'reminder']) assert.equal(play(otherOff, ev(kind)).reason, 'group-off', kind);
+    assert.deepEqual(P.normalizePrefs({}).groups, { chat: true, other: true });
+});
+
+test('the server mute of a chat wins over a local «all messages»', () => {
+    const prefs = P.normalizePrefs({ channels: { 7: 'all', 8: 'none' } });
+    assert.equal(play(prefs, ev('message-dm', { channelId: 7, channelMuted: true })).reason, 'channel-mentions-only');
+    assert.equal(play(prefs, ev('message-dm', { channelId: 7 })).play, true);
+    assert.equal(play(prefs, ev('mention', { channelId: 8, channelMuted: true })).reason, 'channel-none');
 });
 
 test('every kind has a WAV file in sounds/prism', () => {

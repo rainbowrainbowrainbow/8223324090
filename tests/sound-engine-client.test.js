@@ -82,7 +82,7 @@ test('shared device: user B without a server row gets defaults and nothing is up
     await b.engine.syncFromServer();
     assert.equal(b.calls.filter(c => c.method === 'PUT').length, 0, 'no PUT for B');
     assert.equal(b.engine.getPrefs().theme, 'prism');
-    assert.equal(b.engine.getPrefs().volume, 0.6);
+    assert.equal(b.engine.getPrefs().volume, 1);
     await new Promise(r => setTimeout(r, 700));
     assert.equal(b.calls.filter(c => c.method === 'PUT').length, 0, 'still no PUT after the debounce');
 });
@@ -96,6 +96,17 @@ test('the old unowned chat_sound_settings key shapes behaviour but is never uplo
     await new Promise(r => setTimeout(r, 700));
     assert.equal(b.calls.filter(c => c.method === 'PUT').length, 0);
     assert.equal(b.engine.getPrefs().theme, 'classic');
+});
+
+test('moving the slider to the old default is remembered as a choice; other changes are not', () => {
+    const e = makeBrowser({ user: 1 }).engine;
+    e.setPrefs({ theme: 'rock' });
+    assert.equal(e.getPrefs().volumeSet, undefined);
+    e.setPrefs({ volume: 0.6 });
+    assert.equal(e.getPrefs().volumeSet, true);
+    e.setPrefs({ groups: { chat: false } });
+    assert.equal(e.getPrefs().volume, 0.6, 'a chosen 60% survives the next save');
+    assert.deepEqual(e.getPrefs().groups, { chat: false, other: true });
 });
 
 test('a stored copy stamped with another user is ignored once the signed-in user is known', () => {

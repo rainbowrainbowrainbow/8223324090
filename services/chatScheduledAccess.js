@@ -2,9 +2,11 @@
 
 const { loadParkWorkParticipants } = require('./parkWorkModuleAccess');
 const { loadReadableParkChatChannelIds } = require('./parkChatAccess');
+const { canPostChatAnnouncements } = require('./chatAnnounceAccess');
 
-// A message that could not go out in time (its chat was archived, or the author lost access) is not
-// posted long after the fact: it stays in the author's «Заплановані», to be moved or cancelled.
+// A message that could not go out in time (its chat was archived, or the author lost access or
+// the right to post announcements) is not posted long after the fact: it stays in the author's
+// «Заплановані», to be moved or cancelled.
 const SCHEDULED_LATE_HOURS = 24;
 
 async function claimDueScheduledChatMessages(db, now, limit = 20) {
@@ -28,12 +30,18 @@ async function claimOnce(db, now, limit) {
             WHERE is_scheduled IS TRUE AND scheduled_at <= $1 AND deleted_at IS NULL
               AND scheduled_at > $1::timestamptz - INTERVAL '${SCHEDULED_LATE_HOURS} hours'
               AND user_id = ANY($2::integer[])`, [now, [...participants.keys()]]);
+        const announceRows = senders.rows.length
+            ? (await client.query('SELECT id FROM chat_channels WHERE is_announce IS TRUE')).rows : [];
+        const announceIds = new Set(announceRows.map(row => Number(row.id)));
         const permitted = [];
         for (const row of senders.rows) {
             const actor = participants.get(Number(row.user_id));
             if (!actor) continue;
             const channels = await loadReadableParkChatChannelIds(client, actor);
-            if (channels.size) permitted.push({ user_id: Number(row.user_id), channel_ids: [...channels] });
+            // Checked again here: the right may be gone since the message was planned.
+            const channelIds = canPostChatAnnouncements(actor) ? [...channels]
+                : [...channels].filter(id => !announceIds.has(Number(id)));
+            if (channelIds.length) permitted.push({ user_id: Number(row.user_id), channel_ids: channelIds });
         }
         const result = await client.query(`WITH due AS (
             SELECT cm.id FROM chat_messages cm

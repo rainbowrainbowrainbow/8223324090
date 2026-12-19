@@ -1325,8 +1325,8 @@ const ACTION_PERMISSIONS = Object.freeze([
         key: 'chat.announcements.post', label: 'Писати в канали оголошень чату', group: 'chat',
         defaultRoles: ['creator', 'director', 'admin', 'senior_manager'], risk: 'high',
         accessFixStream: 'S5',
-        backendConsumers: [source('routes/chat.js', 'function canPostChatAnnouncements', { enforces: true })],
-        apiConsumers: [api('routes/chat.js', 'POST /api/chat/channels/:id/messages, /upload, /schedule, /ephemeral and /poll, POST /api/chat/messages/:id/forward and /thread in announce channels', null, 'Enforced by canPostChatAnnouncements; holders of chat.messages.moderate may also post.')],
+        backendConsumers: [source('services/chatAnnounceAccess.js', 'function canPostChatAnnouncements', { enforces: true })],
+        apiConsumers: [api('routes/chat.js', 'POST /api/chat/channels/:id/messages, /upload, /schedule, /ephemeral and /poll, POST /api/chat/messages/:id/forward and /thread in announce channels', null, 'Enforced by canPostChatAnnouncements, again when a scheduled message is delivered; holders of chat.messages.moderate may also post.')],
         notes: 'AC-20/AC-37. Replaces the senior_manager role literal; defaults keep who could post before (moderation holders plus senior_manager).'
     }),
     // access-fix:S5 — end

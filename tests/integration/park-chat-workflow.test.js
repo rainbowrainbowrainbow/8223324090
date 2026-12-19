@@ -102,6 +102,31 @@ test('actual authenticated Park Chat enforces channels, recipients, files and bo
             assert.equal(new Set(batches.flat().map(row => row.seq)).size, 2);
         });
 
+        await t.test('an announce-channel message waits while its author lacks the posting right', async () => {
+            const { claimDueScheduledChatMessages } = require('../../services/chatScheduledAccess');
+            const claim = async () => (await claimDueScheduledChatMessages(db, new Date().toISOString(), 20)).map(row => row.id);
+            const setRight = granted => db.query(`UPDATE business_memberships SET action_allowlist = $3
+                WHERE business_id = $1 AND user_id = $2`, [park.id, a.id, granted ? ['chat.announcements.post'] : []]);
+            const scheduleAnnouncement = content => api(a, 'POST', `${prefix}/channels/${privateChannel}/schedule`,
+                { content, scheduledAt: new Date(Date.now() + 3600000).toISOString() });
+            await db.query('UPDATE chat_channels SET is_announce = true WHERE id = $1', [privateChannel]);
+            try {
+                assert.equal((await scheduleAnnouncement('SYNTHETIC_ANNOUNCE_REFUSED')).status, 403);
+                await setRight(true);
+                const planned = await scheduleAnnouncement('SYNTHETIC_ANNOUNCE_HELD');
+                assert.equal(planned.status, 201, JSON.stringify(planned.data));
+                await db.query("UPDATE chat_messages SET scheduled_at = NOW() - INTERVAL '1 minute' WHERE id = $1", [planned.data.id]);
+                await setRight(false);
+                assert.deepEqual(await claim(), [], 'the right was lost after planning');
+                assert.ok((await api(a, 'GET', prefix + '/scheduled')).data.some(row => row.id === planned.data.id), 'its author still sees it');
+                await setRight(true);
+                assert.deepEqual(await claim(), [planned.data.id], 'it goes out once the right is back');
+            } finally {
+                await setRight(false);
+                await db.query('UPDATE chat_channels SET is_announce = false WHERE id = $1', [privateChannel]);
+            }
+        });
+
         await t.test('the author lists, moves and cancels a scheduled message; a retry stores one copy', async () => {
             const at = minutes => new Date(Date.now() + minutes * 60000).toISOString();
             const schedule = (actor, body) => api(actor, 'POST', `${prefix}/channels/${privateChannel}/schedule`, body);

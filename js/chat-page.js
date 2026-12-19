@@ -3792,7 +3792,8 @@
 
         try {
             var channels = await _api('GET', '/channels');
-            state.channels = _listedChannels(channels || []).filter(function (ch) { return String(ch.id) !== String(state.fromChannelId); });
+            if (!channels) throw new Error('Немає відповіді від сервера');
+            state.channels = _listedChannels(channels).filter(function (ch) { return String(ch.id) !== String(state.fromChannelId); });
         } catch (err) {
             console.error('[Chat] Forward list error:', err);
             state.failed = true;

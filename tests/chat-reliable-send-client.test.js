@@ -469,7 +469,7 @@ describe('chat sending without a connection', () => {
     });
 
     it('a forward repeated after a lost answer carries the same key', async () => {
-        const chat = loadChat('<div id="chatForwardOverlay"><div id="chatForwardPreview"></div><div id="chatForwardChannelList"></div><button id="chatForwardCancel"></button></div>');
+        const chat = loadChat('<div id="chatForwardOverlay"><div id="chatForwardPreview"></div><div id="chatForwardChannelList"></div><input id="chatForwardSearch"><button id="chatForwardCancel"></button><button id="chatForwardSend"></button></div>');
         await chat.hooks.setSession(5, CHANNEL);
         chat.hooks.appendMessage(serverMessage({ content: 'Перешли мене' }, 61));
         const forward = async (answer) => {
@@ -477,6 +477,7 @@ describe('chat sending without a connection', () => {
             await chat.hooks.forward({ id: 61, el: chat.bubbles()[0], isOwn: true });
             chat.respond(answer);
             chat.window.document.querySelector('.chat-forward-item').click();
+            chat.window.document.getElementById('chatForwardSend').click();
             await flush(chat);
         };
         await forward(lost);

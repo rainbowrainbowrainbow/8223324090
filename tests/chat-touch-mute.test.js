@@ -15,7 +15,10 @@ const chatPush = fs.readFileSync(path.join(ROOT, 'services/chatPush.js'), 'utf8'
 describe('own messages reach the author\'s other devices', () => {
     it('text, upload and ephemeral chat:message broadcasts no longer exclude the author', () => {
         assert.doesNotMatch(chatRoute, /'chat:message', \{ channelId, message \}, String\(userId\)\)/);
-        assert.match(chatRoute, /Sent to the author too[\s\S]{0,260}message\s*\}\);/);
+        // Every sending path goes through the one fanout; only a poll skips its author.
+        const { SENDING_PATHS } = require('../services/chatMessageFanout');
+        const skipping = Object.keys(SENDING_PATHS).filter(via => SENDING_PATHS[via].skipsAuthor);
+        assert.deepEqual(skipping, ['poll']);
     });
 
     it('own echoes never raise unread counts, badges or sounds', () => {

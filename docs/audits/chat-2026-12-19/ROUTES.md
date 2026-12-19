@@ -49,7 +49,7 @@ surface and work module, and game-zone scope. Responses go through `projectParkC
 | --- | --- | --- |
 | GET `/channels/:id/messages`, `/messages/after/:seq`, `/changes` | reader | 403 |
 | POST `/channels/:id/messages` | reader, announce, block, rate; the quote must be live and from this channel | 403; quote: 400 `reply_unavailable` |
-| POST `/channels/:id/upload`, `/ephemeral`, `/poll` | member, announce, block, rate | 403 |
+| POST `/channels/:id/upload`, `/ephemeral`, `/poll` | member, announce, block, rate (creating a poll then fails with 500: `chat_messages` has no `type` column; older defect, not fixed here) | 403 |
 | POST `/channels/:id/schedule` | member, announce, block | 403 |
 | GET `/scheduled`, PATCH, DELETE `/scheduled/:id` | own | 404 `scheduled_not_found` |
 | GET, POST `/messages/:id/thread` | message member; posting also announce, block, rate | 403 / 404 |

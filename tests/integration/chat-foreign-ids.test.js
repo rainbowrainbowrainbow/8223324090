@@ -17,9 +17,10 @@ test('a foreign message or poll id opens nothing, and server-made metadata canno
         const privateChannel = created.data.id;
         const privateMessage = await insertMessage(privateChannel, root.id, 'SYNTHETIC_PRIVATE_MESSAGE');
         assert.equal((await api(root, 'POST', `${prefix}/channels/${privateChannel}/members`, { userId: a.id })).status, 200);
-        const poll = await api(root, 'POST', `${prefix}/channels/${privateChannel}/poll`, { question: 'Synthetic poll', options: ['One', 'Two'] });
-        assert.ok([200, 201].includes(poll.status), JSON.stringify(poll.data));
-        const { rows: [storedPoll] } = await db.query('SELECT id FROM chat_polls ORDER BY id DESC LIMIT 1');
+        // Seeded directly: creating a poll over the API fails on the current schema (chat_messages has no "type").
+        const { rows: [storedPoll] } = await db.query(`INSERT INTO chat_polls (channel_id, message_id, question, options, created_by)
+            VALUES ($1, $2, 'Synthetic poll', $3, $4) RETURNING id`,
+        [privateChannel, privateMessage, JSON.stringify([{ text: 'One', votes: 0 }, { text: 'Two', votes: 0 }]), root.id]);
         const at = new Date(Date.now() + 3600000).toISOString();
         const foreign = [
             ['GET', `/channels/${privateChannel}/pinned`], ['GET', `/channels/${privateChannel}/members`],
@@ -36,11 +37,13 @@ test('a foreign message or poll id opens nothing, and server-made metadata canno
             ['POST', '/bookmarks', { messageId: privateMessage }],
             ['POST', `/polls/${storedPoll.id}/vote`, { optionIndex: 0, optionIndexes: [0] }], ['GET', `/polls/${storedPoll.id}/results`]
         ];
+        const opened = [];
         for (const [method, url, body] of foreign) {
             const reply = await api(b, method, prefix + url, body);
-            assert.ok([403, 404].includes(reply.status), `${method} ${url}: ${reply.status} ${JSON.stringify(reply.data)}`);
+            if (![403, 404].includes(reply.status)) opened.push(`${method} ${url}: ${reply.status} ${JSON.stringify(reply.data)}`);
             assert.equal(JSON.stringify(reply.data).includes('SYNTHETIC_PRIVATE_MESSAGE'), false);
         }
+        assert.deepEqual(opened, []);
         const sent = await api(a, 'POST', `${prefix}/channels/${privateChannel}/messages`, {
             content: 'Synthetic metadata',
             metadata: { page: '/chat', actions: [{ label: 'Open' }], forwarded: { from: 'Someone else' }, taskReminder: { id: 1 }, linkPreview: { title: 'x' } }

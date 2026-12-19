@@ -65,6 +65,7 @@ function resetState() {
             { userId: 3, username: 'user-3', displayName: 'User 3', lastReadSeq: 4 }
         ],
         prepared: [],
+        pins: [],
         sent: [],
         broadcasts: [],
         sentToUser: [],
@@ -125,6 +126,7 @@ describe('chat forward + readers routes', () => {
             isMember: async () => true,
             ensureDefaultMemberships: async () => {},
             updateActivityStats: async () => {},
+            setChannelPinned: async (channelId, userId, pinned) => { state.pins.push([channelId, userId, pinned]); return pinned; },
             getMessageById: async id => state.messages[id] || null,
             getMessageReaders: async () => state.readers,
             getChannelById: async id => ({ id, is_dm: state.dmChannels.has(id) }),
@@ -336,5 +338,26 @@ describe('chat forward + readers routes', () => {
             assert.equal(state.sentToUser.length, 0);
             assert.equal(state.broadcasts.length, 0);
         });
+    });
+
+    it('a person pins a chat only in their own list and only a chat they can open', async () => {
+        assert.deepEqual(await call('PUT', '/api/chat/channels/10/list-pin', 1, { pinned: true }), { status: 200, data: { pinned: true } });
+        assert.deepEqual(await call('PUT', '/api/chat/channels/10/list-pin', 1, { pinned: false }), { status: 200, data: { pinned: false } });
+        assert.deepEqual(state.pins, [[10, 1, true], [10, 1, false]]);
+        assert.equal((await call('PUT', '/api/chat/channels/10/list-pin', 1, { pinned: 'yes' })).status, 400);
+        assert.equal((await call('PUT', '/api/chat/channels/20/list-pin', 2, { pinned: true })).status, 403);
+        assert.equal(state.pins.length, 2);
+    });
+
+    it('activity statistics and the team ranking are gone', async () => {
+        for (const path of ['/api/chat/stats/me', '/api/chat/stats/leaderboard']) {
+            assert.equal((await call('GET', path, 1)).status, 404, path);
+        }
+        const fs = require('node:fs');
+        const path = require('node:path');
+        for (const file of ['routes/chat.js', 'services/chatService.js', 'js/chat-page.js', 'css/chat.css', 'chat.html']) {
+            const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+            assert.doesNotMatch(source, /chat-stats|chatStats|ActivityStats|ActivityLeaderboard|chat_activity_stats/, file);
+        }
     });
 });

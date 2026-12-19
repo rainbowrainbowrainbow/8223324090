@@ -359,13 +359,13 @@ async function checkArchive(page, state, name, isPhone) {
     await page.waitForFunction(() => document.querySelector('#chatChannelsList [data-channel-id="7"]'));
 }
 
-async function checkDeleteWording(page) {
+async function checkArchiveWording(page) {
     await openDrawer(page);
     await page.click('#chatChannelsList .chat-channel-item[data-channel-id="1"]');
     await openNotes(page);
     await page.click('.chat-info-tab[data-tab="members"]');
-    await page.waitForSelector('#_infoPanelDelete');
-    assert.equal(await page.textContent('#_infoPanelDelete'), 'Прибрати канал зі списку');
+    await page.waitForSelector('#_infoPanelArchive');
+    assert.deepEqual(await page.locator('.chat-info-danger button').allTextContents(), ['Архівувати']);
 }
 
 async function run() {
@@ -392,7 +392,7 @@ async function run() {
             try {
                 await checkNotes(page, state, name, isPhone);
                 await checkArchive(page, state, name, isPhone);
-                await checkDeleteWording(page);
+                await checkArchiveWording(page);
             } catch (error) {
                 await shot(page, `FAIL-${ENGINE}-${name}`);
                 throw error;

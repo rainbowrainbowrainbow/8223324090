@@ -9,6 +9,7 @@ const {
     removeLegacyLocalChatFile,
     storeChatUploadBlob
 } = require('./chatUploadStorage');
+const { isListedChatChannel } = require('./chatListing');
 
 const log = createLogger('Chat');
 
@@ -76,6 +77,8 @@ function mapChannelRow(row) {
         type: row.type || null,
         linkedEntityType: row.linked_entity_type || null,
         linkedEntityId: row.linked_entity_id || null,
+        listed: isListedChatChannel(row),
+        createdAt: row.created_at || null,
         isDefault: row.is_default,
         createdBy: row.created_by == null ? null : Number(row.created_by),
         unreadCount: parseInt(row.unread_count || '0', 10),
@@ -96,7 +99,7 @@ async function getChannels(userId, allowedChannelIds = null) {
     // Channel membership is checked on every read; revoked ACLs cannot use a cached list.
 
     const result = await pool.query(`
-        SELECT c.*, m.last_read_seq, m.muted,
+        SELECT c.*, m.last_read_seq, m.muted, m.pinned_at,
             ${unreadCountSql('m', '$1')} AS unread_count,
             COALESCE(lm.created_at, (SELECT created_at FROM chat_messages WHERE channel_id = c.id AND is_scheduled IS DISTINCT FROM TRUE ORDER BY seq DESC LIMIT 1)) AS last_message_at,
             lm.content AS last_message_content,
@@ -116,7 +119,7 @@ async function getChannels(userId, allowedChannelIds = null) {
             LIMIT 1
         ) lm ON true
         WHERE ($2::integer[] IS NULL OR c.id = ANY($2::integer[])) AND COALESCE(c.is_archived, false) = false
-        ORDER BY last_message_at DESC NULLS LAST, c.name
+        ORDER BY (m.pinned_at IS NULL), last_message_at DESC NULLS LAST, c.name
     `, [userId, allowedChannelIds]);
 
     // For DM channels, resolve the other user's name (batched — no N+1)
@@ -127,6 +130,7 @@ async function getChannels(userId, allowedChannelIds = null) {
         ch.isDm = row.is_dm || false;
         ch.dmUserIds = row.dm_user_ids || null;
         ch.muted = row.muted || false;
+        ch.pinned = Boolean(row.pinned_at);
         if (ch.isDm && ch.dmUserIds) {
             const otherId = ch.dmUserIds.find(id => id !== userId);
             if (otherId) {
@@ -760,6 +764,7 @@ async function getMessageReactions(messageId) {
 async function getUnreadCounts(userId, allowedChannelIds = null) {
     const result = await pool.query(`
         SELECT m.channel_id, COALESCE(c.is_dm, false) AS is_dm, COALESCE(m.muted, false) AS muted,
+            c.type, c.linked_entity_type, c.slug, c.name,
             ${unreadCountSql('m', '$1')} AS unread_count
         FROM chat_channel_members m
         JOIN chat_channels c ON c.id = m.channel_id
@@ -771,6 +776,7 @@ async function getUnreadCounts(userId, allowedChannelIds = null) {
     const kinds = {};
     let total = 0;
     for (const r of result.rows) {
+        if (!isListedChatChannel(r)) continue;
         const count = parseInt(r.unread_count, 10);
         counts[r.channel_id] = count;
         kinds[r.channel_id] = { dm: Boolean(r.is_dm), muted: Boolean(r.muted) };
@@ -1114,6 +1120,20 @@ async function toggleMute(channelId, userId, muted) {
             [channelId, userId]
         );
     return result.rows[0] ? result.rows[0].muted : false;
+}
+
+/**
+ * Pin a chat to the top of one person's conversation list (or unpin it).
+ */
+async function setChannelPinned(channelId, userId, pinned) {
+    const result = await pool.query(
+        `UPDATE chat_channel_members
+         SET pinned_at = CASE WHEN $3::boolean THEN COALESCE(pinned_at, NOW()) END
+         WHERE channel_id = $1 AND user_id = $2
+         RETURNING pinned_at`,
+        [channelId, userId, pinned]
+    );
+    return Boolean(result.rows[0] && result.rows[0].pinned_at);
 }
 
 /**
@@ -1565,6 +1585,7 @@ module.exports = {
     unpinMessage,
     getPinnedMessages,
     toggleMute,
+    setChannelPinned,
     getChannelMembers,
     joinChannel,
     getOrCreateDM,
@@ -1591,72 +1612,5 @@ module.exports = {
     lockClientMessageKey,
     findClientMessageRowId,
     findExistingClientMessage,
-    getActiveChatBlock,
-    updateActivityStats,
-    getChatActivityStats,
-    getChatActivityLeaderboard
+    getActiveChatBlock
 };
-
-/**
- * Update chat activity stats for a user (called on message send, reaction, etc.)
- */
-async function updateActivityStats(userId, field) {
-    const validFields = ['messages_sent', 'reactions_given', 'reactions_received', 'replies_sent'];
-    if (!validFields.includes(field)) return;
-
-    await pool.query(`
-        INSERT INTO chat_activity_stats (user_id, date, ${field})
-        VALUES ($1, CURRENT_DATE, 1)
-        ON CONFLICT (user_id, date) DO UPDATE SET ${field} = chat_activity_stats.${field} + 1
-    `, [userId]);
-}
-
-/**
- * Get chat activity stats for a user (last N days)
- */
-async function getChatActivityStats(userId, days = 30) {
-    const result = await pool.query(`
-        SELECT
-            COALESCE(SUM(messages_sent), 0) AS total_messages,
-            COALESCE(SUM(reactions_given), 0) AS total_reactions_given,
-            COALESCE(SUM(reactions_received), 0) AS total_reactions_received,
-            COALESCE(SUM(replies_sent), 0) AS total_replies,
-            COALESCE(AVG(helpfulness_score), 0) AS avg_helpfulness,
-            COUNT(DISTINCT date) AS active_days
-        FROM chat_activity_stats
-        WHERE user_id = $1 AND date::date >= CURRENT_DATE - INTERVAL '1 day' * $2
-    `, [userId, days]);
-    return result.rows[0];
-}
-
-/**
- * Get leaderboard of chat activity
- */
-async function getChatActivityLeaderboard(days = 30) {
-    const result = await pool.query(`
-        SELECT
-            u.id AS user_id,
-            u.username,
-            u.name AS display_name,
-            COALESCE(SUM(cas.messages_sent), 0) AS total_messages,
-            COALESCE(SUM(cas.reactions_given), 0) AS total_reactions_given,
-            COALESCE(SUM(cas.reactions_received), 0) AS total_reactions_received,
-            COALESCE(SUM(cas.replies_sent), 0) AS total_replies,
-            COUNT(DISTINCT cas.date) AS active_days,
-            ROUND(
-                (COALESCE(SUM(cas.messages_sent), 0) * 1.0 +
-                 COALESCE(SUM(cas.reactions_given), 0) * 0.5 +
-                 COALESCE(SUM(cas.reactions_received), 0) * 2.0 +
-                 COALESCE(SUM(cas.replies_sent), 0) * 1.5) /
-                GREATEST(COUNT(DISTINCT cas.date), 1),
-                2
-            ) AS activity_score
-        FROM users u
-        LEFT JOIN chat_activity_stats cas ON cas.user_id = u.id AND cas.date >= CURRENT_DATE - INTERVAL '1 day' * $1
-        WHERE u.is_bot = false
-        GROUP BY u.id, u.username, u.name
-        ORDER BY activity_score DESC
-        LIMIT 20
-    `, [days]);
-    return result.rows;
-}

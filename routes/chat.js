@@ -38,6 +38,7 @@ const { positiveId, canReadParkChatBooking, canReadParkChatChannel, loadReadable
 const {
     parseScheduledContent, parseScheduledTime, mapScheduledRow, rescheduleScheduledChatMessage, cancelScheduledChatMessage
 } = require('../services/chatScheduledAccess');
+const { listChatDepartments } = require('../services/chatDepartments');
 const { requireParkWorkModule, loadParkWorkParticipantIds, loadParkWorkParticipants } = require('../services/parkWorkModuleAccess');
 const { deliverChatReadEvent } = require('../services/chatReadEvents');
 const { listArchivedChannels, restoreChannel, notifyChannelArchiveChange } = require('../services/chatChannelArchive');
@@ -637,10 +638,6 @@ router.post('/channels/:id/messages', async (req, res) => {
         // A concurrent request stored this key first: same answer, no second broadcast.
         if (duplicate) return res.status(200).json(message);
 
-        // Track activity stats (fire-and-forget)
-        chat.updateActivityStats(userId, 'messages_sent').catch(() => {});
-        if (replyTo) chat.updateActivityStats(userId, 'replies_sent').catch(() => {});
-
         // Broadcast to channel members via WebSocket (fire-and-forget after commit)
         // Sent to the author too: their other tabs/devices show it; the sending tab dedupes by id.
         broadcastToChannel(channelId, 'chat:message', {
@@ -969,12 +966,6 @@ router.post('/messages/:id/reactions', async (req, res) => {
 
         const reactions = await chat.addReaction(messageId, userId, emoji);
 
-        // Track reaction stats (fire-and-forget)
-        chat.updateActivityStats(userId, 'reactions_given').catch(() => {});
-        if (msg.user_id !== userId) {
-            chat.updateActivityStats(msg.user_id, 'reactions_received').catch(() => {});
-        }
-
         broadcastToChannel(msg.channel_id, 'chat:reaction', {
             channelId: msg.channel_id,
             messageId,
@@ -1060,6 +1051,16 @@ router.get('/users', async (req, res) => {
         })));
     } catch (err) {
         log.error('Error fetching chat users', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// GET /api/chat/departments — schedule departments with their chat users, for member selection
+router.get('/departments', async (req, res) => {
+    try {
+        res.json(await listChatDepartments(require('../db').pool));
+    } catch (err) {
+        log.error('Error fetching chat departments', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });
@@ -1349,6 +1350,18 @@ router.put('/channels/:id/mute', requireChannelMember, async (req, res) => {
         res.json({ muted });
     } catch (err) {
         log.error('Error toggling mute', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// PUT /api/chat/channels/:id/list-pin — keep a chat on top of my own conversation list
+router.put('/channels/:id/list-pin', requireChannelMember, async (req, res) => {
+    try {
+        if (typeof req.body?.pinned !== 'boolean') return res.status(400).json({ error: 'pinned must be a boolean' });
+        const pinned = await chat.setChannelPinned(req.chatChannelId, getCurrentUserId(req), req.body.pinned);
+        res.json({ pinned });
+    } catch (err) {
+        log.error('Error pinning channel in the list', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });
@@ -2320,62 +2333,6 @@ router.delete('/templates/:id', async (req, res) => {
         res.json({ success: true });
     } catch (err) {
         log.error('Error deleting template', err);
-        res.status(500).json({ error: 'Internal server error' });
-    }
-});
-
-// ==========================================
-// CHAT ACTIVITY STATS & PREMIUM COEFFICIENT
-// ==========================================
-
-// GET /api/chat/stats/me — my activity stats
-router.get('/stats/me', async (req, res) => {
-    try {
-        const userId = req.user.id || req.user.userId;
-        const days = parseInt(req.query.days || '30', 10);
-        const stats = await chat.getChatActivityStats(userId, days);
-
-        // Calculate premium coefficient (0.0 - 1.0 bonus)
-        // Based on: messages, reactions received (helpfulness), active days, replies
-        const totalMessages = parseInt(stats.total_messages || 0);
-        const reactionsReceived = parseInt(stats.total_reactions_received || 0);
-        const activeDays = parseInt(stats.active_days || 0);
-        const totalReplies = parseInt(stats.total_replies || 0);
-
-        // Normalized scores (each 0-25 points, total max 100)
-        var msgScore = Math.min(totalMessages / 100, 1) * 25;        // 100 msgs = max
-        var reactionScore = Math.min(reactionsReceived / 50, 1) * 25; // 50 reactions = max
-        var dayScore = Math.min(activeDays / days, 1) * 25;           // every day = max
-        var replyScore = Math.min(totalReplies / 30, 1) * 25;         // 30 replies = max
-
-        var premiumCoefficient = Math.round((msgScore + reactionScore + dayScore + replyScore)) / 100;
-
-        res.json({
-            ...stats,
-            days,
-            premiumCoefficient: Math.min(premiumCoefficient, 1.0),
-            breakdown: {
-                messages: Math.round(msgScore),
-                helpfulness: Math.round(reactionScore),
-                consistency: Math.round(dayScore),
-                responsiveness: Math.round(replyScore)
-            }
-        });
-    } catch (err) {
-        log.error('Error getting chat stats', err);
-        res.status(500).json({ error: 'Internal server error' });
-    }
-});
-
-// GET /api/chat/stats/leaderboard — team leaderboard
-router.get('/stats/leaderboard', async (req, res) => {
-    try {
-        const days = parseInt(req.query.days || '30', 10);
-        const leaderboard = await chat.getChatActivityLeaderboard(days);
-        const eligible = await loadParkWorkParticipantIds(require('../db').pool, 'chat');
-        res.json(leaderboard.filter(row => eligible.has(Number(row.user_id))));
-    } catch (err) {
-        log.error('Error getting chat leaderboard', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });

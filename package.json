@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.86.15",
+  "version": "0.86.16",
   "eventGenix": {
-    "releaseLabel": "Графік: половина оплати вечірньої зміни, відкриття минулих днів"
+    "releaseLabel": "Чат: фото з телефона, голосові, вкладення"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

@@ -364,6 +364,18 @@ function canPostChatAnnouncements(user) {
     return canModerateChatMessages(user) || resolveCapability(user, 'chat.announcements.post').allowed === true;
 }
 
+// Owner decision 2026-12-19: in a group or channel only the message's author or a moderator
+// pins and unpins it. In a private dialog both people may.
+async function respondIfPinForbidden(user, channelId, message, res) {
+    if (Number(message.user_id) === Number(user.id || user.userId) || canModerateChatMessages(user)) return false;
+    if (isPrivateChatChannel(await chat.getChannelById(channelId))) return false;
+    res.status(403).json({
+        error: 'Закріплювати й відкріплювати повідомлення тут можуть лише його автор або модератор.',
+        code: 'chat_pin_forbidden'
+    });
+    return true;
+}
+
 async function requireChannelMember(req, res, next) {
     try {
         const channelId = parseId(req.params.id);
@@ -1357,6 +1369,7 @@ router.post('/channels/:id/pinned', requireChannelMember, async (req, res) => {
         if (msg.channel_id !== channelId) {
             return res.status(400).json({ error: 'Message does not belong to this channel' });
         }
+        if (await respondIfPinForbidden(req.user, channelId, msg, res)) return;
         await chat.pinMessage(channelId, messageId, userId);
 
         broadcastToChannel(channelId, 'chat:pin', { channelId, messageId, pinned: true });
@@ -1382,6 +1395,7 @@ router.delete('/channels/:id/pinned/:messageId', requireChannelMember, async (re
         if (msg.channel_id !== channelId) {
             return res.status(400).json({ error: 'Message does not belong to this channel' });
         }
+        if (await respondIfPinForbidden(req.user, channelId, msg, res)) return;
         await chat.unpinMessage(channelId, messageId);
 
         broadcastToChannel(channelId, 'chat:pin', { channelId, messageId, pinned: false });

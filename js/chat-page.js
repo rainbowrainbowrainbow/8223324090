@@ -3609,6 +3609,7 @@
             if (_chatPanelState.active === 'pins') await _renderPinnedPanel();
         } catch (err) {
             console.error('[Chat] Pin error:', err);
+            if (typeof showNotification === 'function') showNotification(err && err.status && err.message ? err.message : 'Не вдалося змінити закріплення', 'error');
         }
     }
 

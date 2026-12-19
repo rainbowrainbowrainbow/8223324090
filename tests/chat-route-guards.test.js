@@ -42,7 +42,7 @@ const ago = () => new Date(Date.now() - 1000).toISOString();
 
 function resetState() {
     state = {
-        blocked: false,
+        blocked: false, role: 'creator', direct: false, pins: [],
         members: new Set(['10:1', '20:1']), // channel 30 is foreign
         messages: new Map([
             [100, { id: 100, channel_id: 20, user_id: 5, content: 'Оригінал', content_type: 'text', metadata: {} }],
@@ -58,12 +58,16 @@ function resetState() {
 function query(sql, params = []) {
     const text = String(sql).replace(/\s+/g, ' ').trim();
     const access = parkChatFixtureQuery(text, params, { isMember: (c, u) => state.members.has(`${c}:${u}`) });
-    if (access) return access;
+    if (access) {
+        // The shared fixture grants a creator membership; the test user keeps its own role.
+        if (text.includes('FROM organization_memberships om')) access.rows = access.rows.map(row => ({ ...row, role: state.role }));
+        return access;
+    }
     if (/SELECT\s+is_active,\s*session_revoked_at,/i.test(text)) return { rows: [{ is_active: true, session_revoked_at: null }], rowCount: 1 };
     if (/SELECT\s+id,\s*username,\s*role,\s*extra_roles/i.test(text)) {
         const id = Number(params[0]);
         return { rows: [{
-            id, username: `user-${id}`, name: `User ${id}`, role: 'creator', extra_roles: [], page_allowlist: [], page_denylist: [],
+            id, username: `user-${id}`, name: `User ${id}`, role: state.role, extra_roles: [], page_allowlist: [], page_denylist: [],
             action_allowlist: [], action_denylist: [], business_contexts: ['event_genix'], default_business_context: 'event_genix', is_active: true
         }], rowCount: 1 };
     }
@@ -88,6 +92,9 @@ before(async () => {
     installMock('../db', { pool, query: pool.query });
     installMock('../services/chatService', {
         isMember: async (c, u) => state.members.has(`${c}:${u}`),
+        getChannelById: async id => ({ id, type: 'channel', is_dm: state.direct }),
+        pinMessage: async (c, id) => { state.pins.push(['pin', Number(id)]); },
+        unpinMessage: async (c, id) => { state.pins.push(['unpin', Number(id)]); },
         getMessageById: async id => state.messages.get(Number(id)) || null,
         findClientMessage: async () => null,
         lockClientMessageKey: async () => {},
@@ -202,6 +209,40 @@ describe('messages the user may not read', () => {
             assert.equal(res.status, 403, `${method} ${path}: ${res.status} ${JSON.stringify(res.data)}`);
         }
         assert.deepEqual([state.writes, state.sent], [[], []]);
+    });
+});
+
+describe('pinning', () => {
+    const pin = id => call('POST', '/channels/20/pinned', { messageId: id });
+    const unpin = id => call('DELETE', `/channels/20/pinned/${id}`);
+
+    beforeEach(() => {
+        state.messages.set(110, { id: 110, channel_id: 20, user_id: 1, content: 'Моє', content_type: 'text', metadata: {} });
+    });
+
+    it('a member pins and unpins only their own message in a group', async () => {
+        state.role = 'animator';
+        for (const res of [await pin(100), await unpin(100)]) {
+            assert.equal(res.status, 403);
+            assert.equal(res.data.code, 'chat_pin_forbidden');
+            assert.match(res.data.error, /автор або модератор/);
+        }
+        assert.deepEqual(state.pins, []);
+        assert.equal((await pin(110)).status, 200);
+        assert.equal((await unpin(110)).status, 200);
+        assert.deepEqual(state.pins, [['pin', 110], ['unpin', 110]]);
+    });
+
+    it('a moderator pins any message', async () => {
+        assert.equal((await pin(100)).status, 200);
+        assert.equal((await unpin(100)).status, 200);
+    });
+
+    it('both people pin in a private dialog', async () => {
+        state.role = 'animator';
+        state.direct = true;
+        assert.equal((await pin(100)).status, 200);
+        assert.equal((await unpin(100)).status, 200);
     });
 });
 

@@ -1326,7 +1326,7 @@ const ACTION_PERMISSIONS = Object.freeze([
         defaultRoles: ['creator', 'director', 'admin', 'senior_manager'], risk: 'high',
         accessFixStream: 'S5',
         backendConsumers: [source('routes/chat.js', 'function canPostChatAnnouncements', { enforces: true })],
-        apiConsumers: [api('routes/chat.js', 'POST /api/chat/channels/:id/messages in announce channels', null, 'Enforced by canPostChatAnnouncements; holders of chat.messages.moderate may also post.')],
+        apiConsumers: [api('routes/chat.js', 'POST /api/chat/channels/:id/messages and /upload, POST /api/chat/messages/:id/forward in announce channels', null, 'Enforced by canPostChatAnnouncements; holders of chat.messages.moderate may also post.')],
         notes: 'AC-20/AC-37. Replaces the senior_manager role literal; defaults keep who could post before (moderation holders plus senior_manager).'
     }),
     // access-fix:S5 — end

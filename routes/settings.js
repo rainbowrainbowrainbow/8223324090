@@ -11,6 +11,9 @@ const {
     SCHEDULE_DAY_LOCK_SETTINGS_KEY, loadScheduleDayLockSettings, saveScheduleDayLockSettings
 } = require('../services/scheduleDayLock');
 const {
+    COMPANY_WORKING_HOURS_KEY, loadCompanyWorkingHours, normalizeCompanyWorkingHours, saveCompanyWorkingHours
+} = require('../services/companyWorkingHours');
+const {
     MAX_STEP_MINUTES, MENTION_LADDER_SETTING_KEY, loadMentionLadder, normalizeMentionLadder, saveMentionLadder
 } = require('../services/chatMentionLadder');
 const {
@@ -678,6 +681,37 @@ router.put('/settings/chat-mention-ladder', requireSettingsManagement, async (re
         res.json(payload);
     } catch (err) {
         log.error('PUT /settings/chat-mention-ladder error', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// «Робочий час компанії»: chat reminders take the start of the working day from it.
+router.get('/settings/company-working-hours', requireSettingsManagement, async (req, res) => {
+    try {
+        res.json(await loadCompanyWorkingHours(pool));
+    } catch (err) {
+        log.error('GET /settings/company-working-hours error', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+router.put('/settings/company-working-hours', requireSettingsManagement, async (req, res) => {
+    try {
+        if (!normalizeCompanyWorkingHours(req.body)) {
+            return res.status(400).json({ error: 'Вкажіть початок і кінець роботи; кінець має бути пізніше за початок.' });
+        }
+        const before = await loadCompanyWorkingHours(pool);
+        const payload = await saveCompanyWorkingHours(pool, req.body);
+        logAdminAction('company_working_hours_update', 'settings', {
+            username: req.user?.username,
+            target: COMPANY_WORKING_HOURS_KEY,
+            details: { ...payload, previous: before },
+            ip: req.ip,
+            requestId: req.headers['x-request-id']
+        });
+        res.json(payload);
+    } catch (err) {
+        log.error('PUT /settings/company-working-hours error', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });

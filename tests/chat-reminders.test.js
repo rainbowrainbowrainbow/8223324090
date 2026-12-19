@@ -44,7 +44,9 @@ function clearModules() {
         '../services/linkPreview',
         '../services/gamification',
         '../services/taskEngine',
-        '../services/notificationOutbox'
+        '../services/notificationOutbox',
+        '../services/companyWorkingHours',
+        '../services/cache'
     ].forEach(modulePath => {
         try { delete require.cache[require.resolve(modulePath)]; } catch {}
     });
@@ -90,6 +92,8 @@ function resetState() {
         fallbackInserts: [],
         queries: [],
         failTaskLog: false,
+        workingHours: null,
+        reminders: [],
         releases: 0
     };
 }
@@ -101,6 +105,17 @@ function createFakePool() {
         const access = parkChatFixtureQuery(text, params, {
             isMember: (channelId, userId) => state.memberships.has(`${channelId}:${userId}`) });
         if (access) return access;
+
+        if (/FROM settings WHERE key/i.test(text)) {
+            assert.deepEqual(params, ['company_working_hours']);
+            return { rows: state.workingHours ? [{ value: JSON.stringify(state.workingHours) }] : [] };
+        }
+        if (/FROM tasks t JOIN LATERAL/i.test(text)) {
+            const [userId, channelId, closed] = params;
+            return {
+                rows: state.reminders.filter(row => row.owner === userId && row.channel === channelId && !closed.includes(row.status))
+            };
+        }
 
         if (/UPDATE employee_profiles SET last_activity_at/i.test(text) ||
             /UPDATE users SET last_seen_at/i.test(text)) {
@@ -291,6 +306,42 @@ describe('chat reminder idempotency', () => {
         assert.equal(state.logInserts.length, 1);
         assert.equal(state.fallbackInserts.length, 0);
         assert.deepEqual(state.tx, ['BEGIN', 'COMMIT', 'BEGIN', 'COMMIT']);
+    });
+
+    it('«За тиждень» is the start of the working day, also after the hours are changed', async () => {
+        const { weekReminderAt } = require('../services/companyWorkingHours');
+        const { settingsCache } = require('../services/cache');
+        const hours = { weekday: { start: '09:15', end: '18:00' }, weekend: { start: '11:45', end: '17:00' } };
+        settingsCache.invalidate('company_working_hours');
+        const standard = await request('POST', '/api/chat/messages/500/remind', { when: 'week' });
+        state.workingHours = hours;
+        settingsCache.invalidate('company_working_hours');
+        const changed = await request('POST', '/api/chat/messages/500/remind', { when: 'week' });
+        settingsCache.invalidate('company_working_hours');
+
+        assert.equal(standard.status, 200, JSON.stringify(standard.data));
+        const kyiv = iso => new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+        assert.match(kyiv(standard.data.remindAt), /^1[02]:00$/);
+        assert.match(kyiv(changed.data.remindAt), /^(09:15|11:45)$/);
+        assert.equal(changed.data.remindAt, weekReminderAt(hours).toISOString());
+        assert.equal(state.taskInserts[1].remind_at, changed.data.remindAt);
+    });
+
+    it('lists only the caller\'s own open reminders of a channel they belong to', async () => {
+        const row = (id, extra) => ({
+            id, owner: 1, channel: 10, status: 'todo', remind_at: new Date('2026-12-25T10:00:00Z'),
+            message_id: 500, seq: 4, available: true, content: 'contract follow-up', file_name: null, ...extra
+        });
+        state.reminders = [row(1), row(2, { owner: 2 }), row(3, { channel: 99 }), row(4, { status: 'done' }),
+            row(5, { available: false, content: 'removed text' }), row(6, { content: '', file_name: 'plan.pdf' })];
+        const own = await request('GET', '/api/chat/channels/10/reminders');
+
+        assert.equal(own.status, 200, JSON.stringify(own.data));
+        assert.deepEqual(own.data.map(item => [item.taskId, item.text]), [[1, 'contract follow-up'], [5, ''], [6, 'plan.pdf']]);
+        assert.deepEqual(own.data[0], {
+            taskId: 1, messageId: 500, seq: 4, remindAt: '2026-12-25T10:00:00.000Z', available: true, text: 'contract follow-up'
+        });
+        assert.equal((await request('GET', '/api/chat/channels/10/reminders', undefined, { userId: 2 })).status, 403);
     });
 
     it('allows distinct reminder times for the same message and user', async () => {

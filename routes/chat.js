@@ -44,6 +44,8 @@ const {
 const { listChatDepartments } = require('../services/chatDepartments');
 const { requireParkWorkModule, loadParkWorkParticipantIds, loadParkWorkParticipants } = require('../services/parkWorkModuleAccess');
 const { deliverChatReadEvent } = require('../services/chatReadEvents');
+const { listOpenChatReminders } = require('../services/chatReminders');
+const { loadCompanyWorkingHours, weekReminderAt } = require('../services/companyWorkingHours');
 const { listArchivedChannels, restoreChannel, notifyChannelArchiveChange } = require('../services/chatChannelArchive');
 
 const log = createLogger('ChatAPI');
@@ -1346,6 +1348,19 @@ router.get('/channels/:id/pinned', requireChannelMember, async (req, res) => {
         res.json(pinned);
     } catch (err) {
         log.error('Error fetching pinned messages', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// GET /api/chat/channels/:id/reminders — the caller's own open reminders in this channel
+router.get('/channels/:id/reminders', requireChannelMember, async (req, res) => {
+    try {
+        res.json(await listOpenChatReminders(require('../db').pool, {
+            userId: getCurrentUserId(req),
+            channelId: req.chatChannelId
+        }));
+    } catch (err) {
+        log.error('Error fetching chat reminders', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });
@@ -3023,7 +3038,10 @@ router.post('/messages/:id/remind', async (req, res) => {
         const messageId = parseInt(req.params.id, 10);
         if (isNaN(messageId)) return res.status(400).json({ error: 'Невірний ID повідомлення' });
 
-        const { remindAt } = req.body;
+        // «За тиждень» is the start of the company's working day, so the server works it out.
+        const remindAt = req.body.when === 'week'
+            ? weekReminderAt(await loadCompanyWorkingHours(pool))
+            : req.body.remindAt;
         if (!remindAt) return res.status(400).json({ error: 'Потрібен час нагадування' });
         const remindDate = new Date(remindAt);
         if (isNaN(remindDate.getTime()) || remindDate <= new Date()) {

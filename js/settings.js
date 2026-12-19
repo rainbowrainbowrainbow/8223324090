@@ -1909,6 +1909,12 @@ async function showSettings() {
         }
     }
 
+    const workingHoursSection = document.getElementById('settingsWorkingHoursSection');
+    if (workingHoursSection) {
+        workingHoursSection.hidden = !canManageSettings;
+        if (canManageSettings) await loadWorkingHoursIntoModal();
+    }
+
     // v12.6: Load contractors
     const contractorsSection = document.getElementById('settingsContractorsSection');
     if (contractorsSection) {
@@ -1928,6 +1934,61 @@ async function showSettings() {
     // v8.4: Certificates moved to timeline panel (see openCertificatesPanel)
 
     openModal(document.getElementById('settingsModal'));
+}
+
+function workingHoursInputs() {
+    const input = (id) => document.getElementById(id);
+    return {
+        weekday: { start: input('settingsWeekdayStart'), end: input('settingsWeekdayEnd') },
+        weekend: { start: input('settingsWeekendStart'), end: input('settingsWeekendEnd') }
+    };
+}
+
+function fillWorkingHours(hours) {
+    const inputs = workingHoursInputs();
+    for (const day of ['weekday', 'weekend']) {
+        for (const edge of ['start', 'end']) inputs[day][edge].value = hours[day][edge];
+    }
+}
+
+async function loadWorkingHoursIntoModal() {
+    const save = document.getElementById('settingsWorkingHoursSave');
+    const status = document.getElementById('settingsWorkingHoursStatus');
+    save.disabled = true;
+    save.onclick = () => saveWorkingHours(save, status);
+    try {
+        const response = await fetch(`${API_BASE}/settings/company-working-hours`, { headers: getAuthHeaders(false) });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        fillWorkingHours(await response.json());
+        status.textContent = '';
+        save.disabled = false;
+    } catch (err) {
+        console.warn('[WorkingHours] settings load failed', err);
+        status.textContent = 'Не вдалося прочитати робочий час. Відкрийте налаштування ще раз.';
+    }
+}
+
+async function saveWorkingHours(save, status) {
+    const inputs = workingHoursInputs();
+    const day = (name) => ({ start: inputs[name].start.value, end: inputs[name].end.value });
+    save.disabled = true;
+    try {
+        const response = await fetch(`${API_BASE}/settings/company-working-hours`, {
+            method: 'PUT',
+            headers: getAuthHeaders(),
+            body: JSON.stringify({ weekday: day('weekday'), weekend: day('weekend') })
+        });
+        const result = await response.json().catch(() => null);
+        if (!response.ok || !result) throw new Error(result?.error || 'Не вдалося зберегти робочий час');
+        fillWorkingHours(result);
+        status.textContent = 'Збережено. Нові нагадування візьмуть ці години.';
+        showNotification('Робочий час збережено', 'success');
+    } catch (err) {
+        status.textContent = err.message;
+        showNotification(err.message, 'error');
+    } finally {
+        save.disabled = false;
+    }
 }
 
 // Г21: «Закривати минулі дні» saves on change; the server decides, the switch only mirrors it.

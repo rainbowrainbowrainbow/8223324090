@@ -3591,7 +3591,7 @@
             '<button class="chat-modal-btn" onclick="_doRemind(\'1h\')">Через 1 годину</button>' +
             '<button class="chat-modal-btn" onclick="_doRemind(\'3h\')">Через 3 години</button>' +
             '<button class="chat-modal-btn" onclick="_doRemind(\'tomorrow\')">Завтра вранці (9:00)</button>' +
-            '<button class="chat-modal-btn" onclick="_doRemind(\'week\')">За тиждень</button>' +
+            '<button class="chat-modal-btn" onclick="_doRemind(\'week\')">За тиждень, на початок роботи</button>' +
             '</div>' +
             '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px">' +
             '<label for="remindCustomTime" style="font-size:11px;color:var(--gray-400);flex-basis:100%">Свій час (за київським часом)</label>' +
@@ -3618,7 +3618,6 @@
         else if (type === 'tomorrow') {
             remindAt = _kyivTomorrowAt(9);
         }
-        else if (type === 'week') remindAt = new Date(now.getTime() + 7 * 86400000);
         else if (type === 'custom') {
             var val = document.getElementById('remindCustomTime')?.value;
             if (!val) { if (typeof showNotification === 'function') showNotification('Оберіть час', 'error'); return; }
@@ -3628,9 +3627,14 @@
                 return;
             }
         }
-        if (!remindAt || isNaN(remindAt.getTime())) return;
+        // «За тиждень»: the server knows when the company opens on that day.
+        if (type !== 'week' && (!remindAt || isNaN(remindAt.getTime()))) return;
         try {
-            await _api('POST', '/messages/' + window._remindMsgId + '/remind', { remindAt: remindAt.toISOString() });
+            var saved = await _api('POST', '/messages/' + window._remindMsgId + '/remind',
+                type === 'week' ? { when: 'week' } : { remindAt: remindAt.toISOString() });
+            if (!saved) return;
+            remindAt = new Date(saved.remindAt);
+            _refreshReminders();
             var picker = document.getElementById('chatRemindPicker');
             if (picker) picker.remove();
             if (typeof showNotification === 'function') showNotification('⏰ ' + _kyivShort(remindAt) + ' (Київ)', 'success');
@@ -3638,6 +3642,75 @@
             if (typeof showNotification === 'function') showNotification('Помилка: ' + e.message, 'error');
         }
     };
+
+    // ---- The person's own reminders in the open chat: a private bar under the header ----
+    var _remindersDueShown = {};
+
+    async function _refreshReminders() {
+        var channel = _currentChannel;
+        var reminders = [];
+        try {
+            if (channel) reminders = await _api('GET', '/channels/' + channel.id + '/reminders');
+        } catch (e) {
+            console.warn('[chat] reminders were not loaded', e);
+            return;
+        }
+        if (_currentChannel === channel) _renderReminders(Array.isArray(reminders) ? reminders : []);
+    }
+
+    function _renderReminders(reminders) {
+        var bar = document.getElementById('chatRemindersBar');
+        if (!reminders.length) {
+            if (bar) bar.remove();
+            return;
+        }
+        if (!bar) {
+            var header = document.querySelector('.chat-header');
+            if (!header) return;
+            bar = document.createElement('details');
+            bar.id = 'chatRemindersBar';
+            bar.className = 'chat-reminders-bar';
+            header.after(bar);
+        }
+        var due = reminders.filter(function (item) { return new Date(item.remindAt).getTime() <= Date.now(); });
+        // Opens by itself once for each reminder whose time has come.
+        if (due.some(function (item) { return !_remindersDueShown[item.taskId]; })) bar.open = true;
+        due.forEach(function (item) { _remindersDueShown[item.taskId] = true; });
+        bar.classList.toggle('is-due', due.length > 0);
+        bar.innerHTML = '<summary>⏰ Нагадування: ' + reminders.length + ' · ' +
+            (due.length ? 'час настав' : 'найближче ' + _esc(_kyivShort(new Date(reminders[0].remindAt)))) + '</summary>' +
+            '<ul class="chat-reminders-list">' + reminders.map(function (item) {
+                var text = item.available ? (_clean(item.text).trim() || 'Повідомлення без тексту') : 'Повідомлення видалено';
+                return '<li><button type="button" class="chat-reminder-jump" data-message-id="' + Number(item.messageId) + '" data-seq="' + (Number(item.seq) || 0) + '"' +
+                    (item.available ? '' : ' disabled') + '><time>' + _esc(_kyivShort(new Date(item.remindAt))) + '</time><span>' + _esc(text) + '</span></button>' +
+                    '<button type="button" class="chat-reminder-done" data-task-id="' + Number(item.taskId) + '" aria-label="Готово: ' + _esc(text) + '">Готово</button></li>';
+            }).join('') + '</ul>';
+        bar.onclick = _onRemindersClick;
+    }
+
+    async function _onRemindersClick(event) {
+        var jump = event.target.closest('.chat-reminder-jump');
+        var done = event.target.closest('.chat-reminder-done');
+        if (jump && !await _jumpToMessage(Number(jump.dataset.messageId), Number(jump.dataset.seq))) {
+            _notifyChat('Повідомлення не знайдено в історії', 'error');
+        }
+        if (!done) return;
+        done.disabled = true;
+        try {
+            await _api('POST', '/api/tasks/' + done.dataset.taskId + '/complete', { sourceSurface: 'chat' });
+        } catch (e) {
+            done.disabled = false;
+            _notifyChat('Не вдалося закрити нагадування: ' + e.message, 'error');
+            return;
+        }
+        _refreshReminders();
+    }
+
+    window.addEventListener('chat:channel-selected', function () { _renderReminders([]); _refreshReminders(); });
+    window.addEventListener('ws:reconnected', _refreshReminders);
+    window.addEventListener('ws:task', function (event) {
+        if (event.detail && event.detail.eventType === 'task:reminder') _refreshReminders();
+    });
 
     // v33.7.0: Mark message as important
     async function _markImportant() {
@@ -4373,6 +4446,10 @@
             renderLinkPreview: _renderLinkPreview,
             createMessageEl: _createMessageEl,
             showUserProfile: _showUserProfile,
+            reminders: Object.freeze({
+                openChannel: function (channel) { _chatActionError = ''; _currentChannel = channel; return _refreshReminders(); },
+                remind: function (messageId, type) { window._remindMsgId = messageId; return window._doRemind(type); }
+            }),
             plainStatusText: _plainStatusText,
             recentGifs: Object.freeze({
                 setUser: function (userId) { _currentUserId = String(userId); },

@@ -280,6 +280,7 @@
     "knip": "knip --config config/knip.js",
     "test:browser:chat-popups": "npx --yes --package playwright node tests/browser/chat-popups-browser-smoke.js",
     "test:browser:chat-app-shell": "npx --yes --package playwright node tests/browser/chat-app-shell-browser-smoke.js",
+    "test:browser:chat-feed": "npx --yes --package playwright node tests/browser/chat-feed-layout-browser-smoke.js",
     "test:browser:chat-threads": "npx --yes --package playwright node tests/browser/chat-threads-layout-browser-smoke.js",
     "test:browser:chat-recipient:isolated": "npx --yes --package playwright node scripts/run-isolated-postgres-tests.js chat-recipient-browser",
     "test:browser:chat-sending": "npx --yes --package playwright node tests/browser/chat-sending-browser-smoke.js",

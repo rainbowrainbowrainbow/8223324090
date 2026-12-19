@@ -1041,6 +1041,27 @@
         if (action === 'refresh-channels') return _loadChannels();
     }
 
+    // An upright phone, or a phone on its side: the same sizes as the phone blocks of css/chat.css.
+    var PHONE_ON_SIDE = '(min-width: 769px) and (max-width: 1100px) and (max-height: 500px)';
+
+    function _isPhoneLayout() {
+        return !!window.matchMedia && (window.matchMedia('(max-width: 768px)').matches || window.matchMedia(PHONE_ON_SIDE).matches);
+    }
+
+    // The CRM menu (js/components/sidebar.js) reads this class and becomes a drawer.
+    function _syncPhoneLayout() {
+        if (!window.matchMedia) return;
+        var onSide = window.matchMedia(PHONE_ON_SIDE);
+        var apply = function () {
+            document.body.classList.toggle('chat-phone-layout', onSide.matches);
+            // The menu checks whether it is a drawer on resize, which comes before this class changes.
+            window.dispatchEvent(new Event('resize'));
+        };
+        onSide.addEventListener?.('change', apply);
+        apply();
+    }
+    _syncPhoneLayout();
+
     // The shared CRM header changes height (it wraps on phones), so the chat
     // layout reads its real offset instead of assuming a fixed header height.
     function _syncChatViewportOffset() {
@@ -2895,7 +2916,7 @@
                 var ok = await _jumpToMessage(id, parseInt(item.dataset.seq, 10) || 0);
                 if (!ok && typeof showNotification === 'function') showNotification('Повідомлення не знайдено в історії', 'error');
                 // On a phone the panel covers the chat: close it so the jump is visible.
-                if (ok && _chatPanelState.active && window.matchMedia && window.matchMedia('(max-width: 768px)').matches) _closeChatPanelsFromUser();
+                if (ok && _chatPanelState.active && _isPhoneLayout()) _closeChatPanelsFromUser();
             }
         };
         var el = document.getElementById('chatInfoPanelBody');
@@ -3770,7 +3791,7 @@
             }
         } else if (e.target.closest('[data-saved-jump]')) {
             // On a phone the panel covers the chat: close it so the message is visible.
-            if (window.matchMedia && window.matchMedia('(max-width: 768px)').matches) _closeChatPanelsFromUser();
+            if (_isPhoneLayout()) _closeChatPanelsFromUser();
             await _openSearchHit({
                 id: item.dataset.messageId,
                 channelId: item.dataset.channelId,

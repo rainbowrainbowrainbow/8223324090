@@ -4795,6 +4795,7 @@ const Sidebar = (() => {
         }
         const isMobileSidebar = () => document.body.classList.contains('timeline-phone-layout')
             || document.body.classList.contains('staff-schedule-compact')
+            || document.body.classList.contains('chat-phone-layout')
             || (window.matchMedia ? window.matchMedia('(max-width: 768px)').matches : window.innerWidth <= 768);
         const background = new Set();
         const setBackgroundInert = () => {

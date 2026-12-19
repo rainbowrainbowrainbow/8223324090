@@ -16,7 +16,8 @@ const SIZES = [
     { name: 'tablet', width: 1024, height: 768 },
     { name: 'desktop', width: 1280, height: 800 }
 ];
-const DRAWER_MAX = 768;
+// The list is a drawer on a phone, upright or on its side.
+const isPhone = ({ width, height }) => width <= 768 || (width <= 1100 && height <= 500);
 const APP_URL = '/chat?source=chat-app';
 const SECTIONS = [['/chat', 'Чати'], ['/profile?tab=myday', 'Мої задачі']];
 // What the CRM menu and the shared CRM panels load on every page.
@@ -48,7 +49,7 @@ async function assertAppBar(page, label) {
     assert.equal(await page.locator('#sidebarNav, #sidebarOverlay, #sidebarToggle').count(), 0, `${label}: the CRM menu is not in the page`);
     assert.deepEqual(await otherLinks(page), [], `${label}: no way into CRM modules`);
     // A phone keeps «Вийти» in the profile only.
-    const chatOnPhone = new URL(page.url()).pathname === '/chat' && page.viewportSize().width <= 768;
+    const chatOnPhone = new URL(page.url()).pathname === '/chat' && isPhone(page.viewportSize());
     assert.equal(await page.locator('#logoutBtn').isVisible(), !chatOnPhone, `${label}: sign out`);
     assert.ok(await noSideScroll(page), `${label}: no sideways scroll`);
     const boxes = await page.$$eval('#chatAppNav a, .header button', (els) => els.filter((el) => el.getClientRects().length).map((el) => {
@@ -88,7 +89,7 @@ async function checkApp(browser, baseUrl, size) {
     await assertAppBar(page, label);
     await shot(page, `shell-app-${size.name}-chat`);
     assertNoCrmMenuCalls(state.api, label);
-    const narrow = size.width <= DRAWER_MAX;
+    const narrow = isPhone(size);
     await checkBackToList(page, label, narrow);
     if (narrow) {
         await page.waitForTimeout(400);
@@ -124,7 +125,7 @@ async function checkCrm(browser, baseUrl, size) {
     await openChat(page, `${baseUrl}/chat`);
     await page.waitForFunction(() => document.querySelectorAll('#sidebarLinks a[href]').length > 5, null, { polling: 100 });
     assert.equal(await page.locator('#chatAppNav').count(), 0, `${label}: no chat app bar`);
-    const narrow = size.width <= DRAWER_MAX;
+    const narrow = isPhone(size);
     await checkBackToList(page, label, narrow);
     assert.ok(await noSideScroll(page), `${label}: no sideways scroll`);
     if (narrow) {

@@ -51,10 +51,14 @@ test('a foreign message or poll id opens nothing, and server-made metadata canno
         assert.equal(sent.status, 201, JSON.stringify(sent.data));
         const { rows: [stored] } = await db.query('SELECT metadata FROM chat_messages WHERE id = $1', [sent.data.id]);
         assert.deepEqual(stored.metadata, { page: '/chat' });
+        await db.query(`UPDATE chat_messages SET metadata = '{"forwarded": {"fromMessageId": 1}}'::jsonb WHERE id = $1`, [sent.data.id]);
+        const edited = await api(a, 'PUT', `${prefix}/messages/${sent.data.id}`, { content: 'Rejected' });
+        assert.deepEqual([edited.status, edited.data.code], [403, 'chat_forwarded_readonly']);
         const hidden = await insertMessage(privateChannel, root.id, 'Synthetic removed');
         await db.query('UPDATE chat_messages SET deleted_at = NOW() WHERE id = $1', [hidden]);
         assert.equal((await api(a, 'POST', `${prefix}/messages/${hidden}/reactions`, { emoji: '👍' })).status, 404);
-        const answer = await api(a, 'POST', `${prefix}/channels/${privateChannel}/messages`, { content: 'Synthetic answer', replyTo: hidden });
+        // Another member answers: one person has to pause for a second between two messages.
+        const answer = await api(root, 'POST', `${prefix}/channels/${privateChannel}/messages`, { content: 'Synthetic answer', replyTo: hidden });
         assert.equal(answer.status, 400);
         assert.equal(answer.data.code, 'reply_unavailable');
     } finally {

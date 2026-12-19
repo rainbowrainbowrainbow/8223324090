@@ -351,6 +351,11 @@
     var _pendingReadSeq = 0;
     // Set while a conversation is being opened: where it will stand is not known yet, so nothing is read.
     var _openingToken = null;
+    // The last opening of a conversation, kept after it is loaded: see _sameChat().
+    var _openedAs = null;
+    // Every message up to this seq has reached this page; later ones that arrived live wait in the set.
+    var _caughtUpSeq = 0;
+    var _liveSeqs = new Set();
     var DELETED_TEXT = '<em class="chat-deleted-text">Повідомлення видалено</em>';
     var _newWhileAway = 0;
     var _newMessagesPillEl = null;
@@ -513,7 +518,25 @@
         return isDark;
     }
 
+    var READ_TIMEOUT_MS = 20000;
+
+    // A read that never ends would hold the page on "loading". Sending has its own timeout and
+    // retry in the outbox; other changes wait for the server, so none is reported as failed after it was saved.
     async function _api(method, path, body) {
+        if (String(method).toUpperCase() !== 'GET') return _apiRequest(method, path, body);
+        var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+        var timer = 0;
+        var expired = new Promise(function (_, reject) {
+            timer = setTimeout(function () {
+                reject(new Error('Сервер довго не відповідає. Перевір зв’язок і спробуй ще раз.'));
+                if (ctl) ctl.abort();
+            }, READ_TIMEOUT_MS);
+        });
+        try { return await Promise.race([_apiRequest(method, path, body, ctl && ctl.signal), expired]); }
+        finally { clearTimeout(timer); }
+    }
+
+    async function _apiRequest(method, path, body, signal) {
         if (_chatActionError && !['GET', 'HEAD'].includes(String(method).toUpperCase())) {
             throw new Error(_chatActionError);
         }
@@ -522,6 +545,7 @@
         var scope = _chatScopeKey();
         var session = typeof captureApiAuthSessionSnapshot === 'function' ? captureApiAuthSessionSnapshot() : null;
         if (body) opts.body = JSON.stringify(body);
+        if (signal) opts.signal = signal;
         var resp;
         // Chat paths are relative to API_BASE; an absolute /api/... path targets another CRM API.
         var url = /^\/api\//.test(path) ? path : API_BASE + path;
@@ -649,13 +673,38 @@
         });
     }
 
+    // Ask before an await, call the answer after it: is the same conversation still open, from the same opening?
+    function _sameChat() {
+        var channel = _currentChannel;
+        var opened = _openedAs;
+        return function () { return _currentChannel === channel && _openedAs === opened; };
+    }
+
+    // Moves the caught-up mark only while nothing is missing before it.
+    function _noteSeq(seq) {
+        var value = Number(seq);
+        if (!(value > _caughtUpSeq)) return;
+        _liveSeqs.add(value);
+        while (_liveSeqs.delete(_caughtUpSeq + 1)) _caughtUpSeq++;
+    }
+
+    // The server has listed everything up to this seq.
+    function _caughtUpTo(seq) {
+        var value = Number(seq) || 0;
+        if (value > _caughtUpSeq) _caughtUpSeq = value;
+        _liveSeqs.forEach(function (live) { if (live <= _caughtUpSeq) _liveSeqs.delete(live); });
+        while (_liveSeqs.delete(_caughtUpSeq + 1)) _caughtUpSeq++;
+    }
+
     async function _refreshPinnedMessages() {
         if (!_currentChannel) {
             _syncPinnedMessageState([]);
             _renderPinnedSummary([]);
             return [];
         }
+        var sameChat = _sameChat();
         var pinned = await _api('GET', '/channels/' + _currentChannel.id + '/pinned');
+        if (!sameChat()) return _pinnedMessagesCache;
         _syncPinnedMessageState(pinned || []);
         _renderPinnedSummary(_pinnedMessagesCache);
         return _pinnedMessagesCache;
@@ -1348,7 +1397,7 @@
         return type === 'assistant'
             || entityType === 'assistant_dialog'
             || slug.indexOf('assistant-dialog-') === 0
-            || name.indexOf('помічник') !== -1
+            || name === 'помічник'
             || name.indexOf('openclaw') !== -1;
     }
 
@@ -2834,7 +2883,8 @@
         };
         var el = find();
         var guard = 0;
-        while (!el && guard < 40 && _currentChannel && _oldestSeq > 1 && (!seq || _oldestSeq > seq)) {
+        var sameChat = _sameChat();
+        while (!el && guard < 40 && _currentChannel && sameChat() && _oldestSeq > 1 && (!seq || _oldestSeq > seq)) {
             if (_loadingMore) { await new Promise(function (r) { setTimeout(r, 80); }); guard++; continue; }
             var before = _oldestSeq;
             await _loadOlderMessages();
@@ -2842,7 +2892,7 @@
             el = find();
             if (_oldestSeq === before) break;
         }
-        if (!el) return false;
+        if (!el || !sameChat()) return false;
         document.querySelectorAll('.chat-message.search-highlight').forEach(function (m) { m.classList.remove('search-highlight'); });
         el.classList.add('search-highlight');
         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -3384,7 +3434,7 @@
         div.dataset.threadMessageId = reply.id;
         div.innerHTML = '<span class="chat-thread-msg-user">' + _esc(reply.displayName || reply.username) + '</span> ' +
             '<span class="chat-thread-msg-text">' + (reply.deletedAt ? DELETED_TEXT : _formatContent(reply.content)) + '</span>' +
-            '<span class="chat-thread-msg-time">' + new Date(reply.createdAt).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }) + '</span>';
+            '<span class="chat-thread-msg-time">' + _chatDateText(reply.createdAt, { hour: '2-digit', minute: '2-digit' }) + '</span>';
         _threadMessages.appendChild(div);
         _threadMessages.scrollTop = _threadMessages.scrollHeight;
     }
@@ -4375,13 +4425,18 @@
         var isAdmin = _currentChannel.canManage === true;
         var isDm = _currentChannel.isDm;
         var infoChannel = _currentChannel;
+        var membersFailed = false;
 
         try {
             var members = await _api('GET', '/channels/' + infoChannel.id + '/members');
+            if (_currentChannel !== infoChannel) return;
             _channelMembers = members || [];
             if (!isDm) _setHeaderMemberCount(infoChannel, _channelMembers.length);
         } catch (err) {
-            _channelMembers = _chatUsers;
+            if (_currentChannel !== infoChannel) return;
+            // Nobody may look like a member, or like already added, when the list is unknown.
+            _channelMembers = [];
+            membersFailed = true;
         }
 
         var html = '';
@@ -4413,10 +4468,12 @@
         // ─── Members ───
         var count = _channelMembers.length;
         html += '<div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px 8px">' +
-            '<div class="chat-info-section-label" style="padding:0;font-weight:600">' + count + ' ' + _pluralize(count, 'учасник', 'учасники', 'учасників') + '</div>' +
-            (isAdmin ? '<button class="chat-sidebar-action-btn" id="chatAddMemberBtn" title="Додати учасника"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>' : '') +
+            '<div class="chat-info-section-label" style="padding:0;font-weight:600">' + (membersFailed ? 'Учасники' : count + ' ' + _pluralize(count, 'учасник', 'учасники', 'учасників')) + '</div>' +
+            (isAdmin && !membersFailed ? '<button class="chat-sidebar-action-btn" id="chatAddMemberBtn" title="Додати учасника"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>' : '') +
             '</div>';
-        var hasGuardian = _channelMembers.some(function (u) { return u.username === 'guardian'; });
+        if (membersFailed) {
+            html += '<div class="chat-info-inline-status is-error" role="alert">Не вдалося завантажити учасників. Відкрий інформацію ще раз.</div>';
+        }
         _channelMembers.forEach(function (u) {
             var isGuardianUser = u.username === 'guardian';
             var isOpenclawUser = u.username === 'openclaw';
@@ -4439,14 +4496,6 @@
                 removeBtn +
             '</div>';
         });
-        // Guardian invite
-        if (!hasGuardian) {
-            html += '<div class="chat-guardian-invite" id="chatGuardianInvite">' +
-                '<button class="chat-guardian-invite-btn">' +
-                    '<span>Увімкнути модерацію в каналі</span>' +
-                '</button>' +
-            '</div>';
-        }
 
         // ─── Danger zone (admin only, not DM) ───
         if (isAdmin && !isDm) {
@@ -4516,21 +4565,6 @@
                 } catch(e2) { if (typeof showNotification === 'function') showNotification('Помилка видалення', 'error'); }
             });
         });
-
-        // Guardian invite button
-        var guardianInvite = body.querySelector('#chatGuardianInvite');
-        if (guardianInvite) {
-            guardianInvite.addEventListener('click', async function () {
-                try {
-                    await _api('POST', '/channels/' + _currentChannel.id + '/members', { username: 'guardian' });
-                    guardianInvite.innerHTML = '<div class="chat-info-inline-status">Модерацію додано до каналу.</div>';
-                    setTimeout(function () { _renderInfoPanel(true); }, 1500);
-                } catch (err) {
-                    console.error('[Chat] Guardian invite error:', err);
-                    guardianInvite.innerHTML = '<div class="chat-info-inline-status is-error">Не вдалося додати модерацію.</div>';
-                }
-            });
-        }
 
         // Archive channel
         var archiveBtn = body.querySelector('#_infoPanelArchive');
@@ -4662,6 +4696,7 @@
                 pinnedListHtml: _pinnedListHtml,
                 forwardMessage: function (id) { _contextMsg = { id: id, el: _bubbleById(id) }; return _forwardFromContext(); },
                 openSaved: _openSavedPanel,
+                loadOlder: _loadOlderMessages,
                 reply: function (id) { _replyToBubble(_bubbleById(id)); },
                 edit: function (id) { _contextMsg = { id: id, el: _bubbleById(id), isOwn: true }; _startEdit(); },
                 bookmarkMessage: function (id) { _contextMsg = { id: id, el: _bubbleById(id) }; return _bookmarkFromContext(); }
@@ -4902,26 +4937,45 @@
     function _renderChannels() {
         var list = document.getElementById('chatChannelsList');
         if (!list) return;
-        list.innerHTML = '';
 
         // One list: pinned chats first, then the newest conversation, whatever its kind.
         var shownChannels = _sortChannelList(_listedChannels(_channels));
         var pinnedChannels = shownChannels.filter(function (c) { return c.pinned; });
         var otherChannels = shownChannels.filter(function (c) { return !c.pinned; });
 
+        // Rows that did not change stay the same elements: the list redraws on every chat event.
+        var rows = new Map();
+        var labels = new Map();
+        Array.prototype.forEach.call(list.children, function (node) {
+            if (node._ch) rows.set(String(node._ch.id), node);
+            else if (node.classList.contains('chat-section-label')) labels.set(node.textContent, node);
+        });
+        var next = [];
+
         function addSection(label) {
-            var lbl = document.createElement('div');
-            lbl.className = 'chat-section-label';
-            lbl.textContent = label;
-            list.appendChild(lbl);
+            var lbl = labels.get(label);
+            if (!lbl) {
+                lbl = document.createElement('div');
+                lbl.className = 'chat-section-label';
+                lbl.textContent = label;
+            }
+            next.push(lbl);
         }
+        function addChannel(ch, idx) { next.push(_createChannelEl(ch, idx, rows.get(String(ch.id)))); }
 
         if (pinnedChannels.length) {
             addSection('Закріплені');
-            pinnedChannels.forEach(function(ch, idx) { list.appendChild(_createChannelEl(ch, idx)); });
+            pinnedChannels.forEach(addChannel);
             if (otherChannels.length) addSection('Усі чати');
         }
-        otherChannels.forEach(function(ch, idx) { list.appendChild(_createChannelEl(ch, idx)); });
+        otherChannels.forEach(addChannel);
+        var keep = new Set(next);
+        Array.prototype.slice.call(list.children).forEach(function (node) { if (!keep.has(node)) node.remove(); });
+        var place = list.firstElementChild;
+        next.forEach(function (node) {
+            if (node === place) place = place.nextElementSibling;
+            else list.insertBefore(node, place);
+        });
         if (!shownChannels.length) {
             list.innerHTML = '<div class="chat-list-empty">Доступних розмов поки немає.</div>';
         }
@@ -4992,12 +5046,11 @@
         });
     }
 
-    function _createChannelEl(ch, idx) {
-        var el = document.createElement('div');
+    // `old` is this chat's row from the last redraw; it comes back when nothing on it changed.
+    function _createChannelEl(ch, idx, old) {
         var isActive = _currentChannel && _currentChannel.id === ch.id;
         var hasUnread = ch.unreadCount > 0;
-        el.className = 'chat-channel-item' + (isActive ? ' active' : '') + (hasUnread ? ' has-unread' : '') + (ch.pinned ? ' is-pinned' : '');
-        el.dataset.channelId = ch.id;
+        var className = 'chat-channel-item' + (isActive ? ' active' : '') + (hasUnread ? ' has-unread' : '') + (ch.pinned ? ' is-pinned' : '');
 
         var isDm = ch.isDm || false;
         var colorClass = isDm ? 'chat-avatar-color-' + _colorIdx(ch.dmOtherUserId || idx) : 'chat-channel-color-' + _channelColorIdx(parseInt(ch.id, 10) || idx); // by id: colours stay put when the list reorders
@@ -5011,16 +5064,14 @@
 
         var timeStr = '';
         if (ch.lastMessageAt) {
-            var d = new Date(ch.lastMessageAt);
-            var now = new Date();
-            timeStr = d.toDateString() === now.toDateString()
-                ? d.toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' })
-                : d.toLocaleDateString('uk-UA', { day: 'numeric', month: 'short' });
+            timeStr = _chatDayKey(ch.lastMessageAt) === _chatDayKey(new Date())
+                ? _chatDateText(ch.lastMessageAt, { hour: '2-digit', minute: '2-digit' })
+                : _chatDateText(ch.lastMessageAt, { day: 'numeric', month: 'short' });
         }
 
-        var dmOnlineDot = isDm && ch.dmOtherUserId ? '<span class="chat-online-dot sidebar-dot" data-user-id="' + ch.dmOtherUserId + '"></span>' : '';
+        var dmOnlineDot = isDm && ch.dmOtherUserId ? '<span class="chat-online-dot sidebar-dot' + (_onlineUsers && _onlineUsers[String(ch.dmOtherUserId)] ? ' online' : '') + '" data-user-id="' + ch.dmOtherUserId + '"></span>' : '';
 
-        el.innerHTML =
+        var html =
             '<div class="' + iconClass + ' ' + colorClass + '">' + icon + dmOnlineDot + '</div>' +
             '<div class="chat-channel-info">' +
                 '<div class="chat-channel-name-row">' +
@@ -5037,6 +5088,17 @@
                 '</div>' +
             '</div>' +
             '<button type="button" class="chat-channel-pin" aria-pressed="' + (ch.pinned ? 'true' : 'false') + '" title="' + (ch.pinned ? 'Відкріпити чат' : 'Закріпити чат зверху') + '" aria-label="' + _esc((ch.pinned ? 'Відкріпити чат ' : 'Закріпити чат зверху: ') + ch.name) + '"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="17" x2="12" y2="22"/><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"/></svg></button>';
+
+        if (old && old._ch === ch && old._html === html) {
+            if (old.className !== className) old.className = className;
+            return old;
+        }
+        var el = document.createElement('div');
+        el.className = className;
+        el.dataset.channelId = ch.id;
+        el._ch = ch;
+        el._html = html;
+        el.innerHTML = html;
 
         el.querySelector('.chat-channel-pin').addEventListener('click', function (e) {
             e.stopPropagation();
@@ -5132,6 +5194,10 @@
         var openUnread = Number(channel.unreadCount) || 0;
         var openingToken = {};
         _openingToken = openingToken;
+        _openedAs = openingToken;
+        var sameChat = _sameChat();
+        _oldestSeq = 0; // nothing older to ask for until this history is on screen
+        _loadingMore = false;
         _changesCursor = null;
         _pendingReadSeq = 0;
         _historyMessages = [];
@@ -5194,9 +5260,12 @@
         // Load messages
         try {
             var messages = await _api('GET', '/channels/' + channel.id + '/messages');
-            if (_currentChannel !== channel) return;
+            if (!sameChat()) return;
             _showingCachedHistory = false;
             _renderMessages(messages || []);
+            _oldestSeq = messages && messages.length ? messages[0].seq : 0;
+            _caughtUpSeq = messages && messages.length ? Number(messages[messages.length - 1].seq) || 0 : 0;
+            _liveSeqs.clear();
             _historyMessages = (messages || []).slice();
             _dropReplyDeletedMeanwhile(_historyMessages);
             var unreadDivider = _chatFeatureOn('openAtFirstUnread')
@@ -5207,9 +5276,11 @@
                 await _refreshPinnedMessages();
             } catch (pinErr) {
                 console.warn('[Chat] Pinned messages refresh failed:', pinErr);
+                if (!sameChat()) return;
                 _syncPinnedMessageState([]);
                 _renderPinnedSummary([]);
             }
+            if (!sameChat()) return;
             _hideDialogTransientStates();
             _rememberPendingDialogOpen(null);
             _setChatComposerEnabled(true);
@@ -5228,7 +5299,6 @@
             // Mark as read + load read receipts
             if (messages && messages.length > 0) {
                 var maxSeq = messages[messages.length - 1].seq;
-                _oldestSeq = messages[0].seq;
                 // Opened at the first unread: the rest is read once the person scrolls down to it.
                 _readUpTo(channel.id, maxSeq);
 
@@ -5238,17 +5308,16 @@
                 // The badge goes only when the messages are read, not when they are opened higher up.
                 if (!_pendingReadSeq) channel.unreadCount = 0;
                 _renderChannels();
-            } else {
-                _oldestSeq = 0;
             }
             _scheduleHistorySave();
             // Anything sent between the page load and now, plus the cursor for later catch-ups.
             _catchUp({ channels: false });
         } catch (err) {
             console.error('[Chat] Load messages error:', err);
-            if (_currentChannel !== channel) return;
+            if (!sameChat()) return;
             if (_openingToken === openingToken) _openingToken = null;
             if (await _openCachedChannel(channel)) return;
+            if (!sameChat()) return;
             _renderDialogEmptyState({
                 title: 'Не вдалося відкрити діалог',
                 hint: err && err.message ? err.message : 'Помилка завантаження повідомлень'
@@ -5525,8 +5594,8 @@
                 reactionsHtml +
                 (msg.deletedAt ? '' : '<div class="chat-msg-actions">' +
                     '<button class="chat-msg-action-btn" data-action="reply" title="Відповісти" aria-label="Відповісти"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg></button>' +
-                    '<button class="chat-msg-action-btn" data-action="react" title="Реакція" aria-label="Реакція"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg></button>' +
-                    '<button class="chat-msg-action-btn" data-action="ai-task" title="Створити задачу" aria-label="Створити задачу"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></button>' +
+                    (mediaKind === 'sticker' ? '' : '<button class="chat-msg-action-btn" data-action="react" title="Реакція" aria-label="Реакція"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg></button>' +
+                    '<button class="chat-msg-action-btn" data-action="ai-task" title="Створити задачу" aria-label="Створити задачу"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></button>') +
                     (isOwn && !msg.deletedAt && msg.id != null
                         ? '<button class="chat-msg-action-btn chat-msg-action-btn--danger" data-action="delete" title="Видалити" aria-label="Видалити повідомлення"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></button>'
                         : '') +
@@ -6028,7 +6097,6 @@
         if (_editingMsg) {
             var failedEdit = _editingMsg;
             var editId = _editingMsg.id;
-            var editEl = _editingMsg.el;
             var editChannel = _currentChannel;
             // An edit belongs to the chat it was started in; never PUT it from another one.
             if (_editingMsg.channelId != null && String(_editingMsg.channelId) !== String(_currentChannel.id)) {
@@ -6040,15 +6108,7 @@
             try {
                 var updated = await _api('PUT', '/messages/' + editId, { content: content });
                 if (!updated) throw new Error('Немає відповіді від сервера');
-                if (editEl) {
-                    var contentEl = editEl.querySelector('.chat-bubble-content');
-                    if (contentEl) contentEl.innerHTML = _formatContent(updated.content);
-                    // Add edited indicator
-                    if (!editEl.querySelector('.chat-bubble-edited')) {
-                        var timeEl = editEl.querySelector('.chat-bubble-time');
-                        if (timeEl) timeEl.insertAdjacentHTML('beforebegin', '<span class="chat-bubble-edited">(ред.)</span>');
-                    }
-                }
+                _applyMessageEdit(editId, updated.content, updated.editedAt);
             } catch (err) {
                 console.error('[Chat] Edit error:', err);
                 _resumeFailedEdit(editChannel, failedEdit, content, err);
@@ -6237,16 +6297,41 @@
     function _trimOldMessages() {
         var container = document.getElementById('chatMessages');
         if (!container) return;
-        var msgs = container.querySelectorAll('.chat-message');
-        if (msgs.length > MAX_DOM_MESSAGES) {
-            var toRemove = msgs.length - MAX_DOM_MESSAGES + TRIM_BATCH;
-            for (var i = 0; i < toRemove && i < msgs.length; i++) {
-                // Also remove preceding date dividers
-                var prev = msgs[i].previousElementSibling;
-                if (prev && prev.classList.contains('chat-date-divider')) prev.remove();
-                msgs[i].remove();
-            }
+        var msgs = container.querySelectorAll('.chat-message:not(.is-outbox)');
+        if (msgs.length <= MAX_DOM_MESSAGES) return;
+        var first = msgs[msgs.length - MAX_DOM_MESSAGES + TRIM_BATCH];
+        while (container.firstElementChild !== first) container.firstElementChild.remove();
+        first.classList.remove('grouped');
+        container.insertBefore(_createDateDivider(first.dataset.createdAt), first);
+        // Scrolling up asks for what was removed, not for what came before it.
+        _oldestSeq = Number(first.dataset.seq) || _oldestSeq;
+    }
+
+    function _isDateDivider(el) {
+        return !!el && el.classList.contains('chat-date-divider');
+    }
+
+    // Where a message belongs in the feed: by its number, before the bubbles that still wait to be sent.
+    // Messages do not always arrive in order: a live one can overtake those lost while offline.
+    function _feedPlaceFor(container, seq) {
+        var rows = container.querySelectorAll('.chat-message');
+        var place = null;
+        for (var i = rows.length - 1; i >= 0; i--) {
+            if (rows[i].classList.contains('is-outbox')) {
+                if (!place) place = rows[i];
+            } else if (Number(seq) < Number(rows[i].dataset.seq)) place = rows[i];
+            else break;
         }
+        return place;
+    }
+
+    // A row's neighbour changed: does it still continue the same person's group?
+    function _regroup(el) {
+        if (!el || !el.classList.contains('chat-message')) return;
+        var prev = el.previousElementSibling;
+        var prevIsMessage = !!prev && prev.classList.contains('chat-message');
+        el.classList.toggle('grouped', prevIsMessage && !el.querySelector('.chat-reply-block') &&
+            _isGroupedWith(prev.dataset.userId, prev.dataset.createdAt, el.dataset));
     }
 
     // Outbox bubble: shown at once with a clock; _settleOutboxEntry swaps it for the real message.
@@ -6301,15 +6386,20 @@
 
         // New calendar day -> add a date divider before the message.
         var dayKey = _chatDayKey(msg.createdAt);
-        var dividers = container.querySelectorAll('.chat-date-divider');
-        var lastDivider = dividers.length ? dividers[dividers.length - 1] : null;
-        var startsNewDay = !lastDivider || lastDivider.dataset.day !== dayKey;
-        if (startsNewDay) {
-            container.appendChild(_createDateDivider(msg.createdAt));
+        var place = _feedPlaceFor(container, msg.seq);
+        var above = place ? place.previousElementSibling : container.lastElementChild;
+        if (_isDateDivider(above) && place && !place.classList.contains('is-outbox') && above.dataset.day !== dayKey) {
+            place = above;
+            above = above.previousElementSibling;
+        }
+        var lastDivider = above;
+        while (lastDivider && !_isDateDivider(lastDivider)) lastDivider = lastDivider.previousElementSibling;
+        if (!lastDivider || lastDivider.dataset.day !== dayKey) {
+            above = container.insertBefore(_createDateDivider(msg.createdAt), place);
         }
 
-        // Check grouping with last message (same author, same day, a few minutes apart)
-        var lastMsg = container.lastElementChild && container.lastElementChild.classList.contains('chat-message') ? container.lastElementChild : null;
+        // Check grouping with the message above (same author, same day, a few minutes apart)
+        var lastMsg = above && above.classList.contains('chat-message') ? above : null;
         var isGrouped = !!(lastMsg && lastMsg.dataset.messageId &&
             _isGroupedWith(lastMsg.dataset.userId, lastMsg.dataset.createdAt, msg));
 
@@ -6320,7 +6410,8 @@
             setTimeout(function() { msgEl.classList.remove('msg-just-sent'); }, 600);
         }
         var holdView = _shouldHoldView(container, msg);
-        container.appendChild(msgEl);
+        container.insertBefore(msgEl, place);
+        if (place) _regroup(place);
         if (holdView) _noteNewWhileAway();
         else container.scrollTop = container.scrollHeight;
 
@@ -7863,6 +7954,7 @@
 
         var isOwnMsg = String(msg.userId) === String(_currentUserId);
         if (_currentChannel && String(msg.channelId) === String(_currentChannel.id)) {
+            _noteSeq(msg.seq);
             var isRepeat = _bubbleById(msg.id) !== null;
             // _appendMessage skips ids already on screen, so our own message sent
             // from another tab/device still shows up here without duplicates.
@@ -7975,6 +8067,7 @@
 
     function _onThreadReply(payload) {
         if (!_currentChannel || String(payload.channelId) !== String(_currentChannel.id)) return;
+        if (payload.message) _noteSeq(payload.message.seq);
         var rootEl = _bubbleById(payload.rootMessageId);
         var badge = rootEl && rootEl.querySelector('.chat-thread-badge');
         _setThreadCount(payload.rootMessageId, payload.threadReplyCount != null
@@ -8003,9 +8096,10 @@
 
     /** Load read receipts for a channel and update checkmarks */
     async function _loadReadReceipts(channelId) {
+        var sameChat = _sameChat();
         try {
             var receipts = await _api('GET', '/channels/' + channelId + '/read-receipts');
-            if (!receipts || !Array.isArray(receipts)) return;
+            if (!sameChat() || !Array.isArray(receipts)) return;
 
             _readReceipts = {};
             var currentUserId = _currentUserId;
@@ -8104,6 +8198,12 @@
     function _applyMessageEdit(messageId, content, editedAt) {
         if (messageId == null || typeof content !== 'string') return;
         _updateHistoryMessage(messageId, { content: content, editedAt: editedAt || new Date().toISOString() });
+        if (_replyTo && String(_replyTo.id) === String(messageId)) {
+            _replyTo.content = content;
+            var quote = document.getElementById('chatReplyContent');
+            if (quote) quote.textContent = _quoteText(content, 100);
+            _composerSaveSoon();
+        }
         var msgEl = document.querySelector('.chat-message[data-message-id="' + String(messageId).replace(/"/g, '') + '"]');
         if (!msgEl || msgEl.classList.contains('is-deleted')) return;
         msgEl._rawText = content;
@@ -8270,9 +8370,13 @@
     async function _loadOlderMessages() {
         if (!_currentChannel || _loadingMore || _oldestSeq <= 1) return;
         _loadingMore = true;
+        var sameChat = _sameChat();
+        var askedBefore = _oldestSeq;
 
         try {
-            var messages = await _api('GET', '/channels/' + _currentChannel.id + '/messages?before=' + _oldestSeq + '&limit=30');
+            var messages = await _api('GET', '/channels/' + _currentChannel.id + '/messages?before=' + askedBefore + '&limit=30');
+            // Another chat is open, or the top of this one moved meanwhile: this page no longer fits.
+            if (!sameChat() || _oldestSeq !== askedBefore) return;
             if (!messages || messages.length === 0) {
                 _oldestSeq = 0;
                 return;
@@ -8282,6 +8386,7 @@
             var container = document.getElementById('chatMessages');
             if (!container) return;
             var prevHeight = container.scrollHeight;
+            var prevTop = container.scrollTop;
 
             var lastDate = null;
             var lastUserId = null;
@@ -8308,11 +8413,11 @@
             }
             _syncStickyDateDividers();
 
-            container.scrollTop = container.scrollHeight - prevHeight;
+            container.scrollTop = prevTop + (container.scrollHeight - prevHeight);
         } catch (err) {
             console.error('[Chat] Load older error:', err);
         } finally {
-            _loadingMore = false;
+            if (sameChat()) _loadingMore = false;
         }
     }
 
@@ -8436,49 +8541,46 @@
         return _catchUpRunning;
     }
 
-    function _lastRenderedSeq() {
-        var container = document.getElementById('chatMessages');
-        if (!container) return 0;
-        var max = 0;
-        container.querySelectorAll('.chat-message[data-seq]').forEach(function (el) {
-            var seq = parseInt(el.dataset.seq, 10);
-            if (seq > max) max = seq;
-        });
-        return max;
-    }
-
     async function _catchUpOnce(withList) {
         if (_showingCachedHistory) {
             // The saved copy is on screen: once the server answers, open everything afresh.
             if (!await _refreshChannelList()) return;
-            _showingCachedHistory = false;
             _showOfflineBanner(false);
-            if (_currentChannel) await _selectChannel(_currentChannel);
+            // A chat opened meanwhile has its fresh history, or is getting it now.
+            if (!_showingCachedHistory) return;
+            _showingCachedHistory = false;
+            if (_currentChannel && !_openingToken) await _selectChannel(_currentChannel);
             return;
         }
         if (withList) await _refreshChannelList();
         var channel = _currentChannel;
         // A conversation that is still opening catches up by itself right after.
         if (!channel || _openingToken) return;
-        var afterSeq = _lastRenderedSeq();
+        var sameChat = _sameChat();
+        // Not the newest row on screen: a live message may already stand after the lost ones.
+        var afterSeq = _caughtUpSeq;
         var since = _changesCursor;
         var cursor = null;
         for (var page = 0; page < CATCH_UP_MAX_PAGES; page++) {
             var url = '/channels/' + encodeURIComponent(channel.id) + '/changes?afterSeq=' + afterSeq +
                 (since ? '&since=' + encodeURIComponent(since) : '');
             var res = await _api('GET', url);
-            if (!res || _currentChannel !== channel) return;
+            if (!res || !sameChat()) return;
             if (!cursor) cursor = res.cursor || null;
             (res.changed || []).forEach(_applyChangedMessage);
             var fresh = Array.isArray(res.messages) ? res.messages : [];
             fresh.forEach(function (msg) {
-                if (_isFeedMessage(msg)) _appendMessage(msg);
-                else if (String(_currentThreadId) === String(msg.threadRootId)) _appendThreadMessage(msg);
+                if (_isFeedMessage(msg)) {
+                    // Already shown live; it may have been edited or deleted since.
+                    if (_bubbleById(msg.id)) _applyChangedMessage(msg);
+                    else _appendMessage(msg);
+                } else if (String(_currentThreadId) === String(msg.threadRootId)) _appendThreadMessage(msg);
             });
             (res.threads || []).forEach(function (thread) { _setThreadCount(thread.rootId, Number(thread.count)); });
             if (fresh.length) {
                 afterSeq = Math.max(afterSeq, Number(fresh[fresh.length - 1].seq) || 0);
-                _readUpTo(channel.id, afterSeq);
+                _caughtUpTo(afterSeq);
+                _readUpTo(channel.id, _caughtUpSeq);
             }
             if (!res.hasMore) {
                 if (cursor) _changesCursor = cursor;
@@ -8636,6 +8738,10 @@
         if (String(msg.channelId) !== String(_currentChannel.id)) return;
         if (_historyMessages.some(function (m) { return String(m.id) === String(msg.id); })) return;
         _historyMessages.push(msg);
+        var count = _historyMessages.length;
+        if (count > 1 && Number(_historyMessages[count - 2].seq) > Number(msg.seq)) {
+            _historyMessages.sort(function (a, b) { return Number(a.seq) - Number(b.seq); });
+        }
         if (_historyMessages.length > 200) _historyMessages.splice(0, _historyMessages.length - 200);
         _scheduleHistorySave();
     }
@@ -8698,8 +8804,9 @@
         var cache = _historyCache();
         if (!cache) return false;
         var saved = null;
+        var sameChat = _sameChat();
         try { saved = await cache.loadMessages(channel.id); } catch (_) { saved = null; }
-        if (!saved || _currentChannel !== channel) return false;
+        if (!saved || !sameChat()) return false;
         _showingCachedHistory = true;
         _renderMessages(saved.messages);
         _composerBindEditElement();
@@ -9081,6 +9188,14 @@
             } else {
                 var realEl = _createMessageEl(sent, pendingEl.classList.contains('grouped'));
                 pendingEl.replaceWith(realEl);
+                // Someone's later message may already stand above the waiting bubble.
+                var feed = realEl.parentElement;
+                var place = sent.seq != null && feed ? _feedPlaceFor(feed, sent.seq) : null;
+                if (place && (place.compareDocumentPosition(realEl) & Node.DOCUMENT_POSITION_FOLLOWING) && !place.classList.contains('is-outbox')) {
+                    feed.insertBefore(realEl, place);
+                    _regroup(realEl);
+                    _regroup(place);
+                }
                 _addLinkPreviews(realEl);
                 if (wasPending && _chatFeatureOn('reliableSendUi')) _flashSentState(realEl);
             }
@@ -9797,8 +9912,18 @@
     if (window.ChatLayers) {
         var _chatLayers = _createChatLayers();
         var _layersCheckPending = false;
-        new MutationObserver(function () {
-            if (_layersCheckPending) return;
+        // Messages and the chat list change all the time and hold no layer except the reaction picker.
+        var _touchesLayers = function (record) {
+            var target = record.target;
+            if (target.nodeType !== 1 || !target.closest('#chatMessages, #chatChannelsList')) return true;
+            var isPicker = function (node) { return node.nodeType === 1 && node.classList.contains('chat-emoji-picker'); };
+            return isPicker(target) || Array.prototype.some.call(record.addedNodes, isPicker) ||
+                Array.prototype.some.call(record.removedNodes, function (node) {
+                    return isPicker(node) || (node.nodeType === 1 && node.querySelector('.chat-emoji-picker'));
+                });
+        };
+        new MutationObserver(function (records) {
+            if (_layersCheckPending || !records.some(_touchesLayers)) return;
             _layersCheckPending = true;
             // A panel replaced by another one in the same step is one change, not two.
             setTimeout(function () { _layersCheckPending = false; _chatLayers.sync(); }, 0);

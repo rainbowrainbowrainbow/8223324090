@@ -4388,38 +4388,6 @@ body.dark-mode .mute-card-hint {
     overflow: hidden;
 }
 
-.chat-guardian-invite {
-    padding: 8px 12px;
-    margin-top: 4px;
-    border-top: 1px solid var(--gray-100);
-}
-
-.chat-guardian-invite-btn {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 10px 14px;
-    border: 1px dashed var(--chat-accent-soft);
-    border-radius: 10px;
-    background: var(--chat-accent-soft);
-    color: var(--chat-accent);
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: all 0.3s cubic-bezier(0.34,1.56,0.64,1);
-}
-
-.chat-guardian-invite-btn:hover {
-    border-color: var(--chat-accent);
-    background: var(--chat-accent-soft);
-    transform: scale(1.02);
-}
-
-.chat-guardian-invite-btn:active {
-    transform: scale(0.98);
-}
-
 .guardian-system-msg .chat-system-text {
     background: var(--chat-accent-soft);
     border: 1px solid var(--chat-accent-soft);
@@ -4431,15 +4399,6 @@ body.dark-mode .mute-card-hint {
     text-align: center;
     max-width: min(400px,calc(100vw - 80px));
     margin: 8px auto;
-}
-
-body.dark-mode .chat-guardian-invite {
-    border-top-color: var(--gray-700);
-}
-
-body.dark-mode .chat-guardian-invite-btn {
-    border-color: var(--chat-accent-soft);
-    background: var(--chat-accent-soft);
 }
 
 body.dark-mode .guardian-system-msg .chat-system-text {
@@ -6742,4 +6701,10 @@ body.dark-mode .chat-forward-item[aria-pressed="true"] {
         --update-prompt-top: calc(env(safe-area-inset-top, 0px) + 96px);
     }
 }
+/* A closed info panel has no width, but Tab still walked through its buttons. */
+.chat-info-panel:not(.open) {
+    visibility: hidden;
+    transition: width 0.25s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s linear 0.25s;
+}
+
 /* ==== end of stream F ==== */

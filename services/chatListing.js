@@ -12,7 +12,8 @@ function isListedChatChannel(row = {}) {
     return !(type === 'assistant'
         || linkedEntityType === 'assistant_dialog'
         || slug.startsWith('assistant-dialog-')
-        || name.includes('помічник')
+        // Older dialogs without a type; a group named «Помічники аніматорів» is an ordinary chat.
+        || name === 'помічник'
         || name.includes('openclaw'));
 }
 

@@ -1635,44 +1635,25 @@ async function claimDueScheduledChatMessages(now, limit = 20) {
     return require('./chatScheduledAccess').claimDueScheduledChatMessages(pool, now, limit);
 }
 
-// The message is already in the chat, so nothing here may make it look unsent.
-async function runScheduledMessageEffects(row, message) {
-    let mentionedUserIds = [];
-    try {
-        mentionedUserIds = await require('./chatService').storeMentions(pool, {
-            messageId: row.id, channelId: row.channel_id, userId: row.user_id, content: row.content
-        });
-    } catch (err) {
-        log.warn(`Scheduled message ${row.id}: mentions were not stored: ${err.message}`);
-    }
-    // Not awaited: a slow link preview must not hold back the next message.
-    require('./chatMessageEffects').runChatMessageEffects({
-        channelId: row.channel_id, message, actor: row.actor, mentionedUserIds
-    });
-}
-
 async function checkScheduledChatMessages() {
     try {
         const now = new Date().toISOString();
         const rows = await claimDueScheduledChatMessages(now, 20);
         if (rows.length === 0) return;
 
-        const { broadcastToChannel, sendToUser } = require('./websocket');
-        const { sendPushToChannel } = require('./chatPush');
+        const { sendToUser } = require('./websocket');
+        const { fanOutChatMessage } = require('./chatMessageFanout');
         const chatService = require('./chatService');
 
         for (const row of rows) {
             try {
                 const message = await chatService.loadFullMessage(pool, row.id);
                 if (!message) continue;
-                broadcastToChannel(row.channel_id, 'chat:message', {
-                    channelId: row.channel_id,
-                    message
+                const told = fanOutChatMessage({
+                    via: 'scheduled', channelId: row.channel_id, message, senderId: row.user_id, actor: row.actor
                 });
-                // Same phone notification as a normal message; mute and access rules live in chatPush.
-                sendPushToChannel(row.channel_id, row.user_id, message.displayName || message.username, message.content);
                 sendToUser(String(row.user_id), 'chat:scheduled-changed', { channelId: row.channel_id });
-                await runScheduledMessageEffects(row, message);
+                await told;
                 log.info(`Scheduled chat message ${row.id} sent`);
             } catch (err) {
                 log.error(`Scheduled message ${row.id} broadcast error after atomic claim: ${err.message}; message remains visible in DB and will not be retried to avoid duplicate sends`);

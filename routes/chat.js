@@ -14,7 +14,7 @@ const {
     buildChatUploadBlobFallbackHandler,
     MAX_CHAT_VIDEO_UPLOAD_BYTES
 } = require('../services/chatUploadStorage');
-const { runChatMessageEffects } = require('../services/chatMessageEffects');
+const { fanOutChatMessage } = require('../services/chatMessageFanout');
 const { getChatFeatures } = require('../config/chatPilot');
 const { buildStickerPackList } = require('../services/chatStickerPacks');
 const { resolveClientMessageContentType } = require('../services/chatMessageContentType');
@@ -126,6 +126,11 @@ function respondIfTooManyMessages(userId, channelId, res) {
     return true;
 }
 
+// The message is stored: the answer never waits for the others to be told, nor fails with it.
+function fanOut(event) {
+    fanOutChatMessage(event).catch(err => log.error(`Chat message ${event.message?.id}: others were not told`, err));
+}
+
 const CHAT_TEXT_MAX = 4000;
 
 /** Trimmed message text, or null after a 400 answer: the same rule for every way of sending. */
@@ -155,7 +160,7 @@ if (_chatRateLimitCleanup.unref) _chatRateLimitCleanup.unref();
 
 // Web Push (VAPID setup and privacy-safe payloads) lives in services/chatPush.js.
 const {
-    sendPushToChannel, initChatPush, getPublicVapidKey, checkSubscription, sendTestPush, getPushStatus,
+    initChatPush, getPublicVapidKey, checkSubscription, sendTestPush, getPushStatus,
     isPushSubscription
 } = require('../services/chatPush');
 initChatPush();
@@ -696,18 +701,8 @@ router.post('/channels/:id/messages', async (req, res) => {
         // A concurrent request stored this key first: same answer, no second broadcast.
         if (duplicate) return res.status(200).json(message);
 
-        // Broadcast to channel members via WebSocket (fire-and-forget after commit)
         // Sent to the author too: their other tabs/devices show it; the sending tab dedupes by id.
-        broadcastToChannel(channelId, 'chat:message', {
-            channelId,
-            message
-        });
-
-        // Push notifications for offline users (fire-and-forget)
-        sendPushToChannel(channelId, userId, message.displayName || message.username, message.content);
-
-        // Mentions, booking card, bot answer and link preview: the response does not wait for them.
-        runChatMessageEffects({ channelId, message, actor: req.user, mentionedUserIds });
+        fanOut({ via: 'message', channelId, message, senderId: userId, actor: req.user, mentionedUserIds });
 
         res.status(201).json(message);
     } catch (err) {
@@ -798,14 +793,7 @@ router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, asyn
         const { message, mentionedUserIds } = result;
         if (result.duplicate) return res.status(200).json(message);
 
-        broadcastToChannel(channelId, 'chat:message', { channelId, message });
-
-        for (const mentionedId of mentionedUserIds) {
-            sendToUser(String(mentionedId), 'chat:mention', {
-                channelId, messageId: message.id,
-                mentionedBy: message.username, content: message.content
-            });
-        }
+        fanOut({ via: 'upload', channelId, message, senderId: userId, actor: req.user, mentionedUserIds });
 
         res.status(201).json(message);
     } catch (err) {
@@ -911,7 +899,7 @@ router.post('/messages/:id/forward', async (req, res) => {
             file: upload, storage: stored, clientMessageId: clientKey
         });
         if (result.duplicate) return res.status(200).json(result.message);
-        broadcastToChannel(targetChannelId, 'chat:message', { channelId: targetChannelId, message: result.message });
+        fanOut({ via: 'forward', channelId: targetChannelId, message: result.message, senderId: userId, actor: req.user });
         res.status(201).json(result.message);
     } catch (err) {
         if (err && (err.statusCode === 400 || err.statusCode === 413)) {
@@ -1917,12 +1905,7 @@ router.post('/messages/:id/thread', async (req, res) => {
 
             const message = chat.mapMessageRow(fullMsg.rows[0]);
 
-            // Broadcast thread reply
-            broadcastToChannel(channelId, 'chat:thread-reply', {
-                channelId,
-                rootMessageId,
-                message
-            });
+            fanOut({ via: 'thread', channelId, message, senderId: userId, actor: req.user, live: { rootMessageId } });
 
             res.status(201).json(message);
         } catch (err) {
@@ -2093,7 +2076,7 @@ router.post('/channels/:id/ephemeral', requireChannelMember, async (req, res) =>
             `, [result.rows[0].id]);
             const message = chat.mapMessageRow(fullMsg.rows[0]);
 
-            broadcastToChannel(channelId, 'chat:message', { channelId, message });
+            fanOut({ via: 'ephemeral', channelId, message, senderId: userId, actor: req.user });
             res.status(201).json(message);
         } catch (err) {
             await client.query('ROLLBACK');
@@ -2659,13 +2642,9 @@ router.post('/channels/:id/poll', requireChannelMember, async (req, res) => {
             client.release();
         }
 
-        // Broadcast via WebSocket
-        try {
-            broadcastToChannel(channelId, 'chat:message', {
-                channelId,
-                message: { ...chat.mapMessageRow(message), poll }
-            }, String(userId));
-        } catch (e) { /* ws not ready */ }
+        fanOut({
+            via: 'poll', channelId, message: { ...chat.mapMessageRow(message), poll }, senderId: userId, actor: req.user
+        });
 
         res.json({ success: true, poll, message });
     } catch (err) {

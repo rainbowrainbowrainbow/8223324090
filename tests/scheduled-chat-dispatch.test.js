@@ -14,6 +14,7 @@ function clearModules() {
         '../services/scheduler',
         '../services/websocket',
         '../services/chatService',
+        '../services/chatPush',
         '../services/telegram',
         '../services/booking',
         '../services/backup',
@@ -41,6 +42,8 @@ function resetState() {
         claimQueries: [],
         rootQueries: [],
         broadcasts: [],
+        pushes: [],
+        authorEvents: [],
         releases: 0,
         failClaim: false,
         failBroadcast: false,
@@ -117,8 +120,10 @@ function loadScheduler() {
         broadcastToChannel: (channelId, eventType, payload) => {
             if (state.failBroadcast) throw new Error('simulated broadcast failure');
             state.broadcasts.push({ channelId, eventType, payload });
-        }
+        },
+        sendToUser: (...args) => state.authorEvents.push(args)
     });
+    installMock('../services/chatPush', { sendPushToChannel: async (...args) => { state.pushes.push(args); } });
     installMock('../services/chatService', {
         mapMessageRow: row => ({
             id: row.id,
@@ -165,13 +170,21 @@ describe('scheduled chat message dispatch atomic claim', () => {
         assert.match(state.claimQueries[0].text, /UPDATE chat_messages cm SET is_scheduled = false/i);
         assert.deepEqual(state.tx, ['BEGIN', 'COMMIT']);
         assert.equal(state.releases, 1);
+        assert.match(state.claimQueries[0].text, /created_at = NOW\(\)/, 'the message carries the time it was really sent');
         assert.equal(state.broadcasts.length, 2);
+        assert.deepEqual(state.pushes.map(args => [args[0], args[1], args[3]]), [
+            [10, 7, 'first scheduled'],
+            [10, 7, 'second scheduled']
+        ], 'recipients get the same push as for a normal message');
+        assert.deepEqual(state.authorEvents.map(args => [String(args[0]), args[1], args[2]]),
+            Array(2).fill(['7', 'chat:scheduled-changed', { channelId: 10 }]));
         assert.deepEqual(state.messages.map(row => row.is_scheduled), [false, false]);
 
         await scheduler.checkScheduledChatMessages();
 
         assert.equal(state.claimQueries.length, 2);
         assert.equal(state.broadcasts.length, 2);
+        assert.equal(state.pushes.length, 2);
     });
 
     it('rolls back claim failure so scheduled messages can be retried', async () => {

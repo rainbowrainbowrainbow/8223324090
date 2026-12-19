@@ -503,6 +503,7 @@ var ParkWS = (function () {
             case 'chat:poll-closed':
             case 'chat:member-added':
             case 'chat:channel-invite':
+            case 'chat:scheduled-changed':
             case 'chat:joined':
             case 'chat:left':
             case 'chat:note':

@@ -36,7 +36,7 @@ async function claimOnce(db, now, limit) {
               AND (cm.expires_at IS NULL OR cm.expires_at > $1)
             ORDER BY cm.scheduled_at ASC, cm.id ASC LIMIT $2
             FOR UPDATE OF cm SKIP LOCKED
-        ) UPDATE chat_messages cm SET is_scheduled = false, seq = next_chat_seq(cm.channel_id)
+        ) UPDATE chat_messages cm SET is_scheduled = false, seq = next_chat_seq(cm.channel_id), created_at = NOW()
           FROM due WHERE cm.id = due.id RETURNING cm.*`, [now, limit, JSON.stringify(permitted)]);
         await client.query('COMMIT');
         return result.rows;
@@ -46,4 +46,78 @@ async function claimOnce(db, now, limit) {
     } finally { client.release(); }
 }
 
-module.exports = { claimDueScheduledChatMessages };
+const SCHEDULED_TEXT_MAX_LENGTH = 4000;
+const SCHEDULED_TIME_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+const SCHEDULED_ERRORS = Object.freeze({
+    content_invalid: { status: 400, error: 'Текст повідомлення обовʼязковий' },
+    content_too_long: { status: 400, error: `Повідомлення задовге: не більше ${SCHEDULED_TEXT_MAX_LENGTH} символів` },
+    schedule_time_invalid: { status: 400, error: 'Некоректний час надсилання' },
+    schedule_time_past: { status: 400, error: 'Оберіть майбутній час за київським часом' },
+    scheduled_not_found: { status: 404, error: 'Заплановане повідомлення не знайдено або вже скасовано' },
+    already_sent: { status: 409, error: 'Повідомлення вже надіслано' }
+});
+
+function scheduledError(code) {
+    const { status, error } = SCHEDULED_ERRORS[code];
+    return Object.assign(new Error(error), { scheduledCode: code, statusCode: status });
+}
+
+/** Returns trimmed text a person can send later, under the limits of a normal send. */
+function parseScheduledContent(value) {
+    const text = typeof value === 'string' ? value.trim() : '';
+    if (!text) throw scheduledError('content_invalid');
+    if (text.length > SCHEDULED_TEXT_MAX_LENGTH) throw scheduledError('content_too_long');
+    return text;
+}
+
+/**
+ * Returns the ISO instant of a future send time. The zone is required, so server and
+ * database zones can never shift it, and impossible dates (30 February) are refused.
+ */
+function parseScheduledTime(value, now = Date.now()) {
+    const match = typeof value === 'string' ? SCHEDULED_TIME_PATTERN.exec(value) : null;
+    const time = match ? Date.parse(value) : NaN;
+    if (!Number.isFinite(time)) throw scheduledError('schedule_time_invalid');
+    const [year, month, day] = match.slice(1, 4).map(Number);
+    const calendar = new Date(Date.UTC(year, month - 1, day));
+    if (year < 2000 || calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day) {
+        throw scheduledError('schedule_time_invalid');
+    }
+    if (time <= now) throw scheduledError('schedule_time_past');
+    return new Date(time).toISOString();
+}
+
+function mapScheduledRow(row) {
+    return { id: row.id, channelId: row.channel_id, content: row.content, scheduledAt: row.scheduled_at };
+}
+
+// One conditional UPDATE decides between the author and claimDueScheduledChatMessages().
+// Both lock the same row: whoever commits first wins, and the loser sees zero rows.
+async function changePending(db, messageId, userId, set, params) {
+    const changed = await db.query(`UPDATE chat_messages SET ${set}
+        WHERE id = $1 AND user_id = $2 AND is_scheduled IS TRUE AND deleted_at IS NULL
+        RETURNING id, channel_id, content, scheduled_at`, [messageId, userId, ...params]);
+    if (changed.rows[0]) return mapScheduledRow(changed.rows[0]);
+    const current = await db.query(`SELECT is_scheduled, deleted_at FROM chat_messages
+        WHERE id = $1 AND user_id = $2 AND scheduled_at IS NOT NULL`, [messageId, userId]);
+    const row = current.rows[0];
+    throw scheduledError(row && row.is_scheduled !== true && !row.deleted_at ? 'already_sent' : 'scheduled_not_found');
+}
+
+function rescheduleScheduledChatMessage(db, { messageId, userId, scheduledAt }) {
+    return changePending(db, messageId, userId, 'scheduled_at = $3', [scheduledAt]);
+}
+
+function cancelScheduledChatMessage(db, { messageId, userId }) {
+    return changePending(db, messageId, userId, 'deleted_at = NOW()', []);
+}
+
+module.exports = {
+    claimDueScheduledChatMessages,
+    parseScheduledContent,
+    parseScheduledTime,
+    rescheduleScheduledChatMessage,
+    cancelScheduledChatMessage,
+    mapScheduledRow
+};

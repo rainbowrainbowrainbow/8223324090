@@ -97,6 +97,104 @@ test('actual authenticated Park Chat enforces channels, recipients, files and bo
             assert.equal(new Set(batches.flat().map(row => row.seq)).size, 2);
         });
 
+        await t.test('the author lists, moves and cancels a scheduled message; a retry stores one copy', async () => {
+            const at = minutes => new Date(Date.now() + minutes * 60000).toISOString();
+            const schedule = (actor, body) => api(actor, 'POST', `${prefix}/channels/${privateChannel}/schedule`, body);
+            const listed = async actor => (await api(actor, 'GET', `${prefix}/scheduled?channelId=${privateChannel}`)).data;
+            for (const [body, code] of [
+                [{ content: '  ', scheduledAt: at(5) }, 'content_invalid'],
+                [{ content: 'x'.repeat(4001), scheduledAt: at(5) }, 'content_too_long'],
+                [{ content: 'Synthetic', scheduledAt: 'tomorrow' }, 'schedule_time_invalid'],
+                [{ content: 'Synthetic', scheduledAt: '2099-02-30T10:00:00Z' }, 'schedule_time_invalid'],
+                [{ content: 'Synthetic', scheduledAt: at(-1) }, 'schedule_time_past']
+            ]) {
+                const refused = await schedule(a, body);
+                assert.equal(refused.status, 400, JSON.stringify(refused.data));
+                assert.equal(refused.data.code, code);
+            }
+            assert.equal((await schedule(b, { content: 'Synthetic', scheduledAt: at(5) })).status, 403, 'a non-member cannot schedule');
+
+            const body = { content: 'SYNTHETIC_SCHEDULED_RETRY', scheduledAt: at(30), clientMessageId: 'sched-race-' + f.suffix };
+            const tries = await Promise.all([schedule(a, body), schedule(a, body), schedule(a, body)]);
+            assert.deepEqual(tries.map(r => r.status).sort(), [200, 200, 201], JSON.stringify(tries.map(r => r.data)));
+            assert.equal(new Set(tries.map(r => r.data.id)).size, 1);
+            const id = tries[0].data.id;
+
+            assert.deepEqual((await listed(a)).map(row => [row.id, row.content]), [[id, body.content]]);
+            assert.deepEqual(await listed(root), [], 'nobody else sees a waiting message, not even the channel owner');
+            assert.equal((await api(root, 'PATCH', `${prefix}/scheduled/${id}`, { scheduledAt: at(5) })).status, 404);
+            assert.equal((await api(root, 'DELETE', `${prefix}/scheduled/${id}`)).status, 404);
+
+            const moved = at(90);
+            const patched = await api(a, 'PATCH', `${prefix}/scheduled/${id}`, { scheduledAt: moved });
+            assert.equal(patched.status, 200, JSON.stringify(patched.data));
+            assert.equal(new Date((await listed(a))[0].scheduledAt).toISOString(), moved);
+            assert.equal((await api(a, 'PATCH', `${prefix}/scheduled/${id}`, { scheduledAt: at(-1) })).data.code, 'schedule_time_past');
+
+            assert.equal((await api(a, 'DELETE', `${prefix}/scheduled/${id}`)).status, 200);
+            assert.deepEqual(await listed(a), []);
+            assert.equal((await api(a, 'DELETE', `${prefix}/scheduled/${id}`)).data.code, 'scheduled_not_found');
+            const { claimDueScheduledChatMessages } = require('../../services/chatScheduledAccess');
+            assert.deepEqual(await claimDueScheduledChatMessages(db, at(600), 20), [], 'a cancelled message is never sent');
+            assert.equal((await schedule(a, body)).data.state, 'cancelled', 'a late retry does not bring it back');
+        });
+
+        await t.test('cancel or move against publication has exactly one winner, and a sent message is new and unread', async () => {
+            const { claimDueScheduledChatMessages, cancelScheduledChatMessage, rescheduleScheduledChatMessage } = require('../../services/chatScheduledAccess');
+            const queueDue = async () => (await db.query(`INSERT INTO chat_messages
+                (channel_id, user_id, seq, content, is_scheduled, scheduled_at, created_at)
+                VALUES ($1, $2, next_chat_seq($1), 'SYNTHETIC_RACE', true, NOW() - INTERVAL '1 minute', NOW() - INTERVAL '2 days') RETURNING id`,
+            [privateChannel, a.id])).rows[0].id;
+            const now = () => new Date().toISOString();
+            const later = new Date(Date.now() + 3600000).toISOString();
+            const changes = [
+                id => cancelScheduledChatMessage(db, { messageId: id, userId: a.id }),
+                id => rescheduleScheduledChatMessage(db, { messageId: id, userId: a.id, scheduledAt: later })
+            ];
+            for (let round = 0; round < 12; round++) {
+                const id = await queueDue();
+                const change = () => changes[round % 2](id).then(() => 'changed', err => err.scheduledCode || Promise.reject(err));
+                // Every third round gives the author a late start, so both orders can happen.
+                const [outcome, sent] = await Promise.all([
+                    round % 3 ? change() : new Promise(resolve => setTimeout(resolve, 15)).then(change),
+                    claimDueScheduledChatMessages(db, now(), 20).then(rows => rows.some(row => row.id === id))
+                ]);
+                const { rows: [row] } = await db.query('SELECT is_scheduled, deleted_at FROM chat_messages WHERE id = $1', [id]);
+                assert.equal(outcome, sent ? 'already_sent' : 'changed', `round ${round}`);
+                assert.equal(row.is_scheduled, !sent);
+                assert.equal(Boolean(row.deleted_at), !sent && round % 2 === 0);
+            }
+
+            // Deterministic loss: the publication holds the row while the author presses «Скасувати».
+            const heldId = await queueDue();
+            const holder = await db.connect();
+            try {
+                await holder.query('BEGIN');
+                await holder.query('UPDATE chat_messages SET is_scheduled = false WHERE id = $1', [heldId]);
+                const pending = cancelScheduledChatMessage(db, { messageId: heldId, userId: a.id }).catch(err => err.scheduledCode);
+                await new Promise(resolve => setTimeout(resolve, 100));
+                await holder.query('COMMIT');
+                assert.equal(await pending, 'already_sent');
+            } finally { holder.release(); }
+            const tooLate = await api(a, 'DELETE', `${prefix}/scheduled/${heldId}`);
+            assert.deepEqual([tooLate.status, tooLate.data.code], [409, 'already_sent']);
+            assert.equal((await db.query('SELECT deleted_at FROM chat_messages WHERE id = $1', [heldId])).rows[0].deleted_at, null);
+
+            const unread = async () => Number((await api(root, 'GET', prefix + '/channels')).data.find(row => row.id === privateChannel).unreadCount);
+            const waiting = await queueDue();
+            const newer = await insertMessage(privateChannel, a.id, 'Synthetic newer message');
+            const { rows: [top] } = await db.query('SELECT seq FROM chat_messages WHERE id = $1', [newer]);
+            await db.query('UPDATE chat_channel_members SET last_read_seq = $3 WHERE channel_id = $1 AND user_id = $2', [privateChannel, root.id, top.seq]);
+            assert.equal(await unread(), 0, 'a waiting message is not unread');
+            const [published] = (await claimDueScheduledChatMessages(db, now(), 20)).filter(row => row.id === waiting);
+            assert.ok(Number(published.seq) > Number(top.seq));
+            assert.equal(await unread(), 1, 'the recipient who had read everything sees it as unread');
+            const { rows: [age] } = await db.query("SELECT created_at > NOW() - INTERVAL '1 minute' AS fresh FROM chat_messages WHERE id = $1", [waiting]);
+            assert.equal(age.fresh, true, 'it shows the time it was sent, not the time it was written');
+            // Later subtests expect no scheduled leftovers from the move rounds above.
+            await db.query('DELETE FROM chat_messages WHERE channel_id = $1 AND user_id = $2 AND is_scheduled IS TRUE', [privateChannel, a.id]);
+        });
+
         await t.test('a retried text or file reaches the recipient exactly once, also when retries run at the same time', async () => {
             const parent = await insertMessage(privateChannel, root.id, 'Synthetic question');
             const copies = async key => (await db.query('SELECT id, reply_to FROM chat_messages WHERE client_message_id = $1', [key])).rows;

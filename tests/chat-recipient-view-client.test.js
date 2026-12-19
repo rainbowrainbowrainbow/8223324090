@@ -498,6 +498,56 @@ describe('message menu and reactions window', () => {
         assert.equal(chat.bubble(2).querySelector('.chat-msg-actions'), null, 'also right after a live deletion');
     });
 
+    const menuOf = (chat, id) => {
+        chat.bubble(id).querySelector('.chat-bubble-content').dispatchEvent(new chat.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+        return [...chat.doc.querySelectorAll('#chatContextMenu [data-action]')].filter((item) => item.style.display !== 'none').map((item) => item.dataset.action);
+    };
+    const canUnpin = (chat) => [...chat.doc.querySelectorAll('.chat-pinned-item')].map((item) => [item.dataset.messageId, !!item.querySelector('[data-pinned-unpin]')]);
+
+    for (const [name, extra, moderates, others] of [
+        ['a channel: only the author', {}, false, false],
+        ['a channel, moderator: any message', {}, true, true],
+        ['a direct chat: both people', { isDm: true, type: 'direct' }, false, true]
+    ]) {
+        it('pinning and unpinning in ' + name, async () => {
+            const chat = loadChat();
+            chat.window.canAccess = (action) => moderates && action === 'chat.messages.moderate';
+            const list = [message(1, 1), message(2, 2, { userId: ME })];
+            chat.route('GET', /\/pinned/, () => [200, list]);
+            await openChannel(chat, channel(7, extra), list);
+            assert.equal(menuOf(chat, 1).includes('pin'), others);
+            assert.equal(menuOf(chat, 2).includes('pin'), true);
+            chat.$('#chatPinBtn').click();
+            await chat.flush();
+            assert.deepEqual(canUnpin(chat), [['1', others], ['2', true]]);
+        });
+    }
+
+    it('a forwarded message cannot be edited, an ordinary own one can', async () => {
+        const chat = loadChat();
+        await openChannel(chat, channel(7), [
+            message(1, 1, { userId: ME }),
+            message(2, 2, { userId: ME, metadata: { forwarded: { fromChannelName: 'Канал', fromUsername: 'Colleague' } } })
+        ]);
+        assert.equal(menuOf(chat, 1).includes('edit'), true);
+        assert.equal(menuOf(chat, 2).includes('edit'), false);
+        assert.equal(menuOf(chat, 2).includes('delete'), true);
+    });
+
+    it('a person blocked in this chat cannot edit; a block elsewhere or of someone else does not count', async () => {
+        const inAnHour = new Date(Date.now() + 3600000).toISOString();
+        const editable = async (mutes) => {
+            const chat = loadChat();
+            chat.route('GET', /\/api\/guardian\/mutes\/active/, () => [200, mutes]);
+            await openChannel(chat, channel(7), [message(1, 1, { userId: ME })]);
+            const actions = menuOf(chat, 1);
+            assert.ok(actions.includes('delete'));
+            return actions.includes('edit');
+        };
+        assert.equal(await editable([{ userId: ME, channelId: 7, mutedUntil: inAnHour }]), false);
+        assert.equal(await editable([{ userId: ME, channelId: 8, mutedUntil: inAnHour }, { userId: OTHER, channelId: 7, mutedUntil: inAnHour }]), true);
+    });
+
     it('the reactions window starts no closing timer and closes on a click outside', async () => {
         const chat = loadChat();
         await openChannel(chat, channel(7), [message(1, 1)]);

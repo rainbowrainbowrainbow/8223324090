@@ -115,13 +115,16 @@ describe('ChatUiHelpers: message menu rules', () => {
     const other = { isOwn: false };
     const rows = [
         ['own, channel', own, channel, 'copy reply edit pin react thread forward readers bookmark remind create-task delete'],
-        ['another person, channel', other, channel, 'copy reply pin react profile dm thread forward bookmark remind create-task'],
+        ['another person, channel', other, channel, 'copy reply react profile dm thread forward bookmark remind create-task'],
         ['own, channel, moderator', own, moderated, 'copy reply edit pin react thread forward readers bookmark remind mark-important create-task delete'],
         ['another person, channel, moderator: no «Хто прочитав»', other, moderated, 'copy reply pin react profile dm thread forward bookmark remind mark-important create-task delete'],
         ['own, direct chat', own, dm, 'copy reply edit pin react forward bookmark remind create-task delete'],
         ['another person, direct chat', other, dm, 'copy reply pin react profile forward bookmark remind create-task'],
         ['another person, direct chat, moderator', other, { isDm: true, canModerate: true }, 'copy reply pin react profile forward bookmark remind create-task'],
         ['direct chat, thread that exists', { isOwn: false, hasThread: true }, dm, 'copy reply pin react profile thread forward bookmark remind create-task'],
+        ['own, blocked from writing: no edit, deletion stays', own, { isDm: false, writeBlocked: true }, 'copy reply pin react thread forward readers bookmark remind create-task delete'],
+        ['own forwarded message', { isOwn: true, isForwarded: true }, channel, 'copy reply pin react thread forward readers bookmark remind create-task delete'],
+        ['own forwarded message, direct chat, moderator', { isOwn: true, isForwarded: true }, { isDm: true, canModerate: true }, 'copy reply pin react forward bookmark remind create-task delete'],
         ['own sticker', { kind: 'sticker', isOwn: true }, channel, 'reply forward delete'],
         ['own GIF, direct chat', { kind: 'gif', isOwn: true }, dm, 'reply forward delete'],
         ['sticker of another person', { kind: 'sticker' }, channel, 'reply forward'],

@@ -2655,6 +2655,7 @@
     }
 
     function _pinnedListHtml(pinned) {
+        var chat = _messageMenuChat();
         var html = '<ul class="chat-pinned-list" role="list">';
         pinned.forEach(function (msg) {
             var time = _chatDateText(msg.createdAt, { day: 'numeric', month: 'short' });
@@ -2663,7 +2664,8 @@
                     '<span class="chat-pinned-author">' + _esc(msg.displayName || msg.username || '') + ' <span class="chat-pinned-date">' + _esc(time) + '</span></span>' +
                     '<span class="chat-pinned-text">' + _esc(_pinnedItemText(msg)) + '</span>' +
                 '</button>' +
-                '<button type="button" class="chat-pinned-unpin" data-pinned-unpin aria-label="Відкріпити повідомлення">Відкріпити</button>' +
+                (ChatUiHelpers.canPinMessage(String(msg.userId) === String(_currentUserId), chat)
+                    ? '<button type="button" class="chat-pinned-unpin" data-pinned-unpin aria-label="Відкріпити повідомлення">Відкріпити</button>' : '') +
             '</li>';
         });
         return html + '</ul>';
@@ -2929,6 +2931,16 @@
         }, true);
     })();
 
+    // What the open chat allows this person, for the message menu and the pinned list.
+    function _messageMenuChat() {
+        var channel = _currentChannel || {};
+        return {
+            isDm: !!channel.isDm,
+            canModerate: typeof canAccess === 'function' && canAccess('chat.messages.moderate'),
+            writeBlocked: _ownMuteUntil[channel.id] > Date.now()
+        };
+    }
+
     function _openMessageContextMenu(msgEl, e) {
         if (!msgEl || !_currentChannel || !_contextMenu) return;
         var msgId = msgEl.dataset.messageId;
@@ -2940,11 +2952,9 @@
             kind: msgEl.classList.contains('media-sticker') ? 'sticker' : msgEl.classList.contains('media-gif') ? 'gif' : '',
             isOwn: isOwn,
             isDeleted: msgEl.classList.contains('is-deleted'),
+            isForwarded: msgEl.dataset.forwarded === '1',
             hasThread: hasThread
-        }, {
-            isDm: !!_currentChannel.isDm,
-            canModerate: typeof canAccess === 'function' && canAccess('chat.messages.moderate')
-        });
+        }, _messageMenuChat());
         if (!actions.length) { _contextMenu.style.display = 'none'; return; }
         _contextMsg = { id: msgId, isOwn: isOwn, el: msgEl, userId: msgUserId };
         _contextMenu.querySelectorAll('[data-action]').forEach(function (item) {
@@ -3618,6 +3628,9 @@
             if (_chatPanelState.active === 'pins') await _renderPinnedPanel();
         } catch (err) {
             console.error('[Chat] Pin error:', err);
+            if (typeof showNotification === 'function') {
+                showNotification(err && err.status === 403 ? err.message : 'Не вдалося змінити закріплення', 'error');
+            }
         }
     }
 
@@ -5028,6 +5041,7 @@
             el.dataset.hasFile = '1';
             el.dataset.fileName = String(msg.metadata.file.name || '');
         }
+        if (msg.metadata && msg.metadata.forwarded) el.dataset.forwarded = '1';
         var catalogMediaRef = msg.deletedAt ? null : _catalogMediaRef(msg);
         if (catalogMediaRef) { el.dataset.catalogMedia = catalogMediaRef.id; el.dataset.catalogKind = catalogMediaRef.kind; }
         if (_isMessagePinned(msg.id)) el.classList.add('is-pinned');
@@ -7714,6 +7728,7 @@
     }
 
     var _muteTimerInterval = null;
+    var _ownMuteUntil = {}; // channel id -> when this person may write there again (ms)
 
     /**
      * Check if current user has active mute and show overlay.
@@ -7723,6 +7738,11 @@
         if (!_currentChannel || !_currentUserId) return;
         try {
             var mutes = await _fetchJson('/api/guardian/mutes/active');
+            _ownMuteUntil = {};
+            (mutes || []).forEach(function (m) {
+                if (String(m.userId) !== _currentUserId) return;
+                _ownMuteUntil[m.channelId] = Math.max(_ownMuteUntil[m.channelId] || 0, new Date(m.mutedUntil).getTime());
+            });
             if (mutes && mutes.length > 0) {
                 var myMute = mutes.find(function (m) {
                     return String(m.userId) === _currentUserId && String(m.channelId) === String(_currentChannel.id);
@@ -7738,6 +7758,7 @@
     }
 
     function _onUserMuted(payload) {
+        if (String(payload.userId) === _currentUserId) _ownMuteUntil[payload.channelId] = new Date(payload.mutedUntil).getTime();
         if (!_currentChannel || payload.channelId !== _currentChannel.id) return;
         // If it's us who got muted, show countdown timer
         if (String(payload.userId) === _currentUserId) {

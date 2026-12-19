@@ -116,9 +116,15 @@
             .trim();
     }
 
+    /** Pin and unpin: both people in a direct chat; elsewhere moderators and the author. */
+    function canPinMessage(isOwn, chat) {
+        return !!(chat.isDm || isOwn || chat.canModerate);
+    }
+
     /**
      * The message menu as data: which actions one message offers, in menu order.
-     * `message` is {kind, isOwn, isDeleted, hasThread}, `chat` is {isDm, canModerate}.
+     * `message` is {kind, isOwn, isDeleted, isForwarded, hasThread},
+     * `chat` is {isDm, canModerate, writeBlocked}.
      * The server checks every action again; this list only decides what is shown.
      */
     function messageMenuActions(message, chat) {
@@ -133,8 +139,8 @@
         return [
             ['copy', true],
             ['reply', true],
-            ['edit', own],
-            ['pin', true],
+            ['edit', own && !message.isForwarded && !chat.writeBlocked],
+            ['pin', canPinMessage(own, chat)],
             ['react', true],
             ['profile', !own],
             ['dm', inChannel && !own],
@@ -159,6 +165,7 @@
         formatFileSize: formatFileSize,
         fileTypeLabel: fileTypeLabel,
         stripPlaceholders: stripPlaceholders,
+        canPinMessage: canPinMessage,
         messageMenuActions: messageMenuActions
     };
 }));

@@ -7,6 +7,8 @@
  * - Unresolved template placeholders ("| {label}") are removed at render time;
  *   stored rows are never rewritten.
  *
+ * - "@login" mentions: the server (services/chatService.js) uses the same parser.
+ *
  * No DOM access, so it runs under `node --test`.
  */
 (function (root, factory) {
@@ -116,8 +118,30 @@
             .trim();
     }
 
+    // The one rule for "@login", used by the server (who is notified) and the page (what is
+    // highlighted). Dots and hyphens belong to the login only between its letters, so the full
+    // stop or the dash that ends a sentence stays outside: "@test.manager." -> "test.manager".
+    var MENTION_RE = /\B@(\w+(?:[.-]\w+)*)/g;
+
+    /** Logins mentioned in a text, each once, in order. */
+    function mentionedLogins(text) {
+        var logins = [];
+        String(text == null ? '' : text).replace(MENTION_RE, function (match, login) {
+            if (logins.indexOf(login) === -1) logins.push(login);
+            return match;
+        });
+        return logins;
+    }
+
+    /** Wraps mentions for display. The argument must already be escaped HTML. */
+    function highlightMentions(safeHtml) {
+        return String(safeHtml).replace(MENTION_RE, '<span class="chat-mention">@$1</span>');
+    }
+
     return {
         KYIV_TZ: KYIV_TZ,
+        mentionedLogins: mentionedLogins,
+        highlightMentions: highlightMentions,
         kyivWallToDate: kyivWallToDate,
         dateToKyivWall: dateToKyivWall,
         kyivTomorrowAt: kyivTomorrowAt,

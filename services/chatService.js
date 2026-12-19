@@ -9,6 +9,7 @@ const {
     removeLegacyLocalChatFile,
     storeChatUploadBlob
 } = require('./chatUploadStorage');
+const { mentionedLogins } = require('../js/chat-ui-helpers');
 
 const log = createLogger('Chat');
 
@@ -395,12 +396,12 @@ async function requireLiveReply(client, channelId, replyTo) {
 
 /** Saves the @mentions of active channel members other than the author; returns their ids. */
 async function storeMentions(db, { messageId, channelId, userId, content }) {
-    const matches = content.match(/\B@(\w+)/g);
-    if (!matches) return [];
+    const logins = mentionedLogins(content);
+    if (!logins.length) return [];
     const usersResult = await db.query(
         `SELECT u.id, u.username FROM users u JOIN chat_channel_members member ON member.user_id = u.id
          WHERE u.username = ANY($1) AND member.channel_id = $2 AND u.is_active IS TRUE`,
-        [matches.map(m => m.slice(1)), channelId]
+        [logins, channelId]
     );
     const mentionedUserIds = [];
     for (const user of usersResult.rows) {

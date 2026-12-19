@@ -5358,7 +5358,7 @@
         safe = safe.replace(/\*(.+?)\*/g, '<em>$1</em>');
         safe = safe.replace(/~~(.+?)~~/g, '<del>$1</del>');
         safe = safe.replace(/(?:^|(?<=\n))&gt; ?(.+)/g, '<blockquote class="chat-blockquote">$1</blockquote>');
-        safe = safe.replace(/\B@(\w+)/g, '<span class="chat-mention">@$1</span>');
+        if (typeof ChatUiHelpers !== 'undefined') safe = ChatUiHelpers.highlightMentions(safe);
         safe = safe.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener" style="color:var(--primary-dark);text-decoration:underline">$1</a>');
         safe = safe.replace(/\n/g, '<br>');
         safe = safe.replace(/([\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{1F900}-\u{1F9FF}\u{1FA00}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{2702}-\u{27B0}\u{2764}\u{2728}\u{2705}\u{274C}\u{2B50}][\u{FE0F}\u{200D}]?)/gu, '<span class="chat-animated-emoji">$1</span>');
@@ -5533,7 +5533,7 @@
         safe = safe.replace(/&lt;ul&gt;/g, '<ul>').replace(/&lt;\/ul&gt;/g, '</ul>');
         safe = safe.replace(/&lt;em&gt;/g, '<em>').replace(/&lt;\/em&gt;/g, '</em>');
         // Format @mentions
-        safe = safe.replace(/\B@(\w+)/g, '<span class="chat-mention">@$1</span>');
+        if (typeof ChatUiHelpers !== 'undefined') safe = ChatUiHelpers.highlightMentions(safe);
         // Format URLs
         safe = safe.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener" style="color:var(--primary-dark);text-decoration:underline">$1</a>');
         // Newlines to <br>

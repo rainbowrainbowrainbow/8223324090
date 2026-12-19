@@ -315,7 +315,7 @@ describe('chat page wiring: switching chats never carries composer state', () =>
     it('gives a refused text back to the chat it was written in, not the open one', () => {
         const restore = functionBody(chatPage, '_restoreOutboxDraft');
         assert.match(restore, /_returnTextToChannel\(\{ id: entry\.channelId \}, otherText\)/);
-        assert.match(chatPage, /_returnTextToChannel\(editChannel, content\)/);
+        assert.match(chatPage, /_resumeFailedEdit\(editChannel, failedEdit, content, err\)/);
         assert.match(chatPage, /_returnTextToChannel\(sdChannel, content\)/);
     });
 

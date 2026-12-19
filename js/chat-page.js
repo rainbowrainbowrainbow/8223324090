@@ -232,6 +232,33 @@
         _composerStore.save(key, state);
     }
 
+    // A failed edit goes back into edit mode, so the next Enter saves the edit instead of posting
+    // a new message. A message that can no longer be edited only gives its text back.
+    function _resumeFailedEdit(channel, edit, content, err) {
+        var status = Number(err && err.status || 0);
+        if (!channel || status === 403 || status === 404) return _returnTextToChannel(channel, content);
+        if (_currentChannel && String(_currentChannel.id) === String(channel.id)) {
+            var input = document.getElementById('chatInput');
+            // Another edit was started meanwhile: do not replace it.
+            if (!input || _editingMsg) return _returnTextToChannel(channel, content);
+            _preEditText = input.value;
+            _editingMsg = { id: edit.id, el: null, channelId: channel.id, previewText: edit.previewText || '' };
+            _composerBindEditElement();
+            _composerShowEdit(_editingMsg);
+            input.value = content;
+            _autoGrow(input);
+            _composerSaveSoon();
+            return;
+        }
+        var key = _composerKey(channel);
+        var state = _composerStore.load(key);
+        if (state.edit) return _returnTextToChannel(channel, content);
+        state.preEditText = state.text || '';
+        state.edit = { id: edit.id, channelId: channel.id, previewText: edit.previewText || '' };
+        state.text = content;
+        _composerStore.save(key, state);
+    }
+
     function _sameReply(a, b) {
         return !!a && !!b && String(a.id) === String(b.id);
     }
@@ -4233,6 +4260,8 @@
                     return _outboxReady;
                 },
                 sendMessage: _sendMessage,
+                startEdit: function (msg) { _contextMsg = msg; _startEdit(); },
+                cancelEdit: _cancelEdit,
                 uploadFile: _uploadFile,
                 retry: _retryOutboxEntry,
                 drain: _drainOutbox,
@@ -5629,6 +5658,7 @@
 
         // Handle edit mode
         if (_editingMsg) {
+            var failedEdit = _editingMsg;
             var editId = _editingMsg.id;
             var editEl = _editingMsg.el;
             var editChannel = _currentChannel;
@@ -5653,7 +5683,7 @@
                 }
             } catch (err) {
                 console.error('[Chat] Edit error:', err);
-                _returnTextToChannel(editChannel, content);
+                _resumeFailedEdit(editChannel, failedEdit, content, err);
                 if (typeof showNotification === 'function') showNotification(err.message && err.status ? err.message : 'Зміну не збережено. Текст лишився в полі.', 'error');
             }
             return;

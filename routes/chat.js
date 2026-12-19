@@ -587,7 +587,7 @@ router.get('/channels/:id/messages', async (req, res) => {
         const before = req.query.before ? parseInt(req.query.before, 10) : undefined;
         const limit = Math.min(parseInt(req.query.limit, 10) || 50, 200);
 
-        const messages = await chat.getChannelMessages(channelId, userId, { before, limit });
+        const messages = await chat.getChannelMessages(channelId, userId, { before, limit, feedOnly: true });
         res.json(messages);
     } catch (err) {
         log.error('Error fetching messages', err);
@@ -1898,8 +1898,8 @@ router.post('/messages/:id/thread', async (req, res) => {
             `, [channelId, userId, seq, content, rootMessageId, clientKey]);
 
             // Update reply count on root message
-            await client.query(
-                'UPDATE chat_messages SET thread_reply_count = COALESCE(thread_reply_count, 0) + 1 WHERE id = $1',
+            const rootCount = await client.query(
+                'UPDATE chat_messages SET thread_reply_count = COALESCE(thread_reply_count, 0) + 1 WHERE id = $1 RETURNING thread_reply_count',
                 [rootMessageId]
             );
 
@@ -1921,6 +1921,7 @@ router.post('/messages/:id/thread', async (req, res) => {
             broadcastToChannel(channelId, 'chat:thread-reply', {
                 channelId,
                 rootMessageId,
+                threadReplyCount: rootCount?.rows?.[0]?.thread_reply_count,
                 message
             });
 

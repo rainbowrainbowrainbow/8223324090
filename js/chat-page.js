@@ -2811,7 +2811,8 @@
         var html = '<ul class="chat-pinned-list" role="list">';
         pinned.forEach(function (msg) {
             var time = _chatDateText(msg.createdAt, { day: 'numeric', month: 'short' });
-            html += '<li class="chat-pinned-item" data-message-id="' + _esc(String(msg.id)) + '" data-seq="' + _esc(String(msg.seq || '')) + '">' +
+            html += '<li class="chat-pinned-item" data-message-id="' + _esc(String(msg.id)) + '" data-seq="' + _esc(String(msg.seq || '')) + '"' +
+                (msg.threadRootId ? ' data-thread-root="' + _esc(String(msg.threadRootId)) + '"' : '') + '>' +
                 '<button type="button" class="chat-pinned-jump" data-pinned-jump aria-label="Перейти до повідомлення">' +
                     '<span class="chat-pinned-author">' + _esc(msg.displayName || msg.username || '') + ' <span class="chat-pinned-date">' + _esc(time) + '</span></span>' +
                     '<span class="chat-pinned-text">' + _esc(_pinnedItemText(msg)) + '</span>' +
@@ -2849,6 +2850,11 @@
                 return;
             }
             if (e.target.closest('[data-pinned-jump]')) {
+                if (item.dataset.threadRoot) {
+                    // A pinned reply is read in its thread, which takes the place of this panel.
+                    await _openSearchHit({ id: id, channelId: _currentChannel.id, threadRootId: item.dataset.threadRoot });
+                    return;
+                }
                 var ok = await _jumpToMessage(id, parseInt(item.dataset.seq, 10) || 0);
                 if (!ok && typeof showNotification === 'function') showNotification('Повідомлення не знайдено в історії', 'error');
                 // On a phone the panel covers the chat: close it so the jump is visible.
@@ -4438,7 +4444,8 @@
             feed: Object.freeze({
                 init: _init,
                 loadChannels: _loadChannels,
-                rememberPendingOpen: _rememberPendingDialogOpen
+                rememberPendingOpen: _rememberPendingDialogOpen,
+                pinnedListHtml: _pinnedListHtml
             })
         });
     } else {
@@ -5041,10 +5048,16 @@
     // MESSAGES RENDERING
     // ==========================================
 
+    // A reply in a thread lives in its thread; the feed shows only «N відповідей» under the root.
+    function _isFeedMessage(msg) {
+        return !(msg && msg.threadRootId);
+    }
+
     function _renderMessages(messages) {
         var container = document.getElementById('chatMessages');
         if (!container) return;
         container.innerHTML = '';
+        messages = messages.filter(_isFeedMessage);
 
         if (messages.length === 0) {
             container.innerHTML = _renderStateCard({
@@ -6048,7 +6061,7 @@
 
     function _appendMessage(msg) {
         var container = document.getElementById('chatMessages');
-        if (!container) return;
+        if (!container || !_isFeedMessage(msg)) return;
         // Remove empty state
         var empty = container.querySelector('.chat-empty');
         if (empty) empty.remove();
@@ -7737,8 +7750,11 @@
         if (!_currentChannel || String(payload.channelId) !== String(_currentChannel.id)) return;
         var rootEl = _bubbleById(payload.rootMessageId);
         var badge = rootEl && rootEl.querySelector('.chat-thread-badge');
-        _setThreadCount(payload.rootMessageId, (badge ? Number(badge.dataset.count) || 0 : 0) + 1);
+        _setThreadCount(payload.rootMessageId, payload.threadReplyCount != null
+            ? Number(payload.threadReplyCount)
+            : (badge ? Number(badge.dataset.count) || 0 : 0) + 1);
         if (String(_currentThreadId) === String(payload.rootMessageId)) _appendThreadMessage(payload.message);
+        if (payload.message && String(payload.message.userId) !== String(_currentUserId)) _readUpTo(payload.channelId, payload.message.seq);
     }
 
     function _onLinkPreview(payload) {
@@ -8043,7 +8059,7 @@
             var lastUserId = null;
             var lastCreatedAt = null;
             var frag = document.createDocumentFragment();
-            messages.forEach(function (msg) {
+            messages.filter(_isFeedMessage).forEach(function (msg) {
                 var msgDate = _chatDayKey(msg.createdAt);
                 if (msgDate !== lastDate) {
                     lastDate = msgDate;
@@ -8227,7 +8243,11 @@
             if (!cursor) cursor = res.cursor || null;
             (res.changed || []).forEach(_applyChangedMessage);
             var fresh = Array.isArray(res.messages) ? res.messages : [];
-            fresh.forEach(function (msg) { _appendMessage(msg); });
+            fresh.forEach(function (msg) {
+                if (_isFeedMessage(msg)) _appendMessage(msg);
+                else if (String(_currentThreadId) === String(msg.threadRootId)) _appendThreadMessage(msg);
+            });
+            (res.threads || []).forEach(function (thread) { _setThreadCount(thread.rootId, Number(thread.count)); });
             if (fresh.length) {
                 afterSeq = Math.max(afterSeq, Number(fresh[fresh.length - 1].seq) || 0);
                 _readUpTo(channel.id, afterSeq);

@@ -164,11 +164,13 @@ async function getChannels(userId, allowedChannelIds = null) {
 }
 
 /**
- * Get paginated messages for a channel.
+ * Get paginated messages for a channel. `feedOnly` leaves replies in threads out: the
+ * feed shows them as a counter under their root message, the thread itself as text.
  */
-async function getChannelMessages(channelId, userId, { before, limit = 50 } = {}) {
+async function getChannelMessages(channelId, userId, { before, limit = 50, feedOnly = false } = {}) {
     const params = [channelId, Math.min(limit, 100)];
     let whereClause = 'cm.channel_id = $1 AND cm.is_scheduled IS DISTINCT FROM TRUE';
+    if (feedOnly) whereClause += ' AND cm.thread_root_id IS NULL';
     if (before) {
         whereClause += ' AND cm.seq < $3';
         params.push(before);
@@ -241,7 +243,8 @@ const MESSAGE_SELECT = `
 
 /**
  * New messages after `afterSeq` plus recent messages edited or deleted since `since`.
- * Returns { messages, changed, cursor, hasMore }; pass `cursor` back as `since`.
+ * Returns { messages, changed, threads, cursor, hasMore }; pass `cursor` back as `since`.
+ * Replies in threads are included: `threads` carries the reply counters they changed.
  */
 async function getChannelChanges(channelId, { afterSeq = 0, since = null, limit = 200 } = {}) {
     const safeAfter = Math.max(0, Number.parseInt(afterSeq, 10) || 0);
@@ -255,6 +258,7 @@ async function getChannelChanges(channelId, { afterSeq = 0, since = null, limit 
         LIMIT $3`, [channelId, safeAfter, safeLimit + 1]);
     const hasMore = fresh.rows.length > safeLimit;
     const messages = fresh.rows.slice(0, safeLimit).map(mapChangedRow);
+    const threadRoots = fresh.rows.slice(0, safeLimit).map(row => row.thread_root_id);
 
     let changed = [];
     const sinceCursor = parseChangesCursor(since);
@@ -268,8 +272,16 @@ async function getChannelChanges(channelId, { afterSeq = 0, since = null, limit 
             ORDER BY cm.seq ASC
             LIMIT 500`, [channelId, safeAfter, sinceCursor]);
         changed = result.rows.map(mapChangedRow);
+        threadRoots.push(...result.rows.map(row => row.thread_root_id));
     }
-    return { messages, changed, cursor, hasMore };
+    const rootIds = [...new Set(threadRoots.filter(Boolean))];
+    let threads = [];
+    if (rootIds.length) {
+        const counts = await pool.query(
+            'SELECT id, thread_reply_count FROM chat_messages WHERE channel_id = $1 AND id = ANY($2)', [channelId, rootIds]);
+        threads = counts.rows.map(row => ({ rootId: row.id, count: row.thread_reply_count || 0 }));
+    }
+    return { messages, changed, threads, cursor, hasMore };
 }
 
 /**
@@ -628,12 +640,21 @@ async function sendFileMessageWithUpload(channelId, userId, content, contentType
 }
 
 /**
- * Mark channel as read up to a sequence number.
+ * Mark channel as read up to a sequence number. Replies in threads that follow it before the
+ * next feed message are read with it: the feed shows them only as a counter, so without this
+ * they would stay unread for good.
  */
 async function markAsRead(channelId, userId, seq) {
     // Returns the position before and after the update, so callers can tell which messages were newly read.
     const result = await pool.query(
-        `UPDATE chat_channel_members m SET last_read_seq = GREATEST(m.last_read_seq, $1)
+        `UPDATE chat_channel_members m SET last_read_seq = GREATEST(m.last_read_seq, $1, (
+            SELECT MAX(reply.seq) FROM chat_messages reply
+            WHERE reply.channel_id = $2 AND reply.seq > $1 AND reply.thread_root_id IS NOT NULL
+              AND NOT EXISTS (
+                SELECT 1 FROM chat_messages feed
+                WHERE feed.channel_id = $2 AND feed.seq > $1 AND feed.seq < reply.seq
+                  AND feed.thread_root_id IS NULL AND feed.is_scheduled IS DISTINCT FROM TRUE
+              )))
          FROM (SELECT last_read_seq FROM chat_channel_members WHERE channel_id = $2 AND user_id = $3 FOR UPDATE) old
          WHERE m.channel_id = $2 AND m.user_id = $3
          RETURNING COALESCE(old.last_read_seq, 0) AS prev_seq, m.last_read_seq AS new_seq`,

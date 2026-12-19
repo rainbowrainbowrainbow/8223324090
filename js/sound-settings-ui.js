@@ -29,6 +29,11 @@
         { id: 'tasks', label: 'Задачі' },
         { id: 'reminders', label: 'Нагадування' }
     ];
+    // Two separate switches: chat sounds, and everything else (tasks and reminders).
+    var SOUND_GROUPS = [
+        { id: 'chat', label: 'Звуки чату', hint: 'Повідомлення, згадки й помилки надсилання' },
+        { id: 'other', label: 'Інші звуки CRM', hint: 'Задачі та нагадування' }
+    ];
     var CHANNEL_MODES = [
         { id: 'all', label: 'Усі повідомлення' },
         { id: 'mentions', label: 'Лише згадки' },
@@ -42,6 +47,12 @@
     }
     function pct(v) { return Math.round(Math.max(0, Math.min(1, Number(v) || 0)) * 100); }
 
+    function switchGroup(group) { return group === 'chat' ? 'chat' : 'other'; }
+    function canOpenChatSettings() {
+        if (global.CrmChatApp && global.CrmChatApp.active) return false;
+        try { return typeof global.canAccessPage === 'function' && !!global.canAccessPage('/chat-settings'); } catch (err) { return false; }
+    }
+
     function engine() { return global.SoundEngine && global.SoundEngine.getPrefs ? global.SoundEngine : null; }
 
     function render(prefs) {
@@ -49,13 +60,17 @@
             return '<option value="' + t.id + '"' + (prefs.theme === t.id ? ' selected' : '') + '>' + t.label + '</option>';
         }).join('');
         var volumeRows = VOLUME_GROUPS.map(function (g) {
-            return '<label class="snd-row"><span>' + g.label + '</span>'
+            return '<label class="snd-row" data-snd-needs="' + switchGroup(g.id) + '"><span>' + g.label + '</span>'
                 + '<input type="range" min="0" max="100" step="5" value="' + pct(prefs.volumes[g.id]) + '" data-snd-volume="' + g.id + '" aria-label="Гучність: ' + g.label + '">'
                 + '<output>' + pct(prefs.volumes[g.id]) + '%</output></label>';
         }).join('');
+        var groupRows = SOUND_GROUPS.map(function (g) {
+            return '<label class="snd-switch" data-snd-needs="master"><input type="checkbox" data-snd-group="' + g.id + '"' + (prefs.groups[g.id] ? ' checked' : '') + '>'
+                + '<span class="snd-switch-track" aria-hidden="true"></span><span class="snd-sound-text"><b>' + g.label + '</b><small>' + g.hint + '</small></span></label>';
+        }).join('');
         var soundRows = SOUNDS.map(function (s) {
             var id = 'snd-kind-' + s.kind;
-            return '<li class="snd-sound">'
+            return '<li class="snd-sound" data-snd-needs="' + switchGroup(s.group) + '">'
                 + '<label class="snd-switch"><input type="checkbox" id="' + id + '" data-snd-kind="' + s.kind + '"' + (prefs.kinds[s.kind] ? ' checked' : '') + '>'
                 + '<span class="snd-switch-track" aria-hidden="true"></span>'
                 + '<span class="snd-sound-text"><b>' + esc(s.label) + '</b><small>' + esc(s.hint) + '</small></span></label>'
@@ -68,10 +83,19 @@
             + '<div class="snd-block">'
             + '<label class="snd-switch snd-master"><input type="checkbox" data-snd-master' + (prefs.enabled ? ' checked' : '') + '>'
             + '<span class="snd-switch-track" aria-hidden="true"></span><span class="snd-sound-text"><b>Звуки увімкнено</b><small>Головний вимикач усіх звуків CRM</small></span></label>'
-            + '<label class="snd-row"><span>Гучність</span><input type="range" min="0" max="100" step="5" value="' + pct(prefs.volume) + '" data-snd-volume="master" aria-label="Загальна гучність">'
+            + '<p class="snd-state" data-snd-state role="status" hidden></p>'
+            + groupRows
+            + '<label class="snd-row" data-snd-needs="master"><span>Гучність</span><input type="range" min="0" max="100" step="5" value="' + pct(prefs.volume) + '" data-snd-volume="master" aria-label="Загальна гучність">'
             + '<output>' + pct(prefs.volume) + '%</output></label>'
-            + '<label class="snd-row"><span>Тема</span><select data-snd-theme aria-label="Тема звуків">' + themeOptions + '</select></label>'
+            + '<label class="snd-row" data-snd-needs="master"><span>Тема</span><select data-snd-theme aria-label="Тема звуків">' + themeOptions + '</select></label>'
+            + '<div class="snd-actions" data-snd-needs="master"><button type="button" class="snd-preview" data-snd-preview="message-dm">▶ Прослухати</button></div>'
             + '</div>'
+            + '<div class="snd-block"><h4>Сповіщення на телефоні</h4>'
+            + '<p class="snd-note">Коли CRM закрита, звук і вигляд сповіщення задає сам телефон, а не CRM. Гучність вище діє лише для відкритої CRM.</p>'
+            + '<div class="snd-actions">'
+            + '<button type="button" class="snd-preview" data-snd-push-check>Перевірити сповіщення</button>'
+            + (canOpenChatSettings() ? '<a class="snd-preview snd-link" href="/chat-settings">Налаштування чату</a>' : '')
+            + '</div></div>'
             + '<div class="snd-block"><h4>Гучність за розділами</h4>' + volumeRows + '</div>'
             + '<div class="snd-block"><h4>Режими</h4>'
             + '<label class="snd-switch"><input type="checkbox" data-snd-dnd' + (prefs.dnd ? ' checked' : '') + '><span class="snd-switch-track" aria-hidden="true"></span>'
@@ -80,7 +104,7 @@
             + '<span class="snd-sound-text"><b>Тільки важливе</b><small>Лише згадки, нові та термінові задачі, нагадування й помилки</small></span></label></div>'
             + '<div class="snd-block"><h4>Окремі звуки</h4><ul class="snd-sounds">' + soundRows + '</ul></div>'
             + '<details class="snd-block snd-channels" data-snd-channels><summary>Звук у окремих чатах</summary>'
-            + '<p class="snd-note">Для кожного чату: усі повідомлення, лише згадки або без звуку. Те саме можна змінити прямо в чаті, у меню звуків.</p>'
+            + '<p class="snd-note">Для кожного чату: усі повідомлення, лише згадки або без звуку. Повністю вимкнути сповіщення чату можна в самому чаті: «Ще» → «Вимкнути сповіщення для цього чату».</p>'
             + '<div data-snd-channel-list role="status">Завантаження…</div></details>';
     }
 
@@ -96,9 +120,25 @@
                 if (input.nextElementSibling) input.nextElementSibling.textContent = v + '%';
             });
         }
+        // Off means visibly off: whatever makes no sound now is dimmed and cannot be used.
+        function paintAvailability() {
+            var p = e.getPrefs();
+            root.querySelectorAll('[data-snd-needs]').forEach(function (row) {
+                var need = row.dataset.sndNeeds;
+                var on = !!p.enabled && (need === 'master' || p.groups[need] !== false);
+                row.classList.toggle('snd-off', !on);
+                row.querySelectorAll('[data-snd-volume], [data-snd-theme], [data-snd-preview], [data-snd-group], [data-snd-kind]').forEach(function (el) { el.disabled = !on; });
+            });
+            var state = root.querySelector('[data-snd-state]');
+            var text = !p.enabled ? 'Звуки вимкнено. Увімкніть їх, щоб змінити гучність і тему або прослухати.'
+                : p.dnd ? 'Зараз діє «Не турбувати»: звуків не буде, доки режим увімкнено.' : '';
+            state.hidden = !text;
+            if (state.textContent !== text) state.textContent = text;
+        }
         root.addEventListener('change', function (ev) {
             var t = ev.target;
             if (t.matches('[data-snd-master]')) e.setPrefs({ enabled: t.checked });
+            else if (t.matches('[data-snd-group]')) { var g = {}; g[t.dataset.sndGroup] = t.checked; e.setPrefs({ groups: g }); }
             else if (t.matches('[data-snd-dnd]')) e.setPrefs({ dnd: t.checked });
             else if (t.matches('[data-snd-important]')) e.setPrefs({ importantOnly: t.checked });
             else if (t.matches('[data-snd-theme]')) { e.setPrefs({ theme: t.value }); e.preview('message-dm'); }
@@ -117,6 +157,7 @@
         root.addEventListener('click', function (ev) {
             var btn = ev.target.closest('[data-snd-preview]');
             if (btn) { e.unlock(); e.preview(btn.dataset.sndPreview); }
+            if (ev.target.closest('[data-snd-push-check]') && global.CrmPushCheck) global.CrmPushCheck.open();
         });
         var channelsBox = root.querySelector('[data-snd-channels]');
         if (channelsBox) channelsBox.addEventListener('toggle', function () {
@@ -130,8 +171,11 @@
             root.querySelector('[data-snd-important]').checked = p.importantOnly;
             root.querySelector('[data-snd-theme]').value = p.theme;
             root.querySelectorAll('[data-snd-kind]').forEach(function (i) { i.checked = !!p.kinds[i.dataset.sndKind]; });
+            root.querySelectorAll('[data-snd-group]').forEach(function (i) { i.checked = p.groups[i.dataset.sndGroup] !== false; });
             repaintValues();
+            paintAvailability();
         });
+        paintAvailability();
     }
 
     function authHeaders() {
@@ -153,8 +197,10 @@
                 host.innerHTML = '<ul class="snd-sounds">' + channels.map(function (c) {
                     var name = c.displayName || c.name || ('Чат ' + c.id);
                     var mode = e.getChannelMode(c.id);
-                    return '<li class="snd-sound"><span class="snd-sound-text"><b>' + esc((c.isDm ? '' : '# ') + name) + '</b></span>'
-                        + '<select data-snd-channel="' + esc(c.id) + '" aria-label="Звук чату ' + esc(name) + '">'
+                    // The server mute wins, so the local choice is locked while it is on.
+                    return '<li class="snd-sound' + (c.muted ? ' snd-off' : '') + '"><span class="snd-sound-text"><b>' + esc((c.isDm ? '' : '# ') + name) + '</b>'
+                        + (c.muted ? '<small>Сповіщення вимкнено в чаті</small>' : '') + '</span>'
+                        + '<select data-snd-channel="' + esc(c.id) + '"' + (c.muted ? ' disabled' : '') + ' aria-label="Звук чату ' + esc(name) + '">'
                         + CHANNEL_MODES.map(function (m) { return '<option value="' + m.id + '"' + (mode === m.id ? ' selected' : '') + '>' + m.label + '</option>'; }).join('')
                         + '</select></li>';
                 }).join('') + '</ul>';
@@ -162,16 +208,23 @@
             .catch(function () { host.textContent = 'Не вдалося завантажити список чатів. Спробуйте ще раз.'; });
     }
 
+    var anchorDone = false;
+
     function mount(section) {
         var e = engine();
         if (!section) return;
         if (!e) { section.hidden = true; return; }
+        if (section.dataset.sndMounted) return; // the page re-runs its listeners; bind this section once
+        section.dataset.sndMounted = '1';
         section.hidden = false;
         section.classList.add('snd-settings');
         section.setAttribute('aria-labelledby', 'soundSettingsHeading');
         section.innerHTML = render(e.getPrefs());
         bind(section);
-        if (global.location.hash === '#sound-settings') section.scrollIntoView({ block: 'start' });
+        if (anchorDone || global.location.hash !== '#sound-settings') return;
+        anchorDone = true;
+        if (section.closest('details')) section.closest('details').open = true;
+        section.scrollIntoView({ block: 'start' });
     }
 
     global.SoundSettingsUI = { mount: mount, SOUNDS: SOUNDS };

@@ -265,7 +265,7 @@ test('D-37: hidden on /dashboard (no tab, no script work)', async () => {
 });
 
 test('D-37: no edge tab over chat/omni composers or on the profile «Мій день»', async () => {
-    for (const path of ['/chat', '/omni', '/profile', '/profile.html']) {
+    for (const path of ['/chat', '/chat-settings', '/chat-settings.html', '/omni', '/profile', '/profile.html']) {
         const ctx = await createPage({ path, crmPage: path.replace(/^\/|\.html$/g, '') });
         assert.equal(ctx.mounted, false, path);
         assert.equal(ctx.doc.getElementById('crmDayPanel'), null, path);

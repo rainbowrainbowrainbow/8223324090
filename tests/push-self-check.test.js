@@ -301,3 +301,51 @@ describe('self-check panel', () => {
         assert.match(pushCheck.testFailureText({ step: 'rate_limited', retryAfterSeconds: 550 }), /за 10 хв/);
     });
 });
+
+describe('a push that is heard but not shown', () => {
+    const android = { android: true, standalone: false, host: 'eventgenix.app', userAgent: 'Mozilla/5.0 (Linux; Android 10; K) Chrome/140.0 Mobile' };
+    const text = (guides) => JSON.stringify(guides);
+
+    it('tells the causes apart by the answer, without guessing «Не турбувати»', () => {
+        const causes = Object.fromEntries(pushCheck.OUTCOMES.map((o) => [o.id, pushCheck.guideFor(o.id, android).map((g) => g.id)]));
+        assert.deepEqual(causes, {
+            'sound-no-popup': ['popup'],
+            'silent-in-shade': ['category'],
+            'hidden-on-lock': ['lock'],
+            late: ['battery'],
+            nothing: ['site', 'battery'],
+            'all-apps-quiet': ['dnd']
+        });
+        for (const { id } of pushCheck.OUTCOMES.slice(0, -1)) {
+            assert.doesNotMatch(text(pushCheck.guideFor(id, android)), /Не турбувати/, id);
+        }
+        assert.equal(pushCheck.OUTCOMES.at(-1).id, 'all-apps-quiet', 'and it is the last answer offered');
+        for (const ios of [true, false]) {
+            assert.doesNotMatch(pushCheck.simpleSteps({ ios })[0], /Не турбувати|Фокус/);
+        }
+    });
+
+    it('leads to the site category of the browser, or to the installed app', () => {
+        const [popup] = pushCheck.guideFor('sound-no-popup', android);
+        assert.match(popup.steps[0], /Застосунки → Chrome → Сповіщення → категорія сайту eventgenix\.app/);
+        assert.match(text(popup.steps), /Спливаючі сповіщення[\s\S]*Показувати на екрані[\s\S]*звук/);
+        const [app] = pushCheck.guideFor('sound-no-popup', { ...android, standalone: true });
+        assert.match(app.steps[0], /Event Genix[\s\S]*Genix Чат/);
+        assert.match(text(pushCheck.guideFor('late', android)), /Без обмежень/);
+        assert.match(text(pushCheck.guideFor('nothing', android)), /Дозволи → Сповіщення → «Дозволити»/);
+    });
+
+    it('names the settings of the phone in hand, and of all three brands when it is unknown', () => {
+        const names = (facts) => pushCheck.guideFor('sound-no-popup', { ...android, ...facts })[0].brands.map((b) => b.name);
+        assert.deepEqual(names({}), ['Samsung', 'Xiaomi, Redmi, POCO', 'Pixel']);
+        assert.deepEqual(names({ model: 'SM-S921B' }), ['Samsung']);
+        assert.deepEqual(names({ model: '23049PCD8G' }), ['Xiaomi, Redmi, POCO']);
+        assert.deepEqual(names({ model: 'Redmi Note 12' }), ['Xiaomi, Redmi, POCO']);
+        assert.deepEqual(names({ model: 'Pixel 8' }), ['Pixel']);
+    });
+
+    it('says what a page cannot know and who sets the push sound', () => {
+        assert.match(pushCheck.LIMITS_TEXT, /Сторінка бачить лише[\s\S]*дізнатися не може/);
+        assert.match(pushCheck.SOUND_TEXT, /задає сам телефон, CRM змінити їх не може/);
+    });
+});

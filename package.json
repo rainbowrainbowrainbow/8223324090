@@ -286,6 +286,7 @@
     "test:browser:chat-media-playback": "npx --yes --package playwright node tests/browser/chat-media-playback-browser-smoke.js",
     "test:browser:chat-list-members": "npx --yes --package playwright node tests/browser/chat-list-members-browser-smoke.js",
     "test:browser:chat-notes-archive": "npx --yes --package playwright node tests/browser/chat-notes-archive-browser-smoke.js",
+    "test:browser:chat-sound-notices": "npx --yes --package playwright node tests/browser/chat-sound-notices-browser-smoke.js",
     "test:browser:chat-scheduled": "npx --yes --package playwright node tests/browser/chat-scheduled-browser-smoke.js",
     "test:browser:chat-search-back-status": "npx --yes --package playwright node tests/browser/chat-search-back-status-browser-smoke.js"
   },

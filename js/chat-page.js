@@ -1081,9 +1081,7 @@
         if (!moreBtn || !moreMenu) return;
         var actionTargets = {
             mute: 'chatMuteBtn',
-            wallpaper: 'chatWallpaperBtn',
-            sound: 'soundToggleBtn',
-            settings: 'chatSettingsBtn'
+            wallpaper: 'chatWallpaperBtn'
         };
         function items() {
             return Array.prototype.filter.call(moreMenu.querySelectorAll('[role="menuitem"]'), function (el) {
@@ -1147,10 +1145,6 @@
             if (!btn) return;
             var target = document.getElementById(actionTargets[btn.dataset.chatMoreAction] || '');
             closeMenu(true);
-            if (btn.dataset.chatMoreAction === 'push-check') {
-                if (window.CrmPushCheck) window.CrmPushCheck.open();
-                return;
-            }
             if (btn.dataset.chatMoreAction === 'scheduled') {
                 _openScheduledList();
                 return;
@@ -3013,6 +3007,20 @@
 
     // Mute button
     var _muteBtn = document.getElementById('chatMuteBtn');
+
+    // One place for the mute state of the open chat: the crossed-out bell in the header
+    // (shown only while muted) and the «Ще» entry, which always names what it will do.
+    function _paintMuteState(muted) {
+        var label = muted ? 'Увімкнути сповіщення для цього чату' : 'Вимкнути сповіщення для цього чату';
+        if (_muteBtn) {
+            _muteBtn.classList.toggle('active', !!muted);
+            _muteBtn.classList.toggle('muted-bell', !!muted);
+            _muteBtn.title = muted ? 'Сповіщення вимкнено. ' + label : label;
+            _muteBtn.setAttribute('aria-label', _muteBtn.title);
+        }
+        var menuItem = document.getElementById('chatMoreMute');
+        if (menuItem) menuItem.textContent = label;
+    }
     if (_muteBtn) {
         _muteBtn.addEventListener('click', async function () {
             if (!_currentChannel) return;
@@ -3020,12 +3028,11 @@
                 var result = await _api('PUT', '/channels/' + _currentChannel.id + '/mute', { muted: !_currentChannel.muted });
                 if (result) {
                     _setChannelMuted(_currentChannel.id, !!result.muted);
-                    _muteBtn.classList.toggle('active', result.muted);
-                    _muteBtn.classList.toggle('muted-bell', result.muted);
-                    _muteBtn.title = result.muted ? 'Увімкнути сповіщення' : 'Вимкнути сповіщення';
+                    _paintMuteState(!!result.muted);
                 }
             } catch (err) {
                 console.error('[Chat] Mute error:', err);
+                if (typeof showNotification === 'function') showNotification('Не вдалося змінити сповіщення. Спробуйте ще раз', 'error');
             }
         });
     }
@@ -4158,7 +4165,7 @@
         html += '<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--border-color);">' +
             '<span>Сповіщення</span>' +
             '<label class="chat-mute-toggle">' +
-                '<input type="checkbox" id="_infoPanelMute"' + (isMuted ? ' checked' : '') + '>' +
+                '<input type="checkbox" id="_infoPanelMute" aria-label="Сповіщення цього чату"' + (isMuted ? '' : ' checked') + '>' +
                 '<span class="chat-mute-slider"></span>' +
             '</label>' +
         '</div>';
@@ -4241,14 +4248,13 @@
         if (muteEl) {
             muteEl.addEventListener('change', async function() {
                 try {
-                    var result = await _api('PUT', '/channels/' + _currentChannel.id + '/mute', { muted: muteEl.checked });
+                    var result = await _api('PUT', '/channels/' + _currentChannel.id + '/mute', { muted: !muteEl.checked });
                     _setChannelMuted(_currentChannel.id, !!(result && result.muted));
-                    if (_muteBtn) {
-                        _muteBtn.classList.toggle('active', !!_currentChannel.muted);
-                        _muteBtn.classList.toggle('muted-bell', !!_currentChannel.muted);
-                        _muteBtn.title = _currentChannel.muted ? 'Увімкнути сповіщення' : 'Вимкнути сповіщення';
-                    }
-                } catch(e) { console.error('[Chat] Mute error:', e); }
+                    _paintMuteState(!!_currentChannel.muted);
+                } catch(e) {
+                    console.error('[Chat] Mute error:', e);
+                    muteEl.checked = !muteEl.checked;
+                }
             });
         }
 
@@ -4433,13 +4439,8 @@
 
     function _closeChatTransientPanels() {
         var closed = false;
-        var soundPanel = document.getElementById('soundSettingsPanel');
         if (_closeStatusPicker(false)) closed = true;
         if (_closeWallpaperPicker()) closed = true;
-        if (soundPanel && !soundPanel.classList.contains('hidden')) {
-            soundPanel.classList.add('hidden');
-            closed = true;
-        }
         if (_sidebar && _sidebar.classList.contains('open')) {
             _sidebar.classList.remove('open');
             if (_overlay) _overlay.classList.remove('visible');
@@ -4900,11 +4901,7 @@
         _closeAllChatPanels();
 
         // Set mute button state from channel data
-        if (_muteBtn) {
-            _muteBtn.classList.toggle('active', !!channel.muted);
-            _muteBtn.classList.toggle('muted-bell', !!channel.muted);
-            _muteBtn.title = channel.muted ? 'Увімкнути сповіщення' : 'Вимкнути сповіщення';
-        }
+        _paintMuteState(!!channel.muted);
 
         // Enable input only when the selected conversation can safely send.
         var inputEl = document.getElementById('chatInput');
@@ -9406,7 +9403,6 @@
     }
 
     function _createChatLayers() {
-        var soundPanel = document.getElementById('soundSettingsPanel');
         var mentionPopup = document.getElementById('chatMentionPopup');
         var moreMenu = document.getElementById('chatMoreMenu');
         return window.ChatLayers.create({
@@ -9460,14 +9456,6 @@
                     name: 'schedule',
                     isOpen: function () { return Boolean(document.querySelector('.chat-schedule-popup, .chat-scheduled-popup')); },
                     close: function () { _closeSchedulePopup(true); }
-                },
-                {
-                    name: 'sound',
-                    isOpen: function () { return Boolean(soundPanel && !soundPanel.classList.contains('hidden')); },
-                    close: function () {
-                        soundPanel.classList.add('hidden');
-                        _toOpener('soundToggleBtn')();
-                    }
                 },
                 {
                     name: 'wallpaper',
@@ -9531,7 +9519,7 @@
     }
 
     // Add aria-labels to header buttons
-    ['chatSearchMsgBtn', 'chatProfileBtn', 'chatPinBtn', 'chatMuteBtn', 'chatWallpaperBtn', 'chatSettingsBtn', 'chatInfoBtn', 'soundToggleBtn'].forEach(function (id) {
+    ['chatSearchMsgBtn', 'chatProfileBtn', 'chatPinBtn', 'chatMuteBtn', 'chatWallpaperBtn', 'chatInfoBtn'].forEach(function (id) {
         var btn = document.getElementById(id);
         if (btn && !btn.getAttribute('aria-label')) btn.setAttribute('aria-label', btn.title || '');
     });

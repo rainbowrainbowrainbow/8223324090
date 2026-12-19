@@ -149,6 +149,30 @@ body.dark-mode .pwa-hint__btn:not(.pwa-hint__btn--primary) {
     padding-left: 20px;
 }
 
+.push-check__answers {
+    display: grid;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.push-check__answers .pwa-hint__btn {
+    padding: 10px 14px;
+    text-align: left;
+}
+
+.push-check__details {
+    margin-bottom: 12px;
+    outline: none;
+}
+
+.push-check__guide + .push-check__guide {
+    margin-top: 14px;
+}
+
+.push-check__brand {
+    margin: 8px 0 0;
+}
+
 .push-check__sound {
     margin: 16px 0;
 }
@@ -214,8 +238,6 @@ html.chat-app #globalHeaderSearchBtn,
 html.chat-app .telegram-crm-offer,
 html.chat-app #currentUser,
 html.chat-app .crm-dashboard-shortcut,
-html.chat-app #chatSettingsBtn,
-html.chat-app .sound-more-link,
 html.chat-app .chat-profile-avatar-edit,
 html.chat-app .chat-profile-action-btn[data-tasks-user],
 html.chat-app .profile-task-kpi-link,

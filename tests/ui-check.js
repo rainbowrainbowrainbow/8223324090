@@ -2626,7 +2626,10 @@ checkPage('chat.html', (doc) => {
     const messages = doc.getElementById('chatMessages');
     check('Chat dialog state slot wraps messages area', !!messagesArea && !!dialogState && !!messages && messagesArea.contains(dialogState) && messagesArea.contains(messages));
     check('Chat dialog state sits before message list', !!dialogState && !!messages && dialogState.nextElementSibling?.id === 'chatMessages');
-    check('Chat header links to dedicated settings page', doc.getElementById('chatSettingsBtn')?.getAttribute('href') === '/chat-settings');
+    const moreMenu = [...doc.querySelectorAll('#chatMoreMenu [data-chat-more-action]')].map(el => el.dataset.chatMoreAction);
+    check('Chat keeps one notification entry; sounds, push check and settings live in the profile',
+        moreMenu.includes('mute') && !['sound', 'push-check', 'settings'].some(action => moreMenu.includes(action))
+        && !doc.getElementById('chatSettingsBtn') && !doc.getElementById('soundToggleBtn') && !doc.getElementById('soundSettingsPanel'));
     check('Chat page keeps the info panel without Guardian dashboard panels', !doc.getElementById('guardianDigestPanel') && !doc.getElementById('guardianLogPanel') && !doc.getElementById('guardianAnalyticsPanel') && !doc.getElementById('guardianBar') && !!doc.getElementById('chatInfoPanel'));
     check('Chat header is a plain Ukrainian title without Omni workspace tabs', doc.querySelector('.chat-topbar-title')?.textContent.trim() === 'Чат' && !doc.querySelector('[data-omni-mode]') && !doc.body.innerHTML.includes('OmniClaw'));
     check('Chat page has no dino mascot or chat-local theme toggle', !/🦕|dino/i.test(doc.body.innerHTML) && !doc.getElementById('chatThemeToggle') && !doc.getElementById('chatResetAutoThemeBtn'));
@@ -3280,7 +3283,8 @@ check('Shared header controls skip embedded CRM shells and documented public sur
     }));
 check('Special CRM shells keep local settings separate from the shared header gear',
     !chatHeaderLocalSettingsHtml.includes('id="omniOpenSettingsBtn"')
-    && chatHeaderLocalSettingsHtml.includes('id="chatSettingsBtn"')
+    && !chatHeaderLocalSettingsHtml.includes('id="chatSettingsBtn"')
+    && fs.readFileSync(path.join(ROOT, 'js/sound-settings-ui.js'), 'utf8').includes('href="/chat-settings"')
     && omniHeaderLocalSettingsHtml.includes('class="omni-settings-link"')
     && !chatHeaderLocalSettingsHtml.includes('id="headerSettingsBtn"')
     && !omniHeaderLocalSettingsHtml.includes('id="headerSettingsBtn"')

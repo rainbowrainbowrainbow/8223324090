@@ -28,6 +28,9 @@
         'task-new': 'tasks', 'urgent': 'tasks', 'task-complete': 'tasks',
         'reminder': 'reminders'
     };
+    // The two profile toggles: «Звуки чату» and «Інші звуки CRM» (tasks, reminders).
+    var SOUND_GROUPS = ['chat', 'other'];
+    function soundGroup(kind) { return KIND_GROUP[kind] === 'chat' ? 'chat' : 'other'; }
     // «Тільки важливе» keeps these only.
     var IMPORTANT = { 'mention': true, 'task-new': true, 'urgent': true, 'reminder': true, 'error': true };
     var INCOMING_CHAT = { 'message-dm': true, 'message-group': true, 'mention': true };
@@ -37,12 +40,26 @@
     var URGENT_PRIORITIES = { urgent: true, critical: true, high_urgent: true, emergency: true, 'терміново': true, 'критичний': true };
     var DEDUPE_WINDOW_MS = 8000;
     var GROUP_THROTTLE_MS = 8000;
-    var DEFAULT_MASTER_VOLUME = 0.6;
+    var DEFAULT_MASTER_VOLUME = 1;
+    // The default before the louder one. A saved row always holds a volume, so this value without
+    // `volumeSet` means "never touched the slider" and follows the current default.
+    var OLD_DEFAULT_VOLUME = 0.6;
+    // The Prism files peak at 12-44% of full scale. A full slider brings each one near the limit;
+    // lower positions are boosted less, so a quiet setting stays quiet.
+    var TARGET_PEAK = 0.95;
+    var MAX_BOOST = 4;
 
     function clamp01(v, fallback) {
         var n = Number(v);
         if (!isFinite(n)) return fallback;
         return Math.max(0, Math.min(1, n));
+    }
+
+    // Playback gain for a slider volume and the loudest sample of the sound; peak * gain never exceeds 1.
+    function outputGain(volume, peak) {
+        var v = clamp01(volume, DEFAULT_MASTER_VOLUME);
+        var boost = peak > 0 ? Math.max(1, Math.min(MAX_BOOST, TARGET_PEAK / peak)) : 1;
+        return v * (1 + (boost - 1) * v);
     }
 
     function defaultPrefs() {
@@ -51,6 +68,7 @@
             enabled: true,
             volume: DEFAULT_MASTER_VOLUME,
             volumes: { chat: 1, tasks: 1, reminders: 1 },
+            groups: { chat: true, other: true },
             kinds: Object.assign({}, DEFAULT_KINDS),
             dnd: false,
             importantOnly: false,
@@ -66,6 +84,10 @@
         if (THEMES.indexOf(raw.theme) !== -1) out.theme = raw.theme;
         if (raw.enabled !== undefined) out.enabled = !!raw.enabled;
         out.volume = clamp01(raw.volume, d.volume);
+        if (raw.volumeSet === true) out.volumeSet = true;
+        else if (out.volume === OLD_DEFAULT_VOLUME) out.volume = DEFAULT_MASTER_VOLUME;
+        var groups = raw.groups && typeof raw.groups === 'object' ? raw.groups : {};
+        SOUND_GROUPS.forEach(function (g) { if (groups[g] !== undefined) out.groups[g] = !!groups[g]; });
         var vols = raw.volumes && typeof raw.volumes === 'object' ? raw.volumes : {};
         out.volumes = {
             chat: clamp01(vols.chat, 1),
@@ -125,13 +147,16 @@
         var kind = ev.kind;
         if (!prefs.enabled) return deny('master-off');
         if (prefs.dnd) return deny('dnd');
+        if (prefs.groups && prefs.groups[soundGroup(kind)] === false) return deny('group-off');
         if (!prefs.kinds[kind]) return deny('kind-off');
         if (prefs.importantOnly && !IMPORTANT[kind]) return deny('important-only');
         if (INCOMING_CHAT[kind]) {
             if (ev.isOwn) return deny('own-message');
             if (ev.viewing) return deny('viewing');
             var mode = (ev.channelId !== undefined && ev.channelId !== null) ? prefs.channels[String(ev.channelId)] : undefined;
-            if (!mode) mode = ev.channelMuted ? 'mentions' : 'all';
+            // The server mute («Вимкнути сповіщення для цього чату») wins; only a stricter local mode adds to it.
+            if (!mode) mode = 'all';
+            if (ev.channelMuted && mode === 'all') mode = 'mentions';
             if (mode === 'none') return deny('channel-none');
             if (mode === 'mentions' && kind !== 'mention') return deny('channel-mentions-only');
         }
@@ -152,7 +177,7 @@
 
     var SoundPolicy = {
         KINDS: KINDS, THEMES: THEMES, DEFAULT_THEME: DEFAULT_THEME, DEFAULT_KINDS: DEFAULT_KINDS,
-        KIND_GROUP: KIND_GROUP, IMPORTANT: IMPORTANT, PRIORITY: PRIORITY, CHANNEL_MODES: CHANNEL_MODES,
+        KIND_GROUP: KIND_GROUP, soundGroup: soundGroup, outputGain: outputGain, IMPORTANT: IMPORTANT, PRIORITY: PRIORITY, CHANNEL_MODES: CHANNEL_MODES,
         DEDUPE_WINDOW_MS: DEDUPE_WINDOW_MS, GROUP_THROTTLE_MS: GROUP_THROTTLE_MS, DEFAULT_MASTER_VOLUME: DEFAULT_MASTER_VOLUME,
         defaultPrefs: defaultPrefs, normalizePrefs: normalizePrefs, resolveKind: resolveKind,
         isUrgentPriority: isUrgentPriority, classifyMessage: classifyMessage, newState: newState, decide: decide
@@ -193,6 +218,7 @@
         _state: newState(),
         _tabId: Math.random().toString(36).slice(2),
         _buffers: {},      // kind -> AudioBuffer
+        _peaks: {},        // kind -> loudest sample of that buffer (0..1)
         _raw: {},          // kind -> Promise<ArrayBuffer>
         _htmlAudio: {},    // kind -> HTMLAudioElement (fallback)
         _pending: {},      // message id -> timer (deferred message sound)
@@ -315,6 +341,8 @@
             patch = patch || {};
             var merged = Object.assign({}, cur, patch);
             if (patch.volumes) merged.volumes = Object.assign({}, cur.volumes, patch.volumes);
+            if (patch.volume !== undefined && clamp01(patch.volume, cur.volume) !== cur.volume) merged.volumeSet = true;
+            if (patch.groups) merged.groups = Object.assign({}, cur.groups, patch.groups);
             if (patch.kinds) merged.kinds = Object.assign({}, cur.kinds, patch.kinds);
             if (patch.channels) merged.channels = patch.channels;
             this._applyPrefs(merged);
@@ -448,6 +476,18 @@
             });
         },
 
+        _peakOf: function (kind) {
+            if (this._peaks[kind] === undefined) {
+                var peak = 0;
+                try {
+                    var data = this._buffers[kind].getChannelData(0);
+                    for (var i = 0; i < data.length; i++) { var a = Math.abs(data[i]); if (a > peak) peak = a; }
+                } catch (e) { peak = 0; }
+                this._peaks[kind] = peak;
+            }
+            return this._peaks[kind];
+        },
+
         _playWav: function (kind, volume) {
             var ctx = this._getCtx();
             var buf = this._buffers[kind];
@@ -455,7 +495,7 @@
                 var src = ctx.createBufferSource();
                 var gain = ctx.createGain();
                 src.buffer = buf;
-                gain.gain.value = Math.max(0, Math.min(1, volume));
+                gain.gain.value = outputGain(volume, this._peakOf(kind));
                 src.connect(gain);
                 gain.connect(ctx.destination);
                 src.start(0);
@@ -520,7 +560,7 @@
             var name = LEGACY_SYNTH[kind];
             try {
                 if (name.indexOf('task-') === 0) {
-                    this._playTaskScoped(name, { enabled: true, volume: Math.min(1, volume / DEFAULT_MASTER_VOLUME * 0.4), theme: TASK_SOUND_THEMES.indexOf(this.theme) !== -1 ? this.theme : 'subtle' });
+                    this._playTaskScoped(name, { enabled: true, volume: Math.min(1, volume / OLD_DEFAULT_VOLUME * 0.4), theme: TASK_SOUND_THEMES.indexOf(this.theme) !== -1 ? this.theme : 'subtle' });
                 } else if (this.theme === 'rock') this._playRock(name);
                 else if (this.theme === 'classic') this._playClassic(name);
                 else this._playSubtle(name);

@@ -103,7 +103,7 @@
 
     // Pages where the edge tab would sit on the page's own controls or repeat it: the conversation
     // composers (chat, omni) and the profile, which already holds «Мій день».
-    const EXCLUDED_PATHS = Object.freeze(['/chat', '/omni', '/profile']);
+    const EXCLUDED_PATHS = Object.freeze(['/chat', '/chat-settings', '/omni', '/profile']);
 
     function isExcludedPage() {
         const path = String(global.location?.pathname || '').replace(/\/+$/, '').replace(/\.html$/, '');

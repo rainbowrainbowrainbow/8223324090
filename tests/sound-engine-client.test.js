@@ -82,7 +82,7 @@ test('shared device: user B without a server row gets defaults and nothing is up
     await b.engine.syncFromServer();
     assert.equal(b.calls.filter(c => c.method === 'PUT').length, 0, 'no PUT for B');
     assert.equal(b.engine.getPrefs().theme, 'prism');
-    assert.equal(b.engine.getPrefs().volume, 0.6);
+    assert.equal(b.engine.getPrefs().volume, 1);
     await new Promise(r => setTimeout(r, 700));
     assert.equal(b.calls.filter(c => c.method === 'PUT').length, 0, 'still no PUT after the debounce');
 });
@@ -96,6 +96,17 @@ test('the old unowned chat_sound_settings key shapes behaviour but is never uplo
     await new Promise(r => setTimeout(r, 700));
     assert.equal(b.calls.filter(c => c.method === 'PUT').length, 0);
     assert.equal(b.engine.getPrefs().theme, 'classic');
+});
+
+test('moving the slider to the old default is remembered as a choice; other changes are not', () => {
+    const e = makeBrowser({ user: 1 }).engine;
+    e.setPrefs({ theme: 'rock' });
+    assert.equal(e.getPrefs().volumeSet, undefined);
+    e.setPrefs({ volume: 0.6 });
+    assert.equal(e.getPrefs().volumeSet, true);
+    e.setPrefs({ groups: { chat: false } });
+    assert.equal(e.getPrefs().volume, 0.6, 'a chosen 60% survives the next save');
+    assert.deepEqual(e.getPrefs().groups, { chat: false, other: true });
 });
 
 test('a stored copy stamped with another user is ignored once the signed-in user is known', () => {
@@ -168,4 +179,109 @@ test('the tab that is viewing the chat claims the message so another tab stays s
     other.incomingMessage({ id: 3, channelId: 6, isDm: true, isOwn: false, viewing: false, channelMuted: false });
     await new Promise(r => setTimeout(r, 400));
     assert.deepEqual(played.other, ['message-dm']);
+});
+
+// ── Profile panel and chat page around the engine (package 4: items 3, 4, 12, 26, 45, 46) ──
+
+const fs = require('node:fs');
+const { JSDOM } = require('jsdom');
+const source = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+
+function mountPanel({ channels = [], hash = '' } = {}) {
+    const dom = new JSDOM('<!doctype html><body><details id="box"><section id="panel"></section></details></body>', {
+        url: `https://crm.test/profile${hash}`, runScripts: 'outside-only'
+    });
+    const { window } = dom;
+    window.AppState = { currentUser: { id: 1 } };
+    window.getAuthHeaders = () => ({});
+    window.Element.prototype.scrollIntoView = () => {};
+    window.fetch = async url => ({ ok: true, json: async () => (/channels/.test(url) ? channels : { success: true, userId: 1, settings: null }) });
+    window.eval(source('js/sound-engine.js'));
+    window.eval(source('js/sound-settings-ui.js'));
+    const panel = window.document.getElementById('panel');
+    window.SoundSettingsUI.mount(panel);
+    const set = (selector, checked) => {
+        const input = panel.querySelector(selector);
+        input.checked = checked;
+        input.dispatchEvent(new window.Event('change', { bubbles: true }));
+    };
+    return { window, panel, set, engine: window.SoundEngine, disabled: selector => panel.querySelector(selector).disabled };
+}
+
+test('the profile has separate chat and CRM switches: chat off leaves task sounds on', () => {
+    const p = mountPanel();
+    p.set('[data-snd-group="chat"]', false);
+    const prefs = p.engine.getPrefs();
+    assert.equal(prefs.enabled, true);
+    assert.equal(prefs.groups.chat, false);
+    assert.equal(prefs.groups.other, true);
+    assert.equal(p.disabled('[data-snd-volume="chat"]'), true);
+    assert.equal(p.disabled('[data-snd-volume="tasks"]'), false);
+    p.window.close();
+});
+
+test('sounds off: volume, theme and preview are dimmed, locked and explained; on restores them', () => {
+    const p = mountPanel();
+    const controls = ['[data-snd-volume="master"]', '[data-snd-theme]', '.snd-actions [data-snd-preview]'];
+    const state = p.panel.querySelector('[data-snd-state]');
+    assert.equal(state.hidden, true);
+    p.set('[data-snd-master]', false);
+    for (const selector of controls) {
+        assert.equal(p.disabled(selector), true, selector);
+        assert.ok(p.panel.querySelector(selector).closest('.snd-off'), `${selector} is dimmed`);
+    }
+    assert.equal(state.hidden, false);
+    assert.match(state.textContent, /Звуки вимкнено/);
+    p.set('[data-snd-master]', true);
+    for (const selector of controls) assert.equal(p.disabled(selector), false, selector);
+    assert.equal(state.hidden, true);
+    p.window.close();
+});
+
+test('the profile opens the notification check once per tap, even when the page mounts the panel again', () => {
+    const p = mountPanel({ hash: '#sound-settings' });
+    assert.equal(p.window.document.getElementById('box').open, true, 'the sound link opens the folded section');
+    let opened = 0;
+    p.window.CrmPushCheck = { open() { opened += 1; } };
+    p.window.SoundSettingsUI.mount(p.panel);
+    p.panel.querySelector('[data-snd-push-check]').click();
+    assert.equal(opened, 1);
+    assert.match(p.panel.textContent, /звук і вигляд сповіщення задає сам телефон/);
+    p.window.close();
+});
+
+test('a chat muted on the server locks its local sound mode', async () => {
+    const p = mountPanel({ channels: [{ id: 5, name: 'a', muted: true }, { id: 6, name: 'b', muted: false }] });
+    p.panel.querySelector('[data-snd-channels]').open = true;
+    for (let i = 0; i < 50 && !p.panel.querySelector('[data-snd-channel]'); i += 1) await new Promise(r => setTimeout(r, 10));
+    assert.equal(p.disabled('[data-snd-channel="5"]'), true);
+    assert.equal(p.disabled('[data-snd-channel="6"]'), false);
+    p.window.close();
+});
+
+test('the chat «Ще» menu keeps one notification entry that names its state', () => {
+    const doc = new JSDOM(source('chat.html')).window.document;
+    const entries = [...doc.querySelectorAll('#chatMoreMenu [role="menuitem"]')].map(el => el.textContent.trim());
+    assert.deepEqual(entries.filter(text => /сповіщення|звук|налаштування/i.test(text)), ['Вимкнути сповіщення для цього чату']);
+
+    const chat = source('js/chat-page.js');
+    const paint = chat.slice(chat.indexOf('function _paintMuteState('), chat.indexOf("if (_muteBtn) {\n        _muteBtn.addEventListener".replace(/\n/g, chat.includes('\r\n') ? '\r\n' : '\n')));
+    const button = doc.getElementById('chatMuteBtn');
+    const run = muted => new Function('document', '_muteBtn', `${paint}; _paintMuteState(${muted});`)(doc, button);
+    run(true);
+    assert.equal(button.classList.contains('muted-bell'), true);
+    assert.equal(doc.getElementById('chatMoreMute').textContent, 'Увімкнути сповіщення для цього чату');
+    run(false);
+    assert.equal(button.classList.contains('muted-bell'), false);
+    // The panel switch reads «notifications on», so the server gets the opposite.
+    assert.match(chat, /\/mute', \{ muted: !muteEl\.checked \}/);
+});
+
+test('phone chat has no «Вийти», toasts stay off the message field, sound links lead to the settings tab', () => {
+    const css = source('css/chat.css').replace(/\r\n/g, '\n');
+    assert.match(css, /@media \(max-width: 768px\) \{\n    \.header #logoutBtn \{\n        display: none !important;/);
+    assert.match(css, /body \.toast-container \{\n    top: var\(--update-prompt-top\);\n    bottom: auto;/);
+    const profile = source('js/profile-page.js');
+    assert.match(profile, /hash === '#sound-settings' \? 'settings'/);
+    assert.match(source('profile.html'), /js\/push-check\.js/);
 });

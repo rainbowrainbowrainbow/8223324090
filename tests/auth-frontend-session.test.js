@@ -1268,6 +1268,16 @@ test('login keeps the current page when the saved return route already matches i
     assert.ok(calls.some(call => call[0] === 'recordRedirectDiagnostic' && call[2]?.redirectReason === 'return-route-current'));
 });
 
+test('the update notice stays at the top of the screen, away from message fields', () => {
+    const target = { style: {}, dataset: {}, classList: { add() {} }, setAttribute() {} };
+    const context = { document: { getElementById: () => null, createElement: () => target, body: { appendChild() {} } } };
+    vm.createContext(context);
+    vm.runInContext(extractSourceFunction(AUTH_CODE, 'ensureAuthenticatedServiceWorkerUpdateSurface'), context);
+    context.ensureAuthenticatedServiceWorkerUpdateSurface();
+    assert.match(target.style.top, /--update-prompt-top/);
+    assert.ok(!target.style.bottom, 'the notice is not pinned to the bottom');
+});
+
 test('service worker update prompt is manual, dirty-guarded, and preserves auth storage', async () => {
     const store = new Map([
         ['pzp_token', 'access-token'],

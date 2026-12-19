@@ -47,7 +47,9 @@ async function assertAppBar(page, label) {
     assert.deepEqual(await sections(page), SECTIONS, `${label}: two sections`);
     assert.equal(await page.locator('#sidebarNav, #sidebarOverlay, #sidebarToggle').count(), 0, `${label}: the CRM menu is not in the page`);
     assert.deepEqual(await otherLinks(page), [], `${label}: no way into CRM modules`);
-    assert.ok(await page.locator('#logoutBtn').isVisible(), `${label}: sign out`);
+    // A phone keeps «Вийти» in the profile only.
+    const chatOnPhone = new URL(page.url()).pathname === '/chat' && page.viewportSize().width <= 768;
+    assert.equal(await page.locator('#logoutBtn').isVisible(), !chatOnPhone, `${label}: sign out`);
     assert.ok(await noSideScroll(page), `${label}: no sideways scroll`);
     const boxes = await page.$$eval('#chatAppNav a, .header button', (els) => els.filter((el) => el.getClientRects().length).map((el) => {
         const box = el.getBoundingClientRect();
@@ -153,6 +155,8 @@ async function checkOnlyMyDay(browser, baseUrl) {
 async function checkSignOut(browser, baseUrl) {
     const { context, page } = await openContext(browser, baseUrl, phone(SIZES[2]));
     await openChat(page, baseUrl + APP_URL);
+    await page.goto(`${baseUrl}/profile?tab=myday`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#tabContent > *');
     await page.evaluate(() => { window.readUnsentChatCount = () => 2; });
     await page.click('#logoutBtn');
     const stay = page.getByRole('button', { name: 'Залишитися' });
@@ -161,7 +165,7 @@ async function checkSignOut(browser, baseUrl) {
     await shot(page, 'shell-app-signout');
     await stay.click();
     await page.waitForTimeout(300);
-    assert.equal(new URL(page.url()).pathname, '/chat', 'staying keeps the session');
+    assert.equal(new URL(page.url()).pathname, '/profile', 'staying keeps the session');
     await page.evaluate(() => {
         // The fixture signs in again on the next page, so note the cleared session here.
         window.addEventListener('crm:auth-cleared', () => sessionStorage.setItem('qa_signed_out', '1'));

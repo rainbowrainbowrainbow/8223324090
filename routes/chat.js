@@ -1280,6 +1280,13 @@ router.put('/messages/:id', async (req, res) => {
         if (Number(original.user_id) !== Number(userId)) {
             return res.status(403).json({ error: 'Редагувати можна лише свої повідомлення.' });
         }
+        // Owner decision 2026-12-19: a forwarded message carries another person's words, so it can only be deleted.
+        if (original.metadata?.forwarded) {
+            return res.status(403).json({
+                error: 'Переслане повідомлення не можна редагувати, його можна лише видалити.',
+                code: 'chat_forwarded_readonly'
+            });
+        }
         // Owner decision 2026-12-19: whoever may not write here now may not rewrite old messages either.
         const channel = await chat.getChannelById(original.channel_id);
         if (channel?.is_announce === true && !canPostChatAnnouncements(req.user)) {

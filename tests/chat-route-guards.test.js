@@ -273,6 +273,19 @@ describe('editing', () => {
         assert.deepEqual(state.deletes, [110]);
     });
 
+    it('never changes a forwarded message, whatever the client sends, deleting works', async () => {
+        state.role = 'creator';
+        state.messages.get(110).metadata = { forwarded: { fromMessageId: 100, fromUsername: 'Автор' } };
+        const res = await call('PUT', '/messages/110', { content: 'Підміна', metadata: {} });
+        assert.equal(res.status, 403);
+        assert.equal(res.data.code, 'chat_forwarded_readonly');
+        assert.deepEqual(state.edits, []);
+        assert.equal((await call('DELETE', '/messages/110')).status, 200);
+        state.messages.get(110).metadata = {};
+        const own = await call('PUT', '/messages/110', { content: 'Своє', metadata: { forwarded: { fromMessageId: 100 } } });
+        assert.equal(own.status, 200);
+    });
+
     it('needs the right to post in an announcement channel, deleting does not', async () => {
         state.announce = true;
         const res = await edit(110);

@@ -102,9 +102,12 @@ Access at the moment a scheduled message is sent is covered by a separate branch
 | A push subscription could name any address | Known browser push services only | `chat-push`, `push-self-check`, `chat-route-guards` |
 | Reactions, typing names, profile fields and some ids reached the page as HTML | Escaped in `js/chat-page.js` | `chat-render-safety` |
 
-## Open questions for the owner (nothing changed)
+## Owner decisions of 2026-12-19 (rights)
 
-1. Any member of a channel may pin and unpin any message there.
-2. A person whose writing is blocked, or who may not post in an announcement channel, can still edit
-   their own old messages.
-3. Editing a forwarded message keeps the "forwarded from" badge over the new text.
+All three answer 403 with a Ukrainian text. Test: `chat-route-guards`.
+
+1. Pinning and unpinning in groups and channels: the message's author or a holder of
+   `chat.messages.moderate`. In a private dialog both people may (`respondIfPinForbidden`).
+2. A person whose writing is blocked, or who may not post in an announcement channel, cannot edit
+   their old messages there. Deleting an own message works as before.
+3. A forwarded message cannot be edited, only deleted. The stored `metadata.forwarded` decides.

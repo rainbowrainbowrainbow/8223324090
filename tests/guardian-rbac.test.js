@@ -274,8 +274,7 @@ function fakeGuardianService() {
         getActivityHeatmap: async () => [],
         getTrustScore: async () => ({ trustScore: 100, level: 'trusted' }),
         updateTrustScore: async () => ({}),
-        checkEscalation: async () => null,
-        loadDynamicWhitelist: async () => {}
+        checkEscalation: async () => null
     };
 }
 
@@ -319,8 +318,7 @@ describe('Guardian route RBAC', () => {
             ['GET', '/api/guardian/analytics/overview'],
             ['GET', '/api/guardian/trust'],
             ['GET', '/api/guardian/escalation'],
-            ['POST', '/api/guardian/weekly-reports/generate'],
-            ['GET', '/api/guardian/whitelist']
+            ['POST', '/api/guardian/weekly-reports/generate']
         ];
 
         for (const [method, pathname, body] of cases) {
@@ -341,6 +339,13 @@ describe('Guardian route RBAC', () => {
 
         const manager = await request('POST', '/api/guardian/rules', { name: 'manager rule', action: 'watch' }, 'manager', 20);
         assert.equal(manager.status, 403);
+    });
+
+    it('has no word-list endpoints left, even for an admin', async () => {
+        for (const [method, pathname] of [['GET', '/api/guardian/whitelist'], ['POST', '/api/guardian/whitelist'], ['DELETE', '/api/guardian/whitelist/1']]) {
+            const res = await request(method, pathname, method === 'POST' ? { word: 'x' } : undefined, 'admin', 3);
+            assert.equal(res.status, 404, `${method} ${pathname}`);
+        }
     });
 
     it('treats repeated director mute_both actions as stale taps without duplicate mutes', async () => {

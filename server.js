@@ -1042,12 +1042,6 @@ initializeRuntime().catch(err => {
         }
         schedulerIntervals.push(setInterval(guardScheduler('checkGuardianReports', checkGuardianReports, { dedup: 'daily' }), 60000));
 
-        // v21.8: Guardian AI batch learn flush (every 5 min)
-        async function flushGuardianLearn() {
-            const { flushLearnBatch } = require('./services/guardian');
-            await flushLearnBatch();
-        }
-        schedulerIntervals.push(setInterval(guardScheduler('flushGuardianLearn', flushGuardianLearn, { dedup: null }), 5 * 60 * 1000));
         const { recheckActiveOmniConnections } = require('./services/omni-health');
         schedulerIntervals.push(setInterval(guardScheduler('recheckActiveOmniConnections', recheckActiveOmniConnections, { dedup: null }), 5 * 60 * 1000));
 

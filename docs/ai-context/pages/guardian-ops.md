@@ -31,7 +31,7 @@ Guardian Ops is the moderation/reliability console for Guardian AI, safety repor
 
 - View Guardian reports/stats.
 - Generate reports.
-- Manage moderation rules/mutes/whitelist.
+- Manage moderation rules/mutes.
 - Requeue/reconcile failed events.
 - Emergency stop/toggle where authorized.
 
@@ -50,4 +50,4 @@ Guardian Ops is the moderation/reliability console for Guardian AI, safety repor
 
 ## Assistant Context
 
-On Guardian Ops, preserve privacy: public moderation text and internal detail are separate. Detailed profanity/reason data belongs in internal logs/reports, not public chat replies.
+On Guardian Ops, preserve privacy: public moderation text and internal detail are separate. Detailed moderation reason data belongs in internal logs/reports, not public chat replies.

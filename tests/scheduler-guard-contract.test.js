@@ -464,9 +464,10 @@ describe('scheduler execution policy', () => {
             schedulerExecutionPolicy
         } = require('../config/schedulerSurface');
 
-        assert.equal(GUARDED_SCHEDULER_JOBS.length, 58);
+        assert.equal(GUARDED_SCHEDULER_JOBS.length, 57);
         assert.equal(GUARDED_SCHEDULER_JOBS.some(job => job.name === 'checkMonthlyPointsReset'), false, 'gamification points are retired');
         assert.equal(GUARDED_SCHEDULER_JOBS.some(job => job.name === 'checkTaskReminders'), false, 'legacy task reminders are retired');
+        assert.equal(GUARDED_SCHEDULER_JOBS.some(job => job.name === 'flushGuardianLearn'), false, 'Guardian word learning is removed');
         assert.equal(GUARDED_SCHEDULER_JOBS.find(job => job.name === 'checkBookingTaskRules')?.dedup, null);
         assert.equal(schedulerExecutionPolicy('checkBookingTaskRules').claimMode, 'lease');
         assert.equal(GUARDED_SCHEDULER_JOBS.some(job => job.name === 'checkHrAttendancePrintAutomations'), false);

@@ -79,7 +79,6 @@ These jobs are wrapped with `guardScheduler` and are tracked in
 | `checkTrainingPrompts` | `checkTrainingPrompts` | `server.js:inline` | training | `60000` | `daily` |
 | `checkTrainingSummary` | `checkTrainingSummary` | `server.js:inline` | training | `60000` | `daily` |
 | `checkGuardianReports` | `checkGuardianReports` | `server.js:inline` | guardian | `60000` | `daily` |
-| `flushGuardianLearn` | `flushGuardianLearn` | `server.js:inline` | guardian | `5 * 60 * 1000` | none |
 | `syncAgentActivities` | `syncAgentActivities` | `services/agentTracker.js` | agent-tracker | `30 * 60 * 1000` | `hourly` |
 | `runCheckboxReadinessProbeScheduler` | `runCheckboxReadinessProbeScheduler` | `services/payments/paymentReadinessService.js` | payments | `60000` | none |
 | `processPaymentOutboxJobs` | `processPaymentOutboxJobs` | `services/payments/paymentOutboxWorker.js` | payments | `30000` | none |

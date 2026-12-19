@@ -155,7 +155,8 @@ if (_chatRateLimitCleanup.unref) _chatRateLimitCleanup.unref();
 
 // Web Push (VAPID setup and privacy-safe payloads) lives in services/chatPush.js.
 const {
-    sendPushToChannel, initChatPush, getPublicVapidKey, checkSubscription, sendTestPush, getPushStatus
+    sendPushToChannel, initChatPush, getPublicVapidKey, checkSubscription, sendTestPush, getPushStatus,
+    isPushSubscription
 } = require('../services/chatPush');
 initChatPush();
 
@@ -2545,8 +2546,8 @@ router.get('/users/:id/last-seen', async (req, res) => {
 router.post('/push/subscribe', async (req, res) => {
     try {
         const userId = req.user.id || req.user.userId;
-        const { endpoint, keys } = req.body;
-        if (!endpoint || !keys || !keys.p256dh || !keys.auth) {
+        const { endpoint, keys } = req.body || {};
+        if (!isPushSubscription({ endpoint, keys })) {
             return res.status(400).json({ error: 'Invalid subscription' });
         }
         const pool = require('../db').pool;

@@ -127,6 +127,23 @@ function pushHost(endpoint) {
     try { return new URL(endpoint).host; } catch (err) { return 'unknown'; }
 }
 
+// Browsers hand out endpoints only at their own push service, so the server never posts anywhere else.
+const PUSH_SERVICE_HOSTS = ['fcm.googleapis.com', 'android.googleapis.com'];
+const PUSH_SERVICE_DOMAINS = ['.push.services.mozilla.com', '.push.apple.com', '.notify.windows.com'];
+
+function isPushServiceEndpoint(endpoint) {
+    if (typeof endpoint !== 'string' || endpoint.length > 2048) return false;
+    let url;
+    try { url = new URL(endpoint); } catch (err) { return false; }
+    return url.protocol === 'https:' && !url.port && !url.username && !url.password
+        && (PUSH_SERVICE_HOSTS.includes(url.hostname) || PUSH_SERVICE_DOMAINS.some((domain) => url.hostname.endsWith(domain)));
+}
+
+function isPushSubscription({ endpoint, keys } = {}) {
+    return isPushServiceEndpoint(endpoint)
+        && [keys?.p256dh, keys?.auth].every((key) => typeof key === 'string' && /^[\w+/-]{1,200}={0,2}$/.test(key));
+}
+
 /** Status and a short provider code such as BadJwtToken; free provider text never leaves this function. */
 function pushFailure(err) {
     const status = Number(err?.statusCode || 0);
@@ -137,6 +154,7 @@ function pushFailure(err) {
 }
 
 function testFailureStep({ status, reason }) {
+    if (reason === 'UnknownPushService') return 'rejected';
     if (status === 404 || status === 410) return 'subscription_gone';
     if (status === 401 || status === 403
         || ['VapidPkHashMismatch', 'BadJwtToken', 'BadVapidPublicKey'].includes(reason)) return 'key_rejected';
@@ -214,6 +232,11 @@ function createChatPush(deps = {}) {
     }
 
     async function deliver(pool, webpush, sub, payload) {
+        if (!isPushServiceEndpoint(sub.endpoint)) {
+            const failure = { status: 0, reason: 'UnknownPushService' };
+            logFailure(sub, failure);
+            return { accepted: false, ...failure };
+        }
         try {
             await webpush.sendNotification({
                 endpoint: sub.endpoint,
@@ -376,6 +399,7 @@ const defaultInstance = createChatPush();
 module.exports = {
     ...defaultInstance,
     createChatPush,
+    isPushSubscription,
     buildChatPushPayload,
     buildTaskPushPayload,
     buildTestPushPayload,

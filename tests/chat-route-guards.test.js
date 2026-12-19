@@ -250,6 +250,23 @@ describe('side ways of sending', () => {
     });
 });
 
+describe('push subscriptions', () => {
+    const keys = { p256dh: 'BPq_-k', auth: 'a1B2==' };
+
+    it('keeps the services browsers use and refuses any other address', async () => {
+        for (const endpoint of [
+            'http://fcm.googleapis.com/fcm/send/x', 'https://127.0.0.1/x', 'https://example.com/x', 'https://fcm.googleapis.com.example.com/x',
+            'https://evilpush.apple.com/x', 'https://fcm.googleapis.com:8443/x', 'https://u:p@fcm.googleapis.com/x', { href: 'x' }, ''
+        ]) assert.equal((await call('POST', '/push/subscribe', { endpoint, keys })).status, 400, JSON.stringify(endpoint));
+        assert.equal((await call('POST', '/push/subscribe', { endpoint: 'https://fcm.googleapis.com/x', keys: { p256dh: {}, auth: 'a' } })).status, 400);
+        assert.deepEqual(state.writes, []);
+        const real = ['https://fcm.googleapis.com/fcm/send/x', 'https://updates.push.services.mozilla.com/wpush/v2/x',
+            'https://web.push.apple.com/x', 'https://wns2-par02p.notify.windows.com/w/?token=x'];
+        for (const endpoint of real) assert.equal((await call('POST', '/push/subscribe', { endpoint, keys })).status, 200, endpoint);
+        assert.deepEqual(state.writes.map(write => write.params[1]), real);
+    });
+});
+
 describe('values shown to other people', () => {
     it('accepts only a short symbol as a reaction', async () => {
         for (const emoji of ['<img src=x>', '"onclick', 'a b', '🔥'.repeat(11), { a: 1 }, '']) {

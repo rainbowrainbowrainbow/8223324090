@@ -285,10 +285,10 @@ describe('chat forward + readers routes', () => {
             assert.equal(res.data.total, 2);
         });
 
-        it('lets management see it for someone else\'s message', async () => {
+        it('hides it from management for someone else\'s message', async () => {
             const res = await call('GET', '/api/chat/messages/101/readers', 9);
-            assert.equal(res.status, 200);
-            assert.equal(res.data.readBy.length, 1);
+            assert.equal(res.status, 403);
+            assert.equal(res.data.readBy, undefined);
         });
 
         it('hides it from other members', async () => {

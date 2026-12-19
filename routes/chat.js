@@ -922,8 +922,8 @@ router.post('/messages/:id/forward', async (req, res) => {
     }
 });
 
-// GET /api/chat/messages/:id/readers — «Хто прочитав». Only the author of the message and users
-// with the existing message-moderation capability may see it; everyone else gets 403.
+// GET /api/chat/messages/:id/readers — «Хто прочитав». Only the author of the message may see it;
+// everyone else, moderators included, gets 403.
 router.get('/messages/:id/readers', async (req, res) => {
     try {
         const userId = getCurrentUserId(req);
@@ -931,8 +931,8 @@ router.get('/messages/:id/readers', async (req, res) => {
         if (isNaN(messageId)) return res.status(400).json({ error: 'Invalid message ID' });
         const msg = await getMessageForChannelMember(messageId, userId, res);
         if (!msg) return;
-        if (Number(msg.user_id) !== Number(userId) && !canModerateChatMessages(req.user)) {
-            return res.status(403).json({ error: 'Only the author or a moderator can see who read this' });
+        if (Number(msg.user_id) !== Number(userId)) {
+            return res.status(403).json({ error: 'Only the author can see who read this' });
         }
         const members = await chat.getMessageReaders(Number(msg.channel_id), Number(msg.user_id));
         const eligible = members.length ? await loadParkWorkParticipantIds(require('../db').pool, 'chat') : new Set();

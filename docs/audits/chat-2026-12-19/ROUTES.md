@@ -57,7 +57,7 @@ surface and work module, and game-zone scope. Responses go through `projectParkC
 | PUT `/messages/:id` | message member and author; may write in the channel now; not a forwarded message | 403 / 404 |
 | DELETE `/messages/:id` | message member; author or moderator | 403 / 404 |
 | PATCH `/messages/:id/important` | message member and moderator | 403 / 404 |
-| GET `/messages/:id/readers` | message member; author or moderator | 403 / 404 |
+| GET `/messages/:id/readers` | message member; author only | 403 / 404 |
 | POST, DELETE `/messages/:id/reactions`, POST `/super-reaction`, POST `/remind` | message member | 403 / 404 |
 | GET `/messages/:id/task-source` | reader, checked inside the service; a task only if it is visible to the caller | 200 with `available: false` and no message text |
 | GET, POST `/channels/:id/pinned`, DELETE `/channels/:id/pinned/:messageId` | GET: any member. POST, DELETE: author or moderator, in a private dialog both people | 403 |

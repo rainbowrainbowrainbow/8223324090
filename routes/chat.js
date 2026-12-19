@@ -745,6 +745,11 @@ router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, asyn
         if (clientKey === undefined) return;
         const existing = await findDuplicateClientMessage(channelId, userId, clientKey);
         if (existing) return res.status(200).json(existing);
+
+        const announce = await require('../db').pool.query('SELECT is_announce FROM chat_channels WHERE id = $1', [channelId]);
+        if (announce.rows[0]?.is_announce === true && !canPostChatAnnouncements(req.user)) {
+            return res.status(403).json({ error: '📢 Цей канал тільки для оголошень. Тільки адміністратори можуть писати.' });
+        }
         if (await respondIfChatBlocked(channelId, userId, res)) return;
 
         // A form field is a string: an empty one means the file is sent without a quote.

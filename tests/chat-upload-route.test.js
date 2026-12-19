@@ -91,7 +91,11 @@ function resetState() {
         memberships: new Set(['1:1']),
         uploads: [],
         sentFiles: [],
-        broadcasts: []
+        broadcasts: [],
+        role: 'creator',
+        announce: new Set(),
+        // `channelId:userId:clientMessageId` -> the message already stored for that key.
+        stored: new Map()
     };
 }
 
@@ -104,6 +108,7 @@ function fakeChatService() {
             42: { id: 42, channel_id: 1, deleted_at: '2026-12-01' },
             43: { id: 43, channel_id: 2, deleted_at: null }
         })[id] || null,
+        findExistingClientMessage: async (channelId, userId, key) => state.stored.get(`${channelId}:${userId}:${key}`) || null,
         ensureDefaultMemberships: async () => {},
         updateActivityStats: async () => {},
         sendFileMessage: async (channelId, userId, content, contentType, metadata) => {
@@ -148,6 +153,7 @@ function fakeChatUploadStorage() {
                 err.statusCode = 400;
                 throw err;
             }
+            if (ext === '.webm' && file.mimetype === 'audio/webm') return { kind: 'audio', contentType: 'audio/webm' };
             if (ext !== '.png' || file.mimetype !== 'image/png') {
                 const err = new Error('File extension and MIME type do not match');
                 err.statusCode = 400;
@@ -157,14 +163,16 @@ function fakeChatUploadStorage() {
         },
         prepareChatUploadBlob(file, options) {
             state.uploads.push({ originalname: file.originalname, mimetype: file.mimetype, channelId: options.channelId });
+            const audio = file.mimetype === 'audio/webm';
+            const key = `channels/${options.channelId}/${audio ? 'voice.webm' : 'photo.png'}`;
             return {
                 provider: 'postgres',
                 bucket: 'chat_upload_blobs',
-                key: `channels/${options.channelId}/photo.png`,
-                path: `channels/${options.channelId}/photo.png`,
-                publicUrl: `/uploads/chat/channels/${options.channelId}/photo.png`,
-                contentType: 'image/png',
-                kind: 'image'
+                key,
+                path: key,
+                publicUrl: `/uploads/chat/${key}`,
+                contentType: audio ? 'audio/webm' : 'image/png',
+                kind: audio ? 'audio' : 'image'
             };
         }
     };
@@ -181,20 +189,29 @@ describe('chat upload route storage and safety', () => {
                 const access = parkChatFixtureQuery(String(sql).replace(/\s+/g, ' ').trim(), params, {
                     isMember: (channelId, userId) => state.memberships.has(`${channelId}:${userId}`)
                 });
-                if (access) return access;
+                if (access) {
+                    // The shared fixture grants a creator membership; the test user keeps its own role.
+                    if (String(sql).includes('FROM organization_memberships om')) {
+                        access.rows = access.rows.map(row => ({ ...row, role: state.role }));
+                    }
+                    return access;
+                }
                 if (/SELECT\s+is_active,\s*session_revoked_at,/i.test(String(sql))) {
                     const rows = Number(params[0]) === 1 ? [{ is_active: true, session_revoked_at: null }] : [];
                     return { rows, rowCount: rows.length };
                 }
                 if (/SELECT\s+id,\s*username,\s*role,\s*extra_roles/i.test(String(sql))) {
                     const rows = Number(params[0]) === 1 ? [{
-                        id: 1, username: 'user-1', name: 'User 1', role: 'creator',
+                        id: 1, username: 'user-1', name: 'User 1', role: state.role,
                         extra_roles: [], page_allowlist: [], page_denylist: [],
                         action_allowlist: [], action_denylist: [],
                         business_contexts: ['event_genix'], default_business_context: 'event_genix',
                         is_active: true
                     }] : [];
                     return { rows, rowCount: rows.length };
+                }
+                if (/SELECT is_announce FROM chat_channels/i.test(String(sql))) {
+                    return { rows: [{ is_announce: state.announce.has(Number(params[0])) }], rowCount: 1 };
                 }
                 if (/FROM organization_memberships om|FROM businesses b JOIN organizations o/i.test(String(sql))) {
                     // This upload fixture models an account before organization bootstrap.
@@ -275,6 +292,54 @@ describe('chat upload route storage and safety', () => {
             assert.equal(res.data.code, 'reply_unavailable');
         }
         assert.deepEqual(state.uploads, []);
+        assert.deepEqual(state.sentFiles, []);
+    });
+
+    const attachments = [
+        ['file', 'photo.png', 'image/png'],
+        ['voice message', 'voice.webm', 'audio/webm']
+    ];
+
+    for (const [label, filename, mimeType] of attachments) {
+        it(`refuses a ${label} in an announce channel from a member without the posting right`, async () => {
+            state.role = 'animator';
+            state.announce.add(1);
+            const res = await upload('/api/chat/channels/1/upload', filename, mimeType);
+
+            assert.equal(res.status, 403);
+            assert.equal(res.data.error, '📢 Цей канал тільки для оголошень. Тільки адміністратори можуть писати.');
+            assert.deepEqual(state.uploads, []);
+            assert.deepEqual(state.sentFiles, []);
+            assert.deepEqual(state.broadcasts, []);
+        });
+
+        it(`stores a ${label} in an announce channel from a holder of the posting right`, async () => {
+            state.role = 'senior_manager';
+            state.announce.add(1);
+            const res = await upload('/api/chat/channels/1/upload', filename, mimeType);
+
+            assert.equal(res.status, 201);
+            assert.equal(state.sentFiles.length, 1);
+        });
+
+        it(`keeps a ${label} from an ordinary member working in a normal channel`, async () => {
+            state.role = 'animator';
+            const res = await upload('/api/chat/channels/1/upload', filename, mimeType);
+
+            assert.equal(res.status, 201);
+            assert.equal(state.sentFiles.length, 1);
+        });
+    }
+
+    it('answers a resend of a stored file before the announce check', async () => {
+        const clientMessageId = '7b0d7c1e-5d0f-4c0a-9a55-0f0b6a1c2d3e';
+        state.role = 'animator';
+        state.announce.add(1);
+        state.stored.set(`1:1:${clientMessageId}`, { id: 77, channelId: 1 });
+        const res = await upload('/api/chat/channels/1/upload', 'photo.png', 'image/png', 'x', { clientMessageId });
+
+        assert.equal(res.status, 200);
+        assert.equal(res.data.id, 77);
         assert.deepEqual(state.sentFiles, []);
     });
 

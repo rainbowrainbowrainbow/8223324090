@@ -472,7 +472,13 @@ describe('a file sent as a reply keeps its quote', () => {
         assert.equal(chat.entries().length, 0);
     });
 
-    const notice = /Цитату прибрано, твій текст лишився/;
+    const assertNote = (chat) => {
+        const bar = chat.$('chatReplyPreview');
+        assert.ok(bar.classList.contains('visible') && bar.classList.contains('is-note'));
+        assert.match(bar.textContent, /Цитату прибрано\s+Повідомлення видалено, твій текст лишився/);
+        assert.doesNotMatch(bar.textContent, /Питання/);
+        assert.deepEqual(chat.state.notices, [], 'no pop-up over the text field');
+    };
 
     it('drops the quote when its message is deleted while the answer is being typed, and sends without an error', async () => {
         const chat = await openedIn(A);
@@ -482,13 +488,13 @@ describe('a file sent as a reply keeps its quote', () => {
         assert.ok(chat.$('chatReplyPreview').classList.contains('visible'), 'another message does not touch the quote');
         chat.hooks.receive.handleChatEvent({ eventType: 'chat:delete', payload: { channelId: 7, messageId: 41 } });
         await chat.flush();
-        assert.ok(!chat.$('chatReplyPreview').classList.contains('visible'));
+        assertNote(chat);
         assert.equal(chat.$('chatInput').value, 'Моя відповідь');
-        assert.equal(chat.state.notices.filter((text) => notice.test(text)).length, 1);
         chat.postReply((body) => [201, { id: 900, channelId: 7, userId: 5, content: body.content, clientMessageId: body.clientMessageId, createdAt: new Date().toISOString() }]);
         await chat.click('chatSendBtn');
         assert.equal(chat.state.posts[0].body.replyTo, null);
         assert.equal(chat.state.posts[0].body.content, 'Моя відповідь');
+        assert.ok(!chat.$('chatReplyPreview').classList.contains('visible'), 'the note goes with the sent text');
         assert.equal(chat.window.document.querySelector('#chatMessages .chat-failed-bar'), null);
     });
 
@@ -499,9 +505,8 @@ describe('a file sent as a reply keeps its quote', () => {
         await chat.open(B);
         chat.history([{ id: 41, seq: 41, channelId: 7, userId: 9, content: '', deletedAt: new Date().toISOString(), createdAt: new Date().toISOString(), reactions: [] }]);
         await chat.open(A);
-        assert.ok(!chat.$('chatReplyPreview').classList.contains('visible'));
+        assertNote(chat);
         assert.equal(chat.$('chatInput').value, 'Моя відповідь');
-        assert.equal(chat.state.notices.filter((text) => notice.test(text)).length, 1);
     });
 
     it('can go back to the draft, text and file included', async () => {

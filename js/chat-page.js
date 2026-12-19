@@ -270,7 +270,7 @@
         if (_currentChannel && String(_currentChannel.id) === String(channel.id)) {
             var input = document.getElementById('chatInput');
             if (input && content && input.value.trim() === content) { input.value = ''; _autoGrow(input); }
-            if (_sameReply(_replyTo, reply)) _cancelReply();
+            if (!_replyTo || _sameReply(_replyTo, reply)) _cancelReply();
             if (file && _pendingFile === file) _composerShowFile(null);
             _composerSaveSoon();
             return;
@@ -5986,7 +5986,7 @@
     function _showReply(msg) {
         _replyTo = msg;
         var preview = document.getElementById('chatReplyPreview');
-        if (preview) preview.classList.add('visible');
+        if (preview) { preview.classList.remove('is-note'); preview.classList.add('visible'); }
         var replyUser = document.getElementById('chatReplyUser');
         if (replyUser) replyUser.textContent = msg.displayName || msg.username;
         var replyContent = document.getElementById('chatReplyContent');
@@ -5996,15 +5996,23 @@
     function _cancelReply() {
         _replyTo = null;
         var preview = document.getElementById('chatReplyPreview');
-        if (preview) preview.classList.remove('visible');
+        if (preview) preview.classList.remove('visible', 'is-note');
     }
 
-    // The message being answered is gone: the quote goes with a note, the typed text and file stay.
+    // The message being answered is gone: a note takes the place of the quote, the typed text and file
+    // stay. Not a pop-up: that would cover the text and the send button.
     function _dropDeletedReply(messageId) {
         if (!_replyTo || String(_replyTo.id) !== String(messageId)) return;
         _cancelReply();
         _composerSaveSoon();
-        showNotification('Повідомлення, на яке готувалась відповідь, видалено. Цитату прибрано, твій текст лишився.', 'warning');
+        var preview = document.getElementById('chatReplyPreview');
+        var title = document.getElementById('chatReplyUser');
+        var text = document.getElementById('chatReplyContent');
+        if (!preview || !title || !text) return;
+        title.textContent = 'Цитату прибрано';
+        text.setAttribute('role', 'status');
+        text.textContent = 'Повідомлення видалено, твій текст лишився.';
+        preview.classList.add('visible', 'is-note');
     }
 
     // A draft kept its quote while the chat was closed; the loaded history knows it was deleted.

@@ -47,7 +47,7 @@ describe('message menu on touch screens', () => {
 
     it('shows delete and mark-important to chat moderators like the server allows', () => {
         assert.match(chatPage, /canAccess\('chat\.messages\.moderate'\)/);
-        assert.match(chatPage, /isOwn \|\| canModerate/);
+        assert.match(chatPage, /ChatUiHelpers\.messageMenuActions\(/);
         assert.doesNotMatch(chatPage, /_chatUserRole === 'admin'/);
     });
 });

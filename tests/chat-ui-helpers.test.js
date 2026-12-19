@@ -105,3 +105,32 @@ describe('ChatUiHelpers: literal template placeholders', () => {
         assert.equal(H.stripPlaceholders(null), null);
     });
 });
+
+describe('ChatUiHelpers: message menu rules', () => {
+    const menu = (message, chat) => H.messageMenuActions(message, chat).join(' ');
+    const channel = { isDm: false, canModerate: false };
+    const moderated = { isDm: false, canModerate: true };
+    const dm = { isDm: true, canModerate: false };
+    const own = { isOwn: true };
+    const other = { isOwn: false };
+    const rows = [
+        ['own, channel', own, channel, 'copy reply edit pin react thread forward readers bookmark remind create-task delete'],
+        ['another person, channel', other, channel, 'copy reply pin react profile dm thread forward bookmark remind create-task'],
+        ['own, channel, moderator', own, moderated, 'copy reply edit pin react thread forward readers bookmark remind mark-important create-task delete'],
+        ['another person, channel, moderator: no «Хто прочитав»', other, moderated, 'copy reply pin react profile dm thread forward bookmark remind mark-important create-task delete'],
+        ['own, direct chat', own, dm, 'copy reply edit pin react forward bookmark remind create-task delete'],
+        ['another person, direct chat', other, dm, 'copy reply pin react profile forward bookmark remind create-task'],
+        ['another person, direct chat, moderator', other, { isDm: true, canModerate: true }, 'copy reply pin react profile forward bookmark remind create-task'],
+        ['direct chat, thread that exists', { isOwn: false, hasThread: true }, dm, 'copy reply pin react profile thread forward bookmark remind create-task'],
+        ['own sticker', { kind: 'sticker', isOwn: true }, channel, 'reply forward delete'],
+        ['own GIF, direct chat', { kind: 'gif', isOwn: true }, dm, 'reply forward delete'],
+        ['sticker of another person', { kind: 'sticker' }, channel, 'reply forward'],
+        ['sticker of another person, moderator', { kind: 'sticker' }, moderated, 'reply forward delete'],
+        ['GIF of another person, direct chat, moderator', { kind: 'gif' }, { isDm: true, canModerate: true }, 'reply forward'],
+        ['deleted', { isOwn: true, isDeleted: true }, moderated, ''],
+        ['deleted sticker', { isOwn: true, isDeleted: true, kind: 'sticker' }, dm, '']
+    ];
+    for (const [name, message, chat, expected] of rows) {
+        it(name, () => assert.equal(menu(message, chat), expected));
+    }
+});

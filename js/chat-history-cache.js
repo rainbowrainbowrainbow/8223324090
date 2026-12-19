@@ -106,6 +106,10 @@
             copy.replyDeleted = true;
             copy.replyContent = null;
             copy.replyUsername = null;
+            copy.replyUserId = null;
+            copy.replyShortName = null;
+            copy.replyPosition = null;
+            copy.replyAvatarUrl = null;
         }
         return copy;
     }

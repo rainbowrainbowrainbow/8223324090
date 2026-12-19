@@ -65,3 +65,17 @@ describe('chat listing rule', () => {
         assert.match(flat(sql), /^ALTER TABLE chat_channel_members ADD COLUMN IF NOT EXISTS pinned_at TIMESTAMPTZ;$/);
     });
 });
+
+describe('what counts as the assistant dialog', () => {
+    const { isListedChatChannel } = require('../services/chatListing');
+
+    it('a group with «помічник» in its name is an ordinary chat', () => {
+        assert.equal(isListedChatChannel({ name: 'Помічники аніматорів', slug: 'pomichnyky', type: 'general' }), true);
+        assert.equal(isListedChatChannel({ name: 'Помічник кухні', slug: 'kuhnia', type: 'general' }), true);
+    });
+
+    it('the assistant dialog itself stays out of the list', () => {
+        assert.equal(isListedChatChannel(ROWS[2]), false);
+        assert.equal(isListedChatChannel({ name: 'Помічник', slug: 'old' }), false);
+    });
+});

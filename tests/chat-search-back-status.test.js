@@ -9,7 +9,7 @@ const { JSDOM } = require('jsdom');
 
 const ROOT = path.join(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
-const SCRIPTS = ['js/ui.js', 'js/chat-outbox.js', 'js/chat-history-cache.js', 'js/chat-composer.js', 'js/chat-layers.js', 'js/chat-page.js'];
+const SCRIPTS = ['js/ui.js', 'js/chat-outbox.js', 'js/chat-history-cache.js', 'js/chat-composer.js', 'js/chat-layers.js', 'js/chat-ui-helpers.js', 'js/chat-page.js'];
 const BODY = read('chat.html').replace(/<script\b[\s\S]*?<\/script>/gi, '').replace(/<link\b[^>]*>/gi, '');
 
 const ME = 5;

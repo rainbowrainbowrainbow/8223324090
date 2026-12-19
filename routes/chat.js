@@ -591,7 +591,7 @@ router.get('/channels/:id/messages', async (req, res) => {
         const before = req.query.before ? parseInt(req.query.before, 10) : undefined;
         const limit = Math.min(parseInt(req.query.limit, 10) || 50, 200);
 
-        const messages = await chat.getChannelMessages(channelId, userId, { before, limit });
+        const messages = await chat.getChannelMessages(channelId, userId, { before, limit, feedOnly: true });
         res.json(messages);
     } catch (err) {
         log.error('Error fetching messages', err);
@@ -1898,8 +1898,8 @@ router.post('/messages/:id/thread', async (req, res) => {
             `, [channelId, userId, seq, content, rootMessageId, clientKey]);
 
             // Update reply count on root message
-            await client.query(
-                'UPDATE chat_messages SET thread_reply_count = COALESCE(thread_reply_count, 0) + 1 WHERE id = $1',
+            const rootCount = await client.query(
+                'UPDATE chat_messages SET thread_reply_count = COALESCE(thread_reply_count, 0) + 1 WHERE id = $1 RETURNING thread_reply_count',
                 [rootMessageId]
             );
 
@@ -1917,7 +1917,10 @@ router.post('/messages/:id/thread', async (req, res) => {
 
             const message = chat.mapMessageRow(fullMsg.rows[0]);
 
-            fanOut({ via: 'thread', channelId, message, senderId: userId, actor: req.user, live: { rootMessageId } });
+            fanOut({ via: 'thread', channelId, message, senderId: userId, actor: req.user, live: {
+                rootMessageId,
+                threadReplyCount: rootCount?.rows?.[0]?.thread_reply_count
+            } });
 
             res.status(201).json(message);
         } catch (err) {
@@ -1967,7 +1970,7 @@ router.get('/bookmarks', async (req, res) => {
         const allowed = await loadReadableParkChatChannelIds(pool, req.user);
 
         let query = `
-            SELECT b.*, cm.content, cm.created_at AS message_date, cm.channel_id,
+            SELECT b.*, cm.content, cm.metadata, cm.created_at AS message_date, cm.channel_id, cm.seq, cm.thread_root_id,
                    u.username, u.name AS display_name, cc.name AS channel_name
             FROM chat_bookmarks b
             JOIN chat_messages cm ON cm.id = b.message_id
@@ -1989,7 +1992,11 @@ router.get('/bookmarks', async (req, res) => {
         res.json(result.rows.map(r => ({
             id: r.id,
             messageId: r.message_id,
+            seq: r.seq == null ? null : Number(r.seq),
+            threadRootId: r.thread_root_id || null,
             content: r.content,
+            // Only the name of a file: the list shows it when there is no text.
+            metadata: r.metadata?.file?.name ? { file: { name: r.metadata.file.name } } : {},
             messageDate: r.message_date,
             channelId: r.channel_id,
             channelName: r.channel_name,

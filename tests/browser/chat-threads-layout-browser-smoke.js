@@ -278,6 +278,6 @@ async function main() {
     }
 }
 
-module.exports = { SIZES, checkThread, declineNotifications, requirePlaywright };
+module.exports = { SIZES, USER, AUTH_PERMISSIONS, BUSINESS_PROFILE, checkThread, declineNotifications, requirePlaywright };
 
 if (require.main === module) main().catch((error) => { console.error(error); process.exit(1); });

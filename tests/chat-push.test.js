@@ -144,7 +144,7 @@ describe('sendPushToChannel', () => {
 
     it('sends no message text even when the call site passes it', async () => {
         const { push, webpush } = setup({
-            subs: [{ endpoint: 'https://push.test/2', p256dh: 'k', auth: 'a', user_id: 2 }],
+            subs: [{ endpoint: 'https://fcm.googleapis.com/fcm/send/2', p256dh: 'k', auth: 'a', user_id: 2 }],
             channel: { id: 5, name: 'Загальний', is_dm: false }
         });
         const result = await push.sendPushToChannel(5, 1, 'Олена', SECRET_TEXT);
@@ -160,16 +160,16 @@ describe('sendPushToChannel', () => {
     it('skips recipients who can no longer read the channel', async () => {
         const { push, webpush } = setup({
             subs: [
-                { endpoint: 'https://push.test/2', p256dh: 'k', auth: 'a', user_id: 2 },
-                { endpoint: 'https://push.test/3', p256dh: 'k', auth: 'a', user_id: 3 },
-                { endpoint: 'https://push.test/4', p256dh: 'k', auth: 'a', user_id: 4 }
+                { endpoint: 'https://fcm.googleapis.com/fcm/send/2', p256dh: 'k', auth: 'a', user_id: 2 },
+                { endpoint: 'https://fcm.googleapis.com/fcm/send/3', p256dh: 'k', auth: 'a', user_id: 3 },
+                { endpoint: 'https://fcm.googleapis.com/fcm/send/4', p256dh: 'k', auth: 'a', user_id: 4 }
             ],
             channel: { id: 5, name: 'Загальний', is_dm: false },
             canRead: (recipient) => recipient.id === 2
         });
         const result = await push.sendPushToChannel(5, 1, 'Олена', 'hi');
         assert.equal(result.sent, 1);
-        assert.deepEqual(webpush.sent.map((s) => s.sub.endpoint), ['https://push.test/2']);
+        assert.deepEqual(webpush.sent.map((s) => s.sub.endpoint), ['https://fcm.googleapis.com/fcm/send/2']);
     });
 
     it('does nothing before init', async () => {
@@ -187,7 +187,7 @@ describe('sendPushToChannel', () => {
 
     it('sends a task push only to the assignee', async () => {
         const webpush = fakeWebpush();
-        const pool = fakePool({ subs: [{ endpoint: 'https://push.test/9', p256dh: 'k', auth: 'a', user_id: 9 }] });
+        const pool = fakePool({ subs: [{ endpoint: 'https://fcm.googleapis.com/fcm/send/9', p256dh: 'k', auth: 'a', user_id: 9 }] });
         const push = createChatPush({
             env: { VAPID_PUBLIC_KEY: 'pub', VAPID_PRIVATE_KEY: 'priv' },
             getWebpush: () => webpush,

@@ -19,6 +19,9 @@ const { getChatFeatures } = require('../config/chatPilot');
 const { buildStickerPackList } = require('../services/chatStickerPacks');
 const { resolveClientMessageContentType } = require('../services/chatMessageContentType');
 const { resolveCatalogMessage } = require('../services/chatMediaCatalog');
+const {
+    pickClientMetadata, forwardedSourceId, isLiveMessage, describeForwardedSource, loadForwardedSource, isShortEmoji
+} = require('../services/chatMessageMetadata');
 const { createLogger } = require('../utils/logger');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const dashboardAssistant = require('../services/dashboardAssistant');
@@ -87,7 +90,9 @@ async function hasParkChatTarget(value) {
 // Chat message rate limiter: max 1 msg per 500ms per user, 60 msgs/min per channel
 const _chatRateLimits = new Map(); // userId → { lastSent, channelCounts: Map<channelId, {count, resetAt}> }
 
-function _checkChatRateLimit(userId, channelId) {
+// Files, threads, polls and self-destruct messages are limited per minute only (pause: false):
+// an album is several uploads in a row.
+function _checkChatRateLimit(userId, channelId, { pause = true } = {}) {
     const now = Date.now();
     if (!_chatRateLimits.has(userId)) {
         _chatRateLimits.set(userId, { lastSent: 0, channelCounts: new Map() });
@@ -95,7 +100,7 @@ function _checkChatRateLimit(userId, channelId) {
     const userLimit = _chatRateLimits.get(userId);
 
     // Per-user throttle: 500ms between messages
-    if (now - userLimit.lastSent < 500) {
+    if (pause && now - userLimit.lastSent < 500) {
         return 'Зачекайте перед наступним повідомленням';
     }
 
@@ -109,16 +114,39 @@ function _checkChatRateLimit(userId, channelId) {
         return 'Ліміт повідомлень у каналі (60/хв). Зачекайте.';
     }
 
-    userLimit.lastSent = now;
+    if (pause) userLimit.lastSent = now;
     chLimit.count++;
     return null;
+}
+
+function respondIfTooManyMessages(userId, channelId, res) {
+    const message = _checkChatRateLimit(userId, channelId, { pause: false });
+    if (!message) return false;
+    res.status(429).json({ error: message, code: 'rate_limited' });
+    return true;
+}
+
+const CHAT_TEXT_MAX = 4000;
+
+/** Trimmed message text, or null after a 400 answer: the same rule for every way of sending. */
+function readMessageText(value, res) {
+    if (typeof value !== 'string' || !value.trim()) {
+        res.status(400).json({ error: 'Message content is required' });
+        return null;
+    }
+    if (value.length > CHAT_TEXT_MAX) {
+        res.status(400).json({ error: 'Message too long (max 4000 chars)' });
+        return null;
+    }
+    return value.trim();
 }
 
 // Cleanup rate limit maps every 5 minutes
 const _chatRateLimitCleanup = setInterval(() => {
     const now = Date.now();
     for (const [userId, data] of _chatRateLimits) {
-        if (now - data.lastSent > 120000) {
+        const counting = [...data.channelCounts.values()].some(limit => now <= limit.resetAt);
+        if (now - data.lastSent > 120000 && !counting) {
             _chatRateLimits.delete(userId);
         }
     }
@@ -127,7 +155,8 @@ if (_chatRateLimitCleanup.unref) _chatRateLimitCleanup.unref();
 
 // Web Push (VAPID setup and privacy-safe payloads) lives in services/chatPush.js.
 const {
-    sendPushToChannel, initChatPush, getPublicVapidKey, checkSubscription, sendTestPush, getPushStatus
+    sendPushToChannel, initChatPush, getPublicVapidKey, checkSubscription, sendTestPush, getPushStatus,
+    isPushSubscription
 } = require('../services/chatPush');
 initChatPush();
 
@@ -333,6 +362,18 @@ function canModerateChatMessages(user) {
 // Announce-channel posting (AC-20/AC-37): chat.announcements.post, or moderation rights.
 function canPostChatAnnouncements(user) {
     return canModerateChatMessages(user) || resolveCapability(user, 'chat.announcements.post').allowed === true;
+}
+
+// Owner decision 2026-12-19: in a group or channel only the message's author or a moderator
+// pins and unpins it. In a private dialog both people may.
+async function respondIfPinForbidden(user, channelId, message, res) {
+    if (Number(message.user_id) === Number(user.id || user.userId) || canModerateChatMessages(user)) return false;
+    if (isPrivateChatChannel(await chat.getChannelById(channelId))) return false;
+    res.status(403).json({
+        error: 'Закріплювати й відкріплювати повідомлення тут можуть лише його автор або модератор.',
+        code: 'chat_pin_forbidden'
+    });
+    return true;
 }
 
 async function requireChannelMember(req, res, next) {
@@ -573,6 +614,8 @@ router.post('/channels/:id/messages', async (req, res) => {
             || Object.hasOwn(metadata, 'catalogMedia'))) {
             return res.status(400).json({ error: 'Attachment and booking metadata are server-owned' });
         }
+        const forwardedId = forwardedSourceId(metadata);
+        metadata = pickClientMetadata(metadata);
         // Built-in sticker/GIF: the client names a catalog ID, the server decides the rest.
         const catalogMediaId = req.body.catalogMediaId;
         let catalogContentType = null;
@@ -591,7 +634,7 @@ router.post('/channels/:id/messages', async (req, res) => {
         }
         // For everyone: a new sticker is a catalog ID or an emoji, never an outside image link.
         // GIPHY GIF links stay valid for old clients; old messages keep rendering as stored.
-        const contentType = catalogContentType
+        let contentType = catalogContentType
             || resolveClientMessageContentType(req.body.contentType, content.trim(), { allowExternalSticker: false });
         if (!contentType) {
             return res.status(400).json({ error: 'Invalid GIF or sticker content' });
@@ -628,6 +671,21 @@ router.post('/channels/:id/messages', async (req, res) => {
 
         if (await respondIfChatBlocked(channelId, userId, res)) return;
 
+        // A forwarded message repeats its source: the text, the author and the channel come from the
+        // database. Without access to the source it is sent as the sender's own text, with no label.
+        const forwardedSource = await loadForwardedSource(pool, req.user, forwardedId, chat.getMessageById);
+        if (forwardedSource) {
+            const sourceText = String(forwardedSource.content || '').trim();
+            const sameMedia = catalogMediaId && forwardedSource.metadata?.catalogMedia?.id === catalogMediaId;
+            if (sameMedia || (!catalogMediaId && sourceText)) {
+                if (!catalogMediaId) {
+                    content = sourceText;
+                    contentType = resolveClientMessageContentType(forwardedSource.content_type, sourceText) || 'text';
+                }
+                metadata = { ...(metadata || {}), forwarded: await describeForwardedSource(pool, forwardedSource) };
+            }
+        }
+
         const { message, mentionedUserIds, duplicate } = await chat.sendMessage(channelId, userId, {
             content: content.trim(),
             replyTo: replyTo || null,
@@ -662,7 +720,7 @@ router.post('/channels/:id/messages', async (req, res) => {
 
 // The client offers to send without the quote (or go back to the draft) on this code.
 const REPLY_UNAVAILABLE = Object.freeze({
-    error: 'Reply must reference a live message in this channel',
+    error: 'Повідомлення, на яке ти відповідаєш, видалене або недоступне. Прибери цитату й надішли ще раз.',
     code: 'reply_unavailable'
 });
 
@@ -670,7 +728,7 @@ const REPLY_UNAVAILABLE = Object.freeze({
 async function findLiveReply(replyTo, channelId) {
     const replyId = positiveId(replyTo);
     const parent = replyId && await chat.getMessageById(replyId);
-    return parent && Number(parent.channel_id) === channelId && !parent.deleted_at ? replyId : null;
+    return isLiveMessage(parent) && Number(parent.channel_id) === channelId ? replyId : null;
 }
 
 // POST /api/chat/channels/:id/upload — upload file to channel
@@ -700,12 +758,17 @@ router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, asyn
             if (!replyTo) return res.status(400).json(REPLY_UNAVAILABLE);
         }
 
+        // The caption is optional, but it is message text like any other.
+        const caption = typeof req.body.caption === 'string' && req.body.caption.trim()
+            ? readMessageText(req.body.caption, res) : '';
+        if (caption === null) return;
+        if (respondIfTooManyMessages(userId, channelId, res)) return;
+
         const file = req.file;
         const stored = prepareChatUploadBlob(file, { channelId });
         const fileUrl = stored.publicUrl;
         const contentType = stored.kind;
         const isImage = contentType === 'image';
-        const caption = req.body.caption || '';
 
         const metadata = {
             file: {
@@ -821,14 +884,7 @@ router.post('/messages/:id/forward', async (req, res) => {
         };
         const stored = prepareChatUploadBlob(upload, { channelId: targetChannelId });
         const duration = parseInt(sourceFile.duration, 10) || 0;
-        const forwardedBy = {
-            fromChannelId: Number(source.channel_id),
-            fromMessageId: Number(source.id)
-        };
-        const fromMeta = req.body.forwarded && typeof req.body.forwarded === 'object' ? req.body.forwarded : {};
-        ['fromChannelName', 'fromUsername'].forEach(key => {
-            if (typeof fromMeta[key] === 'string') forwardedBy[key] = fromMeta[key].slice(0, 120);
-        });
+        const forwardedBy = await describeForwardedSource(pool, source);
         const metadata = {
             file: {
                 url: stored.publicUrl,
@@ -957,7 +1013,7 @@ router.post('/messages/:id/reactions', async (req, res) => {
         const userId = getCurrentUserId(req);
         const messageId = parseInt(req.params.id, 10);
         const { emoji } = req.body;
-        if (isNaN(messageId) || !emoji) {
+        if (isNaN(messageId) || !isShortEmoji(emoji)) {
             return res.status(400).json({ error: 'Invalid message ID or emoji' });
         }
 
@@ -1219,9 +1275,26 @@ router.put('/messages/:id', async (req, res) => {
         if (content.length > 4000) {
             return res.status(400).json({ error: 'Message too long (max 4000 chars)' });
         }
-        if (!await getMessageForChannelMember(messageId, userId, res)) return;
+        const original = await getMessageForChannelMember(messageId, userId, res);
+        if (!original) return;
+        if (Number(original.user_id) !== Number(userId)) {
+            return res.status(403).json({ error: 'Редагувати можна лише свої повідомлення.' });
+        }
+        // Owner decision 2026-12-19: a forwarded message carries another person's words, so it can only be deleted.
+        if (original.metadata?.forwarded) {
+            return res.status(403).json({
+                error: 'Переслане повідомлення не можна редагувати, його можна лише видалити.',
+                code: 'chat_forwarded_readonly'
+            });
+        }
+        // Owner decision 2026-12-19: whoever may not write here now may not rewrite old messages either.
+        const channel = await chat.getChannelById(original.channel_id);
+        if (channel?.is_announce === true && !canPostChatAnnouncements(req.user)) {
+            return res.status(403).json({ error: '📢 Цей канал тільки для оголошень, тому редагувати в ньому повідомлення не можна.' });
+        }
+        if (await respondIfChatBlocked(original.channel_id, userId, res)) return;
         const msg = await chat.editMessage(messageId, userId, content.trim());
-        if (!msg) return res.status(403).json({ error: 'Cannot edit this message' });
+        if (!msg) return res.status(403).json({ error: 'Це повідомлення не можна редагувати.' });
 
         broadcastToChannel(msg.channelId, 'chat:edit', {
             channelId: msg.channelId,
@@ -1303,6 +1376,7 @@ router.post('/channels/:id/pinned', requireChannelMember, async (req, res) => {
         if (msg.channel_id !== channelId) {
             return res.status(400).json({ error: 'Message does not belong to this channel' });
         }
+        if (await respondIfPinForbidden(req.user, channelId, msg, res)) return;
         await chat.pinMessage(channelId, messageId, userId);
 
         broadcastToChannel(channelId, 'chat:pin', { channelId, messageId, pinned: true });
@@ -1328,6 +1402,7 @@ router.delete('/channels/:id/pinned/:messageId', requireChannelMember, async (re
         if (msg.channel_id !== channelId) {
             return res.status(400).json({ error: 'Message does not belong to this channel' });
         }
+        if (await respondIfPinForbidden(req.user, channelId, msg, res)) return;
         await chat.unpinMessage(channelId, messageId);
 
         broadcastToChannel(channelId, 'chat:pin', { channelId, messageId, pinned: false });
@@ -1522,8 +1597,12 @@ router.get('/users/:id/profile', async (req, res) => {
 router.patch('/users/me/avatar', async (req, res) => {
     try {
         const { avatarEmoji, avatarColor } = req.body;
-        const userId = req.user.id;
-        await pool.query(
+        // The color goes into a style attribute and the emoji into the page of every colleague.
+        if ((avatarEmoji && !isShortEmoji(avatarEmoji)) || (avatarColor && !/^#[0-9a-f]{6}$/i.test(String(avatarColor)))) {
+            return res.status(400).json({ error: 'Invalid avatar emoji or color' });
+        }
+        const userId = getCurrentUserId(req);
+        await require('../db').pool.query(
             'UPDATE users SET avatar_emoji = $1, avatar_color = $2 WHERE id = $3',
             [avatarEmoji || null, avatarColor || null, userId]
         );
@@ -1755,6 +1834,7 @@ router.get('/messages/:id/thread', async (req, res) => {
             JOIN users u ON u.id = cm.user_id
             WHERE cm.thread_root_id = $1 AND cm.channel_id = $2 AND cm.deleted_at IS NULL
               AND cm.is_scheduled IS DISTINCT FROM TRUE
+              AND (cm.expires_at IS NULL OR cm.expires_at > NOW())
             ORDER BY cm.seq ASC
             LIMIT 200
         `, [messageId, rootMessage.channel_id]);
@@ -1771,13 +1851,9 @@ router.post('/messages/:id/thread', async (req, res) => {
     try {
         const userId = getCurrentUserId(req);
         const rootMessageId = parseInt(req.params.id, 10);
-        const { content } = req.body;
-        if (isNaN(rootMessageId) || !content || !content.trim()) {
-            return res.status(400).json({ error: 'Invalid parameters' });
-        }
-        if (content.length > 4000) {
-            return res.status(400).json({ error: 'Message too long (max 4000 chars)' });
-        }
+        if (isNaN(rootMessageId)) return res.status(400).json({ error: 'Invalid parameters' });
+        const content = readMessageText(req.body.content, res);
+        if (content === null) return;
         const clientKey = readClientMessageId(req.body.clientMessageId, res);
         if (clientKey === undefined) return;
 
@@ -1793,6 +1869,7 @@ router.post('/messages/:id/thread', async (req, res) => {
             return res.status(403).json({ error: '📢 Цей канал тільки для оголошень. Тільки адміністратори можуть писати.' });
         }
         if (await respondIfChatBlocked(channelId, userId, res)) return;
+        if (respondIfTooManyMessages(userId, channelId, res)) return;
 
         const client = await pool.connect();
         try {
@@ -1818,7 +1895,7 @@ router.post('/messages/:id/thread', async (req, res) => {
                 INSERT INTO chat_messages (channel_id, user_id, seq, content, thread_root_id, reply_to, client_message_id)
                 VALUES ($1, $2, $3, $4, $5, $5, $6)
                 RETURNING *
-            `, [channelId, userId, seq, content.trim(), rootMessageId, clientKey]);
+            `, [channelId, userId, seq, content, rootMessageId, clientKey]);
 
             // Update reply count on root message
             await client.query(
@@ -1877,7 +1954,7 @@ router.post('/bookmarks', async (req, res) => {
         await pool.query(
             `INSERT INTO chat_bookmarks (user_id, message_id, category, note)
              VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, message_id) DO UPDATE SET category = $3, note = $4`,
-            [userId, messageId, category || 'general', note || null]
+            [userId, Number(msg.id), category || 'general', note || null]
         );
         res.json({ success: true });
     } catch (err) {
@@ -1903,7 +1980,8 @@ router.get('/bookmarks', async (req, res) => {
             JOIN chat_channels cc ON cc.id = cm.channel_id
             JOIN chat_channel_members ccm ON ccm.channel_id = cm.channel_id AND ccm.user_id = b.user_id
             WHERE b.user_id = $1 AND cm.channel_id = ANY($2::integer[])
-              AND cm.deleted_at IS NULL AND cm.is_scheduled IS DISTINCT FROM TRUE`;
+              AND cm.deleted_at IS NULL AND cm.is_scheduled IS DISTINCT FROM TRUE
+              AND (cm.expires_at IS NULL OR cm.expires_at > NOW())`;
         const params = [userId, [...allowed]];
 
         if (category) {
@@ -1949,15 +2027,19 @@ router.delete('/bookmarks/:id', async (req, res) => {
 // SELF-DESTRUCT MESSAGES
 // ==========================================
 
+const EPHEMERAL_MAX_MINUTES = 60 * 24 * 365;
+
 // POST /api/chat/channels/:id/ephemeral — send message that auto-deletes
 router.post('/channels/:id/ephemeral', requireChannelMember, async (req, res) => {
     try {
         const userId = getCurrentUserId(req);
         const channelId = req.chatChannelId;
-        const { content, expiresInMinutes } = req.body;
-        if (isNaN(channelId) || !content || !expiresInMinutes) {
+        const expiresInMinutes = Number(req.body.expiresInMinutes);
+        if (isNaN(channelId) || !(expiresInMinutes > 0 && expiresInMinutes <= EPHEMERAL_MAX_MINUTES)) {
             return res.status(400).json({ error: 'Missing parameters' });
         }
+        const content = readMessageText(req.body.content, res);
+        if (content === null) return;
         const clientKey = readClientMessageId(req.body.clientMessageId, res);
         if (clientKey === undefined) return;
         const existing = await findDuplicateClientMessage(channelId, userId, clientKey);
@@ -1969,6 +2051,7 @@ router.post('/channels/:id/ephemeral', requireChannelMember, async (req, res) =>
             return res.status(403).json({ error: '📢 Цей канал тільки для оголошень. Тільки адміністратори можуть писати.' });
         }
         if (await respondIfChatBlocked(channelId, userId, res)) return;
+        if (respondIfTooManyMessages(userId, channelId, res)) return;
 
         const expiresAt = new Date(Date.now() + expiresInMinutes * 60000).toISOString();
 
@@ -2200,7 +2283,8 @@ router.delete('/scheduled/:id', async (req, res) => {
 router.post('/translate', async (req, res) => {
     try {
         const { text, targetLang } = req.body;
-        if (!text) return res.status(400).json({ error: 'Missing text' });
+        if (!text || typeof text !== 'string') return res.status(400).json({ error: 'Missing text' });
+        if (text.length > CHAT_TEXT_MAX) return res.status(400).json({ error: 'Message too long (max 4000 chars)' });
 
         const lang = targetLang || 'en';
         const result = await callUnifiedChatCompletion({
@@ -2439,8 +2523,8 @@ router.get('/users/:id/last-seen', async (req, res) => {
 router.post('/push/subscribe', async (req, res) => {
     try {
         const userId = req.user.id || req.user.userId;
-        const { endpoint, keys } = req.body;
-        if (!endpoint || !keys || !keys.p256dh || !keys.auth) {
+        const { endpoint, keys } = req.body || {};
+        if (!isPushSubscription({ endpoint, keys })) {
             return res.status(400).json({ error: 'Invalid subscription' });
         }
         const pool = require('../db').pool;
@@ -2513,14 +2597,27 @@ router.get('/push/status', requireAction('manage_settings'), async (_req, res) =
 // ============================================================
 
 // POST /api/chat/channels/:id/poll — create poll in channel
+const POLL_OPTION_MAX = 500;
+
 router.post('/channels/:id/poll', requireChannelMember, async (req, res) => {
     try {
         const channelId = req.chatChannelId;
         const userId = getCurrentUserId(req);
-        const { question, options, pollType, isAnonymous, expiresInMinutes } = req.body;
+        const { options, pollType, isAnonymous } = req.body;
+        const question = typeof req.body.question === 'string' ? req.body.question.trim() : '';
+        const optionTexts = (Array.isArray(options) ? options : [])
+            .map(option => (typeof option === 'string' ? option : option?.text))
+            .map(text => (typeof text === 'string' ? text.trim() : ''));
 
-        if (!question || !Array.isArray(options) || options.length < 2 || options.length > 10) {
+        if (!question || optionTexts.length < 2 || optionTexts.length > 10 || optionTexts.some(text => !text)) {
             return res.status(400).json({ error: 'Потрібно питання та 2-10 варіантів' });
+        }
+        if (question.length > CHAT_TEXT_MAX || optionTexts.some(text => text.length > POLL_OPTION_MAX)) {
+            return res.status(400).json({ error: 'Питання або варіант відповіді надто довгі' });
+        }
+        const expiresInMinutes = req.body.expiresInMinutes ? Number(req.body.expiresInMinutes) : 0;
+        if (!(expiresInMinutes >= 0 && expiresInMinutes <= EPHEMERAL_MAX_MINUTES)) {
+            return res.status(400).json({ error: 'Невірний час завершення опитування' });
         }
 
         const announce = await require('../db').pool.query('SELECT is_announce FROM chat_channels WHERE id = $1', [channelId]);
@@ -2528,7 +2625,10 @@ router.post('/channels/:id/poll', requireChannelMember, async (req, res) => {
             return res.status(403).json({ error: '📢 Цей канал тільки для оголошень. Тільки адміністратори можуть писати.' });
         }
 
-        const pollOptions = options.map(o => ({ text: typeof o === 'string' ? o : o.text, votes: 0 }));
+        if (await respondIfChatBlocked(channelId, userId, res)) return;
+        if (respondIfTooManyMessages(userId, channelId, res)) return;
+
+        const pollOptions = optionTexts.map(text => ({ text, votes: 0 }));
         const expiresAt = expiresInMinutes ? new Date(Date.now() + expiresInMinutes * 60000) : null;
 
         const pool = require('../db').pool;
@@ -2891,6 +2991,9 @@ router.patch('/users/me/status', async (req, res) => {
         const { status, emoji, until } = req.body;
         const userId = req.user.id || req.user.userId;
         const untilVal = until && new Date(until) > new Date() ? until : null;
+        if ((status && (typeof status !== 'string' || [...status].length > 100)) || (emoji && !isShortEmoji(emoji))) {
+            return res.status(400).json({ success: false, error: 'Статус надто довгий або має недопустимі символи' });
+        }
 
         await pool.query(
             `UPDATE users SET chat_status = $1, chat_status_emoji = $2, chat_status_until = $3 WHERE id = $4`,
@@ -2949,13 +3052,8 @@ router.post('/messages/:id/remind', async (req, res) => {
         }
         const remindAtIso = remindDate.toISOString();
 
-        const msgRes = await pool.query(
-            'SELECT id, channel_id, content FROM chat_messages WHERE id = $1', [messageId]
-        );
-        if (!msgRes.rowCount) return res.status(404).json({ error: 'Повідомлення не знайдено' });
-        const m = msgRes.rows[0];
-        const userId = getCurrentUserId(req);
-        if (!await requireChannelMemberOrRespond(m.channel_id, userId, res)) return;
+        const m = await getMessageForChannelMember(messageId, getCurrentUserId(req), res);
+        if (!m) return;
 
         const result = await createChatReminderTask({
             pool,
@@ -3082,6 +3180,7 @@ router.get('/room-channels/:lineId/history', async (req, res) => {
                         cm.created_at AS event_time, cm.content, u.name AS author
                  FROM chat_messages cm JOIN users u ON u.id = cm.user_id
                  WHERE cm.channel_id = $1 AND cm.deleted_at IS NULL AND cm.is_scheduled IS DISTINCT FROM TRUE
+                   AND (cm.expires_at IS NULL OR cm.expires_at > NOW())
                  ORDER BY cm.created_at DESC LIMIT $2`,
                 [chanRow.rows[0].id, limit]
             );
@@ -3145,16 +3244,15 @@ router.post('/messages/:id/super-reaction', async (req, res) => {
     try {
         const pool = require('../db').pool;
         const { emoji } = req.body;
-        if (!emoji) return res.status(400).json({ error: 'emoji required' });
+        if (!isShortEmoji(emoji)) return res.status(400).json({ error: 'emoji required' });
         const userId = getCurrentUserId(req);
         const username = req.user.username;
         const COST = 5;
 
         const messageId = parseInt(req.params.id, 10);
         if (isNaN(messageId)) return res.status(400).json({ error: 'Invalid message ID' });
-        const superMsgRes = await pool.query('SELECT channel_id FROM chat_messages WHERE id = $1', [messageId]);
-        if (!superMsgRes.rowCount) return res.status(404).json({ error: 'Message not found' });
-        if (!await requireChannelMemberOrRespond(superMsgRes.rows[0].channel_id, userId, res)) return;
+        const superMsg = await getMessageForChannelMember(messageId, userId, res);
+        if (!superMsg) return;
 
         const gamification = require('../services/gamification');
         try {
@@ -3163,15 +3261,13 @@ router.post('/messages/:id/super-reaction', async (req, res) => {
             return res.status(402).json({ error: `Недостатньо монет (потрібно ${COST})` });
         }
 
-        const msgRes = superMsgRes;
-
         await pool.query(
             `INSERT INTO chat_reactions (message_id, user_id, emoji) VALUES ($1, $2, $3) ON CONFLICT (message_id, user_id, emoji) DO NOTHING`,
             [messageId, userId, emoji]
         );
 
-        broadcastToChannel(msgRes.rows[0].channel_id, 'chat:super-reaction', {
-            channelId: msgRes.rows[0].channel_id,
+        broadcastToChannel(superMsg.channel_id, 'chat:super-reaction', {
+            channelId: superMsg.channel_id,
             messageId,
             emoji, username, fromUserId: String(userId)
         });

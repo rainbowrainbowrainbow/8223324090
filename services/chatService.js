@@ -10,6 +10,7 @@ const {
     storeChatUploadBlob
 } = require('./chatUploadStorage');
 const { isListedChatChannel } = require('./chatListing');
+const { mentionedLogins } = require('../js/chat-ui-helpers');
 
 const log = createLogger('Chat');
 
@@ -389,7 +390,7 @@ async function getActiveChatBlock(channelId, userId, db = pool) {
 async function requireLiveReply(client, channelId, replyTo) {
     if (replyTo == null) return;
     const parent = await client.query(`SELECT id FROM chat_messages
-        WHERE id = $1 AND channel_id = $2 AND deleted_at IS NULL
+        WHERE id = $1 AND channel_id = $2 AND deleted_at IS NULL AND is_scheduled IS DISTINCT FROM TRUE
           AND (expires_at IS NULL OR expires_at > NOW())`, [replyTo, channelId]);
     if (parent.rows.length !== 1) {
         throw Object.assign(new Error('Invalid channel reply'), { statusCode: 400, code: 'reply_unavailable' });
@@ -398,12 +399,12 @@ async function requireLiveReply(client, channelId, replyTo) {
 
 /** Saves the @mentions of active channel members other than the author; returns their ids. */
 async function storeMentions(db, { messageId, channelId, userId, content }) {
-    const matches = content.match(/\B@(\w+)/g);
-    if (!matches) return [];
+    const logins = mentionedLogins(content);
+    if (!logins.length) return [];
     const usersResult = await db.query(
         `SELECT u.id, u.username FROM users u JOIN chat_channel_members member ON member.user_id = u.id
          WHERE u.username = ANY($1) AND member.channel_id = $2 AND u.is_active IS TRUE`,
-        [matches.map(m => m.slice(1)), channelId]
+        [logins, channelId]
     );
     const mentionedUserIds = [];
     for (const user of usersResult.rows) {

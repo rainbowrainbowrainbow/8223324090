@@ -619,24 +619,11 @@ test('default services use the migrated schema for an unrelated permanent occupa
         assert.ok((await service.preview('event_genix',actor,chatInput)).blockers.some(item=>item.code==='SUBSTITUTION_CHAT_MEMBER_REQUIRED'));
         await db.query('INSERT INTO chat_channel_members(channel_id,user_id) VALUES($1,$2)',[channel.id,users[1].id]);
         const chatClaim=await saveReply(chatInput);
-        const channelSubstitutions = `/api/chat/channels/${channel.id}/substitutions`;
-        const legacyChatRead = await authRequest('GET', channelSubstitutions);
-        assert.equal(legacyChatRead.status, 403, 'legacy account cannot read the Park Chat namespace');
         parkFixture = await createParkWorkFixture([]);
         try {
             assert.equal(parkFixture.root.id, actor.id, 'the HTTP operator is the registered Park member');
             await db.query(`UPDATE businesses SET modules=modules || '["notes","leads","omni"]'::jsonb WHERE id=$1`, [parkFixture.park.id]);
         } finally { await parkFixture.db.end(); }
-        const activeChatRead = await authRequest('GET', channelSubstitutions);
-        assert.equal(activeChatRead.status,200,JSON.stringify(activeChatRead.data));
-        assert.deepEqual(activeChatRead.data, [{kind:'chat_task', itemId:directChat.id,
-            title:'Synthetic chat task', taskId:null, id:String(chatClaim.id), state:'active'}]);
-        const { listChannelSubstitutions } = require('../../services/staffSubstitutionChannelReadModel');
-        assert.deepEqual(await listChannelSubstitutions(db, {...actor,id:users[0].id}, channel.id), []);
-        assert.deepEqual(await listChannelSubstitutions(db, actor, unscopedChannel.id), []);
-        await db.query('UPDATE chat_channels SET is_archived=true WHERE id=$1', [channel.id]);
-        assert.deepEqual(await listChannelSubstitutions(db, actor, channel.id), []);
-        await db.query('UPDATE chat_channels SET is_archived=false WHERE id=$1', [channel.id]);
         const chatOwner=async()=> (await db.query('SELECT assigned_to FROM chat_tasks WHERE id=$1',[directChat.id])).rows[0].assigned_to;
         assert.equal(await chatOwner(),users[1].id);
         await assert.rejects(db.query('UPDATE chat_tasks SET assigned_to=$2 WHERE id=$1',[directChat.id,users[0].id]),
@@ -665,11 +652,6 @@ test('default services use the migrated schema for an unrelated permanent occupa
         await assert.rejects(service.preview('event_genix',{...actor,id:users[0].id},meetingInput),
             {code:'SUBSTITUTION_SOURCE_NOT_FOUND'});
         const meetingClaim=await saveReply(meetingInput);
-        assert.deepEqual((await authRequest('GET', channelSubstitutions)).data.map(({kind,id,state}) => [kind,id,state]), [
-            ['meeting_action',String(meetingClaim.id),'active'], ['chat_task',String(payableChat.id),'completed']
-        ]);
-        assert.deepEqual((await listChannelSubstitutions(db, {...actor,id:users[1].id}, channel.id)).map(row => row.kind),
-            ['chat_task']);
         const readAction=async()=> (await db.query('SELECT assigned_to,status,task_id FROM meeting_action_items WHERE id=$1',[action.id])).rows[0];
         assert.equal((await readAction()).assigned_to,users[1].id);
         const createTasksUrl=`/api/notes/meeting/${meeting.id}/create-tasks`;
@@ -718,11 +700,7 @@ test('default services use the migrated schema for an unrelated permanent occupa
         assert.ok(convertedTask);
         // The canonical task owner can differ from the original meeting action assignee.
         await db.query('UPDATE tasks SET owner_user_id=$2 WHERE id=$1', [convertedTask,users[0].id]);
-        const converted = await saveReply({...officeInput,sourceType:'task',sourceId:String(convertedTask),workDate:'2099-01-30'});
-        const convertedRead = (await authRequest('GET', channelSubstitutions)).data.find(row => row.id === String(converted.id));
-        assert.deepEqual(convertedRead, {kind:'meeting_action',itemId:pendingAction.id,title:'[Synthetic Park meeting] Synthetic double conversion',
-            taskId:convertedTask,taskHref:`/profile?tab=myday&open=${convertedTask}&businessContext=event_genix`,
-            id:String(converted.id),state:'active'});
+        await saveReply({...officeInput,sourceType:'task',sourceId:String(convertedTask),workDate:'2099-01-30'});
         const meetingPayroll = (await require('../../services/payroll').getPayrollRangePreview(
             { month:'2099-01',from:meetingInput.workDate,to:meetingInput.workDate,staffId:staff.id },db)).staff[0];
         assert.deepEqual(meetingPayroll.lines.filter(line=>line.lineType==='staff_substitution').map(line=>line.amount),[750.37]);

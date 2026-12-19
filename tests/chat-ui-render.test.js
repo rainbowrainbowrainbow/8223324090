@@ -94,11 +94,31 @@ describe('chat UI render fixes', () => {
 
     it('keeps the chat header split by kind and drops statistics and AI entries from the markup', () => {
         assert.match(chatHtml, /id="chatProfileBtn"[^>]*data-kind-only="dm"/);
-        assert.match(chatHtml, /id="chatPinBtn"[^>]*data-kind-only="channel"/);
         assert.match(chatHtml, /id="chatInfoBtn"[^>]*data-kind-only="channel"/);
         assert.doesNotMatch(chatHtml, /id="chatSummaryBtn"/);
         assert.doesNotMatch(chatHtml, /id="chatStatsBtn"/);
         assert.match(chatHtml, /id="chatMoreBtn"[^>]*aria-haspopup="menu"/);
         assert.match(chatHtml, /data-action="readers"/);
+    });
+
+    it('offers pinned messages from the header button alone, in channels and direct chats', () => {
+        assert.match(chatHtml, /id="chatPinBtn"/);
+        assert.doesNotMatch(chatHtml, /id="chatPinBtn"[^>]*data-kind-only/);
+        assert.doesNotMatch(chatHtml, /data-chat-more-action="pins"/);
+        assert.doesNotMatch(chatHtml, /data-tab="pinned"|infoTab-pinned|chatPinnedList/);
+    });
+
+    it('gives every channel panel tab an icon and a visible label', () => {
+        const tabs = [...chatHtml.matchAll(/<button[^>]*class="chat-info-tab[ "][\s\S]*?<\/button>/g)].map((match) => match[0]);
+        assert.equal(tabs.length, 2);
+        ['Учасники', 'Нотатки'].forEach((label, i) => {
+            assert.match(tabs[i], /<svg[^>]*aria-hidden="true"/);
+            assert.ok(tabs[i].includes('<span>' + label + '</span>'), label);
+        });
+    });
+
+    it('has no channel substitutions left in the chat page, client or route', () => {
+        const route = fs.readFileSync(path.join(__dirname, '..', 'routes/chat.js'), 'utf8');
+        for (const source of [chatHtml, chatSource, route]) assert.doesNotMatch(source, /substitution/i);
     });
 });

@@ -237,7 +237,7 @@ async function checkHeader(page, label, kind) {
     });
     const dm = kind === 'dm';
     assert.equal(await shown(page, 'chatProfileBtn'), dm, `${label}: profile button only in a DM`);
-    assert.equal(await shown(page, 'chatPinBtn'), !dm, `${label}: pinned button only in a channel`);
+    assert.equal(await shown(page, 'chatPinBtn'), true, `${label}: pinned button in every chat`);
     assert.equal(await shown(page, 'chatInfoBtn'), !dm, `${label}: members button only in a channel`);
     assert.equal(await shown(page, 'chatSearchMsgBtn'), true, `${label}: search is always there`);
     assert.equal(await shown(page, 'chatMoreBtn'), true, `${label}: the more menu is always there`);
@@ -257,7 +257,7 @@ async function checkMoreMenu(page, label, kind) {
     items.forEach(i => assert.ok(i.h >= 44, `${label}: menu item "${i.text}" is at least 44px tall (${i.h})`));
     const texts = items.map(i => i.text).join('|');
     assert.doesNotMatch(texts, /Резюме|Помічник|Статистик/, `${label}: no AI or statistics items in the menu`);
-    assert.equal(/Закріплені/.test(texts), kind === 'dm', `${label}: pinned sits in the menu only for a DM`);
+    assert.equal(/Закріплені/.test(texts), false, `${label}: pinned is a header button, not a menu item`);
     await shot(page, `${label}-${kind}-more-menu`);
     await page.keyboard.press('ArrowDown');
     assert.equal(await page.evaluate(() => document.getElementById('chatMoreMenu').contains(document.activeElement)), true, `${label}: arrows move inside the open menu`);
@@ -346,12 +346,10 @@ async function runViewport(chromium, fixture, device) {
         await page.waitForFunction(() => !document.getElementById('chatInfoPanel').classList.contains('open'));
         assert.equal(await activeId(page), 'chatPinBtn', `${label}: closing the panel returns focus to the pin button`);
 
-        // 2b. The «Закріплені» tab of the members panel uses the same list and keeps the tabs only there.
+        // 2b. Pinned messages live only behind the header button, not in the members panel.
         await page.click('#chatInfoBtn');
         await page.waitForSelector('#chatInfoPanel.open .chat-info-tabs', { state: 'visible' });
-        await page.click('.chat-info-tab[data-tab="pinned"]');
-        await page.waitForSelector('#chatPinnedList .chat-pinned-item');
-        assert.equal(await page.locator('#chatPinnedList [data-pinned-jump]').count(), 1, `${label}: the pinned tab lists the remaining pinned message with a jump button`);
+        assert.equal(await page.locator('.chat-info-tab[data-tab="pinned"]').count(), 0, `${label}: the members panel has no pinned tab`);
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.getElementById('chatInfoPanel').classList.contains('open'));
         await page.click('#chatPinBtn');
@@ -406,7 +404,7 @@ async function runViewport(chromium, fixture, device) {
         await page.waitForFunction(() => document.getElementById('chatForwardOverlay').style.display === 'none' || !document.getElementById('chatForwardOverlay').getClientRects().length);
         assert.ok(state.writes.includes('POST /api/chat/messages/1003/forward'), `${label}: a file without caption is forwarded through the file endpoint`);
 
-        // 5. DM header: profile instead of pinned/members, no «Хто прочитав».
+        // 5. DM header: profile instead of members, no «Хто прочитав».
         await openChat(page, LONG_DM.slice(0, 12));
         await checkHeader(page, label, 'dm');
         await shot(page, `${label}-5-dm-header`);

@@ -116,6 +116,46 @@
             .trim();
     }
 
+    /** Pin and unpin: both people in a direct chat; elsewhere moderators and the author. */
+    function canPinMessage(isOwn, chat) {
+        return !!(chat.isDm || isOwn || chat.canModerate);
+    }
+
+    /**
+     * The message menu as data: which actions one message offers, in menu order.
+     * `message` is {kind, isOwn, isDeleted, isForwarded, hasThread},
+     * `chat` is {isDm, canModerate, writeBlocked}.
+     * The server checks every action again; this list only decides what is shown.
+     */
+    function messageMenuActions(message, chat) {
+        if (message.isDeleted) return [];
+        var own = !!message.isOwn;
+        var inChannel = !chat.isDm;
+        var moderates = inChannel && !!chat.canModerate;
+        var canDelete = own || moderates;
+        if (message.kind === 'sticker' || message.kind === 'gif') {
+            return ['reply', 'forward'].concat(canDelete ? ['delete'] : []);
+        }
+        return [
+            ['copy', true],
+            ['reply', true],
+            ['edit', own && !message.isForwarded && !chat.writeBlocked],
+            ['pin', canPinMessage(own, chat)],
+            ['react', true],
+            ['profile', !own],
+            ['dm', inChannel && !own],
+            // Two people need no new thread in their own chat; one that exists stays reachable.
+            ['thread', inChannel || !!message.hasThread],
+            ['forward', true],
+            ['readers', inChannel && own],
+            ['bookmark', true],
+            ['remind', true],
+            ['mark-important', moderates],
+            ['create-task', true],
+            ['delete', canDelete]
+        ].filter(function (row) { return row[1]; }).map(function (row) { return row[0]; });
+    }
+
     return {
         KYIV_TZ: KYIV_TZ,
         kyivWallToDate: kyivWallToDate,
@@ -124,6 +164,8 @@
         formatKyivShort: formatKyivShort,
         formatFileSize: formatFileSize,
         fileTypeLabel: fileTypeLabel,
-        stripPlaceholders: stripPlaceholders
+        stripPlaceholders: stripPlaceholders,
+        canPinMessage: canPinMessage,
+        messageMenuActions: messageMenuActions
     };
 }));

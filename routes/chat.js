@@ -32,7 +32,6 @@ const { resolveCapability } = require('../services/accountAccessPolicy');
 
 const { requireAction, authenticateToken } = require('../middleware/auth');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
-const { listChannelSubstitutions } = require('../services/staffSubstitutionChannelReadModel');
 const { describeChatMessageTask } = require('../services/chatMessageTask');
 const { DEFAULT_BUSINESS_CONTEXT } = require('../services/businessContext');
 const { positiveId, canReadParkChatBooking, canReadParkChatChannel, loadReadableParkChatChannelIds, requireParkChatUpload, projectParkChatResponse } = require('../services/parkChatAccess');
@@ -1272,16 +1271,6 @@ router.delete('/messages/:id', async (req, res) => {
         res.json({ success: true });
     } catch (err) {
         log.error('Error deleting message', err);
-        res.status(500).json({ error: 'Internal server error' });
-    }
-});
-
-router.get('/channels/:id/substitutions', requireChannelMember, async (req, res) => {
-    try {
-        const rows = await listChannelSubstitutions(require('../db').pool, req.user, req.chatChannelId);
-        res.set('Cache-Control', 'no-store').json(rows);
-    } catch (err) {
-        log.error('Error fetching channel substitutions', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });

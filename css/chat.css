@@ -492,7 +492,7 @@ body.dark-mode {
     display: none;
 }
 
-/* DM and channel headers differ: pinned + members are for channels, profile is for DMs. */
+/* DM and channel headers differ: members are for channels, profile is for DMs. */
 .chat-header:not([data-chat-kind="dm"]) [data-kind-only="dm"],
 .chat-header:not([data-chat-kind="channel"]) [data-kind-only="channel"] {
     display: none;
@@ -3729,28 +3729,6 @@ body.dark-mode {
     padding: 12px;
 }
 
-.chat-info-substitutions {
-    margin: 10px 12px 0;
-    font-size: 0.875rem;
-    overflow-wrap: anywhere;
-}
-
-.chat-info-substitutions summary {
-    min-block-size: 24px;
-    cursor: pointer;
-}
-
-.chat-info-substitutions ul {
-    max-block-size: 14rem;
-    overflow-y: auto;
-    padding-inline-start: 1.25rem;
-}
-
-.chat-info-substitutions ul:empty,
-.chat-info-substitutions p:empty {
-    display: none;
-}
-
 .chat-info-member {
     display: flex;
     align-items: center;
@@ -5544,6 +5522,23 @@ body.dark-mode .chat-modal-btn:hover {
 
 .chat-info-tab:hover {
     color: var(--gray-600);
+}
+
+/* Package 4, item 28: icon with its label, both tabs whole in the 260px panel. */
+.chat-info-tab {
+    display: inline-flex;
+    flex: 1 1 0;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 0;
+    min-height: 44px;
+    padding: 8px 6px;
+    white-space: nowrap;
+}
+
+.chat-info-tab svg {
+    flex-shrink: 0;
 }
 
 .chat-message {

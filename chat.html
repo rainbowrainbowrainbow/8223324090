@@ -160,7 +160,7 @@
                             <button type="button" class="chat-header-action-btn" id="chatProfileBtn" data-kind-only="dm" title="Профіль співрозмовника" aria-label="Профіль співрозмовника">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
                             </button>
-                            <button type="button" class="chat-header-action-btn" id="chatPinBtn" data-kind-only="channel" title="Закріплені повідомлення" aria-label="Закріплені повідомлення">
+                            <button type="button" class="chat-header-action-btn" id="chatPinBtn" title="Закріплені повідомлення" aria-label="Закріплені повідомлення">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 3h6l-1 7 3 3v2H7v-2l3-3z"/></svg>
                             </button>
                             <button type="button" class="chat-header-action-btn chat-header-secondary" id="chatMuteBtn" title="Сповіщення розмови">
@@ -224,7 +224,6 @@
                                     <button type="button" role="menuitem" data-chat-more-action="push-check">Перевірити сповіщення</button>
                                     <button type="button" role="menuitem" data-chat-more-action="wallpaper">Фон чату</button>
                                     <button type="button" role="menuitem" data-chat-more-action="scheduled">Заплановані</button>
-                                    <button type="button" role="menuitem" data-chat-more-action="pins" data-kind-only="dm">Закріплені повідомлення</button>
                                     <button type="button" role="menuitem" data-chat-more-action="sound">Звуки</button>
                                     <button type="button" role="menuitem" data-chat-more-action="settings" data-page-access="/chat-settings">Налаштування</button>
                                 </div>
@@ -329,20 +328,11 @@
                         <button type="button" class="chat-info-panel-close" id="chatInfoPanelClose">&times;</button>
                     </div>
                     <div class="chat-info-tabs">
-                        <button type="button" class="chat-info-tab active" data-tab="members" onclick="_switchInfoTab('members')">Учасники</button>
-                        <button type="button" class="chat-info-tab" data-tab="pinned" onclick="_switchInfoTab('pinned')">Закріплені</button>
-                        <button type="button" class="chat-info-tab" data-tab="notes" onclick="_switchInfoTab('notes')">Нотатки</button>
+                        <button type="button" class="chat-info-tab active" data-tab="members" onclick="_switchInfoTab('members')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M15.5 4.7a3.5 3.5 0 0 1 0 6.6"/><path d="M17.5 14.3c2.4.7 4 2.7 4 5.7"/></svg><span>Учасники</span></button>
+                        <button type="button" class="chat-info-tab" data-tab="notes" onclick="_switchInfoTab('notes')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" aria-hidden="true"><path d="M6 3H15l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M15 3v4h4"/><path d="M8.5 12h7"/><path d="M8.5 16h4.5"/></svg><span>Нотатки</span></button>
                     </div>
                     <div class="chat-info-tab-content" id="infoTab-members">
-                        <details id="chatSubstitutions" class="chat-info-substitutions" hidden>
-                            <summary>Підміни в каналі</summary>
-                            <p id="chatSubstitutionsStatus" role="status"></p>
-                            <ul id="chatSubstitutionsList"></ul>
-                        </details>
                         <div class="chat-info-panel-body" id="chatInfoPanelBody"></div>
-                    </div>
-                    <div class="chat-info-tab-content" id="infoTab-pinned" style="display:none">
-                        <div id="chatPinnedList" class="chat-pinned-list"></div>
                     </div>
                     <div class="chat-info-tab-content" id="infoTab-notes" style="display:none"></div>
                 </div>

@@ -7,19 +7,23 @@ const {
     createChatPush,
     buildChatPushPayload,
     buildTaskPushPayload,
-    CHAT_PUSH_TITLE,
+    CHAT_PUSH_BODY,
     TASK_PUSH_TITLE
 } = require('../services/chatPush');
 
 const SECRET_TEXT = 'Пароль від сейфу 4815 і адреса клієнта';
 
-function fakePool({ subs = [], channel = null } = {}) {
+function fakePool({ subs = [], channel = null, avatar = null } = {}) {
     const queries = [];
     return {
         queries,
         async query(sql, params) {
             queries.push({ sql, params });
             if (/FROM push_subscriptions ps/.test(sql)) return { rows: subs };
+            if (/avatar_url/.test(sql)) {
+                if (avatar instanceof Error) throw avatar;
+                return { rows: avatar ? [{ avatar_url: avatar }] : [] };
+            }
             if (/FROM chat_channels/.test(sql)) return { rows: channel ? [channel] : [] };
             if (/FROM push_subscriptions WHERE user_id/.test(sql)) return { rows: subs };
             return { rows: [] };
@@ -50,8 +54,8 @@ describe('chat push payload privacy', () => {
             channel: { id: 12, name: 'Адміни', is_dm: false },
             senderName: 'Олена'
         });
-        assert.equal(payload.title, CHAT_PUSH_TITLE);
-        assert.equal(payload.body, 'від Олена у #Адміни');
+        assert.equal(payload.title, 'Олена в Адміни');
+        assert.equal(payload.body, CHAT_PUSH_BODY);
         assert.equal(payload.tag, 'chat-12');
         assert.equal(payload.renotify, true);
         assert.equal(payload.url, '/chat.html?channelId=12');
@@ -62,7 +66,8 @@ describe('chat push payload privacy', () => {
 
     it('says only who wrote for a direct message', () => {
         const payload = buildChatPushPayload({ channelId: 7, channel: { id: 7, name: 'dm-1-2', is_dm: true }, senderName: 'Іван' });
-        assert.equal(payload.body, 'Особисте повідомлення від Іван');
+        assert.equal(payload.title, 'Іван');
+        assert.equal(payload.body, 'Особисте повідомлення');
         assert.equal(payload.tag, 'chat-7');
     });
 
@@ -72,8 +77,22 @@ describe('chat push payload privacy', () => {
             channel: { id: 9, name: 'Бронь Петренко 12.01', is_dm: false, linked_entity_type: 'booking' },
             senderName: 'Олена'
         });
-        assert.equal(payload.body, 'від Олена у робочому чаті');
+        assert.equal(payload.title, 'Олена в робочому чаті');
         assert.ok(!JSON.stringify(payload).includes('Петренко'));
+    });
+
+    it('names an unknown sender and shortens long names', () => {
+        assert.equal(buildChatPushPayload({ channelId: 1, channel: { id: 1, name: 'Кухня' } }).title, 'Колега в Кухня');
+        const long = buildChatPushPayload({ channelId: 1, channel: { id: 1, name: 'к'.repeat(90) }, senderName: 'О'.repeat(90) }).title;
+        assert.equal(long.length, 60 + 3 + 40);
+    });
+
+    it('takes the photo only from our own uploads', () => {
+        const icon = (senderAvatar) => buildChatPushPayload({ channelId: 1, senderName: 'А', senderAvatar }).icon;
+        assert.equal(icon('/uploads/profile-avatars/olena-1.jpg'), '/uploads/profile-avatars/olena-1.jpg');
+        for (const bad of ['https://evil.test/a.png', '//evil.test/a.png', '/uploads/profile-avatars/../chat/secret.png', '/uploads/chat/a.png', '', null]) {
+            assert.equal(icon(bad), undefined, String(bad));
+        }
     });
 
     it('gives every conversation its own tag', () => {
@@ -127,9 +146,9 @@ describe('task assignment push', () => {
 });
 
 describe('sendPushToChannel', () => {
-    function setup({ subs, channel, canRead = () => true } = {}) {
+    function setup({ subs, channel, avatar, canRead = () => true } = {}) {
         const webpush = fakeWebpush();
-        const pool = fakePool({ subs, channel });
+        const pool = fakePool({ subs, channel, avatar });
         const push = createChatPush({
             env: { VAPID_PUBLIC_KEY: 'pub', VAPID_PRIVATE_KEY: 'priv' },
             getWebpush: () => webpush,
@@ -153,8 +172,23 @@ describe('sendPushToChannel', () => {
         const raw = JSON.stringify(webpush.sent[0].payload);
         assert.ok(!raw.includes('сейфу'), 'payload must not contain message text');
         assert.ok(!raw.includes('4815'));
-        assert.equal(webpush.sent[0].payload.body, 'від Олена у #Загальний');
+        assert.equal(webpush.sent[0].payload.title, 'Олена в Загальний');
         assert.equal(webpush.sent[0].payload.tag, 'chat-5');
+    });
+
+    it('carries the sender photo, and still goes out when the photo cannot be read', async () => {
+        const base = {
+            subs: [{ endpoint: 'https://fcm.googleapis.com/fcm/send/2', p256dh: 'k', auth: 'a', user_id: 2 }],
+            channel: { id: 5, name: 'Загальний', is_dm: false }
+        };
+        const withPhoto = setup({ ...base, avatar: '/uploads/profile-avatars/olena-1.jpg' });
+        await withPhoto.push.sendPushToChannel(5, 1, 'Олена', 'hi');
+        assert.equal(withPhoto.webpush.sent[0].payload.icon, '/uploads/profile-avatars/olena-1.jpg');
+        assert.deepEqual(withPhoto.pool.queries.find((q) => /avatar_url/.test(q.sql)).params, [1]);
+
+        const broken = setup({ ...base, avatar: new Error('db') });
+        assert.equal((await broken.push.sendPushToChannel(5, 1, 'Олена', 'hi')).sent, 1);
+        assert.equal(broken.webpush.sent[0].payload.icon, undefined);
     });
 
     it('skips recipients who can no longer read the channel', async () => {

@@ -15,7 +15,8 @@ const { createLogger } = require('../utils/logger');
 
 const log = createLogger('ChatPush');
 
-const CHAT_PUSH_TITLE = 'Нове повідомлення';
+const CHAT_PUSH_BODY = 'Нове повідомлення';
+const DM_PUSH_BODY = 'Особисте повідомлення';
 const TASK_PUSH_TITLE = 'Нова задача';
 const TEST_PUSH_TITLE = 'Перевірка сповіщень';
 const TEST_PUSH_BODY = 'Сповіщення доходять до цього пристрою.';
@@ -31,6 +32,8 @@ const TEST_PUSH_WINDOW_MAX = 5;
 const DEFAULT_VAPID_SUBJECT = 'mailto:admin@eventgenix.com';
 const MAX_NAME_LENGTH = 60;
 const MAX_CHANNEL_NAME_LENGTH = 40;
+// The photo is named only by our own upload path: an outside address would tell its host who got a push.
+const AVATAR_PATH = /^\/uploads\/profile-avatars\/[\w-][\w.-]{0,200}$/;
 
 function positiveInt(value) {
     const parsed = Number.parseInt(value, 10);
@@ -47,28 +50,28 @@ function senderLabel(name) {
     return shortText(name, MAX_NAME_LENGTH) || 'колеги';
 }
 
+/** « в Кухня» for a channel, empty for a direct message. */
+function placeLabel(channel) {
+    if (channel && (channel.is_dm || channel.isDm)) return '';
+    // Channels linked to bookings/leads can be named after a client: keep those names off the lock screen.
+    const linked = Boolean(channel && (channel.linked_entity_type || channel.linkedEntityType));
+    const name = linked ? '' : shortText(channel?.name, MAX_CHANNEL_NAME_LENGTH);
+    return name ? ` в ${name}` : ' в робочому чаті';
+}
+
 /**
  * Builds the chat push payload from routing metadata only.
  * channel: { id, name, is_dm, linked_entity_type } — the row from chat_channels.
  */
-function buildChatPushPayload({ channelId, channel = null, senderName = '' } = {}) {
+function buildChatPushPayload({ channelId, channel = null, senderName = '', senderAvatar = '' } = {}) {
     const id = positiveInt(channelId ?? channel?.id);
-    const sender = senderLabel(senderName);
     const isDm = Boolean(channel && (channel.is_dm || channel.isDm));
-    // Channels linked to bookings/leads can be named after a client: keep those names off the lock screen.
-    const linked = Boolean(channel && (channel.linked_entity_type || channel.linkedEntityType));
-    const channelName = !isDm && !linked ? shortText(channel?.name, MAX_CHANNEL_NAME_LENGTH) : '';
-
-    let body;
-    if (isDm) body = `Особисте повідомлення від ${sender}`;
-    else if (channelName) body = `від ${sender} у #${channelName}`;
-    else body = `від ${sender} у робочому чаті`;
-
     return {
         v: 1,
         kind: 'chat',
-        title: CHAT_PUSH_TITLE,
-        body,
+        title: `${shortText(senderName, MAX_NAME_LENGTH) || 'Колега'}${placeLabel(channel)}`,
+        body: isDm ? DM_PUSH_BODY : CHAT_PUSH_BODY,
+        ...(AVATAR_PATH.test(senderAvatar || '') ? { icon: senderAvatar } : {}),
         tag: id ? `chat-${id}` : 'chat',
         renotify: true,
         url: id ? `/chat.html?channelId=${id}` : '/chat.html',
@@ -317,6 +320,22 @@ function createChatPush(deps = {}) {
         };
     }
 
+    /** The sender's photo, or '' when there is none; a failed lookup only costs the photo. */
+    async function senderAvatarPath(pool, senderUserId) {
+        try {
+            const result = await pool.query(
+                `SELECT upe.avatar_url FROM users u
+                 JOIN user_profiles_ext upe ON upe.username = u.username
+                 WHERE u.id = $1`,
+                [senderUserId]
+            );
+            return result.rows[0]?.avatar_url || '';
+        } catch (err) {
+            logger.warn('Could not read the sender photo for a push');
+            return '';
+        }
+    }
+
     /**
      * Fire-and-forget push to channel members. The fourth argument is the
      * message text from the legacy call site; it is accepted and dropped on purpose.
@@ -343,7 +362,8 @@ function createChatPush(deps = {}) {
             const payload = JSON.stringify(buildChatPushPayload({
                 channelId: id,
                 channel: channelResult.rows[0] || null,
-                senderName
+                senderName,
+                senderAvatar: await senderAvatarPath(pool, senderUserId)
             }));
 
             let sent = 0;
@@ -404,6 +424,6 @@ module.exports = {
     buildTaskPushPayload,
     buildTestPushPayload,
     normalizeVapidSubject,
-    CHAT_PUSH_TITLE,
+    CHAT_PUSH_BODY,
     TASK_PUSH_TITLE
 };

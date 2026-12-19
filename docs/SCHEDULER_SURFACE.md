@@ -57,6 +57,7 @@ These jobs are wrapped with `guardScheduler` and are tracked in
 | `checkAutoReport` | `checkAutoReport` | `services/scheduler.js` | reports | `60000` | `daily` |
 | `checkHotLeads` | `checkHotLeads` | `services/scheduler.js` | leads | `60000` | `hourly` |
 | `checkScheduledChatMessages` | `checkScheduledChatMessages` | `services/scheduler.js` | chat | `30000` | none |
+| `checkChatMentionLadder` | `checkChatMentionLadder` | `services/chatMentionLadder.js` | chat | `30000` | none |
 | `checkExpiredChatMessages` | `checkExpiredChatMessages` | `services/scheduler.js` | chat | `60000` | none |
 | `checkAutoReviewRequests` | `checkAutoReviewRequests` | `services/scheduler.js` | reviews | `60000` | `hourly` |
 | `checkTeamPulseReminder` | `checkTeamPulseReminder` | `services/scheduler.js` | team-pulse | `60000` | `daily` |
@@ -130,6 +131,8 @@ through another path (banquet set, lesson series) returns a booked lead to
 `tests/lead-booking-stage-sync.test.js`.
 
 `checkTaskKpiReminders` sends one reminder an hour before the deadline of an open checklist task, to the owner and, once, to the person who set it. The trigger is derived every minute from the current deadline, so a moved deadline never fires the old one; each (task, deadline, person, channel) is claimed in `task_kpi_reminders` before sending, and the task is re-checked as open right before delivery. Everyone the task concerns receives it; the channel (CRM, Telegram or both) is the `kpi_reminder_channel` setting. Coverage lives in `tests/task-kpi-reminder.test.js`.
+
+`checkChatMentionLadder` follows up unread chat mentions: it claims due rows of `chat_mentions` by moving `ladder_step` on with `FOR UPDATE SKIP LOCKED`, then repeats the push (0 to 1) or writes to Telegram (1 to 2). The claim comes before the send, so a restart or a second instance never doubles a step. Both intervals are the `chat_mention_ladder` setting; a step found more than 24 hours late is closed silently.
 
 `checkTaskReminderSounds` signals an in-CRM reminder: every minute it claims open tasks whose `remind_at` came due in the last 15 minutes and are not snoozed (`remind_at` and `snoozed_until` are zone-less `TIMESTAMP` columns holding UTC clock time, so the query reads them `AT TIME ZONE 'UTC'`, never as Europe/Kyiv), stamps `tasks.sound_reminded_for` so each `remind_at` is signalled once, and sends a `task:reminder` WebSocket event to the owner, which the client turns into the Prism «reminder» sound. It sends no Telegram message and creates no notification row. Coverage: `tests/sound-prism-policy.test.js` and, against real PostgreSQL, `tests/integration/task-reminder-sound.integration.test.js` (My Day isolated job).
 

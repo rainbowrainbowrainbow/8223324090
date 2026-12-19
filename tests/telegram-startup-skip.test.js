@@ -220,6 +220,10 @@ async function runStartup({ flagValue, omniMode = 'owner-false' } = {}) {
                 return makeModule(moduleName, {
                     checkSecretSantaDraws: record('checkSecretSantaDraws'),
                 }, calls);
+            case './services/chatMentionLadder':
+                return makeModule(moduleName, {
+                    checkChatMentionLadder: record('checkChatMentionLadder'),
+                }, calls);
             case './services/leadBookingStageSync':
                 return makeModule(moduleName, {
                     checkLeadBookingStageSync: record('checkLeadBookingStageSync'),

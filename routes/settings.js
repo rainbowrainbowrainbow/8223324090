@@ -11,6 +11,9 @@ const {
     SCHEDULE_DAY_LOCK_SETTINGS_KEY, loadScheduleDayLockSettings, saveScheduleDayLockSettings
 } = require('../services/scheduleDayLock');
 const {
+    MAX_STEP_MINUTES, MENTION_LADDER_SETTING_KEY, loadMentionLadder, normalizeMentionLadder, saveMentionLadder
+} = require('../services/chatMentionLadder');
+const {
     SCHEDULE_UNLOCK_APPROVERS_KEY, ScheduleUnlockError, loadScheduleUnlockApproverSettings,
     loadScheduleUnlockApproverCandidates, saveScheduleUnlockApproverSettings
 } = require('../services/scheduleUnlockRequests');
@@ -644,6 +647,37 @@ router.put('/settings/schedule-day-lock', requireSettingsManagement, async (req,
         res.json(payload);
     } catch (err) {
         log.error('PUT /settings/schedule-day-lock error', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// Mention ladder: minutes before an unread @mention is pushed again, then written to Telegram.
+router.get('/settings/chat-mention-ladder', requireSettingsManagement, async (req, res) => {
+    try {
+        res.json(await loadMentionLadder(pool));
+    } catch (err) {
+        log.error('GET /settings/chat-mention-ladder error', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+router.put('/settings/chat-mention-ladder', requireSettingsManagement, async (req, res) => {
+    try {
+        if (!normalizeMentionLadder(req.body)) {
+            return res.status(400).json({ error: `Вкажіть цілі хвилини від 0 до ${MAX_STEP_MINUTES}.` });
+        }
+        const before = await loadMentionLadder(pool);
+        const payload = await saveMentionLadder(pool, req.body);
+        logAdminAction('chat_mention_ladder_update', 'settings', {
+            username: req.user?.username,
+            target: MENTION_LADDER_SETTING_KEY,
+            details: { ...payload, previous: before },
+            ip: req.ip,
+            requestId: req.headers['x-request-id']
+        });
+        res.json(payload);
+    } catch (err) {
+        log.error('PUT /settings/chat-mention-ladder error', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });

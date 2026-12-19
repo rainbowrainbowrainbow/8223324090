@@ -206,6 +206,35 @@ describe('sendPushToChannel', () => {
         assert.deepEqual(webpush.sent.map((s) => s.sub.endpoint), ['https://fcm.googleapis.com/fcm/send/2']);
     });
 
+    it('tells a mentioned person about the mention, also in a muted chat', async () => {
+        const { push, webpush, pool } = setup({
+            subs: [2, 3].map((id) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${id}`, p256dh: 'k', auth: 'a', user_id: id })),
+            channel: { id: 5, name: 'Кухня', is_dm: false, linked_entity_type: null }
+        });
+        await push.sendPushToChannel(5, 1, 'Олена', 'Секрет', { mentionedUserIds: [2] });
+        const titles = webpush.sent.map(({ payload }) => payload).map(({ title, body, tag }) => [title, body, tag]);
+        assert.deepEqual(titles, [
+            ['Тебе згадали в Кухня', 'Олена', 'mention-5'],
+            ['Олена в Кухня', 'Нове повідомлення', 'chat-5']
+        ]);
+        const { sql, params } = pool.queries.find((query) => /FROM push_subscriptions ps/.test(query.sql));
+        assert.match(sql, /muted IS NOT TRUE OR ps\.user_id = ANY\(\$3/);
+        assert.deepEqual(params, [5, 1, [2]]);
+    });
+
+    it('repeats a mention to one person without the message text', async () => {
+        const { push, webpush } = setup({ subs: [{ endpoint: 'https://fcm.googleapis.com/fcm/send/2', p256dh: 'k', auth: 'a', user_id: 2 }] });
+        const result = await push.sendMentionPush({
+            userId: 2, channelId: 5, channel: { id: 5, name: 'Свято Марії', linked_entity_type: 'booking' },
+            senderUserId: 1, senderName: 'Олена', repeat: true
+        });
+        assert.deepEqual(result, { sent: 1 });
+        const payload = webpush.sent[0].payload;
+        assert.equal(payload.title, 'Тебе згадали в робочому чаті');
+        assert.equal(payload.body, 'Олена · ще не прочитано');
+        assert.equal(payload.url, '/chat.html?channelId=5');
+    });
+
     it('does nothing before init', async () => {
         const push = createChatPush({ env: {}, getWebpush: fakeWebpush, getPool: fakePool, log: silentLog() });
         const result = await push.sendPushToChannel(5, 1, 'X', 'text');

@@ -91,7 +91,8 @@ function installMocks() {
         getOnlineUserIds: () => [], getLastSeen: () => null
     });
     mock('../services/chatPush', {
-        sendPushToChannel: async (channelId, senderId, name) => log.push(`push ${channelId} from ${senderId} ${name}`),
+        sendPushToChannel: async (channelId, senderId, name, _text, { mentionedUserIds = [] } = {}) => log.push(
+            [`push ${channelId} from ${senderId} ${name}`, mentionedUserIds.length && `mention ${mentionedUserIds}`].filter(Boolean).join(', ')),
         initChatPush: () => {}, getPublicVapidKey: () => '', checkSubscription: async () => ({}), sendTestPush: async () => ({}),
         getPushStatus: async () => ({}), isPushSubscription: () => true
     });
@@ -154,13 +155,13 @@ const SEND = {
 };
 
 const TOLD = {
-    'a normal message': ['live chat:message to 1', 'push 1 from 1 User 1', 'personal chat:mention to 8', 'bot 500', 'links 500'],
+    'a normal message': ['live chat:message to 1', 'push 1 from 1 User 1, mention 8', 'personal chat:mention to 8', 'bot 500', 'links 500'],
     'a file': ['live chat:message to 1', 'push 1 from 1 User 1'],
     'a forwarded file': ['live chat:message to 2', 'push 2 from 1 User 1'],
-    'a thread reply': ['live chat:thread-reply to 1, root 41', 'push 1 from 1 User 1', 'personal chat:mention to 8'],
-    'a self-destruct message': ['live chat:message to 1', 'push 1 from 1 User 1', 'personal chat:mention to 8'],
+    'a thread reply': ['live chat:thread-reply to 1, root 41', 'push 1 from 1 User 1, mention 8', 'personal chat:mention to 8'],
+    'a self-destruct message': ['live chat:message to 1', 'push 1 from 1 User 1, mention 8', 'personal chat:mention to 8'],
     'a poll': ['live chat:message to 1, with poll, except 1', 'push 1 from 1 User 1'],
-    'a scheduled message': ['live chat:message to 1', 'push 1 from 1 User 1', 'personal chat:scheduled-changed to 1',
+    'a scheduled message': ['live chat:message to 1', 'personal chat:scheduled-changed to 1', 'push 1 from 1 User 1, mention 8',
         'personal chat:mention to 8', 'bot 500', 'links 500']
 };
 

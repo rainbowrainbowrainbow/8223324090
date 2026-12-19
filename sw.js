@@ -726,7 +726,9 @@ function pushNotificationContent(data) {
             icon: trusted && PUSH_AVATAR_PATH.test(payload.icon || '') ? payload.icon : PUSH_ICON,
             badge: PUSH_BADGE,
             // The self-check has its own tag, so a test never replaces a chat notification.
-            tag: payload.kind === 'test' ? 'push-test' : (id ? `${kind}-${id}` : kind),
+            // A mention stays beside the chat's ordinary notification instead of being replaced by it.
+            tag: payload.kind === 'test' ? 'push-test'
+                : (id ? `${kind === 'chat' && payload.mention === true ? 'mention' : kind}-${id}` : kind),
             renotify: true,
             vibrate: [100, 50, 100, 50, 200],
             data: routing

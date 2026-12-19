@@ -150,8 +150,10 @@ const MODES = {
         'tests/integration/my-day-park.integration.test.js',
         'tests/integration/telegram-crm-fullstack.integration.test.js',
         'tests/integration/task-reminder-sound.integration.test.js',
-        'tests/integration/event-chat-backfill.integration.test.js'
+        'tests/integration/event-chat-backfill.integration.test.js',
+        'tests/integration/chat-mention-ladder.integration.test.js'
     ],
+    'chat-mention-ladder': ['tests/integration/chat-mention-ladder.integration.test.js'],
     'event-chat': ['tests/integration/event-chat-backfill.integration.test.js'],
     'my-day-full-edition': ['tests/integration/my-day-postgres.integration.test.js'],
     'my-day-park': ['tests/integration/my-day-park.integration.test.js'],
@@ -855,6 +857,7 @@ async function runSuite(testDb, testFile, suiteMode) {
         RUN_MY_DAY_PARK_INTEGRATION: testFile.includes('my-day-park.integration') ? 'true' : 'false',
         RUN_MY_DAY_POSTGRES_INTEGRATION: testFile.includes('my-day-postgres.integration') ? 'true' : 'false',
         RUN_TASK_REMINDER_SOUND_INTEGRATION: testFile.includes('task-reminder-sound.integration') ? 'true' : 'false',
+        RUN_CHAT_MENTION_LADDER_INTEGRATION: testFile.includes('chat-mention-ladder.integration') ? 'true' : 'false',
         RUN_EVENT_CHAT_BACKFILL_INTEGRATION: testFile.includes('event-chat-backfill.integration') ? 'true' : 'false',
         RUN_TELEGRAM_CRM_FULLSTACK: testFile.includes('telegram-crm-fullstack.integration') ? 'true' : 'false',
         RUN_MY_DAY_ACTUAL_APP_BROWSER_SMOKE: testFile.includes('my-day-actual-app-browser-smoke') ? 'true' : 'false',

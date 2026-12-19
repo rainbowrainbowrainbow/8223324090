@@ -464,7 +464,7 @@ describe('scheduler execution policy', () => {
             schedulerExecutionPolicy
         } = require('../config/schedulerSurface');
 
-        assert.equal(GUARDED_SCHEDULER_JOBS.length, 57);
+        assert.equal(GUARDED_SCHEDULER_JOBS.length, 58);
         assert.equal(GUARDED_SCHEDULER_JOBS.some(job => job.name === 'checkMonthlyPointsReset'), false, 'gamification points are retired');
         assert.equal(GUARDED_SCHEDULER_JOBS.some(job => job.name === 'checkTaskReminders'), false, 'legacy task reminders are retired');
         assert.equal(GUARDED_SCHEDULER_JOBS.some(job => job.name === 'flushGuardianLearn'), false, 'Guardian word learning is removed');
@@ -472,7 +472,7 @@ describe('scheduler execution policy', () => {
         assert.equal(schedulerExecutionPolicy('checkBookingTaskRules').claimMode, 'lease');
         assert.equal(GUARDED_SCHEDULER_JOBS.some(job => job.name === 'checkHrAttendancePrintAutomations'), false);
         assert.equal(GUARDED_SCHEDULER_JOBS.some(job => job.name === 'checkStaleCatalogImages'), false);
-        assert.equal(Object.keys(OWNER_MANAGED_SCHEDULER_CLAIMS).length, 7);
+        assert.equal(Object.keys(OWNER_MANAGED_SCHEDULER_CLAIMS).length, 8);
         assert.equal(schedulerExecutionPolicy('checkSecretSantaDraws').ownerClaim, 'for_update_skip_locked');
         assert.equal(schedulerExecutionPolicy('checkAfishaAnnouncements').ownerClaim, 'for_update_skip_locked_and_lease');
         for (const job of GUARDED_SCHEDULER_JOBS) {

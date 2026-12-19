@@ -83,6 +83,15 @@ describe('service worker push', () => {
         assert.equal(icon('/uploads/profile-avatars/olena-1.jpg', null), fallback, 'a payload without a version is not trusted');
     });
 
+    it('keeps a mention apart from the ordinary notice of the same chat', async () => {
+        const { listeners, shown } = loadServiceWorker();
+        await fire(listeners.push, {
+            data: { json: () => ({ v: 1, kind: 'chat', title: 'Тебе згадали в Кухня', body: 'Олена', channelId: 4, mention: true }) }
+        });
+        assert.equal(shown[0].options.tag, 'mention-4');
+        assert.deepEqual({ ...shown[0].options.data }, { kind: 'chat', channelId: 4, taskId: null });
+    });
+
     it('keeps a test notification apart from chat ones and opens the chat on tap', async () => {
         const { api, listeners, shown } = loadServiceWorker();
         await fire(listeners.push, {

@@ -79,6 +79,24 @@ function buildChatPushPayload({ channelId, channel = null, senderName = '', send
     };
 }
 
+/** «Тебе згадали в Кухня»; in a direct message there is no place to name. */
+function mentionTitle(channel) {
+    return `Тебе згадали${placeLabel(channel)}`;
+}
+
+/** A mention has its own tag, so the next ordinary message in the chat does not replace it on the phone. */
+function buildMentionPushPayload({ repeat = false, ...message } = {}) {
+    const payload = buildChatPushPayload(message);
+    const sender = shortText(message.senderName, MAX_NAME_LENGTH) || 'Колега';
+    return {
+        ...payload,
+        mention: true,
+        title: mentionTitle(message.channel),
+        body: repeat ? `${sender} · ще не прочитано` : sender,
+        tag: payload.channelId ? `mention-${payload.channelId}` : 'mention'
+    };
+}
+
 function buildTaskPushPayload({ taskId, actorName = '', businessContext = null } = {}) {
     const id = positiveInt(taskId);
     const query = new URLSearchParams({ tab: 'myday' });
@@ -339,8 +357,9 @@ function createChatPush(deps = {}) {
     /**
      * Fire-and-forget push to channel members. The fourth argument is the
      * message text from the legacy call site; it is accepted and dropped on purpose.
+     * Mentioned members get the mention push instead of the ordinary one, also when they muted the chat.
      */
-    async function sendPushToChannel(channelId, senderUserId, senderName, _messageContent) {
+    async function sendPushToChannel(channelId, senderUserId, senderName, _messageContent, { mentionedUserIds = [] } = {}) {
         if (!state.ready) return { sent: 0, reason: 'not_ready' };
         try {
             const webpush = getWebpush();
@@ -351,31 +370,60 @@ function createChatPush(deps = {}) {
                 SELECT ps.endpoint, ps.p256dh, ps.auth, ps.user_id
                 FROM push_subscriptions ps
                 JOIN chat_channel_members ccm ON ccm.user_id = ps.user_id
-                WHERE ccm.channel_id = $1 AND ps.user_id != $2 AND ccm.muted IS NOT TRUE
-            `, [id, senderUserId]);
+                WHERE ccm.channel_id = $1 AND ps.user_id != $2 
+                  AND (ccm.muted IS NOT TRUE OR ps.user_id = ANY($3::int[]))
+            `, [id, senderUserId, mentionedUserIds]);
             if (!subs.rows.length) return { sent: 0 };
             const channelResult = await pool.query(
                 'SELECT id, name, is_dm, linked_entity_type FROM chat_channels WHERE id = $1',
                 [id]
             );
             const recipients = await loadRecipients(pool);
-            const payload = JSON.stringify(buildChatPushPayload({
+            const about = {
                 channelId: id,
                 channel: channelResult.rows[0] || null,
                 senderName,
                 senderAvatar: await senderAvatarPath(pool, senderUserId)
-            }));
+            };
+            const payload = JSON.stringify(buildChatPushPayload(about));
+            const mentionPayload = JSON.stringify(buildMentionPushPayload(about));
+            const mentioned = new Set(mentionedUserIds.map(Number));
 
             let sent = 0;
             for (const sub of subs.rows) {
                 const recipient = recipients.get(Number(sub.user_id));
                 if (!recipient || !await canReadChannel(pool, recipient, id)) continue;
-                deliver(pool, webpush, sub, payload);
+                deliver(pool, webpush, sub, mentioned.has(Number(sub.user_id)) ? mentionPayload : payload);
                 sent += 1;
             }
             return { sent };
         } catch (err) {
             if (err.code !== 'MODULE_NOT_FOUND') logger.error('Push notification error', err);
+            return { sent: 0, reason: 'error' };
+        }
+    }
+
+    /** One more push about an unread mention. The caller has checked that the person may read the chat. */
+    async function sendMentionPush({ userId, channelId, channel, senderUserId, senderName, repeat = false } = {}) {
+        if (!state.ready) return { sent: 0, reason: 'not_ready' };
+        const recipientId = positiveInt(userId);
+        if (!recipientId || !positiveInt(channelId)) return { sent: 0, reason: 'bad_input' };
+        try {
+            const webpush = getWebpush();
+            const pool = getPool();
+            const subs = await pool.query(
+                'SELECT endpoint, p256dh, auth, user_id FROM push_subscriptions WHERE user_id = $1',
+                [recipientId]
+            );
+            if (!subs.rows.length) return { sent: 0 };
+            const payload = JSON.stringify(buildMentionPushPayload({
+                channelId, channel, senderName, repeat,
+                senderAvatar: await senderAvatarPath(pool, senderUserId)
+            }));
+            for (const sub of subs.rows) deliver(pool, webpush, sub, payload);
+            return { sent: subs.rows.length };
+        } catch (err) {
+            if (err.code !== 'MODULE_NOT_FOUND') logger.error('Mention push error', err);
             return { sent: 0, reason: 'error' };
         }
     }
@@ -404,6 +452,7 @@ function createChatPush(deps = {}) {
     return {
         initChatPush,
         sendPushToChannel,
+        sendMentionPush,
         sendTaskAssignedPush,
         sendTestPush,
         checkSubscription,
@@ -421,6 +470,8 @@ module.exports = {
     createChatPush,
     isPushSubscription,
     buildChatPushPayload,
+    buildMentionPushPayload,
+    mentionTitle,
     buildTaskPushPayload,
     buildTestPushPayload,
     normalizeVapidSubject,

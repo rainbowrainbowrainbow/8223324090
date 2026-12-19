@@ -343,6 +343,7 @@
             _setControlsDisabled(false);
             _render(data);
             _revealShell();
+            await _loadMentionLadder();
         } catch (err) {
             if (_handleRequestAccessError(err)) return;
             console.error('[ChatSettings] load failed', err);
@@ -405,6 +406,48 @@
         }
     }
 
+    function _fillMinutes(id, minutes) {
+        var el = $(id);
+        if (!el) return;
+        var value = String(minutes);
+        // A value saved by another version of the page is shown as it is, not replaced by the first option.
+        if (!Array.from(el.options).some(function (option) { return option.value === value; })) {
+            el.add(new Option('Через ' + value + ' хв', value));
+        }
+        el.value = value;
+    }
+
+    async function _loadMentionLadder() {
+        // Defaults must not look like the saved values, so saving waits until they are loaded.
+        var btn = $('chatMentionSaveBtn');
+        if (btn) btn.disabled = true;
+        try {
+            var ladder = await _request('GET', '/api/settings/chat-mention-ladder');
+            _fillMinutes('chatMentionRepeat', ladder.repeatMinutes);
+            _fillMinutes('chatMentionTelegram', ladder.telegramMinutes);
+            if (btn) btn.disabled = false;
+        } catch (err) {
+            if (_handleRequestAccessError(err)) return;
+            console.error('[ChatSettings] mention ladder load failed', err);
+            _notify('Не вдалося завантажити налаштування згадок. Оновіть сторінку.', 'error');
+        }
+    }
+
+    async function _saveMentionLadder() {
+        if (!_guardManageSettings()) return;
+        try {
+            await _request('PUT', '/api/settings/chat-mention-ladder', {
+                repeatMinutes: Number($('chatMentionRepeat').value),
+                telegramMinutes: Number($('chatMentionTelegram').value)
+            });
+            _notify('Налаштування згадок збережено', 'success');
+        } catch (err) {
+            if (_handleRequestAccessError(err)) return;
+            console.error('[ChatSettings] save mention ladder failed', err);
+            _notify('Не вдалося зберегти налаштування згадок', 'error');
+        }
+    }
+
     async function _saveGuardian() {
         if (!_guardManageSettings()) return;
         try {
@@ -447,6 +490,7 @@
         $('chatAiSaveBtn')?.addEventListener('click', _saveChatAi);
         $('chatAiTestBtn')?.addEventListener('click', _testChatAi);
         $('chatIntegrationsSaveBtn')?.addEventListener('click', _saveIntegrations);
+        $('chatMentionSaveBtn')?.addEventListener('click', _saveMentionLadder);
         $('guardianSaveBtn')?.addEventListener('click', _saveGuardian);
         $('aiProviderRefreshBtn')?.addEventListener('click', _refreshProviderDiagnostics);
         $('chatAiProvider')?.addEventListener('change', function () {

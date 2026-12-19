@@ -33,8 +33,9 @@ async function storeMentions({ channelId, message, senderId }) {
 }
 
 /**
- * The live event and the push leave before the first await. The promise ends when mentions are
- * known; a slow bot or link preview is not waited for.
+ * The live event leaves before the first await. The push waits for the mentions, because a mentioned
+ * person gets another push, also in a muted chat. The promise ends when mentions are known; push
+ * services, a slow bot or a link preview are not waited for.
  *
  * @param {object} event
  * @param {keyof typeof SENDING_PATHS} event.via
@@ -51,11 +52,12 @@ async function fanOutChatMessage({ via, channelId, message, senderId, actor, men
     const { broadcastToChannel } = require('./websocket');
     broadcastToChannel(channelId, path.liveEvent || 'chat:message', { channelId, ...live, message },
         ...(path.skipsAuthor ? [String(senderId)] : []));
-    if (path.push) {
-        require('./chatPush').sendPushToChannel(channelId, senderId, message.displayName || message.username, message.content);
-    }
 
     const mentioned = path.storesMentions ? await storeMentions({ channelId, message, senderId }) : mentionedUserIds;
+    if (path.push) {
+        require('./chatPush').sendPushToChannel(channelId, senderId, message.displayName || message.username, message.content,
+            { mentionedUserIds: mentioned });
+    }
     const { runChatMessageEffects, notifyMentioned } = require('./chatMessageEffects');
     if (path.followUp) runChatMessageEffects({ channelId, message, actor, mentionedUserIds: mentioned });
     else if (mentioned.length) notifyMentioned({ channelId, message, mentionedUserIds: mentioned });

@@ -306,7 +306,8 @@ function createChatPush(deps = {}) {
         return {
             ready: state.ready,
             publicKey: state.publicKey,
-            saved: Boolean(await findOwnSubscription(userId, endpoint))
+            // A row saved before the address list existed may hold an address we never send to.
+            saved: isPushServiceEndpoint(endpoint) && Boolean(await findOwnSubscription(userId, endpoint))
         };
     }
 

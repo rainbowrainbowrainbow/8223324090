@@ -12,6 +12,7 @@
     const API = '/api';
     const VAPID_STORAGE_KEY = 'crm:push:vapid';
     const USER_STORAGE_KEY = 'crm:push:user';
+    const REFUSED_STORAGE_KEY = 'crm:push:refused';
     const BANNER_DISMISSED_KEY = 'crm:push:banner-dismissed-at';
     const BANNER_SNOOZE_MS = 14 * 24 * 60 * 60 * 1000;
     const CLOSED_TASK_STATUSES = ['done', 'archived', 'cancelled', 'canceled', 'closed'];
@@ -158,7 +159,7 @@
             headers: authHeaders(body !== undefined),
             body: body === undefined ? undefined : JSON.stringify(body)
         });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
         return res.json();
     }
 
@@ -186,6 +187,15 @@
         const { publicKey } = await apiJson('GET', '/chat/push/vapid-key');
         if (!publicKey) return false;
 
+        const createSubscription = () => reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(publicKey)
+        });
+        const save = (current) => {
+            const { endpoint, keys } = current.toJSON();
+            return apiJson('POST', '/chat/push/subscribe', { endpoint, keys });
+        };
+
         let subscription = await reg.pushManager.getSubscription();
         const userId = currentUserId();
         const keyChanged = subscription
@@ -197,14 +207,19 @@
             await subscription.unsubscribe().catch(() => {});
             subscription = null;
         }
-        if (!subscription) {
-            subscription = await reg.pushManager.subscribe({
-                userVisibleOnly: true,
-                applicationServerKey: urlBase64ToUint8Array(publicKey)
-            });
+        const reused = Boolean(subscription);
+        if (!subscription) subscription = await createSubscription();
+        try {
+            await save(subscription);
+        } catch (err) {
+            // The server no longer takes this old address: get a fresh one, once. The mark stops a
+            // browser whose addresses are never accepted from re-subscribing on every page.
+            if (err.status !== 400 || !reused || (!fromUserAction && storageGet(REFUSED_STORAGE_KEY))) throw err;
+            storageSet(REFUSED_STORAGE_KEY, '1');
+            await subscription.unsubscribe().catch(() => {});
+            await save(await createSubscription());
         }
-        const json = subscription.toJSON();
-        await apiJson('POST', '/chat/push/subscribe', { endpoint: json.endpoint, keys: json.keys });
+        try { global.localStorage.removeItem(REFUSED_STORAGE_KEY); } catch (e) { /* storage blocked */ }
         storageSet(VAPID_STORAGE_KEY, publicKey);
         if (userId) storageSet(USER_STORAGE_KEY, userId);
         return true;

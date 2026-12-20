@@ -1648,6 +1648,12 @@
                 _reopenWhenSessionAnswers(function () { window.location.reload(); });
                 return;
             }
+            if (window.CrmChatApp?.active) {
+                try {
+                    const id = new URLSearchParams(location.search).get('channelId');
+                    sessionStorage.setItem('crm:resume-chat', /^[1-9]\d*$/.test(id) ? id : 'inbox');
+                } catch {}
+            }
             window.location.href = '/';
             return;
         }

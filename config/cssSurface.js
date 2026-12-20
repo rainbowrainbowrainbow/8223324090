@@ -665,6 +665,13 @@ const CSS_SURFACE = [
         reason: 'Root shell side panel styles.'
     },
     {
+        file: 'css/mobile-navigation.css',
+        owner: 'shared-ui',
+        category: 'shared',
+        status: 'active',
+        reason: 'Installed workspace, launch preferences and mobile navigation policy editor.'
+    },
+    {
         file: 'css/pwa-hints.css',
         owner: 'chat',
         category: 'page-scoped',

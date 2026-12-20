@@ -287,7 +287,7 @@ describe('manifest', () => {
     it('has a stable id, start url and scope', () => {
         const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
         assert.equal(manifest.id, '/');
-        assert.equal(manifest.start_url, '/');
+        assert.equal(manifest.start_url, '/?source=crm-app');
         assert.equal(manifest.scope, '/');
     });
 });

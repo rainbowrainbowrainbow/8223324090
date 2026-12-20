@@ -214,7 +214,7 @@ body.dark-mode .push-check .pwa-hint__btn:not(.pwa-hint__btn--primary) {
 }
 
 /* Genix Чат home-screen app (js/chat-app-mode.js): one bar with two sections, no CRM menu. */
-html.chat-app body {
+html.chat-app:not(.chat-with-menu) body {
     --eg-claude-sidebar-w: 0px;
     --eg-sidebar-collapsed-w: 0px;
     --eg-shell-sidebar-offset: 0px;
@@ -223,16 +223,16 @@ html.chat-app body {
 }
 
 /* The tablet rules reserve a fixed 200px for the CRM menu (css/responsive.css). */
-html.chat-app body .header,
-html.chat-app body .main-content,
-html.chat-app body .page-container {
+html.chat-app:not(.chat-with-menu) body .header,
+html.chat-app:not(.chat-with-menu) body .main-content,
+html.chat-app:not(.chat-with-menu) body .page-container {
     margin-left: 0 !important;
     width: 100% !important;
     max-width: 100% !important;
 }
 
 /* Ways into the full CRM that shared markup offers; the modules stay in the CRM app. */
-html.chat-app #sidebarNav,
+html.chat-app:not(.chat-with-menu) #sidebarNav,
 html.chat-app #headerSettingsBtn,
 html.chat-app #globalHeaderSearchBtn,
 html.chat-app .telegram-crm-offer,

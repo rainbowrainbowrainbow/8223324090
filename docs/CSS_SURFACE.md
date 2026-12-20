@@ -122,6 +122,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/pages-task-taxonomy.css` | shared-ui | `shared` | active | Task print rules, taxonomy chips, operations summary, operational packs, and dark-mode taxonomy styles imported by `pages.css`. |
 | `css/pages-tasks.css` | shared-ui | `shared-large` | active-large | Task cards, task action surfaces, filters, work rows, dark-mode task controls, and responsive task shell styles imported by `pages.css`. |
 | `css/panel.css` | timeline | `shell` | active | Root shell side panel styles. |
+| `css/mobile-navigation.css` | shared-ui | `shared` | active | Installed workspace, preferences and mobile navigation settings. |
 | `css/pwa-hints.css` | chat | `page-scoped` | active | PWA push-permission banner, install-the-app hint, and the reduced Genix Chat app menu. |
 | `css/responsive.css` | shared-ui | `shared` | active | Shared responsive overrides across authenticated CRM pages. |
 | `css/sound.css` | sound | `page-scoped` | active | Sound library page styles. |

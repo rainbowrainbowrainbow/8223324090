@@ -297,6 +297,8 @@ router.get('/health/deep', async (req, res) => {
 
 // v39.8: Security — require authentication for remaining endpoints
 router.use(authenticateToken);
+const mobileNavigation = require('../services/mobileNavigation');
+mobileNavigation.register(router, pool, logAdminAction);
 
 const requireSettingsManagement = requireAction('manage_settings');
 function requireSettingReadAccess(req, res, next) {
@@ -849,6 +851,7 @@ router.put('/business/cabinet', requireAction('settings.advanced.manage'), requi
 router.get('/settings/:key', requireSettingReadAccess, async (req, res) => {
     try {
         const key = req.params.key;
+        if (key === mobileNavigation.KEY) return res.sendStatus(403);
         const cached = settingsCache.get(key);
         if (cached !== null) {
             return res.json({ value: cached });

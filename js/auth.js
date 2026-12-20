@@ -1963,7 +1963,16 @@ async function reloadAuthSessionRecoveryPage() {
 }
 
 function applyAuthReturnRouteAfterLogin(user = AppState.currentUser) {
-    const route = consumeAuthReturnRoute(user);
+    let route = consumeAuthReturnRoute(user);
+    try {
+        const resume = sessionStorage.getItem('crm:resume-chat');
+        sessionStorage.removeItem('crm:resume-chat');
+        if (resume && (navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches)
+            && canAccessPage('/chat')) {
+            const channel = resume;
+            route = '/chat?source=chat-app' + (/^[1-9]\d*$/.test(channel) ? '&channelId=' + channel : '');
+        }
+    } catch {}
     if (!route) return false;
     const currentPath = window.location.pathname.replace(/\.html$/, '').replace(/\/$/, '') || '/';
     if ((route.includes('?') ? currentPath + window.location.search : currentPath) === route) {

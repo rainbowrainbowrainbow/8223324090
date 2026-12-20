@@ -262,7 +262,7 @@ async function checkLoggedOutLaunch(browser, baseUrl) {
     await page.fill('#username', 'chat.app.qa');
     await page.fill('#password', 'fixture-only');
     await page.click('#loginForm button[type="submit"]');
-    await page.waitForURL(`${baseUrl}/chat`);
+    await page.waitForURL(url => url.pathname === '/chat' && url.searchParams.get('source') === 'chat-app');
     await page.waitForSelector('#chatInput:not([disabled])');
     await shot(page, 'chat-app-after-login');
     assert.deepEqual(await chatAppLinks(page), ['/chat', '/profile?tab=myday'], 'the short menu survives the login');

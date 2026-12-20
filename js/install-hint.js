@@ -56,6 +56,8 @@
             dismissedAt: storageGet(DISMISSED_KEY),
             now: Date.now()
         });
+        if (kind === 'android' && !document.querySelector('link[rel="manifest"][href^="/chat-manifest.json"]')
+            && !global.CrmMobile?.enabled) return;
         if (!kind || !global.CrmPush || typeof global.CrmPush.showHint !== 'function') return;
         const remember = () => storageSet(DISMISSED_KEY, String(Date.now()));
         if (kind === 'ios') {
@@ -99,5 +101,11 @@
     if (typeof global.isAuthenticatedRuntimeReady === 'function' && global.isAuthenticatedRuntimeReady()) onReady();
     else global.addEventListener('crm:authenticated-runtime-ready', onReady, { once: true });
 
-    return Object.freeze({ ...pure, show });
+    return Object.freeze({ ...pure, show, promptInstall() {
+        if (!deferredPrompt) return false;
+        const prompt = deferredPrompt;
+        deferredPrompt = null;
+        prompt.prompt();
+        return true;
+    } });
 }));

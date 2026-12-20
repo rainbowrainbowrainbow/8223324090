@@ -1,8 +1,8 @@
-/* "Genix Чат" home-screen app: two sections, "Чати" and "Мої задачі", and no CRM menu.
+/* "Genix Чат" home-screen app: two sections, "Чати" and "Мої задачі", and an optional account-controlled sidebar.
  * The full CRM can be installed too and opens the same pages standalone, so the
  * chat app is told apart by the start_url marker from chat-manifest.json.
  * Must load in <head>: it takes the CRM menu out while the page is being parsed, so
- * the menu is never shown, focusable or started.
+ * the menu stays dormant until an authorized user expands the toolbar.
  * This is not access control: the server still decides what each user may open. */
 (function (root, factory) {
     'use strict';
@@ -90,11 +90,36 @@
         return nav;
     }
 
+    const saved = new Map();
+    let menuEnabled = false;
+    function detachMenu() {
+        for (const id of [...CRM_MENU_IDS, 'sidebarToggle']) {
+            const node = document.getElementById(id);
+            if (!node) continue;
+            if (saved.has(id)) { node.remove(); continue; }
+            const anchor = document.createComment(id);
+            node.replaceWith(anchor);
+            saved.set(id, { node, anchor });
+        }
+    }
+    function setMenuEnabled(enabled) {
+        if (enabled === menuEnabled) return;
+        menuEnabled = enabled;
+        document.documentElement.classList.toggle('chat-with-menu', enabled);
+        if (enabled) {
+            for (const { node, anchor } of saved.values()) anchor.after(node);
+        } else {
+            document.querySelector('#sidebarNav.open #sidebarMobileClose')?.click();
+            detachMenu();
+        }
+    }
+
     function applyShell() {
-        CRM_MENU_IDS.forEach((id) => document.getElementById(id)?.remove());
+        if (menuEnabled) return;
         // The sections take the place of the CRM ☰; the rest of the bar (sign out, theme) stays.
         const toggle = document.getElementById('sidebarToggle');
-        if (toggle && !document.getElementById('chatAppNav')) toggle.replaceWith(createNav());
+        if (toggle && !document.getElementById('chatAppNav')) toggle.after(createNav());
+        detachMenu();
     }
 
     // Shared CRM scripts would add these to every signed-in page.
@@ -127,5 +152,5 @@
         global.addEventListener('pageshow', (event) => { if (event.persisted) announceWindow(); });
     }
 
-    return Object.freeze({ ...pure, active: true });
+    return Object.freeze({ ...pure, active: true, setMenuEnabled, get menuEnabled() { return menuEnabled; } });
 }));

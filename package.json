@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.86.25",
+  "version": "0.86.26",
   "eventGenix": {
-    "releaseLabel": "Погодження аніматорів у Telegram"
+    "releaseLabel": "Зручніші чати й сповіщення на телефоні"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

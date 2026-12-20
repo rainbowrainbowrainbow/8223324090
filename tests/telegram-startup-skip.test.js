@@ -123,8 +123,9 @@ function makeModule(moduleName, exportsMap, calls) {
     });
 }
 
-async function runStartup({ flagValue, omniMode = 'owner-false' } = {}) {
+async function runStartup({ flagValue, appUrl, omniMode = 'owner-false' } = {}) {
     const env = {
+        APP_URL: appUrl,
         RAILWAY_PUBLIC_DOMAIN: 'crm.example.test',
         TELEGRAM_BOT_TOKEN: 'legacy-token',
         TELEGRAM_DEFAULT_CHAT_ID: 'telegram-chat',
@@ -243,6 +244,14 @@ async function runStartup({ flagValue, omniMode = 'owner-false' } = {}) {
                         Promise.resolve({ skipped: true })
                     )),
                 }, calls);
+            case './services/taskKpiReminder':
+                return makeModule(moduleName, { checkTaskKpiReminders: async () => {} }, calls);
+            case './services/taskReminderSound':
+                return makeModule(moduleName, { checkTaskReminderSounds: async () => {} }, calls);
+            case './services/eventChatSync':
+                return makeModule(moduleName, { checkEventChats: async () => {} }, calls);
+            case './services/businessGeneralChat':
+                return makeModule(moduleName, { checkBusinessGeneralChat: async () => {} }, calls);
             case './services/taskLifecycle':
                 return makeModule(moduleName, {
                     runTaskLifecycle: record('runTaskLifecycle'),
@@ -544,4 +553,9 @@ test('repeated isolated startup with skip has the same guarded behavior', async 
             'Skipping Telegram bot command menu registration because SKIP_TELEGRAM_BOT_STARTUP_CONFIG=true',
         ]);
     }
+});
+
+test('operational webhook uses the canonical approval origin before the Railway domain', async () => {
+    const result = await runStartup({ appUrl: 'https://park.example.test/' });
+    assert.equal(result.calls.find(call => call.name === 'ensureWebhook').args[0], 'https://park.example.test');
 });

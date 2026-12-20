@@ -904,7 +904,7 @@ initializeRuntime().catch(err => {
                 if (omniOwnsTelegramWebhook) {
                     log.warn('Skipping legacy Telegram webhook auto-setup because the same bot token is bound as Omni Telegram inbox');
                 } else {
-                    ensureWebhook(appUrl).catch(err => log.error('Webhook auto-setup error', err));
+                    ensureWebhook(process.env.APP_URL?.replace(/\/$/, '') || appUrl).catch(err => log.error('Webhook auto-setup error', err));
                 }
             }
             ensureReportBotWebhook(appUrl).catch(err => log.error('Report bot webhook setup error', err));

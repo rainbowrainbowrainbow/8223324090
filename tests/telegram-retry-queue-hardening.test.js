@@ -9,11 +9,11 @@ const originalEnv = { ...process.env };
 const originalDateNow = Date.now;
 let state;
 
-function webhookFixture({ owned = true, lookupFailure = false } = {}) {
+function webhookFixture({ owned = true, lookupFailure = false, operationalToken = 'legacy-fixture-token' } = {}) {
     const requests = [];
     const ownershipChecks = [];
     const sandbox = { module: { exports: {} }, Buffer, setTimeout, clearTimeout,
-        process: { env: { TELEGRAM_BOT_TOKEN: 'legacy-fixture-token' } },
+        process: { env: { TELEGRAM_BOT_TOKEN: operationalToken } },
         require(name) {
             if (name === './omni-accounts') return {
                 resolveOmniRuntimeConfig: async () => ({ botToken: 'inbox-fixture-token' }),
@@ -21,7 +21,7 @@ function webhookFixture({ owned = true, lookupFailure = false } = {}) {
                 isTelegramInboxConnectionUsingToken: async (token, options) => {
                     ownershipChecks.push({ token, options });
                     if (lookupFailure) throw new Error('fixture DB unavailable');
-                    return owned;
+                    return typeof owned === 'function' ? owned(token) : owned;
                 }
             };
             if (name === '../db') return { pool: { query: async () => ({ rows: [{ chat_id: 'fixture-chat', title: 'Fixture', type: 'private' }] }) } };
@@ -71,6 +71,21 @@ describe('Telegram inbox webhook ownership', () => {
             assert.equal(fixture.requests.length, 0);
         });
     }
+    it('sets up the operational bot even when the separate inbox bot owns its webhook', async () => {
+        const fixture = webhookFixture({ owned: token => token === 'inbox-fixture-token' });
+        const result = await fixture.telegram.ensureWebhook('https://crm.test');
+        assert.equal(result.ok, true);
+        assert.equal(fixture.ownershipChecks[0].token, 'legacy-fixture-token');
+        assert.equal(fixture.ownershipChecks[0].options.strict, true);
+        assert.deepEqual(fixture.requests, ['setWebhook']);
+    });
+    it('never replaces a shared inbox webhook or falls back to the inbox without an operational bot', async () => {
+        for (const operationalToken of ['inbox-fixture-token', '']) {
+            const fixture = webhookFixture({ operationalToken, owned: Boolean(operationalToken) });
+            assert.equal((await fixture.telegram.ensureWebhook('https://crm.test')).ok, false);
+            assert.deepEqual(fixture.requests, []);
+        }
+    });
     it('blocks webhook setup when ownership cannot be established', async () => {
         const fixture = webhookFixture({ lookupFailure: true });
         assert.equal((await fixture.telegram.ensureWebhook('https://crm.test')).ok, false);

@@ -83,7 +83,12 @@ let webhookSet = false;
 let cachedBotUsername = null;
 
 async function telegramRequest(method, body, options = {}) {
-    const runtime = options.ownedToken ? {} : await resolveOmniRuntimeConfig('telegram', { businessContext: options.businessContext || options.business_context });
+    // Startup must configure the same operational bot that handles park approvals.
+    // Keep the strict ownership check and lock below, even for that bot.
+    if (options.operationalOnly && !TELEGRAM_BOT_TOKEN) {
+        return { ok: false, reason: 'no_bot_token', description: 'No operational bot configured' };
+    }
+    const runtime = (options.ownedToken || options.operationalOnly) ? {} : await resolveOmniRuntimeConfig('telegram', { businessContext: options.businessContext || options.business_context });
     const token = options.ownedToken || runtime.botToken || TELEGRAM_BOT_TOKEN;
     // Legacy discovery/setup must never take over an inbox bot's update queue.
     if (!options.ownedToken && ['setWebhook', 'deleteWebhook', 'getUpdates'].includes(method)
@@ -493,7 +498,7 @@ async function ensureWebhook(appUrl) {
         return { ok: true, webhookUrl, skipped: true, reason: 'already_set' };
     }
     try {
-        const result = await telegramRequest('setWebhook', { url: webhookUrl, secret_token: WEBHOOK_SECRET });
+        const result = await telegramRequest('setWebhook', { url: webhookUrl, secret_token: WEBHOOK_SECRET }, { operationalOnly: true });
         if (result && result.ok) {
             webhookSet = true;
             log.info(`Webhook set: ${webhookUrl}`);

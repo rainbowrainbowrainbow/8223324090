@@ -1,7 +1,7 @@
 /**
  * sound-engine.js — CRM sound engine v29.0.0
  * Themes: prism (WAV, default), rock, classic, subtle (Web Audio synth).
- * SoundPolicy is a pure decision layer (mapping, priority, dedupe, throttle,
+ * SoundPolicy is a pure decision layer (mapping, priority, dedupe,
  * defaults) so it can be unit-tested in Node; SoundEngine is the browser player.
  */
 (function (global) {
@@ -14,7 +14,7 @@
     var DEFAULT_KINDS = {
         'message-sent': false,
         'message-dm': true,
-        'message-group': false,
+        'message-group': true,
         'mention': true,
         'task-new': true,
         'reminder': true,
@@ -39,7 +39,6 @@
     var CHANNEL_MODES = ['all', 'mentions', 'none'];
     var URGENT_PRIORITIES = { urgent: true, critical: true, high_urgent: true, emergency: true, 'терміново': true, 'критичний': true };
     var DEDUPE_WINDOW_MS = 8000;
-    var GROUP_THROTTLE_MS = 8000;
     var DEFAULT_MASTER_VOLUME = 1;
     // The default before the louder one. A saved row always holds a volume, so this value without
     // `volumeSet` means "never touched the slider" and follows the current default.
@@ -129,7 +128,7 @@
     }
 
     function newState() {
-        return { seen: {}, groupAt: {} };
+        return { seen: {} };
     }
 
     function prune(state, now) {
@@ -152,7 +151,6 @@
         if (prefs.importantOnly && !IMPORTANT[kind]) return deny('important-only');
         if (INCOMING_CHAT[kind]) {
             if (ev.isOwn) return deny('own-message');
-            if (ev.viewing) return deny('viewing');
             var mode = (ev.channelId !== undefined && ev.channelId !== null) ? prefs.channels[String(ev.channelId)] : undefined;
             // The server mute («Вимкнути сповіщення для цього чату») wins; only a stricter local mode adds to it.
             if (!mode) mode = 'all';
@@ -165,12 +163,7 @@
             prune(state, now);
             if (state.seen[key] !== undefined && now - state.seen[key] < DEDUPE_WINDOW_MS) return deny('duplicate');
         }
-        if (kind === 'message-group') {
-            var ch = String(ev.channelId);
-            if (state.groupAt[ch] !== undefined && now - state.groupAt[ch] < GROUP_THROTTLE_MS) return deny('throttled');
-        }
         if (key) state.seen[key] = now;
-        if (kind === 'message-group') state.groupAt[String(ev.channelId)] = now;
         var volume = clamp01(prefs.volume, DEFAULT_MASTER_VOLUME) * clamp01(prefs.volumes[KIND_GROUP[kind]], 1);
         return { play: true, reason: 'ok', kind: kind, volume: volume };
     }
@@ -178,7 +171,7 @@
     var SoundPolicy = {
         KINDS: KINDS, THEMES: THEMES, DEFAULT_THEME: DEFAULT_THEME, DEFAULT_KINDS: DEFAULT_KINDS,
         KIND_GROUP: KIND_GROUP, soundGroup: soundGroup, outputGain: outputGain, IMPORTANT: IMPORTANT, PRIORITY: PRIORITY, CHANNEL_MODES: CHANNEL_MODES,
-        DEDUPE_WINDOW_MS: DEDUPE_WINDOW_MS, GROUP_THROTTLE_MS: GROUP_THROTTLE_MS, DEFAULT_MASTER_VOLUME: DEFAULT_MASTER_VOLUME,
+        DEDUPE_WINDOW_MS: DEDUPE_WINDOW_MS, DEFAULT_MASTER_VOLUME: DEFAULT_MASTER_VOLUME,
         defaultPrefs: defaultPrefs, normalizePrefs: normalizePrefs, resolveKind: resolveKind,
         isUrgentPriority: isUrgentPriority, classifyMessage: classifyMessage, newState: newState, decide: decide
     };
@@ -535,11 +528,7 @@
             ev = Object.assign({}, ev || {}, { kind: kind });
             var decision = decide(this.prefs, ev, this._state, Date.now());
             this.lastDecision = decision;
-            if (!decision.play) {
-                // The tab the user is looking at owns the message: other tabs must stay silent for it.
-                if (decision.reason === 'viewing' && ev.key) this._claim(ev.key);
-                return decision;
-            }
+            if (!decision.play) return decision;
             if (!this._claim(ev.key || ('kind:' + kind + ':' + (ev.channelId || '')))) {
                 decision = { play: false, reason: 'other-tab', kind: kind, volume: 0 };
                 this.lastDecision = decision;

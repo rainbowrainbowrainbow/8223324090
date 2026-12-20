@@ -16,8 +16,8 @@ test('Prism is the default theme with the approved on/off split and full volume'
     assert.equal(d.theme, 'prism');
     assert.equal(d.volume, 1);
     assert.equal(d.enabled, true);
-    for (const k of ['message-dm', 'mention', 'task-new', 'reminder', 'urgent', 'error']) assert.equal(d.kinds[k], true, k);
-    for (const k of ['message-sent', 'message-group', 'task-complete']) assert.equal(d.kinds[k], false, k);
+    for (const k of ['message-dm', 'message-group', 'mention', 'task-new', 'reminder', 'urgent', 'error']) assert.equal(d.kinds[k], true, k);
+    for (const k of ['message-sent', 'task-complete']) assert.equal(d.kinds[k], false, k);
     assert.equal(P.KINDS.length, 9);
     assert.deepEqual(P.THEMES.slice().sort(), ['classic', 'prism', 'rock', 'subtle']);
 });
@@ -97,7 +97,7 @@ test('default-on kinds play, default-off kinds are silent', () => {
     const d = P.defaultPrefs();
     assert.equal(play(d, ev('message-dm', { channelId: 1 })).play, true);
     assert.equal(play(d, ev('task-new')).play, true);
-    assert.equal(play(d, ev('message-group', { channelId: 1 })).reason, 'kind-off');
+    assert.equal(play(d, ev('message-group', { channelId: 1 })).play, true);
     assert.equal(play(d, ev('message-sent')).reason, 'kind-off');
     assert.equal(play(d, ev('task-complete')).reason, 'kind-off');
     assert.equal(play(d, ev('nonsense')).reason, 'unknown-kind');
@@ -112,10 +112,10 @@ test('master off, do-not-disturb and important-only', () => {
     for (const k of ['mention', 'task-new', 'urgent', 'reminder', 'error']) assert.equal(play(imp, ev(k, { channelId: 1 })).play, true, k);
 });
 
-test('no incoming sound for own messages or the chat being viewed', () => {
+test('own messages stay silent while incoming events ring in the open chat', () => {
     const d = P.defaultPrefs();
     assert.equal(play(d, ev('message-dm', { channelId: 1, isOwn: true })).reason, 'own-message');
-    assert.equal(play(d, ev('mention', { channelId: 1, viewing: true })).reason, 'viewing');
+    assert.equal(play(d, ev('mention', { channelId: 1, viewing: true })).play, true);
 });
 
 test('per-chat modes: none, mentions-only, muted channel acts as mentions', () => {
@@ -135,14 +135,13 @@ test('dedupe: the same key plays once inside 8 s, again after', () => {
     assert.equal(play(d, ev('task-new', { key: 'n1' }), state, 1000 + P.DEDUPE_WINDOW_MS + 1).play, true);
 });
 
-test('group throttle: one sound per 8 s per channel', () => {
+test('each distinct group message rings, including a rapid series', () => {
     const d = P.defaultPrefs();
-    d.kinds['message-group'] = true;
     const state = P.newState();
     assert.equal(play(d, ev('message-group', { channelId: 1, key: 'a' }), state, 1000).play, true);
-    assert.equal(play(d, ev('message-group', { channelId: 1, key: 'b' }), state, 3000).reason, 'throttled');
+    assert.equal(play(d, ev('message-group', { channelId: 1, key: 'b' }), state, 3000).play, true);
     assert.equal(play(d, ev('message-group', { channelId: 2, key: 'c' }), state, 3000).play, true);
-    assert.equal(play(d, ev('message-group', { channelId: 1, key: 'd' }), state, 1000 + P.GROUP_THROTTLE_MS).play, true);
+    assert.equal(play(d, ev('message-group', { channelId: 1, key: 'b' }), state, 3100).reason, 'duplicate');
 });
 
 test('volume = master x group volume', () => {

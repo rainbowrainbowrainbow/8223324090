@@ -194,7 +194,9 @@ async function checkList(page, name) {
             titleOverlap: (() => {
                 const range = document.createRange();
                 range.selectNodeContents(document.querySelector('.chat-sidebar-title'));
-                return range.getBoundingClientRect().right > document.querySelector('.chat-sidebar-top-actions').getBoundingClientRect().left;
+                const title = range.getBoundingClientRect();
+                const actions = document.querySelector('.chat-sidebar-top-actions').getBoundingClientRect();
+                return title.right > actions.left && title.bottom > actions.top && title.top < actions.bottom;
             })(),
             rows: Array.from(document.querySelectorAll('#chatChannelsList .chat-channel-item')).map(row => {
                 const r = row.getBoundingClientRect();
@@ -202,6 +204,10 @@ async function checkList(page, name) {
             })
         };
     });
+    const dm = page.getByRole('button', { name: 'Новий діалог', exact: true });
+    const dmBox = await dm.boundingBox();
+    assert.ok(dmBox && dmBox.height >= 44 && dmBox.width >= 44, name + ': visible dialog button');
+    assert.ok(await dm.evaluate(el => el.scrollWidth <= el.clientWidth), name + ': dialog label fits');
     assert.equal(report.label, 'Новий канал');
     assert.ok(report.labelInside, `${name}: «Новий канал» does not fit`);
     assert.equal(report.titleOverlap, false, `${name}: the buttons cover the title`);
@@ -214,7 +220,12 @@ async function checkList(page, name) {
     // A click between two rows, or right beside a row, opens nothing.
     const before = await headerName(page);
     for (let i = 1; i < report.rows.length; i++) {
-        const [above, below] = [report.rows[i - 1], report.rows[i]];
+        // The labelled actions leave fewer visible rows on short phones. Bring each gap
+        // into the list viewport before hit-testing it, never click the footer below it.
+        const [above, below] = await page.locator('#chatChannelsList .chat-channel-item').evaluateAll((rows, index) => {
+            rows[index].scrollIntoView({ block: 'nearest', behavior: 'instant' });
+            return rows.slice(index - 1, index + 1).map(row => row.getBoundingClientRect().toJSON());
+        }, i);
         assert.ok(below.top - above.bottom >= 4, `${name}: no gap between rows`);
         await page.mouse.click((above.left + above.right) / 2, (above.bottom + below.top) / 2);
         await page.mouse.click(above.left - 3, (above.top + above.bottom) / 2);

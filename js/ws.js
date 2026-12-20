@@ -509,6 +509,11 @@ var ParkWS = (function () {
             case 'chat:note':
             case 'chat:channel-archived':
             case 'chat:channel-restored':
+                if (message.type === 'chat:channel-archived' || message.type === 'chat:channel-restored' ||
+                    (message.type === 'chat:read' && message.payload?.userId != null &&
+                     String(message.payload.userId) === String(_currentUserRef()?.id))) {
+                    _scheduleChatBadgeRefresh();
+                }
                 window.dispatchEvent(new CustomEvent('ws:chat', {
                     detail: { eventType: message.type, payload: message.payload }
                 }));
@@ -964,6 +969,25 @@ var ParkWS = (function () {
             && typeof canAccessPage === 'function' && canAccessPage('/chat');
     }
 
+    // A phone can keep showing a dot for a delivered push even after a read on another device.
+    // Only dismiss our own chat tags confirmed read, never tasks, unknown channels or newer pushes.
+    async function _dismissReadChatNotifications(counts, startedAt, isCurrent) {
+        if (!counts || typeof counts !== 'object' || typeof navigator === 'undefined' ||
+            !navigator.serviceWorker?.getRegistration) return;
+        try {
+            var registration = await navigator.serviceWorker.getRegistration();
+            if (!registration?.getNotifications || !isCurrent()) return;
+            var notifications = await registration.getNotifications();
+            if (!isCurrent()) return;
+            notifications.forEach(function (notice) {
+                var id = notice.data?.channelId;
+                if (notice.data?.kind !== 'chat' || !Number.isSafeInteger(id) || id <= 0 ||
+                    counts[id] !== 0 || !notice.timestamp || notice.timestamp >= startedAt) return;
+                if (notice.tag === 'chat-' + id || notice.tag === 'mention-' + id) notice.close();
+            });
+        } catch (_) { /* Notification access is optional and must not invalidate a badge. */ }
+    }
+
     function _updateChatBadge(force) {
         var context = _chatBadgeContextKey();
         if (!_chatBadgeAvailable() || !context || !localStorage.getItem('pzp_token')
@@ -983,6 +1007,7 @@ var ParkWS = (function () {
             return _connected && sequence === _chatBadgeRequestSeq && context === _chatBadgeContextKey()
                 && _chatBadgeAvailable() && Boolean(localStorage.getItem('pzp_token'));
         };
+        var countStartedAt = Date.now();
         fetch('/api/chat/unread', { headers: getAuthHeaders(false) })
             .then(async function (response) {
                 var data = await response.json();
@@ -997,6 +1022,7 @@ var ParkWS = (function () {
                     throw new Error('Unread request failed');
                 }
                 if (!Number.isSafeInteger(data?.total) || data.total < 0) throw new Error('Invalid unread count');
+                _dismissReadChatNotifications(data.channels, countStartedAt, isCurrent);
                 _chatState.known = new Set(Object.keys(data.channels || {}));
                 _chatState.dm = new Set((data.dmChannelIds || []).map(String));
                 _chatState.muted = new Set((data.mutedChannelIds || []).map(String));
@@ -1037,6 +1063,20 @@ var ParkWS = (function () {
             else split.groups++;
         }
         _setChatBadge(_chatState.total + 1, null, split);
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.serviceWorker && navigator.serviceWorker.addEventListener) {
+        navigator.serviceWorker.addEventListener('message', function (event) {
+            if (event.data?.type !== 'crm:chat-sound-ready' || !event.ports?.[0]) return;
+            var engine = window.SoundEngine;
+            var prefs = engine?.prefs;
+            // Before the first gesture the browser can suspend Web Audio. Let the OS ring
+            // then, unless the person explicitly chose silence.
+            var quiet = prefs && (!prefs.enabled || prefs.dnd || prefs.groups?.chat === false ||
+                prefs.volume === 0 || prefs.volumes?.chat === 0);
+            event.ports[0].postMessage(Boolean(document.visibilityState === 'visible' && isConnected()
+                && engine?.incomingMessage && (quiet || engine.ctx?.state === 'running')));
+        });
     }
 
     var _chatBadgeRefreshTimer = null;
@@ -1103,6 +1143,9 @@ var ParkWS = (function () {
     });
     window.addEventListener('legacyBusinessSurfaceUnavailable', function (event) {
         if (event.detail?.surface === 'chat') _updateChatBadge();
+    });
+    document.addEventListener('visibilitychange', function () {
+        if (_connected && document.visibilityState === 'visible') _scheduleChatBadgeRefresh();
     });
     // The chat page fires this after marking a conversation read.
     window.addEventListener('chat:unread-refresh', _scheduleChatBadgeRefresh);

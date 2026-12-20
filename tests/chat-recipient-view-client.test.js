@@ -158,7 +158,54 @@ describe('quotes of a deleted message', () => {
     });
 });
 
+describe('foreground message notices', () => {
+    it('notifies for each new message without leaking text, repeating mentions or echoing own sends', async () => {
+        const chat = loadChat();
+        const notices = [];
+        chat.window.showNotification = (text) => notices.push(text);
+        chat.hooks.setChannels([channel(7), channel(8), channel(9, { muted: true })]);
+        await openChannel(chat, chat.hooks.channels()[0], [message(1, 1)]);
+        const send = (id, extra) => chat.event('chat:message', { message: message(id, id, extra) });
+        send(2);
+        send(2);
+        send(3);
+        send(4, { channelId: 8 });
+        chat.event('chat:mention', { channelId: 8, messageId: 4 });
+        send(5, { userId: ME });
+        send(6, { channelId: 9 });
+        assert.equal(notices.length, 3);
+        assert.match(notices[0], /Канал 7/);
+        assert.match(notices[2], /Канал 8/);
+        assert.doesNotMatch(notices.join(' '), /Текст/);
+        chat.event('chat:mention', { channelId: 9, messageId: 6 });
+        assert.equal(notices.length, 4);
+        chat.screen.visible = false;
+        send(7);
+        assert.equal(notices.length, 4);
+    });
+});
+
 describe('receiving is not reading', () => {
+    it('reconciles a partial read from another device without marking the rest read', async () => {
+        const chat = loadChat();
+        const other = channel(8, { unreadCount: 3 });
+        chat.hooks.setChannels([channel(7), other]);
+        await openChannel(chat, chat.hooks.channels()[0], [message(1, 1)]);
+        const before = chat.reads().length;
+        let calls = 0;
+        chat.route('GET', /\/api\/chat\/channels$/, () => {
+            calls++;
+            return [200, [channel(7), channel(8, { lastReadSeq: 2, unreadCount: 1 })]];
+        });
+        chat.event('chat:read', { channelId: 8, userId: ME, seq: 1 });
+        chat.event('chat:read', { channelId: 8, userId: ME, seq: 2 });
+        await new Promise(resolve => setTimeout(resolve, 480));
+        await chat.flush();
+        assert.equal(calls, 1);
+        assert.equal(other.unreadCount, 1);
+        assert.equal(chat.reads().length, before);
+    });
+
     it('a message in another conversation raises its unread count and is not marked read', async () => {
         const chat = loadChat();
         const other = channel(8);

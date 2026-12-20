@@ -173,7 +173,7 @@ test('the tab that is viewing the chat claims the message so another tab stays s
     chat.mentionEvent({ id: 2, channelId: 5, viewing: true });
     await new Promise(r => setTimeout(r, 400));
     assert.deepEqual(played.other, [], 'background tab must not ring for a message the open chat shows');
-    assert.deepEqual(played.chat, [], 'the viewing tab itself is silent for what is on screen');
+    assert.deepEqual(played.chat, ['mention', 'message-dm'], 'the viewing tab rings once for each event');
 
     // a message in a chat nobody is viewing still rings exactly once across tabs
     other.incomingMessage({ id: 3, channelId: 6, isDm: true, isOwn: false, viewing: false, channelMuted: false });

@@ -319,7 +319,7 @@ describe('chat forward + readers routes', () => {
             assert.deepEqual(state.receiptCalls, [['all', 10]]);
         });
 
-        it('tells only management (with the reader) and the author (without the reader) that a channel was read', async () => {
+        it('syncs the reader privately and limits other receipts to management and authors', async () => {
             state.newlyRead = [{ userId: 1, seq: 6 }];
             const res = await call('PUT', '/api/chat/channels/10/read', 2, { seq: 7 });
             assert.equal(res.status, 200);
@@ -329,7 +329,8 @@ describe('chat forward + readers routes', () => {
             assert.deepEqual(manager[2], { channelId: 10, seq: 7, userId: 2 });
             const author = toUser.find(args => args[0] === 1);
             assert.deepEqual(author[2], { channelId: 10, seq: 6 });
-            assert.deepEqual(toUser.map(args => args[0]).sort(), [1, 9]);
+            assert.deepEqual(toUser.find(args => args[0] === 2)[2], { channelId: 10, userId: 2, seq: 7 });
+            assert.deepEqual(toUser.map(args => args[0]).sort(), [1, 2, 9]);
         });
 
         it('still broadcasts the read position in a direct message', async () => {
@@ -339,7 +340,7 @@ describe('chat forward + readers routes', () => {
             const reads = state.broadcasts.filter(b => b[1] === 'chat:read');
             assert.equal(reads.length, 1);
             assert.deepEqual(reads[0][2], { channelId: 10, userId: 2, seq: 7 });
-            assert.equal(state.sentToUser.length, 0);
+            assert.deepEqual(state.sentToUser, [[2, 'chat:read', { channelId: 10, userId: 2, seq: 7 }]]);
         });
 
         it('sends nothing when nothing new was read', async () => {

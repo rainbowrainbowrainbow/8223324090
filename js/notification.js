@@ -36,6 +36,7 @@
         }
         return {
             type: String(type || options.type || '').trim(),
+            eventKey: options.eventKey,
             title: options.title ? String(options.title).trim() : '',
             message: text,
             details: Array.isArray(options.details) ? options.details.filter(Boolean).map(String) : [],
@@ -113,7 +114,7 @@
     function showNotification(message, type, options) {
         var config = normalizeNotificationArgs(message, type, options);
         var dedupeText = [config.title, config.message].concat(config.details).join('|');
-        var dedupeKey = (config.type || 'info') + ':' + dedupeText;
+        var dedupeKey = (config.type || 'info') + ':' + (config.eventKey || dedupeText);
         var now = Date.now();
         var recentAt = toastRecent.get(dedupeKey) || 0;
         if (dedupeText && now - recentAt < TOAST_DEDUPE_MS) return null;
@@ -131,6 +132,7 @@
             c.setAttribute('role', 'region');
             document.body.appendChild(c);
         }
+        if (!c.hasAttribute('aria-label')) c.setAttribute('aria-label', 'Сповіщення');
         Array.from(c.querySelectorAll('.toast')).slice(0, Math.max(0, c.querySelectorAll('.toast').length - TOAST_MAX_VISIBLE + 1)).forEach(function(item) {
             item.remove();
         });

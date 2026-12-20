@@ -830,6 +830,24 @@ function pushOpenUrl(target, chatAppInstalled) {
     return `${target.url}${target.url.includes('?') ? '&' : '?'}source=chat-app`;
 }
 
+// A visible login screen or disconnected window cannot provide the chat sound.
+// Ask live clients before silencing the system notification. Older clients time out.
+function handlesChatSound(client) {
+    return new Promise((resolve) => {
+        if (typeof MessageChannel !== 'function') return resolve(false);
+        const { port1, port2 } = new MessageChannel();
+        const finish = (ok) => {
+            clearTimeout(timer);
+            port1.close();
+            resolve(ok);
+        };
+        const timer = setTimeout(() => finish(false), 350);
+        port1.onmessage = (event) => finish(event.data === true);
+        try { client.postMessage({ type: 'crm:chat-sound-ready' }, [port2]); }
+        catch (_) { finish(false); }
+    });
+}
+
 self.addEventListener('push', (event) => {
     let data = {};
     if (event.data) {
@@ -846,11 +864,16 @@ self.addEventListener('push', (event) => {
         let visible = false;
         try {
             const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-            visible = windows.some((client) => client.visibilityState === 'visible');
+            const foreground = windows.filter((client) => client.visibilityState === 'visible');
+            visible = options.data.kind === 'chat'
+                ? (await Promise.all(foreground.map(handlesChatSound))).some(Boolean)
+                : foreground.length > 0;
         } catch (e) {
             visible = false;
         }
         const shown = visible ? Object.assign({}, options, { silent: true }) : options;
+        // Browsers reject silent notifications that also request vibration.
+        if (shown.silent) delete shown.vibrate;
         return self.registration.showNotification(title, shown);
     })());
 });

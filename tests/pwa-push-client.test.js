@@ -18,6 +18,7 @@ function loadServiceWorker({ clients = [] } = {}) {
         console,
         URL,
         URLSearchParams,
+        MessageChannel,
         setTimeout,
         clearTimeout,
         Promise,
@@ -49,6 +50,22 @@ async function fire(listener, event) {
 }
 
 describe('service worker push', () => {
+    for (const ready of [true, false]) {
+        it('keeps chat push visible with a foreground client, sound ready = ' + ready, async () => {
+            const { listeners, shown } = loadServiceWorker({ clients: [{
+                visibilityState: 'visible',
+                postMessage(message, [port]) {
+                    if (message.type === 'crm:chat-sound-ready') port.postMessage(ready);
+                    port.close();
+                }
+            }] });
+            await fire(listeners.push, { data: { json: () => ({ v: 1, kind: 'chat', channelId: 4 }) } });
+            assert.equal(shown.length, 1);
+            assert.equal(Boolean(shown[0].options.silent), ready);
+            assert.equal('vibrate' in shown[0].options, !ready);
+        });
+    }
+
     it('shows no body for a legacy payload that carries message text', async () => {
         const { listeners, shown } = loadServiceWorker();
         await fire(listeners.push, {

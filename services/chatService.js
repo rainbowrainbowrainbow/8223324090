@@ -820,7 +820,7 @@ async function getUnreadCounts(userId, allowedChannelIds = null) {
             ${unreadCountSql('m', '$1')} AS unread_count
         FROM chat_channel_members m
         JOIN chat_channels c ON c.id = m.channel_id
-        WHERE m.user_id = $1
+        WHERE m.user_id = $1 AND COALESCE(c.is_archived, false) = false
           AND ($2::integer[] IS NULL OR m.channel_id = ANY($2::integer[]))
     `, [userId, allowedChannelIds]);
     const counts = {};

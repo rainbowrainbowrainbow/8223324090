@@ -951,9 +951,14 @@ router.put('/channels/:id/read', requireChannelMember, async (req, res) => {
 
         const position = await chat.markAsRead(channelId, userId, seq);
 
-        // «Хто прочитав» is private: only management and the authors of the newly read messages hear it.
+        // Synchronize the reader’s sessions separately from other people’s read receipts.
         // A failed notification never fails the read itself.
         if (position && position.newSeq > position.prevSeq) {
+            try {
+                await sendToUser(userId, 'chat:read', { channelId, userId, seq: position.newSeq });
+            } catch (syncErr) {
+                log.error('Error synchronizing chat read position', syncErr);
+            }
             try {
                 const channel = await chat.getChannelById(channelId);
                 await deliverChatReadEvent({

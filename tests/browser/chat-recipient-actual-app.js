@@ -128,6 +128,21 @@ async function run() {
             await shot(b, '09-other-chat-unread');
         });
 
+        await section('9: reading on a phone clears only that account’s badge on desktop', async () => {
+            const phone = await openAs(browser, f, reader, second, { width: 390, height: 844 }, true);
+            try {
+                await phone.locator('#chatMessages').getByText('Новина', { exact: true }).waitFor();
+                await poll(async () => await serverUnread(second) === 0, 'phone read saved');
+                await poll(async () => await item(b, second).locator('.chat-channel-badge').count() === 0,
+                    'desktop updates without reloading or opening the other chat');
+                assert.equal(await item(b, first).evaluate(el => el.classList.contains('active')), true);
+                assert.deepEqual(phone.errors, []);
+                await shot(b, '09-other-device-read');
+            } finally {
+                await phone.context().close();
+            }
+        });
+
         // 9. The same chat while the window is in the background: delivered, not read.
         await section('9: background window does not read', async () => {
             await item(a, first).click();

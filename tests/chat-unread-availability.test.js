@@ -38,6 +38,7 @@ function harness(mode = 'membership') {
     w.localStorage.setItem('pzp_auth_session_generation', '1');
     const state = { calls: [], transport: async () => response(200, { total: 3 }) };
     w.fetch = async (url, options) => { state.calls.push({ url, options }); return state.transport(); };
+    Object.defineProperty(w.navigator, 'serviceWorker', { value: new w.EventTarget(), configurable: true });
     w.eval(availability); w.eval(headers); w.eval(read('js/ws.js'));
     w.ParkWS.connect();
     const auth = () => socket.onmessage({ data: JSON.stringify({ type: 'auth:success', payload: { username: 'synthetic' } }) });
@@ -160,5 +161,59 @@ test('HTTP and malformed unread failures are explicit, while successful zero sta
     try {
         h.state.transport = async () => response(200, { total: 0 }); h.auth(); await settle();
         assert.equal(h.badge.dataset.loadState, 'ready'); assert.equal(h.badge.style.display, 'none');
+    } finally { h.close(); }
+});
+
+test('a private read refreshes the badge and closes only older, confirmed-read chat pushes', async () => {
+    const h = harness();
+    try {
+        const closed = [];
+        const notice = (tag, id, timestamp = 1) => ({
+            tag, data: { kind: 'chat', channelId: id }, timestamp, close: () => closed.push(tag)
+        });
+        const notices = [notice('chat-2', 2), notice('mention-2', 2), notice('chat-3', 3),
+            notice('chat-4', 4), notice('push-test', 2), notice('chat-2', 2, Date.now() + 60000)];
+        Object.defineProperty(h.w.navigator, 'serviceWorker', { value: {
+            getRegistration: async () => ({ getNotifications: async () => notices })
+        } });
+        h.auth();
+        await settle();
+        h.state.transport = async () => response(200, { total: 1, channels: { 2: 0, 3: 1 } });
+        h.receive({ type: 'chat:read', payload: { userId: 9, channelId: 2, seq: 7 } });
+        await new Promise(resolve => setTimeout(resolve, 800));
+        await settle();
+        assert.equal(h.badge.textContent, '1');
+        assert.deepEqual(closed, ['chat-2', 'mention-2']);
+        h.state.transport = async () => response(200, { total: 0, channels: {} });
+        h.receive({ type: 'chat:channel-archived', payload: { channelId: 3 } });
+        await new Promise(resolve => setTimeout(resolve, 800));
+        await settle();
+        assert.equal(h.badge.textContent, '');
+    } finally { h.close(); }
+});
+
+test('a suspended visible tab leaves sound to push until audio is ready', async () => {
+    const h = harness();
+    try {
+        const answers = [];
+        const ask = () => {
+            const event = new h.w.Event('message');
+            event.data = { type: 'crm:chat-sound-ready' };
+            event.ports = [{ postMessage: value => answers.push(value) }];
+            h.w.navigator.serviceWorker.dispatchEvent(event);
+        };
+        Object.defineProperty(h.w.document, 'visibilityState', { value: 'visible', configurable: true });
+        h.auth();
+        await settle();
+        h.w.SoundEngine = { ctx: { state: 'suspended' }, prefs: { enabled: true }, incomingMessage() {} };
+        ask();
+        h.w.SoundEngine.ctx.state = 'running';
+        ask();
+        h.w.SoundEngine.ctx.state = 'suspended';
+        h.w.SoundEngine.prefs.dnd = true;
+        ask();
+        Object.defineProperty(h.w.document, 'visibilityState', { value: 'hidden' });
+        ask();
+        assert.deepEqual(answers, [false, true, true, false]);
     } finally { h.close(); }
 });

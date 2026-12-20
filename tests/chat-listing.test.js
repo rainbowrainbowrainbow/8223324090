@@ -42,6 +42,7 @@ describe('chat listing rule', () => {
     it('counts exactly the chats the list shows', async () => {
         const listed = (await chat.getChannels(5)).filter((ch) => ch.listed);
         const unread = await chat.getUnreadCounts(5, null);
+        assert.match(queries.find(q => q.text.startsWith('SELECT m.channel_id')).text, /COALESCE\(c.is_archived, false\) = false/);
         assert.deepEqual(listed.map((ch) => ch.id), [1, 2]);
         assert.deepEqual(Object.keys(unread.channels).map(Number), listed.map((ch) => ch.id));
         assert.equal(unread.total, listed.reduce((sum, ch) => sum + ch.unreadCount, 0));

@@ -200,6 +200,20 @@ async function main() {
                     await declineNotifications(page);
                     await page.reload({ waitUntil: 'domcontentloaded' });
                     await page.waitForSelector('#chatMessages .chat-message[data-message-id="1028"]');
+                    const runs = await page.evaluate(() => {
+                        const rows = [1017, 1018, 1019].map(id =>
+                            document.querySelector('#chatMessages [data-message-id="' + id + '"]'));
+                        const [first, next, last] = rows.map(row => row.getBoundingClientRect());
+                        return {
+                            same: rows[0].dataset.authorColor === rows[1].dataset.authorColor,
+                            changed: rows[1].dataset.authorColor !== rows[2].dataset.authorColor,
+                            grouped: rows[1].classList.contains('grouped') && !rows[2].classList.contains('grouped'),
+                            separation: (last.top - next.bottom) - (next.top - first.bottom),
+                            date: getComputedStyle(document.querySelector('.chat-date-divider')).position
+                        };
+                    });
+                    assert.ok(runs.same && runs.changed && runs.grouped && runs.separation >= 12, name + ': author runs ' + JSON.stringify(runs));
+                    assert.equal(runs.date, 'static', name + ': date scrolls with history');
                     await shot('chat');
                     await checkQuoteAndTicks(page, name);
                     if (size.startsWith('landscape')) await checkLandscape(page, name, height, shot);

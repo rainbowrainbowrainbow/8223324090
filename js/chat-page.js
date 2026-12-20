@@ -18,6 +18,8 @@
     var _chatBoundScope = _chatScopeKey();
     function _invalidateChatWorkspace(reload) {
         _chatContextEpoch++;
+        clearTimeout(_channelListRefreshTimer);
+        _channelListRefreshTimer = 0;
         _voiceAbort();
         _setChatActionError('Робочий простір змінився. Відкрийте чат знову.');
         _currentChannel = null;
@@ -533,7 +535,7 @@
         } catch (e) { /* ignore */ }
     }
 
-    // Theme «Призма»: SoundEngine/SoundPolicy decide (mapping, priority, dedupe, throttle).
+    // Theme «Призма»: SoundEngine/SoundPolicy decide (mapping, priority, dedupe).
     // The chat page only reports what happened and whether the conversation is on screen.
     function _isViewingChannel(channelId) {
         return !!(_currentChannel && String(channelId) === String(_currentChannel.id)
@@ -4841,7 +4843,9 @@
     document.addEventListener('visibilitychange', function () { _flushPendingRead(); });
     document.addEventListener('pointerdown', function () { _flushPendingRead(); }, { capture: true, passive: true });
     document.addEventListener('visibilitychange', function () {
-        if (document.visibilityState === 'visible' && Date.now() - _lastCatchUpAt > CATCH_UP_MIN_GAP_MS) _catchUp();
+        if (document.visibilityState !== 'visible') return;
+        if (Date.now() - _lastCatchUpAt > CATCH_UP_MIN_GAP_MS) _catchUp();
+        else _scheduleChannelListRefresh();
     });
 
     // Init
@@ -5248,7 +5252,7 @@
             .then(function () {
                 try { window.dispatchEvent(new CustomEvent('chat:unread-refresh')); } catch (_) { /* ignore */ }
             })
-            .catch(function () { /* the next open retries; the badge refresh can wait */ });
+            .catch(function () { _scheduleChannelListRefresh(); });
     }
 
     function _scheduleChannelsRender() {
@@ -5595,7 +5599,6 @@
 
         // Scroll to bottom
         container.scrollTop = container.scrollHeight;
-        _syncStickyDateDividers();
     }
 
     // A message joins the previous bubble group only when the same person wrote
@@ -5648,39 +5651,6 @@
         return divider;
     }
 
-    // Sticky dividers stack at top:0, so a wider earlier pill peeks out from
-    // under the current one. Hide every stuck divider except the latest.
-    var _stickyDateRaf = 0;
-    function _syncStickyDateDividers() {
-        var container = document.getElementById('chatMessages');
-        if (!container) return;
-        var dividers = container.querySelectorAll('.chat-date-divider');
-        var viewTop = container.getBoundingClientRect().top;
-        var current = null;
-        dividers.forEach(function (divider) {
-            var next = divider.nextElementSibling;
-            var naturalTop = next ? next.getBoundingClientRect().top - divider.offsetHeight : divider.getBoundingClientRect().top;
-            if (naturalTop <= viewTop + 1) current = divider;
-        });
-        dividers.forEach(function (divider) {
-            var stuck = current && divider !== current &&
-                (divider.compareDocumentPosition(current) & Node.DOCUMENT_POSITION_FOLLOWING);
-            divider.classList.toggle('is-covered', !!stuck);
-        });
-    }
-
-    (function _watchStickyDateDividers() {
-        var container = document.getElementById('chatMessages');
-        if (!container) return;
-        container.addEventListener('scroll', function () {
-            if (_stickyDateRaf) return;
-            _stickyDateRaf = requestAnimationFrame(function () {
-                _stickyDateRaf = 0;
-                _syncStickyDateDividers();
-            });
-        }, { passive: true });
-    })();
-
     function _createMessageEl(msg, isGrouped) {
         var isOwn = String(msg.userId) === _currentUserId;
         var isBot = msg.isBot || msg.username === 'openclaw';
@@ -5700,6 +5670,9 @@
         var el = document.createElement('div');
         el.className = 'chat-message' + (isOwn ? ' own' : '') + (isGrouped ? ' grouped' : '') + (emojiOnly ? ' emoji-only' : '') + (msg.deletedAt ? ' is-deleted' : '') +
             (mediaKind ? ' has-media media-' + mediaKind : '') + (hideContent && mediaKind !== 'file' && mediaKind !== 'voice' ? ' media-only' : '') + (isBot ? ' bot' : '') + (isGuardian ? ' guardian' : '') + (oldAssistantSession ? ' assistant-old-session' : '') + roleClass;
+        if (!isOwn && !isBot && _currentChannel && !_currentChannel.isDm) {
+            el.dataset.authorColor = _colorIdx(msg.userId);
+        }
         el.dataset.messageId = msg.id;
         el.dataset.seq = msg.seq;
         el.dataset.userId = msg.userId;
@@ -8076,7 +8049,13 @@
                 _onDeleteMessage(payload);
                 break;
             case 'chat:read':
-                _onReadReceipt(payload);
+                if (payload.userId != null && String(payload.userId) === String(_currentUserId)) {
+                    // A read on another device may be partial. Never clear newer messages by guessing.
+                    var readChannel = _findChannel(payload.channelId);
+                    if (!readChannel || Number(payload.seq) > Number(readChannel.lastReadSeq || 0)) {
+                        _scheduleChannelListRefresh();
+                    }
+                } else _onReadReceipt(payload);
                 break;
             case 'chat:link-preview':
                 _onLinkPreview(payload);
@@ -8086,6 +8065,7 @@
                 break;
             case 'chat:mention':
                 _soundMention(payload);
+                _showIncomingNotice(payload.channelId, payload.messageId, true);
                 break;
             case 'chat:channel-invite':
                 _loadChannels();
@@ -8177,7 +8157,26 @@
             if (isOwnMsg) return;
         }
 
+        if (isRepeat) return;
         _soundIncoming(msg);
+        _showIncomingNotice(msg.channelId, msg.id, false, msg.displayName || msg.username);
+    }
+
+    // Only live deliveries, never history or catch-up. Keep private message text out of banners.
+    var _noticeIds = new Set();
+    function _showIncomingNotice(channelId, messageId, mention, sender) {
+        if (document.visibilityState !== 'visible' || typeof showNotification !== 'function') return;
+        var channel = _findChannel(channelId);
+        if (!mention && channel && channel.muted) return;
+        var key = messageId == null ? null : 'chat:' + channelId + ':' + messageId;
+        if (key && _noticeIds.has(key)) return;
+        if (key) {
+            _noticeIds.add(key);
+            if (_noticeIds.size > 256) _noticeIds.delete(_noticeIds.values().next().value);
+        }
+        var where = channel && !channel.isDm && channel.name ? ' · ' + channel.name : '';
+        var text = (mention ? 'Вас згадали' : sender || 'Нове повідомлення') + where;
+        showNotification(text, 'info', { eventKey: key, durationMs: 3000 });
     }
 
     function _onTyping(payload) {
@@ -8615,7 +8614,6 @@
             if (firstExisting && firstExisting.classList.contains('chat-date-divider') && firstExisting.dataset.day === lastDate) {
                 firstExisting.remove();
             }
-            _syncStickyDateDividers();
 
             container.scrollTop = prevTop + (container.scrollHeight - prevHeight);
         } catch (err) {
@@ -8681,9 +8679,14 @@
 
     function _scheduleChannelListRefresh() {
         if (_channelListRefreshTimer) return;
+        var epoch = _chatContextEpoch;
         _channelListRefreshTimer = setTimeout(function () {
             _channelListRefreshTimer = 0;
-            _refreshChannelList();
+            // A request started before the read event may still carry the old count.
+            if (_channelListRefresh) _channelListRefresh.then(function () {
+                if (epoch === _chatContextEpoch) _scheduleChannelListRefresh();
+            });
+            else _refreshChannelList();
         }, 400);
     }
 
@@ -9889,21 +9892,6 @@
         if (channel) _selectChannel(channel);
         else if (typeof showNotification === 'function') showNotification('Цей діалог недоступний', 'error');
     }
-
-    // ==========================================
-    // v22.1: UNREAD SEPARATOR
-    // ==========================================
-    var _lastReadSeq = {};
-
-    // Track last read seq per channel
-    document.addEventListener('parkws', function (e) {
-        var d = e.detail;
-        if (d && d.eventType === 'chat:read' && d.payload) {
-            if (String(d.payload.userId) === _currentUserId) {
-                _lastReadSeq[d.payload.channelId] = d.payload.seq;
-            }
-        }
-    });
 
     // The hover buttons are wider than a one-word bubble: keep them inside the conversation
     // and clear of the round "scroll down" button.

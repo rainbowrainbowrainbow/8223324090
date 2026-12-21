@@ -538,44 +538,38 @@ function customerTelegramChatIdFromPayload(payload) {
  * Called by the scheduler every minute.
  */
 async function processFailedEvents() {
-    try {
-        const result = await pool.query(
-            `SELECT * FROM event_queue
-             WHERE status = 'failed'
-               AND attempts < max_attempts
-               AND (next_retry_at IS NULL OR next_retry_at <= NOW())
-             ORDER BY created_at ASC
-             LIMIT 10`
+    const result = await pool.query(
+        `SELECT * FROM event_queue
+         WHERE status = 'failed'
+           AND attempts < max_attempts
+           AND (next_retry_at IS NULL OR next_retry_at <= NOW())
+         ORDER BY created_at ASC
+         LIMIT 10`
+    );
+
+    for (const event of result.rows) {
+        // Exponential backoff: 2^attempts minutes
+        const backoffMinutes = Math.pow(2, event.attempts);
+        await pool.query(
+            `UPDATE event_queue
+             SET status = 'pending',
+                 convergence_status = 'retry_scheduled',
+                 next_retry_at = NOW() + INTERVAL '1 minute' * $1,
+                 last_convergence_at = NOW()
+             WHERE id = $2`,
+            [backoffMinutes, event.id]
         );
 
-        for (const event of result.rows) {
-            // Exponential backoff: 2^attempts minutes
-            const backoffMinutes = Math.pow(2, event.attempts);
-            await pool.query(
-                `UPDATE event_queue
-                 SET status = 'pending',
-                     convergence_status = 'retry_scheduled',
-                     next_retry_at = NOW() + INTERVAL '1 minute' * $1,
-                     last_convergence_at = NOW()
-                 WHERE id = $2`,
-                [backoffMinutes, event.id]
-            );
+        // Re-process
+        processEventRules(event).catch(err =>
+            log.error(`Retry failed for event ${event.id}: ${err.message}`)
+        );
+    }
 
-            // Re-process
-            processEventRules(event).catch(err =>
-                log.error(`Retry failed for event ${event.id}: ${err.message}`)
-            );
-        }
+    const deadLetterMoved = await moveFailedEventsToDeadLetter();
 
-        const deadLetterMoved = await moveFailedEventsToDeadLetter();
-
-        if (result.rows.length > 0 || deadLetterMoved > 0) {
-            log.info(`Event queue: ${result.rows.length} retried, ${deadLetterMoved} moved to DLQ`);
-        }
-    } catch (err) {
-        if (!err.message.includes('does not exist')) {
-            log.error('processFailedEvents error', err);
-        }
+    if (result.rows.length > 0 || deadLetterMoved > 0) {
+        log.info(`Event queue: ${result.rows.length} retried, ${deadLetterMoved} moved to DLQ`);
     }
 }
 

@@ -9,7 +9,7 @@ function installMock(modulePath, exports) {
 }
 
 function clearModules() {
-    ['../db', '../services/eventBus', '../services/guardianDelivery'].forEach(modulePath => {
+    ['../db', '../services/scheduler', '../services/eventBus', '../services/guardianDelivery'].forEach(modulePath => {
         try { delete require.cache[require.resolve(modulePath)]; } catch {}
     });
 }
@@ -178,12 +178,19 @@ describe('Guardian delivery convergence and dead-letter movement', () => {
         assert.equal(state.eventQueue.some(row => row.id === 2 || row.id === 3), false);
     });
 
+    it('propagates a queue read failure to the guarded scheduler', async () => {
+        const { pool } = require('../db');
+        pool.query = async () => { throw new Error('fixture queue unavailable'); };
+        const { checkEventQueue } = require('../services/scheduler');
+        await assert.rejects(checkEventQueue(), /fixture queue unavailable/);
+    });
+
     it('keeps source event_queue rows when dead-letter insertion fails', async () => {
         state.eventQueue = state.eventQueue.filter(row => row.id !== 1);
         state.failDeadLetterInsert = true;
         const { processFailedEvents } = require('../services/eventBus');
 
-        await processFailedEvents();
+        await assert.rejects(processFailedEvents(), /dead letter insert failed/);
 
         assert.equal(state.deadLetter.length, 0);
         assert.deepEqual(state.eventQueue.map(row => row.id), [2, 3]);

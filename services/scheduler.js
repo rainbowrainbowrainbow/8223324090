@@ -1229,14 +1229,9 @@ let certExpirySentToday = null;
 
 // v19.1: Event Queue processor — retry failed events + move to DLQ
 async function checkEventQueue() {
-    try {
-        const { processFailedEvents } = require('./eventBus');
-        await processFailedEvents();
-    } catch (err) {
-        if (!err.message.includes('does not exist')) {
-            log.error('checkEventQueue error', err);
-        }
-    }
+    // Let guardScheduler record failures instead of completing a failed run as success.
+    const { processFailedEvents } = require('./eventBus');
+    await processFailedEvents();
 }
 
 // v19.1: SLA breach detection — check support tickets that exceeded SLA limits

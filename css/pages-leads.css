@@ -2019,7 +2019,7 @@ body.dark-mode .lead-stage-dot--lost, body.dark-mode .lead-stage-edge--lost { --
     }
 }
 
-/* L-17: phones — one row "search + filters + add", queues in a menu, card list. */
+/* L-17: phones — search and filters above the view switch and add button, queues in a menu, card list. */
 @media (max-width: 720px) {
     .leads-filters-toggle {
         display: inline-flex;
@@ -2040,8 +2040,30 @@ body.dark-mode .lead-stage-dot--lost, body.dark-mode .lead-stage-edge--lost { --
         display: none;
     }
 
+    .leads-toolbar-main {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
     .leads-toolbar-main .view-btns {
-        display: none;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .leads-toolbar-main .view-btn {
+        padding-inline: 6px;
+        overflow-wrap: anywhere;
+    }
+
+    .leads-toolbar-main .view-btn.active,
+    body.dark-mode .leads-toolbar-main .view-btn.active {
+        background: #047857;
+        border-color: #047857;
+        color: #fff;
+    }
+
+    .leads-toolbar-main .search-input {
+        text-overflow: ellipsis;
     }
 
     .leads-toolbar-main .btn-add {

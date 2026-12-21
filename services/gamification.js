@@ -888,6 +888,19 @@ async function recalculateMonthlyLeaderboard(year, month) {
     };
 
     const client = await pool.connect();
+    async function writeRanks(category, rows, field) {
+        if (!rows.length) return;
+        // Preserve the existing order (including ties) and one-based ranks.
+        await client.query(
+            `INSERT INTO monthly_leaderboard (username, year, month, category, score, rank)
+             SELECT username, $1, $2, $3, score, position::int
+             FROM unnest($4::text[], $5::int[]) WITH ORDINALITY AS ranked(username, score, position)
+             ON CONFLICT (username, year, month, category)
+             DO UPDATE SET score = EXCLUDED.score, rank = EXCLUDED.rank`,
+            [year, month, category, rows.map(row => row.username), rows.map(row => parseInt(row[field]))]
+        );
+    }
+
     try {
         await client.query('BEGIN');
 
@@ -902,15 +915,7 @@ async function recalculateMonthlyLeaderboard(year, month) {
 
             // Insert ranked entries
             const sorted = rows.filter(r => parseInt(r.score) > 0).sort((a, b) => parseInt(b.score) - parseInt(a.score));
-            for (let i = 0; i < sorted.length; i++) {
-                await client.query(
-                    `INSERT INTO monthly_leaderboard (username, year, month, category, score, rank)
-                     VALUES ($1, $2, $3, $4, $5, $6)
-                     ON CONFLICT (username, year, month, category)
-                     DO UPDATE SET score = $5, rank = $6`,
-                    [sorted[i].username, year, month, cat, parseInt(sorted[i].score), i + 1]
-                );
-            }
+            await writeRanks(cat, sorted, 'score');
         }
 
         // Calculate overall (weighted sum)
@@ -933,15 +938,7 @@ async function recalculateMonthlyLeaderboard(year, month) {
             [year, month]
         );
 
-        for (let i = 0; i < allScores.length; i++) {
-            await client.query(
-                `INSERT INTO monthly_leaderboard (username, year, month, category, score, rank)
-                 VALUES ($1, $2, $3, 'overall', $4, $5)
-                 ON CONFLICT (username, year, month, category)
-                 DO UPDATE SET score = $4, rank = $5`,
-                [allScores[i].username, year, month, parseInt(allScores[i].total), i + 1]
-            );
-        }
+        await writeRanks('overall', allScores, 'total');
 
         await client.query('COMMIT');
         log.info(`Recalculated monthly leaderboard for ${year}-${month}`);

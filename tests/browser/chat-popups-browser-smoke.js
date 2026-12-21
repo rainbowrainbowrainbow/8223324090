@@ -231,6 +231,7 @@ async function checkMessages(page, device) {
             await page.click(`${message} .chat-msg-actions [data-action="react"]`);
         }
         await assertVisible(page, `${message} .chat-emoji-picker`, `${label} reactions`);
+        assert.equal(await page.locator(`${message} .chat-emoji-picker button`).count(), 18);
         if (id === 1001 || id === 1015) await shot(page, `${device.name}-reactions-${id}`);
         await closeAll(page);
         if (!device.hasTouch && await page.locator(`${message} .chat-reaction-chip`).count()) {

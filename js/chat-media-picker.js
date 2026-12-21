@@ -3,7 +3,7 @@
  * Two parts live here so chat-page.js only needs small hooks:
  *   - ChatMediaPicker.messageHtml(msg, esc)  renders a stored catalog sticker/GIF for EVERY viewer
  *     (an ID is all the message carries; files are derived from it), with a static preview and
- *     play-on-tap when the person prefers reduced motion.
+ *     play-on-tap when the person prefers reduced motion or reduced data use.
  *   - ChatMediaPicker.create(options)         the picker panel opened from the composer «+» menu.
  *
  * Search is js/chat-media-search.js (Ukrainian synonyms). The panel never talks to GIPHY by
@@ -13,6 +13,8 @@
     'use strict';
 
     var BASE = '/assets/chat-media/';
+    // Stickers and previews reuse older filenames with a 30-day immutable cache.
+    var STILL_VERSION = '?v=gloss1';
     var ID_RE = /^eg-([sg])-([a-z0-9-]{1,40})$/;
     var RECENT_LIMIT = 24;
     var FAV_LIMIT = 60;
@@ -25,12 +27,13 @@
         return {
             id: m[0],
             kind: sticker ? 'sticker' : 'gif',
-            file: BASE + (sticker ? 'stickers/' + m[2] + '.webp' : 'gifs/' + m[2] + '.gif'),
-            preview: BASE + 'previews/' + m[1] + '-' + m[2] + '.webp'
+            file: BASE + (sticker ? 'stickers/' : 'gifs/') + m[2] + '.webp' + (sticker ? STILL_VERSION : ''),
+            preview: BASE + 'previews/' + m[1] + '-' + m[2] + '.webp' + STILL_VERSION
         };
     }
 
-    function reducedMotion() {
+    function preferStill() {
+        if (window.navigator && window.navigator.connection && window.navigator.connection.saveData) return true;
         try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
         catch (_) { return false; }
     }
@@ -106,7 +109,7 @@
             return '<div class="chat-sticker-message chat-media-sticker"><img class="chat-sticker-image" data-chat-media-img="sticker" src="' + ref.file +
                 '" alt="' + label + '" width="160" height="160" loading="lazy"></div>';
         }
-        if (reducedMotion()) {
+        if (preferStill()) {
             return '<div class="chat-gif-message chat-media-gif"><button type="button" class="chat-media-gif-play" data-chat-media-gif="' +
                 ref.file + '" data-chat-media-still="' + ref.preview + '" aria-pressed="false" aria-label="Відтворити: ' + label + '">' +
                 '<img class="chat-attached-gif" data-chat-media-img="gif" src="' + ref.preview + '" alt="" width="240" height="240" loading="lazy">' +
@@ -340,12 +343,17 @@
             var paths = pathsFor(item.id);
             var cell = el('div', 'chat-media-cell' + (extraClass ? ' ' + extraClass : ''));
             var button = el('button', 'chat-media-tile', { type: 'button', 'data-media-id': item.id, 'aria-label': (KIND_LABEL[paths.kind]) + ': ' + item.title, title: item.title });
-            var img = el('img', '', { src: paths.preview, alt: '', width: '96', height: '96', loading: 'lazy', draggable: 'false' });
+            var img = el('img', '', { src: paths.preview, alt: '', decoding: 'async', width: '96', height: '96', loading: 'lazy', draggable: 'false' });
             button.appendChild(img);
             guardTile(button, img, paths.preview, function () {
                 options.onPick({ id: item.id, kind: paths.kind, title: item.title });
             });
-            if (paths.kind === 'gif' && !reducedMotion()) {
+            if (paths.kind === 'gif') {
+                var caption = el('span', 'chat-media-caption', { 'aria-hidden': 'true' });
+                caption.textContent = item.title;
+                button.appendChild(caption);
+            }
+            if (paths.kind === 'gif' && !preferStill()) {
                 var show = function (src) { if (!button.hasAttribute('aria-disabled') && img.getAttribute('src') !== src) img.src = src; };
                 var play = function () { show(paths.file); };
                 var stop = function () { show(paths.preview); };

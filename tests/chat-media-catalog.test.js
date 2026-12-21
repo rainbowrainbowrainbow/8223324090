@@ -19,11 +19,11 @@ const picker = sandbox.ChatMediaPicker;
 describe('built-in chat media catalog', () => {
     const catalog = JSON.parse(fs.readFileSync(path.join(MEDIA_ROOT, 'catalog.json'), 'utf8'));
 
-    it('ships 24 stickers and 12 GIFs with unique ids', () => {
-        assert.equal(catalog.stickers.length, 24);
-        assert.equal(catalog.gifs.length, 12);
+    it('ships 32 stickers and 20 animations with unique ids', () => {
+        assert.equal(catalog.stickers.length, 32);
+        assert.equal(catalog.gifs.length, 20);
         const all = [...catalog.stickers, ...catalog.gifs].map((item) => item.id);
-        assert.equal(new Set(all).size, 36);
+        assert.equal(new Set(all).size, 52);
     });
 
     it('has every file and preview on disk and no absolute paths', () => {
@@ -35,12 +35,51 @@ describe('built-in chat media catalog', () => {
         assert.doesNotMatch(text, /[A-Za-z]:\\|file:\/\//);
     });
 
+    it('ships animated WebP only for full GIF entries, with still previews', () => {
+        for (const item of [...catalog.stickers, ...catalog.gifs]) {
+            for (const rel of [item.file, item.preview]) {
+                const bytes = fs.readFileSync(path.join(MEDIA_ROOT, rel));
+                assert.equal(bytes.toString('ascii', 8, 12), 'WEBP', rel);
+                const animated = bytes.toString('ascii', 12, 16) === 'VP8X' && Boolean(bytes[20] & 2);
+                assert.equal(animated, rel.startsWith('gifs/'), rel);
+            }
+        }
+    });
+
+    it('has one sprite cell per picker emoji and no missing sheets', () => {
+        const source = fs.readFileSync(path.join(__dirname, '..', 'js', 'chat-page.js'), 'utf8');
+        const data = vm.runInNewContext(source.slice(source.indexOf('var EMOJI_DATA ='), source.indexOf('var _emojiCells =')) +
+            '({ categories: EMOJI_DATA, sheets: EMOJI_SHEETS, featuredEmoji: FEATURED_EMOJI, reactions: QUICK_REACTIONS })');
+        const groups = data.sheets.map(([, symbols]) => symbols.split(' '));
+        const featured = groups.slice(0, 6).flat();
+        assert.deepEqual(groups.slice(0, 3).flat(), data.reactions);
+        assert.equal(Object.keys(data.featuredEmoji).length, 32);
+        assert.equal(new Set(data.reactions).size, 18);
+        for (const symbol of Object.keys(data.featuredEmoji)) assert.ok(featured.includes(symbol), symbol);
+        for (const symbol of data.reactions) assert.ok(data.featuredEmoji[symbol], symbol);
+        const cells = new Set();
+        data.sheets.forEach(([hash], i) => {
+            const row = groups[i];
+            assert.ok(row.length > 0 && row.length <= 6);
+            const bytes = fs.readFileSync(path.join(MEDIA_ROOT, 'emoji', hash + '.webp'));
+            assert.equal(require('node:crypto').createHash('sha256').update(bytes).digest('hex').slice(0, 12), hash);
+            assert.ok(bytes.length < 30000, 'Keep each emoji strip under 30 KB');
+            assert.equal(bytes.toString('ascii', 8, 12), 'WEBP');
+            for (const emoji of row) {
+                assert.ok(!cells.has(emoji), emoji);
+                cells.add(emoji);
+            }
+        });
+        assert.deepEqual(cells, new Set(Object.values(data.categories).flat()));
+    });
+
     it('maps ids to the catalog paths deterministically', () => {
         for (const item of [...catalog.stickers, ...catalog.gifs]) {
             const paths = picker.pathsFor(item.id);
             assert.equal(paths.kind, item.id.startsWith('eg-s-') ? 'sticker' : 'gif');
-            assert.ok(paths.file.endsWith('/' + item.file), `${item.id}: ${paths.file}`);
-            assert.ok(paths.preview.endsWith('/' + item.preview), `${item.id}: ${paths.preview}`);
+            const version = '?v=gloss1';
+            assert.equal(paths.file, '/assets/chat-media/' + item.file + (paths.kind === 'sticker' ? version : ''));
+            assert.equal(paths.preview, '/assets/chat-media/' + item.preview + version);
         }
     });
 

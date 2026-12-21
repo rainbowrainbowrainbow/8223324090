@@ -56,12 +56,29 @@ function catalogMessage(overrides) {
     }, overrides || {});
 }
 
+describe('chat emoji presentation', () => {
+    it('keeps the original text, grouped sequences and link destinations', () => {
+        const { hooks, close } = loadChat();
+        try {
+            const render = (content) => hooks.createMessageEl(catalogMessage({ contentType: 'text', metadata: null, content }), false);
+            const grouped = render('❤️😮‍💨👩🏽‍💻');
+            assert.ok(grouped.classList.contains('emoji-only'));
+            const content = grouped.querySelector('.chat-bubble-content');
+            assert.equal(content.textContent.trim(), '❤️😮‍💨👩🏽‍💻');
+            assert.deepEqual(Array.from(content.querySelectorAll('.chat-emoji-art'), node => node.textContent), ['❤️', '😮‍💨']);
+            assert.equal(render('😀😀😀😀').classList.contains('emoji-only'), false);
+            const link = render('Тут https://example.test/🎉');
+            assert.equal(link.querySelector('a').getAttribute('href'), 'https://example.test/🎉');
+        } finally { close(); }
+    });
+});
+
 describe('catalog stickers and GIFs in messages', () => {
     it('renders a catalog sticker from its id, without trusting message text', () => {
         const { hooks, close } = loadChat();
         try {
             const html = hooks.renderFileAttachment(catalogMessage());
-            assert.match(html, /src="\/assets\/chat-media\/stickers\/cake\.webp"/);
+            assert.match(html, /src="\/assets\/chat-media\/stickers\/cake\.webp\?v=gloss1"/);
             assert.match(html, /chat-sticker-image/);
             const el = hooks.createMessageEl(catalogMessage(), false);
             assert.equal(el.dataset.catalogMedia, 'eg-s-cake');
@@ -76,8 +93,23 @@ describe('catalog stickers and GIFs in messages', () => {
             const msg = catalogMessage({ contentType: 'gif', content: 'GIF «Торт»', metadata: { catalogMedia: { id: 'eg-g-cake', kind: 'gif' } } });
             const el = hooks.createMessageEl(msg, false);
             const img = el.querySelector('img.chat-attached-gif');
-            assert.equal(img.getAttribute('src'), '/assets/chat-media/gifs/cake.gif');
+            assert.equal(img.getAttribute('src'), '/assets/chat-media/gifs/cake.webp');
             assert.equal(el.querySelector('[data-chat-media-gif]'), null);
+        } finally { close(); }
+    });
+
+    it('uses the still preview until tapped when the browser requests less data', () => {
+        const { window, hooks, close } = loadChat();
+        try {
+            Object.defineProperty(window.navigator, 'connection', { value: { saveData: true } });
+            const msg = catalogMessage({ contentType: 'gif', metadata: { catalogMedia: { id: 'eg-g-cake', kind: 'gif' } } });
+            const el = hooks.createMessageEl(msg, false);
+            window.document.body.appendChild(el);
+            const button = el.querySelector('button[data-chat-media-gif]');
+            const img = button.querySelector('img');
+            assert.equal(img.getAttribute('src'), '/assets/chat-media/previews/g-cake.webp?v=gloss1');
+            button.click();
+            assert.equal(img.getAttribute('src'), '/assets/chat-media/gifs/cake.webp');
         } finally { close(); }
     });
 
@@ -89,16 +121,16 @@ describe('catalog stickers and GIFs in messages', () => {
             window.document.body.appendChild(el);
             const button = el.querySelector('button[data-chat-media-gif]');
             const img = button.querySelector('img');
-            assert.equal(img.getAttribute('src'), '/assets/chat-media/previews/g-cake.webp');
+            assert.equal(img.getAttribute('src'), '/assets/chat-media/previews/g-cake.webp?v=gloss1');
             assert.equal(button.getAttribute('aria-pressed'), 'false');
 
             button.click();
-            assert.equal(img.getAttribute('src'), '/assets/chat-media/gifs/cake.gif');
+            assert.equal(img.getAttribute('src'), '/assets/chat-media/gifs/cake.webp');
             assert.equal(button.getAttribute('aria-pressed'), 'true');
             assert.match(button.getAttribute('aria-label'), /^Зупинити:/);
 
             button.click();
-            assert.equal(img.getAttribute('src'), '/assets/chat-media/previews/g-cake.webp');
+            assert.equal(img.getAttribute('src'), '/assets/chat-media/previews/g-cake.webp?v=gloss1');
             assert.match(button.getAttribute('aria-label'), /^Відтворити:/);
         } finally { close(); }
     });

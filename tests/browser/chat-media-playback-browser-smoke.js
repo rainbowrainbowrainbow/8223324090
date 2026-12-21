@@ -410,7 +410,7 @@ const SCENARIOS = [
                 return !!img && img.complete && img.naturalWidth > 0 && img.getBoundingClientRect().width > 0 && !/не завантажився/.test(document.querySelector(s).textContent);
             }, msg(id), `message ${id} does not recover`);
         }
-    }, { fail: { 'cake.gif': 'abort', 'giphy.gif': 'abort', 'own.gif': 'abort' } }],
+    }, { fail: { 'cake.webp': 'abort', 'giphy.gif': 'abort', 'own.gif': 'abort' } }],
     ['14', 'sent GIF recovers by timers when no «online» event comes', [PHONE], false, async ({ page, state }) => {
         await page.locator(msg(ID.urlGif)).scrollIntoViewIfNeeded();
         await page.waitForTimeout(700);

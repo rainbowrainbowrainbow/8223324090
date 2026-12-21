@@ -459,7 +459,7 @@
 
     // Emoji data (Telegram categories)
     var EMOJI_CATEGORIES = [
-        { icon: '\u{1F554}', name: 'Часті', key: 'frequent' },
+        { icon: '🫡', name: 'Реакції та недавні', key: 'frequent' },
         { icon: '\u{1F600}', name: 'Смайли', key: 'smileys' },
         { icon: '\u{1F44D}', name: 'Жести', key: 'gestures' },
         { icon: '\u{2764}\uFE0F', name: 'Символи', key: 'symbols' },
@@ -469,13 +469,157 @@
     ];
 
     var EMOJI_DATA = {
-        smileys: ['\u{1F600}','\u{1F603}','\u{1F604}','\u{1F601}','\u{1F606}','\u{1F605}','\u{1F602}','\u{1F923}','\u{1F642}','\u{1F643}','\u{1F609}','\u{1F60A}','\u{1F607}','\u{1F970}','\u{1F60D}','\u{1F929}','\u{1F618}','\u{1F617}','\u{1F61A}','\u{1F619}','\u{1F60B}','\u{1F61B}','\u{1F61C}','\u{1F92A}','\u{1F61D}','\u{1F911}','\u{1F917}','\u{1F92D}','\u{1F92B}','\u{1F914}','\u{1F910}','\u{1F928}','\u{1F610}','\u{1F611}','\u{1F636}','\u{1F60F}','\u{1F612}','\u{1F644}','\u{1F62C}','\u{1F925}','\u{1F60C}','\u{1F614}','\u{1F62A}','\u{1F924}','\u{1F634}','\u{1F637}','\u{1F912}','\u{1F915}','\u{1F922}','\u{1F92E}','\u{1F927}','\u{1F975}','\u{1F976}','\u{1F974}','\u{1F635}','\u{1F92F}','\u{1F920}','\u{1F973}','\u{1F60E}','\u{1F913}','\u{1F9D0}','\u{1F615}','\u{1F61F}','\u{1F641}','\u{2639}\uFE0F','\u{1F62E}','\u{1F62F}','\u{1F632}','\u{1F633}','\u{1F97A}','\u{1F626}','\u{1F627}','\u{1F628}','\u{1F630}','\u{1F625}','\u{1F622}','\u{1F62D}','\u{1F631}','\u{1F616}','\u{1F623}','\u{1F61E}','\u{1F613}','\u{1F629}','\u{1F62B}','\u{1F971}','\u{1F624}','\u{1F621}','\u{1F620}','\u{1F92C}','\u{1F608}','\u{1F47F}','\u{1F480}','\u{2620}\uFE0F','\u{1F4A9}','\u{1F921}','\u{1F479}','\u{1F47A}','\u{1F47B}','\u{1F47D}','\u{1F47E}','\u{1F916}'],
-        gestures: ['\u{1F44D}','\u{1F44E}','\u{1F44A}','\u{270A}','\u{1F91B}','\u{1F91C}','\u{1F44F}','\u{1F64C}','\u{1F450}','\u{1F932}','\u{1F91D}','\u{1F64F}','\u{270D}\uFE0F','\u{1F485}','\u{1F933}','\u{1F4AA}','\u{1F9BE}','\u{1F9BF}','\u{1F448}','\u{1F449}','\u{261D}\uFE0F','\u{1F446}','\u{1F595}','\u{1F447}','\u{270C}\uFE0F','\u{1F91E}','\u{1F596}','\u{1F918}','\u{1F919}','\u{1F590}\uFE0F','\u{270B}','\u{1F44B}','\u{1F44C}','\u{1F90F}','\u{1F90C}','\u{1F90D}','\u{1F9E1}','\u{1F49B}','\u{1F49A}','\u{1F499}','\u{1F49C}','\u{1F5A4}','\u{1F90E}','\u{1F494}','\u{2764}\uFE0F','\u{1F495}','\u{1F496}','\u{1F497}','\u{1F498}','\u{1F49D}'],
-        symbols: ['\u{2705}','\u{274C}','\u{2753}','\u{2757}','\u{1F4AF}','\u{1F525}','\u{2B50}','\u{1F31F}','\u{1F4A5}','\u{1F4A2}','\u{1F4AB}','\u{1F4A6}','\u{1F4A8}','\u{1F4A3}','\u{1F389}','\u{1F38A}','\u{1F3AF}','\u{1F3C6}','\u{1F3C5}','\u{1F947}','\u{1F948}','\u{1F949}','\u{26A0}\uFE0F','\u{1F6AB}','\u{267B}\uFE0F','\u{1F504}','\u{1F4CC}','\u{1F4DD}','\u{1F4CB}','\u{1F4C8}','\u{1F4C9}','\u{1F4CA}','\u{1F512}','\u{1F513}','\u{1F514}','\u{1F515}'],
-        animals: ['\u{1F436}','\u{1F431}','\u{1F42D}','\u{1F439}','\u{1F430}','\u{1F98A}','\u{1F43B}','\u{1F43C}','\u{1F428}','\u{1F42F}','\u{1F981}','\u{1F42E}','\u{1F437}','\u{1F438}','\u{1F435}','\u{1F412}','\u{1F414}','\u{1F427}','\u{1F426}','\u{1F985}','\u{1F989}','\u{1F987}','\u{1F43A}','\u{1F417}','\u{1F434}','\u{1F984}','\u{1F41D}','\u{1F41B}','\u{1F98B}','\u{1F40C}','\u{1F41A}','\u{1F41E}','\u{1F41C}','\u{1F997}','\u{1F577}\uFE0F','\u{1F982}','\u{1F422}','\u{1F40D}','\u{1F98E}','\u{1F9E6}'],
-        food: ['\u{1F34E}','\u{1F34F}','\u{1F34A}','\u{1F34B}','\u{1F34C}','\u{1F349}','\u{1F347}','\u{1F353}','\u{1F348}','\u{1F352}','\u{1F351}','\u{1F34D}','\u{1F965}','\u{1F95D}','\u{1F345}','\u{1F346}','\u{1F951}','\u{1F955}','\u{1F33D}','\u{1F336}\uFE0F','\u{1F954}','\u{1F360}','\u{1F950}','\u{1F35E}','\u{1F956}','\u{1F968}','\u{1F96F}','\u{1F9C0}','\u{1F356}','\u{1F357}','\u{1F969}','\u{1F953}','\u{1F354}','\u{1F35F}','\u{1F355}','\u{1F32D}','\u{1F96A}','\u{1F32E}','\u{1F32F}','\u{1F959}'],
-        activities: ['\u{26BD}','\u{1F3C0}','\u{1F3C8}','\u{26BE}','\u{1F94E}','\u{1F3BE}','\u{1F3D0}','\u{1F3C9}','\u{1F94F}','\u{1F3B1}','\u{1F3D3}','\u{1F3F8}','\u{1F3D2}','\u{1F94C}','\u{1F3D1}','\u{1F94D}','\u{26F3}','\u{1F3CB}\uFE0F','\u{1F6B4}','\u{1F3AE}','\u{1F3B2}','\u{1F3AD}','\u{1F3A8}','\u{1F3B5}','\u{1F3B6}','\u{1F3A4}','\u{1F3A7}','\u{1F3B8}','\u{1F3B9}','\u{1F3BA}']
+        smileys: '😀 😃 😄 😁 😆 😅 😂 🤣 🙂 🙃 😉 😊 😇 🥰 😍 🤩 😘 😗 😚 😙 😋 😛 😜 🤪 😝 🤑 🤗 🤭 🤫 🤔 🤐 🤨 😐 😑 😶 😏 😒 🙄 😬 🤥 😌 😔 😪 🤤 😴 😷 🤒 🤕 🤢 🤮 🤧 🥵 🥶 🥴 😵 🤯 🤠 🥳 😎 🤓 🧐 😕 😟 🙁 ☹️ 😮 😯 😲 😳 🥺 😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱 😤 😡 😠 🤬 😈 👿 💀 ☠️ 💩 🤡 👹 👺 👻 👽 👾 🤖 🥹 🫡 🫠 🫣 🥲 😮‍💨 🫢 🫥 🫨 🥸 😵‍💫'.split(' '),
+        gestures: '👍 👎 👊 ✊ 🤛 🤜 👏 🙌 👐 🤲 🤝 🙏 ✍️ 💅 🤳 💪 🦾 🦿 👈 👉 ☝️ 👆 🖕 👇 ✌️ 🤞 🖖 🤘 🤙 🖐️ ✋ 👋 👌 🤏 🤌 🤍 🧡 💛 💚 💙 💜 🖤 🤎 💔 ❤️ 💕 💖 💗 💘 💝 🫶 🫰 👀 🙋 🩵 🩷'.split(' '),
+        symbols: '✅ ❌ ❓ ❗ 💯 🔥 ⭐ 🌟 💥 💢 💫 💦 💨 💣 🎉 🎊 🎯 🏆 🏅 🥇 🥈 🥉 ⚠️ 🚫 ♻️ 🔄 📌 📝 📋 📈 📉 📊 🔒 🔓 🔔 🔕 ✨ 🌈 💡 🚀 📍 ⏰ ⏳ 🆗 🕔'.split(' '),
+        animals: '🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🐒 🐔 🐧 🐦 🦅 🦉 🦇 🐺 🐗 🐴 🦄 🐝 🐛 🦋 🐌 🐚 🐞 🐜 🦗 🕷️ 🦂 🐢 🐍 🦎 🧦 🐾 🦖 🐣 🦥 😻 🙈'.split(' '),
+        food: '🍎 🍏 🍊 🍋 🍌 🍉 🍇 🍓 🍈 🍒 🍑 🍍 🥥 🥝 🍅 🍆 🥑 🥕 🌽 🌶️ 🥔 🍠 🥐 🍞 🥖 🥨 🥯 🧀 🍖 🍗 🥩 🥓 🍔 🍟 🍕 🌭 🥪 🌮 🌯 🥙 ☕ 🎂 🍰 🧁 🍿 🍾'.split(' '),
+        activities: '⚽ 🏀 🏈 ⚾ 🥎 🎾 🏐 🏉 🥏 🎱 🏓 🏸 🏒 🥌 🏑 🥍 ⛳ 🏋️ 🚴 🎮 🎲 🎭 🎨 🎵 🎶 🎤 🎧 🎸 🎹 🎺 🎈 🎁 🎙️ 🎡 🎢 🎪 🪩 🎀 🧸 💐 💃 🎬 🎟️ 🪄 🥁 🕺 📸 🔊'.split(' ')
     };
+
+
+    // Six cells per WebP strip. A content hash in each URL keeps immutable caches valid.
+    // The first three strips cover quick reactions, the first six cover the opening panel.
+    var EMOJI_SHEETS = [
+        ['13fef3852636', '👍 ❤️ 😂 🔥 👀 ✅'],
+        ['0f21550beaf2', '😏 😒 😬 🙄 👏 🎉'],
+        ['aed5faeda56b', '🫡 🚀 🪄 🏆 ☕ 🙏'],
+        ['8bd2f77808b0', '🥵 🤔 🥹 🫶 👋 🎧'],
+        ['ee1935a23f65', '😎 😘 😴 🧐 😱 😡'],
+        ['18b1022dbfde', '😍 😮‍💨 😀 🐶 🍎 ⚽'],
+        ['d92b685901de', '🎂 🎤 ⏰ 💡 🕔 😃'],
+        ['32b34dde8d01', '😄 😁 😆 😅 🤣 🙂'],
+        ['ea24c58f4dcc', '🙃 😉 😊 😇 🥰 🤩'],
+        ['613c2084759b', '😗 😚 😙 😋 😛 😜'],
+        ['6012dcc8dd96', '🤪 😝 🤑 🤗 🤭 🤫'],
+        ['1c5d81d666e8', '🤐 🤨 😐 😑 😶 🤥'],
+        ['8369f9fced0d', '😌 😔 😪 🤤 😷 🤒'],
+        ['445e04e60acf', '🤕 🤢 🤮 🤧 🥶 🥴'],
+        ['82b0e07b5820', '😵 🤯 🤠 🥳 🤓 😕'],
+        ['3e0b00c7bd5d', '😟 🙁 ☹️ 😮 😯 😲'],
+        ['a6f987b6f552', '😳 🥺 😦 😧 😨 😰'],
+        ['b184a14f93c7', '😥 😢 😭 😖 😣 😞'],
+        ['27630f447b7a', '😓 😩 😫 🥱 😤 😠'],
+        ['cb5e9ba13fb7', '🤬 😈 👿 💀 ☠️ 💩'],
+        ['8cc10d319fd6', '🤡 👹 👺 👻 👽 👾'],
+        ['fd4587c3485d', '🤖 🫠 🫣 🥲 🫢 🫥'],
+        ['8c6168bce177', '🫨 🥸 😵‍💫 👎 👊 ✊'],
+        ['9495826b7d0c', '🤛 🤜 🙌 👐 🤲 🤝'],
+        ['f8f8f01a40d0', '✍️ 💅 🤳 💪 🦾 🦿'],
+        ['f053e35c00c6', '👈 👉 ☝️ 👆 🖕 👇'],
+        ['8af995385510', '✌️ 🤞 🖖 🤘 🤙 🖐️'],
+        ['215a38b870a1', '✋ 👌 🤏 🤌 🤍 🧡'],
+        ['668ee9c5af8d', '💛 💚 💙 💜 🖤 🤎'],
+        ['bf2bbc785272', '💔 💕 💖 💗 💘 💝'],
+        ['83e92852cbb0', '🫰 🙋 🩵 🩷 ❌ ❓'],
+        ['6e6bb7fb26ec', '❗ 💯 ⭐ 🌟 💥 💢'],
+        ['bc39389a0fbf', '💫 💦 💨 💣 🎊 🎯'],
+        ['e7ed85add9ba', '🏅 🥇 🥈 🥉 ⚠️ 🚫'],
+        ['b35156e78815', '♻️ 🔄 📌 📝 📋 📈'],
+        ['439e6ecdd133', '📉 📊 🔒 🔓 🔔 🔕'],
+        ['31ae68a3f240', '✨ 🌈 📍 ⏳ 🆗 🐱'],
+        ['4a44ca48547c', '🐭 🐹 🐰 🦊 🐻 🐼'],
+        ['73cd60ae21aa', '🐨 🐯 🦁 🐮 🐷 🐸'],
+        ['0bbe87e9439c', '🐵 🐒 🐔 🐧 🐦 🦅'],
+        ['88a66e18536d', '🦉 🦇 🐺 🐗 🐴 🦄'],
+        ['4b9ca7f7498c', '🐝 🐛 🦋 🐌 🐚 🐞'],
+        ['e48369fbb125', '🐜 🦗 🕷️ 🦂 🐢 🐍'],
+        ['03031eb977e0', '🦎 🧦 🐾 🦖 🐣 🦥'],
+        ['06e0706c141c', '😻 🙈 🍏 🍊 🍋 🍌'],
+        ['2c5815e3ec8d', '🍉 🍇 🍓 🍈 🍒 🍑'],
+        ['9ae7d2516e8f', '🍍 🥥 🥝 🍅 🍆 🥑'],
+        ['6bfb08d4d734', '🥕 🌽 🌶️ 🥔 🍠 🥐'],
+        ['a188d4d88443', '🍞 🥖 🥨 🥯 🧀 🍖'],
+        ['21f642e112ef', '🍗 🥩 🥓 🍔 🍟 🍕'],
+        ['8b47e9fbf298', '🌭 🥪 🌮 🌯 🥙 🍰'],
+        ['f133bcf0d5b1', '🧁 🍿 🍾 🏀 🏈 ⚾'],
+        ['b7e654babfda', '🥎 🎾 🏐 🏉 🥏 🎱'],
+        ['88d8f5476596', '🏓 🏸 🏒 🥌 🏑 🥍'],
+        ['5c2b4a100e52', '⛳ 🏋️ 🚴 🎮 🎲 🎭'],
+        ['0b5c7fee2956', '🎨 🎵 🎶 🎸 🎹 🎺'],
+        ['3d830872f10d', '🎈 🎁 🎙️ 🎡 🎢 🎪'],
+        ['b62be498f321', '🪩 🎀 🧸 💐 💃 🎬'],
+        ['7d7cc5a8b845', '🎟️ 🥁 🕺 📸 🔊']
+    ];
+    // Keep standard Unicode on the wire and in copied text.
+    var FEATURED_EMOJI = {
+        '😏': 'А я ж казав', '😂': 'Смішно', '😒': 'Ну звісно', '🥵': 'Аврал',
+        '🙄': 'Знову?', '😬': 'Незручно', '👍': 'Подобається', '❤️': 'Люблю',
+        '🔥': 'Вогонь', '👀': 'Дивлюся', '✅': 'Готово', '👏': 'Браво',
+        '🎉': 'Вітаю', '🫡': 'Беру в роботу', '🚀': 'Вже біжу', '🪄': 'Магія',
+        '🏆': 'Ви топ', '☕': 'Потрібна кава', '🙏': 'Дякую', '🤔': 'Думаю',
+        '🥹': 'Зворушливо', '🫶': 'Підтримую', '👋': 'Привіт', '🎧': 'Музику',
+        '😎': 'Круто', '😘': 'Цьом', '😴': 'На паузі', '🧐': 'Перевіряю',
+        '😱': 'Я в шоці', '😡': 'Злюся', '😍': 'В захваті', '😮‍💨': 'Видихнули'
+    };
+    var QUICK_REACTIONS = '👍 ❤️ 😂 🔥 👀 ✅ 😏 😒 😬 🙄 👏 🎉 🫡 🚀 🪄 🏆 ☕ 🙏'.split(' ');
+    var _emojiCells = new Map();
+    var _emojiRequests = new Set();
+    EMOJI_SHEETS.forEach(function (row, sheet) {
+        row[1].split(' ').forEach(function (emoji, i) {
+            _emojiCells.set(emoji.replace(/\uFE0F/g, ''), { sheet: sheet, x: i });
+        });
+    });
+
+    function _loadEmojiSheet(sheet) {
+        if (_emojiRequests.has(sheet) || !window.Image) return;
+        _emojiRequests.add(sheet);
+        var image = new Image();
+        image.decoding = 'async';
+        image.onload = function () {
+            var style = document.documentElement.style;
+            style.setProperty('--chat-sheet-' + sheet, 'url("' + image.src + '")');
+            style.setProperty('--chat-ink-' + sheet, 'transparent');
+        };
+        image.onerror = function () { _emojiRequests.delete(sheet); };
+        image.src = '/assets/chat-media/emoji/' + EMOJI_SHEETS[sheet][0] + '.webp';
+    }
+
+    // Preserve selectable Unicode, including during loading and on network failure.
+    function _emojiHtml(emoji, deferredButton) {
+        if (typeof emoji !== 'string') return '';
+        var cell = _emojiCells.get(emoji.replace(/\uFE0F/g, ''));
+        if (!cell) return _esc(emoji);
+        if (deferredButton) deferredButton.dataset.emojiSheet = cell.sheet;
+        else _loadEmojiSheet(cell.sheet);
+        return '<span class="chat-emoji-art" style="background-image:var(--chat-sheet-' + cell.sheet +
+            ');background-position:' + cell.x * 20 + '% 0;color:var(--chat-ink-' +
+            cell.sheet + ',inherit)">' + _esc(emoji) + '</span>';
+    }
+
+    function _emojiButton(btn, emoji, label, observer) {
+        btn.type = 'button';
+        btn.setAttribute('aria-label', label || FEATURED_EMOJI[emoji] || emoji);
+        if (FEATURED_EMOJI[emoji]) btn.title = label || FEATURED_EMOJI[emoji];
+        btn.innerHTML = _emojiHtml(emoji, observer && btn);
+        if (observer && btn.dataset.emojiSheet) observer.observe(btn);
+    }
+
+    var _graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : null;
+    var EMOJI_MARK = /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20E3]/u;
+
+    function _isOnlyEmoji(text) {
+        if (!_graphemes || !EMOJI_MARK.test(text)) return false;
+        var count = 0;
+        for (var part of _graphemes.segment(text)) {
+            if (!part.segment.trim()) continue;
+            if (!EMOJI_MARK.test(part.segment) || ++count > 3) return false;
+        }
+        return count > 0;
+    }
+
+    function _formatEmoji(safe) {
+        if (!_graphemes || !EMOJI_MARK.test(safe)) return safe;
+        // Work only on escaped text runs. Never insert markup into hrefs or other attributes.
+        return safe.replace(/<[^>]*>|[^<]+/g, function (run) {
+            if (run[0] === '<' || !EMOJI_MARK.test(run)) return run;
+            var result = '';
+            for (var part of _graphemes.segment(run)) {
+                result += EMOJI_MARK.test(part.segment) ? _emojiHtml(part.segment) : part.segment;
+            }
+            return result;
+        });
+    }
 
     // Color palette for avatars and usernames
     var COLORS = 8;
@@ -2106,16 +2250,24 @@
 
     function _loadEmojiFrequent() {
         try {
-            _emojiFrequent = JSON.parse(localStorage.getItem('pzp_emoji_freq') || '[]');
+            _emojiFrequent = JSON.parse(localStorage.getItem('pzp_emoji_freq') || '[]')
+                .filter(function (e) { return typeof e === 'string' && e.length <= 32; }).slice(0, 30);
         } catch (e) { _emojiFrequent = []; }
     }
     function _saveEmojiFrequent(emoji) {
         _emojiFrequent = _emojiFrequent.filter(function (e) { return e !== emoji; });
         _emojiFrequent.unshift(emoji);
         if (_emojiFrequent.length > 30) _emojiFrequent = _emojiFrequent.slice(0, 30);
-        localStorage.setItem('pzp_emoji_freq', JSON.stringify(_emojiFrequent));
+        try { localStorage.setItem('pzp_emoji_freq', JSON.stringify(_emojiFrequent)); } catch (_) { /* memory only */ }
     }
     _loadEmojiFrequent();
+
+    var _emojiGridObserver = null;
+
+    function _disconnectEmojiGrid() {
+        if (_emojiGridObserver) _emojiGridObserver.disconnect();
+        _emojiGridObserver = null;
+    }
 
     function _toggleEmojiPanel() {
         var panel = document.getElementById('chatEmojiPanel');
@@ -2123,11 +2275,14 @@
         if (!_emojiPanelOpen) _closeComposerPickers('emoji');
         _emojiPanelOpen = !_emojiPanelOpen;
         panel.style.display = _emojiPanelOpen ? 'flex' : 'none';
-        if (_emojiToggle) _emojiToggle.classList.toggle('active', _emojiPanelOpen);
+        if (_emojiToggle) {
+            _emojiToggle.classList.toggle('active', _emojiPanelOpen);
+            _emojiToggle.setAttribute('aria-expanded', String(_emojiPanelOpen));
+        }
         if (_emojiPanelOpen) {
             _buildEmojiPanel(panel);
             _keepPopupInView(panel, { shrink: true, scroll: false, docked: true });
-        }
+        } else _disconnectEmojiGrid();
     }
 
     function _buildEmojiPanel(panel) {
@@ -2140,12 +2295,15 @@
         EMOJI_CATEGORIES.forEach(function (cat) {
             var btn = document.createElement('button');
             btn.className = 'chat-emoji-panel-tab' + (cat.key === activeCategory ? ' active' : '');
-            btn.textContent = cat.icon;
+            _emojiButton(btn, cat.icon, cat.name);
+            btn.setAttribute('aria-pressed', String(cat.key === activeCategory));
             btn.title = cat.name;
             btn.addEventListener('click', function () {
                 activeCategory = cat.key;
-                tabs.querySelectorAll('.chat-emoji-panel-tab').forEach(function (t) { t.classList.remove('active'); });
+                tabs.querySelectorAll('.chat-emoji-panel-tab').forEach(function (t) { t.classList.remove('active'); t.setAttribute('aria-pressed', 'false'); });
                 btn.classList.add('active');
+                btn.setAttribute('aria-pressed', 'true');
+                searchInput.value = '';
                 _renderEmojiGrid(grid, cat.key, searchInput.value.trim());
             });
             tabs.appendChild(btn);
@@ -2157,7 +2315,9 @@
         searchWrap.className = 'chat-emoji-panel-search';
         searchWrap.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>';
         var searchInput = document.createElement('input');
-        searchInput.placeholder = 'Пошук...';
+        searchInput.placeholder = 'Пошук емоджі';
+        searchInput.type = 'search';
+        searchInput.setAttribute('aria-label', 'Пошук емоджі');
         searchInput.addEventListener('input', _debounce(function () {
             _renderEmojiGrid(grid, activeCategory, searchInput.value.trim());
         }, 150));
@@ -2167,12 +2327,20 @@
         // Grid
         var grid = document.createElement('div');
         grid.className = 'chat-emoji-panel-grid';
-        _renderEmojiGrid(grid, activeCategory, '');
         panel.appendChild(grid);
+        _renderEmojiGrid(grid, activeCategory, '');
     }
 
     // Emoji search keywords map (emoji → Ukrainian/English keywords)
     var EMOJI_KEYWORDS = {
+        '🥹': 'зворушливо сльози', '🫡': 'слухаю салют беру', '🫠': 'тану', '🫣': 'підглядаю', '🥲': 'сльози',
+        '😮‍💨': 'зітхання видих', '🫢': 'ой', '🫥': 'зникаю', '🫨': 'шок', '🥸': 'маскування', '😵‍💫': 'запаморочення',
+        '🫶': 'серце підтримка', '🫰': 'серце пальці', '👀': 'очі дивлюся', '🙋': 'я беру', '🩵': 'серце блакитне', '🩷': 'серце рожеве',
+        '✨': 'блиск магія', '🌈': 'веселка', '📍': 'місце адреса', '⏳': 'чекаю час', '🆗': 'ок ok', '🕔': 'час годинник',
+        '🐾': 'лапи', '🦖': 'динозавр', '🐣': 'курча', '🦥': 'лінивець', '😻': 'кіт любов', '🙈': 'мавпа ой',
+        '🍰': 'торт десерт', '🧁': 'кекс десерт', '🍿': 'попкорн кіно', '🍾': 'напій свято',
+        '🎙️': 'мікрофон', '🎡': 'колесо', '🎢': 'гірки', '🎪': 'цирк', '🪩': 'диско танці', '🎀': 'бант', '🧸': 'ведмедик',
+        '💐': 'букет квіти', '💃': 'танці', '🎬': 'кіно', '🎟️': 'квиток', '🪄': 'магія', '🥁': 'барабан', '🕺': 'танці', '📸': 'фото', '🔊': 'звук',
         '\u{1F600}': 'smile усмішка', '\u{1F603}': 'smile happy щасливий', '\u{1F604}': 'grin радість',
         '\u{1F601}': 'grin радість', '\u{1F606}': 'laugh сміх', '\u{1F605}': 'sweat піт',
         '\u{1F602}': 'joy сльози радості lol', '\u{1F923}': 'rofl сміх lol', '\u{1F642}': 'slight smile',
@@ -2224,10 +2392,19 @@
     }
 
     function _renderEmojiGrid(grid, category, search) {
+        // Ignore delayed search results for a closed or replaced panel.
+        if (!_emojiPanelOpen || !grid.isConnected) return;
+        _disconnectEmojiGrid();
         grid.innerHTML = '';
+        grid.scrollTop = 0;
+        grid.dataset.search = search;
         var emojis = [];
         if (category === 'frequent') {
-            emojis = _emojiFrequent.length > 0 ? _emojiFrequent : EMOJI_DATA.smileys.slice(0, 20);
+            if (!search) {
+                if (_emojiFrequent.length) _appendEmojiRow(grid, _emojiFrequent.slice(0, 6), 'Недавні');
+                _appendEmojiRow(grid, Object.keys(FEATURED_EMOJI), 'Смайли Event Genix');
+                return;
+            }
         } else {
             emojis = EMOJI_DATA[category] || [];
         }
@@ -2236,14 +2413,14 @@
             emojis = [];
             Object.keys(EMOJI_DATA).forEach(function (k) {
                 EMOJI_DATA[k].forEach(function (e) {
-                    var kw = EMOJI_KEYWORDS[e] || '';
+                    var kw = (EMOJI_KEYWORDS[e] || '') + (FEATURED_EMOJI[e] ? ' смайли меми ' + FEATURED_EMOJI[e] : '');
                     if (kw.toLowerCase().indexOf(q) !== -1 || e === q) {
                         emojis.push(e);
                     }
                 });
             });
             // Pilot picker: Ukrainian synonyms from emoji-uk.json (торт, дякую, кулька …) add to the old matches.
-            _emojiSynonymMatches(search, function () { _renderEmojiGrid(grid, category, search); }).forEach(function (e) {
+            _emojiSynonymMatches(search, function () { if (grid.dataset.search === search) _renderEmojiGrid(grid, category, search); }).forEach(function (e) {
                 if (emojis.indexOf(e) === -1) emojis.push(e);
             });
             if (emojis.length === 0) {
@@ -2251,12 +2428,33 @@
                 return;
             }
         }
+        // Fetch the next two rows as the user scrolls through longer categories.
+        if (emojis.length > 36 && window.IntersectionObserver) {
+            _emojiGridObserver = new IntersectionObserver(function (entries, observer) {
+                if (observer !== _emojiGridObserver) return;
+                entries.forEach(function (entry) {
+                    if (!entry.isIntersecting) return;
+                    _loadEmojiSheet(Number(entry.target.dataset.emojiSheet));
+                    observer.unobserve(entry.target);
+                });
+            }, { root: grid, rootMargin: '88px 0px' });
+        }
+        _appendEmojiRow(grid, emojis);
+    }
+
+    function _appendEmojiRow(grid, emojis, title) {
+        if (title) {
+            var heading = document.createElement('h3');
+            heading.className = 'chat-emoji-heading';
+            heading.textContent = title;
+            grid.appendChild(heading);
+        }
         var row = document.createElement('div');
-        row.className = 'chat-emoji-panel-row';
+        row.className = 'chat-emoji-panel-row' + (title ? ' featured' : '');
         emojis.forEach(function (e) {
             var btn = document.createElement('button');
             btn.className = 'chat-emoji-panel-btn';
-            btn.textContent = e;
+            _emojiButton(btn, e, null, _emojiGridObserver);
             btn.addEventListener('click', function () {
                 _insertEmojiIntoInput(e);
                 _saveEmojiFrequent(e);
@@ -2269,9 +2467,9 @@
     function _insertEmojiIntoInput(emoji) {
         var input = document.getElementById('chatInput');
         if (!input) return;
-        var start = input.selectionStart || input.value.length;
+        var start = input.selectionStart;
         var before = input.value.substring(0, start);
-        var after = input.value.substring(start);
+        var after = input.value.substring(input.selectionEnd);
         input.value = before + emoji + after;
         var newPos = start + emoji.length;
         input.setSelectionRange(newPos, newPos);
@@ -5948,18 +6146,10 @@
             var isOwn = groups[emoji].some(function (r) { return String(r.userId) === _currentUserId; });
             var names = groups[emoji].map(function (r) { return _person({ id: r.userId, username: r.username }).name; }).join(', ');
             html += '<button class="chat-reaction-chip' + (isOwn ? ' own' : '') + '" data-emoji="' + _esc(emoji) + '" title="' + _esc(names) + '">' +
-                _esc(emoji) + ' <span class="chat-reaction-count">' + count + '</span></button>';
+                _emojiHtml(emoji) + ' <span class="chat-reaction-count">' + count + '</span></button>';
         }
         html += '</div>';
         return html;
-    }
-
-    function _isOnlyEmoji(text) {
-        // Check if text contains only emoji (1-3) with optional whitespace
-        var emojiRegex = /^[\s]*(?:[\u{1F600}-\u{1F64F}]|[\u{1F300}-\u{1F5FF}]|[\u{1F680}-\u{1F6FF}]|[\u{1F1E0}-\u{1F1FF}]|[\u{2600}-\u{27BF}]|[\u{2300}-\u{23FF}]|[\u{2702}-\u{27B0}]|[\u{FE00}-\u{FE0F}]|[\u{1F900}-\u{1F9FF}]|[\u{1FA00}-\u{1FA6F}]|[\u{1FA70}-\u{1FAFF}]|[\u{200D}]|[\u{20E3}]|[\u{FE0F}]|[\u{E0020}-\u{E007F}]|[\u{1F004}]|[\u{1F0CF}]|[\u{1F170}-\u{1F171}]|[\u{1F17E}-\u{1F17F}]|[\u{1F18E}]|[\u{1F191}-\u{1F19A}]|[\u{1F1E6}-\u{1F1FF}]|[\u{1F201}-\u{1F202}]|[\u{1F21A}]|[\u{1F22F}]|[\u{1F232}-\u{1F23A}]|[\u{1F250}-\u{1F251}]|[\u{231A}-\u{231B}]|[\u{23E9}-\u{23F3}]|[\u{23F8}-\u{23FA}]|[\u{25AA}-\u{25AB}]|[\u{25B6}]|[\u{25C0}]|[\u{25FB}-\u{25FE}]|[\u{2614}-\u{2615}]|[\u{2648}-\u{2653}]|[\u{267F}]|[\u{2693}]|[\u{26A1}]|[\u{26AA}-\u{26AB}]|[\u{26BD}-\u{26BE}]|[\u{26C4}-\u{26C5}]|[\u{26CE}]|[\u{26D4}]|[\u{26EA}]|[\u{26F2}-\u{26F3}]|[\u{26F5}]|[\u{26FA}]|[\u{26FD}]|[\u{2702}]|[\u{2705}]|[\u{2708}-\u{270D}]|[\u{270F}]|[\u{2712}]|[\u{2714}]|[\u{2716}]|[\u{271D}]|[\u{2721}]|[\u{2728}]|[\u{2733}-\u{2734}]|[\u{2744}]|[\u{2747}]|[\u{274C}]|[\u{274E}]|[\u{2753}-\u{2755}]|[\u{2757}]|[\u{2763}-\u{2764}]|[\u{2795}-\u{2797}]|[\u{27A1}]|[\u{27B0}]|[\u{2934}-\u{2935}]|[\u{2B05}-\u{2B07}]|[\u{2B1B}-\u{2B1C}]|[\u{2B50}]|[\u{2B55}]|[\u{3030}]|[\u{303D}]|[\u{3297}]|[\u{3299}]|[\u{00A9}]|[\u{00AE}]|[\u{203C}]|[\u{2049}]|[\u{2122}]|[\u{2139}]|[\u{2194}-\u{2199}]|[\u{21A9}-\u{21AA}]|[\u{1F385}]|[\u{1FAF0}-\u{1FAF8}])+[\s]*$/u;
-        var trimmed = text.trim();
-        if (trimmed.length > 12) return false;
-        try { return emojiRegex.test(trimmed); } catch (e) { return false; }
     }
 
     function _formatContent(text) {
@@ -5994,7 +6184,7 @@
         if (typeof ChatUiHelpers !== 'undefined') safe = ChatUiHelpers.highlightMentions(safe, _mentionNameHtml);
         safe = safe.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener" style="color:var(--primary-dark);text-decoration:underline">$1</a>');
         safe = safe.replace(/\n/g, '<br>');
-        safe = safe.replace(/([\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{1F900}-\u{1F9FF}\u{1FA00}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{2702}-\u{27B0}\u{2764}\u{2728}\u{2705}\u{274C}\u{2B50}][\u{FE0F}\u{200D}]?)/gu, '<span class="chat-animated-emoji">$1</span>');
+        safe = _formatEmoji(safe);
 
         // Restore checklist placeholders
         Object.keys(_clMap).forEach(function(ph) {
@@ -6045,7 +6235,7 @@
                 var stickerUrl = _safeUrl(msg.content, { allowRelative: false });
                 return stickerUrl ? '<div class="chat-sticker-message"><img loading="lazy" src="' + _esc(stickerUrl) + '" alt="Стікер" class="chat-sticker-image"></div>' : '';
             }
-            return '<div class="chat-sticker-message"><span class="chat-sticker-emoji">' + _esc(msg.content) + '</span></div>';
+            return '<div class="chat-sticker-message"><span class="chat-sticker-emoji">' + _emojiHtml(msg.content) + '</span></div>';
         }
         var meta = msg.metadata;
         if (!meta || !meta.file) return '';
@@ -6172,7 +6362,7 @@
         // Newlines to <br>
         safe = safe.replace(/\n/g, '<br>');
         // Wrap emojis
-        safe = safe.replace(/([\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{1F900}-\u{1F9FF}\u{1FA00}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{2702}-\u{27B0}\u{2764}\u{2728}\u{2705}\u{274C}\u{2B50}][\u{FE0F}\u{200D}]?)/gu, '<span class="chat-animated-emoji">$1</span>');
+        safe = _formatEmoji(safe);
         return safe;
     }
 
@@ -6670,11 +6860,12 @@
 
         var picker = document.createElement('div');
         picker.className = 'chat-emoji-picker';
-        var emojis = ['👍', '❤️', '😂', '🔥', '👀', '✅'];
-        emojis.forEach(function (emoji) {
+        picker.setAttribute('role', 'group');
+        picker.setAttribute('aria-label', 'Реакції');
+        QUICK_REACTIONS.forEach(function (emoji) {
             var btn = document.createElement('button');
             btn.className = 'chat-emoji-btn';
-            btn.textContent = emoji;
+            _emojiButton(btn, emoji);
             btn.addEventListener('click', function () {
                 _toggleReaction(msg.id, emoji);
                 picker.remove();
@@ -6685,7 +6876,8 @@
         var bubble = target.closest('.chat-bubble');
         if (bubble) {
             bubble.appendChild(picker);
-            _keepPopupInView(picker, { flip: bubble, avoid: document.getElementById('chatScrollBottom') });
+            _keepPopupInView(picker, { flip: bubble, shrink: true, avoid: document.getElementById('chatScrollBottom') });
+            picker.querySelector('button').focus({ preventScroll: true });
         }
 
         // Wait for the opening click to finish: from the message menu it would close the picker at once.
@@ -7319,7 +7511,7 @@
                 if (url) {
                     btn.innerHTML = '<img src="' + _esc(url) + '" alt="' + _esc(label) + '" loading="lazy">';
                 } else {
-                    btn.textContent = s.emoji;
+                    _emojiButton(btn, s.emoji, label);
                 }
                 btn.title = label;
                 btn.setAttribute('aria-label', label);
@@ -9960,7 +10152,7 @@
             var popup = document.createElement('div');
             popup.className = 'chat-reaction-detail';
             var namesList = names.split(', ');
-            popup.innerHTML = '<div class="chat-reaction-detail-emoji">' + _esc(emoji) + '</div>' +
+            popup.innerHTML = '<div class="chat-reaction-detail-emoji">' + _emojiHtml(emoji) + '</div>' +
                 namesList.map(function (n) { return '<div class="chat-reaction-detail-user">' + _esc(n) + '</div>'; }).join('');
             chip.style.position = 'relative';
             chip.appendChild(popup);

@@ -21,6 +21,7 @@ const MIME = {
     '.js': 'application/javascript; charset=utf-8',
     '.json': 'application/json; charset=utf-8',
     '.png': 'image/png',
+    '.webp': 'image/webp',
     '.svg': 'image/svg+xml',
     '.woff2': 'font/woff2'
 };
@@ -232,6 +233,7 @@ async function runViewport(chromium, fixture, device) {
         serviceWorkers: 'block',
         locale: 'uk-UA',
         viewport: device.viewport,
+        deviceScaleFactor: device.hasTouch ? 3 : 1,
         isMobile: device.isMobile,
         hasTouch: device.hasTouch
     });
@@ -253,8 +255,51 @@ async function runViewport(chromium, fixture, device) {
         await page.waitForSelector('#chatInput:not([disabled])');
         await page.waitForSelector('.chat-message');
 
+        // Simulate the delayed install card even in browsers without an install prompt.
+        const hint = await page.evaluateHandle(() => {
+            const slot = document.createElement('div');
+            slot.className = 'pwa-hint-slot';
+            document.body.appendChild(slot);
+            return slot;
+        });
+        const hintHidden = () => hint.evaluate(el => getComputedStyle(el).display === 'none');
+        assert.equal(await hintHidden(), false);
+        await page.click('#chatEmojiToggle');
+        assert.equal(await hintHidden(), true, 'The install hint must not cover emoji');
+        await page.waitForFunction(() => [0, 1, 2, 3, 4, 5].every(i => document.documentElement.style.getPropertyValue('--chat-sheet-' + i)));
+        assert.equal(await page.locator('.chat-emoji-panel-tab .chat-emoji-art').count(), 7);
+        assert.equal(await page.locator('.chat-emoji-panel-row.featured button').count(), 32);
+        assert.deepEqual(await page.locator('.chat-emoji-panel-row.featured button').evaluateAll(nodes => nodes.slice(0, 4).map(el => el.textContent)), ['😏', '😂', '😒', '🥵']);
+        await shot(page, label + '-gloss');
+        await page.click('.chat-emoji-panel-btn[aria-label="Беру в роботу"]');
+        assert.equal(await page.inputValue('#chatInput'), '🫡');
+        await page.fill('#chatInput', '');
+        await page.click('.chat-emoji-panel-tab[aria-label="Смайли"]');
+        await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--chat-sheet-6'));
+        const grid = page.locator('.chat-emoji-panel-grid');
+        assert.ok(await grid.locator('.chat-emoji-art').count() >= 100);
+        const width = await grid.evaluate(el => ({ content: el.scrollWidth, visible: el.clientWidth }));
+        assert.ok(width.content <= width.visible, label + ' emoji grid ' + JSON.stringify(width));
+        assert.ok(await grid.locator('button').evaluateAll(nodes => nodes.every(el => el.offsetWidth >= 44 && el.offsetHeight >= 44)));
+        await shot(page, label + '-emoji');
+        const lastFace = grid.locator('.chat-emoji-art').last();
+        // The whole category can fit within the prefetch area on wide screens.
+        if (device.viewport.width === 360) {
+            assert.equal(await lastFace.evaluate(el => getComputedStyle(el).backgroundImage), 'none', 'Defer offscreen faces');
+        }
+        await lastFace.scrollIntoViewIfNeeded();
+        await page.waitForFunction(el => getComputedStyle(el).backgroundImage !== 'none', await lastFace.elementHandle());
+        await page.fill('.chat-emoji-panel-search input', 'видих');
+        await page.click('.chat-emoji-panel-btn[aria-label="Видихнули"]');
+        assert.equal(await page.inputValue('#chatInput'), '😮‍💨');
+        await page.fill('#chatInput', '');
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('#chatEmojiPanel', { state: 'hidden' });
+        assert.equal(await hintHidden(), false);
+
         // 1. The picker opens from the «+» menu and fits the window.
         await openPicker(page, 'chatStickerBtn');
+        assert.equal(await hintHidden(), true, 'The install hint must not intercept sticker tabs');
         const panel = await page.$eval('.chat-media-panel', el => {
             const r = el.getBoundingClientRect();
             return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, role: el.getAttribute('role'), label: el.getAttribute('aria-label') };
@@ -266,7 +311,7 @@ async function runViewport(chromium, fixture, device) {
         const stickerTabSelected = await page.$eval('.chat-media-panel [role="tab"][aria-selected="true"]', el => el.textContent.trim());
         assert.match(stickerTabSelected, /Стікери/, `${label}: the sticker tab opens first`);
         const tileCount = await page.$$eval('.chat-media-panel .chat-media-tile', els => els.length);
-        assert.ok(tileCount >= 24, `${label}: all 24 stickers are listed (${tileCount})`);
+        assert.ok(tileCount >= 32, `${label}: all 32 stickers are listed (${tileCount})`);
         await shot(page, `${label}-1-stickers`);
 
         // 2. Every target is at least 44x44.
@@ -301,7 +346,11 @@ async function runViewport(chromium, fixture, device) {
         await settleSearch(page);
 
         // 4. Pick a sticker: one POST that carries an ID, never a URL.
+        // Optimistic rendering can precede the POST, particularly on mobile WebKit.
+        const messageResponse = res => res.request().method() === 'POST' && /\/api\/chat\/channels\/\d+\/messages$/.test(res.url());
+        const stickerSent = page.waitForResponse(messageResponse);
         await page.click('.chat-media-panel .chat-media-tile[aria-label*="Стікер"]');
+        assert.equal((await stickerSent).status(), 201);
         await page.waitForFunction(() => { const p = document.querySelector('.chat-media-panel'); return !p || p.hidden || !p.getClientRects().length; });
         await page.waitForSelector('.chat-message img.chat-sticker-image[src*="/assets/chat-media/stickers/"]');
         await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'chatInput');
@@ -315,18 +364,24 @@ async function runViewport(chromium, fixture, device) {
         // 5. GIF tab from the «+» menu; the same keyboard rules.
         await openPicker(page, 'chatGifBtn');
         assert.match(await page.$eval('.chat-media-panel [role="tab"][aria-selected="true"]', el => el.textContent.trim()), /GIF/, `${label}: the GIF tab opens`);
+        await shot(page, label + '-animations');
         await page.fill('.chat-media-search', 'де всі');
         await settleSearch(page);
         assert.ok((await page.$$eval('.chat-media-panel .chat-media-tile', els => els.length)) > 0, `${label}: «де всі» finds a GIF`);
         await shot(page, `${label}-4-gif-search`);
+        assert.equal(await hintHidden(), true);
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => { const p = document.querySelector('.chat-media-panel'); return !p || p.hidden || !p.getClientRects().length; });
+        assert.equal(await hintHidden(), false, 'Restore the hint after closing the picker');
+        await hint.evaluate(el => el.remove());
         assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'chatPlusBtn', `${label}: Escape returns focus to «+»`);
 
         // 6. Reduced motion: a GIF is sent as a still image and plays on tap.
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await openPicker(page, 'chatGifBtn');
+        const gifSent = page.waitForResponse(messageResponse);
         await page.click('.chat-media-panel .chat-media-tile');
+        assert.equal((await gifSent).status(), 201);
         await page.waitForFunction(() => { const p = document.querySelector('.chat-media-panel'); return !p || p.hidden || !p.getClientRects().length; });
         await page.waitForSelector('.chat-message button[data-chat-media-gif]');
         const gif = state.posts[1];
@@ -339,7 +394,7 @@ async function runViewport(chromium, fixture, device) {
         assert.ok(playBox.w >= 44 && playBox.h >= 44, `${label}: the play target is at least 44x44`);
         await shot(page, `${label}-5-reduced-motion-still`);
         await page.click('.chat-message button[data-chat-media-gif]');
-        assert.match(await page.$eval('.chat-message button[data-chat-media-gif] img', el => el.getAttribute('src')), /\/assets\/chat-media\/gifs\/.+\.gif$/, `${label}: a tap plays the GIF`);
+        assert.match(await page.$eval('.chat-message button[data-chat-media-gif] img', el => el.getAttribute('src')), /\/assets\/chat-media\/gifs\/.+\.webp$/, `${label}: a tap plays the GIF`);
         await shot(page, `${label}-6-reduced-motion-playing`);
         await page.emulateMedia({ reducedMotion: 'no-preference' });
 

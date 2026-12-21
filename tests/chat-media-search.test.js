@@ -67,7 +67,7 @@ describe('chat media Ukrainian search', () => {
 
     it('looks items up by id', () => {
         assert.equal(index.findById('eg-s-cake').file, 'stickers/cake.webp');
-        assert.equal(index.findById('eg-g-cake').file, 'gifs/cake.gif');
+        assert.equal(index.findById('eg-g-cake').file, 'gifs/cake.webp');
         assert.equal(index.findById('nope'), null);
     });
 });

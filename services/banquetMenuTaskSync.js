@@ -1,11 +1,11 @@
 'use strict';
 
+const { kyivWallTimeToUtc } = require('./kyivWallTime');
 const { createTask } = require('./taskEngine');
 
 const MENU_ACTUAL_TASK_TITLE = 'Закрити меню по факту';
 const MENU_ACTUAL_TASK_SOURCE_TYPE = 'booking';
 const MENU_ACTUAL_TASK_SOURCE_MODULE = 'banquet_menu_actual';
-const KYIV_TIME_ZONE = 'Europe/Kyiv';
 const ACTIVE_TASK_STATUS_SQL = "COALESCE(status, 'todo') NOT IN ('done','archived','cancelled')";
 
 function parseObject(value) {
@@ -58,42 +58,6 @@ function isActualAwaitingBooking(booking = {}) {
 function isActualFinalizedBooking(booking = {}) {
     const workflow = menuWorkflowOf(booking);
     return workflow.mode === 'actual' && workflow.status === 'finalized';
-}
-
-function kyivParts(date) {
-    return new Intl.DateTimeFormat('en-CA', {
-        timeZone: KYIV_TIME_ZONE,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hourCycle: 'h23'
-    }).formatToParts(date).reduce((acc, part) => {
-        if (part.type !== 'literal') acc[part.type] = Number(part.value);
-        return acc;
-    }, {});
-}
-
-function kyivOffsetMsAt(utcDate) {
-    const parts = kyivParts(utcDate);
-    const asUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second || 0);
-    return asUtc - utcDate.getTime();
-}
-
-function kyivWallTimeToUtc(dateText, minutesOfDay) {
-    const [year, month, day] = String(dateText || '').split('-').map(Number);
-    if (!year || !month || !day) return null;
-    const hours = Math.floor(minutesOfDay / 60);
-    const minutes = minutesOfDay % 60;
-    const wallAsUtc = Date.UTC(year, month - 1, day, hours, minutes, 0);
-    const firstGuess = new Date(wallAsUtc);
-    let offset = kyivOffsetMsAt(firstGuess);
-    let utc = new Date(wallAsUtc - offset);
-    const refinedOffset = kyivOffsetMsAt(utc);
-    if (refinedOffset !== offset) utc = new Date(wallAsUtc - refinedOffset);
-    return utc;
 }
 
 function minutesFromTime(value) {

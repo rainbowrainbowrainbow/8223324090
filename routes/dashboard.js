@@ -1,4 +1,3 @@
-const { taskUrl } = require('../js/task-links');
 /**
  * routes/dashboard.js — Dashboard API (v24.3.0)
  * User dashboard config, widget data, weather/currency cache
@@ -23,8 +22,6 @@ const { taskPeriodDeadlineSql } = require('../services/taskAutomationPolicy');
 const {
     taskKpiActiveWorkSql,
     taskKpiCanonicalOverdueSql,
-    taskKpiCompletedSql,
-    taskKpiEligibleSql,
     taskKpiWorkloadDateSql
 } = require('../services/taskPerformancePolicy');
 const {

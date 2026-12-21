@@ -345,6 +345,21 @@ describe('schedulerGuard atomic claim contract', () => {
         assert.equal(state.rows.get('noPauseJob').is_paused, false);
     });
 
+    it('keeps the event queue recoverable after ten failed leases', async () => {
+        const server = require('node:fs').readFileSync(require.resolve('../server'), 'utf8');
+        assert.match(server.split('\n').find(line => line.includes("guardScheduler('checkEventQueue'")) || '', /guardScheduler\('checkEventQueue', checkEventQueue, \{ dedup: null, autoPause: false \}\)/);
+        const { guardScheduler } = loadGuard();
+        let unavailable = true;
+        const tick = guardScheduler('checkEventQueue', async () => {
+            if (unavailable) throw new Error('fixture unavailable');
+        }, { dedup: null, autoPause: false });
+        for (let i = 0; i < 10; i++) await tick();
+        assert.equal(state.rows.get('checkEventQueue').consecutive_failures, 10);
+        unavailable = false;
+        await tick();
+        assert.equal(state.rows.get('checkEventQueue').result, 'success');
+    });
+
     it('recovers a claim after its lease expires', async () => {
         const { guardScheduler } = loadGuard();
         state.rows.set('crashedJob', normalizeRow('crashedJob', {

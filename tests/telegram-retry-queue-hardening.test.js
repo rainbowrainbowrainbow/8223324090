@@ -259,7 +259,7 @@ describe('Telegram retry queue runtime contract', () => {
             now: pending.nextRetry, sendTelegramMessage,
             updateBookingMessageId: async (...args) => state.updates.push(args)
         });
-        assert.deepEqual(state.updates, [[9001, 77, pending.businessContext]]);
+        assert.deepEqual(state.updates, [[9001, 77, pending.businessContext, true]]);
         assert.equal(sends, 1);
         assert.equal(retry.succeeded, 1);
         assert.equal(telegram.__retryQueueTestHooks.getSnapshot().length, 0);
@@ -279,6 +279,8 @@ describe('Telegram retry queue runtime contract', () => {
             assert.equal(result.dropped, Number(now === 211000));
         }
         assert.equal(state.dbQueries.length, 4);
+        assert.doesNotMatch(state.dbQueries[0].sql, /telegram_message_id </);
+        for (const retry of state.dbQueries.slice(1)) assert.match(retry.sql, /telegram_message_id < \$1/);
         assert.equal(sends, 1);
         assert.equal(telegram.__retryQueueTestHooks.getSnapshot().length, 0);
     });

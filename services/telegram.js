@@ -407,11 +407,11 @@ function removeRetryItem(item) {
     if (idx >= 0) _retryQueue.splice(idx, 1);
 }
 
-async function updateRetriedBookingMessageId(messageId, bookingId, businessContext, query = pool.query.bind(pool)) {
+async function updateRetriedBookingMessageId(messageId, bookingId, businessContext, delayed = false) {
     // A delayed retry must not replace a more recent message from the same chat.
-    await query(
+    await pool.query(
         `UPDATE bookings SET telegram_message_id = $1 WHERE id = $2 AND ${timelineBusinessContextSql('', '$3')}
-         AND (telegram_message_id IS NULL OR telegram_message_id < $1)`,
+         ${delayed ? 'AND (telegram_message_id IS NULL OR telegram_message_id < $1)' : ''}`,
         [messageId, bookingId, normalizeTimelineContext(businessContext)]
     );
 }
@@ -442,7 +442,7 @@ async function processRetryQueue(deps = {}) {
                     }
                 }
                 if (item.messageId != null) {
-                    await updateBookingMessageId(item.messageId, item.bookingId, item.businessContext);
+                    await updateBookingMessageId(item.messageId, item.bookingId, item.businessContext, item.attempt > 0);
                 }
                 removeRetryItem(item);
                 summary.succeeded++;

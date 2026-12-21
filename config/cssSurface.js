@@ -151,6 +151,13 @@ const CSS_SURFACE = [
         reason: 'Shared in-page certificate PNG preview and save/share controls for standalone and legacy CRM flows.'
     },
     {
+        file: 'css/chat-wallpapers.css',
+        owner: 'chat',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Eight selectable chat wallpaper themes (inline SVG, light and dark), linked directly by chat.html.'
+    },
+    {
         file: 'css/chat.css',
         owner: 'chat',
         category: 'page-scoped-large',

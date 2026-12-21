@@ -311,6 +311,26 @@ async function checkHeader(page, device) {
     await page.click('#chatMoreMenu [data-chat-more-action="wallpaper"]');
     await assertVisible(page, '.chat-wallpaper-popup', `${device.name} wallpaper`);
     await shot(page, `${device.name}-wallpaper`);
+    // Every theme paints the feed, in the light and in the dark appearance.
+    const ids = await page.$$eval('.chat-wallpaper-option', options => options.map(option => option.dataset.wp));
+    assert.equal(ids.length, 9);
+    for (const id of ids) {
+        await page.click(`.chat-wallpaper-option[data-wp="${id}"]`);
+        for (const dark of [false, true]) {
+            const image = await page.evaluate(isDark => {
+                document.body.classList.toggle('dark-mode', isDark);
+                return getComputedStyle(document.getElementById('chatMessages')).backgroundImage;
+            }, dark);
+            assert.equal(image.includes('data:image/svg+xml'), id !== 'default', `${device.name} ${id} dark=${dark}: ${image.slice(0, 60)}`);
+            checks += 1;
+            if (device.name === 'phone-390' || device.name === 'desktop') await shot(page, `${device.name}-feed-${id}-${dark ? 'dark' : 'light'}`);
+        }
+        await page.evaluate(() => document.body.classList.remove('dark-mode'));
+        if (id !== ids[ids.length - 1] && !(await page.isVisible('.chat-wallpaper-popup'))) {
+            await page.click('#chatMoreBtn');
+            await page.click('#chatMoreMenu [data-chat-more-action="wallpaper"]');
+        }
+    }
     await page.mouse.click(3, 3);
 }
 

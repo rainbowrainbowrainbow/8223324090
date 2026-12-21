@@ -674,23 +674,6 @@ body.dark-mode {
     background: var(--chat-border);
 }
 
-.chat-messages[data-wallpaper="dots"],
-.chat-wallpaper-swatch[data-wallpaper="dots"] {
-    background-image: radial-gradient(circle, var(--chat-border) 1px, transparent 1.2px);
-    background-size: 18px 18px;
-}
-
-.chat-messages[data-wallpaper="grid"],
-.chat-wallpaper-swatch[data-wallpaper="grid"] {
-    background-image: linear-gradient(var(--chat-border-soft) 1px, transparent 1px), linear-gradient(90deg, var(--chat-border-soft) 1px, transparent 1px);
-    background-size: 24px 24px;
-}
-
-.chat-messages[data-wallpaper="tint"],
-.chat-wallpaper-swatch[data-wallpaper="tint"] {
-    background-color: var(--chat-accent-soft);
-}
-
 .chat-wallpaper-popup {
     position: fixed;
     z-index: var(--z-dropdown);
@@ -712,7 +695,7 @@ body.dark-mode {
 
 .chat-wallpaper-picker {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--space-sm);
 }
 
@@ -744,14 +727,6 @@ body.dark-mode {
     border: 1px solid var(--chat-border);
     border-radius: var(--radius-xs);
     background-color: var(--chat-canvas);
-}
-
-.chat-wallpaper-swatch[data-wallpaper="dots"] {
-    background-size: 8px 8px;
-}
-
-.chat-wallpaper-swatch[data-wallpaper="grid"] {
-    background-size: 10px 10px;
 }
 
 .chat-wallpaper-label {

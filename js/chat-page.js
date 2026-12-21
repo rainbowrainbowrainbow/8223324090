@@ -3369,19 +3369,24 @@
     // Wallpaper: one calm set, stored in the user's chat preferences (server) with a local cache.
     var CHAT_WALLPAPERS = [
         { id: 'default', label: 'Без фону' },
-        { id: 'dots', label: 'Крапки' },
-        { id: 'grid', label: 'Сітка' },
-        { id: 'tint', label: 'Тон' }
+        { id: 'park', label: 'Парк' },
+        { id: 'party', label: 'Свято' },
+        { id: 'space', label: 'Космос' },
+        { id: 'sea', label: 'Море' },
+        { id: 'sweets', label: 'Смаколики' },
+        { id: 'dino', label: 'Динозаври' },
+        { id: 'play', label: 'Ігри' },
+        { id: 'genix', label: 'Genix' }
     ];
     var CHAT_WALLPAPER_KEY = 'chat_wallpaper';
     var _wallpaperBtn = document.getElementById('chatWallpaperBtn');
     var _wallpaperPopup = null;
     var _userPrefs = null;
 
-    // Older builds had two pickers with ~25 decorative ids; keep the two calm ones, map the rest to none.
+    // Older builds saved other ids: the patterned ones move to the brand theme, the rest to none.
     function _normalizeWallpaper(id) {
         var value = String(id || '').trim();
-        if (value === 'geometric') return 'grid';
+        if (value === 'dots' || value === 'grid' || value === 'tint' || value === 'geometric') return 'genix';
         return CHAT_WALLPAPERS.some(function (wp) { return wp.id === value; }) ? value : 'default';
     }
 

@@ -37,6 +37,15 @@ function projectBirthdaySlots(events, savedSlots = [], bookings = [], assignment
         dates.get(event.date).push(event);
     }
 
+    const bookingsByDate = new Map();
+    for (const row of bookings) {
+        const value = row.date;
+        const key = value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
+        if (!dates.has(key)) continue;
+        if (!bookingsByDate.has(key)) bookingsByDate.set(key, []);
+        bookingsByDate.get(key).push(row);
+    }
+
     for (const [date, dayEvents] of dates) {
         const greetings = dayEvents.filter(isGreetingEvent).sort((a, b) => Number(a.id) - Number(b.id));
         if (!greetings.length) continue;
@@ -44,8 +53,7 @@ function projectBirthdaySlots(events, savedSlots = [], bookings = [], assignment
             const start = timeToMinutes(event.time);
             return { start, end: start + Number(event.duration || 60), label: `захід «${event.title}»`, kind: 'event', eventId: event.id };
         });
-        const animatorBookings = bookings.filter(row => (row.date instanceof Date
-            ? row.date.toISOString().slice(0, 10) : String(row.date).slice(0, 10)) === date).map(row => {
+        const animatorBookings = (bookingsByDate.get(date) || []).map(row => {
             const start = timeToMinutes(row.time);
             return { start, end: start + Number(row.duration || 0), lineId: String(row.line_id),
                 label: 'Бронювання аніматора', kind: 'booking' };

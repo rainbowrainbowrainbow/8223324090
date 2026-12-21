@@ -97,6 +97,19 @@ test('finance account and transaction ownership with actual membership auth, HTT
             CREATE TRIGGER fixture_transaction_insert BEFORE INSERT ON finance_transactions FOR EACH ROW EXECUTE FUNCTION fixture_transaction_insert();
         `);
         await pool.query(fs.readFileSync(path.join(__dirname, '../../db/migrations/333_trusted_qa_runs.sql'), 'utf8'));
+        // Use the real ownership definitions without installing unrelated cash-register triggers.
+        const manualMigration = fs.readFileSync(path.join(__dirname, '../../db/migrations/381_finance_manual_money.sql'), 'utf8');
+        const ownership = manualMigration.match(/CREATE UNIQUE INDEX IF NOT EXISTS uq_finance_accounts_id_business_v381[\s\S]*?CREATE TABLE IF NOT EXISTS finance_manual_booking_scopes \([\s\S]*?\);/);
+        assert.ok(ownership, 'Manual ownership DDL must be present');
+        await pool.query(ownership[0]);
+        const qaMigration = fs.readFileSync(path.join(__dirname, '../../db/migrations/382_finance_trusted_qa.sql'), 'utf8');
+        const qaTable = qaMigration.match(/CREATE TABLE IF NOT EXISTS finance_money_qa_runs \([\s\S]*?\);/);
+        assert.ok(qaTable, 'Finance QA registry DDL must be present');
+        await pool.query(qaTable[0]);
+        for (const table of ['finance_accounts', 'finance_categories', 'finance_manual_accounts', 'finance_manual_booking_scopes']) {
+            await pool.query('ALTER TABLE ' + table + ' ADD COLUMN finance_qa_run_id BIGINT, ' +
+                'ADD FOREIGN KEY (finance_qa_run_id, business_context) REFERENCES finance_money_qa_runs(run_id, business_context) ON DELETE RESTRICT');
+        }
         await pool.query(fs.readFileSync(path.join(__dirname, '../../db/migrations/357_organizations_business_memberships.sql'), 'utf8'));
         await pool.query(`
             INSERT INTO organizations(id,slug,name) VALUES (1,'fixture-finance-own','Fixture Own'),(2,'fixture-finance-other','Fixture Other');
@@ -147,7 +160,10 @@ test('finance account and transaction ownership with actual membership auth, HTT
         }
         const transaction = extra => ({ type: 'expense', amount: 123, date: '2026-09-12', description: 'Synthetic finance fixture', ...extra });
         async function ledger() { return (await pool.query('SELECT * FROM finance_transactions ORDER BY id')).rows; }
-        let darTransaction;
+        const darTransaction = (await pool.query(
+            "INSERT INTO finance_transactions (business_context,type,booking_id,account_id,category_id,amount,date,created_by) " +
+            "VALUES ('dar','expense','fixture_dar',12,12,123,'2026-09-12','finance_actor') RETURNING id"
+        )).rows[0].id;
 
         await t.test('account INSERT has Dar ownership before triggers run and requires no followup UPDATE', async () => {
             const result = await request('POST', '/accounts', { name: 'Dar fixture account', type: 'cash', isPersonal: true });
@@ -176,7 +192,6 @@ test('finance account and transaction ownership with actual membership auth, HTT
                 assert.equal(row.business_context, context);
                 assert.equal(row.booking_id, bookingId);
                 assert.equal(row.amount, 123);
-                if (context === 'dar') darTransaction = row.id;
             }
         });
         await t.test('foreign or missing booking references deny before transaction writes and income events', async () => {

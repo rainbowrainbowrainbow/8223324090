@@ -408,10 +408,12 @@ function removeRetryItem(item) {
 }
 
 async function updateRetriedBookingMessageId(messageId, bookingId, businessContext, query = pool.query.bind(pool)) {
+    // A delayed retry must not replace a more recent message from the same chat.
     await query(
-        `UPDATE bookings SET telegram_message_id = $1 WHERE id = $2 AND ${timelineBusinessContextSql('', '$3')}`,
+        `UPDATE bookings SET telegram_message_id = $1 WHERE id = $2 AND ${timelineBusinessContextSql('', '$3')}
+         AND (telegram_message_id IS NULL OR telegram_message_id < $1)`,
         [messageId, bookingId, normalizeTimelineContext(businessContext)]
-    ).catch(() => {});
+    );
 }
 
 // v19.15: Process retry queue — called by scheduler
@@ -429,43 +431,33 @@ async function processRetryQueue(deps = {}) {
         const summary = { skipped: false, processed: 0, succeeded: 0, failed: 0, dropped: 0 };
         for (const item of ready) {
             summary.processed++;
-        try {
-            const result = await sendMessage(item.chatId, item.text, { retries: 1 });
-            if (result && result.ok) {
-                // Success — remove from queue
+            try {
+                if (item.messageId == null) {
+                    const result = await sendMessage(item.chatId, item.text, { retries: 1 });
+                    if (!result?.ok) throw new Error('Retry send failed');
+                    if (item.bookingId && result.result?.message_id != null) {
+                        // Delivery is final. From here on only retry the local write.
+                        item.messageId = result.result.message_id;
+                        item.attempt = 0;
+                    }
+                }
+                if (item.messageId != null) {
+                    await updateBookingMessageId(item.messageId, item.bookingId, item.businessContext);
+                }
                 removeRetryItem(item);
                 summary.succeeded++;
-                log.info(`Retry succeeded for bookingId=${item.bookingId} (attempt ${item.attempt + 1})`);
-                if (result.result && item.bookingId) {
-                    await updateBookingMessageId(
-                        result.result.message_id,
-                        item.bookingId,
-                        item.businessContext
-                    );
-                }
-            } else {
-                item.attempt++;
+            } catch (err) {
                 summary.failed++;
-                if (item.attempt >= RETRY_DELAYS.length) {
-                    // Max retries — give up
+                const delay = RETRY_DELAYS[item.attempt++];
+                const linking = item.messageId != null;
+                if (linking ? delay == null : item.attempt >= RETRY_DELAYS.length) {
                     removeRetryItem(item);
                     summary.dropped++;
-                    log.error(`Retry exhausted for bookingId=${item.bookingId}, dropping notification`);
+                    log.error(`Retry exhausted for bookingId=${item.bookingId} (${linking ? 'link' : 'send'})`);
                 } else {
-                    item.nextRetry = now + RETRY_DELAYS[item.attempt];
+                    item.nextRetry = now + (linking ? delay : RETRY_DELAYS[item.attempt]);
                 }
             }
-        } catch (err) {
-            item.attempt++;
-            summary.failed++;
-            if (item.attempt >= RETRY_DELAYS.length) {
-                removeRetryItem(item);
-                summary.dropped++;
-                log.error(`Retry error for bookingId=${item.bookingId}: ${err.message}, dropping`);
-            } else {
-                item.nextRetry = now + RETRY_DELAYS[item.attempt];
-            }
-        }
         }
         return summary;
     } finally {

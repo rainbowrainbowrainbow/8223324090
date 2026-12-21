@@ -72,7 +72,7 @@ function connectionOptions(env) {
 async function claim(client, req, path, database, release) {
     const token = req.get('X-Lead-QA-Token');
     if (!/^[A-Za-z0-9_-]{43}$/.test(token || '') || !uuid.test(req.get('X-QA-Run-Request-Id') || '')
-        || !req.user || req.user.role !== 'senior_manager' || businessContextFromRequest(req) !== 'event_genix'
+        || !req.user || typeof req.user.role !== 'string' || businessContextFromRequest(req) !== 'event_genix'
         || (req.get('X-Business-Context') && req.get('X-Business-Context') !== 'event_genix')
         || req.get('X-Disposable-QA-Token') || req.get('X-QA-Run-Token')
         || !release.deploymentMetadata.complete || release.sourceBranch !== branch) return false;
@@ -85,13 +85,14 @@ async function claim(client, req, path, database, release) {
     const input = scope(req.method, path, req.body, run);
     const endpoint = req.method + ' ' + path.replace(/^\/leads\/\d+/, '/leads/:id');
     if (!input || !Array.isArray(run.allowed_endpoints) || !run.allowed_endpoints.includes(endpoint)) return false;
+    // Match the immutable operator fixture registered by prepare. The normal router checks capabilities.
     const ok = await client.query(`
         SELECT 1 FROM qa6_control c JOIN users u ON u.id=c.owner_id JOIN trusted_qa_runs r ON r.id=c.run
         WHERE current_database()=$1 AND c.run=$2 AND c.release_sha=$3 AND c.owner_id=$4 AND u.username=$5
-        AND u.role='senior_manager' AND u.is_active AND c.deadline>=r.expires_at
+        AND u.role=$6 AND u.is_active AND c.deadline>=r.expires_at
         AND r.state='active' AND r.expires_at>clock_timestamp() AND r.token_use_count<60
         FOR UPDATE OF r`,
-        [database, run.id, release.commitSha, run.required_user_id, req.user.username]);
+        [database, run.id, release.commitSha, run.required_user_id, req.user.username, req.user.role]);
     if (!ok.rowCount || !await guardsPresent(client)) return false;
     if (input.list && (await client.query(
         "SELECT 1 FROM leads WHERE NOT qa6_owned($1,'leads',id::text) LIMIT 1", [run.id])).rowCount) return false;

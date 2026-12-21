@@ -666,7 +666,7 @@ async function processOutbox() {
                     occurred_at AT TIME ZONE current_setting('TimeZone') AS occurred_at
              FROM outbox_events
              WHERE published_at IS NULL AND publish_attempts < 5
-             ORDER BY occurred_at ASC
+             ORDER BY occurred_at ASC, id ASC
              LIMIT 20
              FOR UPDATE SKIP LOCKED`
         );
@@ -691,7 +691,8 @@ async function processOutbox() {
         }
         for (const row of result.rows) {
             const schedulesBookingDayTask = bookingRows.includes(row);
-            if (schedulesBookingDayTask) await client.query('SAVEPOINT booking_day_outbox');
+            // A failed SQL statement aborts the transaction until this row is rolled back.
+            await client.query('SAVEPOINT outbox_row');
             try {
                 if (schedulesBookingDayTask) {
                     const { enqueueBookingDayTaskRuns } = require('./bookingDayTaskRuns');
@@ -712,7 +713,7 @@ async function processOutbox() {
                     [row.id]
                 );
 
-                if (schedulesBookingDayTask) await client.query('RELEASE SAVEPOINT booking_day_outbox');
+                await client.query('RELEASE SAVEPOINT outbox_row');
                 if (eqResult.rows.length > 0) {
                     eventsToProcess.push({
                         id: eqResult.rows[0].id,
@@ -724,10 +725,8 @@ async function processOutbox() {
 
                 published++;
             } catch (err) {
-                if (schedulesBookingDayTask) {
-                    await client.query('ROLLBACK TO SAVEPOINT booking_day_outbox');
-                    await client.query('RELEASE SAVEPOINT booking_day_outbox');
-                }
+                await client.query('ROLLBACK TO SAVEPOINT outbox_row');
+                await client.query('RELEASE SAVEPOINT outbox_row');
                 await client.query(
                     'UPDATE outbox_events SET publish_attempts = publish_attempts + 1, last_error = $1 WHERE id = $2',
                     [err.message.slice(0, 500), row.id]

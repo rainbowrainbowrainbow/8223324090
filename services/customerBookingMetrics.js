@@ -26,15 +26,41 @@ function buildScopedBookingAggregateSql(user, params, alias = 'b', businessScope
     const bookingDate = `NULLIF(BTRIM(${alias}.date::text), '')::date`;
     const past = `${bookingDate} < ${today}`;
     const lastVisit = `MAX(${bookingDate}) FILTER (WHERE ${past})`;
-    const fromSql = `FROM bookings ${alias}
-        WHERE ${status} IN ('confirmed', 'preliminary')
+    const whereSql = `WHERE ${status} IN ('confirmed', 'preliminary')
           AND NULLIF(BTRIM(${alias}.linked_to), '') IS NULL
-          AND ${businessSql} ${visibility.sql} ${customerSql}
-        GROUP BY ${alias}.customer_id`;
-    if (options.lastVisitOnly) {
+          AND ${businessSql} ${visibility.sql} ${customerSql}`;
+    const fromSql = `FROM bookings ${alias} ${whereSql} GROUP BY ${alias}.customer_id`;
+    // Keep normalization below the aggregate. OFFSET 0 prevents flattening the
+    // projection and re-parsing the same legacy text date for every FILTER.
+    if (options.rfmOnly || options.repeatSalesOnly || options.lastVisitOnly) {
+        const money = options.rfmOnly && resolveCapability(user, 'view_revenue', { type: 'action' }).allowed;
+        const normalized = `FROM (
+            SELECT ${alias}.customer_id, ${bookingDate} AS visit_date
+                ${options.repeatSalesOnly ? `, ${status} = 'confirmed' AS confirmed` : ''}
+                ${money ? `, ${alias}.price` : ''}
+            FROM bookings ${alias} ${whereSql}
+                ${options.rfmOnly ? `AND ${status} = 'confirmed'` : ''}
+            OFFSET 0
+        ) visits`;
+        const prior = `visit_date < ${today}`;
+        let fields;
+        if (options.lastVisitOnly) {
+            fields = `MAX(visit_date) FILTER (WHERE ${prior}) AS real_last_visit`;
+        } else if (options.repeatSalesOnly) {
+            fields = `COUNT(*) FILTER (WHERE confirmed AND ${prior}) AS rfm_frequency,
+                MAX(visit_date) FILTER (WHERE confirmed AND ${prior}) AS rfm_last_visit,
+                MIN(visit_date) FILTER (WHERE visit_date >= ${today}) AS next_booking_date,
+                ${today} AS metrics_as_of`;
+        } else {
+            fields = `COUNT(*) AS rfm_frequency, MAX(visit_date) AS rfm_last_visit,
+                ${today} - MAX(visit_date) AS recency_days,
+                ${money ? 'COALESCE(SUM(price) FILTER (WHERE price >= 0), 0)' : '0'} AS rfm_monetary`;
+        }
         return {
             visibility,
-            sql: `SELECT ${alias}.customer_id, ${lastVisit} AS real_last_visit ${fromSql}`
+            sql: `SELECT customer_id, ${fields} ${normalized}
+                ${options.rfmOnly ? `WHERE ${prior}` : ''}
+                GROUP BY customer_id`
         };
     }
     const confirmedPast = `${status} = 'confirmed' AND ${past}`;

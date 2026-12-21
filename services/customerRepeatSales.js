@@ -35,41 +35,47 @@ function repeatSalesSegmentConditionSql(segment, agg = 'b_agg') {
 
 function repeatSalesOrderSql(segment, agg = 'b_agg') {
     return segment === 'regular'
-        ? `COALESCE(${agg}.rfm_frequency, 0) DESC, ${agg}.rfm_last_visit DESC NULLS LAST, c.id ASC`
+        ? `COALESCE(${agg}.rfm_frequency, 0) DESC, ${agg}.rfm_last_visit DESC NULLS LAST, ${agg}.id ASC`
         // The most recently lapsed families are the easiest to bring back.
-        : `${agg}.rfm_last_visit DESC NULLS LAST, c.id ASC`;
+        : `${agg}.rfm_last_visit DESC NULLS LAST, ${agg}.id ASC`;
 }
 
 /**
- * Builds the page query and the per-group counts query.
+ * Builds one statement for the requested page and per-group counts.
  * `params` already holds the parameters used by `bookingAggSql` and `contextSql`.
  */
 function buildRepeatSalesQueries({ segment, page, bookingAggSql, contextSql, params, pageSize = REPEAT_SALES_PAGE_SIZE }) {
     const safeSegment = normalizeRepeatSalesSegment(segment);
     const safePage = normalizeRepeatSalesPage(page);
-    const from = `FROM customers c
+    // Both segment counts and the page must refer to the same snapshot.
+    // A left join preserves counts on empty or out-of-range pages.
+    const sql = `WITH cohort AS MATERIALIZED (
+        SELECT c.id, b_agg.rfm_frequency, b_agg.rfm_last_visit,
+               b_agg.next_booking_date, b_agg.metrics_as_of
+        FROM customers c
         JOIN (${bookingAggSql}) b_agg ON b_agg.customer_id = c.id
-        WHERE ${contextSql}
-          AND c.archived_at IS NULL`;
-    const countsSql = `SELECT
-            COUNT(*) FILTER (WHERE ${repeatSalesSegmentConditionSql('lapsed')}) AS lapsed,
-            COUNT(*) FILTER (WHERE ${repeatSalesSegmentConditionSql('regular')}) AS regular
-        ${from}`;
-    const listParams = [...params, pageSize, (safePage - 1) * pageSize];
-    const listSql = `SELECT c.id, c.name, c.phone, c.instagram, c.business_context,
-            COALESCE(b_agg.rfm_frequency, 0) AS past_parties,
-            b_agg.rfm_last_visit::text AS last_party,
-            b_agg.next_booking_date::text AS next_booking_date
-        ${from}
-          AND ${repeatSalesSegmentConditionSql(safeSegment)}
+        WHERE ${contextSql} AND c.archived_at IS NULL
+    ), totals AS (
+        SELECT COUNT(*) FILTER (WHERE ${repeatSalesSegmentConditionSql('lapsed')}) AS lapsed,
+               COUNT(*) FILTER (WHERE ${repeatSalesSegmentConditionSql('regular')}) AS regular
+        FROM cohort b_agg
+    ), page AS (
+        SELECT * FROM cohort b_agg
+        WHERE ${repeatSalesSegmentConditionSql(safeSegment)}
         ORDER BY ${repeatSalesOrderSql(safeSegment)}
-        LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
+        LIMIT $${params.length + 1} OFFSET $${params.length + 2}
+    )
+    SELECT totals.*, c.id, c.name, c.phone, c.instagram, c.business_context,
+           COALESCE(b_agg.rfm_frequency, 0) AS past_parties,
+           b_agg.rfm_last_visit::text AS last_party,
+           b_agg.next_booking_date::text AS next_booking_date
+    FROM totals
+    LEFT JOIN page b_agg ON TRUE
+    LEFT JOIN customers c ON c.id = b_agg.id
+    ORDER BY ${repeatSalesOrderSql(safeSegment)}`;
     return {
-        segment: safeSegment,
-        page: safePage,
-        pageSize,
-        counts: { sql: countsSql, params: [...params] },
-        list: { sql: listSql, params: listParams }
+        segment: safeSegment, page: safePage, pageSize, sql,
+        params: [...params, pageSize, (safePage - 1) * pageSize]
     };
 }
 

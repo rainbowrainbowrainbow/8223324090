@@ -36,21 +36,21 @@ test('regular means two or more past parties with the last one inside six months
 
 test('queries keep caller parameters, page with bound LIMIT/OFFSET and never read money', () => {
     const params = [];
-    const agg = metrics.buildScopedBookingAggregateSql({ role: 'creator' }, params, 'b', 'dar', { asOf: '2026-12-11' });
+    const agg = metrics.buildScopedBookingAggregateSql({ role: 'creator' }, params, 'b', 'dar', { asOf: '2026-12-11', repeatSalesOnly: true });
     const contextSql = businessContext.pushBusinessContextCondition(params, 'dar', 'c');
     const before = [...params];
     const q = repeatSales.buildRepeatSalesQueries({ segment: 'regular', page: '3', bookingAggSql: agg.sql, contextSql, params });
     assert.deepEqual(params, before, 'caller params are not mutated');
     assert.equal(q.segment, 'regular');
     assert.equal(q.page, 3);
-    assert.deepEqual(q.counts.params, before);
-    assert.deepEqual(q.list.params, [...before, 50, 100]);
-    assert.match(q.list.sql, new RegExp(`LIMIT \\$${before.length + 1} OFFSET \\$${before.length + 2}$`));
-    assert.match(q.counts.sql, /COUNT\(\*\) FILTER \(WHERE .*>= 1.*\) AS lapsed/s);
-    assert.match(q.counts.sql, /AS regular/);
-    const selected = q.list.sql.slice(0, q.list.sql.indexOf('FROM customers c'));
-    assert.doesNotMatch(selected, /price|spent|monetary/i);
-    assert.match(q.list.sql, /JOIN \(/, 'customers without bookings never enter either group');
+    assert.deepEqual(q.params, [...before, 50, 100]);
+    assert.ok(q.sql.includes('LIMIT $' + (before.length + 1) + ' OFFSET $' + (before.length + 2)));
+    assert.match(q.sql, /COUNT\(\*\) FILTER \(WHERE .*>= 1.*\) AS lapsed/s);
+    assert.match(q.sql, /AS regular/);
+    assert.doesNotMatch(q.sql, /price|spent|monetary/i);
+    assert.equal(q.sql.match(/FROM bookings/g).length, 1);
+    assert.match(q.sql, /JOIN \(/, 'customers without bookings never enter either group');
+    assert.match(q.sql, /AS MATERIALIZED/);
 });
 
 test('rows map to the list shape without money fields', () => {
@@ -65,7 +65,7 @@ test('rows map to the list shape without money fields', () => {
     assert.deepEqual(repeatSales.mapRepeatSalesCounts({ lapsed: '4', regular: null }), { lapsed: 4, regular: 0 });
 });
 
-function routeHarness({ omniFails = false } = {}) {
+function routeHarness({ empty = false, omniFails = false } = {}) {
     const source = fs.readFileSync(path.join(__dirname, '../routes/customers.js'), 'utf8');
     const start = source.indexOf("router.get('/repeat-sales'");
     const end = source.indexOf("router.get('/segments'", start);
@@ -75,7 +75,7 @@ function routeHarness({ omniFails = false } = {}) {
     const warnings = [];
     const context = vm.createContext({
         ...repeatSales,
-        scopedBookingAggregateSql: (user, params, alias, ctx) => metrics.buildScopedBookingAggregateSql(user, params, alias, ctx, { asOf: '2026-12-11' }),
+        scopedBookingAggregateSql: (user, params, alias, ctx, options) => metrics.buildScopedBookingAggregateSql(user, params, alias, ctx, { ...options, asOf: '2026-12-11' }),
         ensureBusinessContext: req => req.query.businessContext || 'event_genix',
         customerContextCondition: (params, ctx, alias) => businessContext.pushBusinessContextCondition(params, ctx, alias),
         activeCustomerContextCondition: (params, ctx, alias) => `(${businessContext.pushBusinessContextCondition(params, ctx, alias)} AND ${alias}.archived_at IS NULL)`,
@@ -86,9 +86,10 @@ function routeHarness({ omniFails = false } = {}) {
         pool: {
             query: async (sql, params) => {
                 calls.push({ sql: String(sql), params });
-                assert.match(String(sql).trim(), /^SELECT\b/, 'repeat sales is read-only');
-                if (/AS lapsed/.test(sql)) return { rows: [{ lapsed: '120', regular: '8' }] };
-                return { rows: [{ id: 11, name: 'Fixture', phone: '+380500000003', business_context: 'dar', past_parties: '2', last_party: '2026-02-01' }] };
+                assert.match(String(sql).trim(), /^WITH\b/);
+                assert.doesNotMatch(sql, /\b(INSERT|UPDATE|DELETE|price)\b/i);
+                if (empty) return { rows: [{ lapsed: '120', regular: '8', id: null }] };
+                return { rows: [{ lapsed: '120', regular: '8', id: 11, name: 'Fixture', phone: '+380500000003', business_context: 'dar', past_parties: '2', last_party: '2026-02-01' }] };
             }
         },
         router: { get: (route, ...callbacks) => handlers.set(route, callbacks.at(-1)) },
@@ -115,9 +116,9 @@ test('route returns both counts, the chosen page and Omni links in the selected 
     assert.equal(body.page, 2);
     assert.equal(body.pages, 3);
     assert.equal(body.customers[0].omniNavigation.links.omniExact, '/omni?conversation=c-11');
-    assert.equal(h.calls.length, 2);
+    assert.equal(h.calls.length, 1);
     assert.ok(h.calls.every(call => call.params.includes('dar')));
-    assert.deepEqual(h.calls[1].params.slice(-2), [50, 50]);
+    assert.deepEqual(h.calls[0].params.slice(-2), [50, 50]);
 });
 
 test('route still answers when Omni lookup fails', async () => {
@@ -128,4 +129,13 @@ test('route still answers when Omni lookup fails', async () => {
     assert.deepEqual(body.customers[0].omniNavigation.links, {});
     assert.equal(h.warnings.length, 1);
     assert.doesNotMatch(JSON.stringify(h.warnings), /Fixture|\+380/, 'warnings carry no customer data');
+});
+
+test('out-of-range page retains counts without inventing an empty customer', async () => {
+    const h = routeHarness({ empty: true });
+    const { status, body } = await h.request({ segment: 'regular', page: '99' });
+    assert.equal(status, 200);
+    assert.deepEqual(body.customers, []);
+    assert.equal(body.total, 8);
+    assert.equal(h.calls.length, 1);
 });

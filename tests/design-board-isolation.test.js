@@ -261,7 +261,7 @@ class FakeDesignDb {
             if (row && row.business_context === params[1]) row.tags = '';
             return { rows: [], rowCount: 1 };
         }
-        if (/FROM design_file_blobs/i.test(text)) {
+        if (/FROM design_file_blobs/i.test(text) && !/DELETE FROM/i.test(text)) {
             const row = this.designs.get(Number(params[0]));
             const key = params[1] || row?.storage_key;
             const blob = key ? this.blobs.get(key) : null;
@@ -300,15 +300,16 @@ class FakeDesignDb {
             return { rows, rowCount: rows.length };
         }
         if (/DELETE FROM design_file_blobs/i.test(text)) {
-            for (const [key] of this.blobs) {
-                if (key.startsWith(`designs/${params[0]}/`)) this.blobs.delete(key);
-            }
+            this.blobs.delete(this.designs.get(Number(params[0]))?.storage_key);
             return { rows: [], rowCount: 1 };
         }
         if (/DELETE FROM designs WHERE id = \$1/i.test(text)) {
             const row = this.designs.get(Number(params[0]));
-            if (row && row.business_context === params[1]) this.designs.delete(Number(params[0]));
-            return { rows: [], rowCount: row && row.business_context === params[1] ? 1 : 0 };
+            if (!row || row.business_context !== params[1]) return { rows: [], rowCount: 0 };
+            if (this.failDelete) throw new Error('fixture_delete_failed');
+            this.designs.delete(row.id);
+            this.blobs.delete(row.storage_key); // ON DELETE CASCADE, migration 246
+            return { rows: [{ filename: row.filename }], rowCount: 1 };
         }
 
         throw new Error(`Unexpected design isolation SQL: ${text}`);
@@ -359,6 +360,32 @@ test('Design Board list, tags, collections, and details stay inside the active b
 
         const foreignByDefaultContext = await request(baseUrl, 'GET', '/api/designs/2', undefined, userHeaders(['event_genix', 'dar']));
         assert.equal(foreignByDefaultContext.status, 404, JSON.stringify(foreignByDefaultContext.data));
+    });
+});
+
+test('Design delete keeps both copies on SQL failure and only unlinks after committed deletion', async t => {
+    const db = new FakeDesignDb();
+    const fs = require('node:fs');
+    const row = db.designs.get(1);
+    row.filename = 'fixture-' + require('node:crypto').randomUUID() + '.jpg';
+    const unlinks = t.mock.method(fs.promises, 'unlink', async () => {
+        throw Object.assign(new Error('fixture_disk_busy'), { code: 'EBUSY' });
+    });
+    await withDesignApp(db, async baseUrl => {
+        const remove = () => request(baseUrl, 'DELETE', '/api/designs/1', undefined, userHeaders(['event_genix']));
+        db.failDelete = true;
+        assert.equal((await remove()).status, 500);
+        assert.equal(db.designs.has(1), true);
+        assert.equal(db.blobs.has(row.storage_key), true);
+        assert.equal(unlinks.mock.callCount(), 0);
+        db.failDelete = false;
+        assert.equal((await remove()).status, 200);
+        assert.equal(db.designs.has(1), false);
+        assert.equal(db.blobs.has(row.storage_key), false);
+        assert.equal(unlinks.mock.callCount(), 1);
+        assert.equal(require('node:path').basename(unlinks.mock.calls[0].arguments[0]), row.filename);
+        assert.equal((await remove()).status, 404);
+        assert.equal(unlinks.mock.callCount(), 1);
     });
 });
 

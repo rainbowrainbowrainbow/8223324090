@@ -1023,7 +1023,11 @@ async function timeIsolatedSuite(testFile, run, write = line => process.stdout.w
         status = 'passed';
         return result;
     } finally {
-        write(`[isolated-timing] ${testFile} ${status} ${Math.round(performance.now() - start)}ms\n`);
+        try {
+            write(`[isolated-timing] ${testFile} ${status} ${Math.round(performance.now() - start)}ms\n`);
+        } catch {
+            // Optional diagnostics must not replace the suite result.
+        }
     }
 }
 

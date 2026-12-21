@@ -520,6 +520,14 @@ describe('opt-in isolated suite timings', () => {
         assert.match(lines[0], /^\[isolated-timing\] tests\/fixture\.js passed \d+ms\n$/);
     });
 
+    it('does not replace a suite failure or success if the optional timing sink throws', async () => {
+        const failure = new Error('original failure');
+        const brokenSink = () => { throw new Error('unavailable sink'); };
+        await assert.rejects(timeIsolatedSuite('tests/fixture.js', async () => { throw failure; }, brokenSink),
+            err => err === failure);
+        assert.equal(await timeIsolatedSuite('tests/fixture.js', async () => 42, brokenSink), 42);
+    });
+
     it('keeps the original failure and does not log its contents', async () => {
         const failure = new Error('fixture message');
         const lines = [];

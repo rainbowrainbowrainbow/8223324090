@@ -47,6 +47,18 @@ test('business date follows Kyiv midnight and daylight saving boundaries', () =>
     ]) assert.equal(metrics.customerMetricsDate(new Date(instant)), date);
 });
 
+test('RFM uses the first rank for tied values and preserves input order', () => {
+    const data = [5, 1, 2, 2, 2, 6].map((n, id) => Object.freeze({
+        id, recencyDays: n, frequency: n, monetary: n === 1 ? 0 : n + 0.25
+    }));
+    const results = metrics.calculateRFMScores(Object.freeze(data));
+    assert.deepEqual(results.map(c => [c.id, c.rScore, c.fScore, c.mScore]), [
+        [0, 1, 5, 5], [1, 5, 1, 1], [2, 5, 2, 2], [3, 5, 2, 2], [4, 5, 2, 2], [5, 1, 5, 5]
+    ]);
+    assert.deepEqual(metrics.calculateRFMScores([]), []);
+    assert.equal(metrics.calculateRFMScores([data[1]])[0].rfmScore, 7);
+});
+
 test('RFM excludes empty, today-only, future-only and preliminary-only histories from percentiles', () => {
     const valid = [
         { id: 1, frequency: 1, monetary: 400, recencyDays: 1 },

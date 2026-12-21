@@ -106,11 +106,17 @@ async function loadCustomerBookingMetricRows(queryable, customerIds, user, busin
     return new Map(result.rows.map(row => [Number(row.customer_id), row]));
 }
 
-function getPercentileScore(arr, value, inverted) {
-    const sorted = [...arr].sort((a, b) => a - b);
-    const percentile = sorted.indexOf(value) / Math.max(sorted.length - 1, 1);
-    const score = inverted ? 1 - percentile : percentile;
-    return score >= 0.8 ? 5 : score >= 0.6 ? 4 : score >= 0.4 ? 3 : score >= 0.2 ? 2 : 1;
+function percentileScores(values, inverted = false) {
+    const scores = new Map();
+    const denominator = Math.max(values.length - 1, 1);
+    values.sort((a, b) => a - b).forEach((value, index) => {
+        // Ties use the first sorted position, including when recency is inverted.
+        if (scores.has(value)) return;
+        const percentile = index / denominator;
+        const score = inverted ? 1 - percentile : percentile;
+        scores.set(value, score >= 0.8 ? 5 : score >= 0.6 ? 4 : score >= 0.4 ? 3 : score >= 0.2 ? 2 : 1);
+    });
+    return scores;
 }
 
 function getRFMSegment(r, f, m) {
@@ -123,15 +129,15 @@ function getRFMSegment(r, f, m) {
 
 function calculateRFMScores(customers) {
     const history = customers.filter(c => c.frequency > 0 && Number.isFinite(c.recencyDays) && c.recencyDays > 0);
-    const recencies = history.map(c => c.recencyDays);
-    const frequencies = history.map(c => c.frequency);
-    const monetaries = history.map(c => c.monetary);
+    const recencies = percentileScores(history.map(c => c.recencyDays), true);
+    const frequencies = percentileScores(history.map(c => c.frequency));
+    const monetaries = percentileScores(history.map(c => c.monetary));
     const withHistory = new Set(history);
     return customers.map(c => {
         if (!withHistory.has(c)) return { ...c, rScore: null, fScore: null, mScore: null, rfmScore: null, rfmSegment: 'no_history' };
-        const rScore = getPercentileScore(recencies, c.recencyDays, true);
-        const fScore = getPercentileScore(frequencies, c.frequency, false);
-        const mScore = getPercentileScore(monetaries, c.monetary, false);
+        const rScore = recencies.get(c.recencyDays);
+        const fScore = frequencies.get(c.frequency);
+        const mScore = monetaries.get(c.monetary);
         return { ...c, rScore, fScore, mScore, rfmScore: rScore + fScore + mScore, rfmSegment: getRFMSegment(rScore, fScore, mScore) };
     });
 }

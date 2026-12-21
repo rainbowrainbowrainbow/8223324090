@@ -53,6 +53,10 @@ test('certificate redemption against real PostgreSQL and authenticated HTTP rout
                    ('FIXTURE-LEGACY-SUBSCRIPTION', 'Абонемент', 'used', '2099-12-31'),
                    ('FIXTURE-LEGACY-UNKNOWN', 'Абонемент на 10 входів', 'active', '2099-12-31')
             RETURNING id, cert_code, type_text, status, valid_until::text AS valid_until`)).rows;
+        // Migration 370 compares normalized Cyrillic labels. A libc C cluster cannot exercise this contract.
+        const localeCheck = await pool.query("SELECT lower('НА ОДНОРАЗОВИЙ ВХІД') AS label");
+        assert.equal(localeCheck.rows[0].label, 'на одноразовий вхід',
+            'Certificate fixture requires Unicode-aware PostgreSQL LOWER, e.g. builtin C.UTF-8 on PostgreSQL 17');
         const typeMigration = fs.readFileSync(path.join(__dirname, '../../db/migrations/370_certificate_stable_type_code.sql'), 'utf8');
         await pool.query(typeMigration);
         await pool.query(typeMigration);

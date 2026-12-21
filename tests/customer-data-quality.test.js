@@ -139,7 +139,11 @@ test('29 February birthdays never build an impossible date', () => {
 
 test('RFM and birthday lists are paged on the server', () => {
     assert.match(routeSource, /function parseCustomerListPage\(query = \{\}\)/);
-    assert.match(routeSource, /customers: withScores\.slice\(page\.offset, page\.offset \+ page\.limit\)/);
+    const rfm = routeSource.slice(routeSource.indexOf("router.get('/rfm'"), routeSource.indexOf("router.get('/repeat-sales'"));
+    assert.match(rfm, /SELECT id, recency_days FROM cohort\s+ORDER BY recency_days ASC NULLS LAST, id/);
+    assert.ok(rfm.includes('LIMIT $${params.push(page.limit)} OFFSET $${params.push(page.offset)}'));
+    assert.match(rfm, /calculateRFMScores\(summary\.cohort\.map/);
+    assert.match(rfm, /customers: rows\.map/);
     assert.match(routeSource, /WHERE days_until_birthday <= \$\{windowDays\}/);
     assert.match(routeSource, /hasMore: page\.offset \+ filtered\.length < upcoming\.length/);
 });

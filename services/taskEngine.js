@@ -31,10 +31,6 @@ const TERMINAL_TASK_STATUSES = ['done', 'completed', 'complete', 'cancelled', 'c
 const SYSTEM_TASK_ACTORS = Object.freeze(['system', 'scheduler', 'kleshnya', 'rule_engine', 'task_lifecycle']);
 const TERMINAL_TASK_STATUS_SQL = "('done', 'completed', 'complete', 'cancelled', 'canceled', 'archived')";
 
-function dbBool(value) {
-    return value === true || value === 'true' || value === 1 || value === '1';
-}
-
 // --- Helpers ---
 function esc(str) {
     return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

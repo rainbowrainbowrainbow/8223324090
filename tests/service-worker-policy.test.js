@@ -45,7 +45,7 @@ function loadPolicy(options = {}) {
                     async add() {},
                     async put(request) { cachePuts.push(request); },
                     async delete() {},
-                    async match() { return null; }
+                    async match(key) { return options.namedMatch?.(name, key) ?? null; }
                 };
             },
             async match(request) {
@@ -204,6 +204,20 @@ describe('Service Worker cache safety policy', () => {
             policy.isStaticRuntimeCacheAllowed(get('/js/auth.js', { Authorization: 'Bearer token' })),
             false
         );
+    });
+
+    it('reuses only the current release shell CSS for the matching version', async () => {
+        const version = require('../package.json').version;
+        const worker = loadPolicy({
+            namedMatch: (name, key) => name === 'event-genix-v' + version && key === '/css/base.css'
+                ? new Response('current') : null,
+            fetch: async () => new Response('network')
+        });
+        const css = '/css/base.css?v=' + version;
+        assert.equal(await (await worker.cacheFirstWithNetwork(get(css))).text(), 'current');
+        for (const other of [css + '&theme=contrast', '/css/base.css?v=other', '/css/pages-customers.css?v=' + version]) {
+            assert.equal(await (await worker.cacheFirstWithNetwork(get(other))).text(), 'network');
+        }
     });
 
     it('cold install precaches only the reviewed minimal offline shell', async () => {

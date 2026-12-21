@@ -5,12 +5,16 @@ const { DEFAULT_BUSINESS_CONTEXT, pushBusinessScopeCondition } = require('./busi
 const { toPostgresDateOnly } = require('./postgresDateOnly');
 const { resolveCapability } = require('./accountAccessPolicy');
 
+// Above this cardinality, prefer a semi-join to an index lookup per match.
+const INDEXED_MATCH_LIMIT = 4096;
+
 function customerMetricsDate(now = new Date()) {
     return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(now);
 }
 
 function buildScopedBookingAggregateSql(user, params, alias = 'b', businessScope = DEFAULT_BUSINESS_CONTEXT, options = {}) {
-    const businessSql = pushBusinessScopeCondition(params, businessScope, alias);
+    const compactVisits = options.repeatSalesOnly || options.lastVisitOnly;
+    const businessSql = pushBusinessScopeCondition(params, businessScope, alias, { exposeColumn: compactVisits });
     const visibility = getVisibleBookingScope(user, params, alias);
     const today = `$${params.push(options.asOf || customerMetricsDate())}::date`;
     let customerSql = '';
@@ -18,23 +22,70 @@ function buildScopedBookingAggregateSql(user, params, alias = 'b', businessScope
         customerSql = `AND ${alias}.customer_id = ${options.customerAlias}.id`;
     } else if (options.customerIds) {
         customerSql = `AND ${alias}.customer_id = ANY($${params.push(options.customerIds)}::int[])`;
-    } else if (options.customerIdArraySql) {
-        customerSql = `AND ${alias}.customer_id = ANY(${options.customerIdArraySql})`;
     }
     const status = `LOWER(BTRIM(${alias}.status))`;
     // The canonical bookings schema stores calendar dates as VARCHAR(20).
     const bookingDate = `NULLIF(BTRIM(${alias}.date::text), '')::date`;
     const past = `${bookingDate} < ${today}`;
     const lastVisit = `MAX(${bookingDate}) FILTER (WHERE ${past})`;
-    const fromSql = `FROM bookings ${alias}
-        WHERE ${status} IN ('confirmed', 'preliminary')
+    const whereSql = `WHERE ${status} IN ('confirmed', 'preliminary')
           AND NULLIF(BTRIM(${alias}.linked_to), '') IS NULL
-          AND ${businessSql} ${visibility.sql} ${customerSql}
-        GROUP BY ${alias}.customer_id`;
-    if (options.lastVisitOnly) {
+          AND ${businessSql} ${visibility.sql} ${customerSql}`;
+    const fromSql = `FROM bookings ${alias} ${whereSql} GROUP BY ${alias}.customer_id`;
+    if (compactVisits) {
+        // The lateral projection lets PostgreSQL memoize the cast by raw date.
+        // Retain the native parser for legacy dates, including blank values.
+        const confirmed = `(${alias}.status = 'confirmed' OR ${status} = 'confirmed')`;
+        const scoped = `(${alias}.status = 'confirmed' OR ${status} IN ('confirmed', 'preliminary'))
+            AND (${alias}.linked_to IS NULL OR BTRIM(${alias}.linked_to) = '')
+            AND ${businessSql} ${visibility.sql} ${customerSql}`;
+        const fields = options.lastVisitOnly
+            ? `MAX(d.visit_date) FILTER (WHERE d.visit_date < ${today}) AS real_last_visit`
+            : `COUNT(*) FILTER (WHERE ${confirmed} AND d.visit_date < ${today}) AS rfm_frequency,
+               MAX(d.visit_date) FILTER (WHERE ${confirmed} AND d.visit_date < ${today}) AS rfm_last_visit,
+               MIN(d.visit_date) FILTER (WHERE d.visit_date >= ${today}) AS next_booking_date,
+               ${today} AS metrics_as_of`;
+        const batch = `SELECT ${alias}.customer_id, ${fields}
+            FROM bookings ${alias}
+            CROSS JOIN LATERAL (SELECT ${bookingDate} AS visit_date OFFSET 0) d
+            WHERE ${scoped}`;
+        if (!options.matchedCustomers) {
+            return { visibility, sql: `${batch} GROUP BY ${alias}.customer_id` };
+        }
+        // Search supplies the materialized matched CTE. A one-time filter skips
+        // one arm entirely. Small sets retain the indexed customer_id lookup.
+        const small = `(SELECT COUNT(*) FROM (SELECT 1 FROM matched LIMIT ${INDEXED_MATCH_LIMIT + 1}) sample) <= ${INDEXED_MATCH_LIMIT}`;
         return {
             visibility,
-            sql: `SELECT ${alias}.customer_id, ${lastVisit} AS real_last_visit ${fromSql}`
+            sql: `${batch} AND NOT (${small}) AND ${alias}.customer_id IN (SELECT id FROM matched)
+                GROUP BY ${alias}.customer_id
+                UNION ALL
+                SELECT customer_id, MAX(visit_date) FILTER (WHERE visit_date < ${today}) AS real_last_visit
+                FROM (
+                    SELECT ${alias}.customer_id, ${bookingDate} AS visit_date
+                    FROM bookings ${alias}
+                    WHERE ${small} AND ${scoped}
+                      AND ${alias}.customer_id = ANY(ARRAY(SELECT id FROM matched))
+                    OFFSET 0
+                ) indexed_visits
+                GROUP BY customer_id`
+        };
+    }
+    if (options.rfmOnly) {
+        const money = resolveCapability(user, 'view_revenue', { type: 'action' }).allowed;
+        return {
+            visibility,
+            sql: `SELECT customer_id, COUNT(*) AS rfm_frequency, MAX(visit_date) AS rfm_last_visit,
+                ${today} - MAX(visit_date) AS recency_days,
+                ${money ? 'COALESCE(SUM(price) FILTER (WHERE price >= 0), 0)' : '0'} AS rfm_monetary
+                FROM (
+                    SELECT ${alias}.customer_id, ${bookingDate} AS visit_date
+                        ${money ? `, ${alias}.price` : ''}
+                    FROM bookings ${alias} ${whereSql} AND ${status} = 'confirmed'
+                    OFFSET 0
+                ) visits
+                WHERE visit_date < ${today}
+                GROUP BY customer_id`
         };
     }
     const confirmedPast = `${status} = 'confirmed' AND ${past}`;

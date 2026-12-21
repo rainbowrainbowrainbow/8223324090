@@ -965,7 +965,7 @@ initializeRuntime().catch(err => {
         schedulerIntervals.push(setInterval(guardScheduler('checkDormantCustomers', checkDormantCustomers, { dedup: 'daily' }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkUpcomingBookings', checkUpcomingBookings, { dedup: 'daily' }), 60000));
         // v19.1: Event queue processor + SLA breach + announcements
-        schedulerIntervals.push(setInterval(guardScheduler('checkEventQueue', checkEventQueue, { dedup: null }), 60000));
+        schedulerIntervals.push(setInterval(guardScheduler('checkEventQueue', checkEventQueue, { dedup: null, autoPause: false }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkSLABreach', checkSLABreach, { dedup: 'hourly' }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkScheduledAnnouncements', checkScheduledAnnouncements, { dedup: 'hourly' }), 60000));
         // v19.2: Task overdue + customer retention

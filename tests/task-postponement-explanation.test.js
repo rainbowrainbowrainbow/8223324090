@@ -223,7 +223,7 @@ test('latest penalty events are loaded in one ordered batch query', async () => 
     assert.equal(events.get(5).id, 99);
 });
 
-test('My Day projection adds explanations with one history query and no N+1', async () => {
+test('My Day projection adds explanations with one postponement query and no N+1', async () => {
     const calls = [];
     const tasks = [0, 1, 2, 3].map(count => ({
         id: 100 + count,
@@ -259,6 +259,7 @@ test('My Day projection adds explanations with one history query and no N+1', as
     const pool = {
         async query(text, params = []) {
             calls.push({ text, params });
+            if (/h.action_type = 'task_cancelled'/.test(text)) return { rows: [] };
             if (/FROM task_action_history/.test(text)) return { rows: historyRows };
             if (/SELECT COUNT\(\*\)::int AS open_count/.test(text)) {
                 return { rows: [{ open_count: tasks.length }] };
@@ -304,11 +305,12 @@ test('My Day projection adds explanations with one history query and no N+1', as
         now: new Date('2026-07-29T10:00:00.000Z')
     });
 
-    assert.equal(calls.filter(call => /FROM task_action_history/.test(call.text)).length, 1);
-    assert.deepEqual(
-        calls.find(call => /FROM task_action_history/.test(call.text)).params[0],
-        [101, 102, 103]
-    );
+    const history = calls.filter(call => /FROM task_action_history/.test(call.text));
+    assert.equal(history.length, 2);
+    assert.equal(history.filter(call => /h.action_type = 'task_cancelled'/.test(call.text)).length, 1);
+    const postponements = history.filter(call => /countsAsPostponement/.test(call.text));
+    assert.equal(postponements.length, 1);
+    assert.deepEqual(postponements[0].params[0], [101, 102, 103]);
     assert.equal(Object.hasOwn(projection.all[0], 'postponementExplanation'), false);
     assert.deepEqual(
         projection.all.slice(1).map(task => task.postponementExplanation.attentionLevel),
@@ -324,10 +326,10 @@ test('My Day projection adds explanations with one history query and no N+1', as
 test('My Day projection exposes permission-aware level 3 actions without changing role rules', () => {
     const task = { id: 91, status: 'todo', owner_user_id: 7, visibility: 'team', control_meta: { canReschedule: true }, postponement_count: 3 };
     const creator = normalizeTaskPayload(task, { user: { id: 7, role: 'creator', username: 'owner' } });
-    assert.deepEqual(creator.actionPermissions, { canMutate: true, canSplit: true, canReassign: true, canReschedule: true, canArchive: true });
+    assert.deepEqual(creator.actionPermissions, { canMutate: true, canChangeStatus: true, canSplit: true, canReassign: true, canReschedule: true, canArchive: true });
 
     const animator = normalizeTaskPayload(task, { user: { id: 7, role: 'animator', username: 'owner' } });
-    assert.deepEqual(animator.actionPermissions, { canMutate: true, canSplit: false, canReassign: false, canReschedule: true, canArchive: false });
+    assert.deepEqual(animator.actionPermissions, { canMutate: true, canChangeStatus: true, canSplit: false, canReassign: false, canReschedule: true, canArchive: false });
 
     const locked = normalizeTaskPayload({ ...task, control_meta: { canReschedule: false } }, { user: { id: 7, role: 'creator', username: 'owner' } });
     assert.equal(locked.actionPermissions.canReschedule, false);
@@ -335,4 +337,5 @@ test('My Day projection exposes permission-aware level 3 actions without changin
     const nonOwner = normalizeTaskPayload(task, { user: { id: 8, role: 'animator', username: 'other' } });
     assert.equal(nonOwner.actionPermissions.canMutate, false);
     assert.equal(nonOwner.actionPermissions.canArchive, false);
+    assert.equal(nonOwner.actionPermissions.canChangeStatus, false);
 });

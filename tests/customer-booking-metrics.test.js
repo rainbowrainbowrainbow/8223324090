@@ -200,7 +200,7 @@ test('customer-only pagination counts customers and reads booking metrics for th
 });
 
 test('RFM handler uses confirmed-history aliases rather than overall booking counts', async () => {
-    const h = routeHarness([{ id: 1, name: 'Future', real_total_bookings: '5', real_total_spent: '4000',
+    const h = routeHarness([{ cohort: [[1, null, 0, 0]] }, { id: 1, name: 'Future', real_total_bookings: '5', real_total_spent: '4000',
         planned_bookings: '5', rfm_frequency: '0', rfm_monetary: '0', recency_days: null }]);
     const { status, body } = await h.request('/rfm');
     assert.equal(status, 200);
@@ -338,4 +338,21 @@ test('nearest date outside the history window cannot be replaced with a later bo
     assert.match(html, /деталі поза останніми 50 записами історії/);
     assert.doesNotMatch(html, /2027-01-01/);
     dom.window.close();
+});
+
+test('RFM scores the whole business but fetches details only for the page', async () => {
+    const h = routeHarness([{ cohort: [[1, 4, 2, '100'], [2, 8, 1, '5.25'], [3, null, 0, 0]] },
+        { id: 2, name: 'Returning', recency_days: 8, rfm_frequency: '1', rfm_monetary: '5.25' }]);
+    const { status, body } = await h.request('/rfm', { offset: '1', limit: '1' });
+    assert.equal(status, 200);
+    assert.equal(body.total, 3);
+    assert.equal(body.customers.length, 1);
+    assert.equal(body.customers[0].id, 2);
+    assert.equal(body.customers[0].rfmScore, 3);
+    assert.equal(body.segments.champions, 1);
+    assert.equal(body.segments.noHistory, 1);
+    assert.equal(body.hasMore, true);
+    assert.equal(h.calls.length, 1);
+    assert.match(h.calls[0].sql, /LEFT JOIN LATERAL/);
+    assert.deepEqual(Array.from(h.calls[0].params.slice(-2)), [1, 1]);
 });

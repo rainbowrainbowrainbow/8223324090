@@ -478,7 +478,7 @@ function pushBusinessContextCondition(params, context, alias = '') {
   return `COALESCE(${column}, '${DEFAULT_BUSINESS_CONTEXT}') = $${params.length}`;
 }
 
-function pushBusinessScopeCondition(params, scopeOrContext, alias = '') {
+function pushBusinessScopeCondition(params, scopeOrContext, alias = '', { exposeColumn = false } = {}) {
   const scope = scopeOrContext && typeof scopeOrContext === 'object' && !Array.isArray(scopeOrContext)
     ? scopeOrContext
     : { mode: BUSINESS_SCOPE_SINGLE, selectedContexts: [normalizeBusinessContext(scopeOrContext)] };
@@ -492,6 +492,11 @@ function pushBusinessScopeCondition(params, scopeOrContext, alias = '') {
     return `COALESCE(${column}, '${DEFAULT_BUSINESS_CONTEXT}') = ANY($${params.length}::text[])`;
   }
   params.push(selected[0] || DEFAULT_BUSINESS_CONTEXT);
+  // Let PostgreSQL estimate large joins from the column's own statistics.
+  // NULL belongs only to the default business, just as in the COALESCE form.
+  if (exposeColumn) {
+    return `(${column} = $${params.length} OR (${column} IS NULL AND $${params.length} = '${DEFAULT_BUSINESS_CONTEXT}'))`;
+  }
   return `COALESCE(${column}, '${DEFAULT_BUSINESS_CONTEXT}') = $${params.length}`;
 }
 

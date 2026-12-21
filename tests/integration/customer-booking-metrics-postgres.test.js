@@ -86,6 +86,30 @@ test('current booking metrics preserve arithmetic, dates, package ownership and 
             frequency: Number(row.rfm_frequency), monetary: Number(row.rfm_monetary),
             recencyDays: row.recency_days == null ? null : Number(row.recency_days) }));
     }
+    await t.test('narrow history queries agree with full metrics across ties, empty history and revenue visibility', async () => {
+        for (const user of [{ role: 'creator' }, { role: 'creator', action_denylist: ['view_revenue'] }]) {
+            const params = [];
+            const aggregate = options => buildScopedBookingAggregateSql(user, params, 'b', 'event_genix',
+                { asOf: '2026-10-03', ...options }).sql;
+            const result = await pool.query(`SELECT c.id,
+                COALESCE(all_metrics.rfm_frequency, 0) = COALESCE(r.rfm_frequency, 0) AS frequency,
+                COALESCE(all_metrics.rfm_monetary, 0) = COALESCE(r.rfm_monetary, 0) AS monetary,
+                all_metrics.recency_days IS NOT DISTINCT FROM r.recency_days AS recency,
+                all_metrics.rfm_frequency IS NOT DISTINCT FROM s.rfm_frequency AS parties,
+                all_metrics.rfm_last_visit IS NOT DISTINCT FROM s.rfm_last_visit AS last_party,
+                all_metrics.next_booking_date IS NOT DISTINCT FROM s.next_booking_date AS upcoming,
+                all_metrics.real_last_visit IS NOT DISTINCT FROM v.real_last_visit AS last_visit
+                FROM customers c
+                LEFT JOIN (${aggregate({})}) all_metrics ON all_metrics.customer_id = c.id
+                LEFT JOIN (${aggregate({ rfmOnly: true })}) r ON r.customer_id = c.id
+                LEFT JOIN (${aggregate({ repeatSalesOnly: true })}) s ON s.customer_id = c.id
+                LEFT JOIN (${aggregate({ lastVisitOnly: true })}) v ON v.customer_id = c.id`, params);
+            assert.equal(result.rows.length, 12);
+            for (const { id, ...checks } of result.rows) {
+                for (const [metric, equal] of Object.entries(checks)) assert.equal(equal, true, `customer ${id} ${metric}`);
+            }
+        }
+    });
     let rows = await readMetrics();
     let byId = new Map(rows.map(row => [row.id, row]));
     for (const id of [1, 6, 10]) {
@@ -128,7 +152,7 @@ test('current booking metrics preserve arithmetic, dates, package ownership and 
     assert.equal(cached.rows[0].total_bookings, 99, 'reads do not rewrite legacy data');
     assert.equal(cached.rows[0].last_visit, '2030-01-01');
 
-    await t.test('autocomplete ranks every match by its last visible visit before taking the limit', async () => {
+    await t.test('autocomplete ranks every match by its last visible visit before taking the limit', async t => {
         await pool.query(`
             ALTER TABLE customers
                 ADD COLUMN name TEXT, ADD COLUMN phone TEXT, ADD COLUMN instagram TEXT,
@@ -195,5 +219,42 @@ test('current booking metrics preserve arithmetic, dates, package ownership and 
         const phoneMatches = await pool.query(phone.sql, phone.params);
         assert.deepEqual(phoneMatches.rows.map(row => row.id), [102],
             'Formatting is ignored, but the intervening extra digit prevents a match');
+
+        await t.test('indexed and batch search agree across the switch, including legacy dates and scopes', async () => {
+            await pool.query(`
+                INSERT INTO customers(id, business_context, name)
+                SELECT n, NULL, 'Switch test' FROM generate_series(1001,5096) n;
+                INSERT INTO customers(id, business_context, name)
+                VALUES (5097,'dar','Switch test'),(5098,'event_genix','Other');
+                INSERT INTO bookings(id,customer_id,business_context,status,date,created_by,price,linked_to)
+                VALUES ('switch-old',1001,NULL,' CONFIRMED ',' 2021-1-1 ','fixture_actor',25,' '),
+                       ('switch-top',5096,NULL,'preliminary','2022-01-02','fixture_actor',20,NULL),
+                       ('switch-hidden',1002,NULL,'confirmed','2023-01-02','other_actor',20,NULL),
+                       ('switch-other',1003,'dar','confirmed','2024-01-02','fixture_actor',20,NULL),
+                       ('switch-blank',1004,NULL,'confirmed','  ','fixture_actor',20,NULL),
+                       ('switch-child',1005,NULL,'confirmed','2025-01-02','fixture_actor',20,'switch-old'),
+                       ('switch-foreign',5097,'dar','confirmed','2025-03-02','fixture_actor',20,NULL);
+            `);
+            const lookup = async (user, businessContext) => {
+                const q = buildCustomerSearchQuery({ query: 'Switch test', user, businessContext, limit: 4 });
+                return (await pool.query(q.sql, q.params)).rows;
+            };
+            for (const size of [4096, 4097]) {
+                if (size === 4097) await pool.query("UPDATE customers SET name='Switch test' WHERE id=5098");
+                const rows = await lookup({ role: 'creator' }, 'event_genix');
+                assert.deepEqual(rows.slice(0,3).map(r => r.id), [1002,5096,1001]);
+                assert.equal(rows[3].real_last_visit, null);
+                assert.equal(new Set(rows.map(r => r.id)).size, 4);
+                const scoped = await lookup({ role: 'animator', username: 'fixture_actor' }, 'event_genix');
+                assert.deepEqual(scoped.map(r => r.real_last_visit), ['2022-01-02','2021-01-01',null,null]);
+                assert.ok(scoped.every(r => Number(r.real_total_spent) === 0));
+                const other = await lookup({ role: 'creator' }, 'dar');
+                assert.deepEqual(other.map(r => r.id), [5097]);
+                const multi = await lookup({ role: 'creator' }, { mode: 'multi', selectedContexts: ['event_genix', 'dar'] });
+                assert.equal(multi[0].id, 5097);
+                assert.equal(multi[1].id, 1003);
+                assert.equal(multi[2].id, 1002);
+            }
+        });
     });
 });

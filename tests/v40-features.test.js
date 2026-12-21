@@ -92,7 +92,7 @@ describe('Task Partial Update (v40)', () => {
     });
 
     it('PUT /tasks/:id — partial update (only status)', async () => {
-        if (!taskId) return;
+        assert.ok(taskId, 'task fixture must exist');
         const res = await authRequest('PUT', `/api/tasks/${taskId}`, {
             status: 'in_progress'
         });
@@ -100,7 +100,7 @@ describe('Task Partial Update (v40)', () => {
     });
 
     it('PUT /tasks/:id — partial update (only assigned_to)', async () => {
-        if (!taskId) return;
+        assert.ok(taskId, 'task fixture must exist');
         const res = await authRequest('PUT', `/api/tasks/${taskId}`, {
             assigned_to: 'admin'
         });
@@ -108,8 +108,14 @@ describe('Task Partial Update (v40)', () => {
     });
 
     it('DELETE /tasks/:id — cleanup', async () => {
-        if (!taskId) return;
-        await authRequest('DELETE', `/api/tasks/${taskId}`);
+        assert.ok(taskId, 'task fixture must exist');
+        const url = `/api/tasks/${taskId}`;
+        const deleted = await authRequest('DELETE', url);
+        assert.equal(deleted.status, 200);
+        assert.equal(deleted.data.success, true);
+        const missing = await authRequest('GET', url);
+        assert.equal(missing.status, 404, 'deleted task must no longer be returned');
+        assert.equal(missing.data.error, 'Task not found');
     });
 });
 

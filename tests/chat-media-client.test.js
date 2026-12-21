@@ -263,3 +263,29 @@ describe('«Мої GIF» history', () => {
         } finally { close(); }
     });
 });
+
+it('draft artwork preserves the native message and clears on plain text', () => {
+    const dom = new JSDOM('<div><textarea></textarea></div>', { runScripts: 'outside-only' });
+    try {
+        const { window } = dom;
+        window.ResizeObserver = class { observe() {} };
+        const source = read('js/chat-page.js');
+        vm.runInContext('var MESSAGE_TEXT_MAX = 4000;' +
+            source.slice(source.indexOf('var EMOJI_SHEETS ='), source.indexOf('    function _isOnlyEmoji')),
+        dom.getInternalVMContext());
+        const field = window.document.querySelector('textarea');
+        field.value = '<b> 👍 ❤️';
+        window._paintDraft(field);
+        const layer = field.nextElementSibling;
+        assert.equal(layer.getAttribute('aria-hidden'), 'true');
+        assert.equal(layer.querySelector('b'), null);
+        assert.equal(layer.querySelectorAll('span').length, 2);
+        assert.equal(field.value, '<b> 👍 ❤️');
+        field.value = 'plain';
+        window._paintDraft(field);
+        assert.equal(layer.hidden, true);
+        assert.equal(layer.textContent, '');
+    } finally {
+        dom.window.close();
+    }
+});

@@ -39,6 +39,20 @@ test('normalizes slot schedule requests with default and custom duration', () =>
     assert.equal(custom.durationMinutes, 75);
 });
 
+test('task and banquet deadlines preserve Kyiv gaps, repeated hours and midnight rollover', () => {
+    const { bookingActualMenuTaskDeadline } = require('../services/banquetMenuTaskSync');
+    for (const [date, time, minutes, duration, expected] of [
+        ['2026-03-29', '03:30', 210, 0, '2026-03-29T01:30:00.000Z'],
+        ['2026-10-25', '03:00', 180, 0, '2026-10-25T01:00:00.000Z'],
+        ['2026-10-25', '03:30', 210, 0, '2026-10-25T01:30:00.000Z'],
+        ['2026-12-31', '23:30', 1410, 60, '2026-12-31T22:30:00.000Z']
+    ]) {
+        assert.equal(scheduling.kyivWallTimeToUtc(date, minutes + duration).toISOString(), expected);
+        assert.equal(bookingActualMenuTaskDeadline({ date, time, duration }), expected);
+    }
+    assert.equal(scheduling.kyivWallTimeToUtc('', 60), null);
+});
+
 test('builds Kyiv slot windows with ordered start and end instants', () => {
     const window = scheduling.scheduleWindowForSlot('2026-05-21', 'morning');
     assert.ok(window.start instanceof Date);

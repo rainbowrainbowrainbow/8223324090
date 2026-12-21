@@ -1,3 +1,4 @@
+const { KYIV_TIME_ZONE, kyivWallTimeToUtc } = require('./kyivWallTime');
 const { pool } = require('../db');
 const {
     buildTaskVisibilityScope,
@@ -22,7 +23,6 @@ const {
 const { postponementAttentionLevel } = require('./taskPostponementPolicy');
 
 const DEFAULT_DURATION_MINUTES = 30;
-const KYIV_TIME_ZONE = 'Europe/Kyiv';
 
 const DAY_SLOTS = Object.freeze([
     { key: 'morning', icon: 'sunrise', label: 'Ранок', start: '09:00', end: '12:00' },
@@ -95,43 +95,6 @@ function timeFromMinutes(value) {
     const hours = Math.floor(total / 60);
     const minutes = total % 60;
     return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
-}
-
-function kyivParts(date) {
-    const parts = new Intl.DateTimeFormat('en-CA', {
-        timeZone: KYIV_TIME_ZONE,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hourCycle: 'h23'
-    }).formatToParts(date).reduce((acc, part) => {
-        if (part.type !== 'literal') acc[part.type] = Number(part.value);
-        return acc;
-    }, {});
-    return parts;
-}
-
-function kyivOffsetMsAt(utcDate) {
-    const parts = kyivParts(utcDate);
-    const asUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second || 0);
-    return asUtc - utcDate.getTime();
-}
-
-function kyivWallTimeToUtc(dateText, minutesOfDay) {
-    const [year, month, day] = String(dateText || '').split('-').map(Number);
-    if (!year || !month || !day) return null;
-    const hours = Math.floor(minutesOfDay / 60);
-    const minutes = minutesOfDay % 60;
-    const wallAsUtc = Date.UTC(year, month - 1, day, hours, minutes, 0);
-    const firstGuess = new Date(wallAsUtc);
-    let offset = kyivOffsetMsAt(firstGuess);
-    let utc = new Date(wallAsUtc - offset);
-    const refinedOffset = kyivOffsetMsAt(utc);
-    if (refinedOffset !== offset) utc = new Date(wallAsUtc - refinedOffset);
-    return utc;
 }
 
 function normalizeDateTimeInput(value) {

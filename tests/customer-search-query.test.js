@@ -79,3 +79,22 @@ test('customers search route projects customer notes and child notes', () => {
     assert.match(routeCode, /age_snapshot, note, source_kind/);
     assert.match(routeCode, /dietary_tags, dietary_note/);
 });
+
+test('one search snapshot uses mutually exclusive indexed and batch visit plans', () => {
+    const query = buildCustomerSearchQuery({ query: 'Demo', user: { role: 'creator' } });
+    const visits = query.sql.split('visits AS MATERIALIZED (')[1].split('), ranked')[0];
+    const [batch, indexed] = visits.split('UNION ALL');
+    assert.match(batch, /CROSS JOIN LATERAL/);
+    assert.match(batch, /customer_id IN \(SELECT id FROM matched\)/);
+    assert.match(indexed, /customer_id = ANY\(ARRAY\(SELECT id FROM matched\)\)/);
+    const guard = indexed.match(/WHERE (\(SELECT COUNT\(\*\).*?<= (\d+)) AND/);
+    assert.ok(guard);
+    assert.ok(guard[1].includes('LIMIT ' + (Number(guard[2]) + 1)));
+    assert.ok(batch.includes('AND NOT (' + guard[1] + ')'));
+    for (const arm of [batch, indexed]) {
+        assert.match(arm, /b\.business_context IS NULL/);
+        assert.match(arm, /BTRIM\(b\.linked_to\)/);
+        assert.match(arm, /NULLIF\(BTRIM\(b\.date::text\), ''\)::date/);
+        assert.doesNotMatch(arm, /price|spent/);
+    }
+});

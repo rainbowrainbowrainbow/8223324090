@@ -241,6 +241,50 @@ describe('Telegram retry queue runtime contract', () => {
         assert.deepEqual(telegram.__retryQueueTestHooks.getSnapshot(), []);
     });
 
+    it('retries the booking link after a DB failure without sending the message twice', async () => {
+        const telegram = loadTelegram();
+        telegram.__retryQueueTestHooks.reset([makeReadyItem({ bookingId: 77, attempt: 2 })]);
+        let sends = 0;
+        const sendTelegramMessage = async () => {
+            sends++;
+            return { ok: true, result: { message_id: 9001 } };
+        };
+        const first = await telegram.processRetryQueue({ now: 1000, sendTelegramMessage });
+        assert.deepEqual(first, { skipped: false, processed: 1, succeeded: 0, failed: 1, dropped: 0 });
+        assert.equal(state.dbQueries.length, 1);
+        const [pending] = telegram.__retryQueueTestHooks.getSnapshot();
+        assert.equal(pending.messageId, 9001);
+        assert.equal(pending.nextRetry, 31000);
+        const retry = await telegram.processRetryQueue({
+            now: pending.nextRetry, sendTelegramMessage,
+            updateBookingMessageId: async (...args) => state.updates.push(args)
+        });
+        assert.deepEqual(state.updates, [[9001, 77, pending.businessContext, true]]);
+        assert.equal(sends, 1);
+        assert.equal(retry.succeeded, 1);
+        assert.equal(telegram.__retryQueueTestHooks.getSnapshot().length, 0);
+    });
+
+    it('bounds link failures without retrying a successful provider call', async () => {
+        const telegram = loadTelegram();
+        telegram.__retryQueueTestHooks.reset([makeReadyItem()]);
+        let sends = 0;
+        const sendTelegramMessage = async () => {
+            sends++;
+            return { ok: true, result: { message_id: 11 } };
+        };
+        for (const now of [1000, 31000, 91000, 211000]) {
+            const result = await telegram.processRetryQueue({ now, sendTelegramMessage });
+            assert.equal(result.failed, 1);
+            assert.equal(result.dropped, Number(now === 211000));
+        }
+        assert.equal(state.dbQueries.length, 4);
+        assert.doesNotMatch(state.dbQueries[0].sql, /telegram_message_id </);
+        for (const retry of state.dbQueries.slice(1)) assert.match(retry.sql, /telegram_message_id < \$1/);
+        assert.equal(sends, 1);
+        assert.equal(telegram.__retryQueueTestHooks.getSnapshot().length, 0);
+    });
+
     it('keeps a failed retry queued with incremented attempt and next backoff', async () => {
         const telegram = loadTelegram();
         telegram.__retryQueueTestHooks.reset([makeReadyItem({ attempt: 0, nextRetry: 1000 })]);

@@ -148,3 +148,15 @@ test('greeting identity survives renaming while a regular event called Імен�
     assert.equal(projected[0].birthday_slots[0].time, '13:45');
     assert.equal(projected[1].birthday_slots, undefined);
 });
+
+test('normalizes each booking date once across greeting days and keeps local conflicts', () => {
+    const days = [date, '2026-10-27', '2026-10-28'];
+    const events = days.map((day, i) => ({ ...birthday(i + 1), date: day }));
+    let reads = 0;
+    const bookings = [new Date(date), days[2]].map(day => ({
+        get date() { reads++; return day; }, time: '14:00', duration: 15, line_id: 1
+    }));
+    const result = projectBirthdaySlots(events, [], bookings);
+    assert.deepEqual(result.map(e => e.birthday_slots[0].time), ['14:15', '14:00', '14:15']);
+    assert.equal(reads, bookings.length);
+});

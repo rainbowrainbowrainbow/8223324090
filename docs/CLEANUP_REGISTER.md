@@ -4,7 +4,7 @@ This register is the active cleanup map for the Event Genix CRM monolith. It is
 not a historical audit. Use it to choose small cleanup packs, record why each
 pack matters, and keep deletion/refactor work tied to tests.
 
-Last refreshed: 2026-08-28
+Scale guidance refreshed: 2026-12-21
 Current product version source: `package.json`
 
 ## Operating Model
@@ -21,11 +21,13 @@ Do not mix product feature work with broad cleanup. If a cleanup uncovers a
 product bug, either fix it in the same narrow area with tests or record it here
 as a later pack.
 
-## Current Scale Snapshot
+## Measuring current scale
 
-Use `npm run cleanup:inventory` for the current generated view.
+Use `npm run cleanup:inventory` from the checkout under review. For a machine-readable report, run `node scripts/cleanup-inventory.js --json`. Record the commit and working tree status alongside the results. The inventory counts files on disk, including new local files, so check `git ls-files` separately for tracked paths.
 
-Known high-change areas from the latest inventory snapshot:
+### Historical snapshot from 2026-08-28
+
+These counts describe the earlier cleanup baseline:
 
 - `routes/`: 90 files, API ownership and auth boundaries.
 - `services/`: 210 files, business logic and scheduler side effects.

@@ -12,7 +12,6 @@ const { sendTelegramPhoto, getConfiguredChatId } = require('../services/telegram
 const { createLogger } = require('../utils/logger');
 const {
     designStorageKey,
-    deleteDesignBlob,
     markDesignStored,
     readDesignBlob,
     storeDesignBlob
@@ -617,20 +616,26 @@ router.delete('/:id', async (req, res) => {
         const businessContext = requireDesignBusinessContext(req, res, { write: true });
         if (!businessContext) return;
         const { id } = req.params;
-        const existing = await pool.query('SELECT id, filename FROM designs WHERE id = $1 AND business_context = $2', [id, businessContext]);
-        if (existing.rows.length === 0) {
+        // The blob belongs to this row via ON DELETE CASCADE (migration 246).
+        // Do not touch the disk copy until the scoped delete has committed.
+        const deleted = await pool.query(
+            'DELETE FROM designs WHERE id = $1 AND business_context = $2 RETURNING filename',
+            [id, businessContext]
+        );
+        if (!deleted.rows.length) {
             return res.status(404).json({ error: 'Дизайн не знайдено' });
         }
 
-        await deleteDesignBlob(pool, id);
-
-        // Delete file from disk
-        const filePath = path.join(UPLOADS_DIR, existing.rows[0].filename);
-        if (fs.existsSync(filePath)) {
-            fs.unlinkSync(filePath);
+        const { filename } = deleted.rows[0];
+        if (filename && path.basename(filename) === filename) {
+            try {
+                await fs.promises.unlink(path.join(UPLOADS_DIR, filename));
+            } catch (err) {
+                if (err.code !== 'ENOENT') {
+                    log.warn('Design disk cleanup pending', { id, code: err.code });
+                }
+            }
         }
-
-        await pool.query('DELETE FROM designs WHERE id = $1 AND business_context = $2', [id, businessContext]);
         res.json({ success: true });
     } catch (err) {
         log.error('Error deleting design', err);

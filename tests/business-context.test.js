@@ -314,3 +314,19 @@ test('business catalog exposes all four operator contexts and module boundaries'
   assert.equal(catalog.find(item => item.key === 'maysternya_doli').modules.includes('omni'), true);
   assert.deepEqual(normalizeBusinessContextList(['park', 'dar', 'дар', 'crm']), ['event_genix', 'dar', 'crm']);
 });
+
+test('statistics-friendly business filters preserve parameter binding and multi-scope rules', () => {
+  for (const scope of ['event_genix', 'dar', { mode: BUSINESS_SCOPE_MULTI, selectedContexts: ['event_genix', 'dar'] }]) {
+    const before = ['query'];
+    const after = [...before];
+    const original = pushBusinessScopeCondition(before, scope, 'b');
+    const sql = pushBusinessScopeCondition(after, scope, 'b', { exposeColumn: true });
+    assert.deepEqual(after, before);
+    if (typeof scope === 'string') {
+      assert.equal(sql, "(b.business_context = $2 OR (b.business_context IS NULL AND $2 = 'event_genix'))");
+      assert.equal(original, "COALESCE(b.business_context, 'event_genix') = $2");
+    } else {
+      assert.equal(sql, original);
+    }
+  }
+});

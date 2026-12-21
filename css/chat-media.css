@@ -467,3 +467,27 @@ body.dark-mode .chat-media-tile {
     font-size: 15px;
     text-align: center;
 }
+
+.chat-input-row, .chat-thread-input-area { position: relative; }
+.chat-draft-art {
+    position: absolute;
+    box-sizing: border-box;
+    overflow: hidden;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    visibility: hidden;
+    pointer-events: none;
+    user-select: none;
+}
+.chat-draft-art span { position: relative; }
+.chat-draft-art span::after {
+    content: "";
+    position: absolute;
+    inset: -2px 0;
+    visibility: var(--draft-visible);
+    background: var(--chat-surface-muted) var(--draft-sheet) var(--draft-x) center / 600% auto no-repeat;
+}
+.chat-input:focus ~ .chat-draft-art span::after { background-color: var(--chat-surface); }
+@media (forced-colors: active) {
+    .chat-draft-art { display: none; }
+}

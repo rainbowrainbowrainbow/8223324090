@@ -1586,7 +1586,7 @@ const ReportsPage = (() => {
         document.getElementById('sumIncome').textContent = formatAmount(inc);
         document.getElementById('sumExpense').textContent = formatAmount(exp);
         document.getElementById('sumProfit').textContent = formatAmount(inc - exp);
-        document.getElementById('sumPending').textContent = today?.newReports || _summary.statuses?.new || 0;
+        document.getElementById('sumPending').textContent = today?.newReports ?? _summary.statuses?.new ?? 0;
     }
 
     // ==========================================

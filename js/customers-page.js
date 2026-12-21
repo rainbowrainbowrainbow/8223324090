@@ -3036,21 +3036,38 @@ function renderRepeatSales() {
     const data = CrmState.repeatSales;
     const segment = CrmState.repeatSalesSegment;
     const counts = data?.counts || {};
-    const switcher = `<div class="repeat-sales-switch" role="tablist" aria-label="Групи клієнтів">
-        ${Object.entries(REPEAT_SALES_SEGMENTS).map(([key, meta]) => `
-            <button type="button" role="tab" class="repeat-sales-segment${key === segment ? ' is-active' : ''}"
-                aria-selected="${key === segment}" data-repeat-segment="${key}">
-                <span class="repeat-sales-segment-label">${meta.label}</span>
-                <span class="repeat-sales-segment-count">${Number.isFinite(Number(counts[key])) ? Number(counts[key]) : '…'}</span>
-            </button>`).join('')}
-    </div>
-    <p class="repeat-sales-hint">${escapeHtml(REPEAT_SALES_SEGMENTS[segment]?.hint || '')}</p>`;
+    // Keep focused tabs mounted across loading, success and failure.
+    let results = el.querySelector('#repeatSalesResults');
+    if (!results) {
+        el.innerHTML = `<div class="repeat-sales-switch" role="tablist" aria-label="Групи клієнтів">
+            ${Object.entries(REPEAT_SALES_SEGMENTS).map(([key, meta]) => `
+                <button type="button" role="tab" class="repeat-sales-segment" id="repeatSales-${key}"
+                    aria-controls="repeatSalesResults" data-repeat-segment="${key}">
+                    <span class="repeat-sales-segment-label">${meta.label}</span>
+                    <span class="repeat-sales-segment-count"></span>
+                </button>`).join('')}
+        </div>
+        <p class="repeat-sales-hint"></p>
+        <div id="repeatSalesResults" role="tabpanel" tabindex="0"></div>`;
+        results = el.querySelector('#repeatSalesResults');
+    }
+    for (const tab of el.querySelectorAll('[data-repeat-segment]')) {
+        const key = tab.dataset.repeatSegment;
+        const selected = key === segment;
+        tab.classList.toggle('is-active', selected);
+        tab.setAttribute('aria-selected', String(selected));
+        tab.tabIndex = selected ? 0 : -1;
+        const count = Number(counts[key]);
+        tab.querySelector('.repeat-sales-segment-count').textContent = Number.isFinite(count) ? count : '…';
+    }
+    el.querySelector('.repeat-sales-hint').textContent = REPEAT_SALES_SEGMENTS[segment]?.hint || '';
+    results.setAttribute('aria-labelledby', 'repeatSales-' + segment);
     if (!data) {
-        el.innerHTML = `${switcher}<div class="crm-empty" role="status"><div class="empty-text">Завантаження…</div></div>`;
+        results.innerHTML = `<div class="crm-empty" role="status"><div class="empty-text">Завантаження…</div></div>`;
         return;
     }
     if (data.error) {
-        el.innerHTML = `${switcher}<div class="crm-empty error" role="alert"><div class="empty-text">${escapeHtml(data.error)}</div>
+        results.innerHTML = `<div class="crm-empty error" role="alert"><div class="empty-text">${escapeHtml(data.error)}</div>
             <button type="button" class="btn-page-secondary" data-repeat-action="retry">Повторити</button></div>`;
         return;
     }
@@ -3073,7 +3090,7 @@ function renderRepeatSales() {
         <span class="page-info">Сторінка ${page} з ${pages}</span>
         <button type="button" data-repeat-page="${page + 1}" ${page >= pages ? 'disabled' : ''} aria-label="Наступна сторінка">›</button>
     </div>` : '';
-    el.innerHTML = `${switcher}
+    results.innerHTML = `
         <div class="crm-table-wrap">
             <table class="crm-table repeat-sales-table">
                 <thead><tr><th>Клієнт</th><th>Телефон</th><th>Свят</th><th>Останнє свято</th><th>Дія</th></tr></thead>
@@ -3104,6 +3121,17 @@ function bindRepeatSalesTools() {
     const el = document.getElementById('tabRepeat');
     if (!el || el.dataset.repeatBound === 'true') return;
     el.dataset.repeatBound = 'true';
+    el.addEventListener('keydown', event => {
+        const current = event.target.closest('[data-repeat-segment]');
+        if (!current || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        const tabs = [...el.querySelectorAll('[data-repeat-segment]')];
+        const offset = event.key === 'ArrowLeft' ? -1 : 1;
+        const index = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+            : (tabs.indexOf(current) + offset + tabs.length) % tabs.length;
+        tabs[index].focus();
+        if (tabs[index] !== current) tabs[index].click();
+    });
     el.addEventListener('click', event => {
         const segmentButton = event.target.closest('[data-repeat-segment]');
         if (segmentButton) {
@@ -3114,6 +3142,7 @@ function bindRepeatSalesTools() {
         const pageButton = event.target.closest('[data-repeat-page]');
         if (pageButton) {
             loadRepeatSales({ page: Number.parseInt(pageButton.dataset.repeatPage, 10) || 1 });
+            el.querySelector('#repeatSalesResults')?.focus();
             return;
         }
         if (event.target.closest('[data-repeat-action="retry"]')) {

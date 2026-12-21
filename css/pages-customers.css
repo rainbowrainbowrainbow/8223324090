@@ -2642,6 +2642,10 @@ html[data-theme="dark"] .repeat-sales-hint {
 }
 
 @media (max-width: 768px) {
+    .crm-table.repeat-sales-table {
+        min-width: 0;
+    }
+
     .repeat-sales-table thead {
         display: none;
     }

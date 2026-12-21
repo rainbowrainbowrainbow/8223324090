@@ -65,7 +65,7 @@ router.get('/', async (req, res) => {
         }
 
         const where = conditions.length > 0 ? 'WHERE ' + conditions.join(' AND ') : '';
-        const lim = Math.min(parseInt(limit) || 200, 500);
+        const lim = Math.max(1, Math.min(parseInt(limit) || 200, 500));
         const off = Math.max(parseInt(offset) || 0, 0);
 
         const countResult = await pool.query(`SELECT COUNT(*) FROM history h ${where}`, params);

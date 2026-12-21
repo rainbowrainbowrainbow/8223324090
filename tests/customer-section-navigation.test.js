@@ -128,6 +128,16 @@ test('hidden tools reject deep links with a Ukrainian notice and unknown tabs re
     assert.equal(context.CrmState.activeTab, 'list');
 });
 
+test('each report filter has its own accessible name', t => {
+    const dom = new JSDOM(fs.readFileSync(path.join(root, 'reports.html'), 'utf8'));
+    t.after(() => dom.window.close());
+    const filters = [...dom.window.document.querySelectorAll('select[id$="Filter"]')];
+    assert.equal(filters.length, 6);
+    const names = filters.map(field => field.getAttribute('aria-label')?.trim());
+    assert.ok(names.every(Boolean));
+    assert.equal(new Set(names).size, names.length);
+});
+
 test('repeat sales failure is visible and retry loads the list again', async t => {
     const { dom, context } = harness(t);
     const pieces = [
@@ -163,6 +173,17 @@ test('repeat sales failure is visible and retry loads the list again', async t =
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(attempts, 2);
     assert.match(panel.textContent, /Fixture/);
+    const regular = panel.querySelector('[data-repeat-segment="regular"]');
+    regular.focus();
+    regular.click();
+    assert.equal(dom.window.document.activeElement, regular);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(dom.window.document.activeElement, regular);
+    assert.equal(regular.getAttribute('aria-selected'), 'true');
+    assert.equal(regular.querySelector('.repeat-sales-segment-count').textContent, '0');
+    regular.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    assert.equal(dom.window.document.activeElement.dataset.repeatSegment, 'lapsed');
+    await new Promise(resolve => setImmediate(resolve));
     assert.match(panel.querySelector('a.repeat-sales-write').getAttribute('href'), /^\/omni\?search=/);
 });
 

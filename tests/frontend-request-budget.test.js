@@ -265,6 +265,8 @@ test('sidebar shared GETs coalesce in flight, reuse a short fulfilled result, an
     const harness = loadSidebarHarness();
     const { api, requests } = harness;
 
+    vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', 'alerts.js'), 'utf8'), harness.dom.getInternalVMContext());
+    harness.dom.window.startAlertRuntime();
     await Promise.all([api.fetchLiveBadges(), api.fetchLiveBadges()]);
     await Promise.all([api.refreshTaskMiniWidget(), api.refreshTaskMiniWidget()]);
     await Promise.all([api.fetchBusinessLiveCounters(), api.fetchBusinessLiveCounters()]);
@@ -297,6 +299,32 @@ test('sidebar shared GETs coalesce in flight, reuse a short fulfilled result, an
     assert.equal(count('/api/tasks/my-cabinet'), 4, 'manual task refresh bypasses fulfilled TTL');
     assert.equal(count('/api/business/live-counters'), 4, 'manual counters refresh bypasses fulfilled TTL');
     harness.dom.window.close();
+});
+
+test('initial alert sharing keeps personal 403 fallback and skips stale session results', async t => {
+    const h = loadSidebarHarness();
+    t.after(() => h.dom.window.close());
+    const { window } = h.dom;
+    const seen = [];
+    window.addEventListener('crm:alerts-updated', e => seen.push(e.detail.alerts.map(a => a.id).join(',')));
+    vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', 'alerts.js'), 'utf8'), h.dom.getInternalVMContext());
+    window.fetch = async url => {
+        if (url.includes('/api/tasks/control-completions')) {
+            return { ok: true, json: async () => ({ alerts: [{ id: 'mine', type: 'control_completion' }] }) };
+        }
+        return { ok: false, status: 403 };
+    };
+    await window.loadAlertBell({ initial: true });
+    assert.deepEqual(seen, ['mine']);
+    window.fetch = async () => {
+        window.localStorage.setItem('pzp_auth_session_generation', 'session-42');
+        return { ok: true, json: async () => ({ alerts: [{ id: 'stale' }] }) };
+    };
+    await window.loadAlertBell({ initial: true });
+    assert.deepEqual(seen, ['mine']);
+    window.fetch = async () => ({ ok: true, json: async () => ({ alerts: [{ id: 'new' }] }) });
+    await window.loadAlertBell({ initial: true });
+    assert.deepEqual(seen, ['mine', 'new']);
 });
 
 test('sidebar defers overdue polls in a hidden tab and refreshes once when visible', async () => {

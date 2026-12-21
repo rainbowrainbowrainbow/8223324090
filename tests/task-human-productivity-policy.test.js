@@ -20,9 +20,11 @@ test('profile and dashboard productivity metrics use shared task KPI policy', ()
     assert.match(authRoute, /function profileTaskWorkloadDateSql[\s\S]*taskKpiWorkloadDateSql/);
     assert.doesNotMatch(authRoute, /FROM tasks WHERE \$\{ownerWhere\} AND status = 'done' AND completed_at IS NOT NULL/);
 
-    assert.match(dashboardRoute, /taskKpiEligibleSql/);
-    assert.match(dashboardRoute, /taskKpiCompletedSql/);
-    assert.match(dashboardRoute, /taskKpiCanonicalOverdueSql/);
+    // Check policy calls, since matching unused imports can mask a regression.
+    assert.match(dashboardRoute, /taskKpiActiveWorkSql\(alias\)/);
+    assert.match(dashboardRoute, /taskKpiWorkloadDateSql\(alias\)/);
+    assert.match(dashboardRoute, /taskKpiCanonicalOverdueSql\(alias\)/);
+    assert.match(read('services', 'dashboardSignals.js'), /taskKpiEligibleSql\(alias\)/);
     // task_health (metric_scope / automation_hygiene) is retired (dashboard D-05); signals reuse the canonical policy.
     assert.match(read('services', 'dashboardSignals.js'), /taskKpiCanonicalOverdueSql/);
     assert.match(read('services', 'dashboardSignals.js'), /'task_health'/);

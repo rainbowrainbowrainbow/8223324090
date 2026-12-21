@@ -162,7 +162,7 @@
     function _composerSaveThread() {
         if (_currentThreadId && _threadInput) {
             var saved = _composerStore.save(_composerThreadKey(_currentThreadId), { text: _threadInput.value });
-            if (saved && saved.adopted) _threadInput.value = saved.adopted.text;
+            if (saved && saved.adopted) { _threadInput.value = saved.adopted.text; _paintDraft(_threadInput); }
             _composerPaintConflict(_threadInput, _composerThreadKey(_currentThreadId), saved && saved.conflict);
         }
     }
@@ -225,7 +225,7 @@
     function _composerResolve(input, key, choice) {
         var isThread = input === _threadInput;
         var state = _composerStore.resolve(key, choice, isThread ? { text: input.value } : _composerLiveState());
-        if (isThread) input.value = state.text;
+        if (isThread) { input.value = state.text; _paintDraft(input); }
         else if (choice === 'other') _composerShowDraft(state);
         _composerPaintConflict(input, key, null);
         input.focus();
@@ -373,7 +373,7 @@
         _replyTo = null;
         _cancelReply();
         _selfDestructMode = null;
-        if (_threadInput) _threadInput.value = '';
+        if (_threadInput) { _threadInput.value = ''; _paintDraft(_threadInput); }
         _composerPaintConflict(input, '', null);
         _composerPaintConflict(_threadInput, '', null);
     }
@@ -570,6 +570,7 @@
             var style = document.documentElement.style;
             style.setProperty('--chat-sheet-' + sheet, 'url("' + image.src + '")');
             style.setProperty('--chat-ink-' + sheet, 'transparent');
+            style.setProperty('--chat-draft-' + sheet, 'visible');
         };
         image.onerror = function () { _emojiRequests.delete(sheet); };
         image.src = '/assets/chat-media/emoji/' + EMOJI_SHEETS[sheet][0] + '.webp';
@@ -597,6 +598,61 @@
 
     var _graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : null;
     var EMOJI_MARK = /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20E3]/u;
+
+    // The native textarea owns the text, selection, IME and caret. Mirror its
+    // line boxes, painting only loaded sprite cells above their Unicode glyphs.
+    const draftLayers = new WeakMap();
+    function _paintDraft(input) {
+        if (!input || !_graphemes || !input.parentElement || !window.ResizeObserver) return;
+        var layer = draftLayers.get(input);
+        if (!EMOJI_MARK.test(input.value) || input.value.length > MESSAGE_TEXT_MAX) {
+            if (layer) { layer.hidden = true; layer.replaceChildren(); }
+            return;
+        }
+        if (!layer) {
+            layer = document.createElement('div');
+            layer.className = 'chat-draft-art';
+            layer.setAttribute('aria-hidden', 'true');
+            input.parentElement.appendChild(layer);
+            draftLayers.set(input, layer);
+            var align = function () {
+                if (layer.hidden) return;
+                var css = window.getComputedStyle(input);
+                Object.assign(layer.style, {
+                    left: input.offsetLeft + input.clientLeft + 'px',
+                    top: input.offsetTop + input.clientTop + 'px',
+                    width: input.clientWidth + 'px', height: input.clientHeight + 'px',
+                    font: css.font, lineHeight: css.lineHeight, padding: css.padding,
+                    letterSpacing: css.letterSpacing, direction: css.direction,
+                    textAlign: css.textAlign, tabSize: css.tabSize
+                });
+                layer.scrollTop = input.scrollTop;
+            };
+            new ResizeObserver(align).observe(input);
+            input.addEventListener('scroll', align);
+            input.addEventListener('focus', align);
+            layer.alignDraft = align;
+        }
+        var content = document.createDocumentFragment();
+        var start = 0;
+        for (var part of _graphemes.segment(input.value)) {
+            var cell = _emojiCells.get(part.segment.replace(/\uFE0F/g, ''));
+            if (!cell) continue;
+            _loadEmojiSheet(cell.sheet);
+            content.append(input.value.slice(start, part.index));
+            var mark = document.createElement('span');
+            mark.textContent = part.segment;
+            mark.style.setProperty('--draft-sheet', 'var(--chat-sheet-' + cell.sheet + ')');
+            mark.style.setProperty('--draft-visible', 'var(--chat-draft-' + cell.sheet + ', hidden)');
+            mark.style.setProperty('--draft-x', cell.x * 20 + '%');
+            content.append(mark);
+            start = part.index + part.segment.length;
+        }
+        content.append(input.value.slice(start) + '\n');
+        layer.replaceChildren(content);
+        layer.hidden = false;
+        layer.alignDraft();
+    }
 
     function _isOnlyEmoji(text) {
         if (!_graphemes || !EMOJI_MARK.test(text)) return false;
@@ -3801,6 +3857,7 @@
         if (_threadInput) {
             var threadDraft = _composerStore.load(_composerThreadKey(messageId));
             _threadInput.value = threadDraft ? threadDraft.text : '';
+            _paintDraft(_threadInput);
             _composerPaintConflict(_threadInput, _composerThreadKey(messageId), threadDraft && threadDraft.conflict);
         }
 
@@ -3867,7 +3924,7 @@
         if (_threadPanel) _threadPanel.style.display = 'none';
         if (_threadLayout) _threadLayout.classList.remove('chat-thread-open');
         _currentThreadId = null;
-        if (_threadInput) _threadInput.value = '';
+        if (_threadInput) { _threadInput.value = ''; _paintDraft(_threadInput); }
         _composerPaintConflict(_threadInput, '', null);
     }
 
@@ -3890,7 +3947,7 @@
     if (_threadClose) _threadClose.addEventListener('click', _returnFromThread);
     if (_threadBack) _threadBack.addEventListener('click', _returnFromThread);
     if (_threadInput) {
-        _threadInput.addEventListener('input', function () { _composerSaveSoon(); });
+        _threadInput.addEventListener('input', function () { _paintDraft(this); _composerSaveSoon(); });
     }
 
     if (_threadSendBtn && _threadInput) {
@@ -3919,7 +3976,7 @@
             // The server has the reply: that thread's saved draft is done. The panel may show another
             // thread by now, so the field is only cleared for the same thread and unchanged text.
             _composerStore.clear(_composerThreadKey(threadId));
-            if (String(_currentThreadId) === String(threadId) && _threadInput.value.trim() === content) _threadInput.value = '';
+            if (String(_currentThreadId) === String(threadId) && _threadInput.value.trim() === content) { _threadInput.value = ''; _paintDraft(_threadInput); }
 
             // Add to thread panel
             if (String(_currentThreadId) === String(threadId)) _appendThreadMessage(reply);
@@ -9795,7 +9852,10 @@
         var wanted = textarea.scrollHeight + Math.max(0, borders);
         textarea.style.height = Math.min(wanted, 150) + 'px';
         textarea.style.overflowY = wanted > 150 ? 'auto' : 'hidden';
-        if (textarea.id === 'chatInput') _composerRefresh();
+        if (textarea.id === 'chatInput') {
+            _composerRefresh();
+            _paintDraft(textarea);
+        }
     }
 
     // ── Forwarded Badge (v33.5) ──────────────────────

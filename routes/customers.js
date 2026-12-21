@@ -1229,29 +1229,43 @@ router.get('/rfm', async (req, res) => {
     try {
         const businessContext = ensureBusinessContext(req, res);
         if (!businessContext) return;
-        let rows;
-        // v32.1: JOIN bookings for real totals
+        const page = parseCustomerListPage(req.query);
         const params = [];
-        const bookingAgg = scopedBookingAggregateSql(req.user, params, 'b', businessContext);
+        const asOf = customerMetricsDate();
+        const history = scopedBookingAggregateSql(req.user, params, 'b', businessContext, { asOf, rfmOnly: true });
         const contextSql = activeCustomerContextCondition(params, businessContext, 'c');
+        const detail = scopedBookingAggregateSql(req.user, params, 'b', businessContext, { asOf, customerAlias: 'c' });
+        // Score all active customers, including those with no history, but only
+        // hydrate the requested IDs. A metadata row survives even an empty page.
         const result = await pool.query(`
-            SELECT c.id, c.name, c.phone, c.instagram, c.child_name, c.business_context,
+            WITH cohort AS MATERIALIZED (
+                SELECT c.id, h.recency_days, h.rfm_frequency, h.rfm_monetary
+                FROM customers c
+                LEFT JOIN (${history.sql}) h ON h.customer_id = c.id
+                WHERE ${contextSql}
+            ), selected AS (
+                SELECT id, recency_days FROM cohort
+                ORDER BY recency_days ASC NULLS LAST, id
+                LIMIT $${params.push(page.limit)} OFFSET $${params.push(page.offset)}
+            ), requested AS (
+                SELECT id, recency_days, NULL::json AS cohort FROM selected
+                UNION ALL
+                SELECT NULL, NULL, COALESCE(json_agg(json_build_array(
+                    id, recency_days, rfm_frequency, rfm_monetary::text
+                )), '[]'::json) FROM cohort
+            )
+            SELECT r.cohort, c.id, c.name, c.phone, c.instagram, c.child_name, c.business_context,
                    ${customerMetricsProjectionSql()}, c.created_at, c.updated_at
-            FROM customers c
-            LEFT JOIN (${bookingAgg.sql}) b_agg ON b_agg.customer_id = c.id
-            WHERE ${contextSql}
-            ORDER BY b_agg.rfm_last_visit DESC NULLS LAST, c.id
+            FROM requested r
+            LEFT JOIN customers c ON c.id = r.id
+            LEFT JOIN LATERAL (${detail.sql}) b_agg ON TRUE
+            ORDER BY r.id IS NOT NULL, r.recency_days ASC NULLS LAST, r.id
         `, params);
-        rows = result.rows;
-
-        const customers = rows.map(row => {
-            const c = mapCustomerRow(row);
-            const recencyDays = row.recency_days == null ? null : Number(row.recency_days);
-            return { ...c, recencyDays, frequency: Number(row.rfm_frequency || 0), monetary: Number(row.rfm_monetary || 0),
-                rfmLastBookingDate: row.rfm_last_visit || null };
-        });
-
-        const withScores = calculateRFMScores(customers);
+        const [summary, ...rows] = result.rows;
+        const withScores = calculateRFMScores(summary.cohort.map(([id, recencyDays, frequency, monetary]) => ({
+            id, recencyDays, frequency: Number(frequency || 0), monetary: Number(monetary || 0)
+        })));
+        const byId = new Map(withScores.map(customer => [customer.id, customer]));
         const segments = { champions: 0, loyal: 0, potential: 0, atRisk: 0, lost: 0, noHistory: 0 };
         for (const c of withScores) {
             if (c.rfmSegment === 'champion') segments.champions++;
@@ -1263,9 +1277,10 @@ router.get('/rfm', async (req, res) => {
         }
 
         // C-20: scores and segment counts use the whole business; the list is paged.
-        const page = parseCustomerListPage(req.query);
         const payload = {
-            customers: withScores.slice(page.offset, page.offset + page.limit),
+            customers: rows.map(row => ({
+                ...mapCustomerRow(row), ...byId.get(row.id), rfmLastBookingDate: row.rfm_last_visit || null
+            })),
             total: withScores.length,
             limit: page.limit,
             offset: page.offset,
@@ -1288,7 +1303,7 @@ router.get('/repeat-sales', async (req, res) => {
         const businessContext = ensureBusinessContext(req, res);
         if (!businessContext) return;
         const params = [];
-        const bookingAgg = scopedBookingAggregateSql(req.user, params, 'b', businessContext);
+        const bookingAgg = scopedBookingAggregateSql(req.user, params, 'b', businessContext, { repeatSalesOnly: true });
         const contextSql = activeCustomerContextCondition(params, businessContext, 'c');
         const queries = buildRepeatSalesQueries({
             segment: req.query.segment,
@@ -1297,15 +1312,13 @@ router.get('/repeat-sales', async (req, res) => {
             contextSql,
             params
         });
-        const [countsResult, listResult] = await Promise.all([
-            pool.query(queries.counts.sql, queries.counts.params),
-            pool.query(queries.list.sql, queries.list.params)
-        ]);
-        const counts = mapRepeatSalesCounts(countsResult.rows[0]);
-        const customers = listResult.rows.map(mapRepeatSalesRow);
+        const result = await pool.query(queries.sql, queries.params);
+        const counts = mapRepeatSalesCounts(result.rows[0]);
+        const rows = result.rows.filter(row => row.id != null);
+        const customers = rows.map(mapRepeatSalesRow);
         let omniSummaries = new Map();
         try {
-            omniSummaries = await getCustomerOmniSummaries(listResult.rows, { pool });
+            omniSummaries = await getCustomerOmniSummaries(rows, { pool });
         } catch (err) {
             log.warn('Repeat sales Omni summaries unavailable', { error: err.message });
         }

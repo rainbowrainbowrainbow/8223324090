@@ -63,12 +63,12 @@ function buildCustomerSearchQuery({
         ? ' OR c.social_identities::text ILIKE $1'
         : '';
     const childrenSearch = ` OR ${customerChildrenSearchSql('$1', 'c')}`;
-    const contextSql = pushBusinessScopeCondition(params, businessContext, 'c');
+    const contextSql = pushBusinessScopeCondition(params, businessContext, 'c', { exposeColumn: true });
     const boundedLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
     const asOf = customerMetricsDate();
-    // Batch the matching IDs so broad queries can visit each booking heap page once.
+    // Choose the visit plan from the actual number of matches in the same snapshot.
     const visits = buildScopedBookingAggregateSql(user, params, 'b', businessContext, {
-        asOf, lastVisitOnly: true, customerIdArraySql: 'ARRAY(SELECT id FROM matched)'
+        asOf, lastVisitOnly: true, matchedCustomers: true
     });
     const bookingAgg = buildScopedBookingAggregateSql(user, params, 'b', businessContext, {
         asOf, customerAlias: 'c'
@@ -83,9 +83,13 @@ function buildCustomerSearchQuery({
                    AND c.archived_at IS NULL
                    AND (c.name ILIKE $1 OR c.phone ILIKE $1 OR c.instagram ILIKE $1 OR c.child_name ILIKE $1${childrenSearch}${phoneSearchSql}${instagramHandleSql}${socialIdentitySearch})
              ), visits AS MATERIALIZED (${visits.sql}), ranked AS MATERIALIZED (
-                 SELECT m.id, v.real_last_visit
-                 FROM matched m
-                 LEFT JOIN visits v ON v.customer_id = m.id
+                 SELECT v.id, v.real_last_visit
+                 FROM (
+                     SELECT m.id, history.real_last_visit
+                     FROM matched m
+                     LEFT JOIN visits history ON history.customer_id = m.id
+                     ORDER BY m.id
+                 ) v
                  ORDER BY v.real_last_visit DESC NULLS LAST
                  LIMIT ${boundedLimit}
              )

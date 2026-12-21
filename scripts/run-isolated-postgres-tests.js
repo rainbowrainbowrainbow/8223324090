@@ -1018,6 +1018,22 @@ async function runSuite(testDb, testFile, suiteMode) {
     if (primaryError) throw primaryError;
 }
 
+async function timeIsolatedSuite(testFile, run, write = line => process.stdout.write(line)) {
+    const start = performance.now();
+    let status = 'failed';
+    try {
+        const result = await run();
+        status = 'passed';
+        return result;
+    } finally {
+        try {
+            write(`[isolated-timing] ${testFile} ${status} ${Math.round(performance.now() - start)}ms\n`);
+        } catch {
+            // Optional diagnostics must not replace the suite result.
+        }
+    }
+}
+
 async function main() {
     const mode = String(process.argv[2] || '').toLowerCase();
     if (mode !== 'all' && !Object.prototype.hasOwnProperty.call(MODES, mode)) throw new Error(usage());
@@ -1094,7 +1110,11 @@ async function main() {
     try {
         for (const testFile of files) {
             process.stdout.write(`\n[isolated-db] Running ${testFile} against ${testDb.hostname}/${testDb.databaseName}\n`);
-            await runSuite(testDb, testFile, mode);
+            if (process.env.ISOLATED_TEST_TIMINGS === '1') {
+                await timeIsolatedSuite(testFile, () => runSuite(testDb, testFile, mode));
+            } else {
+                await runSuite(testDb, testFile, mode);
+            }
         }
     } finally {
         await databaseLock.release();
@@ -1109,6 +1129,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+    timeIsolatedSuite,
     acquireIsolatedDatabaseLock,
     assertLocalManualMoneyDatabase,
     assertExactCheckboxCardRecoveryState,

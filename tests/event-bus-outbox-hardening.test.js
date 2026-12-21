@@ -89,10 +89,31 @@ function releaseLocks(clientId) {
 }
 
 function createFakeClient(clientId) {
+    let aborted = false;
+    let savepoint = false;
     return {
         async query(sql, params = []) {
             const text = compact(sql);
             state.clientQueries.push({ clientId, text, params });
+
+            if (text === 'ROLLBACK TO SAVEPOINT outbox_row') {
+                assert.ok(savepoint);
+                aborted = false;
+                return;
+            }
+            if (aborted && text !== 'ROLLBACK') {
+                throw new Error('current transaction is aborted');
+            }
+            if (text === 'SAVEPOINT outbox_row') {
+                assert.equal(savepoint, false);
+                savepoint = true;
+                return;
+            }
+            if (text === 'RELEASE SAVEPOINT outbox_row') {
+                assert.ok(savepoint);
+                savepoint = false;
+                return;
+            }
 
             if (text === 'BEGIN') {
                 state.operations.push({ type: 'BEGIN', clientId });
@@ -145,6 +166,7 @@ function createFakeClient(clientId) {
                 state.operations.push({ type: 'insertEventQueue', clientId, idempotencyKey });
 
                 if (state.failInsertKeys.has(idempotencyKey)) {
+                    aborted = true;
                     throw new Error(`dispatch failed for ${idempotencyKey}`);
                 }
 

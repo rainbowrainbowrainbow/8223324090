@@ -2093,11 +2093,61 @@ function confirmModal(message, options = {}) {
     });
 }
 
-/**
- * promptModal — заміна native prompt().
- * Returns Promise<string|null> (null = cancelled).
- * Usage: const val = await promptModal('Назва:', { defaultValue: 'hello', placeholder: 'Введіть...' });
- */
+// Use native focus containment and restore the invoking control on close.
+function chooseLeadBookingAction(title, actions) {
+    return new Promise(resolve => {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'confirm-dialog';
+        dialog.setAttribute('aria-label', title);
+        dialog.style.cssText = 'margin:auto;max-width:min(26rem,92vw);max-height:85dvh;overflow:auto;border:none;color:var(--text);background:var(--surface,#fff)';
+        const heading = document.createElement('h3');
+        heading.textContent = title;
+        dialog.append(heading);
+        for (const [value, label] of [...actions, ['', 'Повернутись']]) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'confirm-btn ' + (value ? 'confirm-ok' : 'confirm-cancel');
+            button.style.cssText = 'display:block;width:100%;margin-top:12px;white-space:normal;overflow-wrap:anywhere;min-height:44px;background:var(--surface,#fff);color:var(--text,#202338);border:1px solid currentColor';
+            button.textContent = label;
+            button.addEventListener('click', () => dialog.close(String(value)));
+            dialog.append(button);
+        }
+        dialog.addEventListener('keydown', event => {
+            if (event.key === 'Escape') event.stopPropagation();
+            if (event.key !== 'Tab') return;
+            const buttons = dialog.querySelectorAll('button');
+            const first = buttons[0];
+            const last = buttons[buttons.length - 1];
+            if (document.activeElement === (event.shiftKey ? first : last)) {
+                event.preventDefault();
+                (event.shiftKey ? last : first).focus();
+            }
+        });
+        dialog.addEventListener('close', () => {
+            dialog.remove();
+            resolve(dialog.returnValue || null);
+        }, { once: true });
+        document.body.append(dialog);
+        dialog.showModal();
+    });
+}
+
+async function chooseLeadBookingCustomer(choices) {
+    const linked = choices.filter(c => c.linked);
+    if (linked.length === 1) return linked[0];
+    if (!choices.length) return { id: null };
+    const available = linked.length ? linked : choices;
+    const options = available.map(c => {
+        const match = [c.phone_match && 'телефон', c.instagram_match && 'Instagram'].filter(Boolean).join(', ');
+        return [c.id, '#' + c.id + ' · ' + c.name + (match ? ' · ' + match : '')];
+    });
+    if (!linked.length) options.push(['new', 'Створити нового клієнта']);
+    const selected = await chooseLeadBookingAction('Оберіть клієнта', options);
+    if (selected === 'new') return { id: null };
+    return available.find(c => String(c.id) === selected) || null;
+}
+
+/** Prompt for a string, or return null on cancellation. */
 function promptModal(message, options = {}) {
     return new Promise((resolve) => {
         const { defaultValue = '', placeholder = '', okText = 'OK', cancelText = 'Скасувати', type = 'warning', inputType = 'text' } = options;

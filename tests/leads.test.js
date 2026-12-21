@@ -106,12 +106,19 @@ describe('Leads', () => {
     it('PATCH /api/leads/:id — update lead', async () => {
         assert.ok(createdLeadId, 'Need created lead id');
         const res = await authRequest('PATCH', `/api/leads/${createdLeadId}`, {
-            status: 'contacted',
+            pipeline_stage: 'contacted',
             notes: 'Updated via smoke test'
         });
         assert.equal(res.status, 200);
         assert.ok(res.data.success, 'Should return success');
         assert.ok(res.data.lead, 'Should return updated lead');
+        assert.equal(res.data.lead.pipeline_stage, 'contacted');
+        assert.equal(res.data.lead.status, 'contact');
+    });
+
+    it('PATCH rejects a pipeline stage sent as an aggregate status', async () => {
+        const res = await authRequest('PATCH', '/api/leads/' + createdLeadId, { status: 'contacted' });
+        assert.equal(res.status, 400);
     });
 
     it('PATCH /api/leads/:id — update client_name', async () => {
@@ -125,9 +132,9 @@ describe('Leads', () => {
 
     it('PATCH /api/leads/99999 — non-existent lead', async () => {
         const res = await authRequest('PATCH', '/api/leads/99999', {
-            status: 'contacted'
+            pipeline_stage: 'contacted'
         });
-        assert.ok([404, 500].includes(res.status), `Expected 404/500, got ${res.status}`);
+        assert.equal(res.status, 404);
     });
 
     // ==========================================

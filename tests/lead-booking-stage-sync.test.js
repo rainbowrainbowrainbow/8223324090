@@ -35,20 +35,20 @@ function sliceSource(source, start, end) {
 describe('planLeadStageForBooking rules', () => {
     const plan = (leadStage, booking) => planLeadStageForBooking({ leadStage, booking, today: TODAY });
 
-    it('confirmed future booking moves a sales lead to deposit_received', () => {
-        for (const stage of ['new', 'contacted', 'info_sent', 'deal', 'waiting']) {
-            assert.deepEqual(plan(stage, { status: 'confirmed', date: '2026-12-20' }),
-                { targetStage: 'deposit_received', rule: RULES.BOOKING_CONFIRMED, clearBooking: false }, stage);
+    it('uses only a positive partial balance for the deposit stage, including after refunds', () => {
+        for (const status of ['confirmed', 'preliminary']) {
+            const booking = { status, date: '2026-12-20', price: 1200 };
+            for (const stage of ['new', 'contacted', 'info_sent', 'deal', 'deposit_received']) {
+                assert.equal(plan(stage, booking).targetStage, 'waiting');
+            }
+            assert.equal(plan('waiting', booking), null);
+            assert.equal(plan('waiting', { ...booking, collected_minor: 15000 }).targetStage, 'deposit_received');
+            assert.equal(plan('deposit_received', { ...booking, collected_minor: 15000 }), null);
+            assert.equal(plan('deposit_received', { ...booking, collected_minor: 120000 }).targetStage, 'waiting');
+            assert.equal(plan('deposit_received', { ...booking, collected_minor: 0 }).targetStage, 'waiting');
         }
-        assert.equal(plan('deposit_received', { status: 'confirmed', date: '2026-12-20' }), null);
-        // Empty status is the legacy "confirmed" default.
-        assert.equal(plan('deal', { status: '', date: TODAY }).targetStage, 'deposit_received');
-    });
-
-    it('preliminary future booking moves a sales lead to waiting and never demotes deposit', () => {
-        assert.equal(plan('deal', { status: 'preliminary', date: '2026-12-20' }).targetStage, 'waiting');
-        assert.equal(plan('deposit_received', { status: 'preliminary', date: '2026-12-20' }), null);
-        assert.equal(plan('deal', { status: 'preliminary', date: '2026-12-01' }), null, 'past unconfirmed booking is not held');
+        assert.equal(plan('deal', { status: '', date: TODAY }).targetStage, 'waiting');
+        assert.equal(plan('deal', { status: 'preliminary', date: '2026-12-01' }), null);
     });
 
     it('confirmed booking with a past date moves the lead to completed', () => {
@@ -56,7 +56,7 @@ describe('planLeadStageForBooking rules', () => {
             assert.deepEqual(plan(stage, { status: 'confirmed', date: '2026-12-15' }),
                 { targetStage: 'completed', rule: RULES.EVENT_PASSED, clearBooking: false }, stage);
         }
-        assert.equal(plan('deposit_received', { status: 'confirmed', date: TODAY }), null, 'event day is not past yet');
+        assert.equal(plan('deposit_received', { status: 'confirmed', date: TODAY, price: 1000, collected_minor: 5000 }), null, 'event day is not past yet');
     });
 
     it('cancelled booking returns a booked lead to deal; pre-booking leads stay', () => {
@@ -98,7 +98,8 @@ function stageSyncClient({ leads, booking, leadRows = {} }) {
             if (/^SELECT id, pipeline_stage FROM leads WHERE booking_id = \$1/.test(text)) {
                 return { rows: leads, rowCount: leads.length };
             }
-            if (/^SELECT id, status, date FROM bookings WHERE id = \$1/.test(text)) {
+            if (text.includes('FROM lead_interactions i JOIN bookings b')) return { rows: [] };
+            if (text.startsWith('SELECT b.id, b.status, b.date, b.price,') && text.includes('FROM bookings b WHERE b.id = $1')) {
                 return { rows: booking ? [booking] : [], rowCount: booking ? 1 : 0 };
             }
             if (/^SELECT \* FROM leads WHERE id = \$1/.test(text)) {
@@ -279,9 +280,9 @@ describe('scripts/lead-stage-sync.js dry-run', () => {
     const rows = [
         { lead_id: 1, pipeline_stage: 'deal', booking_id: 'BK-1', booking_found: true, booking_status: 'confirmed', booking_date: '2026-12-01' },
         { lead_id: 2, pipeline_stage: 'deposit_received', booking_id: 'BK-2', booking_found: true, booking_status: 'cancelled', booking_date: '2026-12-20' },
-        { lead_id: 3, pipeline_stage: 'deposit_received', booking_id: 'BK-3', booking_found: true, booking_status: 'confirmed', booking_date: '2026-12-24' },
+        { lead_id: 3, price: 1200, collected_minor: 10000, pipeline_stage: 'deposit_received', booking_id: 'BK-3', booking_found: true, booking_status: 'confirmed', booking_date: '2026-12-24' },
         { lead_id: 4, pipeline_stage: 'waiting', booking_id: 'BK-4', booking_found: false, booking_status: null, booking_date: null },
-        { lead_id: 5, pipeline_stage: 'deal', booking_id: 'BK-5', booking_found: true, booking_status: 'confirmed', booking_date: '2026-12-30' }
+        { lead_id: 5, price: 1200, collected_minor: 10000, pipeline_stage: 'deal', booking_id: 'BK-5', booking_found: true, booking_status: 'confirmed', booking_date: '2026-12-30' }
     ];
 
     it('plans moves with counts per transition', () => {
@@ -421,7 +422,7 @@ describe('booking routes wire the lead rules (X-03, X-07)', () => {
         assert.equal(lookup.params[2], '+380990000001');
         const insert = queries.find(q => q.text.startsWith('INSERT INTO leads'));
         assert.equal(insert.params[1], 'Картка Тест');
-        assert.equal(insert.params[14], 'deposit_received');
+        assert.equal(insert.params[14], 'waiting');
     });
 
     it('ensureLeadForBooking reuses the customer’s open lead through lead_customer_links', () => {
@@ -469,10 +470,10 @@ describe('archived leads stay out of booking automation (X-11 + X-03/X-07)', () 
         assert.ok(!queries.some(q => /^(UPDATE|INSERT)/.test(q.text)));
     });
 
-    it('the booking route saves the booking without the link when the lead is archived', () => {
+    it('the booking route stops an explicit handoff when the lead is archived', () => {
         const source = read('routes/bookings.js');
         const handoff = sliceSource(source, 'async function syncBookingLeadHandoff(', 'async function syncBookingLeadStagesAfterChange(');
-        assert.match(handoff, /attached\.reason === 'lead_archived'[\s\S]*?return attached;/);
+        assert.match(handoff, /attached\.reason === 'lead_archived'[\s\S]*?leadWriteConflict\('lead_archived'/);
     });
 
     it('ensureLeadForBooking, the drawer lead context and the dry-run script skip archived leads', () => {

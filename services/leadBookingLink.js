@@ -79,8 +79,8 @@ async function attachLeadBookingLink(client, { leadId, bookingId, customerId, bu
   let customerLinked = false;
   const numericCustomerId = positiveRecordId(customerId);
   if (customerId !== undefined && customerId !== null) {
-    customerLinked = await linkCustomerToLead(client, { leadId: parsedLeadId, customerId,
-      businessContext: context, source: 'booking_attach', customerSource: 'lead' });
+    customerLinked = await upsertLeadCustomerLink(client, { leadId: parsedLeadId, customerId,
+      businessContext: context, source: 'booking_attach' });
   }
 
   return {
@@ -189,9 +189,8 @@ function bookingLeadStage(booking) {
     50
   );
   if (sourceChannel === 'maysternya_bot') return 'new';
-  return String(booking?.status || '').toLowerCase() === 'preliminary'
-    ? 'waiting'
-    : 'deposit_received';
+  // Confirmation is not evidence of a payment.
+  return 'waiting';
 }
 
 function bookingLeadStatus(stage) {

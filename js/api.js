@@ -1649,11 +1649,7 @@ function crmBusinessHasLeadBookingHandoff(url) {
     const params = url?.searchParams;
     if (!params) return false;
     const hasLead = Boolean(params.get('leadId') || params.get('lead'));
-    if (!hasLead) return false;
-    return params.get('convert') === 'booking'
-        || params.get('open') === 'booking'
-        || params.has('bookingMode')
-        || params.has('eventDate');
+    return hasLead;
 }
 
 function crmBusinessHasTimelineViewHandoff(url, context) {
@@ -6071,6 +6067,36 @@ async function apiGetCustomer(id) {
         return null;
     }
 }
+async function apiRestoreBookingLead(id) {
+    const path = API_BASE + '/leads/' + encodeURIComponent(id) + '/restore';
+    const response = await apiFetchWithAuthRetry(window.TimelineBusinessContext?.appendApiContext?.(path) || path, {
+        method: 'POST', headers: getAuthHeaders()
+    });
+    return response?.ok && (await response.json()).success;
+}
+
+async function apiCheckLeadBookingResult(id, requestId) {
+    const path = API_BASE + '/leads/' + encodeURIComponent(id) + '/workspace?bookingResult=1';
+    const response = await apiFetchWithAuthRetry(window.TimelineBusinessContext?.appendApiContext?.(path) || path, {
+        headers: { ...getAuthHeaders(false), 'X-Lead-Request-Id': requestId },
+        cache: 'no-store'
+    });
+    if (!response?.ok) return null;
+    return (await response.json()).bookingId || null;
+}
+
+async function apiGetLeadBookingHandoff(id) {
+    const path = API_BASE + '/leads/' + encodeURIComponent(id) + '/workspace?handoff=1';
+    const [compact, response] = await Promise.all([
+        apiGetLeadBookingContext(id),
+        apiFetchWithAuthRetry(window.TimelineBusinessContext?.appendApiContext?.(path) || path, { headers: getAuthHeaders(false) })
+    ]);
+    if (!compact || !response?.ok) return null;
+    const { leadContext } = await response.json();
+    if (!leadContext || leadContext.leadId !== compact.leadId) return null;
+    return { ...compact, ...leadContext };
+}
+
 async function apiGetLeadBookingContext(id) {
     try {
         let url = `${API_BASE}/leads/${encodeURIComponent(id)}/booking-context`;

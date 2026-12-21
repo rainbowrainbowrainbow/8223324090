@@ -125,7 +125,7 @@ async function setupReportsDom(setupOptions = {}) {
                 ]
             });
         }
-        if (target.startsWith('/api/reports/summary')) return jsonResponse({ today: { income: 0, expense: 0, newReports: 0 }, statuses: { new: 0 } });
+        if (target.startsWith('/api/reports/summary')) return jsonResponse(setupOptions.summary ?? { today: { income: 0, expense: 0, newReports: 0 }, statuses: { new: 0 } });
         if (target.startsWith('/api/reports/accountants')) return jsonResponse([]);
         if (target.startsWith('/api/reports/hashtags')) {
             return jsonResponse([
@@ -215,6 +215,16 @@ async function setupReportsDom(setupOptions = {}) {
     await waitFor(() => window.document.querySelectorAll('.rpt-sheet-input').length > 0, 'reports workspace init');
     return { window, requests };
 }
+
+test('reports preserve zero pending today when the selected period has older pending items', async () => {
+    const { window } = await setupReportsDom({ summary: { today: { newReports: 0, income: 123 }, statuses: { new: 9 } } });
+    try {
+        await waitFor(() => window.document.getElementById('sumIncome').textContent.includes('123'), 'render daily amounts');
+        assert.equal(window.document.getElementById('sumPending').textContent, '0');
+    } finally {
+        window.close();
+    }
+});
 
 test('reports permission denial preserves the session and uses the shared authenticated request path', async () => {
     const { window, requests } = await setupReportsDom({ deniedSummary: true, useSharedAuth: true });

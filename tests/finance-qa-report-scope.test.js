@@ -18,6 +18,7 @@ function routeFixture(name, client) {
     const queries = [];
     const pool = { async query(sql, params) {
         queries.push(sql);
+        if (name === 'reports') return client.query(sql, params);
         if (/FROM bookings\s+b\b/i.test(sql)) return client.query(sql, params);
         return { rows: [{ count: 0, total: 0 }], rowCount: 1 };
     } };
@@ -74,6 +75,29 @@ test('money and KPI route aggregates exclude durable finance QA ownership in eve
                 (1,'booking','qa-active','active'),(2,'booking','qa-expired','active'),(3,'booking','qa-cleaned','cleaned');
             INSERT INTO trusted_qa_runs VALUES
                 (1,'active',NOW()+INTERVAL '15 minutes'),(2,'active',NOW()-INTERVAL '1 hour'),(3,'cleaned',NOW()-INTERVAL '1 day');`);
+
+        await t.test('daily pending reports exclude closed, rejected, inactive and foreign rows without filtering amounts', async () => {
+            await client.query(`CREATE TEMP TABLE reports (
+                type text, status text, category text, created_at timestamp, amount numeric,
+                hashtag_active boolean, business_context text
+            )`);
+            const day = new Date().toISOString().slice(0, 10);
+            await client.query(`INSERT INTO reports VALUES
+                ('income','done',NULL,$1,100,true,'event_genix'),
+                ('expense','rejected',NULL,$1,15,true,'event_genix'),
+                ('income','new',NULL,$1,10,false,'event_genix'),
+                ('income','new',NULL,$1,50,true,'dar')`, [day]);
+            const route = routeFixture('reports', client);
+            const getToday = async () => (await route.get('/summary', {}, { dateFrom: day, dateTo: day })).today;
+            const closed = await getToday();
+            assert.equal(closed.newReports, 0);
+            assert.equal(closed.income, 100);
+            assert.equal(closed.expense, 15);
+            await client.query("INSERT INTO reports VALUES ('expense','new',NULL,$1,8,true,'event_genix')", [day]);
+            const mixed = await getToday();
+            assert.equal(mixed.newReports, 1);
+            assert.equal(mixed.expense, 23);
+        });
 
         await t.test('dashboard money widget and count share the same exclusion', async () => {
             const route = routeFixture('dashboard', client);

@@ -1051,7 +1051,7 @@ router.get('/summary', async (req, res) => {
         const todayResult = await pool.query(`
             SELECT
                 type,
-                COUNT(*) as count,
+                COUNT(*) FILTER (WHERE status = 'new') as count,
                 COALESCE(SUM(amount), 0) as total
             FROM reports
             WHERE created_at::date = $1::date

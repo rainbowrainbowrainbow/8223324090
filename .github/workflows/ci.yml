@@ -445,6 +445,8 @@ jobs:
 
   hr-payroll-postgres:
     name: HR and payroll PostgreSQL integration
+    env:
+      ISOLATED_TEST_TIMINGS: "1"
     if: ${{ github.ref == 'refs/heads/codex/eventgenix-production' || contains(github.ref_name, 'release') || contains(github.event.head_commit.message, '[full-ci]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -761,15 +763,36 @@ jobs:
             sudo sed -Ei "s|$regional_archive|\1archive.ubuntu.com/ubuntu|g" "$source_file"
           done
           ! grep -Eq "$regional_archive" "${source_files[@]}"
+      - name: Resolve WebKit pilot version
+        if: matrix.engine == 'webkit'
+        id: pw
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "image=${ImageOS:?}" >> "$GITHUB_OUTPUT"
+          version=$(npm exec --yes --package=playwright -c "playwright --version")
+          [[ "$version" =~ ^Version[[:space:]]([0-9]+[.][0-9]+[.][0-9]+)$ ]]
+          echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+      - name: Cache WebKit binaries for matching Ubuntu and Playwright
+        if: matrix.engine == 'webkit'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: webkit-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.pw.outputs.image }}-${{ steps.pw.outputs.version }}
+      - name: Install and verify WebKit with system dependencies
+        if: matrix.engine == 'webkit'
+        run: npm exec --yes --package=playwright@${{ steps.pw.outputs.version }} -c "playwright install --with-deps webkit"
       - name: Install required browser through existing ephemeral Playwright pattern
+        if: matrix.engine != 'webkit'
         run: npm exec --yes --package=playwright -c "playwright install --with-deps ${{ matrix.engine }}"
       - name: Run serial source-bound actual-app education shard
+        id: run_education
         env:
           TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/eventgenix_education_ready_fixture_test
           TEST_DATABASE_RESET_CONFIRM: RESET_DISPOSABLE_TEST_DATABASE
-        run: npm exec --yes --package=playwright -c "node scripts/run-education-ci-shard.js ${{ matrix.shard }}"
+        run: npm exec --yes --package=playwright${{ matrix.engine == 'webkit' && format('@{0}', steps.pw.outputs.version) || '' }} -c "node scripts/run-education-ci-shard.js ${{ matrix.shard }}"
       - name: Preserve exact attempt evidence even on failure
-        if: always()
+        if: always() && (steps.run_education.outcome == 'success' || steps.run_education.outcome == 'failure')
         uses: actions/upload-artifact@v7
         with:
           retention-days: 14

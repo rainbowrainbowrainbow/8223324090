@@ -89,11 +89,13 @@ function _replaceAlertsData(alerts) {
 }
 
 // ─── Badge update ───────────────────────────────
-async function loadAlertBell() {
+async function loadAlertBell({ initial = false } = {}) {
     if (typeof window.isAuthenticatedRuntimeReady !== 'function' || !window.isAuthenticatedRuntimeReady()) return;
     const scopeVersion = _alertScopeVersion;
     try {
-        const data = await _loadAlertResponse();
+        // Share only startup reads. Refreshes and failed reads keep the personal fallback.
+        const shared = initial && typeof Sidebar !== 'undefined' ? await Sidebar.initialAlertData?.() : null;
+        const data = shared ?? await _loadAlertResponse();
         if (scopeVersion !== _alertScopeVersion) return;
         _applyAlertResponse(data);
     } catch { /* silent */ }
@@ -576,7 +578,7 @@ function startAlertRuntime() {
 
     _alertRuntimeStarted = true;
     _ensureAlertElements();
-    void loadAlertBell();
+    void loadAlertBell({ initial: true });
     const refreshVisibleAlerts = () => {
         if (document.hidden) return;
         if (document.getElementById('alertsPanel')?.classList.contains('open')) void _renderPanel();

@@ -5216,6 +5216,12 @@ const Sidebar = (() => {
         checkPageAccess,
         toggleGroup,
         openAlerts,
+        async initialAlertData() {
+            const scope = _sidebarRequestScopeKey('alerts');
+            const data = await _fetchSidebarAlerts(_sidebarAuthHeaders());
+            if (scope !== _sidebarRequestScopeKey('alerts')) throw new Error('Alert scope changed');
+            return data;
+        },
         refreshTaskMiniWidget: _refreshTaskMiniWidget,
         initUserCard,
         pendingBusinessProfile: () => _state.businessProfileHydrationPromise,

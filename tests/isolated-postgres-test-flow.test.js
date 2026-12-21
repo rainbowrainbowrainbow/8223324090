@@ -11,6 +11,7 @@ const {
     assertSafeIsolatedTestUrl
 } = require('../scripts/test-db-safety');
 const {
+    timeIsolatedSuite,
     acquireIsolatedDatabaseLock,
     assertLocalManualMoneyDatabase,
     assertNoPreservedCheckboxMutationState
@@ -507,5 +508,24 @@ describe('isolated PostgreSQL test flow safety', () => {
         assert.match(migrationRunner, /ALTER TABLE IF EXISTS leads/);
         assert.match(migrationRunner, /runMigrationPreflight\(client, version\)/);
         assert.doesNotMatch(migrationRunner, /Data migration .* failed .* Server continues/);
+    });
+});
+
+describe('opt-in isolated suite timings', () => {
+    it('retains the result and emits only the relative test path, status and elapsed time', async () => {
+        const lines = [];
+        const result = await timeIsolatedSuite('tests/fixture.js', async () => 42, line => lines.push(line));
+        assert.equal(result, 42);
+        assert.equal(lines.length, 1);
+        assert.match(lines[0], /^\[isolated-timing\] tests\/fixture\.js passed \d+ms\n$/);
+    });
+
+    it('keeps the original failure and does not log its contents', async () => {
+        const failure = new Error('fixture message');
+        const lines = [];
+        await assert.rejects(timeIsolatedSuite('tests/fixture.js', async () => { throw failure; },
+            line => lines.push(line)), err => err === failure);
+        assert.equal(lines.length, 1);
+        assert.match(lines[0], /^\[isolated-timing\] tests\/fixture\.js failed \d+ms\n$/);
     });
 });

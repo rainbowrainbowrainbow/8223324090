@@ -66,7 +66,16 @@ test('customer and lead domains enforce business membership and related-record o
             CREATE TABLE bookings (id TEXT PRIMARY KEY, business_context TEXT NOT NULL, customer_id INT REFERENCES customers(id),
                 date DATE, time TEXT, status TEXT DEFAULT 'confirmed', price INT, program_name TEXT, program_code TEXT,
                 label TEXT, room TEXT, linked_to TEXT, category TEXT, duration INT, banquet_guests INT, banquet_adults INT,
-                banquet_tables INT, banquet_menu JSONB);
+                banquet_tables INT, banquet_menu JSONB, payment_status TEXT, paid_amount NUMERIC);
+            -- The workspace reads these projections even when the booking list is empty.
+            CREATE TABLE finance_manual_booking_scopes (booking_id TEXT, business_context TEXT);
+            CREATE TABLE finance_manual_operations (id BIGINT, business_context TEXT, booking_id TEXT);
+            CREATE TABLE finance_manual_legs (operation_id BIGINT, business_context TEXT, amount_minor BIGINT);
+            CREATE TABLE payment_orders (id BIGINT, source_type TEXT, source_id TEXT, currency TEXT,
+                business_context TEXT, source_snapshot JSONB, payment_status TEXT, total_amount_minor BIGINT);
+            CREATE TABLE payment_refunds (payment_order_id BIGINT, amount_minor BIGINT, money_refund_status TEXT);
+            CREATE TABLE banquet_deposits (id BIGINT, primary_booking_id TEXT, business_context TEXT,
+                status TEXT, paid_amount NUMERIC, amount NUMERIC, updated_at TIMESTAMPTZ);
             CREATE TABLE leads (id SERIAL PRIMARY KEY, business_context TEXT NOT NULL DEFAULT 'event_genix',
                 client_name TEXT, phone TEXT, telegram_id TEXT, instagram TEXT, source TEXT, source_channel TEXT, raw_payload JSONB,
                 program_id TEXT, booking_id TEXT REFERENCES bookings(id), event_date DATE, children_count INT, child_age INT,

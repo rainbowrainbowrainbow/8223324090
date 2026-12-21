@@ -57,6 +57,8 @@ test('lead handoff against a disposable CRM', { skip: !enabled, timeout: 240000 
     await t.test('EG-L65/L67/L69 opening, escape and a fresh calendar slot', async () => {
         const id = await lead('Open', { phone: '+380000000001' });
         const browser = await require('playwright').chromium.launch();
+        // Wait for the controls below, not unrelated page assets on slower test hosts.
+        const navigation = { waitUntil: 'domcontentloaded', timeout: 60000 };
         try {
             for (const width of [1440, 390]) {
                 const page = await browser.newPage({ viewport: { width, height: 900 }, serviceWorkers: 'block' });
@@ -65,11 +67,11 @@ test('lead handoff against a disposable CRM', { skip: !enabled, timeout: 240000 
                     localStorage.setItem('pzp_token', session.token);
                     localStorage.setItem('pzp_current_user', JSON.stringify(session.user));
                 }, login);
-                await page.goto(base + '/leads');
+                await page.goto(base + '/leads', navigation);
                 if (width === 390) await page.locator('[data-lead-open="' + id + '"]:visible').first().click();
                 await page.locator('[data-booking-lead-id="' + id + '"]:visible').first().click();
                 await page.locator('[data-lead-booking-conversion-option]').first().click();
-                await page.waitForURL(url => url.searchParams.has('leadId'));
+                await page.waitForURL(url => url.searchParams.has('leadId'), navigation);
                 await page.waitForFunction(() => typeof BookingDrawerState !== 'undefined' && BookingDrawerState.leadHandoffContext?.leadId);
                 await page.locator('#bookingPanel:visible').waitFor();
                 if (process.env.LEAD_BOOKING_EVIDENCE_DIR) {
@@ -84,7 +86,7 @@ test('lead handoff against a disposable CRM', { skip: !enabled, timeout: 240000 
                 await page.locator('#bookingPanel:visible').waitFor();
                 await page.keyboard.press('Escape');
                 await page.locator('#bookingPanel').waitFor({ state: 'hidden' });
-                await page.goto(base + '/?leadId=' + id + '&customerName=IgnoreMe');
+                await page.goto(base + '/?leadId=' + id + '&customerName=IgnoreMe', navigation);
                 await page.getByRole('button', { name: 'Бронь з їжею та кімнатою' }).click();
                 await page.locator('#bookingPanel:visible').waitFor();
                 assert.equal(await page.evaluate(() => timelineCurrentView()), 'rooms');
@@ -98,7 +100,7 @@ test('lead handoff against a disposable CRM', { skip: !enabled, timeout: 240000 
                     const cards = await query("INSERT INTO customers(name,instagram,business_context) VALUES ('QA One',$1,'event_genix'),('QA Two',$1,'event_genix') RETURNING id, updated_at", [handle]);
                     const choiceId = await lead('Multiple', { instagram: handle });
                     const open = async () => {
-                        await page.goto(base + '/?leadId=' + choiceId);
+                        await page.goto(base + '/?leadId=' + choiceId, navigation);
                         await page.getByRole('button', { name: 'Бронь з активністю' }).click();
                         await page.getByRole('dialog', { name: 'Оберіть клієнта' }).waitFor();
                     };

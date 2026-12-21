@@ -35,13 +35,12 @@ function bookingHandoff({ attached, failure, automatic = false } = {}) {
 for (const code of ['lead_reference_unavailable', 'lead_parent_update_failed', 'customer_parent_update_failed',
     'invalid_lead_reference', 'business_context_invalid', 'lead_transaction_required', 'lead_savepoint_cleanup_failed',
     'lead_transaction_conflict']) {
-    test(`booking caller propagates ${code} after rolling back its optional savepoint`, async () => {
+    test(`booking caller propagates ${code} to the enclosing transaction for an explicit lead`, async () => {
         const failure = Object.assign(new Error('Fixture integrity failure'), { code, statusCode: 409 });
         const fixture = bookingHandoff({ failure });
         await assert.rejects(fixture.context.syncBookingLeadHandoff(fixture.client,
             { id: 'fixture-booking', leadId: 101 }, 10, 'dar'), error => error === failure);
-        assert.deepEqual(fixture.calls, ['SAVEPOINT booking_optional_step',
-            'ROLLBACK TO SAVEPOINT booking_optional_step', 'RELEASE SAVEPOINT booking_optional_step']);
+        assert.deepEqual(fixture.calls, [], 'explicit links must not be downgraded to an optional step');
     });
 }
 

@@ -4797,7 +4797,7 @@ test('booking workspace exposes adaptive event toggle, client, lead, kitchen, su
     assert.match(bookingJs, /function handleBookingLeadHandoffCreated/);
     assert.match(bookingJs, /AppState\.leadConversionContext =/);
     assert.match(bookingJs, /BookingDrawerState\.leadHandoffContext =/);
-    assert.match(bookingJs, /obj\.leadId = AppState\.leadConversionContext\.leadId/);
+    assert.match(bookingJs, /obj\.leadId = leadSession\.leadId[\s\S]*?obj\.leadRequestId = leadSession\.leadRequestId/);
     assert.match(bookingDrawerStateJs, /leadHandoffContext: null/);
     assert.match(bookingJs, /role="button" tabindex="0"/);
 
@@ -5093,7 +5093,7 @@ test('booking create flow bridges room-source kitchen without an existing banque
     assert.match(bookingJs, /sourceBookingId: createPath\.sourceBookingId/);
     assert.match(bookingJs, /const createPath = resolveBookingCreatePath\(\{[\s\S]*activityFirstKitchenBridge,[\s\S]*kitchenFirstActivityBridge[\s\S]*\}, BookingDrawerState\)/);
     assert.match(bookingJs, /if \(createPath\.blocked\)[\s\S]*showNotification\(createPath\.error/);
-    assert.match(bookingJs, /if \(createResult && createResult\.success === false\) \{\s*if \(handleBookingOutsideWorkingHoursSaveError\(createResult\)\)[\s\S]*?if \(createResult\.conflictBookingId\) revealHiddenBooking\(createResult\.conflictBookingId\);/);
+    assert.match(bookingJs, /if \(createResult && createResult\.success === false\) \{[\s\S]*?handleLeadBookingConflict\(createResult, leadSession\)[\s\S]*?if \(handleBookingOutsideWorkingHoursSaveError\(createResult\)\)[\s\S]*?if \(createResult\.conflictBookingId\) revealHiddenBooking\(createResult\.conflictBookingId\);/);
     assert.match(validateBridgeBlock, /const sourceContext = activityFirstKitchenSourceContext\(context\);\s*if \(!sourceContext\?\.sourceBookingId\) return \{ shouldUse: false \};/);
     assert.doesNotMatch(validateBridgeBlock, /pickRoomBanquetSourceBooking/);
     assert.doesNotMatch(validateBridgeBlock, /sourceBookingToBanquetContext/);
@@ -5118,7 +5118,7 @@ test('activity-first kitchen room open initializes source context after programm
     );
 
     assert.match(openPanelBlock, /await loadBookingRoomResourcesForSelect\(\{ selectedRoom: line\.name \}\);[\s\S]*ensureTimelineRoomOption\(line\.name,\s*\{[\s\S]*resourceId:[\s\S]*resourceType:[\s\S]*document\.getElementById\('roomSelect'\)\.value = line\.name;/);
-    assert.match(openPanelBlock, /await refreshBookingRoomAvailabilityForSelectedDate\(\);\s*if \(!appliedExplicitBanquetContext && !BookingDrawerState\.legacyReplacementMode\) \{\s*await initializeRoomFirstBookingSourceContext\(\);\s*\}/);
+    assert.match(openPanelBlock, /await refreshBookingRoomAvailabilityForSelectedDate\(\);\s*if \(stale\(\)\) return false;\s*if \(!options\.leadContext && !appliedExplicitBanquetContext && !BookingDrawerState\.legacyReplacementMode\) \{\s*await initializeRoomFirstBookingSourceContext\(\);/);
     assert.match(initBlock, /handleBookingRoomSelectionContextChange\(\)/);
     assert.match(initBlock, /BookingDrawerState\.roomSelectionBanquetContext\?\.sourceBookingId/);
     assert.doesNotMatch(initBlock, /apiCreateBanquetGroup|apiCreateBanquetMemberBooking|apiCreateBooking/);
@@ -7439,4 +7439,57 @@ test('education catalog description preserves its content and activity selection
     assert.equal(panel.querySelector('img').getAttribute('src'), '/uploads/lesson.png');
     assert.equal(selections, 0);
     assert.equal(panel.querySelector('button[data-booking-activity-promo-close]').getAttribute('aria-label'), 'Закрити опис заняття');
+});
+
+test('lead handoff retains a new room selection while time-dependent availability is pending', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '../js/booking.js'), 'utf8');
+    const block = source.slice(source.indexOf('async function refreshBookingRoomAvailabilityForSelectedDate('),
+        source.indexOf('function isBookingRoomAvailableForSelectedDay('));
+    for (const fallback of [false, true]) {
+        const room = { value: '' };
+        const draws = [];
+        const context = {
+            AppState: { leadConversionContext: { leadId: 42 } },
+            document: { getElementById: () => room },
+            isParkTimelineBookingMode: () => true,
+            isLatestBookingTimeChangeToken: token => token === 1,
+            loadBookingRoomResourcesForSelect: async () => {},
+            snapshotBookingRoomOptions() {},
+            fetchBookingRoomAvailabilityForSelectedSlot: async () => {
+                room.value = 'Marvel';
+                return fallback ? null : {};
+            },
+            roomDayBookingsFromAvailabilityResponse: () => new Map(),
+            occupiedNowRoomsFromAvailabilityResponse: () => new Set(),
+            getBookingsForDate: async () => [],
+            collectRoomDayBookingsForBookingDay: () => new Map(),
+            renderBookingRoomOptionsForDay: (_, options) => draws.push(options.selectedRoom),
+        };
+        const refresh = vm.runInNewContext(block + '\nrefreshBookingRoomAvailabilityForSelectedDate', context);
+        await refresh({ selectedRoom: '', timeChangeToken: 1 });
+        assert.deepEqual(draws, ['Marvel']);
+        await refresh({ selectedRoom: '', timeChangeToken: 2 });
+        assert.equal(draws.length, 1);
+    }
+});
+
+test('explicit lead handoff never inherits another booking customer or banquet when room or time changes', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '../js/booking.js'), 'utf8');
+    for (const name of ['handleBookingRoomSelectionContextChange', 'refreshBookingRoomSelectionContextForTimeChange']) {
+        const start = source.indexOf('async function ' + name + '(');
+        const block = source.slice(start, source.indexOf('\n}', start) + 2);
+        const context = {
+            AppState: { leadConversionContext: { leadId: 44, leadRequestId: 'second' } },
+            BookingDrawerState: {},
+            document: { getElementById: () => ({ value: 'Marvel' }) },
+            nextBookingRoomSelectionContextToken: () => 1,
+            isParkTimelineBookingMode: () => true,
+            pickRoomBanquetSourceBooking: () => assert.fail('unrelated room booking was considered'),
+            renderBookingBanquetGroupSelector() {},
+            renderBookingPackageSummary() {}
+        };
+        const change = vm.runInNewContext(block + '\n' + name, context);
+        await change(1);
+        assert.deepEqual(context.BookingDrawerState, {});
+    }
 });

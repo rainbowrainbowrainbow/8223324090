@@ -1625,8 +1625,12 @@ async function refreshBookingRoomAvailabilityForSelectedDate(options = {}) {
     const timeChangeToken = Number(options.timeChangeToken || 0) || 0;
     const isCurrentTimeRequest = () => !timeChangeToken || isLatestBookingTimeChangeToken(timeChangeToken);
     const selectedRoom = String(options.selectedRoom ?? document.getElementById('roomSelect')?.value ?? '').trim();
+    // The user can change or clear the room while the catalog or slot request is pending.
+    const currentRoom = () => timeChangeToken
+        ? String(document.getElementById('roomSelect')?.value ?? selectedRoom).trim()
+        : selectedRoom;
     await loadBookingRoomResourcesForSelect({
-        selectedRoom,
+        get selectedRoom() { return currentRoom(); },
         selectedResourceId: options.selectedResourceId || '',
         includeCurrentRoom: Boolean(selectedRoom && AppState.editingBookingId),
         currentResourceId: options.selectedResourceId || '',
@@ -1641,7 +1645,7 @@ async function refreshBookingRoomAvailabilityForSelectedDate(options = {}) {
             if (!isCurrentTimeRequest()) return;
             if (availability) {
                 renderBookingRoomOptionsForDay(roomDayBookingsFromAvailabilityResponse(availability), {
-                    selectedRoom,
+                    selectedRoom: currentRoom(),
                     occupiedNowRooms: occupiedNowRoomsFromAvailabilityResponse(availability)
                 });
                 return;
@@ -1652,7 +1656,7 @@ async function refreshBookingRoomAvailabilityForSelectedDate(options = {}) {
             : await getBookingsForDate(AppState.selectedDate);
         if (!isCurrentTimeRequest()) return;
         const roomDayBookings = collectRoomDayBookingsForBookingDay(bookings, options.excludeId ?? AppState.editingBookingId);
-        renderBookingRoomOptionsForDay(roomDayBookings, { selectedRoom });
+        renderBookingRoomOptionsForDay(roomDayBookings, { selectedRoom: currentRoom() });
     } catch (err) {
         console.warn('Booking room availability refresh failed', err);
     }
@@ -1878,6 +1882,7 @@ function resetBookingLeadDetails() {
 }
 
 function bookingInlineCustomerCreationEnabled() {
+    if (typeof AppState !== 'undefined' && AppState.leadConversionContext?.leadCustomerChoice === 'new' && !AppState.editingBookingId) return true;
     return typeof isParkTimelineBookingMode === 'function' ? !isParkTimelineBookingMode() : false;
 }
 function setBookingClientMode(mode = 'search', options = {}) {
@@ -8210,6 +8215,11 @@ async function newBanquetContextFromArrivalDraft(options = {}) {
 let educationPanelModalActive = false;
 
 async function openBookingPanel(time, lineId, options = {}) {
+    if (AppState.leadConversionContext && options.leadContext !== AppState.leadConversionContext) {
+        const existing = document.getElementById('bookingPanel');
+        if (!existing || existing.classList.contains('hidden')) clearLeadConversionContextAfterBooking();
+    }
+    const stale = () => options.leadContext && options.leadContext !== AppState.leadConversionContext;
     const educationFocusTrigger = document.activeElement;
     const existingPanel = document.getElementById('bookingPanel');
     if (existingPanel && !existingPanel.classList.contains('hidden')) {
@@ -8223,6 +8233,7 @@ async function openBookingPanel(time, lineId, options = {}) {
     panelEl?.classList.toggle('booking-panel--room-first', isRoomFirstTimelineView());
     syncBookingDepositRevenueAccess();
     const lines = await getLinesForDate(AppState.selectedDate);
+    if (stale()) return false;
     const roomFirst = isRoomFirstTimelineView();
     const requestedLineId = String(lineId || '').trim();
     const line = lines.find(l =>
@@ -8280,6 +8291,7 @@ async function openBookingPanel(time, lineId, options = {}) {
     document.getElementById('roomSelect').value = '';
     if (isRoomFirstTimelineView()) {
         await loadBookingRoomResourcesForSelect({ selectedRoom: line.name });
+        if (stale()) return false;
         ensureTimelineRoomOption(line.name, {
             resourceId: line.resourceId || line.resource_id || line.id,
             resourceType: line.resourceType || line.resource_type || 'room',
@@ -8290,6 +8302,7 @@ async function openBookingPanel(time, lineId, options = {}) {
     // The initial catalog may belong to a different timeline date. Refresh it
     // before exposing cards whose click handlers use the date-scoped cache.
     await renderProgramIcons();
+    if (stale()) return false;
     document.getElementById('selectedProgram').value = '';
     document.getElementById('bookingNotes').value = '';
     const groupInput = document.getElementById('bookingGroupName');
@@ -8323,6 +8336,7 @@ async function openBookingPanel(time, lineId, options = {}) {
     if (costumeSelect) costumeSelect.value = '';
     if (typeof initializeCostumes === 'function') {
         await initializeCostumes({ refreshWarehouse: true });
+        if (stale()) return false;
     }
 
     // Скинути статус та к-кість дітей
@@ -8347,6 +8361,7 @@ async function openBookingPanel(time, lineId, options = {}) {
     resetBookingPackageWorkspace();
     if (!BookingDrawerState.legacyReplacementMode) {
         await applyLeadConversionContextToBookingForm();
+        if (stale()) return false;
     }
     const appliedExplicitBanquetContext = applyExplicitBookingBanquetContext(explicitBanquetContext, {
         contextSource: options.contextSource,
@@ -8355,7 +8370,7 @@ async function openBookingPanel(time, lineId, options = {}) {
         room: line?.name || ''
     });
     if (isRoomFirstTimelineView()) {
-        if (!appliedExplicitBanquetContext && !BookingDrawerState.legacyReplacementMode) {
+        if (!options.leadContext && !appliedExplicitBanquetContext && !BookingDrawerState.legacyReplacementMode) {
             await prefillRoomFirstCustomerFromRoomLine(line.name, time);
         }
     }
@@ -8366,8 +8381,10 @@ async function openBookingPanel(time, lineId, options = {}) {
     }
     updateBookingContextHeaderSummary();
     await refreshBookingRoomAvailabilityForSelectedDate();
-    if (!appliedExplicitBanquetContext && !BookingDrawerState.legacyReplacementMode) {
+    if (stale()) return false;
+    if (!options.leadContext && !appliedExplicitBanquetContext && !BookingDrawerState.legacyReplacementMode) {
         await initializeRoomFirstBookingSourceContext();
+        if (stale()) return false;
     }
     syncBookingGuestArrivalField({ reset: true });
 
@@ -9022,6 +9039,12 @@ function hasManualCustomerConflictWithRoom(sourceBooking = {}) {
 async function handleBookingRoomSelectionContextChange() {
     const token = nextBookingRoomSelectionContextToken();
     if (!isParkTimelineBookingMode() || AppState.editingBookingId) return;
+    // A lead already owns the customer choice, even before the new card has an ID.
+    if (AppState.leadConversionContext?.leadRequestId) {
+        renderBookingBanquetGroupSelector();
+        renderBookingPackageSummary();
+        return;
+    }
     if (BookingDrawerState.legacyReplacementMode) {
         clearAutoFilledBanquetFromRoomSelection();
         BookingDrawerState.standaloneBookingOverride = true;
@@ -9181,8 +9204,9 @@ async function applyLeadConversionContextToBookingForm() {
     if (!ctx || !ctx.leadId || AppState.editingBookingId) return;
 
     let leadContext = normalizeBookingLeadContext(ctx);
-    if ((!leadContext || leadContext.childrenCount === null) && typeof apiGetLeadBookingContext === 'function') {
+    if (!ctx.leadRequestId && (!leadContext || leadContext.childrenCount === null) && typeof apiGetLeadBookingContext === 'function') {
         const fetched = normalizeBookingLeadContext(await apiGetLeadBookingContext(ctx.leadId));
+        if (ctx !== AppState.leadConversionContext) return;
         if (fetched) {
             Object.assign(ctx, {
                 childrenCount: fetched.childrenCount,
@@ -9210,8 +9234,12 @@ async function applyLeadConversionContextToBookingForm() {
             name: ctx.customerName || `Клієнт #${linkedCustomerId}`,
             phone: ctx.customerPhone || '',
             source: 'lead'
-        } }, { markDirty: false });
-    } else if (ctx.customerName) {
+        } }, { markDirty: false, isCurrent: () => ctx === AppState.leadConversionContext });
+        if (ctx !== AppState.leadConversionContext) return;
+    } else if (ctx.customerName || ctx.leadCustomerChoice === 'new') {
+        if (ctx.leadCustomerChoice === 'new') setBookingClientMode('new');
+        const instagram = document.getElementById('customerInstagram');
+        if (instagram && ctx.instagram) instagram.value = ctx.instagram;
         const nameEl = document.getElementById('customerName');
         const searchEl = document.getElementById('customerSearch');
         if (nameEl && !nameEl.value) nameEl.value = ctx.customerName;
@@ -9953,6 +9981,7 @@ async function closeBookingPanel(force = false) {
             markClean: false
         });
     }
+    clearLeadConversionContextAfterBooking();
     finishEducationEditHydration();
     disposeActiveBookingCreateHandoffs();
     if (educationPanelModalActive && panel) {
@@ -11473,7 +11502,7 @@ async function resolveRoomSelectionBanquetContextCandidate(sourceBooking = {}, s
 }
 
 async function refreshBookingRoomSelectionContextForTimeChange(token = BookingDrawerState.bookingTimeChangeToken) {
-    if (!isParkTimelineBookingMode() || AppState.editingBookingId) return;
+    if (!isParkTimelineBookingMode() || AppState.editingBookingId || AppState.leadConversionContext?.leadRequestId) return;
     if (BookingDrawerState.activeBanquetIntent === 'add_to_existing' && BookingDrawerState.explicitBanquetContext?.groupId) {
         setBookingTimeContextIssue('', { updateSubmit: false });
         renderBookingBanquetGroupSelector();
@@ -13866,8 +13895,14 @@ function buildBookingObject(formData, program) {
         if (customer) obj.customer = customer;
     }
 
-    if (!AppState.editingBookingId && AppState.leadConversionContext?.leadId) {
-        obj.leadId = AppState.leadConversionContext.leadId;
+    const leadSession = AppState.leadConversionContext;
+    if (!AppState.editingBookingId && leadSession?.detached) {
+        obj.leadAction = 'skip';
+    } else if (!AppState.editingBookingId && leadSession?.leadId) {
+        obj.leadId = leadSession.leadId;
+        obj.leadRequestId = leadSession.leadRequestId;
+        obj.additionalFor = leadSession.additionalFor;
+        obj.leadCustomerChoice = obj.customerId ? 'existing' : (obj.customer ? 'new' : leadSession.leadCustomerChoice);
     } else if (!AppState.editingBookingId) {
         // X-03: the drawer's lead choice (link the open lead or create one).
         const leadLink = bookingLeadLinkPayload();
@@ -14751,7 +14786,76 @@ function restoreTimelineDateAfterBookingSave(dateKey) {
     }
 }
 
+async function handleLeadBookingConflict(result, ctx) {
+    if (!ctx?.leadId || AppState.leadConversionContext !== ctx) return false;
+    const current = () => AppState.leadConversionContext === ctx;
+    if (result.code === 'lead_archived') {
+        const canRestore = typeof resolveCapability === 'function'
+            ? resolveCapability(AppState.currentUser, 'leads.manage', { type: 'action' }).allowed
+            : typeof canAccess === 'function' && canAccess('leads.manage');
+        const actions = canRestore ? [['restore', 'Відновити ліда']] : [];
+        actions.push(['detach', 'Зберегти без прив’язки']);
+        const action = await chooseLeadBookingAction('Ліда архівовано. Бронювання не збережено.', actions);
+        if (!current()) return true;
+        if (action === 'restore') {
+            const restored = await apiRestoreBookingLead(ctx.leadId).catch(() => false);
+            const fresh = restored && current() && await apiGetLeadBookingHandoff(ctx.leadId).catch(() => null);
+            if (!current()) return true;
+            if (!fresh || fresh.archived) {
+                showNotification('Не вдалося відновити ліда. Чернетку збережено у формі.', 'error');
+                return true;
+            }
+            await refreshBookingRoomAvailabilityForSelectedDate();
+            if (current()) showNotification('Ліда відновлено. Перевірте поля й повторіть збереження.', 'info');
+        } else if (action === 'detach') {
+            const customer = document.getElementById('selectedCustomerId')?.value;
+            const label = customer ? 'клієнта #' + customer : 'нового клієнта';
+            const confirmed = await chooseLeadBookingAction('Підтвердьте ' + label + ' без прив’язки ліда', [['yes', 'Підтвердити']]);
+            if (confirmed && current()) {
+                ctx.detached = true;
+                ctx.leadId = null;
+                BookingDrawerState.leadHandoffContext = null;
+                setBookingLeadGuestContext(null);
+                history.replaceState(null, '', window.location.pathname);
+                showNotification('Перевірте дані й збережіть бронювання без ліда.', 'info');
+            }
+        }
+        return true;
+    }
+    if (result.code === 'lead_booking_exists' || result.code === 'lead_request_changed') {
+        const { bookingId, activeIds } = result.details || {};
+        const options = bookingId ? [['open', 'Відкрити бронювання']] : [];
+        if (activeIds) options.push(['another', activeIds.length ? 'Створити ще одну' : 'Оновити список']);
+        const action = await chooseLeadBookingAction(result.error, options);
+        if (!current()) return true;
+        if (action === 'open') await showBookingDetails(bookingId);
+        if (action === 'another') {
+            ctx.additionalFor = activeIds;
+            ctx.leadRequestId = crypto.randomUUID();
+            showNotification('Перевірте дані й підтвердьте збереження.', 'info');
+        }
+        return true;
+    }
+    if (ctx.leadRequestId && (result.offline || result.status >= 500)) {
+        const action = await chooseLeadBookingAction('Сервер не підтвердив збереження.', [['check', 'Перевірити збереження']]);
+        if (!action || !current()) return true;
+        const id = await apiCheckLeadBookingResult(ctx.leadId, ctx.leadRequestId).catch(() => null);
+        if (!current()) return true;
+        if (!id) {
+            showNotification('Збереження ще не підтверджено. Чернетка лишилася у формі.', 'warning');
+            return true;
+        }
+        clearLeadConversionContextAfterBooking(id);
+        await closeBookingPanel(true);
+        unlockSubmitBtn();
+        await showBookingDetails(id);
+        return true;
+    }
+    return false;
+}
+
 async function handleBookingSubmit(e) {
+    const leadSession = AppState.leadConversionContext;
     e.preventDefault();
 
     const submitBtn = document.getElementById('bookingSubmitBtn');
@@ -14829,7 +14933,13 @@ async function handleBookingSubmit(e) {
     }
 
     try {
+        if (leadSession !== AppState.leadConversionContext) return;
         const booking = buildBookingObject(formData, formData.program);
+        if (leadSession?.leadId && Number(booking.customerId || 0) !== Number(leadSession.customerId || 0)) {
+            const keep = await chooseLeadBookingAction('Залишити прив’язку ліда до вибраного клієнта?', [['yes', 'Залишити прив’язку']]);
+            if (leadSession !== AppState.leadConversionContext) return;
+            if (!keep) { unlockSubmitBtn(); return; }
+        }
 
         const editingBookingId = AppState.editingBookingId || null;
         let oldBooking = null;
@@ -14978,6 +15088,7 @@ async function handleBookingSubmit(e) {
                 }
             }
             // ===== РЕЖИМ СТВОРЕННЯ (v5.7: transactional with linked) =====
+            if (leadSession !== AppState.leadConversionContext) return;
             let createResult;
             const bridgeContext = BookingDrawerState.roomBookingAnimationBridge;
             const selectedBanquetContext = selectedBookingBanquetGroupContext();
@@ -15084,6 +15195,7 @@ async function handleBookingSubmit(e) {
                     unlockSubmitBtn();
                     return;
                 }
+                if (leadSession !== AppState.leadConversionContext) return;
                 if (finalCreatePath.kind === 'full_booking') {
                     createResult = await apiCreateBookingFull(booking, linked, { banquetActivities, banquetContext, confirmedPastDate });
                 } else {
@@ -15091,7 +15203,19 @@ async function handleBookingSubmit(e) {
                 }
             }
 
+            if (leadSession !== AppState.leadConversionContext) return;
+            if (createResult?.replayed && createResult.bookingId) {
+                clearLeadConversionContextAfterBooking(createResult.bookingId);
+                await closeBookingPanel(true);
+                unlockSubmitBtn();
+                await showBookingDetails(createResult.bookingId);
+                return;
+            }
             if (createResult && createResult.success === false) {
+                if (await handleLeadBookingConflict(createResult, leadSession)) {
+                    if (leadSession === AppState.leadConversionContext) unlockSubmitBtn();
+                    return;
+                }
                 if (handleBookingOutsideWorkingHoursSaveError(createResult)) {
                     unlockSubmitBtn();
                     return;
@@ -15140,9 +15264,10 @@ async function handleBookingSubmit(e) {
                 });
             });
             const timelineSnapshot = await refreshCreatedBookingTimelineSnapshot(createdBookings);
+            if (leadSession !== AppState.leadConversionContext) return;
+            clearLeadConversionContextAfterBooking(booking.id);
             closeBookingPanel(true);
             unlockSubmitBtn();
-            clearLeadConversionContextAfterBooking(booking.id);
             await renderTimeline();
             const seriesCount = createResult?.createdCount || createdBookings.length;
             let visibility = revealCreatedBookingBlocks(createdBookings);
@@ -15172,6 +15297,10 @@ async function handleBookingSubmit(e) {
                 showNotification(createdBookingVisibilityMessage(createdBookings, timelineSnapshot), 'warning');
             } else {
                 showNotification(createdBookingSuccessMessage(createdBookings, seriesCount), 'success');
+            }
+            if (leadSession?.leadRequestId && !leadSession.detached && !AppState.leadConversionContext
+                && document.getElementById('bookingPanel')?.classList.contains('hidden')) {
+                await showBookingDetails(booking.id);
             }
         }
     } catch (error) {

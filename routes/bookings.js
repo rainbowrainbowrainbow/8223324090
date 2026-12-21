@@ -39,6 +39,7 @@ const { notifyTelegram } = require('../services/telegram');
 const { processBookingAutomation } = require('../services/bookingAutomation');
 const { insertHistory } = require('../services/historyLog');
 const { redeemCertificateInTransaction } = require('../services/certificateRedemption');
+const { prepareLeadWrite, recordLeadWrite, conflict: leadWriteConflict } = require('../services/leadBookingWrite');
 const { attachLeadBookingLink, ensureLeadForBooking } = require('../services/leadBookingLink');
 const { syncLeadStagesForBooking } = require('../services/leadBookingStageSync');
 const { applyBookingPackage, applyBookingPackageEntryCharge, bookingPackageAudit } = require('../services/bookingPackage');
@@ -764,7 +765,7 @@ function hasBookingLeadIdentity(booking, customerId) {
 }
 
 async function syncBookingLeadHandoff(client, booking, customerId, businessContext, label = 'Lead booking handoff') {
-    if (!booking || booking.linkedTo || !sideEffectsAllowedForContext(businessContext)) return null;
+    if (!booking || booking.linkedTo || booking.leadAction === 'skip' || !sideEffectsAllowedForContext(businessContext)) return null;
     // X-03: the booking drawer may ask to link or create the customer's lead
     // (`leadAction: 'create'`) in businesses without automatic lead creation.
     const leadCreateRequested = String(booking.leadAction || '').trim() === 'create';
@@ -772,7 +773,7 @@ async function syncBookingLeadHandoff(client, booking, customerId, businessConte
         || !hasBookingLeadIdentity(booking, customerId))) {
         return null;
     }
-    return runOptionalBookingTransactionStep(client, label, async () => {
+    const attach = async () => {
         if (booking.leadId) {
             const attached = await attachLeadBookingLink(client, {
                 leadId: booking.leadId,
@@ -782,9 +783,7 @@ async function syncBookingLeadHandoff(client, booking, customerId, businessConte
                 bookingStatus: booking.status
             });
             if (attached?.attached === false && attached.reason === 'lead_archived') {
-                // X-11: an archived lead is not reused; the booking is saved without the link.
-                log.warn('Booking lead handoff skipped: lead is archived', { leadId: attached.leadId });
-                return attached;
+                leadWriteConflict('lead_archived', 'Ліда архівовано. Бронювання не збережено.');
             }
             if (attached?.attached === false) {
                 const err = new Error('Lead handoff reference is unavailable in this business');
@@ -803,7 +802,8 @@ async function syncBookingLeadHandoff(client, booking, customerId, businessConte
             booking.leadId = leadLink.leadId;
         }
         return leadLink;
-    });
+    };
+    return booking.leadId ? attach() : runOptionalBookingTransactionStep(client, label, attach);
 }
 
 // X-07: the linked lead follows booking events (cancel/delete -> «Угода»,
@@ -3698,6 +3698,12 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
             return res.status(educationGroupError.status).json(educationGroupError.body);
         }
         qaContext = await prepareTrustedQaBookingInput(client, req, b, businessContext);
+        const receipt = bookingCreateSideEffectsAllowed() && !b.linkedTo
+            ? await prepareLeadWrite(client, b, businessContext, req.user) : null;
+        if (receipt?.replayed) {
+            await client.query('ROLLBACK');
+            return res.json({ success: true, ...receipt });
+        }
         await assertBookingLinkedParent(client, {
             childId: b.id,
             linkedTo: b.linkedTo,
@@ -3819,8 +3825,8 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
         let customerId = b.customerId ? parseInt(b.customerId) : null;
         if (bookingCreateSideEffectsAllowed() && b.customer && b.customer.name && !customerId) {
             const c = b.customer;
-            // v30.4: Try to find existing customer by phone first
-            if (c.phone && c.phone.trim()) {
+            // A detached lead draft already has an explicit customer choice.
+            if (!receipt && b.leadAction !== 'skip' && c.phone && c.phone.trim()) {
                 const existing = await client.query(
                     "SELECT id FROM customers WHERE phone = $1 AND COALESCE(business_context, 'event_genix') = $2 AND archived_at IS NULL LIMIT 1",
                     [c.phone.trim(), businessContext]
@@ -3918,6 +3924,7 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
 
         if (bookingCreateSideEffectsAllowed()) {
             await syncBookingLeadHandoff(client, b, customerId, businessContext, 'Lead booking handoff');
+            await recordLeadWrite(client, receipt, b.id, customerId);
         }
 
         await insertScopedHistory(client, 'create', b.createdBy || req.user?.username, b, businessContext);
@@ -4720,6 +4727,12 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
             const childQaContext = await prepareTrustedQaBookingInput(client, req, qaCandidate, businessContext);
             if (childQaContext.trusted) qaContext = childQaContext;
         }
+        const receipt = fullCreateSideEffectsAllowed() && !main.linkedTo
+            ? await prepareLeadWrite(client, main, businessContext, req.user, { linked, banquetActivities, banquetContext }) : null;
+        if (receipt?.replayed) {
+            await client.query('ROLLBACK');
+            return res.json({ success: true, ...receipt });
+        }
         if (!qaContext.trusted) {
             const today = bookingKyivClock();
             const confirmedPastDate = req.body.confirmedPastDate === main.date ? main.date : undefined;
@@ -4908,7 +4921,7 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
         let customerId = main.customerId ? parseInt(main.customerId) : null;
         if (fullCreateSideEffectsAllowed() && main.customer && main.customer.name && !customerId) {
             const c = main.customer;
-            if (c.phone && c.phone.trim()) {
+            if (!receipt && main.leadAction !== 'skip' && c.phone && c.phone.trim()) {
                 const existing = await client.query(
                     "SELECT id FROM customers WHERE phone = $1 AND COALESCE(business_context, 'event_genix') = $2 AND archived_at IS NULL LIMIT 1",
                     [c.phone.trim(), businessContext]
@@ -4962,6 +4975,7 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
 
         if (fullCreateSideEffectsAllowed()) {
             await syncBookingLeadHandoff(client, main, customerId, businessContext, 'Lead booking handoff (create/full)');
+            await recordLeadWrite(client, receipt, main.id, customerId);
         }
 
         const linkedRows = [];

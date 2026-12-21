@@ -4,8 +4,8 @@
  * Lead stage rules driven by booking events (X-07, Red block LEAD-STAGE-SYNC).
  *
  * The lead follows the booking linked through `leads.booking_id`:
- * - confirmed booking            -> «Завдаток» (deposit_received);
- * - preliminary booking          -> «В очікуванні» (waiting);
+ * - verified partial payment      -> «Завдаток» (deposit_received);
+ * - other future bookings         -> «В очікуванні» (waiting);
  * - confirmed booking, date past -> «Проведено» (completed);
  * - booking cancelled            -> back to «Угода» (deal) with a history note;
  * - booking row deleted          -> back to «Угода» and the dangling link is cleared.
@@ -20,6 +20,7 @@
  * realignment is scripts/lead-stage-sync.js behind its own approval.
  */
 
+const { collectedMinorSql, bookingPaymentState } = require('./leadBookingPayment');
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { transitionLeadStage } = require('./leadStageTransition');
 const { linkBusinessContext, positiveRecordId } = require('./leadReferenceIntegrity');
@@ -104,21 +105,14 @@ function planLeadStageForBooking({ leadStage, booking, today } = {}) {
     const todayKey = dateOnly(today);
     const eventPassed = Boolean(eventDate && todayKey && eventDate < todayKey);
 
-    if (status === 'preliminary') {
-        // An unconfirmed booking whose date passed is not treated as held.
-        if (eventPassed) return null;
-        return PRE_BOOKING_STAGES.includes(stage)
-            ? { targetStage: 'waiting', rule: LEAD_BOOKING_STAGE_RULES.BOOKING_PRELIMINARY, clearBooking: false }
-            : null;
-    }
-
-    if (status !== 'confirmed') return null;
+    if (status === 'preliminary' && eventPassed) return null;
+    if (!['preliminary', 'confirmed'].includes(status)) return null;
     if (eventPassed) {
         return { targetStage: 'completed', rule: LEAD_BOOKING_STAGE_RULES.EVENT_PASSED, clearBooking: false };
     }
-    return (PRE_BOOKING_STAGES.includes(stage) || stage === 'waiting')
-        ? { targetStage: 'deposit_received', rule: LEAD_BOOKING_STAGE_RULES.BOOKING_CONFIRMED, clearBooking: false }
-        : null;
+    const targetStage = bookingPaymentState(booking) === 'partial' ? 'deposit_received' : 'waiting';
+    const rule = status === 'confirmed' ? LEAD_BOOKING_STAGE_RULES.BOOKING_CONFIRMED : LEAD_BOOKING_STAGE_RULES.BOOKING_PRELIMINARY;
+    return stage === targetStage ? null : { targetStage, rule, clearBooking: false };
 }
 
 function leadStageNoteText(rule, bookingId) {
@@ -212,10 +206,8 @@ async function syncLeadStagesForBooking(client, {
     if (!leads.rows.length) return { checked: 0, moved: [] };
 
     const bookingResult = await client.query(
-        `SELECT id, status, date
-         FROM bookings
-         WHERE id = $1
-           AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
+        `SELECT b.id, b.status, b.date, b.price, ${collectedMinorSql} AS collected_minor
+         FROM bookings b WHERE b.id = $1 AND COALESCE(b.business_context, 'event_genix') = $2`,
         [id, context]
     );
     const booking = bookingResult.rows[0] || null;
@@ -223,13 +215,31 @@ async function syncLeadStagesForBooking(client, {
     const moved = [];
     for (const lead of leads.rows) {
         const fromStage = cleanStage(lead.pipeline_stage);
-        const plan = planLeadStageForBooking({ leadStage: fromStage, booking, today: todayKey });
+        let primary = booking;
+        if (!primary || bookingStatusKey(primary.status) === 'cancelled') {
+            const replacement = await client.query(
+                `SELECT b.id, b.status, b.date, b.price, ${collectedMinorSql} AS collected_minor
+                 FROM lead_interactions i JOIN bookings b ON b.id = i.details->>'bookingId'
+                 WHERE i.lead_id = $1 AND i.type = 'booking_handoff'
+                   AND i.details->>'businessContext' = $2 AND COALESCE(b.business_context, 'event_genix') = $2
+                   AND b.id <> $3 AND COALESCE(b.status, 'confirmed') <> 'cancelled'
+                   AND NULLIF(b.linked_to, '') IS NULL
+                 ORDER BY i.id LIMIT 1`, [lead.id, context, id]);
+            if (replacement.rows.length) {
+                primary = replacement.rows[0];
+                await client.query(
+                    `UPDATE leads SET booking_id = $1, updated_at = NOW()
+                     WHERE id = $2 AND booking_id = $3 AND COALESCE(business_context, 'event_genix') = $4`,
+                    [primary.id, lead.id, id, context]);
+            }
+        }
+        const plan = planLeadStageForBooking({ leadStage: fromStage, booking: primary, today: todayKey });
         if (!plan) continue;
         const result = await applyLeadStagePlan(client, {
             leadId: lead.id,
             fromStage,
             plan,
-            bookingId: id,
+            bookingId: primary?.id || id,
             businessContext: context,
             userId,
             source
@@ -264,6 +274,10 @@ async function checkLeadBookingStageSync(options = {}) {
            AND l.archived_at IS NULL
            AND (
              (b.date >= $2 AND b.date < $3)
+             OR (b.date >= $3 AND l.pipeline_stage IN ('waiting', 'deposit_received')
+                 AND COALESCE(b.status, 'confirmed') IN ('confirmed', 'preliminary')
+                 AND (l.pipeline_stage = 'deposit_received') IS DISTINCT FROM
+                     (b.price > 0 AND (${collectedMinorSql}) BETWEEN 1 AND b.price::numeric * 100 - 1))
              OR (
                LOWER(COALESCE(NULLIF(BTRIM(b.status), ''), 'confirmed')) = 'cancelled'
                AND b.updated_at >= NOW() - make_interval(days => $4::int)

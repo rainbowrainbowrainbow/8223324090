@@ -8,7 +8,6 @@
 
 // v7.0: Render generation counter — prevents stale renders from overwriting fresh ones
 let _renderGen = 0;
-let _leadConversionAutoOpenAttempted = false;
 const TIMELINE_VIEW_ANIMATORS = 'animators';
 const TIMELINE_VIEW_ROOMS = 'rooms';
 const TIMELINE_SCHEDULE_VIEW_DAY = 'day';
@@ -1576,20 +1575,39 @@ function getLeadConversionContextFromUrl() {
     const params = new URLSearchParams(window.location.search);
     const leadId = parseInt(params.get('leadId') || params.get('lead'), 10);
     if (!Number.isInteger(leadId) || leadId <= 0) return null;
-    const eventDate = (params.get('eventDate') || params.get('date') || '').trim();
-    return {
-        leadId,
-        customerId: (params.get('customerId') || '').trim(),
-        customerName: (params.get('customerName') || '').trim(),
-        customerPhone: (params.get('customerPhone') || '').trim(),
-        eventDate: /^\d{4}-\d{2}-\d{2}$/.test(eventDate) ? eventDate : '',
-        bookingMode: normalizeLeadBookingMode(params.get('bookingMode')),
-        topic: (params.get('topic') || '').trim(),
-        message: (params.get('message') || '').trim(),
-        source: (params.get('source') || '').trim(),
-        page: (params.get('page') || '').trim(),
-        sessionType: (params.get('sessionType') || '').trim()
-    };
+    const url = new URL(window.location.href);
+    history.replaceState(null, '', url.pathname + '?leadId=' + leadId);
+    let hint;
+    try {
+        const key = 'leadBooking:' + leadId;
+        hint = JSON.parse(sessionStorage.getItem(key));
+        sessionStorage.removeItem(key);
+    } catch { /* Copied links ask for a mode again. */ }
+    return { leadId, bookingMode: normalizeLeadBookingMode(hint?.bookingMode), additionalFor: hint?.additionalFor };
+}
+
+async function loadLeadConversion(context) {
+    const current = () => AppState.leadConversionContext === context;
+    const data = await apiGetLeadBookingHandoff(context.leadId);
+    if (!current()) return false;
+    if (!data || data.archived) {
+        showNotification(data?.archived ? 'Ліда архівовано.' : 'Не вдалося завантажити лід.', 'warning');
+        return false;
+    }
+    if (!context.bookingMode && !isMaysternyaBookingContext()) {
+        context.bookingMode = await chooseLeadBookingAction('Оберіть тип бронювання', [
+            ['activity', 'Бронь з активністю'], ['kitchen_room', 'Бронь з їжею та кімнатою']
+        ]);
+        if (!current() || !context.bookingMode) return false;
+    }
+    const choice = await chooseLeadBookingCustomer(data.choices || []);
+    if (!current() || !choice) return false;
+    Object.assign(context, data, {
+        customerId: choice.id, customerName: choice.name || data.customerName,
+        customerPhone: choice.id ? '' : data.customerPhone,
+        leadCustomerChoice: choice.id ? 'existing' : 'new', leadRequestId: crypto.randomUUID()
+    });
+    return true;
 }
 
 function enforceLeadConversionTimelineViewFromUrl(context = AppState.leadConversionContext) {
@@ -1597,9 +1615,7 @@ function enforceLeadConversionTimelineViewFromUrl(context = AppState.leadConvers
     if (!requiredView) return '';
     if (requiredView === TIMELINE_VIEW_ROOMS && !canUseRoomTimelineView()) return '';
     if (timelineCurrentView() === requiredView) return requiredView;
-    const url = new URL(window.location.href);
-    url.searchParams.set('timelineView', requiredView);
-    history.replaceState(null, '', url.pathname + url.search + url.hash);
+    _timelineViewRuntime = { storageKey: timelineViewStorageKey(), view: requiredView };
     return requiredView;
 }
 
@@ -1610,31 +1626,27 @@ function leadConversionTimelineViewReady(context = AppState.leadConversionContex
 }
 
 function shouldAutoOpenLeadConversionBooking() {
-    if (!AppState.leadConversionContext?.leadId) return false;
-    const params = new URLSearchParams(window.location.search);
-    return params.get('convert') === 'booking' || params.get('open') === 'booking';
-}
-
-function clearLeadConversionOpenHint() {
-    const url = new URL(window.location.href);
-    url.searchParams.delete('convert');
-    if (url.searchParams.get('open') === 'booking') url.searchParams.delete('open');
-    history.replaceState(null, '', url.pathname + url.search + url.hash);
+    return Boolean(AppState.leadConversionContext?.leadRequestId);
 }
 
 async function maybeAutoOpenLeadConversionBooking() {
-    if (_leadConversionAutoOpenAttempted || !shouldAutoOpenLeadConversionBooking()) return false;
-    _leadConversionAutoOpenAttempted = true;
-    if (typeof openTimelineCreateBookingFromToolbar !== 'function') return false;
+    if (!shouldAutoOpenLeadConversionBooking() || AppState.leadConversionContext.autoOpenAttempted) return false;
+    AppState.leadConversionContext.autoOpenAttempted = true;
+    if (typeof openTimelineCreateBookingFromToolbar !== 'function') {
+        clearLeadConversionContextAfterBooking();
+        return false;
+    }
     enforceLeadConversionTimelineViewFromUrl(AppState.leadConversionContext);
     if (!leadConversionTimelineViewReady(AppState.leadConversionContext)) {
         if (typeof showNotification === 'function') {
             showNotification('Не вдалося відкрити бронь у потрібному режимі таймлайну. Перевірте доступність вкладки «Банкети».', 'warning');
         }
+        clearLeadConversionContextAfterBooking();
         return false;
     }
-    const opened = await openTimelineCreateBookingFromToolbar();
-    if (opened) clearLeadConversionOpenHint();
+    const context = AppState.leadConversionContext;
+    const opened = await openTimelineCreateBookingFromToolbar({ leadContext: context });
+    if (AppState.leadConversionContext === context && !opened) clearLeadConversionContextAfterBooking();
     return opened;
 }
 
@@ -1669,10 +1681,19 @@ function setTimelineDateInUrl(date) {
 }
 if (typeof window !== 'undefined') window.setTimelineDateInUrl = setTimelineDateInUrl;
 
-function initializeTimeline() {
-    AppState.leadConversionContext = getLeadConversionContextFromUrl();
+async function initializeTimeline() {
+    const context = getLeadConversionContextFromUrl();
+    AppState.leadConversionContext = context;
+    if (context) {
+        const ready = await loadLeadConversion(context).catch(() => {
+            showNotification('Не вдалося підготувати бронювання з ліда.', 'error');
+            return false;
+        });
+        if (AppState.leadConversionContext !== context) return;
+        if (!ready) clearLeadConversionContextAfterBooking();
+    }
     enforceLeadConversionTimelineViewFromUrl(AppState.leadConversionContext);
-    AppState.selectedDate = getTimelineDateFromUrl() || new Date();
+    AppState.selectedDate = parseTimelineCalendarDate(AppState.leadConversionContext?.eventDate) || getTimelineDateFromUrl() || new Date();
     const _tdEl = document.getElementById('timelineDate'); if (_tdEl) _tdEl.value = formatDate(AppState.selectedDate);
     if (new URLSearchParams(window.location.search).has('date')) setTimelineDateInUrl(AppState.selectedDate);
     if (applyTimelinePeriodFromUrl()) syncTimelinePeriodInUrl();
@@ -1680,7 +1701,10 @@ function initializeTimeline() {
     completeTimelineViewUrlBootstrap();
     Promise.resolve(renderTimeline())
         .then(() => maybeAutoOpenLeadConversionBooking())
-        .catch(error => console.warn('[Timeline] lead conversion auto-open failed', error));
+        .catch(error => {
+            if (context && AppState.leadConversionContext === context) clearLeadConversionContextAfterBooking();
+            console.warn('[Timeline] lead conversion auto-open failed', error);
+        });
 }
 
 function renderTimeScale(date) {
@@ -4781,7 +4805,7 @@ function bookingCostumeLabel(booking = {}) {
     return costume ? `Костюм: ${costume}` : '';
 }
 
-async function openTimelineCreateBookingFromToolbar() {
+async function openTimelineCreateBookingFromToolbar({ leadContext = null } = {}) {
     if (isViewer()) return false;
     const view = window.TimelineBusinessContext?.presentation?.();
     if (view?.timelineEnabled === false || view?.enabledModules?.bookings === false) {
@@ -4790,7 +4814,7 @@ async function openTimelineCreateBookingFromToolbar() {
     }
 
     const selectedCell = document.querySelector('.grid-cell.selected[data-time][data-line]:not([data-line="afisha"])');
-    if (selectedCell) return selectCell(selectedCell);
+    if (selectedCell && !leadContext) return selectCell(selectedCell);
 
     const activeBanquetContext = getTimelineActiveBanquetContext();
     if (activeBanquetContext && !await timelineConfirmStandaloneCreateWithActiveBanquet(activeBanquetContext)) {
@@ -4808,7 +4832,8 @@ async function openTimelineCreateBookingFromToolbar() {
     }
 
     const time = getDefaultTimelineBookingTime(AppState.selectedDate);
-    const opened = await openBookingPanel(time, line.id);
+    if (leadContext && leadContext !== AppState.leadConversionContext) return false;
+    const opened = await openBookingPanel(time, line.id, { leadContext });
     if (!opened) return false;
 
     const cell = document.querySelector(`.grid-cell[data-line="${bookingBlockSelectorId(line.id)}"][data-time="${bookingBlockSelectorId(time)}"]`);

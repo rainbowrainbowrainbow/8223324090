@@ -20,12 +20,13 @@ const SHUTDOWN_TIMEOUT_MS = 20_000;
 const TEST_TIMEOUT_MS = Number(process.env.ISOLATED_TEST_TIMEOUT_MS) || 15 * 60_000;
 const POLL_INTERVAL_MS = 500;
 const ISOLATED_DATABASE_LOCK_NAMESPACE = 'eventgenix-isolated-postgres-runner-v1';
-const MANUAL_MONEY_MODES = new Set(['all', 'finance', 'finance-money', 'finance-money-browser', 'payroll', 'fullstack', 'freelance', 'payroll-compensation-browser']);
+const MANUAL_MONEY_MODES = new Set(['all', 'lead-booking-browser', 'finance', 'finance-money', 'finance-money-browser', 'payroll', 'fullstack', 'freelance', 'payroll-compensation-browser']);
 const EDUCATION_SERIES_ACCEPTANCE = 'tests/integration/education-series.integration-acceptance.test.js';
 const HR_TIME_CORRECTION_BROWSER = 'tests/browser/hr-time-correction-actual-app-browser-smoke.js';
 const MODES = {
     'hr-time-correction-browser': [HR_TIME_CORRECTION_BROWSER],
     'booking-task-rules': ['tests/integration/booking-task-rules-postgres.integration.test.js'],
+    'lead-booking-browser': ['tests/browser/lead-booking-handoff.test.js'],
     'booking-day-task-browser': ['tests/browser/booking-day-task-actual-app.test.js'],
     'booking-day-task-trusted-qa': ['tests/browser/trusted-qa-booking-day-task-actual-app.test.js'],
     'recurring-task-recovery': ['tests/integration/recurring-task-recovery.integration.test.js'],
@@ -659,7 +660,8 @@ async function runSuite(testDb, testFile, suiteMode) {
     const freelanceBrowser = testFile === 'tests/browser/freelance-shift-actual-app.js';
     const freelanceIntegration = testFile === 'tests/integration/freelance-shift-blocks.integration.test.js'
         || testFile === 'tests/integration/schedule-clear.integration.test.js';
-    if (testFile.includes('finance-money-movements.integration.test.js')
+    if (suiteMode === 'lead-booking-browser'
+        || testFile.includes('finance-money-movements.integration.test.js')
         || testFile.includes('finance-money-qa.integration.test.js')
         || testFile.includes('finance-qa-report-scope.test.js')
         || testFile.includes('finance-money-actual-app-browser-smoke.js')
@@ -822,6 +824,7 @@ async function runSuite(testDb, testFile, suiteMode) {
     if (testFile.includes('checkbox-park-cashier-smoke.integration')) {
         serverEnv.PARK_DAR_TEST_SERVICE_OUT_ENABLED = 'true';
     }
+    if (suiteMode === 'lead-booking-browser') serverEnv.TZ = 'Europe/Kyiv';
     const testEnv = {
         ...serverEnv,
         ...(taskKpiBrowser ? { MY_DAY_TASK_KPI_ONLY: '1', NODE_OPTIONS: originalNodeOptions } : {}),

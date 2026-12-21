@@ -3144,6 +3144,16 @@ function createFakePool() {
             if (/FROM customer_cards WHERE lead_id = \$1(?: AND COALESCE\(business_context, 'event_genix'\) = \$2)? LIMIT 1/i.test(text)) {
                 return { rows: [{ lead_id: params[0], event_type: 'birthday', event_date: '2099-05-12', guest_count: 20, notes: 'Card note' }] };
             }
+            if (/^WITH candidates AS .*SELECT \* FROM candidates WHERE linked OR phone_match OR instagram_match/i.test(text)) {
+                assert.equal(Number(params[0]), 501);
+                assert.equal(params[1], 'event_genix');
+                return { rows: [{ id: 701, name: 'Workspace Customer', linked: true, phone_match: true, instagram_match: true }] };
+            }
+            if (/^SELECT details FROM lead_interactions WHERE lead_id = \$1 AND type = 'booking_handoff'/i.test(text)) {
+                assert.equal(Number(params[0]), 501);
+                assert.equal(params[1], 'event_genix');
+                return { rows: [{ details: { bookingId: 'BK-WS', businessContext: params[1] } }] };
+            }
             if (/FROM customers c LEFT JOIN \( SELECT (?:b\.)?customer_id,/i.test(text)) {
                 return {
                     rows: [{
@@ -3162,7 +3172,8 @@ function createFakePool() {
                     }]
                 };
             }
-            if (/FROM bookings b WHERE \(b\.customer_id = \$1\)(?: AND COALESCE\(b\.business_context, 'event_genix'\) = \$2)? AND NULLIF\(b\.linked_to, ''\) IS NULL/i.test(text)) {
+            if (/FROM bookings b WHERE \(b\.customer_id = \$1 OR b\.id = ANY\(\$2::text\[\]\)\) AND COALESCE\(b\.business_context, 'event_genix'\) = \$3 AND NULLIF\(b\.linked_to, ''\) IS NULL/i.test(text)) {
+                assert.deepEqual(params.slice(0, 3), [701, ['BK-WS'], 'event_genix']);
                 return {
                     rows: [{
                         id: 'BK-WS',
@@ -6372,6 +6383,8 @@ describe('route-level API safety smoke', () => {
         assert.equal(res.data.workspace.customer.childBirthdayDisplay, '2099-05-12, 2099-05-14');
         assert.ok(queries.some(q => /FROM customer_children/i.test(q.text) && Number(q.params[0]) === 701));
         assert.equal(res.data.workspace.bookings[0].id, 'BK-WS');
+        assert.equal(res.data.workspace.bookings[0].isLeadBooking, true);
+        assert.equal(res.data.workspace.customerChoices[0].linked, true);
         assert.equal(res.data.workspace.tasks[0].sourceType, 'lead');
         assert.equal(res.data.workspace.conversations[0].channel, 'telegram');
         assert.equal(res.data.workspace.conversations[0].confidence, 'confirmed');

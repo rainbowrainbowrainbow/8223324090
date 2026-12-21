@@ -79,25 +79,21 @@ describe('lead booking link repair', () => {
         assert.equal(result.attached, true);
         assert.equal(result.leadId, 501);
         assert.equal(result.bookingId, 'BK-2099-0001');
-        assert.equal(result.pipelineStage, 'deposit_received');
+        assert.equal(result.pipelineStage, 'waiting');
         assert.equal(result.status, 'booked');
         assert.equal(result.stageChanged, true);
-        assert.equal(result.enteredDepositStage, true);
+        assert.equal(result.enteredDepositStage, false);
         assert.equal(result.customerLinked, true);
         const leadUpdate = queries.find(q => /UPDATE leads SET pipeline_stage = \$3/i.test(q.text));
         assert.ok(leadUpdate, 'lead stage update should use shared dispatcher SQL');
         assert.equal(leadUpdate.params[0], 501);
         assert.equal(leadUpdate.params[1], 'event_genix');
-        assert.equal(leadUpdate.params[2], 'deposit_received');
+        assert.equal(leadUpdate.params[2], 'waiting');
         assert.equal(leadUpdate.params[3], 'booked');
         assert.equal(leadUpdate.params[4], 'BK-2099-0001');
         assert.match(leadUpdate.text, /updated_at = NOW\(\)/i);
         assert.ok(queries.some(q => /INSERT INTO lead_interactions/i.test(q.text)), 'stage transition should be audited');
-        assert.ok(queries.some(q =>
-            isCustomerLeadUpdate(q.text)
-            && q.params[0] === 501
-            && q.params[2] === 'event_genix'
-        ));
+        assert.ok(!queries.some(q => isCustomerLeadUpdate(q.text)), 'attach must not rewrite customer contacts');
         assert.ok(queries.some(q =>
             isCustomerLinkUpsert(q.text)
             && q.params[0] === 'event_genix'
@@ -146,7 +142,7 @@ describe('lead booking link repair', () => {
         });
 
         assert.ok(queries.some(q => /SELECT \* FROM bookings/.test(q.text) && /FOR SHARE$/.test(q.text)));
-        assert.ok(queries.some(q => /SELECT \* FROM customers/.test(q.text) && /FOR UPDATE$/.test(q.text)));
+        assert.ok(queries.some(q => isCustomerLinkUpsert(q.text) && /FOR SHARE OF l, c/.test(q.text)));
         assert.ok(queries.every(q => q.params.includes('maysternya_doli')
             || /INSERT INTO lead_interactions/i.test(q.text) || isSavepointQuery(q.text)));
         const stageUpdate = queries.find(q => /UPDATE leads SET pipeline_stage = \$3/i.test(q.text));
@@ -212,7 +208,7 @@ describe('lead booking link repair', () => {
         assert.equal(insert.params[6], 'booking');
         assert.equal(insert.params[7], 'BK-2099-0101');
         assert.equal(insert.params[13], 'booked');
-        assert.equal(insert.params[14], 'deposit_received');
+        assert.equal(insert.params[14], 'waiting');
         assert.equal(insert.params[15], 'BK-2099-0101');
     });
 

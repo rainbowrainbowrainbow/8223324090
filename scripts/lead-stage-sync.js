@@ -27,7 +27,7 @@
  * main bookings of its linked customer(s). Linked means lead_customer_links
  * (the single source since X-05) plus the legacy customers.lead_id column.
  * Archived customers are ignored.
- * - a confirmed booking today or later        -> «Завдаток» (deposit_received);
+ * - future bookings -> waiting unless the primary has a verified partial payment;
  * - only preliminary bookings today or later  -> «В очікуванні» (waiting);
  * - only past confirmed bookings              -> «Проведено» (completed);
  * - only cancelled bookings                   -> no change.
@@ -38,6 +38,7 @@
  */
 
 const fs = require('fs');
+const { collectedMinorSql } = require('../services/leadBookingPayment');
 const path = require('path');
 
 const {
@@ -103,7 +104,7 @@ function buildLeadStageSyncPlan(rows = [], { today, businessContext = DEFAULT_BU
     for (const row of rows) {
         const fromStage = String(row.pipeline_stage || 'new').trim() || 'new';
         const booking = row.booking_found
-            ? { status: row.booking_status, date: row.booking_date }
+            ? { status: row.booking_status, date: row.booking_date, price: row.price, collected_minor: row.collected_minor }
             : null;
         const plan = planLeadStageForBooking({ leadStage: fromStage, booking, today });
         if (!plan) continue;
@@ -183,8 +184,8 @@ function planLeadStageForCustomerBookings({ leadStage, bookings = [], today } = 
     const ids = list => list.map(booking => String(booking.id)).sort();
     if (!live.length) return { targetStage: null, reason: bookings.length ? 'only_cancelled' : 'no_bookings' };
     if (futureConfirmed.length) {
-        return (PRE_BOOKING_STAGES.includes(stage) || stage === 'waiting')
-            ? { targetStage: 'deposit_received', rule: CUSTOMER_RULES.CUSTOMER_BOOKING_CONFIRMED, bookingIds: ids(futureConfirmed) }
+        return PRE_BOOKING_STAGES.includes(stage)
+            ? { targetStage: 'waiting', rule: CUSTOMER_RULES.CUSTOMER_BOOKING_CONFIRMED, bookingIds: ids(futureConfirmed) }
             : { targetStage: null, reason: 'already_booked' };
     }
     if (futurePreliminary.length) {
@@ -260,7 +261,7 @@ async function readLeadBookingRows(db, { businessContext, limit }) {
                 l.booking_id,
                 (b.id IS NOT NULL) AS booking_found,
                 b.status AS booking_status,
-                b.date AS booking_date
+                b.date AS booking_date, b.price, ${collectedMinorSql} AS collected_minor
          FROM leads l
          LEFT JOIN bookings b
            ON b.id = l.booking_id
@@ -334,7 +335,7 @@ async function applyLeadStageSyncPlan(db, plan, { today }) {
             await client.query('BEGIN');
             const current = await client.query(
                 `SELECT l.id, COALESCE(NULLIF(l.pipeline_stage, ''), 'new') AS pipeline_stage, l.booking_id,
-                        (b.id IS NOT NULL) AS booking_found, b.status AS booking_status, b.date AS booking_date
+                        (b.id IS NOT NULL) AS booking_found, b.status AS booking_status, b.date AS booking_date, b.price, ${collectedMinorSql} AS collected_minor
                  FROM leads l
                  LEFT JOIN bookings b
                    ON b.id = l.booking_id
@@ -352,7 +353,7 @@ async function applyLeadStageSyncPlan(db, plan, { today }) {
             const replanned = stillPlanned
                 ? planLeadStageForBooking({
                     leadStage: row.pipeline_stage,
-                    booking: row.booking_found ? { status: row.booking_status, date: row.booking_date } : null,
+                    booking: row.booking_found ? { status: row.booking_status, date: row.booking_date, price: row.price, collected_minor: row.collected_minor } : null,
                     today
                 })
                 : null;

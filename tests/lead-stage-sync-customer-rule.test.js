@@ -31,14 +31,14 @@ describe('customer-link rule (pure)', () => {
         assert.equal(plan('contacted', [{ id: 'BK-1', status: 'confirmed', date: '2026-07-01' }]).targetStage, 'completed');
     });
 
-    it('any future confirmed booking gives deposit_received, even with past ones', () => {
+    it('indirect customer bookings cannot prove a deposit for this lead', () => {
         const result = plan('deal', [
             { id: 'BK-1', status: 'confirmed', date: '2026-07-01' },
             { id: 'BK-3', status: 'confirmed', date: '2026-12-16' },
             { id: 'BK-2', status: 'preliminary', date: '2027-01-10' }
         ]);
-        assert.deepEqual(result, { targetStage: 'deposit_received', rule: CUSTOMER_RULES.CUSTOMER_BOOKING_CONFIRMED, bookingIds: ['BK-3'] });
-        assert.equal(plan('waiting', [{ id: 'BK-3', status: 'confirmed', date: '2027-01-01' }]).targetStage, 'deposit_received');
+        assert.deepEqual(result, { targetStage: 'waiting', rule: CUSTOMER_RULES.CUSTOMER_BOOKING_CONFIRMED, bookingIds: ['BK-3'] });
+        assert.equal(plan('waiting', [{ id: 'BK-3', status: 'confirmed', date: '2027-01-01' }]).targetStage, null);
         assert.equal(plan('deposit_received', [{ id: 'BK-3', status: 'confirmed', date: '2027-01-01' }]).targetStage, null);
     });
 

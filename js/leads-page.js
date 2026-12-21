@@ -3580,7 +3580,7 @@ function workspaceAction(action) {
     }
     if (action.bookingConvertLeadId && !action.disabled) {
         // Same trigger contract as the kanban/table booking menu (L-07).
-        return `<button type="button" class="${cls}" data-lead-booking-convert data-booking-lead-id="${Number(action.bookingConvertLeadId)}" aria-haspopup="menu" aria-expanded="false"${title}>${label}</button>`;
+        return `<button type="button" class="${cls}" data-lead-booking-convert data-booking-lead-id="${Number(action.bookingConvertLeadId)}" data-additional="${Boolean(action.additional)}" aria-haspopup="menu" aria-expanded="false"${title}>${label}</button>`;
     }
     if (action.onClick && !action.disabled) {
         return `<button type="button" class="${cls}" onclick="${jsCallAttr(action.onClick)}"${title}>${label}</button>`;
@@ -3690,6 +3690,13 @@ function renderManagerActionStrip(workspace) {
 
     const actions = [
         leadBookingAction,
+        bookingAction.hasLiveBooking && !lead.archivedAt ? {
+            label: 'Створити ще одну',
+            additional: true,
+            bookingConvertLeadId: bookingAction.needsModeChoice ? lead.id : null,
+            onClick: bookingAction.needsModeChoice ? null : 'convertLead(' + lead.id + ', { additional: true })',
+            cls: 'secondary'
+        } : null,
         {
             label: 'Передзвонити',
             onClick: `createLeadWorkspaceCallbackTask(${lead.id})`,
@@ -3978,6 +3985,9 @@ function renderWorkspaceBookingRow(booking = {}, lead = {}) {
     const meta = [
         workspaceBookingDateTimeText(booking),
         leadWsBookingStatusLabel(booking.status),
+        canViewLeadRevenue() && ({
+            unpaid: 'Не оплачено', partial: 'Завдаток', paid: 'Оплачено повністю', received: 'Кошти отримано'
+        })[booking.paymentState],
         booking.room ? `кімната ${booking.room}` : '',
         canViewLeadRevenue() && booking.price !== null && booking.price !== undefined && booking.price !== '' ? workspaceMoney(booking.price) : ''
     ].filter(Boolean).join(' · ');
@@ -5218,11 +5228,12 @@ async function updateLeadBookingConversionFromKanban(leadId, bookingMode, event)
         event.stopPropagation();
         event.preventDefault();
     }
+    const additional = activeKanbanBookingConversionPopover?.trigger.dataset.additional === 'true';
     activeKanbanBookingConversionPopover?.trigger.focus({ preventScroll: true });
     closeKanbanBookingConversionMenus();
     if (!leadBookingConversionModeConfig(bookingMode)) return false;
     if (!guardLeadWrite('створювати бронювання з ліда')) return false;
-    return convertLeadToBookingMode(leadId, bookingMode);
+    return convertLeadToBookingMode(leadId, bookingMode, { additional });
 }
 
 function showKanbanLeadTypeReadOnlyNotice(trigger) {
@@ -6750,7 +6761,8 @@ async function loadLeadWorkspaceForConversion(id) {
 async function ensureLeadCustomerForBooking(leadId, seedLead = null) {
     const workspace = await loadLeadWorkspaceForConversion(leadId);
     const workspaceLead = workspace?.lead ? { ...(seedLead || {}), ...workspace.lead } : seedLead;
-    const workspaceCustomer = workspace?.customer || null;
+    const workspaceCustomer = workspace?.customer || await chooseLeadBookingCustomer(workspace?.customerChoices || []);
+    if (!workspaceCustomer) throw new Error('Вибір клієнта скасовано.');
     const linkBody = workspaceCustomer?.id
         ? { customerId: workspaceCustomer.id }
         : { createNew: true };
@@ -6852,49 +6864,14 @@ async function convertLead(id, options = {}) {
     if (!guardLeadWrite('конвертувати ліди')) return;
     const lead = options.lead || await resolveLeadConversionRecord(id);
     if (!lead) return;
-    let ensured = null;
-    try {
-        ensured = await ensureLeadCustomerForBooking(id, lead);
-    } catch (err) {
-        console.error('Lead booking customer ensure error', err);
-        if (typeof showNotification === 'function') {
-            showNotification(err.message || 'Не вдалося створити картку клієнта для бронювання', 'error');
-        }
-        return false;
-    }
-    const conversionLead = ensured.lead || lead;
-    const customer = ensured.customer || null;
-    const params = new URLSearchParams();
-    const customerName = customer?.name || leadRecordText(conversionLead, ['client_name', 'clientName', 'customerName', 'name']);
-    const customerPhone = customer?.phone || leadRecordText(conversionLead, ['phone', 'clientPhone', 'customerPhone', 'contact_phone', 'contactPhone', 'contact', 'whatsapp']);
-    const preferredEventDate = leadConversionPreferredDate(conversionLead);
-    if (customer?.id) params.set('customerId', customer.id);
-    if (customerName) params.set('customerName', customerName);
-    if (customerPhone) params.set('customerPhone', customerPhone);
-    if (preferredEventDate) {
-        params.set('date', preferredEventDate);
-        params.set('eventDate', preferredEventDate);
-    }
-    params.set('leadId', id);
-    params.set('convert', 'booking');
-    const conversionMode = leadBookingConversionModeConfig(options.bookingMode || options.mode);
-    if (conversionMode) {
-        params.set('bookingMode', conversionMode.bookingMode);
-        params.set('timelineView', conversionMode.timelineView);
-    }
-    if (isMaysternyaLeadContext()) {
-        const topic = leadRecordText(conversionLead, ['topic', 'request_topic', 'requestTopic', 'sessionType', 'quality_category', 'qualityCategory', 'programName', 'program_name']);
-        const message = leadRecordText(conversionLead, ['message', 'notes', 'comment', 'description']);
-        const source = leadRecordText(conversionLead, ['sourceChannel', 'source_channel', 'source']);
-        const page = leadRecordText(conversionLead, ['page', 'pageUrl', 'page_url', 'url']);
-        const sessionType = leadRecordText(conversionLead, ['sessionType', 'session_type']);
-        if (topic) params.set('topic', topic);
-        if (message) params.set('message', message.slice(0, 900));
-        if (source) params.set('source', source);
-        if (page) params.set('page', page);
-        if (sessionType) params.set('sessionType', sessionType);
-    }
-    window.location.href = leadTimelineHref(Object.fromEntries(params.entries()), leadContextFromRecord(conversionLead));
+    const mode = leadBookingConversionModeConfig(options.bookingMode || options.mode);
+    const workspace = typeof currentWorkspaceData !== 'undefined' ? currentWorkspaceData : null;
+    const activeIds = options.additional && Number(workspace?.lead?.id) === Number(id)
+        ? (workspace.bookings || []).filter(b => b.isLeadBooking && b.status !== 'cancelled').map(b => b.id) : [];
+    const hint = { bookingMode: mode?.bookingMode, additionalFor: activeIds.length ? activeIds : undefined };
+    try { sessionStorage.setItem('leadBooking:' + id, JSON.stringify(hint)); } catch { /* Ask again on arrival. */ }
+    const route = leadTimelineRouteForContext(leadContextFromRecord(lead));
+    window.location.href = route + '?leadId=' + encodeURIComponent(id);
     return true;
 }
 

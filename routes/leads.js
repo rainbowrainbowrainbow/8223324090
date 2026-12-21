@@ -19,6 +19,8 @@
  *   POST   /api/leads/mailing            — add to mailing
  *   DELETE /api/leads/mailing/:id        — remove from mailing
  */
+const { collectedMinorSql, bookingPaymentState } = require('../services/leadBookingPayment');
+const { lockLead, requireActiveLead, leadCustomerChoices, resolveChoice, bookingReceipts, directIds } = require('../services/leadBookingWrite');
 const router = require('express').Router();
 const crypto = require('crypto');
 const { pool } = require('../db');
@@ -116,7 +118,7 @@ function stripLeadPotentialFields(value) {
     const stripped = {};
     for (const [key, nestedValue] of Object.entries(value)) {
         const normalizedKey = String(key).replace(/[^a-z0-9]/gi, '').toLowerCase();
-        if (normalizedKey === 'potentialvalue') continue;
+        if (normalizedKey === 'potentialvalue' || normalizedKey === 'paymentstate') continue;
         stripped[key] = stripLeadPotentialFields(nestedValue);
     }
     return stripped;
@@ -578,7 +580,9 @@ function normalizeInstagram(value) {
 function toDateOnly(value) {
     if (!value) return null;
     if (typeof value === 'string') return value.slice(0, 10);
-    if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString().slice(0, 10);
+    if (value instanceof Date && !Number.isNaN(value.getTime())) {
+        return [value.getFullYear(), String(value.getMonth() + 1).padStart(2, '0'), String(value.getDate()).padStart(2, '0')].join('-');
+    }
     return String(value).slice(0, 10);
 }
 
@@ -2438,6 +2442,7 @@ function mapWorkspaceLead(row) {
         id: row.id,
         businessContext: row.business_context || DEFAULT_BUSINESS_CONTEXT,
         clientName: row.client_name,
+        archivedAt: row.archived_at || null,
         phone: row.phone,
         instagram: row.instagram,
         source: row.source,
@@ -2464,7 +2469,7 @@ function mapWorkspaceLead(row) {
         substitution: row.substitution,
         leadType: row.lead_type,
         qualityCategory: row.quality_category,
-        eventDate: row.event_date,
+        eventDate: toDateOnly(row.event_date),
         eventPreference,
         childrenCount: row.children_count,
         childAge: row.child_age,
@@ -2581,6 +2586,7 @@ function mapWorkspaceBooking(row, leadBookingId = null) {
         customerId: row.customer_id,
         notes: row.notes,
         isLeadBooking,
+        paymentState: bookingPaymentState(row),
         createdAt: row.created_at,
         updatedAt: row.updated_at
     };
@@ -3997,27 +4003,33 @@ router.post('/:id/link-customer', requireAction('leads.manage'), shapeRevenueRes
         const requestedCustomerId = req.body?.customerId ?? req.body?.customer_id;
         const createNew = req.body?.createNew === true || req.body?.create_new === true;
 
-        const leadResult = await client.query(
-            `SELECT * FROM leads WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2 LIMIT 1`,
-            [leadId, businessContext]
-        );
-        if (!leadResult.rows.length) {
-            return res.status(404).json({ success: false, error: 'Лід не знайдено' });
-        }
-        const lead = leadResult.rows[0];
-
         await client.query('BEGIN');
+        const lead = await lockLead(client, leadId, businessContext);
+        requireActiveLead(lead);
+        const choices = await leadCustomerChoices(client, lead, businessContext, {}, req.user);
+        const chosen = resolveChoice(choices, requestedCustomerId, createNew);
+        if ((createNew || requestedCustomerId) && choices.some(row => row.linked && row.id === chosen)) {
+            const current = await client.query(
+                "SELECT * FROM customers WHERE id = $1 AND COALESCE(business_context, 'event_genix') = $2 AND archived_at IS NULL FOR UPDATE",
+                [chosen, businessContext]);
+            if (!current.rowCount) {
+                await client.query('ROLLBACK');
+                return res.status(409).json({ success: false, code: 'lead_customer_changed', error: 'Клієнт недоступний.' });
+            }
+            await client.query('COMMIT');
+            return res.json({ success: true, mode: 'already_linked', customer: mapWorkspaceCustomer(current.rows[0]), suggestions: [] });
+        }
 
         let customer;
         let mode = 'linked_existing';
         if (requestedCustomerId) {
-            const customerId = parseInt(requestedCustomerId, 10);
+            const customerId = chosen;
             if (!Number.isInteger(customerId) || customerId <= 0) {
                 await client.query('ROLLBACK');
                 return res.status(400).json({ success: false, error: 'customerId має бути додатним числом' });
             }
             const existing = await client.query(
-                `SELECT * FROM customers WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2 LIMIT 1`,
+                "SELECT * FROM customers WHERE id = $1 AND COALESCE(business_context, 'event_genix') = $2 AND archived_at IS NULL FOR UPDATE",
                 [customerId, businessContext]
             );
             if (!existing.rows.length) {
@@ -4096,6 +4108,9 @@ router.post('/:id/link-customer', requireAction('leads.manage'), shapeRevenueRes
 
         const childSync = await syncLeadCelebrantsToCustomerChildren(client, lead, customer, businessContext);
         customer = childSync.customer || customer;
+        await client.query(
+            "INSERT INTO lead_interactions (lead_id, user_id, type, summary, details) VALUES ($1,$2,'customer_link',$3,$4::jsonb)",
+            [leadId, req.user?.id, 'Прив’язано клієнта #' + customer.id, JSON.stringify({ customerId: customer.id, mode })]);
 
         const suggestionsResult = await client.query(`
             SELECT id, name, phone, instagram
@@ -4120,6 +4135,7 @@ router.post('/:id/link-customer', requireAction('leads.manage'), shapeRevenueRes
         });
     } catch (err) {
         await client.query('ROLLBACK').catch(() => {});
+        if (err.statusCode === 409) return res.status(409).json({ success: false, code: err.code, error: err.publicMessage });
         log.error('POST /leads/:id/link-customer error', err);
         res.status(500).json({ success: false, error: 'Помилка привʼязки клієнта' });
     } finally {
@@ -4206,7 +4222,7 @@ function compactLeadBookingContext(row = {}) {
         childrenCount: Number.isInteger(parsedChildrenCount) && parsedChildrenCount > 0
             ? parsedChildrenCount
             : null,
-        eventDate: row.event_date || null,
+        eventDate: toDateOnly(row.event_date),
         source: row.source || null
     };
 }
@@ -4376,24 +4392,37 @@ router.get('/:id/workspace', shapeRevenueResponse, async (req, res) => {
         const rawLead = leadResult.rows[0];
         const lead = mapWorkspaceLead(rawLead);
 
-        let bookingCustomerId = null;
-        if (lead.bookingId) {
-            const bookingLinkParams = [lead.bookingId, businessContext];
-            const bookingLinkScope = getVisibleBookingScope(req.user, bookingLinkParams, 'b');
-            const bookingLinkResult = await pool.query(
-                `SELECT b.customer_id FROM bookings b
-                 WHERE b.id = $1
-                   AND COALESCE(b.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-                   ${bookingLinkScope.sql}
-                 LIMIT 1`,
-                bookingLinkParams
-            );
-            bookingCustomerId = bookingLinkResult.rows[0]?.customer_id || null;
+        if (req.query?.bookingResult === '1') {
+            res.set('Cache-Control', 'no-store');
+            const requestId = req.get('X-Lead-Request-Id');
+            if (!requestId || !/^[\w-]{8,100}$/.test(requestId)) {
+                return res.status(400).json({ success: false, code: 'invalid_lead_request' });
+            }
+            const params = [leadId, businessContext, requestId];
+            const scope = getVisibleBookingScope(req.user, params, 'b');
+            const { rows } = await pool.query(
+                `SELECT b.id FROM lead_interactions i
+                 JOIN bookings b ON b.id = i.details->>'bookingId'
+                 WHERE i.lead_id = $1 AND i.type = 'booking_handoff'
+                   AND i.details->>'businessContext' = $2 AND i.details->>'requestId' = $3
+                   AND COALESCE(b.business_context, 'event_genix') = $2
+                   ${scope.sql}
+                 LIMIT 1`, params);
+            return res.json({ success: true, bookingId: rows[0]?.id || null });
         }
-
-        const phoneDigits = normalizeDigits(lead.phone);
-        const instagramKey = normalizeInstagram(lead.instagram);
-        const customerLookupParams = [bookingCustomerId, leadId, phoneDigits, instagramKey, businessContext];
+        const customerChoices = await leadCustomerChoices(pool, rawLead, businessContext, {}, req.user);
+        if (req.query?.handoff === '1') {
+            res.set('Cache-Control', 'no-store');
+            return res.json({ success: true, leadContext: {
+                leadId, archived: Boolean(rawLead.archived_at),
+                customerName: lead.clientName, customerPhone: lead.phone, instagram: lead.instagram,
+                topic: lead.topic, message: lead.message, page: lead.page, sessionType: lead.sessionType,
+                choices: customerChoices
+            } });
+        }
+        const confirmed = customerChoices.filter(row => row.linked);
+        const bookingCustomerId = confirmed.length === 1 ? confirmed[0].id : null;
+        const customerLookupParams = [bookingCustomerId, businessContext];
         const customerBookingScope = getVisibleBookingScope(req.user, customerLookupParams, 'b');
         const customerResult = await optionalWorkspaceQuery(`
             SELECT c.*,
@@ -4410,43 +4439,11 @@ router.get('/:id/workspace', shapeRevenueResponse, async (req, res) => {
                        MAX(b.date) AS real_last_visit
                 FROM bookings b
                 WHERE LOWER(COALESCE(NULLIF(BTRIM(b.status), ''), 'confirmed')) != 'cancelled'
-                  AND COALESCE(b.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $5
+                  AND COALESCE(b.business_context, 'event_genix') = $2
                   ${customerBookingScope.sql}
                 GROUP BY b.customer_id
             ) b_agg ON b_agg.customer_id = c.id
-            WHERE COALESCE(c.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $5
-              AND (
-                   ($1::integer IS NOT NULL AND c.id = $1)
-                   OR
-                   EXISTS (
-                       SELECT 1
-                       FROM lead_customer_links lcl
-                       WHERE lcl.customer_id = c.id
-                         AND lcl.lead_id = $2
-                         AND COALESCE(lcl.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $5
-                   )
-                   OR
-                   c.lead_id = $2
-                   OR ($3 <> '' AND regexp_replace(COALESCE(c.phone, ''), '\\D', '', 'g') = $3)
-                   OR ($4 <> '' AND lower(regexp_replace(COALESCE(c.instagram, ''), '^@+', '', 'g')) = $4)
-              )
-            ORDER BY
-                CASE
-                    WHEN $1::integer IS NOT NULL AND c.id = $1 THEN 0
-                    WHEN EXISTS (
-                       SELECT 1
-                       FROM lead_customer_links lcl
-                       WHERE lcl.customer_id = c.id
-                         AND lcl.lead_id = $2
-                         AND COALESCE(lcl.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $5
-                    ) THEN 1
-                    WHEN c.lead_id = $2 THEN 2
-                    WHEN $3 <> '' AND regexp_replace(COALESCE(c.phone, ''), '\\D', '', 'g') = $3 THEN 3
-                    ELSE 4
-                END,
-                b_agg.real_last_visit DESC NULLS LAST,
-                c.updated_at DESC
-            LIMIT 1
+            WHERE COALESCE(c.business_context, 'event_genix') = $2 AND c.id = $1 AND c.archived_at IS NULL
         `, customerLookupParams);
         let customer = mapWorkspaceCustomer(customerResult.rows[0]);
         if (customer?.id) {
@@ -4462,26 +4459,26 @@ router.get('/:id/workspace', shapeRevenueResponse, async (req, res) => {
             bookingParams.push(customerId);
             bookingConditions.push(`b.customer_id = $${bookingParams.length}`);
         }
-        if (lead.bookingId) {
-            bookingParams.push(String(lead.bookingId));
-            bookingConditions.push(`b.id = $${bookingParams.length}`);
-        }
+        const ownIds = directIds(rawLead, await bookingReceipts(pool, leadId, businessContext));
+        bookingParams.push(ownIds);
+        const ownRef = '$' + bookingParams.length;
+        bookingConditions.push(`b.id = ANY(${ownRef}::text[])`);
         bookingParams.push(businessContext);
         const bookingBusinessRef = `$${bookingParams.length}`;
         const bookingVisibility = getVisibleBookingScope(req.user, bookingParams, 'b');
         const bookingsResult = bookingConditions.length > 0
             ? await pool.query(`
-                SELECT b.*
+                SELECT b.*, ${collectedMinorSql} AS collected_minor
                 FROM bookings b
                 WHERE (${bookingConditions.join(' OR ')})
                   AND COALESCE(b.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = ${bookingBusinessRef}
                   AND NULLIF(b.linked_to, '') IS NULL
                   ${bookingVisibility.sql}
-                ORDER BY b.date DESC NULLS LAST, b.time DESC NULLS LAST
-                LIMIT 12
+                ORDER BY (b.id = ANY(${ownRef}::text[])) DESC, b.date DESC NULLS LAST, b.time DESC NULLS LAST
+                LIMIT 12 + cardinality(${ownRef}::text[])
             `, bookingParams)
             : { rows: [] };
-        const bookings = bookingsResult.rows.map(row => mapWorkspaceBooking(row, lead.bookingId));
+        const bookings = bookingsResult.rows.map(row => mapWorkspaceBooking(row, ownIds.includes(row.id) ? row.id : null));
         const exactBookingIds = bookings
             .filter(b => b.isLeadBooking)
             .map(b => String(b.id))
@@ -4568,10 +4565,12 @@ router.get('/:id/workspace', shapeRevenueResponse, async (req, res) => {
                     aggregateStatusFromStage: STAGE_TO_STATUS[lead.pipelineStage] || lead.status || 'new'
                 },
                 customer,
+                customerChoices,
                 customerCard,
                 bookings,
                 tasks,
-                interactions: interactionsResult.rows,
+                interactions: interactionsResult.rows.map(row => row.type === 'booking_handoff'
+                    ? { ...row, details: { bookingId: row.details?.bookingId } } : row),
                 communications: communicationsResult.rows,
                 conversationContext,
                 conversations: conversationContext.confirmedLinks,

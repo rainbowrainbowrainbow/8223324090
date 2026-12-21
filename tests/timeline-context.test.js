@@ -1278,16 +1278,16 @@ test('lead conversion routes Maysternya bookings to the Maysternya timeline surf
     assert.match(leadsCode, /function leadTimelineHref/);
     assert.match(leadsCode, /businessContext', normalized/);
     assert.match(leadsCode, /function ensureLeadCustomerForBooking/);
-    assert.match(leadsCode, /params\.set\('customerId', customer\.id\)/);
+    const convert = leadsCode.slice(leadsCode.indexOf('async function convertLead('), leadsCode.indexOf('async function convertLeadToBookingMode'));
+    assert.doesNotMatch(convert, /ensureLeadCustomerForBooking|customerPhone|customerName|customerId/);
+    assert.ok(convert.includes("route + '?leadId=' + encodeURIComponent(id)"));
     assert.match(leadsCode, /function offerDealCustomerCardFlow/);
     assert.match(leadsCode, /function ensureDealCustomerCardForLead/);
     assert.match(leadsCode, /leadCrmContextHref\('\/customers', \{ open: ensured\.customer\.id \}/);
     assert.match(leadsCode, /okText: 'Відкрити картку'/);
     assert.doesNotMatch(leadsCode, /function offerDealBookingFlow/);
     assert.doesNotMatch(leadsCode, /Створити бронювання на таймлайні зараз/);
-    assert.match(leadsCode, /'client_name', 'clientName', 'customerName', 'name'/);
-    assert.match(leadsCode, /'phone', 'clientPhone', 'customerPhone', 'contact_phone', 'contactPhone', 'contact', 'whatsapp'/);
-    assert.match(leadsCode, /window\.location\.href = leadTimelineHref\(Object\.fromEntries\(params\.entries\(\)\), leadContextFromRecord\(conversionLead\)\)/);
+    assert.ok(convert.includes('leadTimelineRouteForContext(leadContextFromRecord(lead))'));
     assert.doesNotMatch(leadsCode, /window\.location\.href = `\/\?\$\{params\.toString\(\)\}`/);
 });
 

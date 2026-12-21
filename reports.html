@@ -135,7 +135,7 @@
 
             <!-- Filters -->
             <div class="rpt-filters workspace-command-bar">
-                <select id="periodFilter" class="rpt-filter-select">
+                <select id="periodFilter" aria-label="Період" class="rpt-filter-select">
                     <option value="today">Сьогодні</option>
                     <option value="week">Тиждень</option>
                     <option value="month" selected>Місяць</option>
@@ -143,25 +143,25 @@
                 </select>
                 <input type="date" id="dateFromFilter" class="rpt-filter-date" style="display:none" title="Від">
                 <input type="date" id="dateToFilter" class="rpt-filter-date" style="display:none" title="До">
-                <select id="hashtagFilter" class="rpt-filter-select">
+                <select id="hashtagFilter" aria-label="Хештег" class="rpt-filter-select">
                     <option value="">Всі хештеги</option>
                 </select>
-                <select id="typeFilter" class="rpt-filter-select">
+                <select id="typeFilter" aria-label="Тип звіту" class="rpt-filter-select">
                     <option value="">Всі типи</option>
                     <option value="income">Доходи</option>
                     <option value="expense">Витрати</option>
                 </select>
-                <select id="statusFilter" class="rpt-filter-select">
+                <select id="statusFilter" aria-label="Статус звіту" class="rpt-filter-select">
                     <option value="">Всі статуси</option>
                     <option value="new">Нові</option>
                     <option value="processing">В обробці</option>
                     <option value="done">Опрацьовані</option>
                     <option value="rejected">Відхилені</option>
                 </select>
-                <select id="submittedByFilter" class="rpt-filter-select">
+                <select id="submittedByFilter" aria-label="Хто подав" class="rpt-filter-select">
                     <option value="">Хто подав</option>
                 </select>
-                <select id="categoryFilter" class="rpt-filter-select">
+                <select id="categoryFilter" aria-label="Категорія" class="rpt-filter-select">
                     <option value="">Всі категорії</option>
                     <option value="Афіша">Афіша</option>
                     <option value="ЗП">ЗП</option>

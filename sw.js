@@ -441,6 +441,16 @@ self.addEventListener('fetch', (event) => {
  * Serve from cache if available, fall back to network.
  */
 async function cacheFirstWithNetwork(request) {
+    const url = new URL(request.url);
+    // The installer stores shell styles without a query in this release's cache.
+    // Never alias another version or combine URLs with additional parameters.
+    if (url.origin === self.location.origin && url.pathname.endsWith('.css')
+        && APP_SHELL.includes(url.pathname)
+        && url.search === '?v=' + CACHE_NAME.slice(RUNTIME_CACHE_PREFIX.length)) {
+        const shell = await caches.open(CACHE_NAME);
+        const style = await shell.match(url.pathname);
+        if (style) return style;
+    }
     const cachedResponse = await caches.match(request);
     if (cachedResponse) {
         return cachedResponse;

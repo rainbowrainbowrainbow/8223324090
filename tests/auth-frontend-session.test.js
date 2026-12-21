@@ -1863,7 +1863,7 @@ test('logout cache fallback removes API and runtime namespaces', async () => {
 test('alerts wait for authenticated runtime readiness before protected loading', () => {
     assert.match(
         ALERTS_CODE,
-        /async function loadAlertBell\(\) \{\s*if \(typeof window\.isAuthenticatedRuntimeReady[^\n]+return;/
+        /async function loadAlertBell\(\{ initial = false \} = \{\}\) \{\s*if \(typeof window\.isAuthenticatedRuntimeReady !== 'function' \|\| !window\.isAuthenticatedRuntimeReady\(\)\) return;/
     );
     assert.match(
         ALERTS_CODE,

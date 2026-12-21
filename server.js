@@ -359,6 +359,7 @@ if (PARK_PROFILE_MODULES.gamification === 'active') {
 }
 
 // v17.9.0: API audit trail — log all mutating requests by authenticated users
+app.use('/api', require('./middleware/leadTrustedQa').leadTrustedQa);
 app.use('/api', apiAudit);
 
 // --- Mount route modules ---

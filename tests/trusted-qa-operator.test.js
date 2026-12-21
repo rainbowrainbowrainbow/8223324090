@@ -104,9 +104,11 @@ test('trusted QA operator binds line and execution window into the manifest hash
 test('booking routes suppress persistent side effects and register the QA graph', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'routes', 'bookings.js'), 'utf8');
     assert.match(source, /bookingCreateSideEffectsAllowed\(\)\s*\?\s*await syncManagerDepositForBooking/);
-    assert.match(source, /if \(bookingCreateSideEffectsAllowed\(\)\) \{\s*await syncBookingLeadHandoff/);
+    assert.match(source, /if \(leadQa \|\| bookingCreateSideEffectsAllowed\(\)\) \{\s*await syncBookingLeadHandoff/);
     assert.match(source, /if \(bookingCreateSideEffectsAllowed\(\)\) \{\s*await syncBanquetActualMenuTask/);
-    assert.match(source, /if \(bookingCreateSideEffectsAllowed\(\)\) _alertPush\(\)/);
+    assert.doesNotMatch(source, /\b_alertPush\s*\(/);
+    assert.match(source, /if \(bookingCreateSideEffectsAllowed\(\) && !b\.linkedTo && b\.status !== 'preliminary' && !b\.skipNotification\) \{\s*getLineName\(b\.lineId, b\.date, businessContext\)\.then\(lineName => notifyTelegram\('create'/);
+    assert.match(source, /if \(fullCreateSideEffectsAllowed\(\) && main\.status !== 'preliminary' && !main\.skipNotification\) \{\s*getLineName\(main\.lineId, main\.date, businessContext\)\.then\(lineName => notifyTelegram\('create'/);
     assert.match(source, /if \(bookingCreateSideEffectsAllowed\(\)\) \{\s*await reconcileBookingBanquetGroupsSafely/);
     assert.match(source, /fullCreateSideEffectsAllowed\(\)\s*\?\s*await syncManagerDepositForBooking/);
     assert.match(source, /if \(fullCreateSideEffectsAllowed\(\)\) \{\s*await reconcileBookingBanquetGroupsSafely/);

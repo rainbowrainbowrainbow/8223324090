@@ -159,7 +159,7 @@ function apiAudit(req, res, next) {
 
     const startedAt = Date.now();
 
-    res.on('finish', () => {
+    const onFinish = () => {
         // Only log authenticated requests
         if (!req.user) return;
         // Skip auth failures (not meaningful for audit). Authenticated Hermes
@@ -177,7 +177,9 @@ function apiAudit(req, res, next) {
             'INSERT INTO user_action_log (username, action, target, meta) VALUES ($1, $2, $3, $4)',
             [auditUsername(req), action, target, JSON.stringify(meta)]
         ).catch(err => log.error(`Audit insert failed: ${err.message}`));
-    });
+    };
+    const { inLeadQa } = require('../services/leadQaScope');
+    res.on('finish', inLeadQa() ? require('node:async_hooks').AsyncLocalStorage.bind(onFinish) : onFinish);
 
     next();
 }

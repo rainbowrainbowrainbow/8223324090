@@ -734,4 +734,5 @@ async function seedStaff() {
     }
 }
 
-module.exports = { pool, initDatabase, generateBookingNumber, generateCertCode };
+const { configured, scopedPool } = require('../services/leadQaScope');
+module.exports = { pool: configured ? scopedPool(pool) : pool, initDatabase, generateBookingNumber, generateCertCode };

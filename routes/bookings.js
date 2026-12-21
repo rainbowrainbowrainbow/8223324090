@@ -3686,8 +3686,9 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
         });
     }
     let qaContext = { trusted: false, suppressSideEffects: false };
-    const bookingCreateSideEffectsAllowed = () => sideEffectsAllowedForContext(businessContext) && !qaContext.suppressSideEffects;
-    const parkBookingCreateSideEffectsAllowed = () => parkSideEffectsAllowedForContext(businessContext) && !qaContext.suppressSideEffects;
+    const leadQa = require('../services/leadQaScope').inLeadQa();
+    const bookingCreateSideEffectsAllowed = () => !leadQa && sideEffectsAllowedForContext(businessContext) && !qaContext.suppressSideEffects;
+    const parkBookingCreateSideEffectsAllowed = () => !leadQa && parkSideEffectsAllowedForContext(businessContext) && !qaContext.suppressSideEffects;
 
     const client = await pool.connect();
     try {
@@ -3698,7 +3699,7 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
             return res.status(educationGroupError.status).json(educationGroupError.body);
         }
         qaContext = await prepareTrustedQaBookingInput(client, req, b, businessContext);
-        const receipt = bookingCreateSideEffectsAllowed() && !b.linkedTo
+        const receipt = (leadQa || bookingCreateSideEffectsAllowed()) && !b.linkedTo
             ? await prepareLeadWrite(client, b, businessContext, req.user) : null;
         if (receipt?.replayed) {
             await client.query('ROLLBACK');
@@ -3823,7 +3824,7 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
 
         // CRM: resolve or create customer (v30.4: auto-link by phone)
         let customerId = b.customerId ? parseInt(b.customerId) : null;
-        if (bookingCreateSideEffectsAllowed() && b.customer && b.customer.name && !customerId) {
+        if ((leadQa || bookingCreateSideEffectsAllowed()) && b.customer && b.customer.name && !customerId) {
             const c = b.customer;
             // A detached lead draft already has an explicit customer choice.
             if (!receipt && b.leadAction !== 'skip' && c.phone && c.phone.trim()) {
@@ -3845,7 +3846,7 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
                 customerId = custResult.rows[0].id;
             }
         }
-        if (bookingCreateSideEffectsAllowed() && customerId) {
+        if ((leadQa || bookingCreateSideEffectsAllowed()) && customerId) {
             const scopedCustomer = await client.query(
                 "SELECT id FROM customers WHERE id = $1 AND COALESCE(business_context, 'event_genix') = $2 LIMIT 1",
                 [customerId, businessContext]
@@ -3922,7 +3923,7 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
             );
         }
 
-        if (bookingCreateSideEffectsAllowed()) {
+        if (leadQa || bookingCreateSideEffectsAllowed()) {
             await syncBookingLeadHandoff(client, b, customerId, businessContext, 'Lead booking handoff');
             await recordLeadWrite(client, receipt, b.id, customerId);
         }
@@ -4097,7 +4098,7 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
         const responseLinkedBookings = allBookings.filter(item => linkedIdSet.has(String(item.id)));
 
         // WebSocket: notify other clients
-        broadcastBookingEvent('booking:created', responseBooking, req.user?.id?.toString(), { businessContext });
+        if (!leadQa) broadcastBookingEvent('booking:created', responseBooking, req.user?.id?.toString(), { businessContext });
 
         // ==========================================
         // v33.8.0: Post-commit integrations (all fire-and-forget)

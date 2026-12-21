@@ -3339,7 +3339,8 @@ router.post('/', shapeRevenueResponse, async (req, res) => {
         transactionStarted = false;
 
         const newStage = lead.pipeline_stage || createStageStatus.stage || 'new';
-        if (stageTransition?.enteredDepositStage) {
+        const leadQa = require('../services/leadQaScope').inLeadQa();
+        if (!leadQa && stageTransition?.enteredDepositStage) {
             onDepositReceived(lead, req.user, {
                 businessContext,
                 oldStage: stageTransition.oldStage || null,
@@ -3349,7 +3350,7 @@ router.post('/', shapeRevenueResponse, async (req, res) => {
                 log.error('onDepositReceived error (non-blocking)', e)
             );
         }
-        if (shouldAddLeadToMailing(lead, newStage)) {
+        if (!leadQa && shouldAddLeadToMailing(lead, newStage)) {
             addToMailingIfNeeded(lead).catch(e =>
                 log.error('addToMailing error (non-blocking)', e)
             );

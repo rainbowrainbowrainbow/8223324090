@@ -1,39 +1,19 @@
-@import url("./sidebar-aurora-shell.css?v=0.86.35");
-@import url("./sidebar-aurora-cockpit.css?v=0.86.35");
-@import url("./sidebar-aurora-design-system.css?v=0.86.35");
-@import url("./sidebar-aurora-today.css?v=0.86.35");
-@import url("./sidebar-aurora-legacy-shell.css?v=0.86.35");
-@import url("./sidebar-aurora-compact.css?v=0.86.35");
-@import url("./sidebar-aurora-identity.css?v=0.86.35");
-@import url("./sidebar-aurora-enterprise.css?v=0.86.35");
-@import url("./sidebar-aurora-rail.css?v=0.86.35");
-@import url("./sidebar-aurora-rhythm.css?v=0.86.35");
-@import url("./sidebar-aurora-profile.css?v=0.86.35");
+@import url("./sidebar-column.css?v=0.86.35");
 
-/* The same navigation stays in the page on desktop and acts as a drawer on mobile. */
+/* The same navigation stays in the page on desktop and acts as a sheet on phones. */
 .sidebar-mobile-close:not([hidden]) {
-    position: relative;
-    isolation: isolate;
-    flex: none;
-    inline-size: 44px;
-    block-size: 44px;
-    padding: 0;
     display: grid;
+    flex: none;
     place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-inline-start: auto;
+    padding: 0;
     border: 0;
+    border-radius: 10px;
     background: transparent;
-    color: var(--sb-text, var(--text));
+    color: var(--sbn-text, var(--text));
     cursor: pointer;
-}
-
-.sidebar-mobile-close::before {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    inset: 6px;
-    border: 1px solid var(--sb-border, var(--border));
-    border-radius: .45rem;
-    background: var(--sb-surface, var(--card));
 }
 
 .sidebar-mobile-close-icon {
@@ -45,7 +25,7 @@
 .sidebar-mobile-close-icon::after {
     content: "";
     grid-area: 1 / 1;
-    inline-size: 12px;
+    inline-size: 14px;
     border-block-start: 2px solid currentColor;
     border-radius: 1px;
     transform: rotate(45deg);
@@ -55,34 +35,7 @@
     transform: rotate(-45deg);
 }
 
-.sidebar-nav > .sidebar-mobile-close:not([hidden]) {
-    position: sticky;
-    z-index: 30;
-    inset-block-start: .4rem;
-    align-self: flex-end;
-    margin-inline-end: .5rem;
-    margin-block-end: -44px;
-}
-
-.sidebar-nav.open .sidebar-header:has(.sidebar-mobile-close:not([hidden])) {
-    position: sticky;
-    z-index: 30;
-    inset-block-start: 0;
-    --eg-sidebar-header-background: var(--sb-enterprise-bg, var(--card));
-}
-
-.sidebar-nav.open:not(.collapsed) .sidebar-brand:has(> .sidebar-mobile-close:not([hidden])) {
-    --eg-sidebar-brand-control-width: 44px;
-    --eg-sidebar-brand-padding-start: 9px;
-}
-
-.sidebar-brand > .sidebar-mobile-close {
-    grid-column: 3;
-    align-self: center;
-    margin-inline-start: auto;
-}
-
 .sidebar-mobile-close:focus-visible {
     outline: 2px solid currentColor;
-    outline-offset: 2px;
+    outline-offset: -4px;
 }

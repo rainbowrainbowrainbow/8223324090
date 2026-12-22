@@ -3366,48 +3366,92 @@
         if (e && e.detail) _unpinFromPanel(e.detail.messageId);
     });
 
-    // Wallpaper: one calm set, stored in the user's chat preferences (server) with a local cache.
+    // Wallpaper: every chat has its own. It is picked automatically from the chat name and type
+    // (so a chat is recognisable at a glance); a manual choice is kept on this device for that chat only.
     var CHAT_WALLPAPERS = [
         { id: 'default', label: 'Без фону' },
+        { id: 'calm', label: 'Спокійний' },
         { id: 'park', label: 'Парк' },
         { id: 'party', label: 'Свято' },
-        { id: 'space', label: 'Космос' },
-        { id: 'sea', label: 'Море' },
-        { id: 'sweets', label: 'Смаколики' },
-        { id: 'dino', label: 'Динозаври' },
-        { id: 'play', label: 'Ігри' },
-        { id: 'genix', label: 'Genix' }
+        { id: 'animators', label: 'Аніматори' },
+        { id: 'play', label: 'Програми' },
+        { id: 'kitchen', label: 'Кухня' },
+        { id: 'schedule', label: 'Графік' },
+        { id: 'rooms', label: 'Зали' },
+        { id: 'admin', label: 'Адміни' },
+        { id: 'money', label: 'Фінанси' },
+        { id: 'decor', label: 'Декор' },
+        { id: 'supply', label: 'Склад' },
+        { id: 'tech', label: 'Звук і світло' }
     ];
-    var CHAT_WALLPAPER_KEY = 'chat_wallpaper';
+    // Themes handed out by name hash to chats that match no topic.
+    var CHAT_WALLPAPER_POOL = ['park', 'party', 'animators', 'play', 'kitchen', 'schedule', 'rooms', 'admin', 'money', 'decor', 'supply', 'tech'];
+    // First match wins; the text is the chat name plus slug, lower-cased.
+    var CHAT_WALLPAPER_TOPICS = [
+        [/кух|кафе|їдал|меню|піц|торт|кондит/, 'kitchen'],
+        [/аніматор|ведуч|шоу|сценар/, 'animators'],
+        [/графік|змін|розклад|чергув/, 'schedule'],
+        [/адмін|ресеп|рецеп|прийом|гост/, 'admin'],
+        [/каса|фінанс|бухгал|оплат|зарплат|гроші|виручк/, 'money'],
+        [/склад|закуп|постач|товар|доставк/, 'supply'],
+        [/декор|реквізит|(^|\s)арт|дизайн|оформл|кулі|(^|\s)шари/, 'decor'],
+        [/звук|світл|техні|діджей|\bdj\b|сцен/, 'tech'],
+        [/програм|квест|квіз|(^|\s)гра(\s|$)|ігр|атракц/, 'play'],
+        [/свят|день народ|випуск|вечірк|подія|event-|birthday/, 'party'],
+        [/зал|кімнат|room|простір|лофт/, 'rooms'],
+        [/парк|двір|вулиц|загальн|general|команда|новин/, 'park']
+    ];
+    var CHAT_WALLPAPER_CH_PREFIX = 'chat_wallpaper_ch_';
     var _wallpaperBtn = document.getElementById('chatWallpaperBtn');
     var _wallpaperPopup = null;
     var _userPrefs = null;
 
-    // Older builds saved other ids: the patterned ones move to the brand theme, the rest to none.
+    // Older builds saved other ids; map them to the closest current theme.
     function _normalizeWallpaper(id) {
         var value = String(id || '').trim();
-        if (value === 'dots' || value === 'grid' || value === 'tint' || value === 'geometric') return 'genix';
-        return CHAT_WALLPAPERS.some(function (wp) { return wp.id === value; }) ? value : 'default';
+        var legacy = { dino: 'park', space: 'calm', sea: 'calm', sweets: 'kitchen', genix: 'calm', dots: 'calm', grid: 'calm', tint: 'calm', geometric: 'calm' };
+        if (legacy[value]) value = legacy[value];
+        return CHAT_WALLPAPERS.some(function (wp) { return wp.id === value; }) ? value : '';
     }
 
-    function _getWallpaper() {
-        var stored = _userPrefs && _userPrefs.wallpaper;
-        if (!stored) {
-            try { stored = localStorage.getItem(CHAT_WALLPAPER_KEY) || localStorage.getItem('chatWallpaper'); } catch (e) { stored = ''; }
+    function _wallpaperHash(text) {
+        var h = 2166136261;
+        for (var i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+        return (h >>> 0);
+    }
+
+    // Deterministic: the same chat always gets the same theme, on every device.
+    function _autoWallpaper(channel) {
+        if (!channel) return 'calm';
+        if (_isAssistantDialogChannel(channel) || channel.isDm) return 'calm';
+        var type = String(channel.type || '').toLowerCase();
+        var text = (String(channel.name || '') + ' ' + String(channel.slug || '')).toLowerCase();
+        if (type === 'booking') return 'party';
+        if (type === 'room') return 'rooms';
+        for (var i = 0; i < CHAT_WALLPAPER_TOPICS.length; i++) {
+            if (CHAT_WALLPAPER_TOPICS[i][0].test(text)) return CHAT_WALLPAPER_TOPICS[i][1];
         }
-        return _normalizeWallpaper(stored);
+        var key = String(channel.slug || channel.id || channel.name || '');
+        return CHAT_WALLPAPER_POOL[_wallpaperHash(key) % CHAT_WALLPAPER_POOL.length];
     }
 
+    function _wallpaperOverride(channel) {
+        if (!channel || channel.id == null) return '';
+        try { return _normalizeWallpaper(localStorage.getItem(CHAT_WALLPAPER_CH_PREFIX + channel.id)); } catch (e) { return ''; }
+    }
+
+    function _getWallpaper(channel) {
+        var ch = channel || _currentChannel;
+        return _wallpaperOverride(ch) || _autoWallpaper(ch);
+    }
+
+    // The old single wallpaper applied to every chat; drop it so each chat can have its own.
     function _migrateLegacyWallpaperStorage() {
         try {
-            var legacy = localStorage.getItem('chatWallpaper');
-            if (legacy && !localStorage.getItem(CHAT_WALLPAPER_KEY)) {
-                localStorage.setItem(CHAT_WALLPAPER_KEY, _normalizeWallpaper(legacy));
-            }
             var stale = [];
             for (var i = 0; i < localStorage.length; i++) {
                 var key = localStorage.key(i);
-                if (key === 'chatWallpaper' || key === 'chat_send_effect' || (key && key.indexOf('chatWallpaper_ch_') === 0)) stale.push(key);
+                if (key === 'chatWallpaper' || key === 'chat_wallpaper' || key === 'chat_send_effect' || (key && key.indexOf('chatWallpaper_ch_') === 0)) stale.push(key);
             }
             stale.forEach(function (key) { localStorage.removeItem(key); });
         } catch (e) { /* storage unavailable */ }
@@ -3418,14 +3462,15 @@
         if (messages) messages.setAttribute('data-wallpaper', _getWallpaper());
     }
 
+    // id 'auto' clears this chat's manual choice.
     function _setWallpaper(id) {
-        var wp = _normalizeWallpaper(id);
-        try { localStorage.setItem(CHAT_WALLPAPER_KEY, wp); } catch (e) { /* storage unavailable */ }
-        if (_userPrefs) _userPrefs.wallpaper = wp;
+        if (!_currentChannel || _currentChannel.id == null) return;
+        var wp = id === 'auto' ? '' : _normalizeWallpaper(id);
+        try {
+            if (wp) localStorage.setItem(CHAT_WALLPAPER_CH_PREFIX + _currentChannel.id, wp);
+            else localStorage.removeItem(CHAT_WALLPAPER_CH_PREFIX + _currentChannel.id);
+        } catch (e) { /* storage unavailable */ }
         _applyWallpaper();
-        _api('PATCH', '/preferences', { wallpaper: wp }).catch(function (err) {
-            console.warn('[Chat] Wallpaper preference not saved:', err);
-        });
     }
 
     function _closeWallpaperPicker() {
@@ -3438,7 +3483,9 @@
 
     function _toggleWallpaperPicker() {
         if (_closeWallpaperPicker()) return;
-        var current = _getWallpaper();
+        var override = _wallpaperOverride(_currentChannel);
+        var current = override || 'auto';
+        var picks = [{ id: 'auto', label: 'Авто' }].concat(CHAT_WALLPAPERS);
         _wallpaperPopup = document.createElement('div');
         _wallpaperPopup.className = 'chat-wallpaper-popup';
         _wallpaperPopup.setAttribute('role', 'dialog');
@@ -3446,9 +3493,10 @@
         _wallpaperPopup.innerHTML =
             '<div class="chat-wallpaper-popup-title">Фон чату</div>' +
             '<div class="chat-wallpaper-picker">' +
-                CHAT_WALLPAPERS.map(function (wp) {
+                picks.map(function (wp) {
+                    var swatchId = wp.id === 'auto' ? _autoWallpaper(_currentChannel) : wp.id;
                     return '<button type="button" class="chat-wallpaper-option' + (wp.id === current ? ' active' : '') + '" data-wp="' + wp.id + '" aria-pressed="' + (wp.id === current) + '">' +
-                        '<span class="chat-wallpaper-swatch" data-wallpaper="' + wp.id + '" aria-hidden="true"></span>' +
+                        '<span class="chat-wallpaper-swatch" data-wallpaper="' + swatchId + '" aria-hidden="true"></span>' +
                         '<span class="chat-wallpaper-label">' + _esc(wp.label) + '</span>' +
                     '</button>';
                 }).join('') +
@@ -3501,7 +3549,6 @@
             if (_userPrefs.accent_color) {
                 document.documentElement.style.setProperty('--chat-accent', _userPrefs.accent_color);
             }
-            _applyWallpaper();
         } catch (e) { /* preferences are optional */ }
     }
 

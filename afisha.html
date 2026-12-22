@@ -20,7 +20,8 @@
     <link rel="stylesheet" href="css/dark-mode.css?v=0.86.35">
     <link rel="stylesheet" href="css/responsive.css?v=0.86.35">
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="manifest" href="/manifest.json">
 </head>
 <body class="afisha-page" data-page="afisha" data-page-group="crm">
@@ -32,25 +33,14 @@
         <aside class="sidebar-nav" id="sidebarNav">
             <div class="sidebar-header" id="sidebarHeader">
                 <div class="sidebar-brand">
-                    <img loading="lazy" src="/images/brand/event-genix-mark.svg" alt="" class="logo-img-small">
+                    <img src="/images/brand/event-genix-mark.svg" alt="" class="logo-img-small" width="36" height="36">
                     <div class="em-logo">
                         <span class="em-logo-title">Event Genix</span>
-                        <span class="em-logo-subtitle">AI First CRM</span>
+                        <span class="em-logo-sub">AI First CRM</span>
                     </div>
                 </div>
             </div>
-            <div class="sidebar-user-card">
-                <div class="sidebar-user-avatar" id="sidebarUserAvatar">?</div>
-                <div class="sidebar-user-info">
-                    <button type="button" class="sidebar-user-name" id="sidebarUserName" title="Відкрити профіль">Користувач</button>
-                    <div class="sidebar-user-role" id="sidebarUserRole">Роль</div>
-                </div>
-            </div>
-            <nav class="sidebar-links" id="sidebarLinks"></nav>
-            <button type="button" id="sidebarCollapseBtn" class="sidebar-collapse-btn" title="Згорнути/розгорнути меню">
-                <span class="collapse-icon">◀</span>
-                <span class="collapse-text">Згорнути</span>
-            </button>
+            <nav class="sidebar-links" id="sidebarLinks" aria-label="Головне меню"></nav>
         </aside>
 
         <header class="header">

@@ -292,9 +292,20 @@
         dialog?.remove();
     }
 
+    // Some pages (warehouse) sign the user in without the shared permission lifecycle, so it stays idle there.
+    function signedInWithoutLifecycle() {
+        return !standalone && typeof getPermissionLifecycle === 'function'
+            && getPermissionLifecycle().status === 'idle' && Boolean(AppState.currentUser?.id);
+    }
+
+    function sessionReady() {
+        return typeof getPermissionLifecycle === 'function'
+            && (getPermissionLifecycle().status === 'ready' || signedInWithoutLifecycle());
+    }
+
     async function refresh() {
         const run = ++generation;
-        if (typeof getPermissionLifecycle !== 'function' || getPermissionLifecycle().status !== 'ready') {
+        if (!sessionReady()) {
             clear();
             return;
         }
@@ -306,7 +317,6 @@
             current = result;
             route(result.enabled ? Sidebar.mobileItems() : []);
             if (trigger?.isConnected || (standalone && !result.enabled)) return;
-            if (!chat && !['/chat', '/profile', '/chat-settings', '/'].includes(path)) return;
             if (chat) {
                 trigger = button('CRM', toggle);
                 trigger.className = 'mobile-launch';
@@ -331,6 +341,9 @@
         }
     }
     window.addEventListener('permissions:lifecycle', refresh);
+    window.addEventListener('sidebar:user-ready', () => {
+        if (signedInWithoutLifecycle() && !trigger?.isConnected) refresh();
+    });
     window.addEventListener('pageshow', event => { if (event.persisted) refresh(); });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', refresh);

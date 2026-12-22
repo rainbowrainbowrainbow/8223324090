@@ -119,7 +119,8 @@
     <link rel="stylesheet" href="css/education-schedule.css?v=0.86.35">
     <link rel="stylesheet" href="css/pages-shell.css?v=0.86.35">
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Inter:wght@400;600;700;800;900&family=Manrope:wght@500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
 </head>
 <body data-page-group="crm" class="timeline-dashboard-page">
     <!-- Skip link for accessibility -->
@@ -182,28 +183,14 @@
         <aside class="sidebar-nav" id="sidebarNav">
             <div class="sidebar-header" id="sidebarHeader">
                 <div class="sidebar-brand">
-                    <img loading="lazy" src="/images/brand/event-genix-mark.svg" data-default-src="/images/brand/event-genix-mark.svg"
-                        data-park-src="/images/park-logo.png" alt="" class="logo-img-small" width="36" height="36">
+                    <img src="/images/brand/event-genix-mark.svg" alt="" class="logo-img-small" width="36" height="36">
                     <div class="em-logo">
                         <span class="em-logo-title">Event Genix</span>
                         <span class="em-logo-sub">AI First CRM</span>
                     </div>
                 </div>
-                <div class="sidebar-user-card" id="sidebarUserCard">
-                    <div class="sidebar-user-avatar" id="sidebarUserAvatar">?</div>
-                    <div class="sidebar-user-info">
-                        <div class="sidebar-user-name" id="sidebarUserName"></div>
-                        <div class="sidebar-user-role" id="sidebarUserRole"></div>
-                    </div>
-                    <div class="sidebar-user-status online" id="sidebarUserStatus">●</div>
-                </div>
-                <div class="sidebar-day-context" id="sidebarDayContext" style="display:none"></div>
             </div>
-            <nav class="sidebar-links" id="sidebarLinks"></nav>
-            <button type="button" id="sidebarCollapseBtn" class="sidebar-collapse-btn" title="Згорнути/розгорнути меню">
-                <span class="collapse-icon">◀</span>
-                <span class="collapse-text">Згорнути</span>
-            </button>
+            <nav class="sidebar-links" id="sidebarLinks" aria-label="Головне меню"></nav>
         </aside>
         <div class="sidebar-overlay hidden" id="sidebarOverlay"></div>
 

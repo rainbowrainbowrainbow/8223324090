@@ -124,7 +124,6 @@ async function install(page) {
             document.querySelector('#mainApp').classList.remove('hidden');
             document.body.classList.add('shell-ready');
             document.querySelector('#currentUser').textContent = 'QA Synthetic';
-            document.querySelector('#sidebarUserName').textContent = 'QA Synthetic';
             document.querySelectorAll('.hr-tab-content').forEach(el => el.classList.remove('active'));
             renderHrNav('checklists');
             bindHrNavClicks();

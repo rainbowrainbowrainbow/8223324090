@@ -101,7 +101,6 @@ async function install(page, dark, { userId = 9901, reload = false, storageBlock
         document.querySelector('#mainApp').classList.remove('hidden');
         document.body.classList.add('shell-ready');
         document.querySelector('#currentUser').textContent = 'QA Synthetic';
-        document.querySelector('#sidebarUserName').textContent = 'QA Synthetic';
         document.querySelectorAll('.hr-tab-content').forEach(el => el.classList.remove('active'));
         document.querySelector('#tab-checklists').classList.add('active');
         applyCrmThemeMode(dark, false);

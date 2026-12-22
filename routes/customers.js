@@ -14,7 +14,8 @@ const { getCustomerCommunicationContext, getCustomerOmniSummaries } = require('.
 const { buildCustomerSearchQuery, customerPhoneSearchSql } = require('../services/customerSearchQuery');
 const { normalizePhone } = require('../services/phone');
 const { escapeCsvCell } = require('../services/csvCell');
-const { daysUntilBirthdaySql } = require('../services/birthdayDates');
+const validateCustomerChannels = require('../services/customerChannelValidation');
+const { daysUntilBirthdaySql, validateGreetingTemplate, greetingTiming } = require('../services/birthdayDates');
 const {
     CustomerDuplicateError,
     dismissCustomerDuplicate,
@@ -291,6 +292,8 @@ function normalizeCustomerPayload(body = {}, { businessContext = DEFAULT_BUSINES
     }
     const phoneInput = normalizeCustomerPhoneInput(body.phone, { isCreate });
     if (phoneInput.error) return phoneInput;
+    const channelError = validateCustomerChannels(parseJsonArray(body.socialIdentities ?? body.social_identities), phoneInput.phone);
+    if (channelError) return { error: channelError, code: 'invalid_contact' };
     const sourceCheck = validateCustomerSourceInput(body.source, { businessContext, isCreate });
     if (!sourceCheck.ok) return { error: sourceCheck.error, code: sourceCheck.code };
     return {
@@ -754,6 +757,7 @@ function customerChildReviewActiveSql(alias = 'cc') {
 
 function customerChildReviewCandidateSql(alias = 'cc') {
     return `(
+        ${alias}.birthday > (NOW() AT TIME ZONE 'Europe/Kyiv')::date OR
         ${alias}.source_payload->>'needs_review' = 'true'
         OR ${alias}.source_payload #>> '{manual_review,needs_review}' = 'true'
         OR ${alias}.source_payload->>'age_snapshot_from_name' = 'true'
@@ -774,6 +778,7 @@ function customerChildNumericNameSql(alias = 'cc') {
 
 function customerChildReviewIssueCodesSql(alias = 'cc') {
     return `ARRAY_REMOVE(ARRAY[
+        CASE WHEN ${alias}.birthday > (NOW() AT TIME ZONE 'Europe/Kyiv')::date THEN 'birthday_future' END,
         CASE
             WHEN ${alias}.source_payload->>'needs_review' = 'true'
               OR ${alias}.source_payload #>> '{manual_review,needs_review}' = 'true'
@@ -885,7 +890,7 @@ function customerChildrenSearchSql(patternRef, alias = 'c') {
         FROM customer_children cc_search
         WHERE cc_search.customer_id = ${alias}.id
           AND cc_search.business_context = COALESCE(${alias}.business_context, '${DEFAULT_BUSINESS_CONTEXT}')
-          AND cc_search.name ILIKE ${patternRef}
+          AND regexp_replace(cc_search.name, '[[:space:]]+', ' ', 'g') ILIKE ${patternRef}
     )`;
 }
 
@@ -902,13 +907,13 @@ async function queryUpcomingBirthdayRows(businessContext, days) {
               JOIN customer_children cc
                 ON cc.customer_id = c.id
                AND cc.business_context = COALESCE(c.business_context, '${DEFAULT_BUSINESS_CONTEXT}')
-             WHERE cc.birthday IS NOT NULL
+             WHERE cc.birthday IS NOT NULL AND cc.birthday <= (NOW() AT TIME ZONE 'Europe/Kyiv')::date
                AND ${contextSql}
             UNION ALL
             SELECT c.id, c.name AS parent_name, c.phone,
                    c.child_name, c.child_birthday
               FROM customers c
-             WHERE c.child_birthday IS NOT NULL
+             WHERE c.child_birthday IS NOT NULL AND c.child_birthday <= (NOW() AT TIME ZONE 'Europe/Kyiv')::date
                AND ${contextSql}
                AND NOT EXISTS (
                    SELECT 1
@@ -920,7 +925,7 @@ async function queryUpcomingBirthdayRows(businessContext, days) {
         )
         SELECT * FROM (
             SELECT *,
-                   ${daysUntilBirthdaySql('child_birthday')} AS days_until_birthday
+                   ${daysUntilBirthdaySql('child_birthday', "(NOW() AT TIME ZONE 'Europe/Kyiv')::date")} AS days_until_birthday
               FROM birthday_sources
         ) upcoming
          WHERE days_until_birthday <= ${windowDays}
@@ -940,9 +945,9 @@ async function queryUpcomingBirthdayRows(businessContext, days) {
         SELECT * FROM (
             SELECT c.id, c.name AS parent_name, c.phone,
                    c.child_name, c.child_birthday,
-                   ${daysUntilBirthdaySql('c.child_birthday')} AS days_until_birthday
+                   ${daysUntilBirthdaySql('c.child_birthday', "(NOW() AT TIME ZONE 'Europe/Kyiv')::date")} AS days_until_birthday
             FROM customers c
-            WHERE c.child_birthday IS NOT NULL
+            WHERE c.child_birthday IS NOT NULL AND c.child_birthday <= (NOW() AT TIME ZONE 'Europe/Kyiv')::date
               AND ${legacyContextSql}
         ) upcoming
         WHERE days_until_birthday <= ${windowDays}
@@ -1307,6 +1312,7 @@ router.get('/repeat-sales', async (req, res) => {
         const contextSql = activeCustomerContextCondition(params, businessContext, 'c');
         const queries = buildRepeatSalesQueries({
             segment: req.query.segment,
+            sort: req.query.sort,
             page: req.query.page,
             bookingAggSql: bookingAgg.sql,
             contextSql,
@@ -2220,6 +2226,9 @@ router.post('/bulk-message', requireAction('customers.manage'), async (req, res)
             return res.status(400).json({ success: false, error: 'Текст повідомлення обовʼязковий' });
         }
 
+        const templateError = validateGreetingTemplate(template);
+        if (templateError) return res.status(400).json({ success: false, error: templateError });
+
         // Build filter query
         const conditions = [];
         const params = [];
@@ -2283,7 +2292,7 @@ router.post('/bulk-message', requireAction('customers.manage'), async (req, res)
                 omniHref: omniLinks.omniExact || omniLinks.omniSearch || null,
                 ...(birthdayChildren ? { birthdayChildren: birthdayChildren.map(child => ({
                     id: child.id, name: child.name, birthday: child.birthday
-                })), neutralGreeting: Boolean(neutral) } : {}) };
+                })), timing: greetingTiming(birthdayChildren.map(child => child.birthday)), neutralGreeting: Boolean(neutral) } : {}) };
         });
         const segmentCount = Number(result.rows[0]?.segment_count || 0);
         res.json({
@@ -2370,12 +2379,15 @@ router.get('/', async (req, res) => {
         const page = Math.max(1, parseInt(req.query.page) || 1);
         const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 50));
         const offset = (page - 1) * limit;
-        const search = (req.query.search || '').trim();
+        const search = (req.query.search || '').trim().replace(/\s+/g, ' ');
         const source = (req.query.source || '').trim();
         const minVisits = parseCustomerVisitBound(req.query.minVisits);
         const maxVisits = parseCustomerVisitBound(req.query.maxVisits);
         const dateFrom = (req.query.dateFrom || '').trim();
         const dateTo = (req.query.dateTo || '').trim();
+        if (dateFrom && dateTo && dateFrom > dateTo) return res.status(400).json({
+            error: 'Початок періоду має бути не пізніше кінця.', code: 'invalid_date_range'
+        });
         const sortBy = (req.query.sortBy || 'updated_at').trim();
         const tag = (req.query.tag || '').trim();
 
@@ -2401,7 +2413,7 @@ router.get('/', async (req, res) => {
                 : '';
             const patternRef = `$${params.length}`;
             const phoneSearch = customerPhoneSearchSql(search, params, 'c');
-            conditions.push(`(c.name ILIKE ${patternRef} OR c.phone ILIKE ${patternRef} OR c.instagram ILIKE ${patternRef} OR c.child_name ILIKE ${patternRef} OR ${customerChildrenSearchSql(patternRef, 'c')}${socialIdentitySearch}${phoneSearch})`);
+            conditions.push(`(regexp_replace(c.name, '[[:space:]]+', ' ', 'g') ILIKE ${patternRef} OR c.phone ILIKE ${patternRef} OR c.instagram ILIKE ${patternRef} OR regexp_replace(c.child_name, '[[:space:]]+', ' ', 'g') ILIKE ${patternRef} OR ${customerChildrenSearchSql(patternRef, 'c')}${socialIdentitySearch}${phoneSearch})`);
         }
         if (source) {
             const normalizedSource = normalizeCustomerSource(source, { unknownAsNull: false });

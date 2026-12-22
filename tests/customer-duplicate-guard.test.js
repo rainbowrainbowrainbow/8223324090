@@ -301,7 +301,9 @@ test('duplicate reference preview is explicit, escaped, read-only and does not e
     assert.equal(h.requests.length, 1, 'No per-row reference queries during duplicate lookup');
     const button = h.panel.querySelector('[data-duplicate-preview]');
     button.focus(); button.click();
-    assert.equal(button.disabled, true);
+    assert.equal(button.getAttribute('aria-disabled'), 'true');
+    button.click();
+    assert.equal(h.requests.length, 2, 'No concurrent requests while focused');
     assert.equal(button.getAttribute('aria-expanded'), 'true');
     assert.match(h.requests[1].url, /41\/merge-preview\?businessContext=event_genix&duplicateId=42/);
     assert.ok(!h.requests[1].options.method || h.requests[1].options.method === 'GET');

@@ -30,6 +30,8 @@ const CrmState = {
     childrenReviewEditor: null,
     repeatSales: null,
     repeatSalesSegment: 'lapsed',
+    repeatPage: 1,
+    repeatSort: '',
     stats: null,
     businessContext: 'event_genix',
     page: 1,
@@ -541,6 +543,7 @@ const CUSTOMER_CHILD_REVIEW_ISSUE_LABELS = Object.freeze({
     needs_review: 'Потрібно перевірити',
     suspected_age_in_name: 'Вік записаний в імені',
     birthday_rejected: 'Неправильна дата народження',
+    birthday_future: 'Дата народження в майбутньому',
     birthday_missing: 'Немає дати народження',
     suspected_multi_child_text: 'Кілька дітей в одному полі',
     numeric_name: 'Імʼя з одних цифр'
@@ -722,7 +725,10 @@ function startChildrenReviewEditor(customerId) {
         reviewNote: ''
     };
     renderChildrenReviewTab();
-    document.querySelector('#tabChildrenReview .children-review-editor input')?.focus();
+    const dateIssue = source => source.issueCodes?.some(code => code.startsWith('birthday_'));
+    const index = sources.findIndex(dateIssue);
+    const field = index >= 0 || dateIssue(item) ? 'birthday' : 'name';
+    document.getElementById(`childrenReview-${field}-${Math.max(0, index)}`)?.focus();
 }
 
 function updateChildrenReviewEditorChild(index, field, value) {
@@ -818,6 +824,10 @@ function bindChildrenReviewTools() {
     if (!el || bindChildrenReviewTools.bound) return;
     bindChildrenReviewTools.bound = true;
     el.addEventListener('input', event => {
+        if (event.target.id === 'childrenReviewNote' && CrmState.childrenReviewEditor) {
+            CrmState.childrenReviewEditor.reviewNote = event.target.value;
+            return;
+        }
         const field = event.target?.dataset?.reviewChildField;
         const row = event.target?.closest?.('[data-review-child-index]');
         if (!field || !row) return;
@@ -837,8 +847,10 @@ function bindChildrenReviewTools() {
         } else if (action === 'open-customer') {
             openCustomerCard(button.dataset.customerId);
         } else if (action === 'cancel-editor') {
+            const customerId = Number(CrmState.childrenReviewEditor?.customerId);
             CrmState.childrenReviewEditor = null;
             renderChildrenReviewTab();
+            el.querySelector(`[data-review-action="edit-review"][data-customer-id="${customerId}"]`)?.focus();
         } else if (action === 'add-child') {
             if (!CrmState.childrenReviewEditor) return;
             CrmState.childrenReviewEditor.children = [
@@ -1142,8 +1154,7 @@ function customerDialHref(phone) {
     const raw = String(phone || '').trim();
     if (!raw) return null;
     const info = customerPhoneInfo(raw);
-    const dial = info.e164 || raw.replace(/[^\d+]/g, '');
-    return dial ? `tel:${dial}` : null;
+    return info.valid ? `tel:${info.e164}` : null;
 }
 
 function customerIdentityHandles(customer = {}, channel) {
@@ -1251,6 +1262,16 @@ function bindCustomerHeroMenu() {
         if (!menu || event.target.closest?.('[role="menuitem"]')) closeCustomerHeroMenus();
     });
     document.getElementById('customerDetailModal')?.addEventListener('keydown', (event) => {
+        const tags = document.querySelector('#detailTags .crm-tag-dropdown');
+        if (tags && event.key === 'Escape') {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            tags.remove();
+            const trigger = document.querySelector('#detailTags .crm-tag-add-btn');
+            trigger?.setAttribute('aria-expanded', 'false');
+            trigger?.focus();
+            return;
+        }
         const menu = event.target.closest?.('[data-customer-hero-menu]');
         if (!menu) return;
         const toggle = menu.querySelector('[data-customer-hero-menu-toggle]');
@@ -1281,7 +1302,7 @@ function renderCustomerDetailHero(customer, communicationContext = null, mayster
     const phoneText = String(customer.phone || '').trim();
     const dialHref = customerDialHref(phoneText);
     const phoneHtml = phoneText
-        ? (dialHref ? `<a href="${escapeHtml(dialHref)}" class="customer-hero-phone">${escapeHtml(phoneText)}</a>` : escapeHtml(phoneText))
+        ? (dialHref ? `<a href="${escapeHtml(dialHref)}" class="customer-hero-phone">${escapeHtml(phoneText)}</a>` : `${escapeHtml(phoneText)} · перевірте номер`)
         : 'Телефон не вказано';
     const source = normalizeCustomerSource(customer.source);
     const meta = [
@@ -1307,7 +1328,7 @@ function renderCustomerDetailHero(customer, communicationContext = null, mayster
         </div>
         <div class="crm-tags-detail customer-card-tags" id="detailTags">
             ${tags}
-            <button type="button" class="crm-tag-add-btn" onclick="showAddTagDropdown(${Number(customer.id)})">+ Тег</button>
+            <button type="button" class="crm-tag-add-btn" aria-expanded="false" onclick="showAddTagDropdown(${Number(customer.id)})">+ Тег</button>
         </div>
         <div class="entity-card-actions customer-hero-actions" aria-label="Дії з клієнтом">
             ${renderCustomerHeroActions(customer)}
@@ -1402,6 +1423,7 @@ const CUSTOMER_CHANNEL_TYPES = [
 ];
 
 let customerEditingChannels = [];
+let customerInitialPhone = '';
 
 function customerChannelType(value) {
     return CUSTOMER_CHANNEL_TYPES.find(type => type.value === value) || CUSTOMER_CHANNEL_TYPES[CUSTOMER_CHANNEL_TYPES.length - 1];
@@ -1477,8 +1499,9 @@ function renderCustomerEditChannels() {
         const options = CUSTOMER_CHANNEL_TYPES.map(option => `<option value="${option.value}"${option.value === type.value ? ' selected' : ''}>${escapeHtml(option.label)}</option>`).join('');
         return `<div class="customer-channel-row" data-channel-index="${index}">
             <select class="customer-channel-type" data-channel-field="channel" aria-label="Канал ${index + 1}: тип">${options}</select>
-            <input type="text" class="customer-channel-value" data-channel-field="handle" aria-label="Канал ${index + 1}: ${escapeHtml(type.label)}" value="${escapeHtml(row.handle)}" placeholder="${escapeHtml(type.placeholder)}" autocomplete="off">
+            <input type="text" class="customer-channel-value" data-channel-field="handle" aria-describedby="editChannel${index}Error" aria-label="Канал ${index + 1}: ${escapeHtml(type.label)}" value="${escapeHtml(row.handle)}" placeholder="${escapeHtml(type.placeholder)}" autocomplete="off">
             <button type="button" class="customer-channel-remove" data-channel-remove="${index}" aria-label="Прибрати канал ${index + 1}">×</button>
+            <div id="editChannel${index}Error" class="customer-field-error" role="status" hidden></div>
         </div>`;
     }).join('');
 }
@@ -1490,6 +1513,21 @@ function addCustomerEditChannel() {
     renderCustomerEditChannels();
     const inputs = document.querySelectorAll('#editChannelsList .customer-channel-value');
     inputs[inputs.length - 1]?.focus();
+}
+
+function validateCustomerContacts({ focus = false, checkPhone = true } = {}) {
+    const primary = document.getElementById('editPhone');
+    const raw = primary?.value.trim() || '';
+    const invalid = raw && raw !== customerInitialPhone && !customerPhoneInfo(raw).valid;
+    if (checkPhone) setCustomerEditFieldError('editPhone', invalid ? 'Перевірте номер телефону з кодом оператора.' : '');
+    const issue = window.customerChannelIssue(customerEditingChannels, raw);
+    document.querySelectorAll('#editChannelsList .customer-channel-value').forEach((input, index) => {
+        input.id = 'editChannel' + index;
+        setCustomerEditFieldError(input.id, issue?.index === index ? issue.message : '');
+    });
+    if (focus && invalid) primary.focus();
+    else if (focus && issue) document.getElementById('editChannel' + issue.index)?.focus();
+    return !invalid && !issue;
 }
 
 function bindCustomerChannelTools() {
@@ -1511,6 +1549,9 @@ function bindCustomerChannelTools() {
                     input.setAttribute('aria-label', `Канал ${index + 1}: ${type.label}`);
                 }
             }
+            if (event.type === 'change' || field === 'channel' || list.querySelector('[aria-invalid]')) {
+                validateCustomerContacts({ checkPhone: false });
+            }
         };
         list.addEventListener('input', update);
         list.addEventListener('change', update);
@@ -1520,6 +1561,7 @@ function bindCustomerChannelTools() {
             const index = Number(button.dataset.channelRemove);
             customerEditingChannels.splice(index, 1);
             renderCustomerEditChannels();
+            validateCustomerContacts({ checkPhone: false });
             const rows = list.querySelectorAll('.customer-channel-value');
             (rows[Math.min(index, rows.length - 1)] || document.getElementById('editAddChannelBtn'))?.focus();
         });
@@ -1616,6 +1658,10 @@ function bindCustomerPhoneDuplicateHint() {
     if (phone && !phone.dataset.duplicateHintBound) {
         phone.dataset.duplicateHintBound = 'true';
         phone.addEventListener('input', scheduleCustomerPhoneDuplicateCheck);
+        phone.addEventListener('blur', () => validateCustomerContacts());
+        phone.addEventListener('input', () => {
+            if (phone.hasAttribute('aria-invalid')) validateCustomerContacts();
+        });
     }
     document.getElementById('editPhoneDuplicateHint')?.addEventListener('click', event => {
         const button = event.target?.closest?.('[data-customer-duplicate-open]');
@@ -1867,6 +1913,7 @@ async function submitCustomerNote(customerId, form) {
     }
     textarea?.removeAttribute('aria-invalid');
     if (!guardCustomerWrite('додавати нотатки')) return false;
+    const draftKey = customerNoteKey(customerId);
     const summary = String(textarea?.value || '').trim();
     if (!summary) {
         showError('Напишіть текст нотатки');
@@ -1884,7 +1931,8 @@ async function submitCustomerNote(customerId, form) {
         });
         const payload = await res.json().catch(() => ({}));
         if (!res.ok || payload.success === false) throw new Error(res.status < 500 && payload.error ? payload.error : 'Нотатку не збережено. Спробуйте ще раз.');
-        if (textarea) textarea.value = '';
+        if (customerNoteDrafts.get(draftKey)?.trim() === summary) customerNoteDrafts.delete(draftKey);
+        if (textarea?.value.trim() === summary) textarea.value = '';
         showNotification('Нотатку збережено');
         await refreshCustomerJournal(customerId, () => form.isConnected);
         return true;
@@ -1901,9 +1949,24 @@ async function submitCustomerNote(customerId, form) {
     }
 }
 
+const customerNoteDrafts = new Map();
+
+function customerNoteKey(id) {
+    return [customerBusinessContext(), currentCustomerUser()?.id, id].join(':');
+}
+
 function bindCustomerNoteForm(root, customerId) {
     const form = root?.querySelector?.(`[data-customer-note-form="${Number(customerId)}"]`);
     if (!form) return;
+    const key = customerNoteKey(customerId);
+    const field = form.querySelector('textarea');
+    if (field) {
+        field.value = customerNoteDrafts.get(key) || '';
+        field.addEventListener('input', () => {
+            if (field.value) customerNoteDrafts.set(key, field.value);
+            else customerNoteDrafts.delete(key);
+        });
+    }
     form.addEventListener('submit', event => {
         event.preventDefault();
         submitCustomerNote(customerId, form);
@@ -1969,7 +2032,7 @@ const CUSTOMER_URL_FILTER_PARAMS = Object.freeze({
 });
 const CUSTOMER_URL_OWNED_PARAMS = Object.freeze([
     ...Object.values(CUSTOMER_URL_FILTER_PARAMS),
-    'search', 'page', 'open', 'highlight', 'tab', 'journey', 'minVisits', 'maxVisits'
+    'segment', 'repeatPage', 'repeatSort', 'search', 'page', 'open', 'highlight', 'tab', 'journey', 'minVisits', 'maxVisits'
 ]);
 
 function normalizeCustomerTab(tab) {
@@ -1994,14 +2057,20 @@ function customerUrlForState() {
     params.set('businessContext', customerBusinessContext());
     const tab = normalizeCustomerTab(CrmState.activeTab) || 'list';
     if (tab !== 'list') params.set('tab', tab);
+    if (tab === 'repeat') {
+        params.set('segment', CrmState.repeatSalesSegment || 'lapsed');
+        if (CrmState.repeatPage > 1) params.set('repeatPage', CrmState.repeatPage);
+        if (CrmState.repeatSort) params.set('repeatSort', CrmState.repeatSort);
+    }
     const filters = CrmState.filters || {};
     Object.entries(CUSTOMER_URL_FILTER_PARAMS).forEach(([key, param]) => {
+        if (tab === 'repeat') return;
         const value = String(filters[key] ?? '').trim();
         if (!value || (key === 'sortBy' && value === 'updated_at')) return;
         params.set(param, value);
     });
-    if (hasVisitBound(filters.minVisits)) params.set('minVisits', filters.minVisits);
-    if (hasVisitBound(filters.maxVisits)) params.set('maxVisits', filters.maxVisits);
+    if (tab !== 'repeat' && hasVisitBound(filters.minVisits)) params.set('minVisits', filters.minVisits);
+    if (tab !== 'repeat' && hasVisitBound(filters.maxVisits)) params.set('maxVisits', filters.maxVisits);
     if (tab === 'list' && CrmState.page > 1) params.set('page', CrmState.page);
     if (CrmState.openCustomerId) params.set('open', CrmState.openCustomerId);
     if (/(?:^#|[?&])id=\d+/.test(url.hash)) url.hash = '';
@@ -2048,6 +2117,9 @@ function resetCustomerBusinessScopedState() {
     CrmState.childrenReview = null;
     CrmState.childrenReviewEditor = null;
     CrmState.repeatSales = null;
+    CrmState.repeatSalesSegment = 'lapsed';
+    CrmState.repeatPage = 1;
+    CrmState.repeatSort = '';
     invalidateBulkPreview();
     setCustomerFilterInputsFromState();
 }
@@ -2242,6 +2314,12 @@ function setCustomerFilterInputsFromState() {
 function applyInitialCustomerQueryParams() {
     const params = new URLSearchParams(window.location.search);
     CrmState.filters = readCustomerFiltersFromUrl(params);
+    if (params.get('tab') === 'repeat') {
+        CrmState.repeatSalesSegment = params.get('segment') === 'regular' ? 'regular' : 'lapsed';
+        const repeatPage = Number(params.get('repeatPage'));
+        CrmState.repeatPage = Number.isSafeInteger(repeatPage) && repeatPage > 0 ? repeatPage : 1;
+        CrmState.repeatSort = ['last', 'count'].includes(params.get('repeatSort')) ? params.get('repeatSort') : '';
+    }
     const page = Number.parseInt(params.get('page'), 10);
     CrmState.page = Number.isInteger(page) && page > 1 ? page : 1;
     setCustomerFilterInputsFromState();
@@ -2316,6 +2394,9 @@ async function resetCustomerFilters() {
 }
 
 async function applyCustomerFilterChange(key, value) {
+    clearTimeout(searchTimeout);
+    const search = document.getElementById('customerSearchInput');
+    if (search) CrmState.filters.search = search.value.trim().replace(/\s+/g, ' ');
     CrmState.filters[key] = value;
     if (key === 'birthdayMonth' && value) CrmState.filters.tag = '';
     if (key === 'tag' && value) CrmState.filters.birthdayMonth = '';
@@ -2515,6 +2596,12 @@ function addCustomCustomerEditTag() {
     if (!tag) return;
     addCustomerEditTag({ tag, color: '#6B7280' });
     if (input) input.value = '';
+    syncCustomTagButton();
+}
+
+function syncCustomTagButton() {
+    const button = document.getElementById('editCustomTagAddBtn');
+    if (button) button.disabled = !document.getElementById('editCustomTagInput')?.value.trim();
 }
 
 function closeCustomerEditTagDropdown() {
@@ -2528,6 +2615,7 @@ function bindCustomerEditTagTools() {
         document.getElementById('editTagDropdown')?.classList.toggle('is-open');
     });
     document.getElementById('editCustomTagAddBtn')?.addEventListener('click', addCustomCustomerEditTag);
+    document.getElementById('editCustomTagInput')?.addEventListener('input', syncCustomTagButton);
     document.getElementById('editCustomTagInput')?.addEventListener('keydown', (event) => {
         if (event.key !== 'Enter') return;
         event.preventDefault();
@@ -2566,6 +2654,20 @@ function customerEmptyHtml() {
 async function fetchCustomers() {
     const requestSeq = ++customersRequestSeq;
     customersRequestController?.abort();
+    const { dateFrom, dateTo } = CrmState.filters;
+    const invalidRange = Boolean(dateFrom && dateTo && dateFrom > dateTo);
+    const error = document.getElementById('customerRangeError');
+    if (error) {
+        error.hidden = !invalidRange;
+        error.textContent = invalidRange ? 'Дата «від» пізніше за «до». Виправте період. Список не оновлено.' : '';
+        for (const id of ['dateFromFilter', 'dateToFilter']) {
+            document.getElementById(id)?.setAttribute('aria-invalid', String(invalidRange));
+        }
+    }
+    if (invalidRange) {
+        document.getElementById('customerTableBody')?.closest('table')?.removeAttribute('aria-busy');
+        return false;
+    }
     customersRequestController = typeof AbortController === 'function' ? new AbortController() : null;
     const token = localStorage.getItem('pzp_token');
     const params = new URLSearchParams();
@@ -2707,6 +2809,7 @@ async function fetchCustomerTags() {
 async function fetchRepeatSales(segment = CrmState.repeatSalesSegment, page = 1) {
     const token = localStorage.getItem('pzp_token');
     const params = new URLSearchParams({ segment, page: String(page) });
+    if (CrmState.repeatSort) params.set('sort', CrmState.repeatSort);
     const res = await fetch(customerApiUrl(`/api/customers/repeat-sales?${params}`), {
         headers: { 'Authorization': `Bearer ${token}` }
     });
@@ -2812,18 +2915,14 @@ function renderStats() {
 
 // Phone shown in the list and used for tel: links. Returns null when the value is not a dialable number.
 function customerDialablePhone(phone) {
-    const raw = String(phone || '').trim();
-    if (!raw) return null;
-    let digits = raw.replace(/\D/g, '');
-    if (digits.length === 10 && digits.startsWith('0')) digits = `38${digits}`;
-    if (digits.length < 10 || digits.length > 15) return null;
-    return { tel: `+${digits}`, text: raw };
+    const info = customerPhoneInfo(phone);
+    return info.valid ? { tel: info.e164, text: String(phone).trim() } : null;
 }
 
 function renderCustomerPhoneLink(phone, options = {}) {
     const dialable = customerDialablePhone(phone);
     if (!dialable) {
-        return phone ? `<span class="customer-list-phone">${escapeHtml(phone)}</span>` : '<span class="customer-list-phone is-empty">Немає телефону</span>';
+        return phone ? `<span class="customer-list-phone">${escapeHtml(phone)} · перевірте номер</span>` : '<span class="customer-list-phone is-empty">Немає телефону</span>';
     }
     return `<a class="customer-list-phone customer-tel-link" href="tel:${escapeHtml(dialable.tel)}"
         aria-label="Подзвонити ${escapeHtml(options.name || '')} ${escapeHtml(dialable.text)}">${escapeHtml(dialable.text)}</a>`;
@@ -3039,7 +3138,8 @@ function renderRepeatSales() {
     // Keep focused tabs mounted across loading, success and failure.
     let results = el.querySelector('#repeatSalesResults');
     if (!results) {
-        el.innerHTML = `<div class="repeat-sales-switch" role="tablist" aria-label="Групи клієнтів">
+        el.innerHTML = `<p class="customer-hub-note">Групи охоплюють усю базу. Пошук і фільтри діють лише в каталозі.</p>
+            <div class="repeat-sales-switch" role="tablist" aria-label="Групи клієнтів">
             ${Object.entries(REPEAT_SALES_SEGMENTS).map(([key, meta]) => `
                 <button type="button" role="tab" class="repeat-sales-segment" id="repeatSales-${key}"
                     aria-controls="repeatSalesResults" data-repeat-segment="${key}">
@@ -3079,10 +3179,14 @@ function renderRepeatSales() {
             <td data-label="Свят" class="customer-list-cell--numeric">${Number(c.pastBookings) || 0}</td>
             <td data-label="Останнє свято">${formatDateOnly(c.lastVisit)}</td>
             <td data-label="Дія">${href
-                ? `<a class="btn-page-secondary repeat-sales-write" href="${escapeHtml(href)}" target="_blank" rel="noopener">Написати в Omni</a>`
+                ? `<a class="btn-page-secondary repeat-sales-write" href="${escapeHtml(href)}" target="_blank" rel="noopener">${c.omniNavigation?.links?.omniExact ? 'Відкрити діалог в Omni' : 'Знайти в Omni'}</a>`
                 : ''}</td>
         </tr>`;
     }).join('') : `<tr><td colspan="5"><div class="crm-empty"><div class="empty-text">У цій групі нікого немає</div></div></td></tr>`;
+    const sort = CrmState.repeatSort || (segment === 'regular' ? 'count' : 'last');
+    const sortButton = (key, title) => `<button type="button" class="btn-page-secondary" data-repeat-sort="${key}"
+        aria-pressed="${sort === key}">${title}${sort === key ? ' ↓' : ''}</button>`;
+    const header = (key, title) => `<th scope="col"${sort === key ? ' aria-sort="descending"' : ''}>${title}</th>`;
     const pages = Number(data.pages) || 1;
     const page = Number(data.page) || 1;
     const pagination = pages > 1 ? `<div class="crm-pagination">
@@ -3091,16 +3195,22 @@ function renderRepeatSales() {
         <button type="button" data-repeat-page="${page + 1}" ${page >= pages ? 'disabled' : ''} aria-label="Наступна сторінка">›</button>
     </div>` : '';
     results.innerHTML = `
+        <div role="group" class="repeat-sales-switch" aria-label="Сортування за спаданням">
+            ${sortButton('count', 'Кількість свят')}${sortButton('last', 'Останнє свято')}
+        </div>
+        <p class="repeat-sales-hint" role="status">За спаданням · ${sort === 'count' ? 'кількість свят' : 'останнє свято'}</p>
         <div class="crm-table-wrap">
-            <table class="crm-table repeat-sales-table">
-                <thead><tr><th>Клієнт</th><th>Телефон</th><th>Свят</th><th>Останнє свято</th><th>Дія</th></tr></thead>
+            <table class="crm-table repeat-sales-table" aria-label="Повторні продажі">
+                <thead><tr><th>Клієнт</th><th>Телефон</th>${header('count', 'Кількість свят')}${header('last', 'Останнє свято')}<th>Дія</th></tr></thead>
                 <tbody>${rows}</tbody>
             </table>
         </div>
         ${pagination}`;
 }
 
-async function loadRepeatSales({ page = 1 } = {}) {
+async function loadRepeatSales({ page = CrmState.repeatPage || 1 } = {}) {
+    CrmState.repeatPage = page;
+    syncCustomerUrl();
     const segment = CrmState.repeatSalesSegment;
     const requestContext = customerBusinessContext();
     const seq = (loadRepeatSales.seq = (loadRepeatSales.seq || 0) + 1);
@@ -3133,10 +3243,17 @@ function bindRepeatSalesTools() {
         if (tabs[index] !== current) tabs[index].click();
     });
     el.addEventListener('click', event => {
+        const order = event.target.closest('[data-repeat-sort]')?.dataset.repeatSort;
+        if (order) {
+            CrmState.repeatSort = order;
+            loadRepeatSales({ page: 1 }).then(() => el.querySelector(`[data-repeat-sort="${order}"]`)?.focus());
+            return;
+        }
         const segmentButton = event.target.closest('[data-repeat-segment]');
         if (segmentButton) {
             CrmState.repeatSalesSegment = REPEAT_SALES_SEGMENTS[segmentButton.dataset.repeatSegment] ? segmentButton.dataset.repeatSegment : 'lapsed';
-            loadRepeatSales();
+            CrmState.repeatSort = '';
+            loadRepeatSales({ page: 1 });
             return;
         }
         const pageButton = event.target.closest('[data-repeat-page]');
@@ -3214,12 +3331,18 @@ async function renderCustomerDetail(id) {
         const canViewRevenue = canViewCustomerRevenue();
 
         content.innerHTML = `<div class="entity-card-shell entity-card-shell-view entity-card-customer customer-card" data-entity-card-mode="customer">
+            ${duplicateComparison(customer.id)}
             ${renderCustomerDetailHero(customer, communicationContext, maysternyaMode, { canViewRevenue })}
             ${renderCustomerCardEventBlock(customer, maysternyaMode)}
             ${renderCustomerCardNotesLeadsBlock(customer)}
             ${renderCustomerCardHistoryBlock(customer, canViewRevenue, maysternyaMode)}
         </div>`;
         applyCustomerReadOnlyControls(content);
+        const other = content.querySelector('[data-duplicate-other]');
+        other?.addEventListener('click', () => {
+            if (duplicatePair?.current()) showCustomerDetail(Number(other.dataset.duplicateOther));
+        });
+        if (other) other.focus();
         bindCustomerNoteForm(content, customer.id);
         refreshCustomerJournal(customer.id, isCurrentDetail);
     } catch (err) {
@@ -3229,6 +3352,7 @@ async function renderCustomerDetail(id) {
 }
 
 function closeCustomerDetailModal() {
+    duplicatePair = null;
     const modal = document.getElementById('customerDetailModal');
     if (!modal) return true;
     const returnFocus = modal._customerDetailReturnFocus;
@@ -3338,11 +3462,12 @@ function openEditModal(customer, options = {}) {
 
     document.getElementById('editName').value = customer?.name || '';
     document.getElementById('editPhone').value = customer?.phone || '';
+    customerInitialPhone = customer?.id ? String(customer.phone || '').trim() : '';
     setCustomerEditingChannels(customerChannelsForEdit(customer || {}));
     renderCustomerEditChannels();
     customerPhoneDuplicateSeq += 1;
     hideCustomerPhoneDuplicateHint();
-    ['editName', 'editSource'].forEach(id => setCustomerEditFieldError(id, ''));
+    ['editName', 'editPhone', 'editSource'].forEach(id => setCustomerEditFieldError(id, ''));
     setCustomerEditingChildren(maysternyaMode ? [] : customerChildrenForEdit(customer || {}));
     renderCustomerEditChildren();
     const source = normalizeCustomerSource(customer?.source);
@@ -3353,6 +3478,7 @@ function openEditModal(customer, options = {}) {
     closeCustomerEditTagDropdown();
     const customTagInput = document.getElementById('editCustomTagInput');
     if (customTagInput) customTagInput.value = '';
+    syncCustomTagButton();
     renderCustomerEditTags();
     syncCustomerEditBusinessFields();
 
@@ -3444,9 +3570,9 @@ async function handleSave() {
     if (!sourceValue) {
         setCustomerEditFieldError('editSource', 'Оберіть, звідки дізналися');
         document.getElementById('editSource')?.focus();
-        showNotification('Оберіть, звідки дізналися про нас', 'error');
         return;
     }
+    if (!validateCustomerContacts({ focus: true })) return;
     const children = isMaysternyaCustomerContext() ? [] : serializedCustomerEditingChildren();
     const incompleteChild = children.find(child => !child.name && customerChildHasEditData(child));
     if (incompleteChild) {
@@ -3642,7 +3768,9 @@ window.showAddTagDropdown = function(customerId) {
     if (!container) return;
     // Remove existing dropdown
     const old = container.querySelector('.crm-tag-dropdown');
-    if (old) { old.remove(); return; }
+    const trigger = container.querySelector('.crm-tag-add-btn');
+    trigger?.setAttribute('aria-expanded', String(!old));
+    if (old) { old.remove(); trigger?.focus(); return; }
     const catalog = getCustomerTagCatalog();
     const dropdown = document.createElement('div');
     dropdown.className = 'crm-tag-dropdown';
@@ -3656,6 +3784,7 @@ window.showAddTagDropdown = function(customerId) {
         button.addEventListener('click', () => window.addTag(customerId, item.tag, item.color, button));
     });
     container.appendChild(dropdown);
+    dropdown.querySelector('button')?.focus();
 };
 
 window.addTag = async function(customerId, tag, color, button) {
@@ -3696,6 +3825,17 @@ let duplicatesRequestController = null;
 let duplicatesRequestSeq = 0;
 const duplicatePreviewControllers = new Set();
 
+let duplicatePair = null;
+
+function duplicateComparison(id) {
+    if (!duplicatePair || !duplicatePair.current() || !duplicatePair.ids.includes(Number(id))) return '';
+    const other = duplicatePair.ids.find(value => value !== Number(id));
+    return `<section class="customer-hub-note customer-pair-context">
+        <p>Порівняння карток №${id} і №${other}. ${escapeHtml(duplicatePair.difference)}</p>
+        <button type="button" class="btn-page-secondary" data-duplicate-other="${other}">До парної картки №${other}</button>
+    </section>`;
+}
+
 function renderDuplicateCustomerCard(duplicate, side) {
     const id = Number(duplicate['id' + side]);
     return `<div class="dup-card">
@@ -3704,7 +3844,7 @@ function renderDuplicateCustomerCard(duplicate, side) {
         <span class="customer-hub-note">Актуальні бронювання — у картці клієнта.</span>
         <div style="margin-top:8px">
             <button type="button" class="btn-page-secondary" data-duplicate-customer-id="${id}"
-                aria-label="Відкрити картку клієнта ${escapeHtml(duplicate['name' + side] || String(id))}">Відкрити картку</button>
+                aria-label="Відкрити картку ${side} · №${id} · ${escapeHtml(duplicate['name' + side] || String(id))}">Відкрити картку ${side} · №${id}</button>
         </div>
     </div>`;
 }
@@ -3761,7 +3901,14 @@ async function loadDuplicates() {
                 `).join('')}</div>`;
             el.querySelectorAll('[data-duplicate-customer-id]').forEach(button => {
                 button.addEventListener('click', () => {
-                    if (isCurrent()) showCustomerDetail(Number(button.dataset.duplicateCustomerId));
+                    if (!isCurrent()) return;
+                    const pair = button.closest('.duplicate-pair');
+                    const ids = [...pair.querySelectorAll('[data-duplicate-customer-id]')].map(el => Number(el.dataset.duplicateCustomerId));
+                    const row = data.duplicates.find(d => Number(d.id1) === ids[0] && Number(d.id2) === ids[1]);
+                    const diff = Object.entries({ name: 'ім’я', phone: 'телефон', ig: 'Instagram' })
+                        .filter(([field]) => row[field + 1] !== row[field + 2]).map(([, label]) => label);
+                    duplicatePair = { ids, current: isCurrent, difference: diff.length ? 'Відрізняються ' + diff.join(', ') : 'Ім’я, телефон та Instagram збігаються.' };
+                    showCustomerDetail(Number(button.dataset.duplicateCustomerId));
                 });
             });
         }
@@ -3801,7 +3948,7 @@ async function loadDuplicatePreview(button, isCurrent) {
         button.setAttribute('aria-expanded', 'false');
         return false;
     }
-    if (button.disabled || !canManageCustomerActions()) return false;
+    if (button.getAttribute('aria-disabled') === 'true' || button.disabled || !canManageCustomerActions()) return false;
     const controller = new AbortController();
     duplicatePreviewControllers.add(controller);
     const restoreFocus = document.activeElement === button;
@@ -3811,7 +3958,7 @@ async function loadDuplicatePreview(button, isCurrent) {
     result.setAttribute('aria-busy', 'true');
     result.setAttribute('role', 'status');
     result.textContent = 'Перевіряємо зв’язки без змін даних...';
-    button.disabled = true;
+    button.setAttribute('aria-disabled', 'true');
     button.setAttribute('aria-expanded', 'true');
     try {
         const url = customerApiUrl('/api/customers/' + button.dataset.primaryId + '/merge-preview');
@@ -3845,7 +3992,7 @@ async function loadDuplicatePreview(button, isCurrent) {
         return false;
     } finally {
         duplicatePreviewControllers.delete(controller);
-        if (button.isConnected) button.disabled = false;
+        if (button.isConnected) button.removeAttribute('aria-disabled');
         if (result.isConnected) {
             result.setAttribute('aria-busy', 'false');
             if (!current()) {
@@ -3857,6 +4004,16 @@ async function loadDuplicatePreview(button, isCurrent) {
         }
         if (current()) {
             button.textContent = 'Повторити перевірку';
+            const collapse = document.createElement('button');
+            collapse.type = 'button';
+            collapse.className = 'btn-page-secondary';
+            collapse.textContent = 'Згорнути';
+            collapse.addEventListener('click', () => {
+                result.hidden = true;
+                button.setAttribute('aria-expanded', 'false');
+                button.focus();
+            });
+            result.appendChild(collapse);
             if (restoreFocus && (document.activeElement === document.body || document.activeElement === button)) {
                 button.focus({ preventScroll: true });
             }
@@ -4058,10 +4215,11 @@ function bulkPreviewError(message) {
     return error;
 }
 
-const BIRTHDAY_GREETING_DEFAULT_TEMPLATE = 'Вітаємо, {name}! Незабаром день народження — запрошуємо {childName} святкувати в нас. Напишіть, коли зручно обговорити.';
+const BIRTHDAY_GREETING_DEFAULT_TEMPLATE = 'Добрий день! Запрошуємо вашу родину відсвяткувати день народження в нас. Напишіть, коли зручно обговорити деталі.';
 
 function invalidateBulkPreview() {
     bulkPreviewRequestSeq++;
+    document.getElementById('bulkTemplate')?.removeAttribute('aria-invalid');
     const preview = document.getElementById('bulkPreview');
     if (preview) {
         preview.style.display = 'none';
@@ -4088,7 +4246,7 @@ function loadBulkTab() {
             <div class="greetings-field greetings-field--wide">
                 <label for="bulkTemplate">Текст привітання</label>
                 <textarea id="bulkTemplate" aria-describedby="bulkTemplateHint">${escapeHtml(BIRTHDAY_GREETING_DEFAULT_TEMPLATE)}</textarea>
-                <p id="bulkTemplateHint" class="greetings-hint">{name} — імʼя клієнта, {childName} — імʼя дитини, {childBirthday} — дата народження. Для кількох дітей підставляють короткий список.</p>
+                <p id="bulkTemplateHint" class="greetings-hint">{name} — імʼя клієнта, {childName} — імʼя дитини, {childBirthday} — дата народження, {phone} — телефон. Для кількох дітей підставляють короткий список.</p>
             </div>
         </div>
         <button type="button" id="bulkPreviewButton" class="btn-page-primary" onclick="previewBulk()">Показати список</button>
@@ -4153,6 +4311,18 @@ window.previewBulk = async function(page = 1) {
         status.textContent = 'Введіть текст привітання.';
         return;
     }
+    const templateField = document.getElementById('bulkTemplate');
+    const unknown = template.replace(/\{(?:name|childName|childBirthday|phone)\}/g, token => ' '.repeat(token.length)).match(/[{}]/);
+    if (unknown) {
+        status.textContent = 'Перевірте дужки й назви підстановок у тексті.';
+        templateField.setAttribute('aria-invalid', 'true');
+        templateField.setAttribute('aria-describedby', 'bulkTemplateHint bulkPreviewStatus');
+        templateField.focus();
+        const end = template.indexOf('}', unknown.index);
+        templateField.setSelectionRange(unknown.index, end < 0 ? template.length : end + 1);
+        return;
+    }
+    templateField.removeAttribute('aria-invalid');
     const requestSeq = ++bulkPreviewRequestSeq;
     const businessContext = customerBusinessContext();
     const button = document.getElementById('bulkPreviewButton');
@@ -4189,6 +4359,7 @@ window.previewBulk = async function(page = 1) {
                 <div class="bulk-preview-customer-header">
                     <strong>${escapeHtml(item.name || 'Без імені')}</strong>
                     ${birthdayGreetingChildrenHtml(item.birthdayChildren)}
+                    <span>${escapeHtml(({ past: 'Свято вже минуло', today: 'Свято сьогодні', future: 'Свято попереду', mixed: 'Різні дати' })[item.timing] || '')}</span>
                 </div>
                 <div class="bulk-preview-message">${escapeHtml(item.message)}</div>
                 ${item.neutralGreeting ? '<p class="bulk-preview-note">Імені дитини немає — звернення загальне.</p>' : ''}
@@ -4697,7 +4868,7 @@ async function initPage() {
     document.getElementById('customerSearchInput')?.addEventListener('input', (e) => {
         clearTimeout(searchTimeout);
         searchTimeout = setTimeout(async () => {
-            CrmState.filters.search = e.target.value.trim();
+            CrmState.filters.search = e.target.value.trim().replace(/\s+/g, ' ');
             CrmState.page = 1;
             await reloadCustomers();
         }, 300);

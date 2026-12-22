@@ -583,64 +583,100 @@ body.dark-mode[data-page-group="mgmt"] .kanban-column.is-drop-target {
     white-space: nowrap;
 }
 
+button[data-lead-reminder] {
+    border: 0;
+    cursor: pointer;
+    min-height: 44px;
+    white-space: normal;
+}
+
+#boardReminder {
+    width: min(360px, calc(100vw - 32px));
+    max-height: calc(100dvh - 32px);
+    margin: auto;
+    padding: 20px;
+    border: 0;
+    border-radius: 16px;
+    background: var(--surface, #fff);
+    color: var(--text, #182330);
+}
+
+#boardReminder::backdrop { background: rgb(15 23 42 / 50%); }
+#boardReminder form { display: grid; gap: 10px; }
+#boardReminder :is(button, input) { min-height: 44px; width: 100%; }
+#boardReminder h2 { font-size: 18px; }
+#boardReminder button,
+.lead-archive-notice button {
+    padding: 8px 14px;
+    border-radius: 10px;
+    min-height: 44px;
+    font: 700 14px/1.3 var(--font-main);
+    cursor: pointer;
+}
+#boardReminder .btn-save { background: #047857; color: #fff; }
+#boardReminder #boardReminderRemove { color: #991B1B; background: #FEE2E2; border: 0; }
+.leads-toolbar-main .view-btn:disabled { opacity: .55; cursor: not-allowed; }
+body.dark-mode #boardReminder { background: #182330; color: #fff; }
+.workspace-meta [data-copy-instagram] { overflow-wrap: anywhere; white-space: normal; }
+
+.lead-archive-notice:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+}
+
 .pipeline-stage-help {
     position: relative;
-    flex: 0 0 auto;
-    width: 18px;
-    height: 18px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid currentColor;
-    border-radius: 999px;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    display: inline-grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
     background: transparent;
     color: inherit;
-    opacity: .72;
-    font: 900 11px/1 var(--font-main);
+    font: 900 13px/1 var(--font-main);
     cursor: help;
 }
 
 .pipeline-stage-help::after {
-    content: attr(data-tooltip);
+    content: "";
     position: absolute;
-    left: 0;
-    top: calc(100% + 8px);
-    z-index: 50;
-    width: 230px;
-    max-width: min(230px, calc(100vw - 40px));
+    inset: 11px;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+}
+
+.pipeline-stage-help:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -4px;
+}
+
+.pipeline-stage-hint:not([hidden]) {
+    position: fixed;
+    z-index: 1050;
+    box-sizing: border-box;
+    width: min(260px, calc(100vw - 16px));
     padding: 10px 12px;
     border-radius: 8px;
-    background: var(--gray-900);
-    color: var(--white);
+    background: #182330;
+    color: #fff;
     box-shadow: var(--shadow-lg);
-    font-size: 12px;
-    font-weight: 700;
-    line-height: 1.35;
-    text-align: left;
-    white-space: normal;
-    opacity: 0;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.4;
     pointer-events: none;
-    transform: translateY(4px);
-    transition: opacity .14s ease, transform .14s ease;
-}
-
-.pipeline-stage-help:hover,
-.pipeline-stage-help:focus-visible {
-    opacity: 1;
-    outline: none;
-}
-
-.pipeline-stage-help:hover::after,
-.pipeline-stage-help:focus-visible::after {
-    opacity: 1;
-    transform: translateY(0);
 }
 
 .kanban-column-empty .kanban-stage-title span {
     font-size: 11px;
 }
 
-body.dark-mode .pipeline-stage-help::after {
+body.dark-mode .pipeline-stage-help::after,
+body.dark-mode .pipeline-stage-hint {
     border: 1px solid currentColor;
 }
 
@@ -1165,11 +1201,6 @@ body.dark-mode .workspace-note-source { color: #BFDBFE; }
         width: 100%;
     }
 
-    .kanban-column-empty:hover {
-        min-width: 190px;
-        max-width: 220px;
-    }
-
     .workspace-child-facts { grid-template-columns: 1fr; }
 }
 
@@ -1263,6 +1294,18 @@ body.dark-mode .lead-workspace-tab:focus-visible { outline-color: #93C5FD; }
 }
 
 /* One editor keeps the same controls in the create dialog and the lead workspace. */
+#leadPractice {
+    margin-block: 12px;
+    overflow-wrap: anywhere;
+}
+#leadPractice summary { cursor: pointer; padding-block: 10px; }
+#leadPractice input { max-width: 100%; }
+#leadPractice button { min-height: 44px; margin-block: 8px; padding-inline: 12px; border-radius: 10px; }
+#leadPracticeCard:not(:empty) { margin-block: 8px; padding: 12px; border: 1px solid currentColor; border-radius: 12px; }
+#leadPracticeCard :is(textarea, select) { width: 100%; min-height: 44px; }
+#leadWorkspaceBody [data-archive-disabled] { opacity: .65; cursor: not-allowed; }
+#leadCreateEditorHost[hidden] { display: none; }
+
 .lead-editor-form {
     display: flex;
     flex-direction: column;
@@ -2011,15 +2054,9 @@ body.dark-mode .lead-stage-dot--lost, body.dark-mode .lead-stage-edge--lost { --
         min-width: 44px;
     }
 
-    .kanban-stage-title .pipeline-stage-help {
-        width: 44px;
-        min-width: 44px;
-        height: 44px;
-        border-radius: 999px;
-    }
 }
 
-/* L-17: phones — one row "search + filters + add", queues in a menu, card list. */
+/* L-17: phones — search and filters above the view switch and add button, queues in a menu, card list. */
 @media (max-width: 720px) {
     .leads-filters-toggle {
         display: inline-flex;
@@ -2040,8 +2077,30 @@ body.dark-mode .lead-stage-dot--lost, body.dark-mode .lead-stage-edge--lost { --
         display: none;
     }
 
+    .leads-toolbar-main {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
     .leads-toolbar-main .view-btns {
-        display: none;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .leads-toolbar-main .view-btn {
+        padding-inline: 6px;
+        overflow-wrap: anywhere;
+    }
+
+    .leads-toolbar-main .view-btn.active,
+    body.dark-mode .leads-toolbar-main .view-btn.active {
+        background: #047857;
+        border-color: #047857;
+        color: #fff;
+    }
+
+    .leads-toolbar-main .search-input {
+        text-overflow: ellipsis;
     }
 
     .leads-toolbar-main .btn-add {
@@ -2111,7 +2170,9 @@ body.dark-mode .lead-stage-dot--lost, body.dark-mode .lead-stage-edge--lost { --
         grid-template-columns: minmax(0, 1fr) auto;
         grid-template-areas:
             "client phone"
-            "stage event";
+            "stage stage"
+            "created event"
+            "actions actions";
         gap: 6px 10px;
         margin-bottom: 8px;
         padding: 12px;
@@ -2127,9 +2188,39 @@ body.dark-mode .lead-stage-dot--lost, body.dark-mode .lead-stage-edge--lost { --
     }
 
     .leads-table tbody tr[data-lead-id] > td.lead-col-client { display: block; grid-area: client; min-width: 0; }
-    .leads-table tbody tr[data-lead-id] > td.lead-col-phone { display: block; grid-area: phone; align-self: start; }
-    .leads-table tbody tr[data-lead-id] > td.lead-col-stage { display: block; grid-area: stage; }
+    .leads-table tbody tr[data-lead-id] > td.lead-col-phone { display: block; grid-area: phone; justify-self: end; }
+    .leads-table tbody tr[data-lead-id] > td.lead-col-stage {
+        display: flex;
+        grid-area: stage;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+    .leads-table td.lead-col-client .lead-return-chip { margin-inline: 0; }
+    .leads-table td.lead-col-event { font-size: 12px; white-space: normal; }
     .leads-table tbody tr[data-lead-id] > td.lead-col-event { display: block; grid-area: event; align-self: center; text-align: right; color: #475569; font-weight: 700; }
+
+    .leads-table tbody tr[data-lead-id] > td.lead-col-created {
+        grid-area: created;
+        display: block;
+        align-self: center;
+        font-size: 12px;
+        white-space: normal;
+    }
+
+    .lead-col-created::before { content: "Створено "; }
+
+    .leads-table tbody tr[data-lead-id] > td.lead-actions {
+        grid-area: actions;
+        width: auto;
+        min-width: 0;
+        display: flex;
+        gap: 8px;
+        justify-content: flex-start;
+    }
+
+    .leads-table td.lead-actions > :not(.btn-type, .btn-restore, .lead-archived-chip) { display: none; }
+    .leads-table td.lead-actions > button { min-height: 44px; min-width: 76px; margin: 0; }
 
     .leads-table tbody tr[data-lead-id] > td.lead-col-event::before {
         content: "Свято ";
@@ -2166,7 +2257,11 @@ body.dark-mode .lead-stage-dot--lost, body.dark-mode .lead-stage-edge--lost { --
     }
 
     body[data-page-group="mgmt"] #kanbanView {
-        scroll-snap-type: x mandatory;
+        scroll-snap-type: x proximity;
+    }
+
+    body[data-page-group="mgmt"] .kanban-column-empty {
+        scroll-snap-align: start;
     }
 
     body[data-page-group="mgmt"] .kanban-column:not(.kanban-column-empty) {

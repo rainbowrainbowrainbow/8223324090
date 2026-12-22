@@ -250,6 +250,7 @@ function createPoolFixture({
             }
             if (/FROM bookings/i.test(sql)) return { rows: [] };
             if (/FROM customers/i.test(sql)) return { rows: [] };
+            if (/SELECT archived_at FROM leads WHERE id/.test(sql)) return { rows: [{ archived_at: null }] };
             throw new Error(`Unexpected pool query: ${sql}`);
         }
     };

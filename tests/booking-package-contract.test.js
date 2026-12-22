@@ -7393,7 +7393,8 @@ test('Lead and customer delete routes archive and keep canonical handoff depende
     const leadsRoute = read('routes/leads.js');
     const customersRoute = read('routes/customers.js');
 
-    assert.match(leadsRoute, /router\.delete\('\/:id', requireAction\('leads\.manage'\)[\s\S]*?archiveRecord\(pool, 'leads'/);
+    assert.match(leadsRoute, /router\.delete\('\/:id', requireAction\('leads\.manage'\)[\s\S]*?changeLeadArchive\(archiveRecord,/);
+    assert.match(leadsRoute, /await change\(client, 'leads', options\)/);
     assert.match(customersRoute, /router\.delete\('\/:id', requireAction\('customers\.manage'\)[\s\S]*?archiveRecord\(pool, 'customers'/);
     assert.doesNotMatch(leadsRoute, /DELETE FROM lead_customer_links\s+WHERE lead_id = \$1/);
     assert.doesNotMatch(leadsRoute, /DELETE FROM lead_interactions WHERE lead_id = \$1/);

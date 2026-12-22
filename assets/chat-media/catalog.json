@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "locale": "uk",
   "stickers": [
     {
@@ -100,7 +100,7 @@
       "id": "eg-s-free",
       "pack": "Команда",
       "title": "Хто вільний?",
-      "alt": "Смайл · Запитання",
+      "alt": "Смайлик із мегафоном",
       "keywords": [
         "вільний",
         "вільна",
@@ -212,7 +212,7 @@
       "id": "eg-s-hall",
       "pack": "Івентове життя",
       "title": "Зал готовий",
-      "alt": "Смайл · Палець угору",
+      "alt": "Кульки та гірлянда",
       "keywords": [
         "кімната",
         "зал",
@@ -230,7 +230,7 @@
       "id": "eg-s-serve",
       "pack": "Івентове життя",
       "title": "Виносимо торт?",
-      "alt": "Смайл · Цікаві очі",
+      "alt": "Смайлик несе святковий торт",
       "keywords": [
         "виносимо",
         "торт",
@@ -269,7 +269,7 @@
       "id": "eg-s-worked",
       "pack": "Івентове життя",
       "title": "Відпрацювали!",
-      "alt": "Смайл · Сонцезахисні окуляри",
+      "alt": "Втомлений смайлик із медаллю",
       "keywords": [
         "ура",
         "перемога",
@@ -288,7 +288,7 @@
       "id": "eg-s-mic",
       "pack": "Івентове життя",
       "title": "Де мікрофон?",
-      "alt": "Смайл · Спів у мікрофон",
+      "alt": "Розгублений смайлик із мікрофоном",
       "keywords": [
         "пошук",
         "мікрофон",
@@ -574,6 +574,90 @@
       "alt": "Смайл · Повітряний поцілунок",
       "height": 512,
       "width": 512
+    },
+    {
+      "id": "eg-s-melt",
+      "pack": "Команда",
+      "title": "Я поплив",
+      "alt": "Я поплив",
+      "keywords": [
+        "тану",
+        "втома"
+      ],
+      "file": "stickers/melt.webp",
+      "preview": "previews/s-melt.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-fire",
+      "pack": "Команда",
+      "title": "Гасимо пожежу",
+      "alt": "Гасимо пожежу",
+      "keywords": [
+        "аврал",
+        "горить"
+      ],
+      "file": "stickers/fire.webp",
+      "preview": "previews/s-fire.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-hide",
+      "pack": "Команда",
+      "title": "Тільки не я",
+      "alt": "Тільки не я",
+      "keywords": [
+        "ховаюсь",
+        "ні"
+      ],
+      "file": "stickers/hide.webp",
+      "preview": "previews/s-hide.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-empty",
+      "pack": "Команда",
+      "title": "Немає сил",
+      "alt": "Немає сил",
+      "keywords": [
+        "втома",
+        "батарея"
+      ],
+      "file": "stickers/empty.webp",
+      "preview": "previews/s-empty.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-location",
+      "pack": "Команда",
+      "title": "Уже на локації",
+      "alt": "Уже на локації",
+      "keywords": [
+        "прибув",
+        "місце"
+      ],
+      "file": "stickers/location.webp",
+      "preview": "previews/s-location.webp",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "eg-s-deal",
+      "pack": "Команда",
+      "title": "Домовились",
+      "alt": "Домовились",
+      "keywords": [
+        "згода",
+        "так"
+      ],
+      "file": "stickers/deal.webp",
+      "preview": "previews/s-deal.webp",
+      "width": 512,
+      "height": 512
     }
   ],
   "gifs": [
@@ -592,9 +676,9 @@
       ],
       "file": "gifs/take.webp",
       "preview": "previews/g-take.webp",
-      "width": 384,
-      "height": 384,
-      "durationMs": 1600
+      "width": 288,
+      "height": 288,
+      "durationMs": 1700
     },
     {
       "id": "eg-g-done",
@@ -612,9 +696,9 @@
       ],
       "file": "gifs/done.webp",
       "preview": "previews/g-done.webp",
-      "width": 384,
-      "height": 384,
-      "durationMs": 1600
+      "width": 288,
+      "height": 288,
+      "durationMs": 1700
     },
     {
       "id": "eg-g-rush",
@@ -632,15 +716,15 @@
       ],
       "file": "gifs/rush.webp",
       "preview": "previews/g-rush.webp",
-      "width": 384,
-      "height": 384,
-      "durationMs": 1600
+      "width": 288,
+      "height": 288,
+      "durationMs": 1700
     },
     {
       "id": "eg-g-cake",
       "pack": "Реакції",
       "title": "Торт їде!",
-      "alt": "Смайл · Торт зі свічками",
+      "alt": "Смайлик задуває свічки",
       "keywords": [
         "торт",
         "їде",
@@ -652,9 +736,9 @@
       ],
       "file": "gifs/cake.webp",
       "preview": "previews/g-cake.webp",
-      "width": 384,
-      "height": 384,
-      "durationMs": 1600
+      "width": 288,
+      "height": 288,
+      "durationMs": 1700
     },
     {
       "id": "eg-g-music",
@@ -671,9 +755,9 @@
       ],
       "file": "gifs/music.webp",
       "preview": "previews/g-music.webp",
-      "width": 384,
-      "height": 384,
-      "durationMs": 1600
+      "width": 288,
+      "height": 288,
+      "durationMs": 1700
     },
     {
       "id": "eg-g-thanks",
@@ -690,9 +774,9 @@
       ],
       "file": "gifs/thanks.webp",
       "preview": "previews/g-thanks.webp",
-      "width": 384,
-      "height": 384,
-      "durationMs": 1600
+      "width": 288,
+      "height": 288,
+      "durationMs": 1700
     },
     {
       "id": "eg-g-oops",
@@ -710,9 +794,9 @@
       ],
       "file": "gifs/oops.webp",
       "preview": "previews/g-oops.webp",
-      "width": 384,
-      "height": 384,
-      "durationMs": 1600
+      "width": 288,
+      "height": 288,
+      "durationMs": 1700
     },
     {
       "id": "eg-g-exhale",
@@ -729,9 +813,9 @@
       ],
       "file": "gifs/exhale.webp",
       "preview": "previews/g-exhale.webp",
-      "width": 384,
-      "height": 384,
-      "durationMs": 1600
+      "width": 288,
+      "height": 288,
+      "durationMs": 1700
     },
     {
       "id": "eg-g-confetti",
@@ -748,9 +832,9 @@
       ],
       "file": "gifs/confetti.webp",
       "preview": "previews/g-confetti.webp",
-      "width": 384,
-      "height": 384,
-      "durationMs": 1600
+      "width": 288,
+      "height": 288,
+      "durationMs": 1700
     },
     {
       "id": "eg-g-wait",
@@ -767,15 +851,15 @@
       ],
       "file": "gifs/wait.webp",
       "preview": "previews/g-wait.webp",
-      "width": 384,
-      "height": 384,
-      "durationMs": 1600
+      "width": 288,
+      "height": 288,
+      "durationMs": 1700
     },
     {
       "id": "eg-g-bravo",
       "pack": "Реакції",
       "title": "Оплески!",
-      "alt": "Смайл · Оплески",
+      "alt": "Смайлик плескає в долоні",
       "keywords": [
         "браво",
         "оплески",
@@ -786,15 +870,15 @@
       ],
       "file": "gifs/bravo.webp",
       "preview": "previews/g-bravo.webp",
-      "width": 384,
-      "height": 384,
-      "durationMs": 1600
+      "width": 288,
+      "height": 288,
+      "durationMs": 1700
     },
     {
       "id": "eg-g-where",
       "pack": "Реакції",
       "title": "Де всі?",
-      "alt": "Смайл · Цікаві очі",
+      "alt": "Смайлик шукає з лупою",
       "keywords": [
         "команда",
         "хто",
@@ -807,9 +891,9 @@
       ],
       "file": "gifs/where.webp",
       "preview": "previews/g-where.webp",
-      "width": 384,
-      "height": 384,
-      "durationMs": 1600
+      "width": 288,
+      "height": 288,
+      "durationMs": 1700
     },
     {
       "id": "eg-g-hello",
@@ -823,10 +907,10 @@
       ],
       "file": "gifs/hello.webp",
       "preview": "previews/g-hello.webp",
-      "alt": "Смайл · Вітання",
-      "height": 384,
-      "width": 384,
-      "durationMs": 1600
+      "alt": "Смайлик махає рукою",
+      "height": 288,
+      "width": 288,
+      "durationMs": 1700
     },
     {
       "id": "eg-g-love",
@@ -840,10 +924,10 @@
       ],
       "file": "gifs/love.webp",
       "preview": "previews/g-love.webp",
-      "alt": "Смайл · Закохані очі",
-      "height": 384,
-      "width": 384,
-      "durationMs": 1600
+      "alt": "Червоне серце пульсує",
+      "height": 288,
+      "width": 288,
+      "durationMs": 1700
     },
     {
       "id": "eg-g-laugh",
@@ -858,9 +942,9 @@
       "file": "gifs/laugh.webp",
       "preview": "previews/g-laugh.webp",
       "alt": "Смайл · Сміх до сліз",
-      "height": 384,
-      "width": 384,
-      "durationMs": 1600
+      "height": 288,
+      "width": 288,
+      "durationMs": 1700
     },
     {
       "id": "eg-g-dance",
@@ -874,10 +958,10 @@
       ],
       "file": "gifs/dance.webp",
       "preview": "previews/g-dance.webp",
-      "alt": "Смайл · Музика в навушниках",
-      "height": 384,
-      "width": 384,
-      "durationMs": 1600
+      "alt": "Танець із диско-кулею",
+      "height": 288,
+      "width": 288,
+      "durationMs": 1700
     },
     {
       "id": "eg-g-go",
@@ -891,10 +975,10 @@
       ],
       "file": "gifs/go.webp",
       "preview": "previews/g-go.webp",
-      "alt": "Смайл · Смайл із ракетою",
-      "height": 384,
-      "width": 384,
-      "durationMs": 1600
+      "alt": "Ракета й полум’я",
+      "height": 288,
+      "width": 288,
+      "durationMs": 1700
     },
     {
       "id": "eg-g-rest",
@@ -908,10 +992,10 @@
       ],
       "file": "gifs/rest.webp",
       "preview": "previews/g-rest.webp",
-      "alt": "Смайл · Сон",
-      "height": 384,
-      "width": 384,
-      "durationMs": 1600
+      "alt": "Смайлик засинає",
+      "height": 288,
+      "width": 288,
+      "durationMs": 1700
     },
     {
       "id": "eg-g-magic",
@@ -925,9 +1009,9 @@
       "file": "gifs/magic.webp",
       "preview": "previews/g-magic.webp",
       "alt": "Смайл · Чарівна паличка",
-      "height": 384,
-      "width": 384,
-      "durationMs": 1600
+      "height": 288,
+      "width": 288,
+      "durationMs": 1700
     },
     {
       "id": "eg-g-photo",
@@ -940,10 +1024,10 @@
       ],
       "file": "gifs/photo.webp",
       "preview": "previews/g-photo.webp",
-      "alt": "Смайл · Повітряний поцілунок",
-      "height": 384,
-      "width": 384,
-      "durationMs": 1600
+      "alt": "Спалах камери",
+      "height": 288,
+      "width": 288,
+      "durationMs": 1700
     }
   ]
 }

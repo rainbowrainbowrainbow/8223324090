@@ -241,6 +241,14 @@ test('L-06/L-11: bulk actions validate input and write only scoped leads', async
         assert.deepEqual(insert.params[0], [3]);
         assert.equal(insert.params[2], filters.LEAD_RETURN_LATER_TYPE);
         assert.equal(insert.params[4], returnDate);
+        const replaced = clientCalls.find(call => /UPDATE lead_interactions/.test(call.sql));
+        assert.match(replaced.sql, /reminderOutcome/);
+        assert.equal(replaced.params[2], 'rescheduled');
+        clientCalls.length = 0;
+        await handler(request({ body: { action: 'clear_return_later', ids: [3, 777] } }), responseCapture());
+        assert.deepEqual(clientCalls.find(call => /UPDATE lead_interactions/.test(call.sql)).params,
+            [[3], filters.LEAD_RETURN_LATER_TYPE, 'cancelled']);
+        assert.ok(!clientCalls.some(call => /INSERT INTO lead_interactions/.test(call.sql)));
         assert.ok(clientCalls.every(call => !/DELETE/i.test(call.sql)), 'bulk actions never delete');
     } finally {
         pool.query = originalQuery;

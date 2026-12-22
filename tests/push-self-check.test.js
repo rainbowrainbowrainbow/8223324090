@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const crypto = require('node:crypto');
+const webPush = require('web-push');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -15,12 +15,9 @@ const ENDPOINT = 'https://web.push.apple.com/secret-device-token';
 const OWN = { endpoint: ENDPOINT, p256dh: 'p', auth: 'a', user_id: 2 };
 
 function realKeys() {
-    const curve = crypto.createECDH('prime256v1');
-    curve.generateKeys();
-    return {
-        VAPID_PUBLIC_KEY: curve.getPublicKey().toString('base64url'),
-        VAPID_PRIVATE_KEY: curve.getPrivateKey().toString('base64url').padStart(43, 'A')
-    };
+    // Use the library's byte padding before base64url encoding, including for short keys.
+    const { publicKey, privateKey } = webPush.generateVAPIDKeys();
+    return { VAPID_PUBLIC_KEY: publicKey, VAPID_PRIVATE_KEY: privateKey };
 }
 
 function providerError(statusCode, reason) {

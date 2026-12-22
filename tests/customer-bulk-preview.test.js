@@ -35,7 +35,7 @@ function routeHarness(rows = [], children = [], failure = null) {
     const queries = [];
     let handler;
     const context = vm.createContext({
-        ...business, ...sources, ...birthdays, ...metrics, ...childModule.exports,
+        ...business, ...sources, ...birthdays, ...require('../services/birthdayDates'), ...metrics, ...childModule.exports,
         ...require('../services/recordArchive'),
         scopedBookingAggregateSql: metrics.buildScopedBookingAggregateSql,
         router: { post(route, role, fn) { assert.equal(route, '/bulk-message'); handler = fn; } },
@@ -89,7 +89,7 @@ for (const dryRun of [undefined, false, 'true', 1, null]) {
     });
 }
 
-for (const template of ['', '  ', 42, {}, null]) {
+for (const template of ['', '  ', 42, {}, null, 'Hello {childname}', 'Hi {name', 'Hi {{phone}}']) {
     test(`preview rejects invalid text ${JSON.stringify(template)} before queries`, async () => {
         const harness = routeHarness();
         assert.equal((await harness.request({ dryRun: true, template })).status, 400);

@@ -44,8 +44,9 @@ function repeatSalesOrderSql(segment, agg = 'b_agg') {
  * Builds one statement for the requested page and per-group counts.
  * `params` already holds the parameters used by `bookingAggSql` and `contextSql`.
  */
-function buildRepeatSalesQueries({ segment, page, bookingAggSql, contextSql, params, pageSize = REPEAT_SALES_PAGE_SIZE }) {
+function buildRepeatSalesQueries({ segment, page, sort, bookingAggSql, contextSql, params, pageSize = REPEAT_SALES_PAGE_SIZE }) {
     const safeSegment = normalizeRepeatSalesSegment(segment);
+    const order = repeatSalesOrderSql(sort === 'count' ? 'regular' : sort === 'last' ? 'lapsed' : safeSegment);
     const safePage = normalizeRepeatSalesPage(page);
     // Both segment counts and the page must refer to the same snapshot.
     // A left join preserves counts on empty or out-of-range pages.
@@ -62,7 +63,7 @@ function buildRepeatSalesQueries({ segment, page, bookingAggSql, contextSql, par
     ), page AS (
         SELECT * FROM cohort b_agg
         WHERE ${repeatSalesSegmentConditionSql(safeSegment)}
-        ORDER BY ${repeatSalesOrderSql(safeSegment)}
+        ORDER BY ${order}
         LIMIT $${params.length + 1} OFFSET $${params.length + 2}
     )
     SELECT totals.*, c.id, c.name, c.phone, c.instagram, c.business_context,
@@ -72,7 +73,7 @@ function buildRepeatSalesQueries({ segment, page, bookingAggSql, contextSql, par
     FROM totals
     LEFT JOIN page b_agg ON TRUE
     LEFT JOIN customers c ON c.id = b_agg.id
-    ORDER BY ${repeatSalesOrderSql(safeSegment)}`;
+    ORDER BY ${order}`;
     return {
         segment: safeSegment, page: safePage, pageSize, sql,
         params: [...params, pageSize, (safePage - 1) * pageSize]

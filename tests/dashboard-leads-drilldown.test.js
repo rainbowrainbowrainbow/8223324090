@@ -55,6 +55,7 @@ function harness(url) {
   const dom=new JSDOM('<input id="leadsSearch"><div id="leadsTableBody"></div>',{url,runScripts:'outside-only'});
   const context=dom.getInternalVMContext();const calls=[];
   for(const name of ['syncLeadPresentationUi','syncLeadQueueUi','syncLeadBoardControlsUi','setupLeadBoardControls','pruneLeadSelection','renderStats','renderTable','renderKanban','syncWorkspaceHighlight','showNotification']) context[name]=()=>{};
+  context.currentLeadUser=()=>null;
   context.leadTypeForCurrentQueue=()=> 'quality';context.leadQueueFromLeadType=()=> 'active';
   context.shouldLoadLeadCustomerFallback=()=>false;context.todayKyiv=()=> '2026-09-14';
   context.loadLeadQueueStats=async()=>({});
@@ -76,7 +77,8 @@ function harness(url) {
     ${slice('async function loadLeads(','async function loadLeadQueueStats()')}
     ${slice('function shouldScopeQueueToOpenStages(','function leadListParams(')}
     ${slice('function leadListParams(','function normalizeLeadCount(')}
-    ${slice('function applyLeadQueryParams()','function getLeadFilterSummary()')}
+    ${slice('function setLeadViewButtons(view)', 'function closeLeadRowMenus(')}
+    ${slice('let preferredLeadView =','function getLeadFilterSummary()')}
     ${slice('function resetLeadFilters()','function leadEmptyHtml()')}
     this.qa={applyLeadQueryParams,syncLeadUrlState,loadLeads,loadMoreLeads,resetLeadFilters,leadListParams};
   `,context);

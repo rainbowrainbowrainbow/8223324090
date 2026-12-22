@@ -219,6 +219,11 @@ body .sidebar-nav.sidebar-nav {
 .crm-tabbar .sbn-icon svg {
     width: 100%;
     height: 100%;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.8;
 }
 
 /* ---- Business, search, profile, counters ---- */
@@ -365,15 +370,8 @@ body .sidebar-nav.sidebar-nav {
     min-width: 0;
 }
 
-.sidebar-nav .sbn-profile-line {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-    min-width: 0;
-}
-
 .sidebar-nav .sbn-profile-name {
-    flex: 0 1 auto;
+    display: block;
     overflow: hidden;
     color: var(--sbn-text);
     font-size: 14px;
@@ -383,17 +381,6 @@ body .sidebar-nav.sidebar-nav {
 }
 
 .sidebar-nav .sbn-profile-role {
-    flex: 0 1 auto;
-    overflow: hidden;
-    min-width: 0;
-    color: var(--sbn-accent);
-    font-size: 12px;
-    font-weight: 600;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.sidebar-nav .sbn-profile-business {
     display: block;
     overflow: hidden;
     color: var(--sbn-muted);
@@ -409,10 +396,8 @@ body .sidebar-nav.sidebar-nav {
 }
 
 .sidebar-nav .sbn-counters {
-    display: grid;
-    grid-auto-columns: minmax(0, 1fr);
-    grid-auto-flow: column;
-    gap: 6px;
+    display: flex;
+    gap: 5px;
     margin: 0;
     padding: 0;
 }
@@ -420,13 +405,14 @@ body .sidebar-nav.sidebar-nav {
 .sidebar-nav .sbn-counter {
     display: flex;
     flex-direction: column;
+    flex: 1 1 auto;
     align-items: center;
     min-width: 0;
-    padding: 6px 2px 7px;
+    padding: 6px 4px 7px;
     border-radius: 10px;
     background: var(--sbn-fill);
     color: var(--sbn-muted);
-    font-size: 12px;
+    font-size: 11.5px;
     line-height: 1.3;
     text-align: center;
 }
@@ -593,6 +579,10 @@ body .sidebar-nav.sidebar-nav {
 .sidebar-nav .sbn-star svg {
     width: 16px;
     height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linejoin: round;
+    stroke-width: 1.8;
 }
 
 .sidebar-nav .sbn-star[aria-pressed="true"] {
@@ -601,6 +591,13 @@ body .sidebar-nav.sidebar-nav {
 
 .sidebar-nav .sbn-star[aria-pressed="true"] svg {
     fill: currentcolor;
+}
+
+.sidebar-nav .sbn-row-reason {
+    margin-left: auto;
+    color: var(--sbn-amber);
+    font-size: 11px;
+    text-align: right;
 }
 
 .sidebar-nav .sbn-star:focus-visible {
@@ -923,6 +920,9 @@ body.dark-mode .sidebar-nav .sbn-pop {
 }
 
 .sidebar-nav .sbn-find {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     box-sizing: border-box;
     width: 100%;
     height: 36px;
@@ -931,13 +931,31 @@ body.dark-mode .sidebar-nav .sbn-pop {
     border: 1px solid var(--sbn-line);
     border-radius: 8px;
     background: var(--sbn-bg);
-    color: var(--sbn-text);
+    color: var(--sbn-muted);
+}
+
+.sidebar-nav .sbn-find:focus-within {
+    border-color: var(--sbn-accent);
+    outline: 1px solid var(--sbn-accent);
+}
+
+.sidebar-nav .sbn-find input[type="search"] {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0 !important;
+    outline: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: var(--sbn-text) !important;
     font: 500 14px/1.2 Manrope, system-ui, sans-serif;
 }
 
-.sidebar-nav .sbn-find:focus-visible {
-    border-color: var(--sbn-accent);
-    outline: 1px solid var(--sbn-accent);
+.sidebar-nav .sbn-menu-item:disabled {
+    opacity: 0.5;
+    cursor: default;
 }
 
 .sidebar-nav .sbn-add-list {
@@ -997,8 +1015,7 @@ body.dark-mode .sidebar-nav .sbn-pop {
         opacity: 1;
     }
 
-    .sidebar-nav .sbn-row-wrap:hover .sbn-star + .sbn-row .sbn-badges,
-    .sidebar-nav .sbn-row-wrap:hover .sbn-badges {
+    .sidebar-nav .sbn-row-wrap:has(.sbn-star):hover .sbn-badges {
         margin-right: 30px;
     }
 
@@ -1029,6 +1046,7 @@ body.dark-mode .sidebar-nav .sbn-pop {
     html[data-crm-sidebar="rail"] .sidebar-nav .sbn-favorites { order: 3; }
     html[data-crm-sidebar="rail"] .sidebar-nav .sidebar-links.sidebar-links { order: 4; }
     html[data-crm-sidebar="rail"] .sidebar-nav .sbn-footer { order: 5; }
+    html[data-crm-sidebar="rail"] .sidebar-nav .sbn-profile { order: 6; }
 
     html[data-crm-sidebar="rail"] .sidebar-nav .sidebar-brand.sidebar-brand {
         justify-content: center;
@@ -1195,7 +1213,7 @@ body.dark-mode .sidebar-nav .sbn-pop {
         font-size: 15px;
     }
 
-    .sidebar-nav .sbn-find {
+    .sidebar-nav .sbn-find input[type="search"] {
         font-size: 16px;
     }
 
@@ -1307,6 +1325,55 @@ body.dark-mode .sidebar-nav .sbn-pop {
 
     body.has-crm-tabbar {
         padding-bottom: var(--crm-tabbar-h);
+    }
+
+    .crm-tabbar-item .sbn-icon.sbn-icon.sbn-icon {
+        color: inherit;
+    }
+
+    /* The panel steps aside for the keyboard. It comes back with a delay, so a tap on a button
+       that sits under it is not caught by the panel. */
+    .crm-tabbar {
+        transition: translate 0.15s ease 0.35s;
+    }
+
+    body:has(:is(textarea, [contenteditable="true"], input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="range"], [type="file"])):focus) .crm-tabbar {
+        translate: 0 100%;
+        transition-delay: 0s;
+    }
+
+    /* An open conversation takes the whole screen, the list of chats keeps the panel. */
+    body.has-crm-tabbar:has(.chat-layout):not(:has(#chatSidebar.open)) {
+        --crm-tabbar-h: 0px;
+    }
+
+    body:has(.chat-layout):not(:has(#chatSidebar.open)) .crm-tabbar.crm-tabbar {
+        display: none;
+    }
+
+    body.has-crm-tabbar #chatSidebar.open {
+        bottom: var(--crm-tabbar-h);
+    }
+
+    body.has-crm-tabbar #scheduleBrushBtn.schedule-brush-toggle {
+        margin-bottom: 64px;
+    }
+
+    .crm-tabbar:has(#crmTabbarMenu[aria-expanded="true"]) .crm-tabbar-item.is-active {
+        color: var(--sbn-muted);
+    }
+
+    .crm-tabbar #crmTabbarMenu[aria-expanded="true"] {
+        color: var(--sbn-accent);
+        font-weight: 700;
+    }
+
+    body.has-crm-tabbar .crm-day-panel__tab {
+        translate: 0 -72px;
+    }
+
+    body:has(#sidebarNav.open) .crm-day-panel__tab {
+        visibility: hidden;
     }
 }
 

@@ -40,7 +40,35 @@ function daysUntilBirthday(birthday, today) {
     return Math.round((next - now) / 86400000);
 }
 
+function kyivDate() {
+    return new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Kyiv' });
+}
+
+function ageOnDate(birthday, today = kyivDate()) {
+    const value = String(birthday).slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value > today) return null;
+    const year = Number(today.slice(0, 4));
+    return year - Number(value.slice(0, 4)) - Number(birthdayInYear(value, year).toISOString().slice(0, 10) > today);
+}
+
+function greetingTiming(birthdays, today = kyivDate()) {
+    const year = Number(today.slice(0, 4));
+    const times = new Set(birthdays.map(date => {
+        const nearest = [year, year - 1, year + 1]
+            .map(y => birthdayInYear(date, y) - Date.parse(today))
+            .sort((a, b) => Math.abs(a) - Math.abs(b))[0];
+        return nearest === 0 ? 'today' : nearest < 0 ? 'past' : 'future';
+    }));
+    return times.size === 1 ? [...times][0] : 'mixed';
+}
+
+function validateGreetingTemplate(text) {
+    return /[{}]/.test(text.replace(/\{(?:name|childName|childBirthday|phone)\}/g, ''))
+        ? 'Перевірте дужки й назви підстановок у тексті.' : '';
+}
+
 module.exports = {
+    kyivDate, ageOnDate, greetingTiming, validateGreetingTemplate,
     birthdayInYear,
     birthdayInYearSql,
     daysUntilBirthday,

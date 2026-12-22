@@ -3083,6 +3083,13 @@ body.dark-mode {
     display: flex;
 }
 
+/* Touch browsers can keep :hover after tapping play. A second tap restores the actions. */
+@media (hover: none) {
+    .chat-message:has([data-chat-media-gif][aria-pressed="true"]) .chat-msg-actions:not(:focus-within) {
+        display: none;
+    }
+}
+
 .chat-message.own:hover .chat-msg-actions {
     right: auto;
     left: 8px;
@@ -6708,10 +6715,26 @@ body.dark-mode .chat-long-row.is-over :is(.chat-long-counter, .chat-long-error) 
     }
 }
 
-/* The "turn on notifications" card of js/push-client.js: below the headers, clear of the message field. */
-.pwa-hint-slot {
-    top: calc(var(--chat-header-height) + 118px);
-    bottom: auto;
+/* Let the message list resize when a hint arrives, including after a picker closes. */
+.chat-main > .pwa-hint-slot {
+    position: static;
+    transform: none;
+    align-self: center;
+    width: min(100%, 480px);
+    max-height: 30vh;
+    max-height: 30dvh;
+    overflow-y: auto;
+    pointer-events: auto;
+}
+
+.chat-main .pwa-hint {
+    gap: 6px;
+    padding: 8px 12px;
+    box-shadow: none;
+}
+
+.chat-main .pwa-hint__actions {
+    flex-wrap: wrap;
 }
 
 /* Keep install and notification hints out of the way until the chat picker closes. */
@@ -6725,9 +6748,14 @@ body:has(
     display: none;
 }
 
-@media (max-width:768px) {
-    .pwa-hint-slot {
-        top: calc(var(--chat-header-height) + 60px);
+/* Defer the prompt while the keyboard or a short viewport leaves little room for messages. */
+.eg-viewport-inset .chat-main > .pwa-hint-slot {
+    display: none;
+}
+
+@media (max-height: 500px) {
+    .chat-main > .pwa-hint-slot {
+        display: none;
     }
 }
 

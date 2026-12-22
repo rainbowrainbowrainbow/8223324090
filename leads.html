@@ -829,11 +829,16 @@
                     </label>
                     <label class="leads-filter-check" for="leadsShowArchived">
                         <input type="checkbox" id="leadsShowArchived">
-                        <span>Архів</span>
+                        <span>Архів (лише таблиця)</span>
                     </label>
                 </div>
             </div>
 
+            <div id="leadResultCount" class="leads-sr-only" role="status" aria-atomic="true"></div>
+            <div id="leadArchiveNotice" class="lead-archive-notice" hidden>
+                Архів доступний лише в таблиці. Можна переглядати дані й історію. Для змін відновіть лід.
+                <button type="button" class="btn-secondary" data-exit-archive>Вийти з архіву</button>
+            </div>
             <div id="leadsExplainability" hidden></div>
 
             <!-- Table View -->
@@ -842,8 +847,10 @@
                     <strong class="leads-bulk-count" id="leadsBulkCount" aria-live="polite">Вибрано: 0</strong>
                     <div class="leads-bulk-group">
                         <label class="leads-sr-only" for="leadsBulkStage">Новий етап</label>
-                        <select id="leadsBulkStage"></select>
-                        <button type="button" class="btn-secondary" id="leadsBulkStageApply">Змінити етап</button>
+                        <select id="leadsBulkStage" aria-describedby="leadsLostHint"></select>
+                        <button type="button" class="btn-secondary" id="leadsBulkStageApply" disabled aria-describedby="leadsBulkStageHint">Змінити етап</button>
+                        <small id="leadsBulkStageHint">Оберіть новий етап</small>
+                <small id="leadsLostHint">«Провалено» доступне в картці кожного ліда окремо, бо потрібна причина втрати.</small>
                     </div>
                     <div class="leads-bulk-group">
                         <label class="leads-sr-only" for="leadsBulkAssignee">Відповідальний</label>
@@ -949,6 +956,15 @@
     <div class="lead-modal-overlay" id="leadModal" data-clarity-mask="true" role="dialog" aria-modal="true" aria-labelledby="leadModalTitle">
         <div class="lead-modal">
             <h2 id="leadModalTitle">Новий лід</h2>
+            <details id="leadPractice">
+                <summary>Створити тестову картку</summary>
+                <p>Навчальний режим. Введіть вигадане ім’я. Картка зникне після закриття. Вона не потрапить до CRM, лічильників чи звітів і не створить сповіщень.</p>
+                <label for="leadPracticeName">Тестове ім’я</label>
+                <input id="leadPracticeName" maxlength="80" value="Навчальний лід">
+                <button type="button" class="btn-secondary" id="leadPracticeCreate">Створити локально</button>
+                <div id="leadPracticeCard" aria-live="polite"></div>
+                <button type="button" class="btn-cancel" id="leadPracticeClose">Повернутися до звичайної форми</button>
+            </details>
             <div id="leadCreateEditorHost">
                 <div class="lead-editor-form" id="leadEditorForm">
                     <input type="hidden" id="leadEditId">
@@ -1132,6 +1148,18 @@
     </div>
 
     <!-- Lost reasons report (L-09) -->
+    <dialog id="boardReminder" aria-labelledby="boardReminderTitle">
+        <form>
+            <h2 id="boardReminderTitle">Повернути пізніше</h2>
+            <label for="boardReminderDate">Дата нагадування</label>
+            <input type="date" id="boardReminderDate" required autofocus>
+            <div role="status"></div>
+            <button type="submit" class="btn-save" id="boardReminderSave">Змінити дату</button>
+            <button type="submit" class="btn-secondary" id="boardReminderRemove" formnovalidate>Прибрати нагадування</button>
+            <button type="button" class="btn-cancel" data-close>Скасувати</button>
+        </form>
+    </dialog>
+
     <div class="lead-modal-overlay" id="leadLossReportModal" role="dialog" aria-modal="true" aria-labelledby="leadLossReportTitle">
         <div class="lead-modal lead-loss-report-modal">
             <h2 id="leadLossReportTitle">Причини втрат за місяць</h2>

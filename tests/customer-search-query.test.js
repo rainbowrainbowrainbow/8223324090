@@ -13,10 +13,10 @@ test('customer search query mirrors /api/customers/search matching rules', () =>
     });
 
     assert.ok(query);
-    assert.match(query.sql, /c\.name ILIKE \$1/);
+    assert.match(query.sql, /regexp_replace\(c\.name, .*?\) ILIKE \$1/);
     assert.match(query.sql, /c\.phone ILIKE \$1/);
     assert.match(query.sql, /c\.instagram ILIKE \$1/);
-    assert.match(query.sql, /c\.child_name ILIKE \$1/);
+    assert.match(query.sql, /regexp_replace\(c\.child_name, .*?\) ILIKE \$1/);
     assert.match(query.sql, /c\.notes/);
     assert.match(query.sql, /FROM customer_children cc_search/);
     assert.match(query.sql, /c\.social_identities::text ILIKE \$1/);

@@ -17,6 +17,8 @@ function page(t, url = 'https://crm.test/customers?businessContext=dar') {
     const dom = new JSDOM(html, { runScripts: 'outside-only', url });
     t.after(() => dom.window.close());
     const context = dom.getInternalVMContext();
+    context.PhoneNormalize = require('../js/phone-normalize');
+    context.customerChannelIssue = require('../js/customer-channel-validation');
     const notices = [];
     const addEventListener = dom.window.document.addEventListener.bind(dom.window.document);
     dom.window.document.addEventListener = (type, listener, options) => {
@@ -38,6 +40,42 @@ function page(t, url = 'https://crm.test/customers?businessContext=dar') {
     });
     return { dom, context, doc: dom.window.document, state: context.__state(), notices };
 }
+
+test('EG-C31/32/33 switching channels keeps the input and points at the invalid row', t => {
+    const { context, doc, dom } = page(t);
+    context.setCustomerEditingChannels([{channel: 'instagram', handle: '@trial'}]);
+    context.renderCustomerEditChannels();
+    context.bindCustomerChannelTools();
+    const type = doc.querySelector('.customer-channel-type');
+    type.value = 'email';
+    type.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+    const input = doc.querySelector('.customer-channel-value');
+    assert.equal(input.value, '@trial');
+    assert.equal(input.getAttribute('aria-invalid'), 'true');
+    assert.ok(doc.getElementById(input.getAttribute('aria-describedby')).textContent);
+    input.value = 'qa@example.com';
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    assert.equal(input.hasAttribute('aria-invalid'), false);
+    context.setCustomerEditingChannels([{channel: 'email', handle: input.value}, {channel: 'email', handle: 'QA@EXAMPLE.COM'}]);
+    context.renderCustomerEditChannels();
+    assert.equal(context.validateCustomerContacts({ focus: true }), false);
+    assert.equal(doc.activeElement.id, 'editChannel1');
+});
+
+test('EG-C47/48 repeat groups restore page and order without copying a catalog query', t => {
+    const { context, state, dom } = page(t, 'https://crm.test/customers?tab=repeat&segment=regular&repeatPage=2&repeatSort=last');
+    state.activeTab = context.applyInitialCustomerQueryParams();
+    state.filters.search = 'QA';
+    context.syncCustomerUrl();
+    assert.equal(state.repeatPage, 2);
+    assert.equal(state.repeatSalesSegment, 'regular');
+    assert.equal(state.repeatSort, 'last');
+    assert.equal(searchOf(dom).has('q'), false);
+    state.activeTab = 'list';
+    context.syncCustomerUrl();
+    assert.equal(searchOf(dom).get('q'), 'QA');
+    assert.equal(searchOf(dom).has('repeatPage'), false);
+});
 
 const searchOf = dom => new URL(dom.window.location.href).searchParams;
 

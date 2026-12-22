@@ -255,14 +255,15 @@ async function runViewport(chromium, fixture, device) {
         await page.waitForSelector('#chatInput:not([disabled])');
         await page.waitForSelector('.chat-message');
 
-        // Simulate the delayed install card even in browsers without an install prompt.
-        const hint = await page.evaluateHandle(() => {
-            const slot = document.createElement('div');
-            slot.className = 'pwa-hint-slot';
-            document.body.appendChild(slot);
-            return slot;
+        // Use the real banner and its buttons, including in browsers without an install event.
+        await page.evaluate(() => {
+            window.CrmInstallHint.show();
+            if (!document.querySelector('#pwaHintSlot .pwa-hint')) {
+                window.CrmPush.showHint({ id: 'install', text: 'Додайте Genix Чат на екран телефона.', actionLabel: 'Показати кроки' });
+            }
         });
-        const hintHidden = () => hint.evaluate(el => getComputedStyle(el).display === 'none');
+        const hint = page.locator('#pwaHintSlot .pwa-hint');
+        const hintHidden = () => hint.isHidden();
         assert.equal(await hintHidden(), false);
         await page.click('#chatEmojiToggle');
         assert.equal(await hintHidden(), true, 'The install hint must not cover emoji');
@@ -373,7 +374,6 @@ async function runViewport(chromium, fixture, device) {
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => { const p = document.querySelector('.chat-media-panel'); return !p || p.hidden || !p.getClientRects().length; });
         assert.equal(await hintHidden(), false, 'Restore the hint after closing the picker');
-        await hint.evaluate(el => el.remove());
         assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'chatPlusBtn', `${label}: Escape returns focus to «+»`);
 
         // 6. Reduced motion: a GIF is sent as a still image and plays on tap.
@@ -393,9 +393,28 @@ async function runViewport(chromium, fixture, device) {
         const playBox = await page.$eval('.chat-message button[data-chat-media-gif]', el => { const r = el.getBoundingClientRect(); return { w: r.width, h: r.height }; });
         assert.ok(playBox.w >= 44 && playBox.h >= 44, `${label}: the play target is at least 44x44`);
         await shot(page, `${label}-5-reduced-motion-still`);
-        await page.click('.chat-message button[data-chat-media-gif]');
-        assert.match(await page.$eval('.chat-message button[data-chat-media-gif] img', el => el.getAttribute('src')), /\/assets\/chat-media\/gifs\/.+\.webp$/, `${label}: a tap plays the GIF`);
+        const playButton = page.locator('.chat-message button[data-chat-media-gif]');
+        if (device.hasTouch) await playButton.tap();
+        else await playButton.click();
+        assert.match(await page.$eval('.chat-message button[data-chat-media-gif] img', el => el.getAttribute('src')), /\/assets\/chat-media\/gifs\/.+\.webp\?v=motion1$/, `${label}: a tap plays the GIF`);
         await shot(page, `${label}-6-reduced-motion-playing`);
+        const banner = await hint.boundingBox();
+        const feed = await page.locator('#chatMessages').boundingBox();
+        assert.ok(banner && feed && banner.y + banner.height <= feed.y + 1,
+            `${label}: install hint must stay above the scrollable conversation`);
+        if (device.hasTouch) {
+            const actions = page.locator('.chat-message').filter({ has: page.locator('[data-chat-media-gif]') }).locator('.chat-msg-actions');
+            assert.equal(await actions.isVisible(), false, 'Touch hover must not cover the playing GIF');
+            await playButton.tap();
+            assert.equal(await playButton.getAttribute('aria-pressed'), 'false');
+            // A touch browser may clear :hover on the second tap. Exercise the normal hover trigger.
+            await playButton.hover();
+            await actions.waitFor({ state: 'visible', timeout: 3000 });
+        }
+        await hint.getByRole('button', { name: 'Не зараз' }).click();
+        await hint.waitFor({ state: 'hidden' });
+        assert.ok((await page.locator('#chatMessages').boundingBox()).height > feed.height,
+            `${label}: dismissing the hint returns space to the conversation`);
         await page.emulateMedia({ reducedMotion: 'no-preference' });
 
         // 7. Dark mode panel.

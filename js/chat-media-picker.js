@@ -13,8 +13,8 @@
     'use strict';
 
     var BASE = '/assets/chat-media/';
-    // Stickers and previews reuse older filenames with a 30-day immutable cache.
-    var STILL_VERSION = '?v=gloss1';
+    // Full animations, stickers and previews reuse filenames with a 30-day immutable cache.
+    var MEDIA_VERSION = '?v=motion1';
     var ID_RE = /^eg-([sg])-([a-z0-9-]{1,40})$/;
     var RECENT_LIMIT = 24;
     var FAV_LIMIT = 60;
@@ -27,8 +27,8 @@
         return {
             id: m[0],
             kind: sticker ? 'sticker' : 'gif',
-            file: BASE + (sticker ? 'stickers/' : 'gifs/') + m[2] + '.webp' + (sticker ? STILL_VERSION : ''),
-            preview: BASE + 'previews/' + m[1] + '-' + m[2] + '.webp' + STILL_VERSION
+            file: BASE + (sticker ? 'stickers/' : 'gifs/') + m[2] + '.webp' + MEDIA_VERSION,
+            preview: BASE + 'previews/' + m[1] + '-' + m[2] + '.webp' + MEDIA_VERSION
         };
     }
 

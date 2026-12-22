@@ -1791,6 +1791,16 @@ async function handleMaysternyaAvailabilityWebhook(req, res) {
     }
 }
 
+const { normalizeLeadChildEdits, childChangeSummary } = require('../services/leadChildEdits');
+
+async function recordChildChange(client, leadId, userId, before, after) {
+    const summary = childChangeSummary(before, after);
+    if (summary) await client.query(
+        `INSERT INTO lead_interactions (lead_id, user_id, type, summary, details)
+         VALUES ($1, $2, 'child_change', $3, '{}'::jsonb)`, [leadId, userId, summary]
+    );
+}
+
 function normalizeCelebrants(value, legacy = {}) {
     const items = [];
     const rawItems = parseJsonArray(value);
@@ -2486,6 +2496,8 @@ function mapWorkspaceLead(row) {
         nextActionAt: row.next_action_at || null,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
+        lastCallAt: row.last_call_at || null,
+        returnAt: row.return_at || null,
         lastContactAt: row.last_contact_at
     };
 }
@@ -2849,6 +2861,27 @@ async function queryLeadAssignees(user, businessScope, { ids = null } = {}) {
     );
 }
 
+// Archived leads stay readable. Restore is the only write on an archived lead.
+router.use('/:id', async (req, res, next) => {
+    if (!['POST', 'PATCH', 'PUT'].includes(req.method) || !/^\d+$/.test(req.params.id)
+        || req.path === '/restore') return next();
+    const businessContext = ensureBusinessContext(req, res);
+    if (!businessContext) return;
+    try {
+        const found = await pool.query(
+            `SELECT archived_at FROM leads WHERE id = $1
+              AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
+            [req.params.id, businessContext]
+        );
+        if (found.rows[0]?.archived_at) return res.status(409).json({
+            success: false, code: 'lead_archived', error: 'Спочатку відновіть лід з архіву'
+        });
+        return next();
+    } catch (err) {
+        return next(err);
+    }
+});
+
 // POST /api/leads/:id/take — «Беру»: the database picks one owner (services/leadTake.js).
 // The loser sees who was first; they already passed the sales page and business checks above.
 router.post('/:id/take', async (req, res) => {
@@ -3117,6 +3150,7 @@ router.post('/bulk', async (req, res) => {
                  SET assigned_to = $1,
                      updated_at = NOW()
                  WHERE id = ANY($2::int[])
+                   AND archived_at IS NULL
                    AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3
                  RETURNING id, assigned_to, updated_at`,
                 [assigneeId, ids, businessContext]
@@ -3151,11 +3185,13 @@ router.post('/bulk', async (req, res) => {
             if (scopedIds.length) {
                 await client.query(
                     `UPDATE lead_interactions
-                     SET follow_up_done = true
+                     SET follow_up_done = true,
+                         details = COALESCE(details, '{}'::jsonb) || jsonb_build_object(
+                             'reminderOutcome', $3::text, 'reminderClosedAt', NOW())
                      WHERE lead_id = ANY($1::int[])
                        AND type = $2
                        AND COALESCE(follow_up_done, false) = false`,
-                    [scopedIds, LEAD_RETURN_LATER_TYPE]
+                    [scopedIds, LEAD_RETURN_LATER_TYPE, action === 'return_later' ? 'rescheduled' : 'cancelled']
                 );
             }
             if (action === 'return_later' && scopedIds.length) {
@@ -3230,7 +3266,12 @@ router.post('/', shapeRevenueResponse, async (req, res) => {
             ? (eventPreference.childrenCount || null)
             : (children_count || null);
         const leadNotes = eventPreferenceInput.provided ? stripLeadGuestSummaryNote(notes) : (notes || null);
-        const normalizedCelebrants = normalizeCelebrants(celebrants);
+        let normalizedCelebrants;
+        try {
+            normalizedCelebrants = normalizeCelebrants(normalizeLeadChildEdits(parseJsonArray(celebrants)));
+        } catch (err) {
+            return res.status(400).json({ success: false, error: err.message });
+        }
         let lead;
         let dealCustomerLink = null;
         let stageTransition = null;
@@ -3257,11 +3298,12 @@ router.post('/', shapeRevenueResponse, async (req, res) => {
             RETURNING *
         `, [businessContext, client_name, phone || null, telegram_id || null, instagram || null, source || null,
             program_id || null, effectiveEventDate,
-            effectiveChildrenCount, child_age || null, leadNotes,
+            effectiveChildrenCount, normalizedCelebrants[0]?.age ?? child_age ?? null, leadNotes,
             assignedTo.provided ? assignedTo.value : null,
             JSON.stringify(normalizedCelebrants)]);
 
         lead = result.rows[0];
+        await recordChildChange(client, lead.id, req.user?.id, [], normalizedCelebrants);
         if (eventPreferenceInput.provided) {
             const savedPreference = await saveLeadEventPreference(client, {
                 leadId: lead.id,
@@ -3620,10 +3662,19 @@ router.patch('/:id', requireRevenueForExplicitFields('potential_value', 'potenti
             params.push(null);
             updates.push(`children_count = $${params.length}`);
         }
-        if (child_age !== undefined) { params.push(child_age); updates.push(`child_age = $${params.length}`); }
+        let childEdits;
         if (celebrants !== undefined) {
-            params.push(JSON.stringify(normalizeCelebrants(celebrants)));
+            try {
+                childEdits = normalizeCelebrants(normalizeLeadChildEdits(parseJsonArray(celebrants)));
+            } catch (err) {
+                return res.status(400).json({ success: false, error: err.message });
+            }
+            params.push(JSON.stringify(childEdits));
             updates.push(`celebrants = $${params.length}::jsonb`);
+        }
+        if (childEdits || child_age !== undefined) {
+            params.push(childEdits ? childEdits[0]?.age ?? null : child_age);
+            updates.push(`child_age = $${params.length}`);
         }
         if (program_id !== undefined) { params.push(program_id || null); updates.push(`program_id = $${params.length}`); }
         if (milestone_tags !== undefined) { params.push(milestone_tags); updates.push(`milestone_tags = $${params.length}`); }
@@ -3668,6 +3719,15 @@ router.patch('/:id', requireRevenueForExplicitFields('potential_value', 'potenti
                 await applyLeadPatchTransactionGuards(updateClient);
             }
             const queryable = updateClient || pool;
+            let previousChildren;
+            if (childEdits) {
+                const parent = await queryable.query(
+                    `SELECT celebrants FROM leads WHERE id = $1
+                       AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2 FOR UPDATE`,
+                    [leadId, businessContext]
+                );
+                previousChildren = normalizeCelebrants(parent.rows[0]?.celebrants);
+            }
             if (shouldLockRelatedRecords) {
                 const parent = await queryable.query(
                     `SELECT id FROM leads WHERE id = $1
@@ -3695,6 +3755,7 @@ router.patch('/:id', requireRevenueForExplicitFields('potential_value', 'potenti
                     return res.status(404).json({ success: false, error: 'Лід не знайдено' });
                 }
                 updatedLead = result.rows[0];
+                if (childEdits) await recordChildChange(queryable, leadId, req.user?.id, previousChildren, childEdits);
             }
             if (shouldPersistEventPreference) {
                 savedEventPreference = await saveLeadEventPreference(queryable, {
@@ -4363,6 +4424,11 @@ router.get('/:id/workspace', shapeRevenueResponse, async (req, res) => {
             SELECT l.*, u.name AS assigned_name, u.username AS assigned_username,
                    p.label AS program_name, p.name AS program_full_name,
                    ${LEAD_EVENT_PREFERENCE_JSON_SQL} AS event_preference,
+                   (SELECT MAX(li.created_at) FROM lead_interactions li
+                    WHERE li.lead_id = l.id AND li.type = 'call') AS last_call_at,
+                   (SELECT MIN(li.follow_up_date)::text FROM lead_interactions li
+                    WHERE li.lead_id = l.id AND li.type = '${LEAD_RETURN_LATER_TYPE}'
+                      AND COALESCE(li.follow_up_done, false) = false) AS return_at,
                    (SELECT jsonb_build_object('id', s.id::text, 'state', s.state)
                     FROM staff_substitutions s
                     WHERE s.business_context = $2 AND s.source_type = 'lead'
@@ -4672,11 +4738,34 @@ router.delete('/mailing/:id', async (req, res) => {
 // DELETE /api/leads/:id
 // X-11 (DELETE-ARCHIVE): "delete" archives the lead. Its history, card,
 // customer links, event preferences and bookings stay; restore brings it back.
+async function changeLeadArchive(change, options) {
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const result = await change(client, 'leads', options);
+        if (['archived', 'restored'].includes(result.status)) {
+            await client.query(
+                `INSERT INTO lead_interactions (lead_id, user_id, type, summary, details)
+                 VALUES ($1, $2, $3, $4, '{}'::jsonb)`,
+                [options.id, options.userId, result.status,
+                    result.status === 'archived' ? 'Лід перенесено в архів' : 'Лід відновлено з архіву']
+            );
+        }
+        await client.query('COMMIT');
+        return result;
+    } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+    } finally {
+        client.release();
+    }
+}
+
 router.delete('/:id', requireAction('leads.manage'), async (req, res) => {
     try {
         const businessContext = ensureBusinessContext(req, res);
         if (!businessContext) return;
-        const result = await archiveRecord(pool, 'leads', {
+        const result = await changeLeadArchive(archiveRecord, {
             id: req.params.id,
             businessContext,
             userId: req.user?.id || null
@@ -4693,7 +4782,7 @@ router.post('/:id/restore', requireAction('leads.manage'), async (req, res) => {
     try {
         const businessContext = ensureBusinessContext(req, res);
         if (!businessContext) return;
-        const result = await restoreRecord(pool, 'leads', {
+        const result = await changeLeadArchive(restoreRecord, {
             id: req.params.id,
             businessContext,
             userId: req.user?.id || null

@@ -40,6 +40,7 @@ function cardHarness(t, extra = {}) {
         URL,
         escapeHtml,
         customerBusinessContext: () => 'event_genix',
+        currentCustomerUser: () => ({ id: 1 }),
         customerCrmContextHref: (p, params = {}) => `${p}?${new URLSearchParams(params)}`,
         leadCrmLinkForCustomer: id => `/sales-funnel?lead=${id}&businessContext=event_genix`,
         customerPipelineStageMeta: customer => ({ label: customer.leadPipelineStage === 'booked' ? 'Заброньовано' : 'Новий', cls: customer.leadPipelineStage || 'new' }),

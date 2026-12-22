@@ -1123,11 +1123,12 @@
                     </div>
                     <div class="customer-filter-field">
                         <label for="dateFromFilter">Останнє свято від</label>
-                        <input type="date" id="dateFromFilter" class="crm-filter-date">
+                        <input type="date" id="dateFromFilter" aria-describedby="customerRangeError" class="crm-filter-date">
                     </div>
                     <div class="customer-filter-field">
                         <label for="dateToFilter">Останнє свято до</label>
-                        <input type="date" id="dateToFilter" class="crm-filter-date">
+                        <input type="date" id="dateToFilter" class="crm-filter-date" aria-describedby="customerRangeError">
+                            <div id="customerRangeError" class="customer-field-error" role="alert" hidden></div>
                     </div>
                     <div class="customer-filter-field">
                         <label for="archiveFilter">Показати</label>
@@ -1202,7 +1203,8 @@
                 <fieldset id="editContactsSection" class="customer-edit-contacts">
                     <legend class="customer-edit-label">Контакти</legend>
                     <label class="customer-edit-sublabel" for="editPhone">Телефон</label>
-                    <input type="tel" id="editPhone" class="customer-edit-input" placeholder="+380…" autocomplete="off" aria-describedby="editPhoneDuplicateHint">
+                    <input type="tel" id="editPhone" class="customer-edit-input" placeholder="+380…" autocomplete="off" aria-describedby="editPhoneDuplicateHint editPhoneError">
+                        <div id="editPhoneError" class="customer-field-error" role="status" hidden></div>
                     <div id="editPhoneDuplicateHint" class="customer-duplicate-hint" role="status" aria-live="polite" hidden></div>
                     <div id="editChannelsList" class="customer-channel-list" aria-live="polite"></div>
                     <button type="button" id="editAddChannelBtn" class="crm-tag-add-btn customer-channel-add">+ Канал</button>
@@ -1249,7 +1251,7 @@
                             <div id="editTagOptions" class="customer-edit-tag-options"></div>
                             <div class="customer-edit-custom-tag">
                                 <input type="text" id="editCustomTagInput" maxlength="60" placeholder="Новий тег" aria-label="Новий тег">
-                                <button type="button" id="editCustomTagAddBtn" class="btn-page-secondary">Додати</button>
+                                <button type="button" id="editCustomTagAddBtn" disabled class="btn-page-secondary">Додати</button>
                             </div>
                         </div>
                     </div>
@@ -1291,6 +1293,7 @@
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
     <script src="js/crm-create-handoff.js?v=0.86.33"></script>
     <script src="js/phone-normalize.js?v=0.86.33"></script>
+    <script src="js/customer-channel-validation.js?v=0.86.33"></script>
     <script src="js/lead-dictionary.js?v=0.86.33"></script>
     <script src="js/customers-page.js?v=0.86.33"></script>
 <script src="js/alerts.js?v=0.86.33"></script>

@@ -124,8 +124,10 @@ test('customer DELETE archives through the service and keeps bookings, certifica
 
 test('lead DELETE archives through the service and keeps history, cards and customer links', () => {
     const source = read('routes/leads.js');
-    const route = between(source, "router.delete('/:id', requireAction('leads.manage')", '// GET /api/leads/product-requests');
-    assert.match(route, /archiveRecord\(pool, 'leads'/);
+    const route = between(source, 'async function changeLeadArchive(', '// GET /api/leads/product-requests');
+    assert.match(route, /changeLeadArchive\(archiveRecord,/);
+    assert.match(route, /changeLeadArchive\(restoreRecord,/);
+    assert.match(route, /await change\(client, 'leads', options\)/);
     assert.match(route, /router\.post\('\/:id\/restore', requireAction\('leads\.manage'\)/);
     assert.doesNotMatch(route, /DELETE FROM|lead_id = NULL/i);
     assert.doesNotMatch(source, /DELETE FROM leads\b/);
@@ -301,7 +303,7 @@ test('leads table: archive and restore only for leads.manage, with a named confi
     assert.match(remove, /await readLeadArchiveResponse\(res, 'Не вдалося перенести лід в архів'\);/);
     assert.match(between(page, 'async function readLeadArchiveResponse(', 'async function deleteLead('), /if \(res\.ok && payload\?\.success === true\) return payload;/);
     assert.match(page, /if \(currentLeadArchived\) \{\n\s+params\.set\('archived', 'only'\);/);
-    assert.match(read('leads.html'), /<input type="checkbox" id="leadsShowArchived">\s*<span>Архів<\/span>/);
+    assert.match(read('leads.html'), /<input type="checkbox" id="leadsShowArchived">\s*<span>Архів \(лише таблиця\)<\/span>/);
     // C-10: the 403 toast is Ukrainian even when the server answers in English.
     assert.match(page, /const serverMessage = typeof payload\.error === 'string' && \/\[а-яіїєґ\]\/i\.test\(payload\.error\) \? payload\.error : '';/);
 });

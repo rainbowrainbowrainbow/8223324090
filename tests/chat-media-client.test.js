@@ -78,7 +78,7 @@ describe('catalog stickers and GIFs in messages', () => {
         const { hooks, close } = loadChat();
         try {
             const html = hooks.renderFileAttachment(catalogMessage());
-            assert.match(html, /src="\/assets\/chat-media\/stickers\/cake\.webp\?v=gloss1"/);
+            assert.match(html, /src="\/assets\/chat-media\/stickers\/cake\.webp\?v=motion1"/);
             assert.match(html, /chat-sticker-image/);
             const el = hooks.createMessageEl(catalogMessage(), false);
             assert.equal(el.dataset.catalogMedia, 'eg-s-cake');
@@ -93,7 +93,7 @@ describe('catalog stickers and GIFs in messages', () => {
             const msg = catalogMessage({ contentType: 'gif', content: 'GIF «Торт»', metadata: { catalogMedia: { id: 'eg-g-cake', kind: 'gif' } } });
             const el = hooks.createMessageEl(msg, false);
             const img = el.querySelector('img.chat-attached-gif');
-            assert.equal(img.getAttribute('src'), '/assets/chat-media/gifs/cake.webp');
+            assert.equal(img.getAttribute('src'), '/assets/chat-media/gifs/cake.webp?v=motion1');
             assert.equal(el.querySelector('[data-chat-media-gif]'), null);
         } finally { close(); }
     });
@@ -107,9 +107,9 @@ describe('catalog stickers and GIFs in messages', () => {
             window.document.body.appendChild(el);
             const button = el.querySelector('button[data-chat-media-gif]');
             const img = button.querySelector('img');
-            assert.equal(img.getAttribute('src'), '/assets/chat-media/previews/g-cake.webp?v=gloss1');
+            assert.equal(img.getAttribute('src'), '/assets/chat-media/previews/g-cake.webp?v=motion1');
             button.click();
-            assert.equal(img.getAttribute('src'), '/assets/chat-media/gifs/cake.webp');
+            assert.equal(img.getAttribute('src'), '/assets/chat-media/gifs/cake.webp?v=motion1');
         } finally { close(); }
     });
 
@@ -121,16 +121,16 @@ describe('catalog stickers and GIFs in messages', () => {
             window.document.body.appendChild(el);
             const button = el.querySelector('button[data-chat-media-gif]');
             const img = button.querySelector('img');
-            assert.equal(img.getAttribute('src'), '/assets/chat-media/previews/g-cake.webp?v=gloss1');
+            assert.equal(img.getAttribute('src'), '/assets/chat-media/previews/g-cake.webp?v=motion1');
             assert.equal(button.getAttribute('aria-pressed'), 'false');
 
             button.click();
-            assert.equal(img.getAttribute('src'), '/assets/chat-media/gifs/cake.webp');
+            assert.equal(img.getAttribute('src'), '/assets/chat-media/gifs/cake.webp?v=motion1');
             assert.equal(button.getAttribute('aria-pressed'), 'true');
             assert.match(button.getAttribute('aria-label'), /^Зупинити:/);
 
             button.click();
-            assert.equal(img.getAttribute('src'), '/assets/chat-media/previews/g-cake.webp?v=gloss1');
+            assert.equal(img.getAttribute('src'), '/assets/chat-media/previews/g-cake.webp?v=motion1');
             assert.match(button.getAttribute('aria-label'), /^Відтворити:/);
         } finally { close(); }
     });

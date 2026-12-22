@@ -886,17 +886,6 @@
             document.body.setAttribute('data-timeline-default-view', view.defaultTimelineView || defaultTimelineViewForContext(ctx, view.mode, view.roomTimelineEnabled !== false));
         }
 
-        const parkBrand = ctx.key === 'event_genix';
-        const titleEl = document.querySelector('.em-logo-title');
-        if (titleEl) titleEl.textContent = parkBrand ? PARK_BRAND_NAME : ctx.productName;
-        const subEl = document.querySelector('.em-logo-sub');
-        if (subEl) subEl.textContent = parkBrand ? 'Event Genix · CRM' : ctx.subtitle;
-        const logo = document.querySelector('.sidebar-brand .logo-img-small[data-park-src]');
-        if (logo) {
-            const src = parkBrand ? logo.dataset.parkSrc : logo.dataset.defaultSrc;
-            if (logo.getAttribute('src') !== src) logo.src = src;
-        }
-
         const salesBtn = document.getElementById('productSalesBtn');
         setTimelineControlHidden(salesBtn, !view.controls.productSales);
         const addLineBtn = document.getElementById('addLineBtn');

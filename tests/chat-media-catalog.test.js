@@ -19,11 +19,11 @@ const picker = sandbox.ChatMediaPicker;
 describe('built-in chat media catalog', () => {
     const catalog = JSON.parse(fs.readFileSync(path.join(MEDIA_ROOT, 'catalog.json'), 'utf8'));
 
-    it('ships 32 stickers and 20 animations with unique ids', () => {
-        assert.equal(catalog.stickers.length, 32);
+    it('ships 38 stickers and 20 animations with unique ids', () => {
+        assert.equal(catalog.stickers.length, 38);
         assert.equal(catalog.gifs.length, 20);
         const all = [...catalog.stickers, ...catalog.gifs].map((item) => item.id);
-        assert.equal(new Set(all).size, 52);
+        assert.equal(new Set(all).size, 58);
     });
 
     it('has every file and preview on disk and no absolute paths', () => {
@@ -42,6 +42,7 @@ describe('built-in chat media catalog', () => {
                 assert.equal(bytes.toString('ascii', 8, 12), 'WEBP', rel);
                 const animated = bytes.toString('ascii', 12, 16) === 'VP8X' && Boolean(bytes[20] & 2);
                 assert.equal(animated, rel.startsWith('gifs/'), rel);
+                if (animated) assert.ok(bytes[20] & 0x10, rel + ' must have alpha');
             }
         }
     });
@@ -55,6 +56,8 @@ describe('built-in chat media catalog', () => {
         assert.deepEqual(groups.slice(0, 3).flat(), data.reactions);
         assert.equal(Object.keys(data.featuredEmoji).length, 32);
         assert.equal(new Set(data.reactions).size, 18);
+        for (const symbol of ['👍', '👎', '❤️']) assert.ok(data.reactions.includes(symbol), symbol);
+        assert.equal(data.featuredEmoji['👎'], 'Не подобається');
         for (const symbol of Object.keys(data.featuredEmoji)) assert.ok(featured.includes(symbol), symbol);
         for (const symbol of data.reactions) assert.ok(data.featuredEmoji[symbol], symbol);
         const cells = new Set();
@@ -77,8 +80,8 @@ describe('built-in chat media catalog', () => {
         for (const item of [...catalog.stickers, ...catalog.gifs]) {
             const paths = picker.pathsFor(item.id);
             assert.equal(paths.kind, item.id.startsWith('eg-s-') ? 'sticker' : 'gif');
-            const version = '?v=gloss1';
-            assert.equal(paths.file, '/assets/chat-media/' + item.file + (paths.kind === 'sticker' ? version : ''));
+            const version = '?v=motion1';
+            assert.equal(paths.file, '/assets/chat-media/' + item.file + version);
             assert.equal(paths.preview, '/assets/chat-media/' + item.preview + version);
         }
     });

@@ -945,14 +945,18 @@ async function checkStreakUpdates() {
 // Checks customers with child_birthday matching today (month-day) and sends Telegram notification
 let birthdaySentToday = null;
 
+const { ageOnDate, birthdayInYearSql } = require('./birthdayDates');
+
 async function queryCustomersByChildBirthday(month, day, options = {}) {
+    const year = Number(options.targetYear || getKyivDateStr().slice(0, 4));
+    const daySql = column => birthdayInYearSql(column, String(year));
     const includeSpent = options.includeSpent !== false;
     const params = [month, day];
     const contextSql = pushBusinessContextCondition(params, DEFAULT_BUSINESS_CONTEXT, 'c');
     const spentSelect = includeSpent ? 'c.total_spent' : 'NULL::numeric AS total_spent';
     const sql = `
         WITH birthday_sources AS (
-            SELECT c.id, c.name, c.phone, cc.name AS child_name, cc.birthday AS child_birthday,
+            SELECT c.id, c.name, c.phone, cc.name AS child_name, cc.birthday::text AS child_birthday,
                    c.total_bookings, ${spentSelect}
               FROM customers c
               JOIN customer_children cc
@@ -961,16 +965,18 @@ async function queryCustomersByChildBirthday(month, day, options = {}) {
              WHERE cc.birthday IS NOT NULL
                AND c.archived_at IS NULL
                AND EXTRACT(MONTH FROM cc.birthday) = $1
-               AND EXTRACT(DAY FROM cc.birthday) = $2
+               AND cc.birthday <= (NOW() AT TIME ZONE 'Europe/Kyiv')::date
+               AND EXTRACT(DAY FROM ${daySql('cc.birthday')}) = $2
                AND ${contextSql}
             UNION ALL
-            SELECT c.id, c.name, c.phone, c.child_name, c.child_birthday,
+            SELECT c.id, c.name, c.phone, c.child_name, c.child_birthday::text,
                    c.total_bookings, ${spentSelect}
               FROM customers c
              WHERE c.child_birthday IS NOT NULL
                AND c.archived_at IS NULL
                AND EXTRACT(MONTH FROM c.child_birthday) = $1
-               AND EXTRACT(DAY FROM c.child_birthday) = $2
+               AND c.child_birthday <= (NOW() AT TIME ZONE 'Europe/Kyiv')::date
+               AND EXTRACT(DAY FROM ${daySql('c.child_birthday')}) = $2
                AND ${contextSql}
                AND NOT EXISTS (
                    SELECT 1
@@ -994,12 +1000,13 @@ async function queryCustomersByChildBirthday(month, day, options = {}) {
     const legacyParams = [month, day];
     const legacyContextSql = pushBusinessContextCondition(legacyParams, DEFAULT_BUSINESS_CONTEXT, '');
     return pool.query(
-        `SELECT id, name, phone, child_name, child_birthday, total_bookings, ${includeSpent ? 'total_spent' : 'NULL::numeric AS total_spent'}
+        `SELECT id, name, phone, child_name, child_birthday::text, total_bookings, ${includeSpent ? 'total_spent' : 'NULL::numeric AS total_spent'}
          FROM customers
          WHERE child_birthday IS NOT NULL
            AND archived_at IS NULL
            AND EXTRACT(MONTH FROM child_birthday) = $1
-           AND EXTRACT(DAY FROM child_birthday) = $2
+           AND child_birthday <= (NOW() AT TIME ZONE 'Europe/Kyiv')::date
+               AND EXTRACT(DAY FROM ${daySql('child_birthday')}) = $2
            AND ${legacyContextSql}`,
         legacyParams
     );
@@ -1036,7 +1043,7 @@ async function checkBirthdayGreetings() {
 
         for (const customer of result.rows) {
             const childAge = customer.child_birthday
-                ? kyiv.getFullYear() - new Date(customer.child_birthday).getFullYear()
+                ? ageOnDate(customer.child_birthday, todayStr)
                 : '?';
 
             text += `🎁 <b>${customer.child_name || 'Дитина'}</b>`;
@@ -1085,7 +1092,9 @@ async function checkBirthdayReminders() {
         const month = futureDate.getMonth() + 1;
         const day = futureDate.getDate();
 
-        const result = await queryCustomersByChildBirthday(month, day, { includeSpent: false });
+        const targetYear = futureDate.getFullYear();
+        const targetDate = [targetYear, String(month).padStart(2, '0'), String(day).padStart(2, '0')].join('-');
+        const result = await queryCustomersByChildBirthday(month, day, { includeSpent: false, targetYear });
 
         if (result.rows.length === 0) return;
 
@@ -1094,7 +1103,7 @@ async function checkBirthdayReminders() {
 
         let text = `📅 <b>ДНІ НАРОДЖЕННЯ ЧЕРЕЗ ТИЖДЕНЬ</b>\n\n`;
         for (const c of result.rows) {
-            const age = c.child_birthday ? kyiv.getFullYear() - new Date(c.child_birthday).getFullYear() + 1 : '?';
+            const age = ageOnDate(c.child_birthday, targetDate) ?? '?';
             text += `🎂 <b>${c.child_name || 'Дитина'}</b> — ${age} р.\n`;
             text += `   👤 ${c.name}`;
             if (c.phone) text += ` · 📞 ${c.phone}`;

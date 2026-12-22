@@ -547,13 +547,20 @@ async function checkSharedCreateForm(page, pool, fixture, expectedApiFailures) {
     await page.locator('#leadAssignedTo').selectOption(assignedTo);
     const childRows = page.locator('#leadCelebrantsRows [data-celebrant-row]');
     await childRows.first().locator('[data-celebrant-field="name"]').fill('Isolated child one');
-    await childRows.first().locator('[data-celebrant-field="birthday"]').fill('2091-06-16');
-    await childRows.first().locator('[data-celebrant-field="age"]').fill('8');
+    const kyivYear = Number(new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'Europe/Kyiv' }).format(new Date()));
+    const firstBirthday = (kyivYear - 8) + '-01-01';
+    await childRows.first().locator('[data-celebrant-field="birthday"]').fill(firstBirthday);
+    const firstAge = childRows.first().locator('[data-celebrant-field="age"]');
+    assert.equal(await firstAge.isEditable(), false);
+    assert.equal(await firstAge.inputValue(), '8');
     await childRows.first().locator('[data-celebrant-field="notes"]').fill('First child fixture note');
     await page.locator('[data-celebrants-action="add"][data-target="leadCelebrants"]').click();
     await childRows.nth(1).locator('[data-celebrant-field="name"]').fill('Isolated child two');
-    await childRows.nth(1).locator('[data-celebrant-field="birthday"]').fill('2093-06-16');
-    await childRows.nth(1).locator('[data-celebrant-field="age"]').fill('6');
+    const secondBirthday = (kyivYear - 6) + '-01-01';
+    await childRows.nth(1).locator('[data-celebrant-field="birthday"]').fill(secondBirthday);
+    const secondAge = childRows.nth(1).locator('[data-celebrant-field="age"]');
+    assert.equal(await secondAge.isEditable(), false);
+    assert.equal(await secondAge.inputValue(), '6');
     const leadPath = `/api/leads/${leadId}`;
     const patchMatcher = url => new URL(url).pathname === leadPath;
     // Exercise the real API's validation, as if an assignee became invalid since load.
@@ -602,7 +609,10 @@ async function checkSharedCreateForm(page, pool, fixture, expectedApiFailures) {
     assert.equal(persisted.celebrants.length, 2);
     assert.equal(persisted.celebrants[0].name, 'Isolated child one');
     assert.equal(persisted.celebrants[0].notes, 'First child fixture note');
-    assert.equal(persisted.celebrants[1].birthday, '2093-06-16');
+    assert.equal(persisted.celebrants[0].birthday, firstBirthday);
+    assert.equal(persisted.celebrants[0].age, 8);
+    assert.equal(persisted.celebrants[1].birthday, secondBirthday);
+    assert.equal(persisted.celebrants[1].age, 6);
     await page.locator('#leadWorkspacePanel-details').getByRole('button', { name: 'Редагувати', exact: true }).click();
     await page.locator('#leadWorkspaceEditorHost #leadEditorForm').waitFor({ state: 'visible' });
     await page.locator('#leadLeadType').selectOption('informational');

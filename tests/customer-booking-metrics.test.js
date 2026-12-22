@@ -301,7 +301,7 @@ test('repeat sales tab shows both groups, past parties and an Omni link without 
     assert.equal(segments[0].getAttribute('aria-selected'), 'true');
     assert.equal(segments[0].querySelector('.repeat-sales-segment-count').textContent, '4');
     const link = root.querySelector('a.repeat-sales-write');
-    assert.equal(link.textContent, 'Написати в Omni');
+    assert.equal(link.textContent, 'Відкрити діалог в Omni');
     assert.equal(link.getAttribute('href'), '/omni?conversation=c-1');
     assert.equal(link.getAttribute('target'), '_blank');
     assert.doesNotMatch(root.textContent, /RFM|грн|Чемпіони|null|undefined/);

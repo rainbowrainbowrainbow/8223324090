@@ -3341,6 +3341,11 @@ function createFakePool() {
             if (/SELECT id FROM users WHERE id = \$1 AND is_active = true AND users\.role = ANY\(\$2::text\[\]\)/i.test(text)) {
                 return { rows: params[0] === 2 ? [{ id: 2 }] : [] };
             }
+            if (/^SELECT archived_at FROM leads WHERE id = \$1 AND COALESCE\(business_context, 'event_genix'\) = \$2$/i.test(text)) {
+                const stored = hrState.bookingLeads.get(Number(params[0]));
+                if (stored && stored.business_context !== params[1]) return { rows: [] };
+                return { rows: [{ archived_at: stored?.archived_at ?? null }] };
+            }
             if (/SELECT \* FROM leads WHERE id = \$1 AND COALESCE\(business_context, 'event_genix'\) = \$2 FOR UPDATE/i.test(text)) {
                 const stored = hrState.bookingLeads.get(Number(params[0]));
                 if (stored) return { rows: stored.business_context === params[1] ? [{ ...stored }] : [], rowCount: stored.business_context === params[1] ? 1 : 0 };

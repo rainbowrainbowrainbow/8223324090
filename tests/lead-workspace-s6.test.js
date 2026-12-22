@@ -155,6 +155,16 @@ test('next step state and the event cue use the lead own date (L-08, X-06)', t =
 // Workspace render (G8, X-08)
 // ---------------------------------------------------------------------------
 
+test('EG-L29 reminder outcomes distinguish active, cancelled, moved, done and unknown legacy actions', t => {
+    const h = harness(t);
+    for (const [done, outcome, label] of [[false, null, 'очікує'], [true, 'cancelled', 'скасовано'],
+        [true, 'rescheduled', 'перенесено'], [true, 'completed', 'виконано'], [true, null, 'закрито']]) {
+        const entry = h.app.formatLeadHistoryEntry({ type: 'return_later', follow_up_date: '2030-01-15',
+            follow_up_done: done, details: { reminderOutcome: outcome } });
+        assert.ok(entry.details.some(line => line.endsWith(label)), label);
+    }
+});
+
 function richWorkspace(id) {
     return workspace(id, {
         lead: {

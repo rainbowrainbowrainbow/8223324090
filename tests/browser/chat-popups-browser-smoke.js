@@ -233,6 +233,15 @@ async function checkMessages(page, device) {
         await assertVisible(page, `${message} .chat-emoji-picker`, `${label} reactions`);
         assert.equal(await page.locator(`${message} .chat-emoji-picker button`).count(), 18);
         if (id === 1001 || id === 1015) await shot(page, `${device.name}-reactions-${id}`);
+        const reaction = { 1001: ['👍', 'Подобається'], 1002: ['❤️', 'Люблю'], 1011: ['👎', 'Не подобається'] }[id];
+        if (reaction) {
+            const [emoji, name] = reaction;
+            const button = page.locator(message + ' .chat-emoji-picker').getByRole('button', { name, exact: true });
+            const request = page.waitForRequest(req => req.method() === 'POST' &&
+                new URL(req.url()).pathname === '/api/chat/messages/' + id + '/reactions');
+            const [sent] = await Promise.all([request, device.hasTouch ? button.tap() : button.click()]);
+            assert.equal(sent.postDataJSON().emoji, emoji);
+        }
         await closeAll(page);
         if (!device.hasTouch && await page.locator(`${message} .chat-reaction-chip`).count()) {
             await page.hover(`${message} .chat-reaction-chip`);

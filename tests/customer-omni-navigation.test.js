@@ -29,6 +29,7 @@ function ui(t) {
     Object.assign(context, {
         URL, CrmBusinessContext: { normalize: value => value },
         customerBusinessContext: () => 'dar',
+        currentCustomerUser: () => ({ id: 1 }),
         customerBusinessScope: () => ({ mode: 'single', activeContext: 'dar' }),
         escapeHtml: value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]),
         customerPipelineStageMeta: () => ({ label: 'Новий', cls: 'new' }),
@@ -192,7 +193,8 @@ test('summary errors remain errors rather than claiming there are no confirmed c
 for (const scenario of ['older-success', 'older-error', 'scope-change', 'late-journal']) {
     test('customer card ignores ' + scenario + ' so links and notes remain attached to the visible customer', async t => {
         const h = ui(t);
-        vm.runInContext(block(page, 'let customerDetailRequestSeq =', 'function closeCustomerDetailModal('), h.context);
+        vm.runInContext(block(page, 'let duplicatePair =', 'function renderDuplicateCustomerCard(')
+            + block(page, 'let customerDetailRequestSeq =', 'function closeCustomerDetailModal('), h.context);
         const records = new Map();
         const journals = new Map();
         h.context.fetchCustomerDetail = id => new Promise((resolve, reject) => records.set(id, { resolve, reject }));

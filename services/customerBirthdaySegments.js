@@ -1,3 +1,4 @@
+const { kyivDate } = require('./birthdayDates');
 const BIRTHDAY_TAG_KEY = 'birthday';
 const BIRTHDAY_TAG_LABEL = 'Іменинник';
 const BIRTHDAY_TAG_COLOR = '#EC4899';
@@ -105,10 +106,10 @@ function birthdayChildrenSql(customerAlias = 'c') {
         WHERE cc.customer_id = ${customerAlias}.id
           AND cc.business_context = ${context}
           AND ${activeBirthdayChildSql('cc')}
-          AND cc.birthday IS NOT NULL
+          AND cc.birthday IS NOT NULL AND cc.birthday <= (NOW() AT TIME ZONE 'Europe/Kyiv')::date
         UNION ALL
         SELECT NULL::integer, ${customerAlias}.child_name, ${customerAlias}.child_birthday, 0
-        WHERE ${customerAlias}.child_birthday IS NOT NULL
+        WHERE ${customerAlias}.child_birthday IS NOT NULL AND ${customerAlias}.child_birthday <= (NOW() AT TIME ZONE 'Europe/Kyiv')::date
           AND NOT EXISTS (
               SELECT 1 FROM customer_children history
               WHERE history.customer_id = ${customerAlias}.id
@@ -158,11 +159,12 @@ function customerBirthdayTagFilterSql(tags, params, customerAlias = 'c') {
     return { selection, join, condition: predicates.length ? `(${predicates.join(' OR ')})` : '' };
 }
 
-function selectedBirthdayChildren(children = [], selection, businessContext = null) {
+function selectedBirthdayChildren(children = [], selection, businessContext = null, today = kyivDate()) {
     return children.filter(child => {
         const review = child.manualReview || child.sourcePayload?.manual_review || child.sourcePayload?.manualReview || {};
         if (child.superseded || review.superseded === true || review.status === 'superseded') return false;
         if (businessContext && (child.businessContext || child.business_context || 'event_genix') !== businessContext) return false;
+        if (String(child.birthday).slice(0, 10) > today) return false;
         const month = normalizeBirthdayMonth(child.birthday);
         return month && (!selection || !selection.months.length || selection.months.includes(month));
     });

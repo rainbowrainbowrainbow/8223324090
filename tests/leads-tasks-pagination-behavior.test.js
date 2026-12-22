@@ -188,7 +188,8 @@ function myDayDeepLinkHarness(url) {
     context.ProfileMyDay = { openTaskDialog: ({ taskId }) => opened.push(taskId) };
     context.myDayTaskDetailActions = () => ({});
     vm.runInContext(taskLinksSource, context, { filename: 'js/task-links.js' });
-    vm.runInContext(profileSource.slice(start, end), context, { filename: 'js/profile-page.js' });
+    const tabHelper = profileSource.slice(profileSource.indexOf('function profileTaskDialogTab('), profileSource.indexOf('function applyProfileControlViewFromUrl('));
+    vm.runInContext(tabHelper + profileSource.slice(start, end), context, { filename: 'js/profile-page.js' });
     return { dom, opened, open: () => context.syncMyDayTaskDialog(null, { initialize: true }) };
 }
 

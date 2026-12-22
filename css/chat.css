@@ -685,6 +685,8 @@ body.dark-mode {
     background: var(--chat-surface);
     color: var(--chat-text);
     box-shadow: var(--shadow-md);
+    max-height: min(70vh, 480px);
+    overflow-y: auto;
 }
 
 .chat-wallpaper-popup-title {

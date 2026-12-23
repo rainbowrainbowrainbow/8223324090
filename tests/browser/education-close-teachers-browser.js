@@ -584,7 +584,7 @@ async function closeChecks(){
             await page.locator('#staffEditModal').waitFor({ state: 'hidden' });
             await page.setViewportSize({ width: 390, height: 844 });
             if (await page.evaluate(() => document.documentElement.dataset.theme) !== theme) {
-                await page.locator('#headerThemeToggle').click();
+                await page.locator('#sidebarThemeButton').evaluate(button => button.click());
                 await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme);
             }
             await openParkWorkTab();
@@ -598,7 +598,7 @@ async function closeChecks(){
         await page.locator('#editCloseTop').click();await page.locator('#staffEditModal').waitFor({state:'hidden'});
         // Leave the HR surface through its visible timeline launcher before changing timeline business.
         await waitTeacherRuntimeReads(page);
-        await page.locator('[data-sidebar-timeline-mode="animators"]').filter({visible:true}).first().click();
+        await page.locator('#sidebarNav a.sbn-row').filter({hasText:'Таймлайн',visible:true}).first().click();
         await page.waitForURL(url=>url.pathname==='/',{waitUntil:'domcontentloaded'});
         await page.locator('#mainApp').waitFor({state:'visible'});
         await waitTeacherRuntimeReads(page);

@@ -903,12 +903,13 @@ const DashboardPage = (() => {
         const widgets = (Array.isArray(options.widgetKeys)
             ? normalizeDashboardWidgets(options.widgetKeys)
             : normalizeDashboardWidgets(_config.widgets || [])).filter(key => canUseWidget(key));
+        const chips = normalizeDashboardWidgets([...widgets, 'currency']).filter(key => canUseWidget(key));
         const ordered = dashboardDisplayOrder(widgets);
         const nowCards = ordered.filter(key => dashboardWidgetTier(key) === 'now');
         const roleCards = ordered.filter(key => dashboardWidgetTier(key) === 'role');
         const hydrate = options.hydrateData !== false;
 
-        renderAmbientChips(widgets.filter(key => dashboardWidgetTier(key) === 'ambient'), { hydrate });
+        renderAmbientChips(chips.filter(key => dashboardWidgetTier(key) === 'ambient'), { hydrate });
         if (hydrate) headlessDashboardWidgetTypes().forEach(type => loadHeadlessWidget(type));
 
         if (!nowCards.length && !roleCards.length) {
@@ -946,7 +947,8 @@ const DashboardPage = (() => {
 
     // ── Headless widgets: KPI strip source and header chips ───────────────
     function headlessDashboardWidgetTypes() {
-        const widgets = normalizeDashboardWidgets(_config?.widgets || []);
+        // The exchange rate moved here from the sidebar profile, so its chip does not depend on the saved layout.
+        const widgets = normalizeDashboardWidgets([...(_config?.widgets || []), 'currency']);
         return widgets.filter(key => !isCardWidget(key) && canUseWidget(key));
     }
 
@@ -1753,7 +1755,7 @@ const DashboardPage = (() => {
         }
         const effectiveRole = getEffectiveDashboardRole();
         const availableWidgets = WidgetRegistry.types()
-            .filter(key => canUseWidgetForRole(key, effectiveRole))
+            .filter(key => key !== 'currency' && canUseWidgetForRole(key, effectiveRole))
             .map(key => [key, { title: WidgetRegistry.title(key) }]);
 
         const activeWidgets = _config ? (_config.widgets || []) : [];

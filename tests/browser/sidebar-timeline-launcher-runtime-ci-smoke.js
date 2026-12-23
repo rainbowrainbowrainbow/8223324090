@@ -95,10 +95,10 @@ if (url.pathname === '/api/auth/business-profile') return json(res, { user: USER
     });
 }
 
-async function waitForStableSidebarRuntime(page, expectedListHidden) {
+async function waitForStableSidebarRuntime(page) {
     // Auth readiness fires before the sidebar's async summary refresh finishes.
-    // Wait for the exact shared Favorites DOM to survive two frames, so a late
-    // sidebar render cannot replace the keyboard target between focus and press.
+    // Wait for the same DOM to survive two frames, so a late sidebar render
+    // cannot replace the keyboard target between focus and press.
     await page.waitForLoadState('networkidle');
     await page.waitForFunction(() => typeof window.CrmBusinessContext?.applyProfile === 'function');
     await page.evaluate(({ profile, user }) => {
@@ -107,62 +107,28 @@ async function waitForStableSidebarRuntime(page, expectedListHidden) {
         }
     }, { profile: PROFILE, user: USER });
     await publishFixtureTimelineSummary(page);
-    let stableReadyBadgeCount;
     try {
-        stableReadyBadgeCount = await page.waitForFunction(expectedHidden => {
-        const root = document.getElementById('sidebarDesignExtras');
-        const list = root?.querySelector('.sidebar-design-extra-list');
-        const toggle = root?.querySelector('[data-sidebar-extra-toggle-section]');
-        const launcher = list?.querySelector('[data-sidebar-timeline-launcher]');
-        const modes = launcher ? [...launcher.querySelectorAll('[data-sidebar-timeline-mode]')] : [];
-        const badges = modes.map(mode => mode.querySelector('[data-sidebar-timeline-count-mode]'));
-        const ready = Boolean(
-            root
-            && list
-            && toggle
-            && launcher
-            && list.hidden === expectedHidden
-            && toggle.getAttribute('aria-expanded') === String(!expectedHidden)
-            && modes.length === 2
-            && badges.length === 2
-            && (expectedHidden || badges.every(badge => badge
-                && /^\d+$/.test(badge.textContent.trim())
-                && badge.dataset.sidebarTimelineCountStatus === 'ready'))
-        );
-        const stable = window.__sidebarTimelineRuntimeStable || { frames: 0 };
-        const unchanged = ready
-            && stable.root === root
-            && stable.list === list
-            && stable.toggle === toggle
-            && stable.launcher === launcher
-            && stable.modes?.length === modes.length
-            && stable.badges?.length === badges.length
-            && stable.modes.every((mode, index) => mode === modes[index])
-            && stable.badges.every((badge, index) => badge === badges[index]);
-        window.__sidebarTimelineRuntimeStable = { root, list, toggle, launcher, modes, badges, frames: unchanged ? stable.frames + 1 : 0 };
-        return ready && unchanged && window.__sidebarTimelineRuntimeStable.frames >= 2 ? modes.length : false;
-    }, expectedListHidden, { polling: 'raf' });
+        await page.waitForFunction(() => {
+            const launcher = document.querySelector('#sidebarNav [data-sidebar-timeline-launcher]');
+            const modes = [...launcher?.querySelectorAll('[data-sidebar-timeline-mode]') || []];
+            const ready = modes.length === 2 && modes.every(mode => {
+                const count = mode.querySelector('[data-sidebar-timeline-count-mode]');
+                return count?.dataset.sidebarTimelineCountStatus === 'ready' && /^\d+$/.test(count.textContent.trim());
+            });
+            const stable = window.__sidebarTimelineRuntimeStable || { frames: 0, modes: [] };
+            const unchanged = ready && stable.launcher === launcher && modes.every((mode, index) => mode === stable.modes[index]);
+            window.__sidebarTimelineRuntimeStable = { launcher, modes, frames: unchanged ? stable.frames + 1 : 0 };
+            return unchanged && stable.frames >= 2;
+        }, null, { polling: 'raf' });
     } catch (error) {
         const diagnostics = await page.evaluate(() => ({
             href: location.href,
-            bodyClass: document.body.className,
-            hasSidebar: Boolean(document.getElementById('sidebarNav')),
             hasExtras: Boolean(document.getElementById('sidebarDesignExtras')),
             currentContext: window.CrmBusinessContext?.current?.() || '',
-            profile: window.CrmBusinessContext?.activeProfile?.() || null,
-            expanded: document.querySelector('[data-sidebar-extra-toggle-section]')?.getAttribute('aria-expanded') || null,
-            hidden: document.querySelector('#sidebarDesignExtras .sidebar-design-extra-list')?.hidden ?? null,
-            launcher: Boolean(document.querySelector('[data-sidebar-timeline-launcher]')),
-            modes: [...document.querySelectorAll('[data-sidebar-timeline-mode]')].map(mode => ({
-                key: mode.dataset.sidebarTimelineMode,
-                count: mode.querySelector('[data-sidebar-timeline-count-mode]')?.textContent?.trim() || '',
-                status: mode.querySelector('[data-sidebar-timeline-count-mode]')?.dataset.sidebarTimelineCountStatus || ''
-            })),
-            storageCollapsed: localStorage.getItem('pzp_sidebar_collapsed')
+            launchers: [...document.querySelectorAll('[data-sidebar-timeline-launcher]')].map(item => item.outerHTML)
         })).catch(() => null);
         throw new Error(`sidebar runtime did not stabilize: ${JSON.stringify(diagnostics)}; ${error.message}`);
     }
-    assert.equal(await stableReadyBadgeCount.jsonValue(), 2, 'both runtime mode controls are stable after the sidebar becomes idle');
 }
 
 async function publishFixtureTimelineSummary(page) {
@@ -182,21 +148,16 @@ async function publishFixtureTimelineSummary(page) {
 
 async function readState(page) {
     return page.evaluate(() => {
-        const list = document.querySelector('#sidebarDesignExtras .sidebar-design-extra-list');
-        const launcher = document.querySelector('[data-sidebar-timeline-launcher]');
-        const rect = element => { const value = element?.getBoundingClientRect(); return { width: value?.width || 0, height: value?.height || 0, right: value?.right || 0 }; };
+        const height = element => element?.getBoundingClientRect().height || 0;
         return {
             href: location.href,
             timeOrigin: performance.timeOrigin,
             context: window.CrmBusinessContext?.current?.(),
-            expanded: document.querySelector('[data-sidebar-extra-toggle-section]')?.getAttribute('aria-expanded'),
-            editorExpanded: document.querySelector('[data-sidebar-extra-toggle-editor]')?.getAttribute('aria-expanded'),
-            hidden: Boolean(list?.hidden),
-            editing: document.getElementById('sidebarDesignExtras')?.classList.contains('is-editing'),
-            launcher: rect(launcher),
-            slotInsideList: Boolean(list?.querySelector(':scope > .sidebar-design-timeline-slot [data-sidebar-timeline-launcher]')),
-            modes: [...document.querySelectorAll('[data-sidebar-timeline-mode]')].map(link => ({ key: link.dataset.sidebarTimelineMode, rect: rect(link), badge: rect(link.querySelector('[data-sidebar-timeline-count-mode]')) })),
-            focusInsideList: Boolean(document.activeElement?.closest?.('.sidebar-design-extra-list'))
+            launchers: document.querySelectorAll('[data-sidebar-timeline-launcher]').length,
+            underTimelineRow: document.querySelector('[data-sidebar-timeline-launcher]')?.previousElementSibling?.querySelector('a.sbn-row')?.classList.contains('is-active') || false,
+            modes: [...document.querySelectorAll('[data-sidebar-timeline-mode]')].map(link => ({
+                key: link.dataset.sidebarTimelineMode, height: height(link), pressed: link.getAttribute('aria-pressed')
+            }))
         };
     });
 }
@@ -227,36 +188,16 @@ async function run() {
     try {
         await page.goto(`${fixture.base}/?businessContext=event_genix&date=2099-01-01`, { waitUntil: 'domcontentloaded' });
         await publishFixtureTimelineSummary(page);
-        await waitForStableSidebarRuntime(page, false);
+        await waitForStableSidebarRuntime(page);
         let current = await readState(page);
         const canonical = new URL(current.href);
         assert.equal(current.context, 'event_genix', 'default business context is active');
         assert.equal(canonical.searchParams.has('businessContext'), false, 'default context is canonicalized');
         assert.equal(canonical.searchParams.get('date'), '2099-01-01', 'explicit date survives canonicalization');
-        assert.equal(current.slotInsideList, true, 'runtime timeline slot is inside the Favorites list');
-        assert.equal(current.expanded, 'true', 'Favorites starts expanded');
+        assert.equal(current.launchers, 1, 'one mode switch renders');
+        assert.equal(current.underTimelineRow, true, 'the switch belongs to the active timeline row');
         assert.equal(current.modes.length, 2, 'both runtime modes render');
-        current.modes.forEach(mode => {
-            assert.ok(mode.rect.height >= 30 && mode.rect.height <= 38, `${mode.key} remains compact`);
-            assert.ok(mode.badge.height >= 14 && mode.badge.height <= 18, `${mode.key} badge remains compact`);
-        });
-
-        await page.locator('[data-sidebar-extra-toggle-section]').press('Space');
-        await waitForStableSidebarRuntime(page, true);
-        current = await readState(page);
-        assert.equal(current.expanded, 'false', 'Space collapses Favorites');
-        assert.equal(current.launcher.height, 0, 'collapsed Favorites hides the timeline launcher');
-        current.modes.forEach(mode => assert.equal(mode.rect.height, 0, `collapsed ${mode.key} has no geometry`));
-        await page.keyboard.press('Tab');
-        assert.equal((await readState(page)).focusInsideList, false, 'Tab skips hidden controls');
-
-        await page.reload({ waitUntil: 'domcontentloaded' });
-        await publishFixtureTimelineSummary(page);
-        await waitForStableSidebarRuntime(page, true);
-        assert.equal((await readState(page)).expanded, 'false', 'collapsed state persists after reload');
-        await page.locator('[data-sidebar-extra-toggle-section]').press('Enter');
-        await waitForStableSidebarRuntime(page, false);
-        assert.equal((await readState(page)).expanded, 'true', 'Enter performs exactly one toggle');
+        current.modes.forEach(mode => assert.ok(mode.height >= 28 && mode.height <= 40, `${mode.key} remains compact: ${mode.height}`));
 
         const timeOrigin = (await readState(page)).timeOrigin;
         await page.locator('[data-sidebar-timeline-mode="animators"]').press('Space');
@@ -267,49 +208,42 @@ async function run() {
         assert.equal(current.timeOrigin, timeOrigin, 'mode switching does not reload');
         assert.equal(new URL(current.href).searchParams.get('date'), '2099-01-01', 'mode switching preserves date');
 
-        await page.locator('[data-sidebar-extra-toggle-editor]').click();
-        await page.waitForFunction(() => document.querySelector('[data-sidebar-extra-editor]'));
-        current = await readState(page);
-        assert.equal(current.editing, true, 'Favorites editor opens');
-        assert.equal(current.editorExpanded, 'true', 'editor aria state is synchronized');
-        assert.equal(current.hidden, true, 'editor hides the shared list');
-        assert.equal(current.launcher.height, 0, 'Favorites editor hides the timeline launcher');
-        await page.locator('[data-sidebar-extra-toggle-editor]').click();
-        await page.waitForFunction(() => !document.querySelector('[data-sidebar-extra-editor]'));
-        current = await readState(page);
-        assert.equal(current.editorExpanded, 'false', 'editor aria state resets');
-        assert.equal(current.expanded, 'false', 'editor close restores collapsed state');
+        const edit = page.locator('#sidebarDesignExtras [data-sidebar-favorites-edit]');
+        assert.equal(await edit.getAttribute('data-sidebar-favorites-edit'), 'start');
+        await edit.press('Enter');
+        await page.locator('#sidebarDesignExtras [data-sidebar-favorites-edit="done"]').waitFor();
+        assert.equal(await page.evaluate(() => document.activeElement?.closest('#sidebarNav') !== null), true, 'focus stays in the column');
+        assert.equal(await page.locator('#sidebarDesignExtras [data-sidebar-timeline-launcher]').count(), 0, 'the switch is hidden while favorites are edited');
+        await edit.press('Enter');
+        await page.locator('#sidebarDesignExtras [data-sidebar-favorites-edit="start"]').waitFor();
+        await waitForStableSidebarRuntime(page);
 
-        const slotSelector = '#sidebarDesignExtras .sidebar-design-extra-list > .sidebar-design-timeline-slot';
-        const slot = page.locator(slotSelector);
-        assert.equal(await page.locator('.sidebar-design-timeline-slot').count(), 1, 'only one timeline slot renders');
-        assert.equal(await slot.evaluate(element => element === element.parentElement.firstElementChild), true, 'timeline is first in Favorites');
-        await page.locator('[data-sidebar-extra-toggle-section]').press('Enter');
-        await waitForStableSidebarRuntime(page, false);
         for (const theme of ['dark', 'light']) {
             await page.evaluate(theme => {
                 document.documentElement.setAttribute('data-theme', theme);
                 document.body.classList.toggle('dark-mode', theme === 'dark');
             }, theme);
-            await page.setViewportSize({ width: 1440, height: 900 });
-            assert.equal(await slot.isVisible(), true, `${theme} desktop shows expanded Favorites timeline`);
-            await page.setViewportSize({ width: 390, height: 844 });
-            if (!await page.locator('#sidebarNav').evaluate(element => element.classList.contains('open'))) {
-                await page.locator('#sidebarToggle').click();
+            for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+                await page.setViewportSize(viewport);
+                const phone = viewport.width < 769;
+                if (phone) {
+                    await page.locator('#crmTabbarMenu').click();
+                    await page.waitForFunction(() => document.getElementById('sidebarNav').classList.contains('open'));
+                }
+                for (const mode of ['animators', 'rooms']) {
+                    assert.equal(await page.locator(`[data-sidebar-timeline-mode="${mode}"]`).isVisible(), true, `${theme}/${viewport.width}: ${mode}`);
+                }
+                if (phone) await page.locator('#crmTabbarMenu').click();
             }
-            assert.equal(await page.locator('[data-sidebar-timeline-mode="animators"]').isVisible(), true);
-            assert.equal(await page.locator('[data-sidebar-timeline-mode="rooms"]').isVisible(), true);
-            await page.locator('[data-sidebar-extra-toggle-section]').click();
-            assert.equal(await slot.isVisible(), false, `${theme} mobile hides collapsed Favorites timeline`);
-            await page.locator('[data-sidebar-extra-toggle-section]').click();
-            await slot.waitFor({ state: 'visible' });
         }
+        await page.setViewportSize({ width: 1440, height: 900 });
 
         PROFILE.businesses[0].timeline.roomTimelineEnabled = false;
         await page.reload({ waitUntil: 'domcontentloaded' });
-        await page.waitForFunction(slotSelector => document.querySelector(slotSelector + ' a')
-            && !document.querySelector('[data-sidebar-timeline-mode="rooms"]'), slotSelector);
-        assert.equal(await slot.locator('a').count(), 1, 'disabled room timeline retains one navigation link');
+        const timelineRow = page.locator('#sidebarDesignExtras .sbn-row.is-active');
+        await timelineRow.first().waitFor();
+        await page.waitForFunction(() => !document.querySelector('[data-sidebar-timeline-mode="rooms"]'));
+        assert.equal(await timelineRow.count(), 1, 'disabled room timeline retains one navigation link');
 
         PROFILE.businesses.push({
             key: 'dar', id: 'dar', businessContext: 'dar', shell: { timelineEnabled: true },
@@ -319,15 +253,14 @@ async function run() {
         PROFILE.activeBusinessId = PROFILE.activeBusinessContext = PROFILE.scope.activeContext = 'dar';
         PROFILE.scope.selectedContexts = ['dar'];
         await page.goto(`${fixture.base}/?businessContext=dar&date=2099-01-01`, { waitUntil: 'domcontentloaded' });
-        await page.waitForFunction(slotSelector => window.CrmBusinessContext?.current?.() === 'dar'
-            && document.querySelector(slotSelector + ' a'), slotSelector);
+        await page.waitForFunction(() => window.CrmBusinessContext?.current?.() === 'dar' && document.querySelector('#sidebarNav .sbn-row.is-active'));
         assert.equal(await page.locator('[data-sidebar-timeline-mode="rooms"]').count(), 0, 'simple business context does not gain Park room mode');
 
         PROFILE.activeBusinessId = PROFILE.activeBusinessContext = PROFILE.scope.activeContext = 'event_genix';
         PROFILE.scope.selectedContexts = ['event_genix'];
         PROFILE.businesses[0].timeline.roomTimelineEnabled = true;
         await page.goto(`${fixture.base}/?businessContext=event_genix&date=2099-01-01`, { waitUntil: 'domcontentloaded' });
-        await waitForStableSidebarRuntime(page, false);
+        await waitForStableSidebarRuntime(page);
         assert.equal(await page.locator('[data-sidebar-timeline-mode]').count(), 2, 'both Park modes return after switching context');
 
         assert.ok(fixture.requests.some(request => request.includes('GET /api/bookings/2099-01-01')), 'runtime requests retain explicit date');

@@ -49,7 +49,7 @@ async function api(method, route, token, body) {
                 && window.CrmBusinessContext?.current?.() === 'dar'
                 && window.EducationScheduleWorkspace?.state?.activeView === expected, tab);
             assert.equal(new URL(page.url()).searchParams.get('educationSchedule'), tab);
-            const entry = page.locator('#sidebarDesignExtras a.sidebar-design-extra-link').filter({ hasText: 'Заняття' });
+            const entry = page.locator('#sidebarDesignExtras a.sbn-row').filter({ hasText: 'Заняття' });
             await entry.waitFor({ state: 'visible', timeout: 10_000 });
             assert.equal(await entry.count(), 1, `${tab}: education menu entry`);
             assert.equal(await entry.getAttribute('href'), '/?businessContext=dar&educationSchedule=today');
@@ -94,7 +94,7 @@ async function api(method, route, token, body) {
             && window.EducationScheduleWorkspace?.state.activeView === 'today'
             && document.getElementById('sidebarBusinessContextSelect')?.disabled === false);
         assert.equal(await page.locator('[data-education-schedule-tab="today"]').getAttribute('aria-pressed'), 'true');
-        await page.locator('#sidebarDesignExtras a.sidebar-design-extra-link').filter({ hasText: 'Заняття' }).click();
+        await page.locator('#sidebarDesignExtras a.sbn-row').filter({ hasText: 'Заняття' }).click();
         await expectDarTab('today');
 
         const output = path.resolve(process.env.EDU_NAVIGATION_OUTPUT || 'output');
@@ -102,7 +102,7 @@ async function api(method, route, token, body) {
         await page.screenshot({ path: path.join(output, 'edu-fix-02-desktop.png') });
         await page.setViewportSize({ width: 390, height: 844 });
         await page.locator('#sidebarToggle').click();
-        await page.locator('#sidebarDesignExtras a.sidebar-design-extra-link').filter({ hasText: 'Заняття' }).waitFor({ state: 'visible' });
+        await page.locator('#sidebarDesignExtras a.sbn-row').filter({ hasText: 'Заняття' }).waitFor({ state: 'visible' });
         await page.evaluate(() => document.fonts.ready);
         await page.locator('#sidebarNav').evaluate(async element => {
             const finite = element.getAnimations({ subtree: true }).filter(animation => animation.effect?.getTiming().iterations !== Infinity);

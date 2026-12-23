@@ -2459,6 +2459,7 @@
         let refreshPending = false;
         let selectedConversationQueryId = null;
         let conversationQueryApplied = false;
+        let conversationLinkProblem = null;
         let caseContextRequestSeq = 0;
         let quickReplies = [];
         let activeChannel = 'all';
@@ -2586,7 +2587,7 @@
                 let body = null;
                 try { body = await res.json(); } catch {}
                 if (!res.ok) {
-                    return { success: false, error: body?.error || ('Помилка сервера: ' + res.status), ...(body || {}) };
+                    return { success: false, error: body?.error || ('Помилка сервера: ' + res.status), ...(body || {}), httpStatus: res.status };
                 }
                 return body || { success: true };
             } catch (err) {
@@ -3870,18 +3871,29 @@
             }
         }
 
+        function conversationLinkFeedbackHtml() {
+            const problem = conversationLinkProblem;
+            if (!problem || problem.id !== selectedConversationQueryId || problem.id === currentConvId) return '';
+            if (problem.missing) {
+                return '<div class="omni-list-feedback" role="status">Розмову за посиланням не знайдено. Можливо, її видалено або вона належить іншому бізнесу. Відкрийте потрібну зі списку.</div>';
+            }
+            return '<div class="omni-list-feedback" role="status">Не вдалося відкрити розмову за посиланням: ' + esc(problem.error) +
+                '<button type="button" data-omni-conversation-link-retry' + (problem.retrying ? ' disabled' : '') + '>' + (problem.retrying ? 'Відкриваємо…' : 'Спробувати ще') + '</button></div>';
+        }
+
         function renderConversations() {
             $('omniClearSearch').hidden = !searchInput.value;
             renderOmniExplainability();
             const errorHtml = conversationLoadError ? '<div class="omni-list-feedback" role="status">' + esc(conversationLoadError) + '<button type="button" data-omni-conversations-retry>Спробувати ще</button></div>' : '';
+            const linkHtml = conversationLinkFeedbackHtml();
             const rows = visibleConversations();
             const previousScrollTop = convList ? convList.scrollTop : 0;
             if (!rows.length) {
-                convList.innerHTML = errorHtml || (conversationsLoading && !conversations.length
-                    ? '<div class="omni-list-feedback" role="status">Завантажуємо розмови…</div>' : omniEmptyHtml());
+                convList.innerHTML = linkHtml + (errorHtml || (conversationsLoading && !conversations.length
+                    ? '<div class="omni-list-feedback" role="status">Завантажуємо розмови…</div>' : omniEmptyHtml()));
                 return;
             }
-            convList.innerHTML = rows.map(c => {
+            convList.innerHTML = linkHtml + rows.map(c => {
                 const isActive = c.id === currentConvId;
                 const time = c.lastMessageAt ? formatTime(c.lastMessageAt) : '';
                 const badge = c.unreadCount > 0 ? '<span class="omni-conv-badge">' + c.unreadCount + '</span>' : '';
@@ -5539,24 +5551,33 @@
             const listSeq = conversationsRequestSeq;
             let target = conversations.find(c => c.id === selectedConversationQueryId);
             if (!target) {
-                const context = await fetchConversationContext(selectedConversationQueryId);
-                if (epoch !== workspaceEpoch || listSeq !== conversationsRequestSeq || convId !== selectedConversationQueryId) return;
-                target = context && context.conversation;
-                if (target && !conversations.some(c => c.id === target.id)) {
+                const res = await api('/conversations/' + convId + '/context');
+                if (epoch !== workspaceEpoch || listSeq !== conversationsRequestSeq || convId !== selectedConversationQueryId || conversationQueryApplied) return;
+                target = res.success && res.data && res.data.conversation;
+                if (!target) {
+                    // Only a real "no such conversation" ends the attempt: after a failure the next refresh tries again.
+                    const missing = !!res.success || [400, 404].includes(res.httpStatus);
+                    conversationQueryApplied = missing;
+                    conversationLinkProblem = { id: convId, missing, error: res.error || 'помилка сервера' };
+                    renderConversations();
+                    return;
+                }
+                if (!conversations.some(c => c.id === target.id)) {
                     conversations = [target].concat(conversations);
                     renderConversations();
                 }
             }
-            if (target) {
-                conversationQueryApplied = true;
-                selectConversation(selectedConversationQueryId, { replaceUrl: true });
-            } else {
-                conversationQueryApplied = true;
-                if (caseContextEl) {
-                    caseContextEl.hidden = false;
-                    caseContextEl.innerHTML = renderCaseContextDetails('CRM-контекст · розмову не знайдено', '<div class="omni-case-row"><span class="omni-case-pill unresolved">Розмову не знайдено</span><span class="omni-case-meta">Перевірте посилання або відкрийте розмову зі списку.</span></div>');
-                }
-            }
+            conversationLinkProblem = null;
+            conversationQueryApplied = true;
+            selectConversation(convId, { replaceUrl: true });
+        }
+
+        function retryConversationLink() {
+            if (!conversationLinkProblem || conversationLinkProblem.retrying) return;
+            conversationLinkProblem.retrying = true;
+            renderConversations();
+            // A list refresh in progress applies the link itself when it finishes.
+            if (!conversationsLoading) selectConversationFromQuery();
         }
 
         function caseLink(href, label, cls) {
@@ -6167,6 +6188,10 @@
             }
             if (e.target.closest('[data-omni-conversations-retry]')) {
                 loadConversations();
+                return;
+            }
+            if (e.target.closest('[data-omni-conversation-link-retry]')) {
+                retryConversationLink();
                 return;
             }
             const item = e.target.closest('.omni-conv-item');

@@ -227,6 +227,64 @@ test('a direct conversation link opens its exact record despite the active list 
     assert.ok(h.app.state().conversations.some(item => item.id === 77));
 });
 
+function linkHarness(t, answer) {
+    const h = harness(t, [conversation(1)]);
+    h.app.setQueryConversation(77);
+    h.app.setApi(requestPath => requestPath === '/conversations/77/context' ? answer() : h.defaultApi(requestPath));
+    return h;
+}
+
+test('a direct link that fails to load says so and opens after a retry', async t => {
+    let answer = { success: false, error: 'Помилка мережі' };
+    const h = linkHarness(t, async () => answer);
+    await h.app.loadConversations();
+
+    const list = h.document.getElementById('omniConvList');
+    assert.match(list.textContent, /Не вдалося відкрити розмову за посиланням: Помилка мережі/);
+    assert.doesNotMatch(list.textContent, /не знайдено/);
+    assert.ok(list.querySelector('.omni-conv-item[data-id="1"]'), 'the list stays usable');
+
+    list.querySelector('[data-omni-conversation-link-retry]').click();
+    assert.equal(list.querySelector('[data-omni-conversation-link-retry]').disabled, true);
+    await h.flush();
+    assert.equal(list.querySelector('[data-omni-conversation-link-retry]').disabled, false, 'a second failure can be retried again');
+
+    answer = { success: true, data: { conversation: conversation(77) } };
+    list.querySelector('[data-omni-conversation-link-retry]').click();
+    await h.flush();
+    assert.equal(h.app.state().currentConvId, 77);
+    assert.equal(list.querySelector('[data-omni-conversation-link-retry]'), null);
+});
+
+test('a failed direct link recovers on the next refresh but never replaces a manual choice', async t => {
+    let answer = { success: false, error: 'Помилка сервера: 500', httpStatus: 500 };
+    const h = linkHarness(t, async () => answer);
+    await h.app.loadConversations();
+    answer = { success: true, data: { conversation: conversation(77) } };
+    await h.app.loadConversations();
+    assert.equal(h.app.state().currentConvId, 77);
+
+    const pending = deferred();
+    const other = linkHarness(t, () => pending.promise);
+    const loading = other.app.loadConversations(); await other.flush();
+    other.app.selectConversation(1);
+    pending.resolve(answer); await loading;
+    assert.equal(other.app.state().currentConvId, 1);
+});
+
+test('a direct link to a missing conversation says it is missing and offers no retry', async t => {
+    let requests = 0;
+    const h = linkHarness(t, async () => { requests += 1; return { success: false, error: 'Розмову не знайдено', httpStatus: 404 }; });
+    await h.app.loadConversations(); await h.app.loadConversations();
+    const list = h.document.getElementById('omniConvList');
+    assert.match(list.textContent, /Розмову за посиланням не знайдено/);
+    assert.equal(list.querySelector('[data-omni-conversation-link-retry]'), null);
+    assert.equal(requests, 1);
+    h.app.selectConversation(1);
+    await h.app.loadConversations();
+    assert.doesNotMatch(list.textContent, /не знайдено/);
+});
+
 test('Omni exposes every confirmed lead as an explicit selectable CRM context', async t => {
     const h = harness(t);
     h.app.selectConversation(1);

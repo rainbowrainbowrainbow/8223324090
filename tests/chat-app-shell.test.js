@@ -14,7 +14,7 @@ const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
 const MODE = read('js/chat-app-mode.js');
 
 /** The real page markup without its scripts; the mode script runs in <head> during parsing, as in the browser. */
-function openPage(t, file, url, { standalone = true, worker = null } = {}) {
+function openPage(t, file, url, { standalone = true, worker = null, before = () => {} } = {}) {
     const html = read(file)
         .replace(/<script\b[^>]*src="js\/chat-app-mode\.js[^>]*><\/script>/, '<script>window.__mode()</script>')
         .replace(/<script\b(?!>window\.__mode)[^>]*>[\s\S]*?<\/script>/g, '')
@@ -25,6 +25,7 @@ function openPage(t, file, url, { standalone = true, worker = null } = {}) {
         beforeParse(window) {
             window.matchMedia = () => ({ matches: standalone });
             if (worker) Object.defineProperty(window.navigator, 'serviceWorker', { value: worker, configurable: true });
+            before(window);
             window.__mode = () => window.eval(MODE);
         }
     });
@@ -148,15 +149,90 @@ test('the alert bell polls in the CRM and stays silent in the chat app', (t) => 
     }
 });
 
-test('the profile shows only My Day in the chat app, whatever the link asks for', () => {
+/** Stand-in for js/mobile-navigation.js: the button appears only after the server allows CRM mode. */
+function addCrmButton(window) {
+    const button = window.document.createElement('button');
+    button.className = 'mobile-launch';
+    button.addEventListener('click', () => window.CrmChatApp.setMenuEnabled(!window.CrmChatApp.menuEnabled));
+    window.document.getElementById('chatAppNav').append(button);
+    return button;
+}
+
+const settled = () => new Promise(setImmediate);
+
+test('CRM mode is remembered from the button and returns after a reload once the server allows it', async (t) => {
+    const first = openPage(t, 'profile.html', '/profile?source=chat-app');
+    await ready(first);
+    const changes = [];
+    first.addEventListener('crm:chat-app-mode', (event) => changes.push(event.detail.crmMode));
+    const button = addCrmButton(first);
+    await settled();
+    assert.equal(first.CrmChatApp.crmMode, false, 'nobody asked for CRM mode yet');
+    button.click();
+    assert.equal(first.CrmChatApp.crmMode, true);
+    assert.equal(first.sessionStorage.getItem('crm:chat-app-menu'), '1');
+    assert.equal(first.localStorage.getItem('crm:chat-app-menu'), null, 'outside iOS localStorage is shared with the CRM app');
+
+    // An access re-check closes the menu and draws the button again.
+    button.remove();
+    first.CrmChatApp.setMenuEnabled(false);
+    assert.equal(first.CrmChatApp.crmMode, true, 'a re-check is not the person leaving CRM mode');
+    const redrawn = addCrmButton(first);
+    await settled();
+    assert.equal(first.CrmChatApp.menuEnabled, true);
+    assert.deepEqual(changes, [true], 'the page is not redrawn by a re-check');
+
+    const second = openPage(t, 'profile.html', '/profile?tab=salary', {
+        before: (window) => { window.sessionStorage.setItem('crm:chat-app', '1'); window.sessionStorage.setItem('crm:chat-app-menu', '1'); }
+    });
+    await ready(second);
+    await settled();
+    assert.equal(second.CrmChatApp.crmMode, false, 'no button from the server, no CRM mode');
+    assert.equal(second.CrmChatApp.crmModePending, true);
+    addCrmButton(second);
+    await settled();
+    assert.equal(second.CrmChatApp.crmMode, true);
+    assert.equal(second.CrmChatApp.crmModePending, false);
+
+    redrawn.click();
+    assert.equal(first.CrmChatApp.crmMode, false);
+    assert.equal(first.sessionStorage.getItem('crm:chat-app-menu'), null);
+    assert.deepEqual(changes, [true, false]);
+});
+
+test('on iOS CRM mode also survives a cold start of the app', async (t) => {
+    const ios = (window) => Object.defineProperty(window.navigator, 'standalone', { value: true });
+    const first = openPage(t, 'profile.html', '/profile?source=chat-app', { before: ios });
+    await ready(first);
+    const button = addCrmButton(first);
+    button.click();
+    assert.equal(first.localStorage.getItem('crm:chat-app-menu'), '1');
+    button.click();
+    assert.equal(first.localStorage.getItem('crm:chat-app-menu'), null);
+
+    const cold = openPage(t, 'profile.html', '/profile', {
+        before: (window) => { ios(window); window.localStorage.setItem('crm:chat-app', '1'); window.localStorage.setItem('crm:chat-app-menu', '1'); }
+    });
+    await ready(cold);
+    addCrmButton(cold);
+    await settled();
+    assert.equal(cold.CrmChatApp.crmMode, true);
+});
+
+test('the simplified app shows only My Day; its CRM mode shows the same sections as the full CRM', () => {
     const source = read('js/profile-page.js');
     const cut = (name) => source.match(new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`))[0];
-    const visible = (active, tab) => vm.runInNewContext(
+    const visible = (active, crmMode, tab, staffProfile = { id: 1 }) => vm.runInNewContext(
         `${cut('isChatAppWindow')}\n${cut('profileVisibleOwnTab')}\nprofileVisibleOwnTab(tab)`,
-        { CrmChatApp: { active }, profileData: { staffProfile: { id: 1 } }, PROFILE_EMPLOYEE_TABS: { results: 1, salary: 1 }, tab }
+        { CrmChatApp: { active, crmMode }, profileData: { staffProfile }, PROFILE_EMPLOYEE_TABS: { results: 1, salary: 1 }, tab }
     );
-    for (const tab of ['settings', 'results', 'salary', 'control']) {
-        assert.equal(visible(true, tab), 'myday', tab);
-        assert.equal(visible(false, tab), tab, `full CRM keeps ${tab}`);
+    for (const tab of ['myday', 'control', 'results', 'salary', 'workbase', 'settings']) {
+        assert.equal(visible(true, false, tab), 'myday', tab);
+        assert.equal(visible(true, true, tab), tab, `CRM mode shows ${tab}`);
+        assert.equal(visible(false, undefined, tab), tab, `full CRM keeps ${tab}`);
+    }
+    for (const tab of ['results', 'salary']) {
+        assert.equal(visible(true, true, tab, null), 'myday', `CRM mode gives no ${tab} without an employee record`);
+        assert.equal(visible(false, undefined, tab, null), 'myday');
     }
 });

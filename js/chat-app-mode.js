@@ -13,6 +13,7 @@
     'use strict';
 
     const MARKER_KEY = 'crm:chat-app';
+    const CRM_MODE_KEY = 'crm:chat-app-menu';
     const LINKS = [
         { href: '/chat', label: 'Чати' },
         { href: '/profile?tab=myday', label: 'Мої задачі' }
@@ -30,14 +31,17 @@
         return { active, persist: active && Boolean(iosStandalone) };
     }
 
-    const pure = { resolveChatApp, MARKER_KEY, LINKS };
+    const pure = { resolveChatApp, MARKER_KEY, CRM_MODE_KEY, LINKS };
     if (typeof document === 'undefined' || typeof navigator === 'undefined') return pure;
 
-    function read(storage) {
-        try { return global[storage].getItem(MARKER_KEY); } catch (e) { return null; }
+    function read(storage, key = MARKER_KEY) {
+        try { return global[storage].getItem(key); } catch (e) { return null; }
     }
-    function write(storage) {
-        try { global[storage].setItem(MARKER_KEY, '1'); } catch (e) { /* storage blocked */ }
+    function write(storage, key = MARKER_KEY) {
+        try { global[storage].setItem(key, '1'); } catch (e) { /* storage blocked */ }
+    }
+    function forget(storage, key) {
+        try { global[storage].removeItem(key); } catch (e) { /* storage blocked */ }
     }
     function displayStandalone() {
         try { return global.matchMedia('(display-mode: standalone)').matches; } catch (e) { return false; }
@@ -122,6 +126,36 @@
         detachMenu();
     }
 
+    // ---------- CRM mode: the person's choice behind the "CRM" button ----------
+    // js/mobile-navigation.js draws the button only for people the server allows, and closes the
+    // menu itself while it re-checks access. So the choice is taken from taps on the button, never
+    // from setMenuEnabled(), and it comes back after a page load only through the same button.
+
+    const CRM_BUTTON = '#chatAppNav .mobile-launch';
+    const storages = state.persist ? ['sessionStorage', 'localStorage'] : ['sessionStorage'];
+    let crmModeSaved = storages.some((storage) => read(storage, CRM_MODE_KEY) === '1');
+    let crmMode = false;
+
+    // Bubble phase: the button's own handler has already opened or closed the menu.
+    document.addEventListener('click', (event) => {
+        if (!event.target.closest?.(CRM_BUTTON)) return;
+        crmModeSaved = menuEnabled;
+        for (const storage of storages) (menuEnabled ? write : forget)(storage, CRM_MODE_KEY);
+        if (crmMode === menuEnabled) return;
+        crmMode = menuEnabled;
+        global.dispatchEvent(new CustomEvent('crm:chat-app-mode', { detail: { crmMode } }));
+    });
+
+    function restoreCrmMode() {
+        if (crmModeSaved && !menuEnabled) document.querySelector(CRM_BUTTON)?.click();
+    }
+    document.addEventListener('DOMContentLoaded', () => {
+        const nav = document.getElementById('chatAppNav');
+        if (!nav || typeof MutationObserver !== 'function') return;
+        new MutationObserver(restoreCrmMode).observe(nav, { childList: true });
+        restoreCrmMode();
+    });
+
     // Shared CRM scripts would add these to every signed-in page.
     global.CRM_ASSISTANT_RAIL_DISABLED = true;
     global.CrmDayPanel = Object.freeze({ init() {} });
@@ -152,5 +186,14 @@
         global.addEventListener('pageshow', (event) => { if (event.persisted) announceWindow(); });
     }
 
-    return Object.freeze({ ...pure, active: true, setMenuEnabled, get menuEnabled() { return menuEnabled; } });
+    return Object.freeze({
+        ...pure,
+        active: true,
+        setMenuEnabled,
+        get menuEnabled() { return menuEnabled; },
+        /** The person is working in CRM mode; a short access re-check does not end it. */
+        get crmMode() { return crmMode; },
+        /** CRM mode was chosen earlier and returns once the server confirms the button. */
+        get crmModePending() { return crmModeSaved && !crmMode; }
+    });
 }));

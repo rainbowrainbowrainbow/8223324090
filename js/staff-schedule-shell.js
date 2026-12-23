@@ -6,18 +6,12 @@
  * and interactions stay in js/staff-page.js.
  */
 (function () {
-    function scheduleWorkspaceTemplate(options = {}) {
-        const includePulseNav = options.includePulseNav !== false;
-        const nav = includePulseNav
-            ? `
+    function scheduleWorkspaceTemplate() {
+        return `
+            <section id="staffTeamSchedule" aria-label="Графік команди">
             <nav class="staff-pulse-nav" aria-label="Навігація пульсу компанії">
                 <div class="staff-pulse-nav-items" id="staffPulseNavItems" data-pulse-switcher="staff"></div>
-            </nav>`
-            : '';
-
-        return `
-            ${includePulseNav ? `<section id="staffTeamSchedule" aria-label="Графік команди">` : ''}
-            ${nav}
+            </nav>
             <h2 class="staff-schedule-table-caption">Графік роботи</h2>
 
             <div class="workspace-command-bar staff-schedule-command-bar" aria-label="Керування періодом і діями графіка">
@@ -30,7 +24,7 @@
                             <button type="button" id="nextWeekBtn" title="Наступний період" aria-label="Показати наступний період">›</button>
                             <button type="button" id="todayWeekBtn" class="schedule-toolbar-today" title="Вчора, сьогодні і найближчі дні">До сьогодні</button>
                         </div>
-                        <div id="scheduleDisplayMode" class="schedule-layout-switch" role="group" aria-label="Вигляд графіка">
+                        <div id="scheduleDisplayMode" class="schedule-layout-switch" role="group" aria-label="Вигляд графіка" hidden>
                             <button type="button" data-layout="day" aria-pressed="false" title="Зміни за один день списком"><span class="schedule-layout-icon" aria-hidden="true">☰</span><span class="schedule-toolbar-label">Список</span></button>
                             <button type="button" data-layout="week" aria-pressed="true" title="Таблиця за весь період"><span class="schedule-layout-icon" aria-hidden="true">▦</span><span class="schedule-toolbar-label">Таблиця</span></button>
                         </div>
@@ -58,7 +52,9 @@
                                 <button type="button" role="menuitem" id="exportExcelBtn" class="staff-schedule-action-button" title="Експорт графіку в Excel" hidden disabled aria-disabled="true">Експорт у Excel<small>.xlsx</small></button>
                                 <button type="button" role="menuitem" id="printBtn" class="staff-schedule-action-button" title="Друк Excel-таблиці графіку" disabled aria-disabled="true">Друк</button>
                                 <button type="button" role="menuitem" id="scheduleOcrOpenBtn" class="staff-schedule-action-button" aria-haspopup="dialog" hidden>Розпізнати графік із фото<small>платно</small></button>
-                                <button type="button" role="menuitem" id="scheduleSubstitutionJournalBtn" class="staff-schedule-action-button" aria-haspopup="dialog" hidden>Журнал підмін<small>за період графіка</small></button>
+                                <button type="button" role="menuitem" class="staff-schedule-action-button" data-substitution-action="create" aria-haspopup="dialog" hidden>Людина на заміну</button>
+                                <button type="button" role="menuitem" class="staff-schedule-action-button" data-substitution-action="register-work" aria-haspopup="dialog" hidden>Призначити роботу</button>
+                                <button type="button" role="menuitem" class="staff-schedule-action-button" data-substitution-action="list" aria-haspopup="dialog" hidden>Журнал підмін<small>за період графіка</small></button>
                                 <button type="button" role="menuitem" id="scheduleAttendanceHelpBtn" class="staff-schedule-action-button" aria-haspopup="dialog">Як відмітити прихід і вихід</button>
                                 <a id="staffFreelanceFinanceLink" class="staff-schedule-action-button" href="/finance?mode=operations&amp;tab=freelance" hidden>Фріланс-розрахунки<small>Фінанси ↗</small></a>
                                 <div id="staffScheduleActions" class="schedule-more-section" data-schedule-more-section="view" role="none"></div>
@@ -166,14 +162,6 @@
                         <span id="scheduleRangeStateMessage"></span>
                     </div>
                     <button type="button" id="scheduleRangeRetryBtn" class="staff-schedule-range-retry" hidden>Повторити</button>
-                </div>
-
-                <div id="loadViewWrapper" class="schedule-wrapper" style="display:none">
-                    <table class="schedule-table load-table">
-                        <caption class="staff-schedule-table-caption">Навантаження співробітників за вибраний період</caption>
-                        <thead id="loadViewHead"></thead>
-                        <tbody id="loadViewBody"></tbody>
-                    </table>
                 </div>
 
                 <div id="scheduleMonthDensity" class="staff-schedule-month-density" role="group" aria-label="Вигляд графіка за місяць" hidden>
@@ -321,11 +309,8 @@
                     </table>
                 </div>
 
-                <section class="schedule-secondary-diagnostics" aria-label="Стан графіка">
+                <section class="schedule-secondary-diagnostics" aria-label="Прихід і вихід">
                     <div id="scheduleAttendanceSummary" class="schedule-attendance-summary" aria-live="polite"></div>
-                    <div id="scheduleHealthPanel" class="schedule-health-panel" aria-live="polite" hidden></div>
-                    <div id="scheduleForecastPanel" class="schedule-forecast-panel" aria-live="polite" hidden></div>
-                    <div id="managerAccountabilityPanel" class="manager-accountability-panel" aria-live="polite" hidden></div>
                 </section>
             </section>
             <dialog id="scheduleAttendanceHelpDialog" class="schedule-legend-dialog" aria-labelledby="scheduleAttendanceHelpTitle">
@@ -362,12 +347,11 @@
                 </section>
             </details>
             </dialog>
-            ${includePulseNav ? '</section>' : ''}
-            ${includePulseNav ? `
+            </section>
             <section id="staffPersonalSchedule" class="staff-personal-schedule" aria-labelledby="staffPersonalScheduleTitle" hidden>
                 <h2 id="staffPersonalScheduleTitle">Моя зміна</h2>
                 <div id="staffPersonalScheduleContent" aria-live="polite"></div>
-            </section>` : ''}`;
+            </section>`;
     }
 
     function scheduleModalTemplate() {
@@ -447,65 +431,6 @@
                 </div>
             </div>
 
-            <div id="fillWeekOverlay" class="sch-modal-overlay" role="dialog" aria-modal="true" aria-label="Заповнити тиждень">
-                <div class="sch-modal sch-modal--fill-week">
-                    <h3 id="fillWeekTitle">Заповнити тиждень</h3>
-                    <p id="fillWeekPeriodHint" class="fill-period-hint"></p>
-                    <div class="form-group">
-                        <label>Працівник</label>
-                        <select id="fillStaffSelect"></select>
-                    </div>
-                    <div class="form-group">
-                        <label>Дні тижня</label>
-                        <div id="fillDaysRow">
-                            <label><input type="checkbox" value="1" checked> Пн</label>
-                            <label><input type="checkbox" value="2" checked> Вт</label>
-                            <label><input type="checkbox" value="3" checked> Ср</label>
-                            <label><input type="checkbox" value="4" checked> Чт</label>
-                            <label><input type="checkbox" value="5" checked> Пт</label>
-                            <label><input type="checkbox" value="6"> Сб</label>
-                            <label><input type="checkbox" value="0"> Нд</label>
-                        </div>
-                    </div>
-                    <div class="form-group">
-                        <label>Статус</label>
-                        <select id="fillStatus">
-                            <option value="working">Робочий день</option>
-                            <option value="remote">Віддалено</option>
-                            <option value="dayoff">Вихідний</option>
-                            <option value="vacation">Відпустка</option>
-                            <option value="sick">Лікарняний</option>
-                        </select>
-                    </div>
-                    <div id="fillNonWorkingWarning" class="sch-nonworking-warning" hidden>
-                        Неробочий статус очистить робочий план на вибраних датах.
-                    </div>
-                    <section id="fillDayPlanEditor" class="sch-day-plan-editor" aria-labelledby="fillDayPlanTitle">
-                        <div class="sch-day-plan-head">
-                            <div>
-                                <strong id="fillDayPlanTitle">Шаблон часових блоків</strong>
-                                <span>Повний шаблон застосовується до кожної вибраної дати.</span>
-                            </div>
-                            <button type="button" id="fillAddSegmentBtn" class="btn-page-secondary sch-add-segment-btn">+ Додати часовий блок</button>
-                        </div>
-                        <div id="fillSegmentsList" class="sch-segments-list" aria-live="polite"></div>
-                        <div class="form-group sch-primary-profession-group">
-                            <label for="fillPrimaryProfession">Основна роль дня</label>
-                            <select id="fillPrimaryProfession"></select>
-                        </div>
-                        <div id="fillPlanSummary" class="sch-plan-summary" role="status" aria-live="polite"></div>
-                    </section>
-                    <div class="form-group">
-                        <label>Примітка</label>
-                        <input type="text" id="fillNote" aria-label="Необов'язково" placeholder="Необов'язково">
-                    </div>
-                    <div class="modal-actions">
-                        <button type="button" id="fillSaveBtn" class="btn-page-primary">Заповнити</button>
-                        <button type="button" id="fillCancelBtn" class="btn-page-secondary">Скасувати</button>
-                    </div>
-                </div>
-            </div>
-
             <div id="linkModalOverlay" class="sch-modal-overlay">
                 <div class="sch-modal">
                     <h3 id="linkModalTitle">Зв'язати акаунт</h3>
@@ -535,7 +460,6 @@
     function resolveHost(options = {}) {
         if (options.host instanceof Element) return options.host;
         if (typeof options.host === 'string') return document.querySelector(options.host);
-        if (options.mode === 'hr') return document.getElementById('hrStaffScheduleShell');
         return document.querySelector('[data-staff-schedule-shell]');
     }
 
@@ -543,11 +467,8 @@
         const host = resolveHost(options);
         if (!host) return null;
         if (host.dataset.staffScheduleReady !== 'true') {
-            host.innerHTML = scheduleWorkspaceTemplate({
-                includePulseNav: options.includePulseNav !== false
-            });
+            host.innerHTML = scheduleWorkspaceTemplate();
             host.dataset.staffScheduleReady = 'true';
-            host.dataset.staffScheduleMode = options.mode || host.dataset.staffScheduleShell || 'standalone';
         }
         ensureScheduleModals();
         return host;

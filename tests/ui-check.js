@@ -1654,7 +1654,7 @@ checkPage('staff.html', (doc, html) => {
     staffPulseRenderDom.window.HrPulseSwitcher.renderStaffNav(staffPulseRenderDom.window.document.getElementById('staffPulseNavItems'), { activeId: 'schedule' });
     const staffPulseDoc = staffPulseRenderDom.window.document;
     check('Staff schedule edit modal exists', staffScheduleShellCode.includes('id="schModalOverlay"'));
-    check('Staff fill-week modal exists', staffScheduleShellCode.includes('id="fillWeekOverlay"'));
+    check('Staff fill-week modal stays removed', !staffScheduleShellCode.includes('id="fillWeekOverlay"') && !staffCode.includes('fillWeekOverlay'));
     check('Staff schedule modal uses shared top modal layer', staffPagesCss.includes('z-index: var(--z-modal, 30000)'));
     check('Base modal layer is above assistant and drawer surfaces', baseCss.includes('--z-modal: 30000') && baseCss.includes('--z-modal-confirm: 30100'));
     check('Confirm overlay uses modal confirm token', modalCss.includes('z-index: var(--z-modal-confirm, 30100)'));
@@ -1665,7 +1665,7 @@ checkPage('staff.html', (doc, html) => {
     check('Staff employee cells are keyboard accessible links', staffCode.includes('role="link"') && staffCode.includes("e.key !== 'Enter'") && staffCode.includes("e.key !== ' '"));
     check('Staff employee cells have profile affordance styling', staffPagesCss.includes('.emp-cell:hover') && staffPagesCss.includes('.emp-cell:focus-visible'));
     check('Staff schedule exposes managed replacement controls and state', staffScheduleShellCode.includes('id="schReplaceBtn"') && staffScheduleShellCode.includes('id="schClearReplacementBtn"') && staffScheduleShellCode.includes('id="schReplacementDetails"') && staffCode.includes('async function replaceScheduleEntry') && staffCode.includes('async function clearScheduleReplacement') && staffCode.includes('function scheduleReplacementCandidates') && staffCode.includes('sch-replacement-badge') && staffPagesCss.includes('.sch-cell.is-replacement') && staffPagesCss.includes('.sch-replacement-details[hidden]'));
-    check('Staff schedule checks eligibility for rows, replacement preview and writes, fill, and attendance', staffCode.includes('function isScheduleableStaffForUi') && staffCode.includes('function scheduleableStaffErrorMessage') && staffCode.includes('StaffState.staff = scheduleableStaffForUi(data.data || [])') && staffCode.includes('function scheduleVisibleStaff(staffList = StaffState.staff)') && htmlContains('routes/staff.js', 'validateStaffScheduleabilityCardForDate(cards.get(id), date).ok') && htmlContains('routes/staff.js', 'validateScheduleWriteStaff(client, replacementStaffId, date') && staffCode.includes('targetStaff = uniqueScheduleStaffById(scheduleableStaffForUi(targetStaff));') && staffCode.includes("scheduleableStaffErrorMessage(result, 'Помилка збереження')") && staffCode.includes("if (!result.success) throw new Error(result.error || 'Не вдалося зберегти заміну.');"));
+    check('Staff schedule checks eligibility for rows, replacement preview and writes, and attendance', staffCode.includes('function isScheduleableStaffForUi') && staffCode.includes('function scheduleableStaffErrorMessage') && staffCode.includes('StaffState.staff = scheduleableStaffForUi(data.data || [])') && staffCode.includes('function scheduleVisibleStaff(staffList = StaffState.staff)') && htmlContains('routes/staff.js', 'validateStaffScheduleabilityCardForDate(cards.get(id), date).ok') && htmlContains('routes/staff.js', 'validateScheduleWriteStaff(client, replacementStaffId, date') && staffCode.includes("scheduleableStaffErrorMessage(result, 'Помилка збереження')") && staffCode.includes("if (!result.success) throw new Error(result.error || 'Не вдалося зберегти заміну.');"));
     const staffPulseTabs = [...staffPulseDoc.querySelectorAll('.staff-pulse-tab')];
     const pulseSwitcherLightTokenBlock = sourceBlock(staffPagesCss, ':where(.hr-nav--pulse, .staff-pulse-nav) {', '.hr-nav--pulse {');
     const pulseSwitcherDarkTokenBlock = sourceBlock(staffPagesCss, 'body.dark-mode :where(.hr-nav--pulse, .staff-pulse-nav),', '/* v0.73.52: /staff keeps HR Pulse navigation');
@@ -1675,7 +1675,6 @@ checkPage('staff.html', (doc, html) => {
     const staffPulseTabRule = cssRuleText(staffPagesCss, '.staff-pulse-tab');
     const staffPulseTabIconRule = cssRuleText(staffPagesCss, '.staff-pulse-tab-icon');
     const staffPulseTabLineRule = cssRuleText(staffPagesCss, '.staff-pulse-tab-line');
-    const staffScheduleHrShellRule = cssRuleText(staffPagesCss, 'body.staff-schedule-hr-mode #hrStaffScheduleShell');
     const staffScheduleCommandMetricsRule = cssRuleText(staffPagesCss, '.staff-schedule-command-metrics');
     const staffScheduleMetricChipRule = cssRuleText(staffPagesCss, '.staff-schedule-metric-chip');
     const staffScheduleMetricChipLabelRule = cssRuleText(staffPagesCss, '.staff-schedule-metric-chip span');
@@ -1729,22 +1728,19 @@ checkPage('staff.html', (doc, html) => {
     const staffScheduleResponsivePreferenceRule = cssRuleText(staffScheduleResponsiveBlock, '.sch-shift-preference-options');
     const staffScheduleSummaryIndex = staffScheduleShellCode.indexOf('id="scheduleSummary"');
     const staffScheduleTableIndex = staffScheduleShellCode.indexOf('id="scheduleWrapper"');
-    const staffScheduleHealthPanelIndex = staffScheduleShellCode.indexOf('id="scheduleHealthPanel"');
     const staffScheduleRenderBlock = staffCode.slice(staffCode.indexOf('function renderSchedule()'), staffCode.indexOf('// EDIT MODAL'));
     const staffScheduleEmpRowBlock = staffCode.slice(staffCode.indexOf('function renderEmpRow'), staffCode.indexOf('function scheduleCellFromEvent'));
     const staffScheduleCellActivationBlock = staffCode.slice(staffCode.indexOf('function scheduleCellFromEvent'), staffCode.indexOf('function renderSchedule()'));
-    const staffScheduleHealthBadgeRenderBlock = staffCode.slice(staffCode.indexOf('function renderScheduleHealthBadges'), staffCode.indexOf('function renderScheduleHealthIssueList'));
+    const staffScheduleHealthBadgeRenderBlock = staffFunctionBlock('renderScheduleHealthBadges');
     const staffSchedulePrimaryRenderBlock = staffCode.slice(staffCode.indexOf('function renderSchedule()'), staffCode.indexOf('// Group staff by department'));
-    const staffScheduleViewModeBlock = staffCode.slice(staffCode.indexOf('async function setScheduleViewMode'), staffCode.indexOf('function bindScheduleViewSwitchControls'));
-    const staffScheduleLoadViewBlock = staffCode.slice(staffCode.indexOf('function renderLoadView()'), staffCode.indexOf('// ACCOUNT LINKING'));
     const staffScheduleExportBlock = staffCode.slice(staffCode.indexOf('function handleExcelExport()'), staffCode.indexOf('// PRINT'));
     const staffScheduleSummaryBlock = staffCode.slice(staffCode.indexOf('function summarizeScheduleRange'), staffCode.indexOf('function renderEmpRow'));
-    const staffScheduleBulkActionsBlock = staffCode.slice(staffCode.indexOf('function openFillWeekModal()'), staffCode.indexOf('// LOAD VIEW'));
+    const staffScheduleCopyWeekBlock = staffFunctionBlock('handleCopyWeek');
     const staffScheduleWeekNavBlock = staffCode.slice(staffCode.indexOf('async function goToWeek'), staffCode.indexOf('function prevWeek'));
     const staffScheduleInitLoadBlock = staffCode.slice(staffCode.indexOf('async function initStaffSchedulePage'), staffCode.indexOf('// Event listeners'));
     const staffDeptFilterRenderBlock = staffCode.slice(staffCode.indexOf('function renderDeptFilter()'), staffCode.indexOf('function renderWeekLabel()'));
     const staffScheduleFetchBlock = staffCode.slice(staffCode.indexOf('async function fetchSchedule('), staffCode.indexOf('async function fetchScheduleAttendance'));
-    const staffScheduleAttendanceFetchBlock = staffCode.slice(staffCode.indexOf('async function fetchScheduleAttendance'), staffCode.indexOf('async function fetchScheduleHours'));
+    const staffScheduleAttendanceFetchBlock = staffFunctionBlock('fetchScheduleAttendance');
     const staffScheduleRangeNavigationBlock = staffCode.slice(staffCode.indexOf('async function goToScheduleRange'), staffCode.indexOf('async function goToWeek'));
     const staffSchedulePrintBlock = staffCode.slice(staffCode.indexOf('function handlePrint()'), staffCode.indexOf('// v39.11: Add staff modal'));
     const staffScheduleNormalizeStaffIdBlock = staffFunctionBlock('normalizeScheduleStaffId');
@@ -1760,8 +1756,6 @@ checkPage('staff.html', (doc, html) => {
     const staffScheduleWorkbookModelBlock = staffFunctionBlock('buildScheduleWorkbookModel');
     const staffScheduleWorkbookBlock = staffFunctionBlock('buildScheduleWorkbookHtml');
     const staffScheduleDisplayNameBlock = staffFunctionBlock('scheduleStaffDisplayName');
-    const staffScheduleFillModalBlock = staffFunctionBlock('openFillWeekModal');
-    const staffScheduleFillSaveBlock = staffFunctionBlock('handleFillWeekSave');
     const staffScheduleCopyVisibleIdsBlock = staffFunctionBlock('scheduleCopyWeekVisibleStaffIds');
     const staffScheduleDiagnosticsHiddenRule = cssRuleText(staffPagesCss, 'body[data-page-group="hr"] .schedule-secondary-diagnostics > [hidden]');
     const staffScheduleHealthBadgeCssStart = staffPagesCss.indexOf('body[data-page-group="hr"] .schedule-health-badges');
@@ -1794,7 +1788,6 @@ checkPage('staff.html', (doc, html) => {
     const staffScheduleViewOptionRule = cssRuleText(staffPagesCss, 'body[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule-view-option');
     const staffScheduleViewOptionActiveRule = cssRuleIncludingSelectorText(staffPagesCss, 'body[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule-view-option.active');
     const staffScheduleViewSwitchDarkRule = cssRuleIncludingSelectorText(staffPagesCss, 'body.dark-mode[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule-view-switch');
-    const staffFillPeriodHintRule = cssRuleText(staffPagesCss, '#fillWeekOverlay .fill-period-hint');
     const staffScheduleCommandBarRule = cssRuleText(staffPagesCss, 'body[data-page-group="hr"] .staff-schedule-command-bar');
     const staffScheduleCommandBarControlsRule = cssRuleText(staffPagesCss, 'body[data-page-group="hr"] .staff-schedule-command-bar .schedule-controls');
     const staffScheduleCommandBarControlsDarkRule = cssRuleIncludingSelectorText(staffPagesCss, 'body.dark-mode[data-page-group="hr"] .staff-schedule-command-bar .schedule-controls');
@@ -1873,12 +1866,9 @@ checkPage('staff.html', (doc, html) => {
         && staffScheduleReadOnlyModalBlock.includes("overlay.setAttribute('aria-describedby', 'schReadOnlyHint')")
         && staffScheduleReadOnlyModalBlock.includes("overlay.removeAttribute('aria-describedby')"));
     check('Staff schedule tables expose captions and column header scopes',
-        (staffScheduleShellCode.match(/<caption class="staff-schedule-table-caption">/g) || []).length === 2
+        (staffScheduleShellCode.match(/<caption class="staff-schedule-table-caption">/g) || []).length === 1
         && staffScheduleRenderBlock.includes('<th scope="col">')
-        && staffScheduleRenderBlock.includes('<th scope="col" class="${isToday ?')
-        && staffScheduleLoadViewBlock.includes('<th scope="col">')
-        && staffScheduleLoadViewBlock.includes("<th scope=\"col\" class=\"${isToday ?")
-        && (staffScheduleLoadViewBlock.match(/scope="col"/g) || []).length >= 3);
+        && staffScheduleRenderBlock.includes('<th scope="col" class="${isToday ?'));
     check('Staff schedule shift modal stays bounded and operable on narrow viewports',
         /overflow-y:\s*auto;/.test(staffScheduleModalOverlayRule)
         && /overscroll-behavior:\s*contain;/.test(staffScheduleModalOverlayRule)
@@ -1910,7 +1900,6 @@ checkPage('staff.html', (doc, html) => {
         && staffCode.includes('function ensureStaffScheduleShell')
         && staffCode.includes('function shouldAutoInitStaffSchedulePage')
         && staffCode.includes('window.StaffSchedulePage')
-        && staffCode.includes("includePulseNav: mode !== 'hr'")
         && !staffCode.includes('function isStaffScheduleEmbedMode')
         && !staffCode.includes('function applyStaffScheduleEmbedMode')
         && !staffCode.includes("params.get('embed')")
@@ -1959,11 +1948,8 @@ checkPage('staff.html', (doc, html) => {
         && !staffPagesCss.includes('.staff-schedule-command-metrics')
         && !staffPagesCss.includes('.staff-schedule-metric-chip')
         && staffPagesCss.includes('body.dark-mode .staff-pulse-nav')
-        && staffPagesCss.includes('body.staff-schedule-hr-mode #hrStaffScheduleShell')
         && !staffPagesCss.includes('body.staff-schedule-embed-mode')
         && /margin-bottom:\s*12px;/.test(staffPulseNavRule)
-        && /width:\s*100%;/.test(staffScheduleHrShellRule)
-        && /min-width:\s*0;/.test(staffScheduleHrShellRule)
         && !/\.staff-schedule-command\s*\{/.test(staffPagesCss)
         && staffPagesCss.includes('@media (max-width: 480px)')
         && staffPagesCss.includes('@media (prefers-reduced-motion: reduce)'));
@@ -1977,26 +1963,12 @@ checkPage('staff.html', (doc, html) => {
     check('Staff schedule keeps the table as the primary surface before diagnostics',
         staffScheduleSummaryIndex > -1
         && staffScheduleTableIndex > staffScheduleSummaryIndex
-        && staffScheduleHealthPanelIndex > staffScheduleTableIndex
         && staffScheduleShellCode.includes('class="schedule-secondary-diagnostics"')
-        && staffScheduleShellCode.includes('id="scheduleHealthPanel" class="schedule-health-panel" aria-live="polite" hidden')
-        && staffScheduleShellCode.includes('id="scheduleForecastPanel" class="schedule-forecast-panel" aria-live="polite" hidden')
-        && staffScheduleShellCode.includes('id="managerAccountabilityPanel" class="manager-accountability-panel" aria-live="polite" hidden')
         && /display:\s*none\s*!important;/.test(staffScheduleDiagnosticsHiddenRule)
         && /margin:\s*0\s*!important;/.test(staffScheduleDiagnosticsHiddenRule)
         && /padding:\s*0\s*!important;/.test(staffScheduleDiagnosticsHiddenRule)
         && /box-shadow:\s*none\s*!important;/.test(staffScheduleDiagnosticsHiddenRule)
-        && staffSchedulePrimaryRenderBlock.includes('scheduleFinalVisibleStaffSnapshot(')
-        && staffScheduleRenderBlock.includes("tbody.classList.toggle('show-hours', Boolean(StaffState.showHours))")
-        && !staffScheduleRenderBlock.includes("tbody.classList.add('show-hours')")
-        && !staffScheduleViewModeBlock.includes("classList.add('show-hours')")
-        && !staffSchedulePrimaryRenderBlock.includes('renderScheduleHealthPanel(health)')
-        && !staffSchedulePrimaryRenderBlock.includes('renderStaffingForecastPanel(forecast)')
-        && !staffSchedulePrimaryRenderBlock.includes('renderManagerAccountabilityPanel(accountability)')
-        && !staffSchedulePrimaryRenderBlock.includes('buildStaffingDemandForecast(dates, baseFiltered)')
-        && !staffSchedulePrimaryRenderBlock.includes('buildManagerAccountability(dates, baseFiltered, health)')
-        && !staffScheduleWeekNavBlock.includes('fetchStaffingForecastBookings(from, to)')
-        && !staffScheduleInitLoadBlock.includes('fetchStaffingForecastBookings(from, to)'));
+        && staffSchedulePrimaryRenderBlock.includes('scheduleFinalVisibleStaffSnapshot('));
     check('Staff schedule cells are keyboard accessible controls',
         staffCode.includes('function scheduleCellAriaLabel')
         && staffScheduleEmpRowBlock.includes('const cellAriaLabel = scheduleCellAriaLabel')
@@ -2074,7 +2046,6 @@ checkPage('staff.html', (doc, html) => {
         && staffCode.includes("document.getElementById('scheduleStaffSearch')")
         && staffFunctionBlock('scheduleVisibleStaff').includes('visible.filter(staff => scheduleStaffSearchHaystack(staff).includes(query))')
         && staffCode.includes('renderScheduleStaffFilterInfo(baseFiltered, visibleReserveIds.size)')
-        && staffCode.includes('if (StaffState.showLoadView) renderLoadView();')
         && staffScheduleRenderBlock.includes("grouping: 'membership'"));
     check('Staff schedule subgroup ownership is deterministic while duplicate-label headers stay suppressed',
         staffCode.includes('function staffProfessionKeys(staff = {})')
@@ -2228,7 +2199,6 @@ checkPage('staff.html', (doc, html) => {
         && staffScheduleRangeNavigationBlock.includes('StaffState.scheduleRawEntries =')
         && staffScheduleRangeNavigationBlock.includes('StaffState.attendance =')
         && staffScheduleRangeNavigationBlock.includes('StaffState.attendanceSummary =')
-        && staffScheduleRangeNavigationBlock.includes('StaffState.hoursData =')
         && staffScheduleRangeNavigationBlock.includes('StaffState.scheduleLoadedRange =')
         && staffScheduleRangeNavigationBlock.includes("setScheduleRangeLoadState('loading'")
         && staffScheduleRangeNavigationBlock.includes("setScheduleRangeLoadState('error'")
@@ -2263,9 +2233,6 @@ checkPage('staff.html', (doc, html) => {
         && (staffScheduleFinalVisibleBlock.match(/uniqueScheduleStaffById\(/g) || []).length >= 2
         && staffSchedulePrimaryRenderBlock.includes('scheduleFinalVisibleStaffSnapshot(')
         && staffScheduleExportVisibleBlock.includes('scheduleFinalVisibleStaffSnapshot(')
-        && staffScheduleFillModalBlock.includes('scheduleVisibleStaff()')
-        && staffScheduleFillModalBlock.includes('normalizeScheduleStaffId(emp.id)')
-        && staffScheduleFillSaveBlock.includes('uniqueScheduleStaffById(')
         && staffScheduleCopyVisibleIdsBlock.includes('uniqueScheduleStaffById(')
         && staffScheduleCopyVisibleIdsBlock.includes('normalizeScheduleStaffId')
         && staffScheduleDisplayNameBlock.includes('staff.display_name || staff.displayName || staff.name')
@@ -2295,11 +2262,6 @@ checkPage('staff.html', (doc, html) => {
         && staffScheduleSummaryBlock.includes('const ds = typeof d ===')
         && staffScheduleSummaryBlock.includes('updateScheduleHeaderMetrics(summarizeScheduleToday(filtered), filtered)')
         && !staffScheduleSummaryBlock.includes('Не заповнено:')
-        && staffScheduleViewModeBlock.includes('const target = scheduleNavigationRange()')
-        && staffScheduleViewModeBlock.includes('rangeReloaded = await goToScheduleRange(target.start, target.end, scheduleNavigationMode())')
-        && staffScheduleRangeNavigationBlock.includes('fetchScheduleHours(target.from, target.to, requestOptions)')
-        && staffScheduleLoadViewBlock.includes('const dates = getScheduleDates()')
-        && staffScheduleLoadViewBlock.includes("syncScheduleRangeLayout('loadViewWrapper', dates, 'load')")
         && staffScheduleExportBlock.includes('buildScheduleWorkbookExportPayload()')
         && staffScheduleExportBlock.includes("staffApiFetch('/api/staff/schedule/export-xlsx'")
         && staffScheduleExportBlock.includes('response.blob()')
@@ -2309,37 +2271,23 @@ checkPage('staff.html', (doc, html) => {
         && staffCode.includes('StaffState.scheduleLoadedRange')
         && staffCode.includes('scheduleRangeDataReady()')
         && staffCode.includes('function buildScheduleHealth(dates = getScheduleDates()')
-        && staffCode.includes('function buildStaffingDemandForecast(dates = getScheduleDates()')
-        && staffCode.includes('function buildManagerAccountability(dates = getScheduleDates()')
         && staffPagesCss.includes('.schedule-wrapper.is-long-range')
         && staffPagesCss.includes('--schedule-table-min-width')
         && staffPagesCss.includes('#scheduleWrapper.is-long-range .schedule-table thead th:not(:first-child)')
-        && staffPagesCss.includes('#loadViewWrapper.is-long-range .schedule-table thead th:not(:first-child):not(:last-child)')
         && staffPagesCss.includes('#scheduleWrapper.is-compact-month .schedule-table .sch-cell')
         && staffPagesCss.includes('#scheduleWrapper.is-compact-month .schedule-table .sch-time')
         && staffPagesCss.includes('#scheduleWrapper.is-full-range:not(.is-compact-month) .sch-cell'));
     check('Staff schedule bulk actions respect the selected period safely',
-        staffScheduleShellCode.includes('id="fillWeekTitle"')
-        && staffScheduleShellCode.includes('id="fillWeekPeriodHint"')
-        && staffCode.includes('const STAFF_SCHEDULE_BULK_CONFIRM_ENTRY_THRESHOLD = 40')
-        && staffCode.includes('function syncScheduleBulkActionLabels')
+        staffCode.includes('function syncScheduleBulkActionLabels')
         && staffCode.includes('function scheduleCopyWeekSourceOptions(')
-        && staffCode.includes("fillBtn.textContent = customRange ? 'Заповнити період' : 'Заповнити тиждень'")
         && staffCode.includes("copyBtn.dataset.scheduleCopyUnavailable = source ? 'false' : 'true'")
         && staffCode.includes('Відкриє вікно: звідки і куди копіювати 7 днів графіка')
-        && staffScheduleBulkActionsBlock.includes('updateFillWeekModalCopy()')
-        && staffScheduleBulkActionsBlock.includes('const dates = getScheduleDates()')
-        && staffScheduleBulkActionsBlock.includes('const currentRange = scheduleCurrentRange()')
-        && staffScheduleBulkActionsBlock.includes('entries.length >= STAFF_SCHEDULE_BULK_CONFIRM_ENTRY_THRESHOLD')
-        && staffScheduleBulkActionsBlock.includes("confirmModal(confirmLines.join('\\n'), { type: 'warning', okText: 'Заповнити' })")
-        && staffScheduleBulkActionsBlock.includes('await goToScheduleRange(currentRange.start, currentRange.end, currentMode)')
-        && staffScheduleBulkActionsBlock.includes('if (!canCopyWeekInCurrentRange())')
-        && staffScheduleBulkActionsBlock.includes('Копіювання тижня недоступне для періоду')
-        && staffScheduleBulkActionsBlock.includes('await openScheduleCopyWeekDialog(scope, label)')
+        && staffScheduleCopyWeekBlock.includes('if (!canCopyWeekInCurrentRange())')
+        && staffScheduleCopyWeekBlock.includes('Копіювання тижня недоступне для періоду')
+        && staffScheduleCopyWeekBlock.includes('await openScheduleCopyWeekDialog(scope, label)')
         && staffScheduleShellCode.includes('id="scheduleCopyWeekDialog"')
         && staffScheduleShellCode.includes('id="scheduleCopyWeekSource"')
-        && staffScheduleShellCode.includes('id="scheduleCopyWeekTarget"')
-        && /font-size:\s*13px;/.test(staffFillPeriodHintRule));
+        && staffScheduleShellCode.includes('id="scheduleCopyWeekTarget"'));
     check('Staff schedule people search matches HR Today light dark and mobile control rhythm',
         /"week week"\s*"range range"\s*"freelance actions"\s*"search search"\s*"dept dept";/.test(staffScheduleCommandBarControlsRule)
         && /grid-area:\s*range;/.test(staffScheduleRangeRowRule)
@@ -2412,21 +2360,11 @@ checkPage('staff.html', (doc, html) => {
         && !staffCode.includes('function bindScheduleActionsMenuControls')
         && !staffCode.includes('function syncScheduleActionsMenuVisibility')
         && !staffCode.includes('const SCHEDULE_ACTION_MENU_ITEM_IDS')
-        && staffCode.includes("const STAFF_SCHEDULE_VIEW_MODES = new Set(['schedule', 'hours', 'load', 'accounts'])")
-        && staffCode.includes('function setScheduleViewMode')
-        && staffCode.includes('function resetSchedulePrimaryViewMode')
-        && staffCode.includes('function bindScheduleViewSwitchControls')
         && !staffCode.includes('function triggerExcelImport')
         && !staffCode.includes('async function toggleHours()')
         && !staffCode.includes('function toggleLoadView()')
         && !staffCode.includes('async function toggleLinkView()')
-        && staffCode.includes('StaffState.showHours = nextMode ===')
-        && staffCode.includes('StaffState.showLoadView = nextMode ===')
-        && staffCode.includes('StaffState.showLinkView = nextMode ===')
-        && staffScheduleViewModeBlock.includes('rangeReloaded = await goToScheduleRange(target.start, target.end, scheduleNavigationMode())')
-        && staffScheduleRangeNavigationBlock.includes('fetchScheduleHours(target.from, target.to, requestOptions)')
         && staffCode.includes('await fetchLinkStatus()')
-        && staffCode.includes("document.getElementById('fillWeekBtn')?.addEventListener('click', openFillWeekModal)")
         && staffCode.includes("document.getElementById('copyWeekBtn')?.addEventListener('click', handleCopyWeek)")
         && !staffCode.includes("document.getElementById('importExcelBtn')")
         && !staffScheduleShellCode.includes('id="createStaffBtn"')
@@ -6557,17 +6495,12 @@ check('HR grouped IA keeps Pulse clean and vacancy workspace owns hiring surface
     && hrPulseSwitcherCode.includes("id: 'reports'")
     && hrPulseSwitcherCode.includes("href: '/staff'")
     && !hrPulseSwitcherCode.includes("hrHref: '/staff'")
-    && htmlContains('hr.html', 'id="hrStaffScheduleShell"')
-    && htmlContains('hr.html', 'data-staff-schedule-shell="hr"')
-    && !htmlContains('hr.html', 'js/staff-schedule-shell.js?v=0.86.38')
-    && htmlContains('js/staff-schedule-loader.js', 'js/staff-schedule-shell.js')
-    && htmlContains('hr.html', 'js/staff-schedule-loader.js?v=0.86.38')
+    && !htmlContains('hr.html', 'staff-schedule')
     && !htmlContains('hr.html', 'js/staff-page.js?v=0.86.38')
     && !htmlContains('hr.html', 'id="hrScheduleEmbedFrame"')
     && !htmlContains('hr.html', 'data-src="/staff?embed=1"')
     && hrCode.includes('function loadHrScheduleModule')
-    && hrCode.includes("schedule: loadHrScheduleModule")
-    && hrCode.includes('window.StaffSchedulePage.init')
+    && !hrCode.includes('StaffSchedulePage')
     && !hrCode.includes('function loadHrScheduleEmbed')
     && hrPageCss.includes('.hr-nav {')
     && hrPageCss.includes('flex-direction: column')
@@ -6590,7 +6523,6 @@ const hrPulseNavItemsRule = cssRuleText(hrPageCss, '.hr-nav--pulse .hr-nav-items
 const hrPulseCardRule = cssRuleText(hrPageCss, '.hr-nav--pulse .hr-tab.hr-pulse-card');
 const hrPulseCardIconRule = cssRuleText(hrPageCss, '.hr-pulse-card-icon');
 const hrPulseCardLineRule = cssRuleText(hrPageCss, '.hr-pulse-card-line');
-const hrScheduleModuleShellRule = cssRuleText(hrPageCss, '.hr-schedule-module-shell');
 const hrPulseTabletBlock = cssAtRuleBlock(hrPageCss, '@media (max-width: 1120px)');
 const hrPulseTabletNavRule = cssRuleText(hrPulseTabletBlock, '.hr-nav--pulse');
 const hrPulseTabletItemsRule = cssRuleText(hrPulseTabletBlock, '.hr-nav--pulse .hr-nav-items');
@@ -6672,7 +6604,6 @@ check('HR Pulse premium switcher keeps icon cards, routing, and accessible decor
     && /--hr-pulse-content-gap:\s*12px;/.test(hrPulseNavSurfaceRule)
     && /margin-bottom:\s*var\(--hr-pulse-content-gap\);/.test(hrPulseNavSurfaceRule)
     && hrPageCss.includes('.hr-nav--pulse ~ .hr-tab-content.active')
-    && /margin:\s*0 0 12px;/.test(hrScheduleModuleShellRule)
     && /content:\s*none;/.test(hrPulseNavEmptyTailRule)
     && /display:\s*none;/.test(hrPulseNavEmptyTailRule)
     && /display:\s*grid;/.test(hrPulseNavItemsRule)
@@ -6774,7 +6705,7 @@ check('HR Pulse Today has simplified CSS header metric chips, search, department
     && htmlContains('hr.html', '<h3 id="todayTitle">Сьогодні</h3>')
     && !htmlContains('hr.html', 'Команда сьогодні')
     && !htmlContains('hr.html', 'Пульс зміни')
-    && !(() => { const html = fs.readFileSync(path.join(ROOT, 'hr.html'), 'utf8'); const start = html.indexOf('id="tab-today"'); return html.slice(start, html.indexOf('id="tab-schedule"', start)); })().includes('Готовність')
+    && !(() => { const html = fs.readFileSync(path.join(ROOT, 'hr.html'), 'utf8'); const start = html.indexOf('id="tab-today"'); return html.slice(start, html.indexOf('id="tab-team"', start)); })().includes('Готовність')
     && htmlContains('hr.html', 'id="todayDate"')
     && htmlContains('hr.html', 'id="todaySearch"')
     && htmlContains('hr.html', 'id="todayDepartmentSegments"')
@@ -6956,8 +6887,7 @@ check('HR Today row menu opens target profile and focused schedule',
     && hrCode.includes('function todayRowMenuItems')
     && hrCode.includes('function openTodayStaffSchedule')
     && hrCode.includes('openStaffProfile(userId)')
-    && hrCode.includes('await window.StaffSchedulePage?.focusStaff?.(id)')
-    && hrCode.includes('window.StaffSchedulePage?.focusFreelance(id, freelanceDate)')
+    && hrCode.includes('window.location.href = todayStaffScheduleHref(id, freelanceDate)')
     && hrCode.includes('class="hr-today-more"')
     && hrCode.includes('aria-haspopup="menu"')
     && !hrCode.includes('/staff?highlight=')
@@ -6980,15 +6910,10 @@ check('HR Today row menu opens target profile and focused schedule',
     && dashboardPageCode.includes('openStaffProfile(${profileArg})')
     && !dashboardPageCode.includes("openStaffProfile('${profileArg}')")
     && !dashboardPageCode.includes('>👤</span>'));
-check('HR schedule UI filters scheduleable staff, replacements, and stale lifecycle rows',
+check('HR attendance actions respect scheduleable staff and stale lifecycle rows',
     hrCode.includes('function isHrScheduleableStaffForDate')
     && hrCode.includes('function hrScheduleableStaffErrorMessage')
     && hrCode.includes('async function refreshHrOperationalViews')
-    && hrCode.includes('scheduleStaff = hrScheduleableStaffForUi(staffData.data || [])')
-    && hrCode.includes('const scheduleableIds = new Set(scheduleStaff.map(staff => Number(staff.id)).filter(Number.isFinite))')
-    && hrCode.includes('const visibleStaff = hrScheduleableStaffForUi(scheduleStaff);')
-    && hrCode.includes('!staff || !isHrScheduleableStaffForDate(staff, date)')
-    && hrCode.includes('isHrScheduleableStaffForDate(s, editingShift.existing.shift_date || editingShift.date)')
     && hrCode.includes("action === 'in' && !canStartToday")
     && hrCode.includes("todayItem.shift?.segments?.some(segment => (segment.workMode ?? segment.work_mode) === 'freelance')")
     && hrCode.includes('isHrScheduleableStaffForDate(todayItem, todayData.date || hrTodayKyivDate())')
@@ -7301,7 +7226,7 @@ check('HR staff profile hides the manual pool status selector', !htmlContains('h
 check('HR staff profile hides blacklist reason from the profile form', !htmlContains('hr.html', 'id="editBlacklistReason"') && !hrCode.includes("blacklist_reason: document.getElementById('editBlacklistReason')") && !hrCode.includes('function setPoolStatus') && hrRouteCode.includes("queueStaffUpdate('blacklist_reason'"));
 // Stream A (TEAM-017): the guarded delete flow stays; its list-menu entry left (stream B places it in the card).
 check('HR Team permanent staff delete is guarded for duplicate cleanup', !hrCode.includes('hr-team-delete') && !hrCode.includes('hr-team-menu-section--danger') && hrCode.includes('function deleteStaffProfile') && hrCode.includes("hrFetch(`/staff/${staffId}/delete-readiness`)") && hrCode.includes('Введіть ТАК для підтвердження') && hrCode.includes("confirmation: 'ТАК'") && hrCode.includes('window.deleteStaffProfile = deleteStaffProfile') && hrRouteCode.includes("router.get('/staff/:id/delete-readiness'") && hrRouteCode.includes("router.delete('/staff/:id'") && hrRouteCode.includes("const STAFF_DELETE_CONFIRMATION = 'ТАК'") && hrRouteCode.includes('STAFF_DELETE_BLOCKER_CHECKS') && hrRouteCode.includes('UPDATE hr_audit_log SET staff_id = NULL') && hrRouteCode.includes('staff_delete_permanent'));
-check('HR schedule mounts shared staff schedule module without leave request controls below it', htmlContains('hr.html', 'id="hrStaffScheduleShell"') && htmlContains('hr.html', 'data-staff-schedule-shell="hr"') && !htmlContains('hr.html', 'js/staff-schedule-shell.js?v=0.86.38') && htmlContains('js/staff-schedule-loader.js', 'js/staff-schedule-shell.js') && htmlContains('hr.html', 'js/staff-schedule-loader.js?v=0.86.38') && !htmlContains('hr.html', 'js/staff-page.js?v=0.86.38') && !htmlContains('hr.html', 'id="hrScheduleEmbedFrame"') && !htmlContains('hr.html', 'data-src="/staff?embed=1"') && !htmlContains('hr.html', 'Заявки на відпустки та вихідні') && !htmlContains('hr.html', 'id="leaveStatusFilter"') && !htmlContains('hr.html', 'id="leavesList"') && !htmlContains('hr.html', 'id="btnNewLeave"') && !htmlContains('hr.html', 'id="tab-leaves"') && hrCode.includes('function loadHrScheduleModule') && hrCode.includes('window.StaffSchedulePage.init') && !htmlContains('hr.html', 'id="schedHead"') && !htmlContains('hr.html', 'id="schedBody"'));
+check('HR page has no second schedule and no leave request controls', !htmlContains('hr.html', 'staff-schedule') && !htmlContains('hr.html', 'id="tab-schedule"') && !htmlContains('hr.html', 'id="shiftModal"') && !htmlContains('hr.html', 'js/staff-page.js?v=0.86.38') && !htmlContains('hr.html', 'id="hrScheduleEmbedFrame"') && !htmlContains('hr.html', 'data-src="/staff?embed=1"') && !htmlContains('hr.html', 'Заявки на відпустки та вихідні') && !htmlContains('hr.html', 'id="leaveStatusFilter"') && !htmlContains('hr.html', 'id="leavesList"') && !htmlContains('hr.html', 'id="btnNewLeave"') && !htmlContains('hr.html', 'id="tab-leaves"') && hrCode.includes('function loadHrScheduleModule') && !htmlContains('hr.html', 'id="schedHead"') && !htmlContains('hr.html', 'id="schedBody"'));
 check('HR salary exposes calendar period filter without letting custom ranges commit payroll', htmlContains('hr.html', 'id="salaryDateFrom"') && htmlContains('hr.html', 'id="salaryDateTo"') && htmlContains('hr.html', 'type="date"') && htmlContains('hr.html', 'id="btnApplySalaryPeriod"') && htmlContains('hr.html', 'id="btnResetSalaryPeriod"') && pagesCss.includes('v0.73.78: HR salary calendar period picker') && pagesCss.includes('body.dark-mode .hr-salary-date-input') && hrCode.includes('function payrollMonthBounds') && hrCode.includes('function currentSalaryPeriod') && hrCode.includes('function salaryPeriodQueryString') && hrCode.includes('hrFetch(`/salary?${query}`)') && hrCode.includes("period.mode === 'range'") && hrCode.includes('Нарахування зарплати доступне тільки для повного місяця') && hrPayrollPeriodServiceCode.includes('function payrollPeriodRange') && hrRouteCode.includes('$2::date AS date_from') && hrRouteCode.includes("sa.month >= p.month_from AND sa.month <= p.month_to"));
 check('HR Salary and KPI expose accessible local employee filters without changing summary snapshots', htmlContains('hr.html', 'id="salarySearch"') && htmlContains('hr.html', 'id="salaryFilterInfo"') && htmlContains('hr.html', 'id="salaryFilterReset"') && htmlContains('hr.html', 'id="salaryDepartmentFilters"') && htmlContains('hr.html', 'id="kpiSearch"') && htmlContains('hr.html', 'id="kpiFilterInfo"') && htmlContains('hr.html', 'id="kpiFilterReset"') && htmlContains('hr.html', 'id="kpiDepartmentFilters"') && htmlContains('hr.html', 'aria-live="polite"') && hrCode.includes('const payrollViewState =') && hrCode.includes('function payrollFilteredRows') && hrCode.includes('normalizeSearchText(parts.filter(Boolean).join') && hrCode.includes('data-payroll-department=') && hrCode.includes('aria-pressed=') && hrCode.includes('renderKpiSources({ rows: allRows, sources })') && hrCode.includes('const totals = allRows.reduce') && hrPageCss.includes('#tab-salary .hr-payroll-filters') && hrPageCss.includes('[data-theme="dark"] #tab-kpi .hr-payroll-filters') && hrPageCss.includes('#tab-salary .hr-payroll-empty-state') && hrPageCss.includes('@media (max-width: 480px)'));
 check('HR Salary and KPI group visible rows with persistent native-button toggles', hrCode.includes("storageKey: 'pzp_hr_payroll_salary_expanded_groups'") && hrCode.includes("storageKey: 'pzp_hr_payroll_kpi_expanded_groups'") && hrCode.includes("hydratePayrollExpandedGroups('salary')") && hrCode.includes("hydratePayrollExpandedGroups('kpi')") && hrCode.includes('function payrollGroupedRows') && hrCode.includes('function persistPayrollExpandedGroups') && hrCode.includes('function payrollSearchAutoExpandsGroups') && hrCode.includes('type="button" class="hr-payroll-group-toggle"') && hrCode.includes('data-payroll-group-toggle=') && hrCode.includes('aria-expanded=') && hrCode.includes("renderPayrollGroupedList('salary'") && hrCode.includes("renderPayrollGroupedList('kpi'") && hrPageCss.includes('#tab-salary .hr-payroll-group-header') && hrPageCss.includes('#tab-kpi .hr-payroll-group-toggle:focus-visible') && hrPageCss.includes('[data-theme="dark"] #tab-kpi .hr-payroll-group-header'));

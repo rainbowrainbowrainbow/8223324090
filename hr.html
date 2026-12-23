@@ -30,14 +30,12 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="css/hr-page.css?v=0.86.38">
-    <link rel="stylesheet" href="css/hr-substitution-actions.css?v=0.86.38">
     <link rel="stylesheet" href="css/account-access-editor.css?v=0.86.38">
     <link rel="stylesheet" href="css/hr-team/base.css?v=0.86.38">
     <link rel="stylesheet" href="css/hr-team/list.css?v=0.86.38">
     <link rel="stylesheet" href="css/hr-team/card.css?v=0.86.38">
     <link rel="stylesheet" href="css/hr-team/card-payroll.css?v=0.86.38">
     <link rel="stylesheet" href="css/hr-team/card-docs.css?v=0.86.38">
-    <link rel="stylesheet" href="css/staff-schedule-toolbar.css?v=0.86.38">
 </head>
 <body data-page-group="hr">
     <script>
@@ -80,17 +78,6 @@
         <main id="main-content" class="page-container">
             <div class="page-header">
                 <h2 id="hrPageTitle">HR</h2>
-                <div id="staffSubstitutionActions" class="hr-substitution-actions" role="group" aria-labelledby="hrSubstitutionActionsLabel" hidden>
-                    <span id="hrSubstitutionActionsLabel" class="hr-substitution-actions-label">Підміни</span>
-                    <button type="button" class="btn-page-secondary" data-substitution-action="create">Людина на заміну</button>
-                    <div class="hr-substitution-more">
-                        <button type="button" class="hr-substitution-more-toggle" data-substitution-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-controls="hrSubstitutionMenu" aria-label="Інші дії з підмінами" title="Інші дії з підмінами"><span aria-hidden="true">⋯</span></button>
-                        <div id="hrSubstitutionMenu" class="hr-substitution-menu" role="menu" aria-label="Інші дії з підмінами" popover="manual" hidden>
-                            <button type="button" role="menuitem" tabindex="-1" data-substitution-action="list">Журнал підмін</button>
-                            <button type="button" role="menuitem" tabindex="-1" data-substitution-action="register-work" hidden>Призначити роботу</button>
-                        </div>
-                    </div>
-                </div>
             </div>
 
             <div id="hrNav" class="hr-nav" aria-label="Навігація HR"></div>
@@ -255,14 +242,6 @@
                         </div>
                     </form>
                 </dialog>
-            </div>
-
-            <!-- TAB 2: SCHEDULE -->
-            <div id="tab-schedule" class="hr-tab-content">
-                <div id="hrScheduleSubstitutions" class="hr-substitution-slot"></div>
-                <section class="hr-schedule-module-shell" aria-label="Графік роботи">
-                    <div id="hrStaffScheduleShell" data-staff-schedule-shell="hr"></div>
-                </section>
             </div>
 
             <!-- TAB 3: TEAM -->
@@ -1024,50 +1003,6 @@
         </main>
     </div>
 
-    <!-- Shift modal -->
-    <div id="shiftModal" class="hr-modal-overlay" style="display:none;">
-        <div class="hr-modal">
-            <h3 id="shiftModalTitle">Додати зміну</h3>
-            <div class="form-group">
-                <label>Професія у зміні</label>
-                <select id="shiftProfession"></select>
-                <div class="form-hint">Можна вибрати тільки професії, які є в картці співробітника.</div>
-            </div>
-            <div class="form-group">
-                <label>Початок</label>
-                <input type="time" id="shiftStart">
-            </div>
-            <div class="form-group">
-                <label>Кінець</label>
-                <input type="time" id="shiftEnd">
-            </div>
-            <div class="form-group">
-                <label>Тип</label>
-                <select id="shiftType">
-                    <option value="regular">Звичайна</option>
-                    <option value="overtime">Переробка</option>
-                    <option value="event">Подія</option>
-                    <option value="training">Навчання</option>
-                    <option value="holiday">Свято</option>
-                </select>
-            </div>
-            <div class="form-group">
-                <label>Перерва (хв)</label>
-                <input type="number" id="shiftBreak" value="30" min="0">
-            </div>
-            <div class="form-group">
-                <label>Нотатки</label>
-                <textarea id="shiftNotes" rows="2"></textarea>
-            </div>
-            <div class="hr-modal-actions">
-                <button type="button" id="shiftDelete" class="btn-danger" style="display:none;">Видалити</button>
-                <button type="button" id="shiftReplace" class="btn-secondary" style="display:none;">Підміна</button>
-                <button type="button" id="shiftCancel" class="btn-secondary">Скасувати</button>
-                <button type="button" id="shiftSave" class="btn-primary">Зберегти</button>
-            </div>
-        </div>
-    </div>
-
     <!-- Staff edit modal -->
     <div id="staffEditModal" class="hr-modal-overlay hr-staff-profile-overlay" style="display:none;" aria-hidden="true">
         <div class="hr-modal hr-staff-profile-modal" role="dialog" aria-modal="true" aria-labelledby="editStaffHeaderName" aria-describedby="editStaffHeaderMeta">
@@ -1689,7 +1624,6 @@
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks", { deferInitialRender: true });</script>
     <script src="js/ws.js?v=0.86.38"></script>
     <script src="js/hr-pulse-switcher.js?v=0.86.38"></script>
-    <script src="js/staff-schedule-loader.js?v=0.86.38"></script>
     <script src="js/hr-attendance-state.js?v=0.86.38"></script>
     <script src="js/account-access-editor.js?v=0.86.38"></script>
     <script src="js/business-membership-manager.js?v=0.86.38"></script>

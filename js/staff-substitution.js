@@ -679,6 +679,12 @@
         return inspect(row, catalog, people, { readOnly: true });
     }
 
+    // The schedule «Ще» menu is closed by now, so its item cannot take the focus back; the menu button can.
+    function restoreFocus(trigger) {
+        const target = trigger?.closest?.('#scheduleMoreMenu') && !trigger.getClientRects().length
+            ? document.getElementById('scheduleMoreBtn') : trigger;
+        target?.focus?.();
+    }
     async function run(work) {
         if (busy) return;
         const business = currentCabinet();
@@ -696,70 +702,14 @@
             await work();
         }
         catch (error) { showNotification(error.message, 'error'); }
-        finally { operationBusiness = null; busy = false; if (trigger instanceof HTMLButtonElement) trigger.disabled = false; trigger?.focus?.(); }
+        finally { operationBusiness = null; busy = false; if (trigger instanceof HTMLButtonElement) trigger.disabled = false; restoreFocus(trigger); }
     }
     const available = () => typeof canUseAction === 'function' && canUseAction('hr.staff.view')
         && canUseAction('hr.payroll.view') && Boolean(currentCabinet());
-    function substitutionMenu(container) {
-        const toggle = container.querySelector('[data-substitution-menu-toggle]');
-        const menu = toggle ? document.getElementById(toggle.getAttribute('aria-controls')) : null;
-        return { toggle, menu, items: menu ? [...menu.querySelectorAll('[role="menuitem"]')].filter(item => !item.hidden && !item.disabled) : [] };
-    }
-    function setSubstitutionMenu(container, open, { focusItem = false } = {}) {
-        const { toggle, menu, items } = substitutionMenu(container);
-        if (!toggle || !menu) return;
-        const next = open && items.length > 0;
-        const popover = typeof menu.showPopover === 'function' && menu.hasAttribute('popover');
-        if (popover && !next && menu.matches(':popover-open')) menu.hidePopover();
-        menu.hidden = !next;
-        if (popover && next) {
-            // The top layer keeps the menu out of the scroll container that would clip it.
-            if (!menu.matches(':popover-open')) menu.showPopover();
-            const rect = toggle.getBoundingClientRect();
-            menu.style.top = `${Math.round(rect.bottom + 6)}px`;
-            menu.style.left = `${Math.round(Math.max(8, rect.right - menu.offsetWidth))}px`;
-        }
-        toggle.setAttribute('aria-expanded', String(next));
-        if (next && focusItem) items[0].focus();
-    }
-    function bindSubstitutionMenu(container) {
-        container.addEventListener('keydown', event => {
-            const { toggle, menu, items } = substitutionMenu(container);
-            if (!toggle || !menu) return;
-            if (event.target === toggle && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
-                event.preventDefault();
-                setSubstitutionMenu(container, true, { focusItem: true });
-                if (event.key === 'ArrowUp') items[items.length - 1]?.focus();
-                return;
-            }
-            if (!menu.contains(event.target)) return;
-            const index = items.indexOf(event.target);
-            if (event.key === 'Escape') {
-                event.preventDefault();
-                setSubstitutionMenu(container, false);
-                toggle.focus();
-            } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                event.preventDefault();
-                const step = event.key === 'ArrowDown' ? 1 : -1;
-                items[(index + step + items.length) % items.length]?.focus();
-            } else if (event.key === 'Home' || event.key === 'End') {
-                event.preventDefault();
-                items[event.key === 'Home' ? 0 : items.length - 1]?.focus();
-            } else if (event.key === 'Tab') {
-                setSubstitutionMenu(container, false);
-            }
-        });
-        document.addEventListener('click', event => {
-            if (!container.contains(event.target)) setSubstitutionMenu(container, false);
-        });
-        const closeOnMove = () => {
-            if (substitutionMenu(container).toggle?.getAttribute('aria-expanded') === 'true') setSubstitutionMenu(container, false);
-        };
-        window.addEventListener('resize', closeOnMove);
-        document.addEventListener('scroll', closeOnMove, { capture: true, passive: true });
-    }
-    // R-9: «Журнал підмін» lives in the schedule «Ще» menu (the shell loads lazily, so look it up each time).
-    const scheduleJournalButton = () => document.getElementById('scheduleSubstitutionJournalBtn');
+    // Park substitutions live in the schedule «Ще» menu on /staff (the shell renders late, so look the items up each time).
+    const scheduleItem = action => document.querySelector(`#scheduleMoreMenu [data-substitution-action="${action}"]`);
+    const canRegisterWork = () => available()
+        && ['hr.schedule.manage','hr.payroll.manage','manage_payroll_rules'].every(action => canUseAction(action));
     function schedulePeriod() {
         const iso = /^\d{4}-\d{2}-\d{2}$/;
         const from = document.getElementById('scheduleDateFrom')?.value || '';
@@ -768,68 +718,51 @@
         const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv' }).format(new Date());
         return { from: today, to: today };
     }
-    function syncScheduleJournal() {
-        const button = scheduleJournalButton();
-        if (!button) return false;
-        button.hidden = !available();
-        return !button.hidden;
-    }
-    let scheduleJournalBound = false;
-    function bindScheduleJournal() {
-        if (scheduleJournalBound) return;
-        scheduleJournalBound = true;
-        // The schedule toolbar fires «schedule-popover-open» on the menu before it is shown.
-        document.addEventListener('schedule-popover-open', event => {
-            if (event.target instanceof Element && event.target.id === 'scheduleMoreMenu') syncScheduleJournal();
-        }, true);
-        document.addEventListener('click', event => {
-            const button = event.target instanceof Element ? event.target.closest('#scheduleSubstitutionJournalBtn') : null;
-            if (!button || button.hidden || !available()) return;
-            const { from, to } = schedulePeriod();
-            run(() => workspace(from, to));
+    function syncScheduleItems() {
+        const rights = { create: available(), list: available(), 'register-work': canRegisterWork() };
+        Object.entries(rights).forEach(([action, allowed]) => {
+            const button = scheduleItem(action);
+            if (button) button.hidden = !allowed || dar();
         });
     }
+    let scheduleItemsBound = false;
+    function bindScheduleItems() {
+        if (scheduleItemsBound) return;
+        scheduleItemsBound = true;
+        // The schedule toolbar fires «schedule-popover-open» on the menu before it is shown.
+        document.addEventListener('schedule-popover-open', event => {
+            if (event.target instanceof Element && event.target.id === 'scheduleMoreMenu') syncScheduleItems();
+        }, true);
+        document.addEventListener('click', event => {
+            const button = event.target instanceof Element
+                ? event.target.closest('#scheduleMoreMenu [data-substitution-action]') : null;
+            if (!button || button.hidden || dar() || !available()) return;
+            const action = button.dataset.substitutionAction;
+            if (action === 'create') run(() => create());
+            if (action === 'register-work' && canRegisterWork()) run(registerWork);
+            if (action === 'list') {
+                const { from, to } = schedulePeriod();
+                run(() => workspace(from, to));
+            }
+        });
+    }
+    // The Dar timeline keeps its own buttons in index.html.
     function install() {
-        bindScheduleJournal();
-        const scheduleJournal = syncScheduleJournal();
-        const slot = document.getElementById('hrScheduleSubstitutions');
+        bindScheduleItems();
+        syncScheduleItems();
         const container = host();
         if (!container) return;
-        if (slot) {
-            const target = typeof canUseAction === 'function' && canUseAction('hr.schedule.view')
-                ? slot : document.getElementById('hrPageTitle')?.parentElement;
-            if (target && container.parentElement !== target) target.append(container);
-        }
-        container.hidden = !available();
-        if (dar()) container.querySelector('[data-substitution-action="create"]').hidden = !(!container.hidden && canManage());
-        // With the schedule «Ще» item in place, the journal is not repeated in the slot's ⋯ menu.
-        const list = container.querySelector('[data-substitution-action="list"]');
-        if (list) list.hidden = container.hidden || (scheduleJournal && container.parentElement === slot);
-        const work = container.querySelector('[data-substitution-action="register-work"]');
-        if (work) work.hidden = container.hidden || dar()
-            || !['hr.schedule.manage','hr.payroll.manage','manage_payroll_rules'].every(action => canUseAction(action));
-        setSubstitutionMenu(container, false);
-        const { toggle, items } = substitutionMenu(container);
-        if (toggle) toggle.hidden = container.hidden || items.length === 0;
+        container.hidden = !dar() || !available();
+        const createButton = container.querySelector('[data-substitution-action="create"]');
+        if (createButton) createButton.hidden = container.hidden || !canManage();
         if (container.dataset.ready) return;
         container.dataset.ready = 'true';
-        bindSubstitutionMenu(container);
         container.addEventListener('click', event => {
-            const toggleButton = event.target.closest('[data-substitution-menu-toggle]');
-            if (toggleButton) {
-                setSubstitutionMenu(container, toggleButton.getAttribute('aria-expanded') !== 'true', { focusItem: true });
-                return;
-            }
-            const button = event.target.closest('[data-substitution-action]');
-            const action = button?.dataset.substitutionAction;
-            if (button?.closest('[role="menu"]')) {
-                setSubstitutionMenu(container, false);
-                substitutionMenu(container).toggle?.focus();
-            }
+            if (!dar()) return;
+            const action = event.target.closest('[data-substitution-action]')?.dataset.substitutionAction;
             if (action === 'create') run(() => create());
             if (action === 'list') run(workspace);
-            if (action === 'register-work' && !dar()) run(registerWork);
-            if (action === 'accruals' && dar()) run(accruals);
+            if (action === 'accruals') run(accruals);
         });
     }
     async function listForPeriod(from, to) {

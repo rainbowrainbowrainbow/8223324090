@@ -562,6 +562,7 @@ test('cold widget-grid hydration requests every enabled visible widget endpoint 
     await flushHydration();
 
     assert.deepEqual(widgetRequestCounts(harness.requests), {
+        '/api/dashboard/widgets/currency?businessContext=event_genix': 1,
         '/api/dashboard/widgets/tasks?businessContext=event_genix': 1,
         '/api/dashboard/widgets/weather?businessContext=event_genix': 1
     });

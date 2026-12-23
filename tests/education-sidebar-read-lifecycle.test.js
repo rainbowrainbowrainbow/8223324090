@@ -116,7 +116,7 @@ test('sidebar refreshes timeline counts once for each turn of authenticated busi
     const listenerStart = source.indexOf("    window.addEventListener('crm:authenticated-runtime-ready'");
     const listenerEnd = source.indexOf("    window.addEventListener('timeline:view-changed'", listenerStart);
     const renderStart = source.indexOf('        if (options.refreshOperational !== false)');
-    const renderEnd = source.indexOf('        _queueActiveIndicatorUpdate();', renderStart);
+    const renderEnd = source.indexOf('\n    }\n', renderStart);
     const queueStart = source.indexOf('    function _queueSidebarTimelineScopeRefresh(');
     const queueEnd = source.indexOf('    function _handleTimelineSummaryChanged(', queueStart);
     assert.ok(listenerStart >= 0 && listenerEnd > listenerStart && renderStart >= 0 && renderEnd > renderStart);
@@ -131,7 +131,6 @@ test('sidebar refreshes timeline counts once for each turn of authenticated busi
         queueMicrotask,
         initUserCard() {},
         _ensureSidebarBusinessProfile() {},
-        _loadSidebarIdentityMeta() {},
         _notifyGlobalTaskTimerShellChanged() {},
         _refreshSidebarOperationalWidgets() {},
         _refreshSidebarTimelineSummary: options => refreshes.push({ ...options, scope }),

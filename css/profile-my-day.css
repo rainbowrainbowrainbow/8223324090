@@ -833,7 +833,7 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
 }
 .profile-settings-shell .profile-avatar-upload-actions button { min-inline-size: 0; }
 @media (min-width: 64rem) {
-    .profile-settings-shell { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+    .profile-settings-shell { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
 }
 .telegram-crm-info { overflow-wrap: anywhere; }
 .telegram-crm-connection-status { width: fit-content; padding: .3rem .55rem; border: 1px solid var(--gray-400); border-radius: .4rem; font-weight: 650; }

@@ -293,6 +293,8 @@
         collapse();
         current = null;
         trigger?.remove();
+        // A session change closed the install window, not the person: offer it again.
+        if (dialog?.open) installOffered = false;
         dialog?.close();
         dialog?.remove();
     }

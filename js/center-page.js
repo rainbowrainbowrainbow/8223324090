@@ -3554,10 +3554,11 @@ function openAdmissionTicketTariffDialog({ code, context, dayType, errorMessage 
     const type = admissionTicketCatalog?.ticketTypes?.find(item => item.code === code);
     const tariff = admissionTicketTariffFor(type, context, dayType);
     const latestTariff = admissionTicketLatestTariffFor(type, context, dayType);
+    const column = ADMISSION_TARIFF_COLUMNS.find(item => item.context === context && item.dayType === dayType);
     const dialog = document.getElementById('ticketTariffDialog');
     if (!type || !dialog) return;
     document.getElementById('ticketTariffDialogTitle').textContent = `Нова ревізія: ${type.name}`;
-    document.getElementById('ticketTariffDialogMeta').textContent = `${context} · ${dayType} · поточна rev ${tariff?.revision ?? 0} · остання rev ${latestTariff?.revision ?? 0}`;
+    document.getElementById('ticketTariffDialogMeta').textContent = `${column?.label || context} · поточна ревізія ${tariff?.revision ?? 0} · остання ${latestTariff?.revision ?? 0}`;
     document.getElementById('ticketTariffCode').value = code;
     document.getElementById('ticketTariffContext').value = context;
     document.getElementById('ticketTariffDay').value = dayType;

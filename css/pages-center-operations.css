@@ -510,3 +510,28 @@
 }
 .ticket-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .ticket-inline-error { padding: 10px 12px; border-radius: 8px; background: rgba(185, 28, 28, .1); color: #b91c1c; font-size: 13px; }
+/* The Center page inherits light text; ticket cards are light in the light theme. */
+.ticket-catalog-toolbar h2,
+.ticket-matrix,
+.ticket-tariff-dialog { color: var(--gray-800, #1f2937); }
+.dark-mode .ticket-catalog-toolbar h2,
+.dark-mode .ticket-matrix,
+.dark-mode .ticket-tariff-dialog { color: #e2e8f0; }
+.dark-mode .ticket-tariff-unavailable { color: #fca5a5; }
+#ticketCatalogRefresh { min-height: 44px; padding: 0 16px; border: 1px solid var(--border-color, #cbd5e1); border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
+.center-task-title:hover, .center-task-title:focus-visible { text-decoration: underline; }
+.center-task-state { font-size: 11px; color: var(--gray-500); white-space: nowrap; }
+.center-task-more { display: block; padding: 12px 4px; font-size: 13px; font-weight: 700; color: inherit; }
+.center-block-note { margin: 0 0 10px; font-size: 12px; color: var(--gray-500); }
+.goals-form label { display: grid; gap: 4px; font-size: 12px; font-weight: 600; }
+.center-page .center-truth-card,
+.center-page .center-truth-card.is-warning { background-color: rgba(15, 23, 42, 0.86); }
+.center-page .center-truth-card span,
+.center-page .center-truth-card small { color: #cbd5e1; }
+.ticket-tariff-dialog { margin: auto; }
+.ticket-dialog-actions button { min-height: 44px; padding: 0 16px; border: 1px solid var(--border-color, #cbd5e1); border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
+.ticket-dialog-actions button[type="submit"] { border-color: transparent; background: #047857; color: #fff; }
+.center-page .price-add-row button { min-height: 44px; background: #047857; color: #fff; }
+.dark-mode .ticket-tariff-dialog select,
+.dark-mode .ticket-tariff-dialog input,
+.dark-mode .ticket-tariff-dialog textarea { background-color: #0f172a; color: #e2e8f0; color-scheme: dark; }

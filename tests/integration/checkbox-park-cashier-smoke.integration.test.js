@@ -2881,14 +2881,21 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
                     'z_report_document_unavailable'
                 );
             });
-            const drawerBefore = await getOperationalReport({ user: cashier, shiftId: shift.fiscal_shift_id });
+            const readDrawerReport = async () => {
+                let report;
+                await withReportViewBinding(reportViewBinding, async () => {
+                    report = await getOperationalReport({ user: reportViewer, shiftId: shift.fiscal_shift_id });
+                });
+                return report;
+            };
+            const drawerBefore = await readDrawerReport();
             assert.equal(drawerBefore.cashCount, null);
             await recordOpeningCash({ user: cashier, shiftId: shift.fiscal_shift_id, body: { amountMinor: '30000' } });
             await recordOpeningCash({ user: cashier, shiftId: shift.fiscal_shift_id, body: { amountMinor: '50000' } });
             await recordOpeningCash({ user: cashier, shiftId: shift.fiscal_shift_id, body: { amountMinor: '50000' } });
             await expectErrorCode(
                 recordOpeningCash({ user: secondCashier, shiftId: shift.fiscal_shift_id, body: { amountMinor: '1' } }),
-                'fiscal_binding_capability_denied'
+                'fiscal_test_route_denied'
             );
             assert.equal(
                 await countRows(
@@ -2899,7 +2906,7 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
                 2,
                 'Every change of the opening cash is audited, an equal repeat is not'
             );
-            const drawer = await getOperationalReport({ user: cashier, shiftId: shift.fiscal_shift_id });
+            const drawer = await readDrawerReport();
             const expectedCash = BigInt(drawer.checklist.cashExpectedMinor);
             assert.equal(expectedCash - BigInt(drawerBefore.checklist.cashExpectedMinor), 50000n);
             const closeCountBody = { cashActualMinor: (expectedCash - 5000n).toString() };
@@ -2939,7 +2946,7 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
                 'Phase-1 close request must have one explicit append-only operator audit event'
             );
             const callsBeforeReplay = mock.state.calls.length;
-            const counted = (await getOperationalReport({ user: cashier, shiftId: shift.fiscal_shift_id })).cashCount;
+            const counted = (await readDrawerReport()).cashCount;
             assert.equal(counted.expectedMinor, expectedCash.toString());
             assert.equal(counted.differenceMinor, '-5000');
             assert.equal(counted.reason, 'Дали зайву решту');

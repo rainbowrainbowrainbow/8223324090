@@ -718,7 +718,7 @@ function renderPrices(prices) {
             ? new Date(p.effective_from).toLocaleDateString('uk-UA')
             : 'зараз';
 
-        html += `<tr data-code="${p.code}">
+        html += `<tr data-code="${escapeHtml(p.code)}">
             <td>
                 <div style="font-weight:700">${escapeHtml(p.name)}</div>
             </td>

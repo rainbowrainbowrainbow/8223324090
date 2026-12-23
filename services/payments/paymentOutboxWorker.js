@@ -28,6 +28,12 @@ const RETRYABLE_JOB_TYPES = Object.freeze([
     'shift_open',
     'shift_close'
 ]);
+const PROVIDER_CONTEXT_ERROR_CODES = new Set([
+    'fiscal_provider_context_snapshot_incomplete',
+    'fiscal_configuration_hash_mismatch',
+    'fiscal_provider_context_snapshot_mismatch',
+    'fiscal_provider_context_drift'
+]);
 const PRE_SELL_STAGES = new Set([
     'auth',
     'readiness',
@@ -661,12 +667,6 @@ function failedOperationLacksPreMutationEvidence(contextJob, preMutationStages) 
     const currentStages = observedExternalStages(contextJob).current;
     return currentStages.length === 0
         || currentStages.some(stage => !preMutationStages.has(stage));
-}
-
-function shouldLookupBeforeSale(contextJob) {
-    return contextJob?.job_type === 'receipt_status_lookup'
-        || saleStageRequiresLookup(externalStage(contextJob))
-        || failedOperationLacksPreMutationEvidence(contextJob, PRE_SELL_STAGES);
 }
 
 function createExternalMutationBoundary(context, stage) {
@@ -1537,7 +1537,24 @@ async function markJobAwaitingProvider(client, context, pending) {
     );
 }
 
-async function markJobFailed(client, context, errorInfo) {
+function isPostSubmitStage(contextJob) {
+    const stage = externalStage(contextJob);
+    return POST_SELL_STAGES.has(stage)
+        || RETURN_POST_SUBMIT_STAGES.has(stage)
+        || SERVICE_POST_SUBMIT_STAGES.has(stage)
+        || SHIFT_OPEN_LOOKUP_STAGES.has(stage)
+        || SHIFT_CLOSE_LOOKUP_STAGES.has(stage);
+}
+
+// A local settings change says nothing about a request Checkbox may already hold: the job
+// still stops for a person, but its outcome stays "unknown" instead of becoming a refusal.
+function keepUnknownAfterContextDrift(contextJob, errorInfo) {
+    if (!PROVIDER_CONTEXT_ERROR_CODES.has(errorInfo.code) || !isPostSubmitStage(contextJob)) return errorInfo;
+    return { ...errorInfo, unknown: true };
+}
+
+async function markJobFailed(client, context, originalErrorInfo) {
+    const errorInfo = keepUnknownAfterContextDrift(context.job, originalErrorInfo);
     const dead = Number(context.job.attempts || 0) >= Number(context.job.max_attempts || 1) || errorInfo.retryable === false;
     const retryDelayMs = computeBackoffMs(context.job.attempts, {
         ...errorInfo,
@@ -2691,7 +2708,7 @@ async function processOnePaymentOutboxJob({ dbPool, provider, job, lockExpiryMs 
         } catch (error) {
             const errorInfo = classifyWorkerError(error);
             context.processingErrorCode = errorInfo.code || null;
-            return finalizeJobFailure(dbPool, context, errorInfo);
+            return await finalizeJobFailure(dbPool, context, errorInfo);
         }
     } catch (error) {
         const errorInfo = classifyWorkerError(error);
@@ -2820,6 +2837,5 @@ module.exports = {
     runServiceReceiptJob,
     runShiftJob,
     safePublishFiscalEvent,
-    sanitizeError,
-    shouldLookupBeforeSale
+    sanitizeError
 };

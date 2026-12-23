@@ -2,6 +2,7 @@
 
 const { CheckboxClient } = require('./client');
 const { CheckboxClientError, redactCheckboxDiagnostics } = require('./errors');
+const { mapFullReturnReceipt, mapSaleReceipt, mapServiceReceipt } = require('./mapper');
 const {
     isCheckboxIntegrationEnabled,
     loadCheckboxRuntimeConfig,
@@ -1521,8 +1522,11 @@ class CheckboxRuntimeProvider {
         try {
             return await this.withAuth(expected, async () => {
                 const shift = await this.recheckExactOpenedShiftBeforeSale(input, expected);
+                // Build the final body first: a receipt that cannot be composed must fail
+                // before the durable "possibly submitted" mark, not after it.
+                const payload = mapSaleReceipt(this.toSalePayload(input, { providerShiftId: shift.id }));
                 await input.beforeExternalMutation?.({ operation: 'receipt_sell' });
-                const receipt = await this.client.createSaleReceipt(this.toSalePayload(input, { providerShiftId: shift.id }));
+                const receipt = await this.client.createSaleReceipt(payload);
                 return normalizeReceiptArtifacts(receipt, this.client, { ...expected, expectedShiftId: shift.id });
             });
         } catch (error) {
@@ -1541,7 +1545,7 @@ class CheckboxRuntimeProvider {
         expected.expectedReceiptType = 'RETURN';
         return this.withAuth(expected, async () => {
             const shift = await this.ensureShiftOpened(input);
-            const payload = this.toReturnPayload(input, { providerShiftId: shift.id });
+            const payload = mapFullReturnReceipt(this.toReturnPayload(input, { providerShiftId: shift.id }));
             await input.beforeExternalMutation?.({ operation: 'receipt_return' });
             const receipt = await this.client.createReturnReceipt(payload);
             return normalizeReceiptArtifacts(receipt, this.client, { ...expected, expectedShiftId: shift.id });
@@ -1553,7 +1557,7 @@ class CheckboxRuntimeProvider {
         expected.expectedReceiptType = expectedReceiptTypeFromInput(input);
         return this.withAuth(expected, async () => {
             const shift = await this.ensureShiftOpened(input);
-            const payload = this.toServicePayload(input, { providerShiftId: shift.id });
+            const payload = mapServiceReceipt(this.toServicePayload(input, { providerShiftId: shift.id }));
             await input.beforeExternalMutation?.({ operation: 'service_receipt' });
             const receipt = await this.client.createServiceReceipt(payload);
             return normalizeReceiptArtifacts(receipt, this.client, { ...expected, expectedShiftId: shift.id });
@@ -1577,20 +1581,6 @@ class CheckboxRuntimeProvider {
                 unknown: true,
                 details: { providerStatus: shift.status }
             });
-        });
-    }
-
-    async getCurrentShiftStatus(input = {}) {
-        const expected = expectedContextFromInput(input, { expectedIsTest: this.expectedIsTest, allowMissingPayment: true });
-        return this.withAuth(expected, async () => {
-            const observed = await getCurrentShiftWithAbsenceProof(this.client, expected);
-            if (observed.absent) {
-                return { id: null, status: CLOSED_SHIFT_STATUS, registerId: expected.expectedRegisterId || null, cashierId: expected.expectedCashierId || null, raw: {}, notFound: true };
-            }
-            const current = normalizeShiftResponse(observed.payload, expected, { requireCashier: false });
-            if (current.status === OPEN_SHIFT_STATUS) return this.loadDetailedShift(current, expected);
-            if (current.status === CLOSED_SHIFT_STATUS || CLOSING_SHIFT_STATUSES.has(current.status) || OPENING_SHIFT_STATUSES.has(current.status)) return current;
-            return current;
         });
     }
 

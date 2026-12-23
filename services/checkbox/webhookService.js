@@ -268,6 +268,24 @@ async function insertWebhookAudit(client, { identity, operation, hash, sanitized
 }
 
 async function enqueueWebhookStatusLookup(client, { operation, hash, eventId }) {
+    // One lookup job per operation (uq_payment_outbox_operation_type_forever_v323).
+    // The register lock is held, so select-then-insert cannot race another webhook.
+    const existing = await client.query(
+        `UPDATE payment_outbox_jobs
+            SET next_run_at = CASE
+                    WHEN status IN ('queued', 'failed') THEN LEAST(next_run_at, NOW())
+                    ELSE next_run_at
+                END,
+                updated_at = NOW()
+          WHERE fiscal_profile_id = $1
+            AND fiscal_operation_id = $2
+            AND job_type = $3
+          RETURNING id, status`,
+        [operation.fiscal_profile_id, operation.id, WEBHOOK_LOOKUP_JOB_TYPE]
+    );
+    if (existing.rows[0]) {
+        return { id: Number(existing.rows[0].id), status: existing.rows[0].status };
+    }
     const idempotencyKey = `checkbox_webhook_lookup:${operation.id}:${hash}`;
     const result = await client.query(
         `INSERT INTO payment_outbox_jobs (

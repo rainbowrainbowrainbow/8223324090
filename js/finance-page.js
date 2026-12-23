@@ -64,6 +64,20 @@ const FinState = {
     unifiedErrors: []
 };
 
+// Data behind the overview and insights screens. Each mode requests only what it draws;
+// the operations mode has its own request per tab.
+const UNIFIED_SOURCES = {
+    analyticsOverview: '/api/analytics/overview',
+    analyticsCharts: '/api/analytics/charts',
+    comparison: '/api/analytics/comparison',
+    dealsLifecycle: '/api/analytics/deals-lifecycle'
+};
+const UNIFIED_MODE_SOURCES = {
+    overview: ['analyticsOverview', 'analyticsCharts'],
+    insights: ['analyticsOverview', 'analyticsCharts', 'comparison', 'dealsLifecycle'],
+    operations: []
+};
+
 const PAYMENT_LABELS = {
     cash: 'Готівка',
     card: 'Картка',
@@ -113,6 +127,18 @@ const SALARY_STATUS_LABELS = {
 function formatMoney(amount) {
     if (!amount && amount !== 0) return '0 ₴';
     return (Number(amount) || 0).toLocaleString('uk-UA') + ' ₴';
+}
+
+// '2026-12-30' → '30.12'
+function formatDayMonth(value) {
+    const [, month, day] = String(value || '').slice(0, 10).split('-');
+    return month && day ? `${day}.${month}` : '';
+}
+
+// '2026-12' → 'гру'
+function formatMonthShort(value) {
+    const names = ['січ', 'лют', 'бер', 'кві', 'тра', 'чер', 'лип', 'сер', 'вер', 'жов', 'лис', 'гру'];
+    return names[Number(String(value || '').slice(5, 7)) - 1] || '';
 }
 
 function formatDate(dateStr) {
@@ -261,39 +287,71 @@ async function fetchDashboard() {
 }
 
 let unifiedRequestGeneration = 0;
-async function fetchUnifiedOverview() {
-    const generation = ++unifiedRequestGeneration;
-    const business = financeBusinessKey();
-    FinState.unifiedLoaded = false;
-    if (FinState.mode !== 'operations') {
-        for (const id of ['faExecutiveZone', 'faActionRail', 'faWorkspace']) {
-            const container = document.getElementById(id);
-            if (container) container.innerHTML = '<p role="status">Завантаження показників…</p>';
-        }
-    }
-    const { from, to } = getFilterDates();
-    const analyticsParams = getAnalyticsParams();
-    const [financeDashboard, analyticsOverview, analyticsCharts, comparison, lifecycle] = await Promise.allSettled([
-        apiRequest('GET', `/api/finance/dashboard?from=${from}&to=${to}`),
-        apiRequest('GET', `/api/analytics/overview?${analyticsParams}`),
-        apiRequest('GET', `/api/analytics/charts?${analyticsParams}`),
-        apiRequest('GET', `/api/analytics/comparison?${analyticsParams}`),
-        apiRequest('GET', `/api/analytics/deals-lifecycle?${analyticsParams}`)
-    ]);
+let unifiedScopeKey = '';
+const unifiedPending = new Set();
 
-    if (generation !== unifiedRequestGeneration || business !== financeBusinessKey()) return;
+// Full reload: the period, business or data changed, so nothing loaded earlier is valid.
+function fetchUnifiedOverview() {
+    unifiedRequestGeneration++;
+    unifiedScopeKey = financeBusinessKey();
+    unifiedPending.clear();
     FinState.unifiedErrors = [];
-    for (const [key, result] of [['dashboard', financeDashboard], ['analyticsOverview', analyticsOverview],
-        ['analyticsCharts', analyticsCharts], ['comparison', comparison], ['dealsLifecycle', lifecycle]]) {
-        FinState[key] = result.status === 'fulfilled' && result.value ? result.value : null;
-        if (!FinState[key]) FinState.unifiedErrors.push(key);
-    }
-
-    FinState.unifiedLoaded = true;
-    renderCurrentFinanceMode();
+    FinState.unifiedLoaded = false;
+    for (const key of ['dashboard', ...Object.keys(UNIFIED_SOURCES)]) FinState[key] = null;
+    return loadUnifiedSources();
 }
 
+function isUnifiedSourceSettled(key) {
+    return Boolean(FinState[key]) || FinState.unifiedErrors.includes(key);
+}
+
+// Requests only the sources the current mode still lacks.
+async function loadUnifiedSources() {
+    const needed = UNIFIED_MODE_SOURCES[FinState.mode] || [];
+    if (!needed.length) return;
+    if (needed.every(isUnifiedSourceSettled)) {
+        FinState.unifiedLoaded = true;
+        renderCurrentFinanceMode();
+        return;
+    }
+    FinState.unifiedLoaded = false;
+    for (const id of ['faExecutiveZone', 'faActionRail', 'faWorkspace']) {
+        const container = document.getElementById(id);
+        if (container) container.innerHTML = '<p role="status">Завантаження показників…</p>';
+    }
+    const missing = needed.filter(key => !isUnifiedSourceSettled(key) && !unifiedPending.has(key));
+    if (!missing.length) return;
+
+    const generation = unifiedRequestGeneration;
+    const business = financeBusinessKey();
+    const analyticsParams = getAnalyticsParams();
+    missing.forEach(key => unifiedPending.add(key));
+    const results = await Promise.allSettled(missing.map(key => apiRequest('GET', `${UNIFIED_SOURCES[key]}?${analyticsParams}`)));
+
+    if (generation !== unifiedRequestGeneration) return;
+    missing.forEach(key => unifiedPending.delete(key));
+    if (business !== financeBusinessKey()) return;
+    results.forEach((result, index) => {
+        const key = missing[index];
+        FinState[key] = result.status === 'fulfilled' && result.value ? result.value : null;
+        if (!FinState[key]) FinState.unifiedErrors.push(key);
+    });
+    // The mode may have changed while waiting; draw only when it has everything it needs.
+    if (FinState.mode !== 'operations' && UNIFIED_MODE_SOURCES[FinState.mode].every(isUnifiedSourceSettled)) {
+        FinState.unifiedLoaded = true;
+        renderCurrentFinanceMode();
+    }
+}
+
+function retryUnifiedSources() {
+    FinState.unifiedErrors = [];
+    return loadUnifiedSources();
+}
+
+let transactionsRequestGeneration = 0;
 async function fetchTransactions() {
+    const generation = ++transactionsRequestGeneration;
+    const business = financeBusinessKey();
     try {
         const { from, to } = getFilterDates();
         const type = document.getElementById('typeFilter')?.value || '';
@@ -308,6 +366,7 @@ async function fetchTransactions() {
         if (search) params.append('search', search);
 
         const res = await apiRequest('GET', `/api/finance/transactions?${params}`);
+        if (generation !== transactionsRequestGeneration || business !== financeBusinessKey()) return;
         FinState.transactions = res.transactions || [];
         FinState.totalPages = res.totalPages || 1;
         renderTransactionTable();
@@ -447,12 +506,31 @@ async function saveTransaction() {
         await closeTransModal(true);
         refreshData();
     } catch (err) {
-        showNotification(err.code === 'finance_amount_invalid'
-            ? 'Вкажіть додатну цілу суму гривень (до 2 147 483 647)'
-            : 'Помилка збереження', 'error');
+        showNotification(financeErrorText(err, 'Не вдалося зберегти транзакцію. Перевірте список, перш ніж повторювати.'), 'error');
     } finally {
         if (btn) btn.disabled = false;
     }
+}
+
+const FINANCE_ERROR_TEXT = {
+    finance_amount_invalid: 'Вкажіть додатну цілу суму гривень (до 2 147 483 647)',
+    finance_transaction_changed: 'Поки форма була відкрита, цю транзакцію змінили. Оновіть сторінку й перевірте дані.',
+    PAYROLL_PAYMENT_MANAGED: 'Цю транзакцію створила виплата зарплати, тому тут її не змінити. Змініть або скасуйте саму виплату в розділі зарплати.',
+    'Transaction not found': 'Цієї транзакції вже немає. Оновіть сторінку.',
+    'Category not found in selected business': 'Такої категорії немає в обраному бізнесі. Виберіть іншу.',
+    'Category type does not match transaction type': 'Категорія не підходить до типу транзакції. Виберіть іншу.',
+    'Booking not found in selected business': 'Такого бронювання немає в обраному бізнесі.',
+    'Account not found in selected business': 'Такого рахунку немає в обраному бізнесі.'
+};
+
+// Tells the person why the server refused. English and technical texts never reach the screen.
+function financeErrorText(err, fallback) {
+    const message = String(err?.message || '');
+    const known = FINANCE_ERROR_TEXT[err?.code] || FINANCE_ERROR_TEXT[message];
+    if (known) return known;
+    if (/[а-яіїєґ]/i.test(message)) return message;
+    if (err?.status === 403) return 'Недостатньо прав для цієї дії';
+    return fallback;
 }
 
 async function deleteTransaction(id) {
@@ -466,7 +544,7 @@ async function deleteTransaction(id) {
         showNotification('Транзакцію видалено');
         refreshData();
     } catch (err) {
-        showNotification('Помилка видалення', 'error');
+        showNotification(financeErrorText(err, 'Не вдалося видалити транзакцію. Оновіть сторінку й перевірте список.'), 'error');
     }
 }
 
@@ -530,7 +608,7 @@ function renderDailyChart(daily) {
         `;
     }).join('');
     renderFinanceChartReadout(el, 'dailyFinanceLegacy', daily.map(d => ({
-        label: String(d.date || '').substring(5, 10),
+        label: formatDayMonth(d.date),
         value: `+${formatCompactMoney(d.income)} / -${formatCompactMoney(d.expense)}`
     })));
 }
@@ -585,6 +663,10 @@ function financeMetricParts() {
 function renderExecutiveCards() {
     const el = document.getElementById('faExecutiveZone');
     if (!el) return;
+    if (FinState.unifiedErrors.includes('analyticsOverview')) {
+        showFinancePanelError(el, retryUnifiedSources);
+        return;
+    }
     const { bookings, income, expense, profit, margin } = financeMetricParts();
     const bookingRevenue = Number(bookings.revenue ?? FinState.dashboard?.bookingRevenue?.revenue ?? 0);
     const bookingCount = Number(bookings.total ?? FinState.dashboard?.bookingRevenue?.count ?? 0);
@@ -615,6 +697,10 @@ function renderExecutiveCards() {
 function renderActionRail() {
     const el = document.getElementById('faActionRail');
     if (!el) return;
+    if (FinState.unifiedErrors.includes('analyticsOverview')) {
+        el.replaceChildren();
+        return;
+    }
     const { profit, margin } = financeMetricParts();
     const needsAttention = profit < 0 || margin < 15;
     el.innerHTML = `<div class="fa-attention ${needsAttention ? 'is-warning' : ''}">
@@ -639,6 +725,7 @@ function renderOverviewWorkspace() {
             </section>
         </div>
     `;
+    if (showUnifiedSourceError('analyticsCharts', ['dailyFinanceChart'])) return;
     const widgets = window.CrmAnalyticsWidgets || {};
     const charts = FinState.analyticsCharts || {};
     widgets.renderDailyFinanceChart?.(charts.dailyFinance || []);
@@ -684,24 +771,28 @@ function renderInsightsWorkspace() {
     `;
     const widgets = window.CrmAnalyticsWidgets || {};
     const charts = FinState.analyticsCharts || {};
-    widgets.renderDailyBookingsChart?.(charts.dailyBookings || []);
-    widgets.renderTopPrograms?.(charts.topPrograms || []);
-    widgets.renderFinCategories?.(charts.financeCategories || []);
-    widgets.renderComparison?.(FinState.comparison);
-    if (FinState.dealsLifecycle && (Number.isFinite(Number(FinState.dealsLifecycle.accepted))
+    showUnifiedSourceError('analyticsOverview', ['financeInsightsMetrics']);
+    if (!showUnifiedSourceError('analyticsCharts', ['dailyBookingsChart', 'topProgramsChart', 'finCatsChart', 'weekdayChart', 'segmentsChart'])) {
+        widgets.renderDailyBookingsChart?.(charts.dailyBookings || []);
+        widgets.renderTopPrograms?.(charts.topPrograms || []);
+        widgets.renderFinCategories?.(charts.financeCategories || []);
+        widgets.renderWeekdayChart?.(charts.weekdayLoad);
+        widgets.renderSegments?.(charts.customerSegments || {});
+    }
+    if (!showUnifiedSourceError('comparison', ['comparisonContent'])) widgets.renderComparison?.(FinState.comparison);
+    if (!showUnifiedSourceError('dealsLifecycle', ['dealsLifecycleContent']) && FinState.dealsLifecycle && (Number.isFinite(Number(FinState.dealsLifecycle.accepted))
         || FinState.dealsLifecycle.trend?.length)) widgets.renderDealsLifecycle?.(FinState.dealsLifecycle);
-    widgets.renderWeekdayChart?.(charts.weekdayLoad);
-    widgets.renderSegments?.(charts.customerSegments || {});
+}
+
+// A failed source replaces only its own blocks; the rest of the screen stays usable.
+function showUnifiedSourceError(key, blockIds) {
+    if (!FinState.unifiedErrors.includes(key)) return false;
+    for (const id of blockIds) showFinancePanelError(document.getElementById(id), retryUnifiedSources);
+    return true;
 }
 
 function renderCurrentFinanceMode() {
     if (FinState.mode === 'operations') return;
-    if (FinState.unifiedErrors.length) {
-        document.getElementById('faExecutiveZone')?.replaceChildren();
-        document.getElementById('faActionRail')?.replaceChildren();
-        showFinancePanelError(document.getElementById('faWorkspace'), fetchUnifiedOverview);
-        return;
-    }
     renderExecutiveCards();
     renderActionRail();
     if (FinState.mode === 'insights') renderInsightsWorkspace();
@@ -724,14 +815,14 @@ function renderTransactionTable() {
 
     tbody.innerHTML = FinState.transactions.map(t => `
         <tr${canManageTransactions ? ` onclick="editTransaction(${t.id})" title="Натисніть для редагування"` : ''}>
-            <td>${formatDate(t.date)}</td>
-            <td><span class="fin-type-badge ${t.type}">${t.type === 'income' ? 'Дохід' : 'Витрата'}</span></td>
-            <td>${escapeHtml(t.categoryIcon) || ''} ${escapeHtml(t.categoryName) || '—'}</td>
-            <td style="max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(t.description) || '—'}${t.payrollHistoricalClassification ? `<br><small>${escapeHtml(SALARY_STATUS_LABELS[t.payrollHistoricalClassification] || t.payrollHistoricalClassification)} · ${escapeHtml(t.payrollHistoricalMessage || '')}</small>` : ''}</td>
-            <td class="fin-amount-${t.type}">${t.type === 'income' ? '+' : '-'}${formatMoney(t.amount)}</td>
-            <td>${t.paymentMethod ? `<span class="fin-payment-badge">${PAYMENT_LABELS[t.paymentMethod] || escapeHtml(t.paymentMethod)}</span>` : '—'}</td>
-            <td>${escapeHtml(t.createdBy) || '—'}</td>
-            ${canManageTransactions ? `<td><button type="button" class="btn-page-secondary fin-transaction-edit" onclick="event.stopPropagation(); editTransaction(${t.id}, this)">Редагувати</button></td>` : ''}
+            <td data-label="Дата">${formatDate(t.date)}</td>
+            <td data-label="Тип"><span class="fin-type-badge ${t.type}">${t.type === 'income' ? 'Дохід' : 'Витрата'}</span></td>
+            <td data-label="Категорія">${escapeHtml(t.categoryIcon) || ''} ${escapeHtml(t.categoryName) || '—'}</td>
+            <td data-label="Опис" class="fin-cell-description">${escapeHtml(t.description) || '—'}${t.payrollHistoricalClassification ? `<br><small>${escapeHtml(SALARY_STATUS_LABELS[t.payrollHistoricalClassification] || t.payrollHistoricalClassification)} · ${escapeHtml(t.payrollHistoricalMessage || '')}</small>` : ''}</td>
+            <td data-label="Сума" class="fin-amount-${t.type}">${t.type === 'income' ? '+' : '-'}${formatMoney(t.amount)}</td>
+            <td data-label="Оплата">${t.paymentMethod ? `<span class="fin-payment-badge">${PAYMENT_LABELS[t.paymentMethod] || escapeHtml(t.paymentMethod)}</span>` : '—'}</td>
+            <td data-label="Створив">${escapeHtml(t.createdBy) || '—'}</td>
+            ${canManageTransactions ? `<td class="fin-cell-action"><button type="button" class="btn-page-secondary fin-transaction-edit" onclick="event.stopPropagation(); editTransaction(${t.id}, this)">Редагувати</button></td>` : ''}
         </tr>
     `).join('');
 }
@@ -740,15 +831,25 @@ function renderTransactionTable() {
 // RENDERING — PAGINATION
 // ==========================================
 
+// First and last page, plus the neighbours of the current one.
+function paginationPages(current, total) {
+    const pages = new Set([1, total]);
+    for (let p = current - 1; p <= current + 1; p++) if (p > 1 && p < total) pages.add(p);
+    return [...pages].sort((a, b) => a - b);
+}
+
 function renderPagination() {
     const el = document.getElementById('pagination');
     if (FinState.totalPages <= 1) { el.innerHTML = ''; return; }
 
-    let html = `<button ${FinState.page <= 1 ? 'disabled' : ''} onclick="goToPage(${FinState.page - 1})">←</button>`;
-    for (let p = 1; p <= FinState.totalPages && p <= 10; p++) {
-        html += `<button class="${p === FinState.page ? 'active' : ''}" onclick="goToPage(${p})">${p}</button>`;
+    let html = `<button aria-label="Попередня сторінка" ${FinState.page <= 1 ? 'disabled' : ''} onclick="goToPage(${FinState.page - 1})">←</button>`;
+    let previous = 0;
+    for (const p of paginationPages(FinState.page, FinState.totalPages)) {
+        if (p - previous > 1) html += '<span class="fin-pagination-gap" aria-hidden="true">…</span>';
+        html += `<button class="${p === FinState.page ? 'active' : ''}" ${p === FinState.page ? 'aria-current="page"' : ''} onclick="goToPage(${p})">${p}</button>`;
+        previous = p;
     }
-    html += `<button ${FinState.page >= FinState.totalPages ? 'disabled' : ''} onclick="goToPage(${FinState.page + 1})">→</button>`;
+    html += `<button aria-label="Наступна сторінка" ${FinState.page >= FinState.totalPages ? 'disabled' : ''} onclick="goToPage(${FinState.page + 1})">→</button>`;
     el.innerHTML = html;
 }
 
@@ -2578,7 +2679,7 @@ function isAccountModalDirty() {
 
 let transEditTrigger = null;
 
-function openTransModal(id, trigger = null) {
+function openTransModal(id, trigger = null, type = 'income') {
     if (!financeCanManageTransactions()) {
         showNotification('Недостатньо прав для керування фінансовими транзакціями', 'error');
         return;
@@ -2601,8 +2702,8 @@ function openTransModal(id, trigger = null) {
         }
     } else {
         title.textContent = 'Нова транзакція';
-        document.getElementById('editType').value = 'income';
-        updateCategoryOptions('income');
+        document.getElementById('editType').value = type;
+        updateCategoryOptions(type);
         document.getElementById('editAmount').value = '';
         // Default date: today
         const now = new Date();
@@ -3018,7 +3119,8 @@ function setFinanceMode(mode, options = {}) {
         if (options.history) writeFinanceUrl();
         return;
     }
-    if (FinState.unifiedLoaded) renderCurrentFinanceMode();
+    if (unifiedScopeKey === financeBusinessKey()) loadUnifiedSources();
+    else fetchUnifiedOverview();
     updateFinanceViewChrome();
     if (options.history) writeFinanceUrl();
 }
@@ -3415,7 +3517,6 @@ async function initFinancePage() {
     await fetchCategories();
     FinState.mode = getInitialFinanceMode();
     FinState.currentTab = getInitialFinanceTab();
-    await fetchUnifiedOverview();
     setFinanceMode(FinState.mode, { tab: FinState.currentTab, history: false });
 
     // Tab clicks
@@ -3465,9 +3566,7 @@ async function initFinancePage() {
 
     // v33.3: Quick-add expense button
     document.getElementById('addExpenseBtn')?.addEventListener('click', () => {
-        openTransModal();
-        document.getElementById('editType').value = 'expense';
-        updateCategoryOptions('expense');
+        openTransModal(null, null, 'expense');
     });
 
     // Export CSV & XLSX
@@ -3523,7 +3622,10 @@ async function initFinancePage() {
 
     // Date filter changes → refresh all data
     ['dateFromFilter', 'dateToFilter'].forEach(id => {
-        document.getElementById(id)?.addEventListener('change', refreshData);
+        document.getElementById(id)?.addEventListener('change', () => {
+            FinState.page = 1;
+            refreshData();
+        });
     });
 
     // Year filter change
@@ -3691,13 +3793,13 @@ async function loadShiftData() {
                 const diff = s.cash_difference;
                 const diffColor = diff === 0 ? '#10B981' : (diff > 0 ? '#3B82F6' : '#EF4444');
                 return `<tr>
-                    <td>${s.opened_at ? new Date(s.opened_at).toLocaleString('uk-UA') : '—'}</td>
-                    <td>${s.closed_at ? new Date(s.closed_at).toLocaleString('uk-UA') : '—'}</td>
-                    <td>${formatMoney(s.opening_cash)}</td>
-                    <td>${s.closing_cash !== null ? formatMoney(s.closing_cash) : '—'}</td>
-                    <td>${s.expected_cash !== null ? formatMoney(s.expected_cash) : '—'}</td>
-                    <td style="color:${diffColor};font-weight:700">${diff !== null ? (diff > 0 ? '+' : '') + formatMoney(diff) : '—'}</td>
-                    <td><span class="fin-type-badge ${s.status === 'open' ? 'income' : 'expense'}">${s.status === 'open' ? 'Відкрита' : 'Закрита'}</span></td>
+                    <td data-label="Відкриття">${s.opened_at ? new Date(s.opened_at).toLocaleString('uk-UA') : '—'}</td>
+                    <td data-label="Закриття">${s.closed_at ? new Date(s.closed_at).toLocaleString('uk-UA') : '—'}</td>
+                    <td data-label="Початок">${formatMoney(s.opening_cash)}</td>
+                    <td data-label="Кінець">${s.closing_cash !== null ? formatMoney(s.closing_cash) : '—'}</td>
+                    <td data-label="Очікувано">${s.expected_cash !== null ? formatMoney(s.expected_cash) : '—'}</td>
+                    <td data-label="Різниця" style="color:${diffColor};font-weight:700">${diff !== null ? (diff > 0 ? '+' : '') + formatMoney(diff) : '—'}</td>
+                    <td data-label="Статус"><span class="fin-type-badge ${s.status === 'open' ? 'income' : 'expense'}">${s.status === 'open' ? 'Відкрита' : 'Закрита'}</span></td>
                 </tr>`;
             }).join('');
         }
@@ -3940,16 +4042,16 @@ async function loadDebts() {
         if (data.hasMore) html += `<p role="status">Показано ${data.debts.length} із ${Number(data.count)} бронювань. Загальний борг враховує всі ${Number(data.count)}.</p>`;
 
         if (data.debts.length > 0) {
-            html += `<div class="fin-table-wrap"><table class="fin-table">
+            html += `<div class="fin-table-wrap"><table class="fin-table fin-table--cards">
                 <thead><tr><th>Дата</th><th>Бронювання</th><th>Клієнт</th><th>Ціна</th><th>Сплачено</th><th>Борг</th><th>Дія</th></tr></thead>
                 <tbody>${data.debts.map(d => `<tr>
-                    <td>${formatDate(d.date)}</td>
-                    <td>${escapeHtml(d.label || d.programName || d.bookingId)}</td>
-                    <td>${escapeHtml(d.customerName || '—')}<br><small>${escapeHtml(d.customerPhone || '')}</small></td>
-                    <td>${formatMoney(d.price)}</td>
-                    <td>${formatMoney(d.paidAmount || 0)}</td>
-                    <td class="fin-amount-expense">${formatMoney(d.debtAmount)}</td>
-                    <td><button onclick="markPaid('${d.bookingId}')" class="btn-page-primary" style="font-size:12px;padding:6px 12px;min-height:36px">Сплачено</button></td>
+                    <td data-label="Дата">${formatDate(d.date)}</td>
+                    <td data-label="Бронювання">${escapeHtml(d.label || d.programName || d.bookingId)}</td>
+                    <td data-label="Клієнт"><span>${escapeHtml(d.customerName || '—')}<br><small>${escapeHtml(d.customerPhone || '')}</small></span></td>
+                    <td data-label="Ціна">${formatMoney(d.price)}</td>
+                    <td data-label="Сплачено">${formatMoney(d.paidAmount || 0)}</td>
+                    <td data-label="Борг" class="fin-amount-expense">${formatMoney(d.debtAmount)}</td>
+                    <td class="fin-cell-action"><button onclick="markPaid('${d.bookingId}')" class="btn-page-primary fin-debt-paid">Сплачено</button></td>
                 </tr>`).join('')}</tbody>
             </table></div>`;
         } else {
@@ -3969,7 +4071,7 @@ window.markPaid = async function(bookingId) {
         showNotification('Оплату зараховано');
         loadDebts();
     } catch (err) {
-        showNotification('Помилка оплати: ' + err.message, 'error');
+        showNotification(financeErrorText(err, 'Не вдалося зарахувати оплату. Оновіть список боргів, перш ніж повторювати.'), 'error');
     }
 };
 
@@ -4006,9 +4108,9 @@ async function loadAdvancedDashboard() {
 
         // Debt alert
         if (data.debt && data.debt.total_debt > 0) {
-            html += `<div class="fin-stat-card" style="border-left:4px solid #EF4444;margin-bottom:16px;text-align:left;padding:12px 16px">
-                <span style="color:#EF4444;font-weight:800">Борги:</span> ${formatMoney(data.debt.total_debt)} (${data.debt.count} бронювань)
-                <button onclick="switchTab('debts')" style="float:right;padding:4px 12px;background:#EF4444;color:white;border:none;border-radius:6px;cursor:pointer;font-size:12px;font-family:inherit">Переглянути</button>
+            html += `<div class="fin-stat-card fin-debt-alert">
+                <span><strong>Борги:</strong> ${formatMoney(data.debt.total_debt)} (${data.debt.count} бронювань)</span>
+                <button type="button" class="btn-page-secondary" onclick="switchTab('debts')">Переглянути</button>
             </div>`;
         }
 
@@ -4024,7 +4126,7 @@ async function loadAdvancedDashboard() {
                             <div class="fin-bar income" style="height:${incH}px" title="Дохід: ${formatMoney(r.income)}"></div>
                             <div class="fin-bar expense" style="height:${expH}px" title="Витрати: ${formatMoney(r.expense)}"></div>
                         </div>
-                        <div class="fin-bar-label">${r.month.substring(5)}</div>
+                        <div class="fin-bar-label">${formatMonthShort(r.month)}</div>
                     </div>`;
                 }).join('')}</div></div>`;
         }
@@ -4032,11 +4134,11 @@ async function loadAdvancedDashboard() {
         // Cash flow
         if (data.cashFlow && data.cashFlow.length > 0) {
             const maxFlow = Math.max(...data.cashFlow.map(r => Math.max(r.inflow, r.outflow)), 1);
-            html += `<div class="fin-chart"><h4>Cash Flow (8 тижнів)</h4>
+            html += `<div class="fin-chart"><h4>Рух коштів (8 тижнів)</h4>
                 <div class="fin-bar-chart">${data.cashFlow.map(r => {
                     const inH = Math.max((r.inflow / maxFlow) * 140, 2);
                     const outH = Math.max((r.outflow / maxFlow) * 140, 2);
-                    const weekLabel = r.week ? new Date(r.week).toLocaleDateString('uk-UA', {day:'numeric',month:'short'}) : '';
+                    const weekLabel = r.week ? new Date(r.week).toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit' }) : '';
                     return `<div class="fin-bar-group">
                         <div class="fin-bar-pair">
                             <div class="fin-bar income" style="height:${inH}px" title="Надходження: ${formatMoney(r.inflow)}"></div>
@@ -4394,98 +4496,5 @@ async function toggleAccount(id, active) {
     } finally {
         pendingAccountChanges.delete(pendingKey);
         if (scope === financeActorBusinessKey() && financeAccounts.length) renderFinanceAccounts();
-    }
-}
-
-// ==========================================
-// PERSONAL ACCOUNTS (v37.9)
-// ==========================================
-
-async function loadPersonalAccounts() {
-    const container = document.getElementById('personalAccountsList');
-    if (!container) return;
-
-    const tgId = AppState.currentUser?.telegram_chat_id;
-    if (!tgId) {
-        container.innerHTML = '<p style="opacity:.5;font-size:13px;grid-column:1/-1">Прив\'яжіть Telegram у профілі щоб бачити особисті рахунки</p>';
-        return;
-    }
-
-    container.innerHTML = '<p style="opacity:.5;font-size:13px;grid-column:1/-1">Завантаження...</p>';
-
-    try {
-        const data = await apiRequest('GET', `/api/personal-accounts/my?telegram_id=${encodeURIComponent(tgId)}`);
-        const accounts = data.accounts || [];
-
-        if (!accounts.length) {
-            container.innerHTML = '<p style="opacity:.5;font-size:13px;grid-column:1/-1">Ще немає особистих рахунків.<br>Створи через бота: /new_account Назва</p>';
-            return;
-        }
-
-        container.innerHTML = accounts.map(a => `
-            <div class="fin-personal-card" onclick="loadPersonalTx(${a.id}, '${escapeHtml(a.name)}')">
-                <div style="font-size:28px;margin-bottom:8px">${escapeHtml(a.emoji || '💳')}</div>
-                <div style="font-weight:700;font-size:14px">${escapeHtml(a.name)}</div>
-                <div style="font-size:11px;color:var(--gray-400);margin-top:4px">
-                    ${a.role === 'owner' ? '🔑 Власний' : '👥 Спільний доступ'}
-                </div>
-            </div>
-        `).join('');
-    } catch (e) {
-        console.error('loadPersonalAccounts error:', e);
-        container.innerHTML = '<p style="opacity:.5;font-size:13px;grid-column:1/-1">Помилка завантаження</p>';
-    }
-}
-
-async function loadPersonalTx(accountId, name) {
-    const section = document.getElementById('personalTxSection');
-    const titleEl = document.getElementById('personalTxTitle');
-    const listEl  = document.getElementById('personalTxList');
-    if (!section || !titleEl || !listEl) return;
-
-    section.style.display = 'block';
-    titleEl.textContent = `📋 ${name}`;
-    listEl.innerHTML = '<p style="opacity:.5;font-size:13px">Завантаження...</p>';
-
-    try {
-        const data = await apiRequest('GET', `/api/personal-accounts/${accountId}/transactions`);
-        const transactions = data.transactions || [];
-
-        if (!transactions.length) {
-            listEl.innerHTML = '<p style="opacity:.5;font-size:13px">Транзакцій ще немає</p>';
-            return;
-        }
-
-        const inc = transactions.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-        const exp = transactions.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
-
-        listEl.innerHTML = `
-            <div style="display:flex;gap:12px;margin-bottom:12px;flex-wrap:wrap">
-                <div style="padding:8px 16px;background:#D1FAE5;border-radius:8px;font-size:13px">
-                    💰 Дохід: <b>${inc.toLocaleString('uk-UA')} ₴</b>
-                </div>
-                <div style="padding:8px 16px;background:#FEE2E2;border-radius:8px;font-size:13px">
-                    💸 Витрати: <b>${exp.toLocaleString('uk-UA')} ₴</b>
-                </div>
-            </div>
-            <div class="fin-table-wrap">
-            <table class="fin-table">
-                <thead><tr>
-                    <th>Дата</th><th>Тип</th><th>Сума</th><th>Опис</th><th>Категорія</th>
-                </tr></thead>
-                <tbody>
-                ${transactions.map(t => `<tr>
-                    <td>${new Date(t.date).toLocaleDateString('uk-UA')}</td>
-                    <td>${t.type === 'income' ? '💰 Дохід' : '💸 Витрата'}</td>
-                    <td><b>${t.amount.toLocaleString('uk-UA')} ₴</b></td>
-                    <td>${escapeHtml(t.description || '—')}</td>
-                    <td>${escapeHtml(t.category || '—')}</td>
-                </tr>`).join('')}
-                </tbody>
-            </table>
-            </div>`;
-    } catch (e) {
-        console.error('loadPersonalTx error:', e);
-        listEl.innerHTML = '<p style="opacity:.5;font-size:13px">Помилка завантаження</p>';
     }
 }

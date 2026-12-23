@@ -773,13 +773,6 @@ function initProductBusinessContext(user) {
     }) || normalizeProductBusinessContext(activeBusinessContext);
 }
 
-async function setProductBusinessContext(context) {
-    if (window.CrmBusinessContext?.switchTo) {
-        return window.CrmBusinessContext.switchTo(context, { user: AppState.currentUser, updateUrl: true });
-    }
-    return applyProductBusinessContext(context);
-}
-
 async function applyProductBusinessContext(context) {
     if (productFormNeedsDiscard() && !(await closeProductForm())) return activeBusinessContext;
     const nextContext = normalizeProductBusinessContext(context);

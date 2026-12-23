@@ -67,7 +67,6 @@ test('products frontend wires document linkage and catalog entry points', () => 
     assert.match(pageJs, /renderKitchenSubtabs/);
     assert.match(pageJs, /initProductBusinessContext/);
     assert.match(pageJs, /applyProductBusinessContext/);
-    assert.match(pageJs, /setProductBusinessContext/);
     assert.match(pageJs, /PRODUCT_CATEGORY_HASH_TO_ID/);
     assert.match(pageJs, /readInitialCategory/);
     assert.match(pageJs, /'#animation': 'animation'/);

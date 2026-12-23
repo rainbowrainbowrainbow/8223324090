@@ -149,6 +149,51 @@ test('the alert bell polls in the CRM and stays silent in the chat app', (t) => 
     }
 });
 
+test('the alert bell follows CRM mode of the chat app', (t) => {
+    const runtime = sidebarRuntime(t, true);
+    const { window } = runtime;
+    window.CrmChatApp = { active: true, crmMode: false };
+    const setMode = (crmMode) => {
+        window.CrmChatApp.crmMode = crmMode;
+        window.dispatchEvent(new window.CustomEvent('crm:chat-app-mode', { detail: { crmMode } }));
+    };
+    const loads = () => runtime.requests.filter((url) => url === '/api/dashboard/alerts').length;
+    runtime.run('js/alerts.js');
+    runtime.eval('startAlertRuntime()');
+    assert.equal(loads(), 0);
+    setMode(true);
+    assert.equal(loads(), 1, 'the bell loads as soon as CRM mode is on');
+    assert.equal(runtime.intervals.length, 1);
+    runtime.eval('_openAlertsPanel()');
+    setMode(false);
+    assert.equal(window.document.getElementById('alertsPanel').classList.contains('open'), false);
+    const before = loads();
+    window.dispatchEvent(new window.Event('online'));
+    window.dispatchEvent(new window.CustomEvent('ws:alert', { detail: {} }));
+    assert.equal(loads(), before, 'no requests for a hidden bell');
+    setMode(true);
+    assert.equal(runtime.intervals.length, 1, 'switching back does not add a second timer');
+});
+
+test('"Налаштування чату" follows CRM mode and keeps the page access rule', (t) => {
+    for (const [app, allowed, shown] of [
+        [undefined, true, true], [undefined, false, false],
+        [{ active: true, crmMode: false }, true, false],
+        [{ active: true, crmMode: true }, true, true], [{ active: true, crmMode: true }, false, false]
+    ]) {
+        const runtime = sidebarRuntime(t, false);
+        const { window } = runtime;
+        window.CrmChatApp = app;
+        window.canAccessPage = (page) => page === '/chat-settings' && allowed;
+        window.SoundEngine = { getPrefs: () => ({ groups: {}, volumes: {}, kinds: {} }) };
+        runtime.run('js/sound-settings-ui.js');
+        const host = window.document.body.appendChild(window.document.createElement('div'));
+        window.SoundSettingsUI.mount(host);
+        assert.ok(host.children.length, 'the settings are drawn');
+        assert.equal(Boolean(host.querySelector('a[href="/chat-settings"]')), shown, JSON.stringify([app, allowed]));
+    }
+});
+
 /** Stand-in for js/mobile-navigation.js: the button appears only after the server allows CRM mode. */
 function addCrmButton(window) {
     const button = window.document.createElement('button');

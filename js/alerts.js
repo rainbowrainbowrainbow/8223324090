@@ -570,17 +570,21 @@ document.addEventListener('keydown', event => {
     if (event.key === 'Escape') _closeAlertsPanel();
 });
 
+// Genix Чат has no alert bell outside CRM mode, so it must not poll for one.
+function _isAlertBellAbsent() {
+    return window.CrmChatApp?.active === true && window.CrmChatApp.crmMode !== true;
+}
+
 function startAlertRuntime() {
     if (_alertRuntimeStarted) return false;
-    // Genix Чат has no alert bell, so it must not poll for one.
-    if (window.CrmChatApp?.active) return false;
+    if (_isAlertBellAbsent()) return false;
     if (typeof window.isAuthenticatedRuntimeReady !== 'function' || !window.isAuthenticatedRuntimeReady()) return false;
 
     _alertRuntimeStarted = true;
     _ensureAlertElements();
     void loadAlertBell({ initial: true });
     const refreshVisibleAlerts = () => {
-        if (document.hidden) return;
+        if (document.hidden || _isAlertBellAbsent()) return;
         if (document.getElementById('alertsPanel')?.classList.contains('open')) void _renderPanel();
         else void loadAlertBell();
     };
@@ -593,7 +597,7 @@ function startAlertRuntime() {
         window.removeEventListener('online', refreshVisibleAlerts);
     });
     window.addEventListener('ws:alert', (e) => {
-        if (document.hidden) return;
+        if (document.hidden || _isAlertBellAbsent()) return;
         const { payload } = e.detail || {};
         // Empty broadcasts carry no business data; refresh through the scoped HTTP API.
         if (payload?.alerts?.length) {
@@ -620,6 +624,10 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 window.addEventListener('crm:authenticated-runtime-ready', startAlertRuntime);
+window.addEventListener('crm:chat-app-mode', () => {
+    if (_isAlertBellAbsent()) _closeAlertsPanel();
+    else if (!startAlertRuntime() && _alertRuntimeStarted) void loadAlertBell();
+});
 window.addEventListener('crmBusinessScopeChanged', () => {
     _alertScopeVersion++;
     _controlCompletionUnread = 0;

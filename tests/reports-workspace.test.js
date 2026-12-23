@@ -55,6 +55,9 @@ async function setupReportsDom(setupOptions = {}) {
         if (target.startsWith('/api/reports/templates')) {
             return jsonResponse({ success: true, templates: setupOptions.backendTemplates || [], canManage: true });
         }
+        if ((setupOptions.failingPaths || []).some(prefix => target.startsWith(prefix))) {
+            return jsonResponse({ error: 'Synthetic server failure' }, 500);
+        }
         if (target.startsWith('/api/reports/drafts')) return jsonResponse({ success: true, drafts: [] });
         if (target.startsWith('/api/staff?active=true')) {
             if (setupOptions.staffApiFails) return jsonResponse({ success: false, error: 'staff_unavailable' }, 503);
@@ -913,4 +916,12 @@ test('standard park report totals dar subtotal and locks after close', async () 
     assert.equal(document.getElementById('reportTemplateCloseBtn').disabled, true);
     assert.equal(document.getElementById('reportTemplateExportCsvBtn').disabled, false);
     assert.equal(document.querySelector('.rpt-sheet-input').disabled, true);
+});
+
+test('a failed load of on-duty people and drafts is shown as an error, not as an empty list', async () => {
+    const { window } = await setupReportsDom({ failingPaths: ['/api/reports/accountants', '/api/reports/drafts'] });
+    const text = id => window.document.getElementById(id).textContent;
+    await waitFor(() => /Не вдалося/.test(text('onDutyList')) && /Не вдалося/.test(text('reportDraftList')), 'load errors');
+    assert.equal(text('onDutyList'), 'Не вдалося завантажити, хто на зміні');
+    assert.equal(text('reportDraftList'), 'Не вдалося завантажити чернетки');
 });

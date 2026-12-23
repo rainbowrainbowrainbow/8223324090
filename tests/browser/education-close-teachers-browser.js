@@ -598,7 +598,7 @@ async function closeChecks(){
         await page.locator('#editCloseTop').click();await page.locator('#staffEditModal').waitFor({state:'hidden'});
         // Leave the HR surface through its visible timeline launcher before changing timeline business.
         await waitTeacherRuntimeReads(page);
-        await page.locator('[data-sidebar-timeline-mode="animators"]').filter({visible:true}).first().click();
+        await page.locator('#sidebarNav a.sbn-row').filter({hasText:'Таймлайн',visible:true}).first().click();
         await page.waitForURL(url=>url.pathname==='/',{waitUntil:'domcontentloaded'});
         await page.locator('#mainApp').waitFor({state:'visible'});
         await waitTeacherRuntimeReads(page);

@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { waitForStableLayout } = require('../helpers/browser-smoke-sync');
+const { setTheme: switchTheme } = require('../helpers/sidebar-shell');
 
 const VIEWPORTS = [[1366,768],[1024,600],[390,844],[320,640],[390,420]];
 const LONG_DRAFT = [
@@ -40,7 +41,7 @@ async function waitForVisualReady(page) {
 async function setTheme(page, theme) {
   const wantsDark = theme === 'dark';
   const isDark = await page.evaluate(() => document.body.classList.contains('dark-mode'));
-  if (isDark !== wantsDark) await page.locator('.header-theme-toggle').click();
+  if (isDark !== wantsDark) await switchTheme(page, theme);
   await page.waitForFunction(expected => document.body.classList.contains('dark-mode') === expected, wantsDark);
   await waitForVisualReady(page);
 }

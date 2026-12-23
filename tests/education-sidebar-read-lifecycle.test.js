@@ -131,7 +131,6 @@ test('sidebar refreshes timeline counts once for each turn of authenticated busi
         queueMicrotask,
         initUserCard() {},
         _ensureSidebarBusinessProfile() {},
-        _loadSidebarIdentityMeta() {},
         _notifyGlobalTaskTimerShellChanged() {},
         _refreshSidebarOperationalWidgets() {},
         _refreshSidebarTimelineSummary: options => refreshes.push({ ...options, scope }),

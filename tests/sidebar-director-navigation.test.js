@@ -112,6 +112,18 @@ test('mobile menu changes once per button activation and never on pointer releas
     assert.equal(document.body.classList.contains('sidebar-mobile-open'), false);
 });
 
+test('alerts opened from the phone menu close the menu first, so the panel is not left under it', t => {
+    const { window, document } = renderSidebar(t, 'creator', { withShell: true, mobile: true });
+    window.eval('Sidebar.initToggle();');
+    let menuOpenWhenPanelOpened = null;
+    window.toggleAlertsPanel = () => { menuOpenWhenPanelOpened = document.body.classList.contains('sidebar-mobile-open'); };
+    document.getElementById('sidebarToggle').click();
+    assert.equal(document.body.classList.contains('sidebar-mobile-open'), true);
+    document.getElementById('focusChipAlerts').click();
+    assert.equal(menuOpenWhenPanelOpened, false);
+    assert.equal(document.getElementById('sidebarNav').classList.contains('open'), false);
+});
+
 test('HR Today attendance can be saved as a favorite and follows the existing tab access', t => {
     const href = '/hr#today';
     const addSelector = `#sidebarAddFavorite [data-sidebar-add-href="${href}"]`;

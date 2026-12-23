@@ -52,10 +52,10 @@ function sidebarFor(t, role, scope) {
 test('task manager signal matches the permissions the My Day composer uses', t => {
     const { window } = sidebarFor(t, 'director', 'manager');
     const isManager = window.CrmTaskEntry.isManagerPermissions;
-    for (const role of ['director', 'senior_manager', 'manager', 'hr', 'senior_instructor']) {
+    for (const role of ['director', 'senior_manager', 'manager', 'hr', 'senior_instructor', 'accountant']) {
         assert.equal(isManager(getPermissions({ role })), true, role);
     }
-    for (const role of ['instructor', 'security', 'admin', 'accountant']) {
+    for (const role of ['instructor', 'security', 'admin']) {
         assert.equal(isManager(getPermissions({ role })), false, role);
     }
     assert.equal(isManager(null), false);

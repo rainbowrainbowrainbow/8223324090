@@ -3312,6 +3312,8 @@ const Sidebar = (() => {
         }
         if (typeof _ensureAlertElements === 'function') _ensureAlertElements();
         if (typeof toggleAlertsPanel === 'function') {
+            // stopPropagation above keeps the column from closing itself, and an open phone menu covers the panel.
+            if (document.body.classList.contains('sidebar-mobile-open')) _state.setMobileMenuOpen?.(false, _state.mobileMenuOpener);
             toggleAlertsPanel(event);
             return;
         }

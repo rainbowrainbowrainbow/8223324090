@@ -344,8 +344,9 @@ async function checkStatus(page, device, requests) {
     await assertVisible(page, '#chatStatusPicker', `${device.name} status menu`);
     await shot(page, `${device.name}-status-menu`);
     await check(`${device.name} status is set from the avatar`, async () => {
+        await page.click('[data-status-for="60"]');
         await page.click('#chatStatusPicker .chat-status-option:nth-child(2)');
-        await page.waitForFunction(() => document.getElementById('chatMyStatus').textContent === 'Перерва');
+        await page.waitForFunction(() => document.getElementById('chatMyStatus').textContent.startsWith('Перерва · до '));
         assert.equal(JSON.parse(requests.filter(r => r.method === 'PATCH').at(-1).body).status, 'Перерва');
         await waitFocus(page, 'chatStatusBtn');
     });

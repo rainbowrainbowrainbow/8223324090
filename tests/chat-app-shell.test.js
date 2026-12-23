@@ -149,6 +149,51 @@ test('the alert bell polls in the CRM and stays silent in the chat app', (t) => 
     }
 });
 
+test('the alert bell follows CRM mode of the chat app', (t) => {
+    const runtime = sidebarRuntime(t, true);
+    const { window } = runtime;
+    window.CrmChatApp = { active: true, crmMode: false };
+    const setMode = (crmMode) => {
+        window.CrmChatApp.crmMode = crmMode;
+        window.dispatchEvent(new window.CustomEvent('crm:chat-app-mode', { detail: { crmMode } }));
+    };
+    const loads = () => runtime.requests.filter((url) => url === '/api/dashboard/alerts').length;
+    runtime.run('js/alerts.js');
+    runtime.eval('startAlertRuntime()');
+    assert.equal(loads(), 0);
+    setMode(true);
+    assert.equal(loads(), 1, 'the bell loads as soon as CRM mode is on');
+    assert.equal(runtime.intervals.length, 1);
+    runtime.eval('_openAlertsPanel()');
+    setMode(false);
+    assert.equal(window.document.getElementById('alertsPanel').classList.contains('open'), false);
+    const before = loads();
+    window.dispatchEvent(new window.Event('online'));
+    window.dispatchEvent(new window.CustomEvent('ws:alert', { detail: {} }));
+    assert.equal(loads(), before, 'no requests for a hidden bell');
+    setMode(true);
+    assert.equal(runtime.intervals.length, 1, 'switching back does not add a second timer');
+});
+
+test('"Налаштування чату" follows CRM mode and keeps the page access rule', (t) => {
+    for (const [app, allowed, shown] of [
+        [undefined, true, true], [undefined, false, false],
+        [{ active: true, crmMode: false }, true, false],
+        [{ active: true, crmMode: true }, true, true], [{ active: true, crmMode: true }, false, false]
+    ]) {
+        const runtime = sidebarRuntime(t, false);
+        const { window } = runtime;
+        window.CrmChatApp = app;
+        window.canAccessPage = (page) => page === '/chat-settings' && allowed;
+        window.SoundEngine = { getPrefs: () => ({ groups: {}, volumes: {}, kinds: {} }) };
+        runtime.run('js/sound-settings-ui.js');
+        const host = window.document.body.appendChild(window.document.createElement('div'));
+        window.SoundSettingsUI.mount(host);
+        assert.ok(host.children.length, 'the settings are drawn');
+        assert.equal(Boolean(host.querySelector('a[href="/chat-settings"]')), shown, JSON.stringify([app, allowed]));
+    }
+});
+
 /** Stand-in for js/mobile-navigation.js: the button appears only after the server allows CRM mode. */
 function addCrmButton(window) {
     const button = window.document.createElement('button');
@@ -235,4 +280,65 @@ test('the simplified app shows only My Day; its CRM mode shows the same sections
         assert.equal(visible(true, true, tab, null), 'myday', `CRM mode gives no ${tab} without an employee record`);
         assert.equal(visible(false, undefined, tab, null), 'myday');
     }
+});
+
+test('My Day without the profile summary keeps the sections in the CRM and a way to try again', () => {
+    const source = read('js/profile-page.js');
+    const cut = (name) => source.match(new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`))[0];
+    const draw = (active, crmMode) => {
+        const main = { innerHTML: '' };
+        vm.runInNewContext(`${cut('isChatAppWindow')}\n${cut('renderProfile')}\nrenderProfile()`, {
+            CrmChatApp: { active, crmMode }, AppState: { currentUser: { id: 1 } }, currentUserId: 1,
+            isOwnProfile: true, activeTab: 'myday', profileData: null, document: { getElementById: () => main },
+            renderTabContent: () => 'MYDAY', renderProfileSecondaryTabs: () => 'SECTIONS', attachProfileListeners() {}
+        });
+        return main.innerHTML;
+    };
+    for (const html of [draw(false, undefined), draw(true, true)]) {
+        assert.match(html, /Профіль не завантажився[\s\S]*Спробувати знову[\s\S]*SECTIONS[\s\S]*MYDAY/);
+        assert.doesNotMatch(html, /profile-chat-app-sounds/);
+    }
+    assert.doesNotMatch(draw(true, false), /SECTIONS|не завантажився/, 'the simplified app stays as it was');
+});
+
+test('chat settings that did not load are never saved over the real ones', async (t) => {
+    const dom = new JSDOM(read('chat-settings.html').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').replace(/<link\b[^>]*>/g, ''), {
+        url: 'https://eventgenix.test/chat-settings', runScripts: 'outside-only'
+    });
+    t.after(() => dom.window.close());
+    const { window } = dom;
+    const doc = window.document;
+    const sent = [];
+    let healthy = false;
+    window.console.error = () => {};
+    window.AppState = { currentUser: { id: 1 } };
+    window.resolveCapability = () => ({ allowed: true });
+    window.localStorage.setItem('pzp_token', 'test');
+    window.fetch = async (url, init = {}) => {
+        sent.push(`${init.method || 'GET'} ${url}`);
+        const ok = healthy;
+        return { ok, status: ok ? 200 : 500, json: async () => ({}), text: async () => '{}' };
+    };
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+    window.eval(read('js/chat-settings-page.js'));
+    await settle();
+    const controls = () => [...doc.querySelectorAll('.chat-settings-grid input, .chat-settings-grid select, .chat-settings-grid button')];
+    assert.ok(controls().length > 3);
+    assert.ok(controls().every((control) => control.disabled));
+    assert.match(doc.getElementById('chatSettingsAlert').textContent, /Не вдалося завантажити/);
+
+    // Even an event that reaches a locked control saves nothing.
+    controls().forEach((control) => {
+        control.disabled = false;
+        control.dispatchEvent(new window.Event('change', { bubbles: true }));
+        control.click();
+    });
+    doc.querySelectorAll('form').forEach((form) => form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })));
+    await settle();
+    assert.deepEqual(sent.filter((line) => !line.startsWith('GET')), []);
+
+    healthy = true;
+    doc.getElementById('chatSettingsAlert').querySelector('button')?.click();
+    await settle();
+    assert.ok(controls().some((control) => !control.disabled), 'a good answer unlocks the form');
 });

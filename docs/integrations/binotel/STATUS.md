@@ -1,5 +1,21 @@
 # Binotel integration status
 
+## Implemented on 2026-12-23 (this section wins over older text below)
+
+- `services/binotel-client.js` calls the Binotel REST API: period journal, one internal number,
+  one external number, missed calls, calls in progress, recording link and a key check.
+- `services/binotel-journal.js` serves the journal, the live tab and recordings through the
+  existing authenticated Omni routes. A recording link is requested on click, is never stored
+  and expires after 15 minutes.
+- `services/omni-normalizer.js` writes one inbox entry per finished incoming call and no longer
+  swaps the incoming and outgoing directions.
+- The REST contract comes from public third-party clients, not from Binotel. Nothing has been
+  called with a real account. The first run with real keys is the acceptance test.
+- The API offers no queue method, so the queues tab is replaced with an explanation.
+- Open: `POST /api/omni/webhook/binotel` still requires `x-webhook-secret`. No source shows Binotel
+  sending it, so real webhook events would get 403. Changing that guard needs owner approval.
+  The journal does not depend on the webhook.
+
 ## TEL page delivery — 2026-09-21
 
 - Production base: `151c432c032f9d156830bc29708e74d7dbf07082` (`origin/codex/eventgenix-production`) before the feature candidate.

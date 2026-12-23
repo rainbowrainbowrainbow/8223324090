@@ -22,11 +22,11 @@ const SMS_PROVIDER_DEFINITIONS = Object.freeze({
       webhookSecret: 'SMS_WEBHOOK_SECRET',
     },
     fields: [
-      { name: 'token', label: 'TurboSMS token', type: 'secret', required: true, placeholder: 'API token', hint: 'Token from TurboSMS API settings. CRM does not send a paid test SMS automatically.' },
-      { name: 'sender', label: 'TurboSMS sender / alpha name', type: 'text', required: true, placeholder: 'EventGenix', hint: 'Approved sender name configured in TurboSMS.' },
-      { name: 'webhookSecret', label: 'Webhook secret', type: 'secret', required: false, placeholder: 'optional shared secret', hint: 'Optional protection for delivery/inbound SMS callbacks.' },
+      { name: 'token', label: 'Токен TurboSMS', type: 'secret', required: true, placeholder: 'токен API', hint: 'Кабінет TurboSMS → API. Платну тестову СМС CRM сама не надсилає.' },
+      { name: 'sender', label: 'Імʼя відправника (альфа-імʼя)', type: 'text', required: true, placeholder: 'EventGenix', hint: 'Імʼя, яке TurboSMS уже погодив у кабінеті.' },
+      { name: 'webhookSecret', label: 'Секрет webhook', type: 'secret', required: false, placeholder: 'довгий випадковий рядок', hint: 'Не обовʼязково. Потрібен лише для звітів про доставку і вхідних СМС.' },
     ],
-    webhookNote: 'TurboSMS delivery reports can use the shared SMS webhook URL with X-Webhook-Secret when configured.',
+    webhookNote: 'Відправка працює без webhook. Адреса webhook потрібна лише для звітів про доставку.',
   },
   flysms: {
     provider: 'flysms',
@@ -40,12 +40,12 @@ const SMS_PROVIDER_DEFINITIONS = Object.freeze({
       apiUrl: ['FLYSMS_API_URL', 'SMS_FLY_API_URL'],
     },
     fields: [
-      { name: 'apiKey', label: 'FlySMS API key', type: 'secret', required: true, placeholder: 'API key from SMS-fly cabinet', hint: 'API key generated in the SMS-fly / FlySMS cabinet.' },
-      { name: 'sender', label: 'FlySMS sender / source', type: 'text', required: true, placeholder: 'EventGenix', hint: 'Approved SMS source name for FlySMS.' },
-      { name: 'webhookSecret', label: 'Webhook secret', type: 'secret', required: false, placeholder: 'optional shared secret', hint: 'Optional protection for SMS delivery/inbound callbacks.' },
-      { name: 'apiUrl', label: 'FlySMS API URL', type: 'url', required: false, placeholder: FLYSMS_DEFAULT_API_URL, hint: 'Leave empty to use the standard FlySMS REST endpoint.' },
+      { name: 'apiKey', label: 'Ключ API FlySMS (SMS-fly)', type: 'secret', required: true, placeholder: 'ключ з кабінету SMS-fly', hint: 'Кабінет SMS-fly → налаштування API.' },
+      { name: 'sender', label: 'Імʼя відправника (альфа-імʼя)', type: 'text', required: true, placeholder: 'EventGenix', hint: 'Імʼя, яке SMS-fly уже погодив у кабінеті.' },
+      { name: 'webhookSecret', label: 'Секрет webhook', type: 'secret', required: false, placeholder: 'довгий випадковий рядок', hint: 'Не обовʼязково. Потрібен лише для звітів про доставку і вхідних СМС.' },
+      { name: 'apiUrl', label: 'Адреса API', type: 'url', required: false, placeholder: FLYSMS_DEFAULT_API_URL, hint: 'Залиште порожнім: CRM візьме стандартну адресу SMS-fly.' },
     ],
-    webhookNote: 'FlySMS uses the same CRM SMS webhook URL for delivery callbacks when configured in provider cabinet.',
+    webhookNote: 'Відправка працює без webhook. Адреса webhook потрібна лише для звітів про доставку.',
   },
 });
 
@@ -110,20 +110,20 @@ function validateSmsRuntime(runtime = {}) {
 
 function validateTurboSms(runtime = {}) {
   const errors = [];
-  if (!runtime.token || String(runtime.token).length < 12) errors.push('TurboSMS token is required.');
-  if (!runtime.sender || String(runtime.sender).length < 2) errors.push('TurboSMS sender is required.');
+  if (!runtime.token || String(runtime.token).length < 12) errors.push('Вкажіть токен TurboSMS.');
+  if (!runtime.sender || String(runtime.sender).length < 2) errors.push('Вкажіть імʼя відправника TurboSMS.');
   return errors;
 }
 
 function validateFlySms(runtime = {}) {
   const errors = [];
-  if (!runtime.apiKey || String(runtime.apiKey).length < 12) errors.push('FlySMS API key is required.');
-  if (!runtime.sender || String(runtime.sender).length < 2) errors.push('FlySMS sender/source is required.');
-  if (runtime.apiUrl && !/^https:\/\//i.test(String(runtime.apiUrl))) errors.push('FlySMS API URL must be HTTPS.');
+  if (!runtime.apiKey || String(runtime.apiKey).length < 12) errors.push('Вкажіть ключ API SMS-fly.');
+  if (!runtime.sender || String(runtime.sender).length < 2) errors.push('Вкажіть імʼя відправника SMS-fly.');
+  if (runtime.apiUrl && !/^https:\/\//i.test(String(runtime.apiUrl))) errors.push('Адреса API SMS-fly має починатися з https://.');
   return errors;
 }
 
-async function verifySmsRuntime(runtime = {}) {
+async function verifySmsRuntime(runtime = {}, { smsTransport = httpsJsonRequest } = {}) {
   const provider = normalizeSmsProvider(runtime.provider) || defaultSmsProvider();
   const providerDef = getSmsProviderDefinition(provider);
   const errors = validateSmsRuntime({ ...runtime, provider });
@@ -135,12 +135,57 @@ async function verifySmsRuntime(runtime = {}) {
       displayName: providerDef?.label || 'SMS',
     };
   }
+  const displayName = runtime.sender || providerDef.label;
+  if (provider === 'flysms') return verifyFlySmsKey(runtime, displayName, smsTransport);
   return {
     status: 'partial',
-    message: `${providerDef.label}: поля збережено. Доступ до API, sender, баланс та доставка ще не підтверджені.`,
-    warning: 'Потрібна перевірка в кабінеті провайдера та погоджена тестова SMS.',
-    displayName: runtime.sender || providerDef.label,
+    message: 'Токен TurboSMS збережено, але доступ і доставка ще не підтверджені: покаже перша СМС.',
+    warning: 'Токен і імʼя відправника ще не перевірені. Надішліть одну СМС на свій номер.',
+    displayName,
     details: { provider },
+  };
+}
+
+// Asks for the balance only, so the key is checked without sending a paid SMS.
+async function verifyFlySmsKey(runtime, displayName, transport) {
+  const details = { provider: 'flysms' };
+  let response;
+  try {
+    response = await transport(runtime.apiUrl || FLYSMS_DEFAULT_API_URL, { auth: { key: runtime.apiKey }, action: 'GETBALANCE' });
+  } catch {
+    return {
+      status: 'provider_unreachable',
+      message: 'SMS-fly зараз не відповідає. Дані збережено, СМС не надсилалися.',
+      warning: 'SMS-fly не відповів під час перевірки ключа.',
+      displayName,
+      details,
+    };
+  }
+  if (Number(response?.success) === 1) {
+    return {
+      status: 'success',
+      message: 'SMS-fly прийняв ключ. Імʼя відправника перевіриться під час першої СМС: надішліть її на свій номер.',
+      warning: null,
+      displayName,
+      details: { ...details, sendCapable: true, receiveCapable: false },
+    };
+  }
+  const code = String(response?.error?.code || '');
+  if (/auth|key/i.test(code)) {
+    return {
+      status: 'failed_auth',
+      message: 'SMS-fly не прийняв ключ API. Перевірте його в кабінеті SMS-fly.',
+      warning: 'SMS-fly не приймає ключ API.',
+      displayName,
+      details,
+    };
+  }
+  return {
+    status: 'partial',
+    message: 'SMS-fly відповів, але не підтвердив ключ. СМС не надсилалися.',
+    warning: 'Ключ ще не підтверджено. Надішліть одну СМС на свій номер.',
+    displayName,
+    details,
   };
 }
 
@@ -223,7 +268,7 @@ async function sendTurboSms(runtime = {}, phone, text) {
   // Environment fallback belongs to the scoped account resolver, not transport.
   const token = runtime.token;
   const sender = runtime.sender || 'EventGenix';
-  if (!token) return { success: false, error: 'TurboSMS token is not configured' };
+  if (!token) return { success: false, error: 'Немає токена TurboSMS' };
   if (!phone || !text) return { success: false, error: 'phone and text are required' };
 
   const normalizedPhone = normalizePhone(phone);
@@ -254,7 +299,7 @@ async function sendTurboSms(runtime = {}, phone, text) {
 async function sendFlySms(runtime = {}, phone, text) {
   const apiKey = runtime.apiKey;
   const sender = runtime.sender || 'EventGenix';
-  if (!apiKey) return { success: false, provider: 'flysms', error: 'FlySMS API key is not configured' };
+  if (!apiKey) return { success: false, provider: 'flysms', error: 'Немає ключа API SMS-fly' };
   if (!phone || !text) return { success: false, provider: 'flysms', error: 'phone and text are required' };
 
   const recipient = normalizePhone(phone).replace(/^\+/, '');
@@ -281,7 +326,7 @@ async function sendFlySms(runtime = {}, phone, text) {
   return {
     success: false,
     provider: 'flysms',
-    error: response.error?.description || response.error?.code || 'FlySMS rejected the request',
+    error: response.error?.description || response.error?.code || 'SMS-fly відхилив запит',
   };
 }
 

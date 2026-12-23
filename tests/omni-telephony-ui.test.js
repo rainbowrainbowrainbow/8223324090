@@ -45,20 +45,26 @@ test('telephony UI keeps Omni URL state, renders scoped summary and pages the pr
   const window = harness(t, async url => {
     requests.push(url);
     const request = new URL(url, 'https://fixture.local');
+    if (request.pathname.endsWith('/recording')) return response({ success: true, data: { url: 'https://records.example/77.mp3' } });
     if (request.pathname.endsWith('/summary')) return response({ success: true, completeness: 'complete', data: {
       total: 2, incoming: 1, outgoing: 1, missed: 0, averageWaitingSeconds: 0, averageTalkSeconds: 5,
     } });
     return response({ success: true, freshness: 'fixture', page: { cursor: request.searchParams.get('cursor') ? null : 'page-2' }, data: [{
       direction: 'incoming', status: 'completed', customerPhone: '+380000000000', companyPhone: '100',
       agent: { name: 'Тест', group: 'Група' }, waitingSeconds: 0, talkSeconds: 0, startedAt: '2026-09-20T10:00:00.000Z',
-      recording: { available: true }, customer: { id: '42', name: 'Тестовий клієнт' },
+      recording: { available: true, callRecordId: '77' }, customer: { id: '42', name: 'Тестовий клієнт' },
     }] });
   });
   await flush(); await flush();
   assert.match(window.document.body.textContent, /Тестовий клієнт/);
   assert.match(window.document.body.textContent, /0:00/);
   assert.equal(window.document.querySelector('.omni-telephony-customer-link').getAttribute('href'), '/customers?open=42&businessContext=event_genix');
-  assert.equal(window.document.querySelector('button[title*="server-side recording"]').disabled, true);
+  window.document.querySelector('[data-call-recording="77"]').click();
+  await flush(); await flush();
+  assert.ok(requests.some(value => value.includes('/api/omni/telephony/calls/77/recording')));
+  const recordingLink = window.document.querySelector('a[href="https://records.example/77.mp3"]');
+  assert.ok(recordingLink);
+  assert.match(recordingLink.rel, /noopener/);
   const form = window.document.querySelector('[data-telephony-filters]');
   form.elements.agent.value = 'Олена';
   form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
@@ -107,4 +113,32 @@ test('unconfigured Binotel gives the owner a direct settings action', async t =>
   assert.ok(button);
   button.click();
   assert.equal(settingsOpened, 1);
+});
+
+test('live tab reads current calls and an unknown caller opens the customer search by phone', async t => {
+  const requests = [];
+  const window = harness(t, async url => {
+    requests.push(url);
+    if (url.includes('/summary')) return response({ success: true, completeness: 'complete', data: { total: 0, incoming: 0, outgoing: 0, missed: 0 } });
+    return response({ success: true, data: [{ callId: '5', direction: 'incoming', status: 'ringing', customerPhone: '0670000000', recording: {} }], page: {} });
+  }, 'https://fixture.local/omni?businessContext=event_genix&telView=live');
+  await flush(); await flush();
+  assert.ok(requests.some(value => value.includes('/api/omni/telephony/live')));
+  assert.match(window.document.body.textContent, /0670000000/);
+  assert.equal(window.document.querySelector('[data-call-recording]'), null);
+  assert.equal(window.document.querySelector('[data-telephony-view="queues"]'), null);
+});
+
+test('leaving telephony removes only its own address parameters and coming back keeps the filters', async t => {
+  const window = harness(t, async () => response({ success: true, data: [], page: {} }),
+    'https://fixture.local/omni?businessContext=event_genix&search=inbox&telView=missed&telStartDate=2026-12-01&telEndDate=2026-12-02');
+  await flush(); await flush();
+  const mode = value => window.dispatchEvent(new window.CustomEvent('omni:mode', { detail: { mode: value } }));
+  mode('inbox');
+  assert.equal(window.location.search, '?businessContext=event_genix&search=inbox');
+  mode('telephony');
+  const params = new URLSearchParams(window.location.search);
+  assert.equal(params.get('telView'), 'missed');
+  assert.equal(params.get('telStartDate'), '2026-12-01');
+  await flush(); await flush();
 });

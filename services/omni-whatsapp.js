@@ -442,8 +442,37 @@ async function sendWhatsAppAttachment(to, text, file, options = {}) {
   }
 }
 
+// Webhooks carry a media ID, not a link. Graph exchanges it for a short-lived URL
+// that also needs the access token, so only Meta hosts may receive that request.
+async function downloadWhatsAppMedia(mediaId, options = {}) {
+  const id = String(mediaId || '').trim();
+  if (!/^[\w-]{1,200}$/.test(id)) throw new Error('Невалідний ID вкладення WhatsApp');
+  const maxBytes = options.maxBytes || 10 * 1024 * 1024;
+  const runtime = await resolveOmniRuntimeConfig('whatsapp', { businessContext: omniBusinessContext(options) });
+  if (!runtime.accessToken) throw new Error('Потрібне активне підключення WhatsApp для завантаження');
+  const headers = { Authorization: `Bearer ${runtime.accessToken}` };
+  const info = await graphJson(`https://graph.facebook.com/${graphApiVersion(runtime)}/${encodeURIComponent(id)}`, { headers });
+  const url = new URL(info.url);
+  if (url.protocol !== 'https:' || url.username || url.password || url.port
+      || !/(^|\.)(fbsbx\.com|fbcdn\.net|facebook\.com|whatsapp\.net)$/.test(url.hostname)) {
+    throw new Error('Недозволена адреса вкладення WhatsApp');
+  }
+  if (Number(info.file_size) > maxBytes) throw Object.assign(new Error('Вкладення завелике'), { statusCode: 413 });
+  const response = await fetch(url.href, { headers, signal: AbortSignal.timeout(20000), redirect: 'error' });
+  if (!response.ok) throw new Error('WhatsApp не віддав вкладення');
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.length;
+    if (size > maxBytes) throw Object.assign(new Error('Вкладення завелике'), { statusCode: 413 });
+    chunks.push(Buffer.from(chunk));
+  }
+  return { buffer: Buffer.concat(chunks), mimetype: String(info.mime_type || '').split(';')[0].trim() };
+}
+
 module.exports = {
   sendWhatsApp,
+  downloadWhatsAppMedia,
   sendWhatsAppAttachment,
   sendWhatsAppTemplate,
   fetchApprovedWhatsAppTemplates,

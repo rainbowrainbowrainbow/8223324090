@@ -353,6 +353,7 @@ function customerChildHasEditData(child = {}) {
 function normalizeCustomerChildForEdit(child = {}) {
     const ageSnapshot = child.ageSnapshot ?? child.age_snapshot ?? child.age ?? child.childAge ?? child.child_age ?? '';
     return {
+        ...(Number(child.id) > 0 ? { id: Number(child.id) } : {}),
         name: String(child.name ?? child.childName ?? child.child_name ?? '').trim(),
         birthday: dateInputValue(child.birthday ?? child.birthDate ?? child.birth_date ?? child.childBirthday ?? child.child_birthday),
         ageSnapshot: ageSnapshot === null || ageSnapshot === undefined ? '' : String(ageSnapshot).trim(),
@@ -577,7 +578,7 @@ function customerChildReviewSourceText(source = {}) {
 function normalizeChildrenReviewEditorChildren(children = []) {
     return (Array.isArray(children) ? children : [])
         .map(normalizeCustomerChildForEdit)
-        .filter(child => child.name || child.birthday || child.ageSnapshot || child.note);
+        .filter(customerChildHasEditData);
 }
 
 function renderChildrenReviewEditorRows() {
@@ -714,8 +715,10 @@ function startChildrenReviewEditor(customerId) {
         name: source.name || source.originalText || '',
         birthday: source.birthday || '',
         ageSnapshot: source.ageSnapshot ?? '',
-        note: source.note || ''
-    })).filter(child => child.name || child.birthday || child.ageSnapshot || child.note);
+        note: source.note || '',
+        dietaryTags: source.dietaryTags,
+        dietaryNote: source.dietaryNote
+    })).filter(customerChildHasEditData);
     CrmState.childrenReviewEditor = {
         customerId: item.customerId,
         customerName: item.name,
@@ -1689,6 +1692,22 @@ function applyCustomerSourceCatalog(options = []) {
         + rows.map(option => `<option value="${escapeHtml(option.key)}">${escapeHtml(option.label)}</option>`).join('');
     select.value = current;
     return true;
+}
+
+// A system source (lead, booking, import) is not in the list for new customers,
+// so the edit form adds it for the customer who already has it.
+function setCustomerEditSource(rawSource) {
+    const select = document.getElementById('editSource');
+    if (!select) return;
+    const key = normalizeCustomerSource(rawSource);
+    const value = key === 'unknown' ? '' : key;
+    if (value && !Array.from(select.options).some(option => option.value === value)) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = getCustomerSourceLabel(value);
+        select.appendChild(option);
+    }
+    select.value = value;
 }
 
 // The list filter offers every source a record of this business can carry
@@ -3470,8 +3489,7 @@ function openEditModal(customer, options = {}) {
     ['editName', 'editPhone', 'editSource'].forEach(id => setCustomerEditFieldError(id, ''));
     setCustomerEditingChildren(maysternyaMode ? [] : customerChildrenForEdit(customer || {}));
     renderCustomerEditChildren();
-    const source = normalizeCustomerSource(customer?.source);
-    document.getElementById('editSource').value = source === 'unknown' ? '' : source;
+    setCustomerEditSource(customer?.source);
     refreshCustomerSourceCatalog();
     document.getElementById('editNotes').value = customer?.notes || '';
     setCustomerEditingTags(customer?.tags || []);
@@ -3573,7 +3591,8 @@ async function handleSave() {
         return;
     }
     if (!validateCustomerContacts({ focus: true })) return;
-    const children = isMaysternyaCustomerContext() ? [] : serializedCustomerEditingChildren();
+    const childFieldsShown = !isMaysternyaCustomerContext();
+    const children = childFieldsShown ? serializedCustomerEditingChildren() : [];
     const incompleteChild = children.find(child => !child.name && customerChildHasEditData(child));
     if (incompleteChild) {
         showNotification('Вкажіть імʼя для кожної дитини або очистіть порожній рядок', 'error');
@@ -3597,16 +3616,20 @@ async function handleSave() {
         name,
         phone: document.getElementById('editPhone')?.value.trim() || null,
         instagram: primaryInstagramFromChannels(),
-        childName: firstChild?.name || null,
-        childBirthday: firstChild?.birthday || null,
-        children: children.map(child => ({
-            name: child.name,
-            birthday: child.birthday || null,
-            ageSnapshot: child.ageSnapshot === '' ? null : Number(child.ageSnapshot),
-            note: child.note || null,
-            dietaryTags: child.dietaryTags || [],
-            dietaryNote: child.dietaryNote || null
-        })),
+        // The Maysternya form has no child fields; sending them empty would erase saved children.
+        ...(childFieldsShown ? {
+            childName: firstChild?.name || null,
+            childBirthday: firstChild?.birthday || null,
+            children: children.map(child => ({
+                ...(child.id ? { id: child.id } : {}),
+                name: child.name,
+                birthday: child.birthday || null,
+                ageSnapshot: child.ageSnapshot === '' ? null : Number(child.ageSnapshot),
+                note: child.note || null,
+                dietaryTags: child.dietaryTags || [],
+                dietaryNote: child.dietaryNote || null
+            }))
+        } : {}),
         socialIdentities: serializedCustomerEditingChannels(),
         source: sourceValue,
         notes: document.getElementById('editNotes')?.value.trim() || null,

@@ -226,7 +226,11 @@ function normalizeCustomerChildrenPayload(body = {}) {
         if (childrenProvided) {
             if (!Array.isArray(body.children)) return { error: 'children must be an array' };
             children = body.children
-                .map((child, index) => normalizeChildInput(child, index, { requireName: true }))
+                .map((child, index) => {
+                    const row = normalizeChildInput(child, index, { requireName: true });
+                    // The row id lets an edit update the same record instead of recreating it.
+                    return row && { ...row, id: child.id };
+                })
                 .filter(Boolean);
         }
     } catch (err) {
@@ -236,6 +240,8 @@ function normalizeCustomerChildrenPayload(body = {}) {
         throw err;
     }
 
+    const childFieldsProvided = ['children', 'childName', 'child_name', 'childBirthday', 'child_birthday']
+        .some(field => Object.prototype.hasOwnProperty.call(body, field));
     const canonicalSnapshot = buildLegacyChildSnapshot(children);
     const legacySnapshot = buildLegacyChildSnapshot([], {
         childName: legacyChildName,
@@ -243,6 +249,7 @@ function normalizeCustomerChildrenPayload(body = {}) {
     });
     return {
         childrenProvided,
+        childFieldsProvided,
         children: childrenProvided
             ? children
             : buildCustomerChildrenProjection({
@@ -303,6 +310,7 @@ function normalizeCustomerPayload(body = {}, { businessContext = DEFAULT_BUSINES
         childName: childrenMeta.childNameSnapshot,
         childBirthday: childrenMeta.childBirthdaySnapshot,
         childrenProvided: childrenMeta.childrenProvided,
+        childFieldsProvided: childrenMeta.childFieldsProvided,
         children: childrenMeta.children,
         source: normalizeCustomerSource(body.source),
         notes: cleanText(body.notes),
@@ -316,6 +324,11 @@ function normalizeCustomerPayload(body = {}, { businessContext = DEFAULT_BUSINES
 }
 
 async function saveCustomerChildrenFromCustomerApi(customerId, input, businessContext, sourceAction, client) {
+    // A form without child fields (Maysternya) says nothing about children: keep them.
+    if (!input.childFieldsProvided) {
+        return listCustomerChildren(customerId, businessContext, { client });
+    }
+
     if (input.childrenProvided) {
         return replaceCustomerChildren(
             customerId,
@@ -553,12 +566,16 @@ async function updateCustomerPg(id, input, queryable = pool) {
         parseInt(id),
         input.businessContext || DEFAULT_BUSINESS_CONTEXT
     ];
+    // Without child fields in the request the stored child snapshot stays as it is.
+    const childSql = input.childFieldsProvided
+        ? 'child_name=$4, child_birthday=$5'
+        : 'child_name=COALESCE($4, child_name), child_birthday=COALESCE($5, child_birthday)';
 
     try {
         await ensureCustomerSocialIdentitiesColumn();
         return await queryable.query(
-            `UPDATE customers SET name=$1, phone=$2, instagram=$3, child_name=$4,
-             child_birthday=$5, source=$6, notes=$7, social_identities=$8::jsonb, updated_at=NOW()
+            `UPDATE customers SET name=$1, phone=$2, instagram=$3, ${childSql},
+             source=$6, notes=$7, social_identities=$8::jsonb, updated_at=NOW()
              WHERE id=$9 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $10
                AND archived_at IS NULL RETURNING *`,
             params
@@ -567,8 +584,8 @@ async function updateCustomerPg(id, input, queryable = pool) {
         if (!isCustomerSocialIdentitiesStorageError(err)) throw err;
         log.warn('customers.social_identities unavailable during update; retrying legacy customer update', { error: err.message });
         return queryable.query(
-            `UPDATE customers SET name=$1, phone=$2, instagram=$3, child_name=$4,
-             child_birthday=$5, source=$6, notes=$7, updated_at=NOW()
+            `UPDATE customers SET name=$1, phone=$2, instagram=$3, ${childSql},
+             source=$6, notes=$7, updated_at=NOW()
              WHERE id=$8 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $9
                AND archived_at IS NULL RETURNING *`,
             [...params.slice(0, 7), parseInt(id), input.businessContext || DEFAULT_BUSINESS_CONTEXT]
@@ -1101,29 +1118,7 @@ router.post('/children-review/:customerId/resolve', requireAction('customers.chi
         }
 
         const resolvedSourceIds = sourceResult.rows.map(row => Number(row.id));
-        const supersedePayload = {
-            status: 'superseded',
-            superseded: true,
-            superseded_at: reviewedAt,
-            superseded_by: reviewedBy,
-            reason: 'manual_review_replaced'
-        };
-        await client.query(
-            `UPDATE customer_children
-             SET source_payload = jsonb_set(
-                     source_payload,
-                     '{manual_review}',
-                     COALESCE(source_payload->'manual_review', '{}'::jsonb) || $3::jsonb,
-                     true
-                 ),
-                 updated_at = NOW()
-             WHERE customer_id = $1
-               AND business_context = $2
-               AND source_kind = 'manual_review'
-               AND ${customerChildReviewActiveSql('customer_children')}`,
-            [customerId, businessContext, JSON.stringify(supersedePayload)]
-        );
-
+        // Only the rows shown in this review are replaced; children confirmed earlier stay.
         const sourceReviewPayload = {
             status: 'resolved',
             superseded: true,

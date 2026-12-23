@@ -4378,7 +4378,7 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
 
         // A paid order whose receipt job disappeared must raise one visible incident.
         const stuckIncidents = () => pool.query(
-            `SELECT status, snapshot
+            `SELECT status, details
                FROM fiscal_operational_incidents
               WHERE fiscal_profile_id = $1
                 AND idempotency_key = $2`,

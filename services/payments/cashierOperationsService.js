@@ -1518,7 +1518,7 @@ async function createServiceIn({ user, body = {}, idempotencyKey }) {
             if (!previous
                 || Number(previous.fiscal_profile_id) !== fiscalProfileId
                 || Number(previous.fiscal_register_id) !== fiscalRegisterId
-                || BigInt(previous.amount_minor) !== minor
+                || BigInt(previous.amount_minor) !== BigInt(minor)
                 || (safeJsonObject(previous.request_snapshot).reason || null) !== reason
                 || Number(previous.initiated_by_user_id) !== Number(user?.id)) {
                 throw new CashierOperationsError('service_in_idempotency_conflict', 'Same service-in idempotency key was used with different request data', { status: 409 });

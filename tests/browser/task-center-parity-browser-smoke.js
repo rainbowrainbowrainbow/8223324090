@@ -715,10 +715,10 @@ async function verifyModesAndUrl(page, baseUrl) {
 
 async function verifyLegacyLinks(page, baseUrl) {
     const mappings = [
-        ['?view=today&priority=high', 'team', { queue: 'team', priority: 'high' }],
+        ['?view=today&priority=high', 'team', { queue: 'team', priority: ['high'] }],
         ['?view=my', 'team', { queue: 'team' }],
-        ['?view=done_today', 'team', { queue: 'team', status: 'done' }],
-        ['?view=waiting', 'team', { queue: 'team', status: 'waiting' }],
+        ['?view=done_today', 'team', { queue: 'team', status: ['done'] }],
+        ['?view=waiting', 'team', { queue: 'team', status: ['waiting'] }],
         ['?view=week', 'planning', { queue: 'next' }],
         ['?view=team', 'team'],
         ['?view=board', 'planning'],
@@ -728,8 +728,9 @@ async function verifyLegacyLinks(page, baseUrl) {
     for (const [query, mode, filters = {}] of mappings) {
         await openPage(page, baseUrl, query);
         await waitForMode(page, mode);
+        const state = await page.evaluate(() => JSON.parse(JSON.stringify(taskCenterQueryState)));
         for (const [key, value] of Object.entries(filters)) {
-            assert.equal(new URL(page.url()).searchParams.get(key), value, `${query}: ${key}`);
+            assert.deepEqual(state[key], value, `${query}: ${key}`);
         }
     }
 }

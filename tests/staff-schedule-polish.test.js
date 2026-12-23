@@ -221,3 +221,9 @@ test('a lost answer while clearing a replacement is reported and unlocks the win
     assert.equal(notices[0][1], 'error');
     assert.deepEqual(calls, ['finished']);
 });
+
+test('the schedule page can be installed as the CRM app', () => {
+    const page = fs.readFileSync(path.join(__dirname, '..', 'staff.html'), 'utf8');
+    const head = page.slice(0, page.indexOf('</head>'));
+    assert.equal(head.match(/<link rel="manifest" href="\/manifest\.json">/g)?.length, 1);
+});

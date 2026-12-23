@@ -126,3 +126,84 @@ test('report quality and row actions are labelled in Ukrainian', () => {
     }
     assert.doesNotMatch(reports, /compact \? '(?:Task|Review|OK|Back|Edit|Del)'/);
 });
+
+function rosterInit({ mode, rosterResults }) {
+    const calls = { roster: 0, denied: 0, filters: 0, states: [] };
+    const button = {
+        hidden: true,
+        addEventListener(_type, listener) { this.click = listener; }
+    };
+    const env = {
+        calls, rosterResults, mode,
+        window: { location: { search: '' } },
+        document: { getElementById: id => (id === 'scheduleRangeRetryBtn' ? button : null) },
+        setScheduleRangeLoadState: (state, options) => calls.states.push([state, options?.error])
+    };
+    const init = new Function(...Object.keys(env), `
+        let staffScheduleInitPromise = null, staffScheduleInitialized = false, staffScheduleHostMode;
+        const noop = () => {};
+        const applyStaffScheduleHostMode = noop, hydrateScheduleExpandedGroups = noop, bindStaffMobileSchedule = noop,
+            syncStaffScheduleCapabilities = noop, addPasswordQaAccountLauncher = noop, loadStaffPersonalSchedule = noop,
+            renderStaffPulseSwitcher = noop, parseScheduleDateInput = noop, normalizeScheduleFocusStaffId = noop,
+            scheduleFocusStaffIdFromLocation = noop;
+        const staffScheduleMode = () => mode;
+        const ensureStaffScheduleShell = () => ({});
+        const staffScheduleRequestContext = () => 'same';
+        const hydrateActionPermissions = async () => ({});
+        const fetchHrProfessions = async () => ({ success: true });
+        const fetchStaff = async () => rosterResults[calls.roster++];
+        const clearStaffScheduleAccessState = () => { calls.denied++; };
+        const renderDeptFilter = () => { calls.filters++; };
+        ${extractFunction('showScheduleRosterLoadError')}
+        async ${extractFunction('initStaffSchedulePage')}
+        return initStaffSchedulePage;`)(...Object.values(env));
+    return { calls, button, init: () => init({ user: { id: 1, name: 'Test' } }) };
+}
+
+test('a failed roster load shows an error with a working retry instead of an empty team', async () => {
+    const { calls, button, init } = rosterInit({
+        mode: 'standalone',
+        rosterResults: [{ success: false, status: 500 }, { success: false, status: 403 }]
+    });
+    await init();
+    assert.deepEqual(calls.states.at(-1), ['error', 'Список працівників не отримано.']);
+    assert.equal(calls.filters, 0, 'the empty team is not drawn');
+    assert.equal(button.hidden, false);
+
+    button.click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls.roster, 2, 'retry asks the server again');
+    assert.equal(calls.denied, 1, 'the second answer is handled as usual');
+});
+
+test('inside the HR page a failed roster load reaches the HR error message and can be repeated', async () => {
+    const failure = { success: false, status: 500 };
+    const { calls, init } = rosterInit({ mode: 'hr', rosterResults: [failure, failure] });
+    await assert.rejects(init(), /roster is not available/);
+    await assert.rejects(init(), /roster is not available/);
+    assert.equal(calls.roster, 2);
+    assert.equal(calls.filters, 0);
+});
+
+test('a lost answer while clearing a replacement is reported and unlocks the window', async () => {
+    const notices = [];
+    const calls = [];
+    const clear = new Function('notices', 'calls', `
+        const console = { error() {} };
+        const StaffState = { editingCell: { rangeKey: 'range', staffId: 1, date: '2026-12-23' } };
+        const scheduleRangeDataReady = () => true, scheduleCommittedRangeKey = () => 'range';
+        const getEditingScheduleEntry = () => ({ id: 5 }), isReplacementEntry = () => true;
+        const beginScheduleModalMutation = () => true, finishScheduleModalMutation = () => calls.push('finished');
+        const scheduleStaffById = () => null, scheduleStaffDisplayName = () => 'Test';
+        const scheduleEntrySegmentsForUi = () => [], scheduleShiftDateTimeLabel = () => '';
+        const confirmModal = async () => true, scheduleModalSessionIsCurrent = () => true;
+        const clearScheduleReplacement = async () => { throw new TypeError('Failed to fetch'); };
+        const showNotification = (text, type) => notices.push([text, type]);
+        async ${extractFunction('handleClearReplacement')}
+        return handleClearReplacement;`)(notices, calls);
+    await clear();
+    assert.equal(notices.length, 1);
+    assert.match(notices[0][0], /перевірте, чи скасовано підміну/);
+    assert.equal(notices[0][1], 'error');
+    assert.deepEqual(calls, ['finished']);
+});

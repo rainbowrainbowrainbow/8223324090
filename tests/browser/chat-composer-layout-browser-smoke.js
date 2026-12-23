@@ -247,7 +247,7 @@ async function runViewport(chromium, fixture, device) {
         assert.equal(await page.evaluate(() => document.activeElement.id), 'chatGifBtn', `${label}: ArrowDown moves on`);
         await page.keyboard.press('ArrowUp');
         await page.keyboard.press('ArrowUp');
-        assert.equal(await page.evaluate(() => document.activeElement.id), 'chatScheduleBtn', `${label}: ArrowUp wraps around`);
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'chatPollBtn', `${label}: ArrowUp wraps around`);
         await page.keyboard.press('Escape');
         assert.equal(await page.evaluate(() => document.getElementById('chatPlusMenu').hidden), true, `${label}: Escape closes the menu`);
         assert.equal(await page.evaluate(() => document.activeElement.id), 'chatPlusBtn', `${label}: focus returns to «+»`);

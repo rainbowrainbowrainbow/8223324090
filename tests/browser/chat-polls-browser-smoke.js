@@ -178,6 +178,8 @@ async function shot(page, name) {
 
 // Nothing sticks out of its box sideways, and everything can be hit with a finger.
 async function assertLayout(page, selector, label) {
+    // A dialog that is still zooming in measures smaller than it is.
+    await page.waitForFunction(() => document.getAnimations().every(item => item.playState !== 'running' || item.effect.getTiming().iterations === Infinity));
     const report = await page.evaluate(root => {
         const result = { boxes: 0, outside: [], small: [], pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
         document.querySelectorAll(root).forEach(box => {

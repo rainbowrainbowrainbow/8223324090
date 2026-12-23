@@ -30,7 +30,7 @@
 
 /* On a laptop the page keeps the width it had before: work toolbars there fill one row exactly. */
 @media (min-width: 769px) and (max-width: 1500px) {
-    :root { --eg-claude-sidebar-w: 240px; }
+    :root { --eg-claude-sidebar-w: 232px; }
 }
 
 body.dark-mode {
@@ -1204,6 +1204,13 @@ body.dark-mode .sidebar-nav .sbn-pop {
         border-right: 0;
     }
 
+    /* The schedule and timeline drawers set 88vw by id; the phone menu is full width everywhere. */
+    body #sidebarNav.sidebar-nav.sidebar-nav {
+        width: 100% !important;
+        min-width: 100% !important;
+        max-width: 100% !important;
+    }
+
     .sidebar-nav .sbn-row,
     .sidebar-nav .sbn-search,
     .sidebar-nav .sbn-group-head,
@@ -1350,12 +1357,35 @@ body.dark-mode .sidebar-nav .sbn-pop {
         transition-delay: 0s;
     }
 
+    /* The schedule filters open as a bottom sheet. Its toolbar changes layers from mode to mode,
+       so the panel leaves instead of competing with the sheet's own buttons. */
+    body:has(.schedule-popover:not([hidden])) .crm-tabbar.crm-tabbar:not(:has([aria-expanded="true"])) {
+        display: none;
+    }
+
     /* An open conversation takes the whole screen, the list of chats keeps the panel. */
     body.has-crm-tabbar:has(.chat-layout):not(:has(#chatSidebar.open)) {
         --crm-tabbar-h: 0px;
     }
 
     body:has(.chat-layout):not(:has(#chatSidebar.open)) .crm-tabbar.crm-tabbar {
+        display: none;
+    }
+
+    /* Omni measures the window minus this padding, so the panel is counted here and not on the body. */
+    body.has-crm-tabbar:has(.omni-workspace-shell) {
+        padding-bottom: 0;
+    }
+
+    body.has-crm-tabbar:has(.omni-workspace-shell) #mainContent {
+        padding-bottom: var(--crm-tabbar-h) !important;
+    }
+
+    body.has-crm-tabbar:has(.omni-narrow #omniContainer[data-omni-mode="inbox"][data-mobile-view="conversation"]) {
+        --crm-tabbar-h: 0px;
+    }
+
+    body:has(.omni-narrow #omniContainer[data-omni-mode="inbox"][data-mobile-view="conversation"]) .crm-tabbar.crm-tabbar:not(:has([aria-expanded="true"])) {
         display: none;
     }
 

@@ -42,8 +42,12 @@ async function verifyPinnedTaskTabs({ origin, session }, context, engine) {
     const pin = async page => {
         await page.waitForFunction(() => AppState.currentUser?.accessContext?.status === 'ready'
             && document.body.dataset.crmBusinessContext === AppState.currentUser.activeBusinessContext);
+        const settings = page.locator('[data-sidebar-business-settings-toggle]');
+        await settings.click();
         await page.locator('[data-sidebar-business-tab-pin][aria-pressed="false"]').click();
         await page.locator('[data-sidebar-business-tab-pin][aria-pressed="true"]').waitFor();
+        await settings.click();
+        await page.locator('[data-sidebar-business-tab-pin]').waitFor({ state: 'hidden' });
     };
     try {
         await open(park, '/tasks.html?highlight=' + parkId + '&businessContext=event_genix');

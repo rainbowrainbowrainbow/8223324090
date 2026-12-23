@@ -61,7 +61,7 @@ const THEME_CSS_DEBT_BUDGETS = {
     'css/assistant-rail-topbar.css': { owner: 'assistant', maxImportant: 497, maxHardColors: 194 },
     'css/profile-page.css': { owner: 'profile', maxImportant: 2, maxHardColors: 172 },
     'css/sidebar-aurora.css': { owner: 'sidebar', maxImportant: 0, maxHardColors: 0 },
-    'css/sidebar-column.css': { owner: 'sidebar', maxImportant: 17, maxHardColors: 34 },
+    'css/sidebar-column.css': { owner: 'sidebar', maxImportant: 21, maxHardColors: 34 },
     'css/dark-mode.css': { owner: 'theme', maxImportant: 305, maxHardColors: 1380 }
 };
 

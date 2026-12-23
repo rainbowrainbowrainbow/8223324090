@@ -3423,7 +3423,8 @@ const Sidebar = (() => {
         if (!widget) return;
         const user = _getCurrentSidebarUser();
         const role = _getSidebarActiveRole(user);
-        const canSeeFunnel = role ? hasAccess({ access: 'leads' }, role) : true;
+        const leadItem = { href: '/sales-funnel', access: 'leads' };
+        const canSeeFunnel = (role ? hasAccess(leadItem, role) : true) && _businessAllowsSidebarItem(leadItem, user);
         widget.hidden = !canSeeFunnel;
         _syncFocusDeckAccess(canSeeFunnel);
         if (!canSeeFunnel) return;

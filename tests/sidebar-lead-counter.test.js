@@ -10,7 +10,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'js', 'components', 'sidebar.js'), 'utf8');
 
-function loadFunnelWidget(liveCounters) {
+function loadFunnelWidget(liveCounters, { businessAllowsLeads = true } = {}) {
     const nodes = {};
     const makeNode = id => {
         const classes = new Set();
@@ -37,7 +37,9 @@ function loadFunnelWidget(liveCounters) {
         _scheduleOperationalPoll: fn => polls.push(fn),
         _getCurrentSidebarUser: () => ({ id: 1, role: 'manager' }),
         _getSidebarActiveRole: () => 'manager',
-        hasAccess: () => true,
+        // The server snapshot answers by page address, so an item without href is denied.
+        hasAccess: item => item?.href === '/sales-funnel',
+        _businessAllowsSidebarItem: () => businessAllowsLeads,
         _syncFocusDeckAccess: () => {},
         _sidebarAuthHeaders: () => ({}),
         _fetchBusinessLiveCounters: async () => { fetchCalls.push('/api/business/live-counters'); return liveCounters; },
@@ -90,6 +92,13 @@ test('L-12: zero and one use the right noun', async () => {
     const one = loadFunnelWidget(counters(1));
     await one.context._refreshFunnelWidget();
     assert.equal(one.nodes.focusChipFunnelLabel.textContent, 'лід');
+});
+
+test('L-12: a business without leads hides the chip and sends no request', async () => {
+    const harness = loadFunnelWidget(counters(3), { businessAllowsLeads: false });
+    await harness.context._refreshFunnelWidget();
+    assert.equal(harness.nodes.focusChipFunnel.hidden, true);
+    assert.deepEqual(harness.fetchCalls, []);
 });
 
 test('L-12: failed live-counters request shows a dash, not zero', async () => {

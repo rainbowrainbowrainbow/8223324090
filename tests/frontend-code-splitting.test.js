@@ -20,4 +20,3 @@ test('only /staff loads the schedule modules; HR sends people there', () => {
     assert.doesNotMatch(hrHtml, /js\/staff-(?:schedule-(?:shell|loader)|page)\.js|id="tab-schedule"|id="shiftModal"/);
     assert.equal(fs.existsSync(path.join(ROOT, 'js', 'staff-schedule-loader.js')), false);
 });
-

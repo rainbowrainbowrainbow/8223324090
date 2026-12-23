@@ -925,3 +925,10 @@ test('a failed load of on-duty people and drafts is shown as an error, not as an
     assert.equal(text('onDutyList'), 'Не вдалося завантажити, хто на зміні');
     assert.equal(text('reportDraftList'), 'Не вдалося завантажити чернетки');
 });
+
+test('reports page is the team finance report page, outside the company pulse tabs', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'reports.html'), 'utf8');
+    assert.match(html, /<title>Event Genix \| Фінзвіти команди<\/title>/);
+    assert.match(html, /<h2>Фінзвіти команди<\/h2>/);
+    assert.doesNotMatch(html, /staff-pulse/);
+});

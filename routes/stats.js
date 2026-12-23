@@ -275,6 +275,7 @@ router.get('/revenue', async (req, res) => {
         const dailyResult = await pool.query(`
             SELECT b.date,
                 COALESCE(SUM(b.price), 0)::int AS revenue,
+                COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.price ELSE 0 END), 0)::int AS confirmed_revenue,
                 COUNT(*)::int AS count
             FROM bookings b
             WHERE ${businessBookingSql('b')} AND b.date >= $1 AND b.date <= $2
@@ -314,6 +315,7 @@ router.get('/revenue', async (req, res) => {
             daily: dailyResult.rows.map(r => ({
                 date: r.date,
                 revenue: r.revenue,
+                confirmedRevenue: r.confirmed_revenue,
                 count: r.count
             }))
         };
@@ -515,23 +517,24 @@ router.get('/load', async (req, res) => {
             d.setDate(d.getDate() + 1);
         }
 
-        // Animator workload — group by line_id only, pick latest name
+        // Animator workload: one row per person. Lines are recreated per day, so the line name is
+        // the person; linked rows stay because they carry the second host's hours.
         const { params: animatorParams, businessCondition: animatorBusiness } = scopedParams(businessScope, 'b', [from, to]);
         const animatorScope = getVisibleBookingScope(req.user, animatorParams, 'b');
 
         const animatorResult = await pool.query(`
-            SELECT b.line_id,
-                MAX(l.name) AS animator_name,
+            SELECT MIN(b.line_id) AS line_id,
+                COALESCE(MAX(NULLIF(BTRIM(l.name), '')), 'Без імені') AS animator_name,
                 COUNT(DISTINCT b.id)::int AS booking_count,
                 COALESCE(SUM(b.duration), 0)::int AS total_minutes
             FROM bookings b
             LEFT JOIN lines_by_date l ON b.line_id = l.line_id AND b.date = l.date AND COALESCE(l.business_context, 'event_genix') = COALESCE(b.business_context, 'event_genix')
             WHERE ${businessBookingSql('b')} AND b.date >= $1 AND b.date <= $2
-              AND b.linked_to IS NULL AND b.status = 'confirmed'
+              AND b.status = 'confirmed'
               AND ${animatorBusiness}
               ${animatorScope.sql}
-            GROUP BY b.line_id
-            ORDER BY booking_count DESC
+            GROUP BY COALESCE(LOWER(NULLIF(BTRIM(l.name), '')), b.line_id)
+            ORDER BY total_minutes DESC, booking_count DESC
         `, animatorParams);
 
         const data = {

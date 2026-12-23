@@ -294,19 +294,24 @@ function showNoteModal() {
     }
     return new Promise((resolve) => {
         input.value = '';
-        modal.classList.remove('hidden');
+        const okButton = document.getElementById('noteModalOk');
+        const cancelButton = document.getElementById('noteModalCancel');
+        let answer = null;
 
-        function cleanup() {
+        // Every way out (button, Escape, closeAllModals) passes through hide,
+        // so the waiting caller always gets an answer.
+        function hide() {
             modal.classList.add('hidden');
-            document.getElementById('noteModalOk')?.removeEventListener('click', onOk);
-            document.getElementById('noteModalCancel')?.removeEventListener('click', onCancel);
+            okButton?.removeEventListener('click', onOk);
+            cancelButton?.removeEventListener('click', onCancel);
+            resolve(answer);
         }
-        function onOk() { cleanup(); resolve(input.value || ''); }
-        function onCancel() { cleanup(); resolve(null); }
+        function onOk() { answer = input.value || ''; closeModal(modal); }
+        function onCancel() { closeModal(modal); }
 
-        document.getElementById('noteModalOk')?.addEventListener('click', onOk);
-        document.getElementById('noteModalCancel')?.addEventListener('click', onCancel);
-        input.focus();
+        okButton?.addEventListener('click', onOk);
+        cancelButton?.addEventListener('click', onCancel);
+        openModal(modal, document.activeElement, { initialFocus: input, hide });
     });
 }
 

@@ -674,6 +674,7 @@ body.timeline-dashboard-page .afisha-timeline-line {
 }
 
 body.timeline-dashboard-page .afisha-timeline-line .afisha-line-header {
+    padding-block: 4px;
     background: var(--timeline-sticky-header-bg, rgba(139, 92, 246, 0.07)) !important;
     border-left-color: rgba(139, 92, 246, 0.48) !important;
     cursor: default;
@@ -687,8 +688,9 @@ body.timeline-dashboard-page .afisha-timeline-line .afisha-line-header .line-nam
 
 body.timeline-dashboard-page .afisha-timeline-line .afisha-line-header .line-sub {
     display: flex;
-    align-items: center;
-    gap: 6px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
     min-width: 0;
     color: var(--gray-500, #64748B) !important;
     font-size: 11px;
@@ -717,7 +719,7 @@ body.timeline-dashboard-page .afisha-dist-btn {
     justify-content: center;
     flex: 0 0 auto;
     width: auto;
-    min-height: 26px;
+    min-height: 24px;
     margin: 0;
     padding: 0 8px;
     border: 1px solid rgba(139, 92, 246, 0.22);
@@ -4427,6 +4429,19 @@ body.dragging-active {
     .booking-block .resize-handle {
         width: 20px;
         right: -6px;
+    }
+
+    /* Tablets keep the desktop toolbar, so its sizes need a touch minimum too. */
+    body.timeline-dashboard-page .schedule-command-center .date-controls .btn-nav.toolbarIconButton {
+        width: 44px !important;
+        min-width: 44px !important;
+        height: 44px !important;
+        min-height: 44px !important;
+    }
+
+    body.timeline-dashboard-page .schedule-command-center .date-controls .btn-today.toolbarButton {
+        height: 44px !important;
+        min-height: 44px !important;
     }
 }
 

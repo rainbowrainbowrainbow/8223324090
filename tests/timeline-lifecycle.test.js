@@ -2050,3 +2050,123 @@ test('resize cancel has pointer-id parity and clears resize visuals', () => {
     assert.equal(block.querySelector('.duration-badge').textContent, '60хв');
     assert.equal(window.document.body.classList.contains('dragging-active'), false);
 });
+
+test('undo of a drag loads the day of the drag, not the day on screen', async () => {
+    const { window } = createHarness();
+    try {
+        const requested = [];
+        const booking = { id: 'moved', date: '2026-05-26', time: '15:00', duration: 60, lineId: 'line-1' };
+        window.apiGetBookings = async date => {
+            requested.push(date);
+            return date === '2026-05-26' ? [booking] : [];
+        };
+        const saved = [];
+        window.apiUpdateLinkedBookingsAtomic = async (id, payload) => {
+            saved.push({ id, payload });
+            return { success: true, booking, linkedBookings: [] };
+        };
+        window.AppState.selectedDate = new Date('2026-05-28T00:00:00');
+        window.AppState.undoStack = [{
+            action: 'drag',
+            data: { bookingId: 'moved', oldTime: '14:00', oldLineId: 'line-1', newTime: '15:00', newLineId: 'line-1', linked: [], date: '2026-05-26' }
+        }];
+
+        await window.handleUndo();
+
+        assert.equal(requested[0], '2026-05-26');
+        assert.equal(saved.length, 1);
+        assert.equal(saved[0].id, 'moved');
+        assert.equal(saved[0].payload.main.time, '14:00');
+        assert.equal(window.AppState.undoStack.length, 0);
+        assert.match(window.__notifications.at(-1).message, /за 26\.05/);
+    } finally { window.close(); }
+});
+
+test('undo keeps its item when bookings fail to load and drops it when the booking is gone', async () => {
+    const { window } = createHarness();
+    try {
+        const item = { action: 'resize', data: { bookingId: 'gone', oldDuration: 60, newDuration: 90, date: '2026-05-26' } };
+        window.apiUpdateLinkedBookingsAtomic = async () => { throw new Error('must not save'); };
+        window.AppState.undoStack = [item];
+        window.apiGetBookings = async () => { throw new Error('offline'); };
+        await window.handleUndo();
+        assert.equal(window.AppState.undoStack.length, 1);
+        assert.match(window.__notifications.at(-1).message, /не завантажились/);
+
+        window.AppState.cachedBookings = {};
+        window.apiGetBookings = async () => [];
+        await window.handleUndo();
+        assert.equal(window.AppState.undoStack.length, 0);
+        assert.match(window.__notifications.at(-1).message, /вже немає в розкладі/);
+    } finally { window.close(); }
+});
+
+test('a failed Afisha load keeps the bookings and shows a notice with retry', async () => {
+    const { window, api } = createHarness();
+    try {
+        window.apiGetBookings = async () => [{
+            id: 'visible', date: '2026-05-26', time: '14:00', duration: 60, lineId: 'line-1',
+            label: 'Booking', programCode: 'T', category: 'custom', room: 'Room A', status: 'confirmed'
+        }];
+        window.apiGetAfishaByDate = async () => { throw new Error('offline'); };
+        await api.renderTimeline();
+        const notice = window.document.getElementById('timelineAfishaNotice');
+        assert.ok(notice);
+        assert.match(notice.textContent, /Афіша та іменинники не завантажились/);
+        assert.ok(window.document.querySelector('.booking-block[data-booking-id="visible"]'));
+
+        window.apiGetAfishaByDate = async () => [];
+        notice.querySelector('button').click();
+        for (let i = 0; i < 50 && window.document.getElementById('timelineAfishaNotice'); i += 1) {
+            await new Promise(resolve => setTimeout(resolve, 0));
+        }
+        assert.equal(window.document.getElementById('timelineAfishaNotice'), null);
+        await new Promise(resolve => setTimeout(resolve, 50)); // let the retried render finish before the window closes
+    } finally { window.close(); }
+});
+
+test('date arrows move a whole page in the week view and one day in the day view', async () => {
+    const { window, api } = createHarness();
+    try {
+        window.renderTimeline = async () => {};
+        await api.changeDate(1);
+        assert.equal(formatDate(window.AppState.selectedDate), '2026-05-27');
+        window.AppState.multiDayMode = true;
+        window.AppState.daysToShow = 7;
+        await api.changeDate(1);
+        assert.equal(formatDate(window.AppState.selectedDate), '2026-06-03');
+        await api.changeDate(-1);
+        assert.equal(formatDate(window.AppState.selectedDate), '2026-05-27');
+    } finally { window.close(); }
+});
+
+test('fast date clicks load only the first day and the day the person stops on', async () => {
+    const { window, api } = createHarness();
+    try {
+        const rendered = [];
+        window.renderTimeline = async () => { rendered.push(formatDate(window.AppState.selectedDate)); };
+        for (let i = 0; i < 5; i += 1) await api.changeDate(1);
+        assert.deepEqual(rendered, ['2026-05-27']);
+        await new Promise(resolve => setTimeout(resolve, 350));
+        assert.deepEqual(rendered, ['2026-05-27', '2026-05-31']);
+    } finally { window.close(); }
+});
+
+test('a refused graduation segment save puts the segment back', async () => {
+    const { window } = createHarness();
+    try {
+        let restored = 0;
+        window.layoutGraduationSegmentTrack = () => { restored += 1; };
+        const state = { block: window.document.createElement('div'), booking: { id: 'g', duration: 60 }, segments: [] };
+        window.persistGraduationSegments = async () => true;
+        await window.saveGraduationSegmentsOrRestore(state, 'ok');
+        assert.equal(restored, 0);
+        window.persistGraduationSegments = async () => false;
+        await window.saveGraduationSegmentsOrRestore(state, 'ok');
+        assert.equal(restored, 1);
+        window.persistGraduationSegments = async () => { throw new Error('offline'); };
+        await window.saveGraduationSegmentsOrRestore(state, 'ok');
+        assert.equal(restored, 2);
+        assert.equal(window.__notifications.at(-1).type, 'error');
+    } finally { window.close(); }
+});

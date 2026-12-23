@@ -405,11 +405,11 @@ describe('Service Worker cache safety policy', () => {
     });
 
     describe('a new release and the offline chat', () => {
-        const page = `<link rel="stylesheet" href="css/chat.css?v=1"><link rel="manifest" href="/chat-manifest.json">
+        const page = `<link rel="stylesheet" href="css/chat.css?v=old"><link rel="manifest" href="/chat-manifest.json">
             <link rel="stylesheet" href="https://fonts.example.test/font.css"><link rel="preload" href="/uploads/x.js">
-            <script src="js/chat-page.js?v=1" defer></script><script>inline()</script>`;
+            <script src="js/chat-page.js?v=old" defer></script><script>inline()</script>`;
         const chatPage = async () => new Response(page, { status: 200 });
-        const chatAssets = ['https://event-genix.test/css/chat.css?v=1', 'https://event-genix.test/js/chat-page.js?v=1'];
+        const chatAssets = ['https://event-genix.test/css/chat.css?v=old', 'https://event-genix.test/js/chat-page.js?v=old'];
 
         it('stores the page and its own public files when the chat is used on this device', async () => {
             for (const usage of [

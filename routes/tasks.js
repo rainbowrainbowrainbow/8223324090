@@ -1861,9 +1861,8 @@ router.get('/team-control', async (req, res) => {
         }
         if (ownerUserId) {
             params.push(ownerUserId);
-            conditions.push(`(t.owner_user_id = $${params.length} OR EXISTS (
-                SELECT 1 FROM task_co_assignees ca WHERE ca.task_id = t.id AND ca.user_id = $${params.length}
-            ))`);
+            // Main owner only: the drill-down must open exactly the tasks counted on the person's card.
+            conditions.push(`t.owner_user_id = $${params.length}`);
         }
         addTaskStatusFilter(conditions, params, statusFilter, 't');
         addTaskScopeFilter(conditions, req.query.scope, 't');

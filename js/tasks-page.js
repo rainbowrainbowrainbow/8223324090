@@ -3093,9 +3093,7 @@ function renderTaskTeamControl(container) {
     status.textContent = projection.owners.length ? '' : 'За вибраними фільтрами немає активних задач.';
     if (drilling) {
         const tasks = projection.owners.flatMap(owner => owner.tasks || []);
-        const owned = projection.owners.find(item => String(item.ownerUserId) === filters.ownerUserId)?.tasks?.length || 0;
-        const shared = tasks.length - owned;
-        if (tasks.length) status.textContent = `Активні задачі · ${tasks.length}${shared ? ` (з них співвиконавець: ${shared})` : ''}`;
+        if (tasks.length) status.textContent = `Активні задачі · ${tasks.length}`;
         results.innerHTML = `<button type="button" class="btn-secondary" data-task-team-close>До ${planning ? 'планування' : 'контролю команди'}</button>
             <div class="task-team-list task-team-drilldown">${tasks.map(({ task }) => renderCompactTeamRow(task)).join('')}</div>`;
         return;

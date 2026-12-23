@@ -93,9 +93,10 @@ test('every placeholder of a fully filtered list has its own value', async () =>
     }
 });
 
-test('team control includes co-assigned tasks and understands waiting', async () => {
+test('team control opens the main owner tasks only and understands waiting', async () => {
     const { list, response } = await callRoute('/team-control', { from: '2026-12-01', to: '2026-12-07', owner_user_id: '9', ownerUserId: '9', status: 'waiting' });
-    assert.match(list.sql, /task_co_assignees ca WHERE ca\.task_id = t\.id/);
+    assert.match(list.sql, /t\.owner_user_id = \$\d+/);
+    assert.doesNotMatch(list.sql, /task_co_assignees ca WHERE ca\.task_id = t\.id/);
     assert.match(list.sql, /workflow_state, ''\) = 'waiting'/);
     assert.match(list.sql, /AS workload_date/);
     assert.equal(response.body.meta.filters.status, 'waiting');

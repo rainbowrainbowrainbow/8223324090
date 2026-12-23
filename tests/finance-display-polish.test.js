@@ -238,6 +238,20 @@ test('narrow-screen cards label every value of the wide tables', t => {
     assert.match(financeCss, /\.fin-table--cards td\[data-label\]::before \{ content:attr\(data-label\)/);
 });
 
+test('income and expense sums keep their colours in the dark theme', t => {
+    const f = fixture(t);
+    const { document } = f.window;
+    f.state.transactions = ['income', 'expense'].map((type, id) => ({ id, amount: 100, date: '2026-12-30', type, description: 'Опис' }));
+    f.window.renderTransactionTable();
+    f.window.renderMonthlyReport({ months: [], totals: { income: 1, expense: 1, profit: 0 } });
+    const colours = () => ['transTableBody', 'monthlyTableFoot'].flatMap(id => ['income', 'expense']
+        .map(type => f.window.getComputedStyle(f.el(id).querySelector(`.fin-amount-${type}`)).color));
+    document.body.classList.remove('dark-mode');
+    assert.deepEqual(colours(), ['rgb(16, 185, 129)', 'rgb(239, 68, 68)', 'rgb(16, 185, 129)', 'rgb(239, 68, 68)']);
+    document.body.classList.add('dark-mode');
+    assert.deepEqual(colours(), ['rgb(52, 211, 153)', 'rgb(248, 113, 113)', 'rgb(52, 211, 153)', 'rgb(248, 113, 113)']);
+});
+
 test('manager bookings and lead conversion are separate shares', () => {
     const route = read('routes/analytics.js');
     const start = route.indexOf('const managers = result.rows.map(');

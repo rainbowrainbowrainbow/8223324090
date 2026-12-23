@@ -62,7 +62,12 @@
     }
 
     function todayIso() {
-        return new Date().toISOString().slice(0, 10);
+        return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv' }).format(new Date());
+    }
+
+    const pluralRules = new Intl.PluralRules('uk');
+    function plural(count, forms) {
+        return `${count} ${forms[pluralRules.select(count)] || forms.many}`;
     }
 
     function shiftMonth(month, step) {
@@ -115,8 +120,8 @@
         }
         if (description && !description.value) {
             description.value = [
-                prefill.leadId ? `Lead #${prefill.leadId}` : '',
-                prefill.customerPhone ? `Phone: ${prefill.customerPhone}` : ''
+                prefill.leadId ? `Лід №${prefill.leadId}` : '',
+                prefill.customerPhone ? `Телефон: ${prefill.customerPhone}` : ''
             ].filter(Boolean).join('\n');
         }
     }
@@ -172,7 +177,8 @@
             promotionId: item.promotion_id || null,
             promotionTitle: item.promotion_title || '',
             promotionActive: item.promotion_active,
-            templateId: item.template_id || null
+            templateId: item.template_id || null,
+            materialsCount: item.materials_count ?? null
         };
     }
 
@@ -301,7 +307,7 @@
         container.innerHTML = `
             <div>
                 <strong>🎉 Вітання іменинників</strong>
-                <span>${esc(greetings.length)} записів · ${esc(days)} ${days === 1 ? 'день' : 'днів'}${conflicts ? ` · <b class="afisha-greeting-conflict">конфліктів часу: ${esc(conflicts)}</b>` : ''}</span>
+                <span>${esc(plural(greetings.length, { one: 'запис', few: 'записи', many: 'записів' }))} · ${esc(plural(days, { one: 'день', few: 'дні', many: 'днів' }))}${conflicts ? ` · <b class="afisha-greeting-conflict">конфліктів часу: ${esc(conflicts)}</b>` : ''}</span>
             </div>
             <button type="button" class="btn-page-secondary" data-greeting-toggle aria-pressed="${showingGreetings ? 'true' : 'false'}">
                 ${showingGreetings ? 'Повернутися до подій' : 'Показати вітання'}
@@ -339,8 +345,12 @@
                 : 'Записів за цим фільтром немає. Змініть фільтр або день.'}</div>`;
             return;
         }
+        if (GREETING_TYPES.has(state.filterType)) {
+            container.innerHTML = renderGreetingDays(items);
+            return;
+        }
         container.innerHTML = items.map(item => {
-            const materials = state.materialsByEvent[String(item.id)];
+            const materialsCount = state.materialsByEvent[String(item.id)]?.length ?? item.materialsCount;
             const isActive = String(item.id) === String(state.selectedId);
             return `
                 <article class="afisha-page-item ${isActive ? 'is-active' : ''}" data-afisha-id="${esc(item.id)}">
@@ -357,8 +367,8 @@
                                 <span>${renderAnimatorSummary(item, 'Без аніматора')}</span>
                                 ${renderAfishaSubstitutions(item)}
                                 ${item.promotionId ? `<span>${item.promotionActive === false ? 'Архівована акція' : 'Акція'}: ${esc(item.promotionTitle || `#${item.promotionId}`)}</span>` : ''}
-                                <span>Папка: ${materials ? esc(materials.length) : '...'}</span>
-                                ${item.templateId ? `<span>Шаблон #${esc(item.templateId)}</span>` : ''}
+                                ${materialsCount === null ? '' : `<span>Папка: ${esc(materialsCount)}</span>`}
+                                ${item.templateId ? `<span>${esc(templateLabel(item.templateId))}</span>` : ''}
                             </div>
                         </div>
                     </button>
@@ -369,6 +379,38 @@
                 </article>
             `;
         }).join('');
+    }
+
+    function templateLabel(templateId) {
+        const template = state.templates.find(tpl => String(tpl.id) === String(templateId));
+        return template?.title ? `Шаблон: ${template.title}` : 'Створено з шаблону';
+    }
+
+    function renderGreetingDays(items) {
+        const days = new Map();
+        items.forEach(item => {
+            if (!days.has(item.date)) days.set(item.date, []);
+            days.get(item.date).push(item);
+        });
+        return [...days].map(([date, rows]) => `
+            <section class="afisha-greeting-day">
+                <h3>${esc(date)}</h3>
+                ${rows.map(item => `
+                    <article class="afisha-page-item afisha-greeting-row ${String(item.id) === String(state.selectedId) ? 'is-active' : ''}" data-afisha-id="${esc(item.id)}">
+                        <button type="button" class="afisha-event-select" data-afisha-action="select" data-id="${esc(item.id)}" aria-pressed="${String(item.id) === String(state.selectedId) ? 'true' : 'false'}">
+                            <div class="afisha-item-main">
+                                <strong>${esc(item.title)}</strong>
+                                <span>${birthdaySchedule(item)} · ${renderAnimatorSummary(item, 'Без аніматора')}</span>
+                                ${renderAfishaSubstitutions(item)}
+                            </div>
+                        </button>
+                        <div class="afisha-item-actions">
+                            <button type="button" data-afisha-action="edit" data-id="${esc(item.id)}">Редагувати</button>
+                        </div>
+                    </article>
+                `).join('')}
+            </section>
+        `).join('');
     }
 
     function renderTemplates() {
@@ -403,7 +445,7 @@
         if (!item) {
             container.innerHTML = `
                 <div class="afisha-empty-workspace">
-                    <span>Event workspace</span>
+                    <span>Обрана подія</span>
                     <h2>Оберіть подію або створіть нову</h2>
                     <p>Після вибору тут зʼявляться деталі події, генерація задач і папка матеріалів.</p>
                 </div>
@@ -426,7 +468,7 @@
                         <span>${renderAnimatorSummary(item, 'Аніматорів не призначено')}</span>
                         ${renderAfishaSubstitutions(item)}
                         ${item.promotionId ? `<span>${item.promotionActive === false ? 'Архівована акція' : 'Акція'}: ${esc(item.promotionTitle || `#${item.promotionId}`)}</span>` : ''}
-                        ${item.templateId ? `<span>Recurring шаблон #${esc(item.templateId)}</span>` : '<span>Manual event</span>'}
+                        <span>${item.templateId ? esc(templateLabel(item.templateId)) : 'Додано вручну'}</span>
                     </div>
                 </div>
                 <div class="afisha-event-actions">
@@ -712,7 +754,8 @@
                 item.type
             ].map(value => `"${String(value || '').replace(/"/g, '""')}"`).join(';')))
             .join('\n');
-        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+        // The BOM lets Excel on Windows read Cyrillic correctly.
+        const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
         const filename = `afisha-${state.filterDate || state.month}.csv`;
         const touchWindow = typeof openTouchDownloadWindow === 'function'
             ? openTouchDownloadWindow('Afisha CSV')
@@ -929,6 +972,15 @@
         loadData();
     }
 
+    // Phones only (see css/pages-afisha.css): the constructor starts folded so the event list is reachable.
+    function setMonthCardExpanded(expanded) {
+        $('afishaMonthCard')?.classList.toggle('is-expanded', expanded);
+        const toggle = $('afishaMonthToggle');
+        if (!toggle) return;
+        toggle.setAttribute('aria-expanded', String(expanded));
+        toggle.textContent = expanded ? 'Згорнути' : 'Розгорнути';
+    }
+
     let monthWorkspace = null;
     function mountMonthWorkspace() {
         const host = $('afishaMonthWorkspace');
@@ -977,8 +1029,12 @@
         });
         $('afishaFocusImportBtn')?.addEventListener('click', () => {
             if (!monthWorkspace?.showTab('schedule')) return;
+            setMonthCardExpanded(true);
             $('afishaMonthCard').scrollIntoView({ block: 'start' });
             $('afishaMonthWorkspace').querySelector('[name=importText]')?.focus({ preventScroll: true });
+        });
+        $('afishaMonthToggle')?.addEventListener('click', () => {
+            setMonthCardExpanded(!$('afishaMonthCard').classList.contains('is-expanded'));
         });
         $('afishaMonth')?.addEventListener('change', event => changeMonth(event.target.value));
         $('afishaMonthPrev')?.addEventListener('click', () => changeMonth(shiftMonth(state.month, -1)));

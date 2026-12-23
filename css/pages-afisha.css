@@ -958,3 +958,67 @@ body.dark-mode .afisha-greeting-conflict {
         gap: 8px;
     }
 }
+
+/* Event pictures are decoration: keep them small so the date and title stay in view. */
+.afisha-event-select {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+.afisha-event-select > .event-card-visual--compact {
+    flex: 0 0 72px;
+    aspect-ratio: 1;
+    margin: 0;
+}
+
+.afisha-event-select > .afisha-item-main {
+    flex: 1;
+    min-width: 0;
+}
+
+.afisha-event-hero-card > .event-card-visual--workspace {
+    aspect-ratio: auto;
+    height: 160px;
+}
+
+.afisha-greeting-day {
+    display: grid;
+    gap: 6px;
+}
+
+.afisha-greeting-day h3 {
+    margin: 6px 0 0;
+    font-size: 14px;
+}
+
+.afisha-greeting-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding: 8px 12px;
+}
+
+.afisha-greeting-row .afisha-item-main {
+    display: grid;
+    gap: 2px;
+}
+
+.afisha-greeting-row .afisha-item-actions button {
+    min-height: 44px;
+}
+
+.afisha-month-toggle {
+    display: none;
+}
+
+@media (max-width: 620px) {
+    .afisha-month-toggle {
+        display: inline-flex;
+        justify-content: center;
+        min-height: 44px;
+    }
+
+    .afisha-month-card:not(.is-expanded) #afishaMonthWorkspace {
+        display: none;
+    }
+}

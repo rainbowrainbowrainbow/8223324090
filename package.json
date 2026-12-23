@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.86.38",
+  "version": "0.86.39",
   "eventGenix": {
-    "releaseLabel": "Нова ліва колонка"
+    "releaseLabel": "Гроші, графік і чати без інтернету"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",
@@ -280,6 +280,7 @@
     "knip": "knip --config config/knip.js",
     "test:browser:chat-popups": "npx --yes --package playwright node tests/browser/chat-popups-browser-smoke.js",
     "test:browser:chat-app-shell": "npx --yes --package playwright node tests/browser/chat-app-shell-browser-smoke.js",
+    "test:browser:chat-offline": "npx --yes --package playwright node tests/browser/chat-offline-browser-smoke.js",
     "test:browser:chat-loading": "npx --yes --package playwright node tests/browser/chat-loading-browser-smoke.js",
     "test:browser:chat-feed": "npx --yes --package playwright node tests/browser/chat-feed-layout-browser-smoke.js",
     "test:browser:chat-threads": "npx --yes --package playwright node tests/browser/chat-threads-layout-browser-smoke.js",

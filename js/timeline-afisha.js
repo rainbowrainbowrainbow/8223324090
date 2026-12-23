@@ -590,7 +590,9 @@
 
     async function mountWeek(container, dates, token) {
         if (!timelineShouldRenderAfisha()) return [];
-        const results = await Promise.all(dates.map(date => apiGetAfishaByDate(formatDate(date))));
+        // One failed day must not hide the others or look like a day without events.
+        const results = await Promise.all(dates.map(date => apiGetAfishaByDate(formatDate(date))
+            .catch(error => { console.warn('[Afisha] week day load failed:', error); return null; })));
         if (!timelineRequestTokenIsCurrent(token)) return [];
         dates.forEach((date, index) => {
             const dateStr = formatDate(date);
@@ -606,6 +608,12 @@
             row.innerHTML = '<div class="mini-line-header">Афіша</div><div class="mini-line-grid" data-line-id="afisha"></div>';
             body.prepend(row);
             const general = row.querySelector('.mini-line-grid');
+            if (results[index] === null) {
+                const failed = document.createElement('span');
+                failed.className = 'mini-line-afisha-error';
+                failed.textContent = 'Афіша не завантажилась. Оновіть тиждень.';
+                general.appendChild(failed);
+            }
             (Array.isArray(results[index]) ? results[index] : []).forEach(event => {
                 const events = event.birthday_slots?.length
                     ? (event.birthday_slots || [{ key: 'first', time: '14:00', base_time: '14:00', mode: 'auto' },

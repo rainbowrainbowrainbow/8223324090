@@ -229,7 +229,7 @@ ${focusButton}
             icon: t.is_overdue ? 'alert' : 'task',
             tone: t.is_overdue ? 'danger' : '',
             titleHtml: `<span class="dw-row__title">${escapeHtml(String(t.title || 'Задача без назви').slice(0, 80))}</span>`,
-            metaHtml: `<span class="dw-row__meta">${priorityBadge(t.priority)}<span>${icon('user', { size: 12 })}</span><span>${escapeHtml(t.assigned_to || 'нікому не призначено')}</span><span>${escapeHtml(taskDueLabel(t))}</span></span>`,
+            metaHtml: `<span class="dw-row__meta">${priorityBadge(t.priority)}<span>${icon('user', { size: 12 })}</span><span>${escapeHtml(t.owner_name || t.assigned_to || 'нікому не призначено')}</span><span>${escapeHtml(taskDueLabel(t))}</span></span>`,
             extraHtml: taskSubstitution(t)
         }));
         const total = Number(data.total ?? tasks.length);

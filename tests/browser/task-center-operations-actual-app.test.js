@@ -87,6 +87,7 @@ test('owner can use mobile Task Center navigation, query state and recurring tem
     await page.reload();
     assert.equal(await search.inputValue(), 'Реквізит');
     const filters = page.getByText('Додаткові фільтри', { exact: true });
+    await page.locator('[data-task-phone-filters]').click();
     await filters.click();
     assert.equal(await page.locator('[data-task-center-query="status"] option[value="todo"]').textContent(), 'До виконання');
 

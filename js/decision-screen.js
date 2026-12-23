@@ -59,6 +59,10 @@ const DecisionScreen = (() => {
         await _loadAndRender();
     }
 
+    function _notifyError(message) {
+        if (typeof showNotification === 'function') showNotification(message, 'error');
+    }
+
     async function decide(id, action) {
         if (!_canManage()) return;
         const card = document.querySelector(`.ds-card[data-id="${id}"]`);
@@ -75,6 +79,7 @@ const DecisionScreen = (() => {
                 _pending = [];
                 _render();
                 dismiss();
+                _notifyError('Немає права погоджувати рішення. Нічого не змінено.');
                 return;
             }
             if (result?.ok !== true) throw new Error(result?.error || 'Unable to save the decision');
@@ -87,6 +92,7 @@ const DecisionScreen = (() => {
             }
         } catch (err) {
             console.error('[DecisionScreen.decide]', err);
+            _notifyError('Рішення не збережено. Перевірте зв’язок і спробуйте ще раз.');
             if (card) {
                 card.classList.remove('ds-card--deciding');
                 card.querySelectorAll('.ds-btn').forEach(b => (b.disabled = false));

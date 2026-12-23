@@ -285,7 +285,7 @@ test('My Day cards omit classification controls while the existing API client re
     assert.match(ui, /\/classification\/undo/);
     assert.match(ui, /OpenAI My Day classification diagnostics/);
     assert.doesNotMatch(ui, /OpenRouter rail|tagRules|classification\.tags|myDay\.tags|tags:/);
-    assert.match(css, /\.cabinet-task-action-ai/);
     assert.match(css, /\.task-ui-action-surface--ai-classification/);
-    assert.match(css, /body\.dark-mode [\s\S]*\.cabinet-task-action-ai/);
+    // The cards have no AI button any more, so its styles are gone too.
+    assert.doesNotMatch(css, /\.cabinet-task-action-ai/);
 });

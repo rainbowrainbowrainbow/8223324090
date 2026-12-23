@@ -1133,6 +1133,8 @@ async function openStaffPage(browser, base, viewport, options = {}) {
         console.error('Staff schedule browser page error:', err.stack || err.message);
         throw err;
     });
+    // Third-party analytics must not decide the result of a local smoke.
+    await page.route(/^https:\/\/[^/]*clarity\.ms\//, route => route.abort());
     if (typeof options.preparePage === 'function') await options.preparePage(page);
     const search = String(options.search || '').trim();
     const normalizedSearch = search ? (search.startsWith('?') ? search : `?${search}`) : '';

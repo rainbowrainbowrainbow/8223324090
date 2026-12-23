@@ -75,20 +75,20 @@ html[data-crm-sidebar="rail"] {
     body[data-page-group] .sidebar-nav.sidebar-nav ~ .header ~ .main-content,
     body[data-page-group] .sidebar-nav.sidebar-nav ~ .header ~ .page-container {
         margin-left: var(--eg-claude-sidebar-w) !important;
-        width: calc(100vw - var(--eg-claude-sidebar-w)) !important;
-        max-width: calc(100vw - var(--eg-claude-sidebar-w)) !important;
+        width: calc(100% - var(--eg-claude-sidebar-w)) !important;
+        max-width: calc(100% - var(--eg-claude-sidebar-w)) !important;
     }
 
     body .sidebar-nav.sidebar-nav ~ .header ~ .main-content.panel-open,
     body[data-page-group] .sidebar-nav.sidebar-nav ~ .header ~ .main-content.panel-open {
-        width: calc(100vw - var(--eg-claude-sidebar-w) - 340px) !important;
-        max-width: calc(100vw - var(--eg-claude-sidebar-w) - 340px) !important;
+        width: calc(100% - var(--eg-claude-sidebar-w) - 340px) !important;
+        max-width: calc(100% - var(--eg-claude-sidebar-w) - 340px) !important;
     }
 
     body .sidebar-nav.sidebar-nav ~ .header + .crm-assistant-rail-host {
         margin-left: var(--eg-claude-sidebar-w) !important;
-        width: calc(100vw - var(--eg-claude-sidebar-w)) !important;
-        max-width: calc(100vw - var(--eg-claude-sidebar-w)) !important;
+        width: calc(100% - var(--eg-claude-sidebar-w)) !important;
+        max-width: calc(100% - var(--eg-claude-sidebar-w)) !important;
     }
 }
 
@@ -453,6 +453,19 @@ body .sidebar-nav.sidebar-nav {
 
 .sidebar-nav .sbn-counter.is-amber {
     background: var(--sbn-amber-soft);
+}
+
+/* The 232px column of small laptops: four captions fit only when set tighter. */
+@media (min-width: 769px) and (max-width: 1500px) {
+    .sidebar-nav .sbn-counters {
+        gap: 3px;
+    }
+
+    .sidebar-nav .sbn-counter {
+        padding-inline: 2px;
+        font-size: 10.5px;
+        letter-spacing: -.01em;
+    }
 }
 
 /* ---- Rows: favourites and groups share one look ---- */
@@ -1194,6 +1207,11 @@ body.dark-mode .sidebar-nav .sbn-pop {
 }
 
 @media (max-width: 768px) {
+    /* Keyboard focus and in-page links must not land under the bottom panel. */
+    html:has(body.has-crm-tabbar) {
+        scroll-padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+    }
+
     body.has-crm-tabbar {
         --crm-tabbar-h: calc(64px + env(safe-area-inset-bottom, 0px));
     }
@@ -1410,12 +1428,9 @@ body.dark-mode .sidebar-nav .sbn-pop {
         font-weight: 700;
     }
 
+    /* The bottom panel already has «Мій день»; the side tab covered table edges. */
     body.has-crm-tabbar .crm-day-panel__tab {
-        translate: 0 -72px;
-    }
-
-    body:has(#sidebarNav.open) .crm-day-panel__tab {
-        visibility: hidden;
+        display: none;
     }
 }
 

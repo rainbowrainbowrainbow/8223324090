@@ -240,7 +240,10 @@ async function run() {
                 await page.locator('#bookingPanel').waitFor({ state: 'hidden' });
                 const block = page.locator(`.booking-block[data-booking-id="${bookingId}"]:not(.status-hidden)`).first();
                 await block.waitFor({ state: 'visible' });
-                await block.scrollIntoViewIfNeeded();
+                // The fixed bottom panel can cover a block that is technically inside
+                // the viewport. Bring it clear first, as a person would, so the click
+                // itself does not scroll and the comparison below stays strict.
+                await block.evaluate(node => node.scrollIntoView({ block: 'center', inline: 'nearest' }));
                 await waitForStableLayout(page);
                 const before = await snapshot(page);
                 assert.equal(before.date, row.date);

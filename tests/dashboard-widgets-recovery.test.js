@@ -179,7 +179,7 @@ test('widget workspace opens saved dashboards without drawing tools, board write
     assert.equal(grid.classList.contains('hidden'), false);
     assert.notEqual(grid.getAttribute('aria-hidden'), 'true');
     assert.deepEqual(widgetOrder(doc), ['tasks', 'funnel']);
-    assert.deepEqual(ambientChips(doc), ['weather']);
+    assert.deepEqual(ambientChips(doc), ['weather', 'currency'], 'the exchange rate does not depend on the saved layout');
     assert.equal(doc.querySelector('[data-tier="now"] [data-widget="tasks"]') !== null, true);
     assert.equal(doc.querySelector('[data-tier="role"] [data-widget="funnel"]') !== null, true);
     assert.equal(doc.querySelector('#dashboardBoardCanvas, [data-board-tool], .board-drawing-layer'), null);
@@ -286,6 +286,7 @@ test('recommended dashboard layout previews changes before replacing the persona
     dom.window.DashboardPage.openWidgetManager();
     const overlay = doc.getElementById('settingsOverlay');
     assert.ok(overlay);
+    assert.equal(overlay.querySelector('[data-widget="currency"]'), null, 'the permanent exchange rate chip has no switch');
 
     dom.window.DashboardPage.previewRecommendedDashboardLayout();
     const preview = doc.getElementById('settingsRecommendedLayoutPreview');
@@ -303,8 +304,8 @@ test('recommended dashboard layout previews changes before replacing the persona
     // Out of the box the page keeps at most 8 cards (D-22); the KPI source and chips do not count.
     let cards = 0;
     const expected = CREATOR_CATALOG.roleDefaults.creator
-        .filter(key => !CREATOR_CATALOG.retired.includes(key) && !['director_pnl', 'staff_today'].includes(key))
-        .filter(key => ['quick_stats', 'weather', 'currency'].includes(key) || (cards += 1) <= 8);
+        .filter(key => !CREATOR_CATALOG.retired.includes(key) && !['director_pnl', 'staff_today', 'currency'].includes(key))
+        .filter(key => ['quick_stats', 'weather'].includes(key) || (cards += 1) <= 8);
     assert.ok(expected.length >= 5);
     assert.deepEqual(selectedBeforeSave.slice(0, expected.length), expected);
     assert.equal(requests.some(request => request.method === 'PUT'), false, 'apply in the modal still waits for Save');

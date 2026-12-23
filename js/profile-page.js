@@ -1312,15 +1312,6 @@ function renderProfile() {
     revealActiveProfileTab();
 }
 
-// In the app the tabs are one scrolling row (css/pwa-hints.css); elsewhere there is nothing to scroll.
-function revealActiveProfileTab() {
-    const strip = document.querySelector('.profile-secondary-tabs');
-    const active = strip?.querySelector('[aria-current="page"]');
-    if (!active || strip.scrollWidth <= strip.clientWidth) return;
-    const shift = active.getBoundingClientRect().left - strip.getBoundingClientRect().left;
-    strip.scrollLeft += shift - (strip.clientWidth - active.offsetWidth) / 2;
-}
-
 async function switchTab(tab, options = {}) {
     tab = normalizeProfileTab(tab);
     if (!isOwnProfile) return false;
@@ -1373,6 +1364,15 @@ async function switchTab(tab, options = {}) {
         markProfileControlCompletionsSeen();
     } else if (!isProfileTaskProjectionTab(tab)) void loadProfileControlCount();
     return true;
+}
+
+// In the app the tabs are one scrolling row (css/pwa-hints.css); elsewhere there is nothing to scroll.
+function revealActiveProfileTab() {
+    const strip = document.querySelector('.profile-secondary-tabs');
+    const active = strip?.querySelector('[aria-current="page"]');
+    if (!active || strip.scrollWidth <= strip.clientWidth) return;
+    const shift = active.getBoundingClientRect().left - strip.getBoundingClientRect().left;
+    strip.scrollLeft += shift - (strip.clientWidth - active.offsetWidth) / 2;
 }
 
 function syncProfilePrimaryTabs(tab) {

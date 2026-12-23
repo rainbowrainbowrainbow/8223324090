@@ -298,6 +298,12 @@ body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-ba
     box-shadow: 0 16px 36px rgba(2, 6, 23, 0.28);
 }
 
+/* The toolbar wrapped and «Ще» starts the second row: open to the right, not under the sidebar. */
+.schedule-more-menu.is-start-aligned {
+    right: auto;
+    left: 0;
+}
+
 .schedule-more-menu[hidden] {
     display: none;
 }
@@ -335,7 +341,7 @@ body[data-page-group="hr"] .schedule-more-menu :is([role="menuitem"], a[href]):d
 }
 
 body[data-page-group="hr"] .schedule-more-menu :is([role="menuitem"], a[href])[hidden],
-body[data-page-group="hr"] .schedule-more-menu :is([role="menuitem"], a[href]).schedule-more-phone {
+body[data-page-group="hr"] .schedule-more-menu :is([role="menuitem"], a[href]):is(.schedule-more-phone, .schedule-more-compact) {
     display: none;
 }
 

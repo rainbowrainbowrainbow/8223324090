@@ -1,0 +1,128 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const read = file => fs.readFileSync(path.join(__dirname, '..', 'js', file), 'utf8').replace(/\r\n/g, '\n');
+const pageSource = read('staff-page.js');
+const shellSource = read('staff-schedule-shell.js');
+
+function extractFunction(name) {
+    const start = pageSource.indexOf(`function ${name}(`);
+    assert.ok(start >= 0, `${name} exists`);
+    return pageSource.slice(start, pageSource.indexOf('\n}\n', start) + 2);
+}
+
+function densityHidden({ dayCount, layout, showLoadView = false }) {
+    const controls = { hidden: null, querySelectorAll: () => [] };
+    const elements = {
+        scheduleMonthDensity: controls,
+        scheduleDisplayMode: layout === null ? null : { dataset: { selected: layout } }
+    };
+    new Function('document', 'StaffState', 'dayCount', `
+        ${extractFunction('syncScheduleMonthDensityControls')}
+        syncScheduleMonthDensityControls(dayCount);`)(
+        { getElementById: id => elements[id] || null }, { showLoadView }, dayCount
+    );
+    return controls.hidden;
+}
+
+test('month density is offered only for a month in the table', () => {
+    assert.equal(densityHidden({ dayCount: 31, layout: 'week' }), false);
+    assert.equal(densityHidden({ dayCount: 31, layout: undefined }), false);
+    assert.equal(densityHidden({ dayCount: 31, layout: null }), false);
+    assert.equal(densityHidden({ dayCount: 31, layout: 'day' }), true);
+    assert.equal(densityHidden({ dayCount: 9, layout: 'week' }), true);
+    assert.equal(densityHidden({ dayCount: 31, layout: 'week', showLoadView: true }), true);
+});
+
+test('«До сьогодні» moves the day list to today together with the period', () => {
+    const run = new Function('document', 'calls', `
+        const todayStr = () => '2026-12-23';
+        const getScheduleFocusStart = () => 'focus';
+        const goToWeek = start => calls.push(start);
+        ${extractFunction('goToday')}
+        ${extractFunction('scheduleDayListSelectedDate')}
+        goToday();
+        return scheduleDayListSelectedDate;`);
+    const list = { dataset: { selectedDate: '2026-12-26' } };
+    const calls = [];
+    const selectedDate = run({ getElementById: id => (id === 'scheduleDayList' ? list : null) }, calls);
+    assert.deepEqual(calls, ['focus']);
+    assert.equal(selectedDate(list, ['2026-12-22', '2026-12-23', '2026-12-26']), '2026-12-23');
+
+    const withoutList = [];
+    run({ getElementById: () => null }, withoutList);
+    assert.deepEqual(withoutList, ['focus']);
+});
+
+test('change history never shows raw technical keys', () => {
+    const { action, actor } = new Function(`
+        ${extractFunction('scheduleAuditActionLabel')}
+        ${extractFunction('scheduleAuditActorLabel')}
+        return { action: scheduleAuditActionLabel, actor: scheduleAuditActorLabel };`)();
+    assert.equal(action('staff_schedule_hermes_apply'), 'Імпортовано з фото графіка');
+    assert.equal(action('staff_schedule_copy_week'), 'Копія тижня');
+    assert.equal(action('staff_schedule_added_later'), 'Зміна графіка');
+    assert.equal(action(undefined), 'Зміна графіка');
+    assert.equal(actor('Наталія'), 'Наталія');
+    for (const automatic of ['', null, 'system', 'hermes_bot']) assert.equal(actor(automatic), 'Автоматично');
+    assert.doesNotMatch(extractFunction('renderScheduleHistoryList'), /details\.source|row\.action \|\|/);
+});
+
+test('every audit action written by the schedule server has its own label', () => {
+    const labels = extractFunction('scheduleAuditActionLabel');
+    const actions = new Set();
+    for (const file of ['routes/staff.js', 'services/staffScheduleMutations.js', 'services/hermesScheduleImport.js',
+        'services/scheduleSegmentTransfer.js']) {
+        const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+        for (const [, name] of source.matchAll(/'(staff_schedule_[a-z_]+)'/g)) actions.add(name);
+    }
+    actions.delete('staff_schedule_overlay'); // a source of the account audit, not a schedule action
+    assert.ok(actions.size >= 10, 'schedule audit actions are found');
+    for (const name of actions) assert.ok(labels.includes(`${name}:`), `${name} has a Ukrainian label`);
+});
+
+test('the schedule shell has no English accessible names', () => {
+    for (const [, label] of shellSource.matchAll(/aria-label="([^"$]+)"/g)) {
+        assert.match(label, /[А-Яа-яІіЇїЄєҐґ]/, `aria-label "${label}" is in Ukrainian`);
+    }
+});
+
+function alignedToStart({ menuLeft, anchorLeft, bar = { left: 256, right: 1342 }, width = 280 }) {
+    const classes = new Set(['is-start-aligned']);
+    const menu = {
+        classList: { remove: name => classes.delete(name), toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)) },
+        closest: () => ({ getBoundingClientRect: () => bar }),
+        parentElement: { getBoundingClientRect: () => ({ left: anchorLeft }) },
+        getBoundingClientRect: () => ({ left: menuLeft, width })
+    };
+    new Function('menu', `${extractFunction('alignScheduleMoreMenu')} alignScheduleMoreMenu(menu);`)(menu);
+    return classes.has('is-start-aligned');
+}
+
+test('«Ще» opens away from the sidebar when the toolbar wraps', () => {
+    assert.equal(alignedToStart({ menuLeft: 189, anchorLeft: 404 }), true);
+    assert.equal(alignedToStart({ menuLeft: 1223, anchorLeft: 1437, bar: { left: 256, right: 1512 } }), false);
+    // No room on the right either: keep the default side.
+    assert.equal(alignedToStart({ menuLeft: 10, anchorLeft: 250, bar: { left: 24, right: 360 } }), false);
+});
+
+test('phone-only «Ще» items stay hidden while the toolbar shows the same buttons', () => {
+    const css = fs.readFileSync(path.join(__dirname, '..', 'css', 'staff-schedule-toolbar.css'), 'utf8').replace(/\r\n/g, '\n');
+    // Must be as specific as the rule that gives every item display: flex.
+    assert.match(css, /body\[data-page-group="hr"\] \.schedule-more-menu :is\(\[role="menuitem"\], a\[href\]\):is\(\.schedule-more-phone, \.schedule-more-compact\) \{\n {4}display: none;/);
+    assert.match(css, /body\.staff-schedule-compact\[data-page-group="hr"\] \.schedule-more-menu [^\n]*\.schedule-more-compact\):not\(\[hidden\]\) \{ display: flex; \}/);
+});
+
+test('report quality and row actions are labelled in Ukrainian', () => {
+    const reports = read('reports-page.js');
+    for (const name of ['PAYROLL_RECONCILIATION_LABELS', 'PAYROLL_ISSUE_LABELS', 'REPORT_QUALITY_STATUS_LABELS', 'REPORT_QUALITY_ISSUE_LABELS']) {
+        const start = reports.indexOf(`const ${name} = {`);
+        const block = reports.slice(start, reports.indexOf('};', start));
+        for (const [, label] of block.matchAll(/: '([^']+)'/g)) assert.doesNotMatch(label, /[A-Za-z]/, label);
+    }
+    assert.doesNotMatch(reports, /compact \? '(?:Task|Review|OK|Back|Edit|Del)'/);
+});

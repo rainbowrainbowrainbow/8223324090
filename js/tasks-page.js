@@ -1287,6 +1287,13 @@ function taskCenterSelectOptions(values, labels, emptyLabel) {
     )].join('');
 }
 
+// Shown on the phone button so a collapsed filter never narrows the list unnoticed.
+function countTaskCenterFilters(state) {
+    return [state.overdue, state.unassigned, state.automatic, state.ownerUserId, state.dateFrom, state.dateTo,
+        state.status.length, state.priority.length, state.category, state.source,
+        state.scope && state.scope !== 'all', state.bookingOverdue, state.personalOverdue].filter(Boolean).length;
+}
+
 function renderTaskCenterQueryControls() {
     const shell = document.getElementById('taskCenterShell');
     if (!shell) return;
@@ -2187,13 +2194,6 @@ function renderSubcategoryFilters() {
     host.classList.remove('hidden');
     host.hidden = false;
     renderTaskTaxonomyChips(host, items, 'subcat-chip', 'data-subcat', currentSubcategory);
-}
-
-// Shown on the phone button so a collapsed filter never narrows the list unnoticed.
-function countTaskCenterFilters(state) {
-    return [state.overdue, state.unassigned, state.automatic, state.ownerUserId, state.dateFrom, state.dateTo,
-        state.status.length, state.priority.length, state.category, state.source,
-        state.scope && state.scope !== 'all', state.bookingOverdue, state.personalOverdue].filter(Boolean).length;
 }
 
 // The schedule settings are rare, so on a phone the button waits under «Інструменти».

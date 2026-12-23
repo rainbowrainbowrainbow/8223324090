@@ -107,3 +107,17 @@ test('team control counts overdue by the same day the list uses', () => {
     }], { from: '2026-12-01', to: '2026-12-02', dates: ['2026-12-01', '2026-12-02'], capacityRows: [], capacityAvailable: false });
     assert.match(JSON.stringify(projection.owners[0].metrics), /"overdue\w*":1/);
 });
+
+test('GET /api/tasks/my-counters counts the same tasks as the cabinet in one query', async () => {
+    const { response, calls } = await callRoute('/my-counters', {});
+    assert.deepEqual(response.body, { success: true, counters: { open: 0, overdue: 0 } });
+    const counters = calls.filter(call => /FROM tasks t/i.test(call.sql));
+    assert.equal(counters.length, 1, 'a menu badge must not run the whole cabinet');
+    assert.equal(calls.some(call => /\b(INSERT|UPDATE)\b/i.test(call.sql)), false);
+
+    const { calls: cabinetCalls } = await callRoute('/my-cabinet', {});
+    const where = sql => sql.slice(sql.indexOf('WHERE', sql.indexOf('FROM tasks t'))).replace(/\s+/g, ' ').trim();
+    const cabinetOpen = cabinetCalls.find(call => /AS open_count/.test(call.sql));
+    assert.equal(where(counters[0].sql), where(cabinetOpen.sql), 'open total uses the cabinet rule');
+    assert.match(counters[0].sql, /snoozed_until <= CURRENT_TIMESTAMP/, 'snoozed tasks are not overdue');
+});

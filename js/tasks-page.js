@@ -2778,7 +2778,7 @@ function getTasksAssistantSnapshot() {
         currentCategoryLabel: getCategoryLabel(currentCategory),
         currentSubcategory,
         currentSubcategoryLabel: getSubcategoryLabel(currentCategory, currentSubcategory),
-        assistantFilter: assistantTaskFilter || '',
+        assistantFilter: taskCenterQueryState.overdue ? 'overdue' : assistantTaskFilter || '',
         counts: getTasksAssistantCounts(),
         topTasks: currentViewTasks.slice(0, 8).map(mapAssistantTaskItem),
         recentTasks: recentTasks.map(mapAssistantTaskItem),

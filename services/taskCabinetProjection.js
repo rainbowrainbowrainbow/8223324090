@@ -559,6 +559,36 @@ async function buildTaskCabinetBucketPage(options = {}) {
     };
 }
 
+// Menu badge numbers only. Ownership, business scope and the overdue rule match
+// buildTaskCabinetProjection: snoozed tasks stay open but are not overdue.
+async function buildTaskCounters({ pool, user = {}, businessScope, now = new Date() } = {}) {
+    if (!normalizeUserId(user)) {
+        const err = new Error('Unauthenticated');
+        err.statusCode = 401;
+        err.code = 'TASK_CABINET_UNAUTHENTICATED';
+        throw err;
+    }
+    const params = [];
+    const personalQuery = buildTaskPersonalQuery(user, params, 't');
+    const businessCondition = appendTaskBusinessScopeSql(params, businessScope, 't');
+    params.push(todayKyivDate(now));
+    const todaySql = `$${params.length}::date`;
+    const result = await pool.query(
+        `SELECT COUNT(*)::int AS open,
+                COUNT(*) FILTER (
+                    WHERE ${TASK_CABINET_READY_FILTER_SQL}
+                      AND ${taskWorkloadDateSql('t', todaySql)} < ${todaySql}
+                )::int AS overdue
+         FROM tasks t
+         WHERE ${personalQuery.match}
+           ${businessCondition}
+           AND COALESCE(t.status, 'todo') NOT IN ('done','cancelled','archived')`,
+        params
+    );
+    const row = result.rows[0] || {};
+    return { open: Number(row.open || 0), overdue: Number(row.overdue || 0) };
+}
+
 async function buildTaskCabinetProjection(options = {}) {
     const queryable = options.pool;
     if (!queryable || typeof queryable.query !== 'function') {
@@ -1008,6 +1038,7 @@ async function buildTaskCabinetProjection(options = {}) {
 module.exports = {
     buildTaskCabinetBucketPage,
     buildTaskCabinetProjection,
+    buildTaskCounters,
     ensureTaskPreferences,
     normalizeTaskCabinetBucket,
     normalizeTaskCabinetFocusDate,

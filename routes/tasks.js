@@ -166,6 +166,7 @@ const {
 const {
     buildTaskCabinetBucketPage,
     buildTaskCabinetProjection,
+    buildTaskCounters,
     ensureTaskPreferences,
     normalizeTaskCabinetBucket,
     normalizeTaskCabinetBucketLimit,
@@ -2432,6 +2433,18 @@ router.get('/my-cabinet/completions', async (req, res) => {
 });
 
 // GET /api/tasks/my-cabinet — personal task projection for Profile/My Cabinet
+router.get('/my-counters', async (req, res) => {
+    try {
+        const businessScope = requireTaskReadScope(req, res);
+        if (!businessScope) return;
+        const counters = await buildTaskCounters({ pool, user: req.user, businessScope });
+        res.json({ success: true, counters });
+    } catch (err) {
+        log.error('My counters error', err);
+        res.status(err.statusCode || 500).json({ success: false, error: 'Не вдалося порахувати задачі' });
+    }
+});
+
 router.get('/my-cabinet', async (req, res) => {
     try {
         const businessScope = requireTaskReadScope(req, res);

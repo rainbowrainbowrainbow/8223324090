@@ -161,6 +161,11 @@ async function checkCrmMode(browser, baseUrl, size) {
     const label = `CRM mode ${size.name}`;
     const { context, page, state } = await openContext(browser, baseUrl, phone(size));
     const reply = (payload) => (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(payload) });
+    let alertLoads = 0;
+    await context.route(/\/api\/dashboard\/alerts(\?|$)/, (route) => {
+        alertLoads += 1;
+        return reply({ alerts: [{ id: 'qa_1', level: 'warning', title: 'Перевірка', message: 'Текст', link: '/tasks' }] })(route);
+    });
     await context.route('**/api/mobile-navigation', reply({ userId: USER.id, enabled: true, manage: false }));
     await context.route(/\/api\/auth\/profile(\?|$)/, reply({ user: USER, staffProfile: { id: 41, name: USER.name } }));
     const tabs = () => page.$$eval('.profile-secondary-tabs [data-profile-tab]', (els) => els.map((el) => el.dataset.profileTab));
@@ -196,10 +201,19 @@ async function checkCrmMode(browser, baseUrl, size) {
     await page.waitForSelector('#tabContent > *');
     await crm.waitFor();
     assert.deepEqual(await tabs(), [], `${label}: simplified mode has no sections`);
+    assert.equal(alertLoads, 0, `${label}: simplified mode loads no notifications`);
     await page.evaluate(() => { window.qaSameDocument = true; });
     await crm.click();
     await assertTabs('myday', 'after the button');
     assert.equal(await page.evaluate(() => window.qaSameDocument), true, `${label}: no reload`);
+    // The bell is in the CRM menu. On a phone the menu is a drawer, so only the counter is checked there.
+    await page.waitForFunction(() => document.querySelector('#focusChipAlertsValue')?.textContent.trim() === '1', null, { polling: 50 });
+    if (size.width > 768) {
+        await page.locator('#focusChipAlerts').click();
+        await page.locator('#alertsPanel.open .ap-item-title', { hasText: 'Перевірка' }).waitFor();
+        await page.locator('#alertsPanel .ap-close').click();
+        await page.locator('#alertsPanel.open').waitFor({ state: 'detached' });
+    }
     await page.waitForTimeout(500);
     await shot(page, `shell-crm-mode-${size.name}-myday`);
 
@@ -209,6 +223,8 @@ async function checkCrmMode(browser, baseUrl, size) {
         await page.waitForTimeout(400);
         await shot(page, `shell-crm-mode-${size.name}-${tab}`);
     }
+    assert.equal(await page.locator('.snd-settings a[href="/chat-settings"]').count(),
+        await page.evaluate(() => Number(canAccessPage('/chat-settings'))), `${label}: chat settings link follows page access`);
     await page.goto(`${baseUrl}/profile?tab=salary`, { waitUntil: 'domcontentloaded' });
     await assertTabs('salary', 'opened by address');
     await page.reload({ waitUntil: 'domcontentloaded' });

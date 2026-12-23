@@ -700,33 +700,56 @@ function classifyWhatsAppWebhook(payload = {}) {
 // Binotel (Ukrainian cloud PBX — webhook on call events)
 // ---------------------------------------------------------------------------
 
-function normalizeBinotel(payload) {
-  const callerNumber = payload.externalNumber || payload.caller_number || payload.src || null;
-  const agentNumber = payload.internalNumber || payload.agent_number || payload.dst || null;
-  const callType = payload.callType || payload.call_type || payload.disposition || 'unknown';
+const BINOTEL_ANSWERED = new Set(['ANSWER', 'TRANSFER', 'SUCCESS']);
 
+function binotelCallText(answered, talkSeconds) {
+  if (!answered) return 'Пропущений дзвінок';
+  const seconds = Number(talkSeconds) || 0;
+  return `Вхідний дзвінок, розмова ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+// One finished incoming call becomes one inbox entry. Ringing, answer and hang-up
+// events, our own outgoing calls and SMS rows stay in the telephony journal only.
+function normalizeBinotel(payload = {}) {
+  const requestType = payload.requestType || 'apiCallCompleted';
+  if (requestType !== 'apiCallCompleted') return null;
+  const nested = payload.callDetails && typeof payload.callDetails === 'object' ? payload.callDetails : null;
+  const first = nested && !nested.generalCallID ? Object.values(nested)[0] : nested;
+  const call = first && typeof first === 'object' ? first : payload;
+
+  // Binotel: 0 is incoming, 1 is outgoing.
+  const callType = String(call.callType ?? call.call_type ?? '').trim();
+  const isIncoming = callType === '0' || callType === 'incoming';
+  const disposition = String(call.disposition || '').toUpperCase();
+  if (!isIncoming || disposition.startsWith('SMS')) return null;
+
+  const callerNumber = call.externalNumber || null;
+  const callId = call.generalCallID || call.callID || null;
+  const answered = BINOTEL_ANSWERED.has(disposition);
   const result = buildResult({
     channel: 'binotel',
     externalId: callerNumber,
-    senderName: payload.callerName || payload.caller_name || callerNumber,
-    text: null,
-    contentType: 'audio',
-    mediaUrl: payload.recordUrl || payload.record_url || null,
+    senderName: call.customerData?.name || callerNumber,
+    text: binotelCallText(answered, call.billsec),
+    contentType: 'text',
+    mediaUrl: null,
     phone: callerNumber,
-    externalMessageId: payload.generalCallID || payload.call_id || null,
+    externalMessageId: callId ? String(callId) : null,
     rawEvent: payload,
     meta: {
-      callId: payload.generalCallID || payload.call_id || null,
+      callId: callId ? String(callId) : null,
       callType,
-      agentNumber,
-      duration: payload.duration || payload.billsec || null,
-      startTime: payload.startTime || payload.start_time || null,
-      endTime: payload.endTime || payload.end_time || null,
-      isIncoming: callType === 'incoming' || callType === '1',
+      disposition: disposition || null,
+      agentNumber: call.internalNumber || null,
+      duration: call.billsec ?? null,
+      waiting: call.waitsec ?? null,
+      startTime: call.startTime ?? null,
+      endTime: null,
+      isIncoming,
     },
   });
 
-  log.debug('Normalized Binotel payload', { externalId: result.externalId, callType });
+  log.debug('Normalized Binotel payload', { callType, answered });
   return result;
 }
 

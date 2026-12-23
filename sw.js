@@ -8,8 +8,8 @@
  * Registration is owned by the authenticated runtime in js/auth.js.
  */
 
-const CACHE_NAME = 'event-genix-v0.86.36';
-const API_CACHE_NAME = 'event-genix-api-v0.86.36';
+const CACHE_NAME = 'event-genix-v0.86.37';
+const API_CACHE_NAME = 'event-genix-api-v0.86.37';
 
 // Minimal offline shell. Large CRM modules and images use runtime cache only
 // after a client actually requests them.
@@ -25,6 +25,12 @@ const APP_SHELL = [
     '/css/dark-mode.css',
     '/css/responsive.css'
 ];
+
+// Styles are sent with a week-long browser cache and the shell asks for them without ?v=, so a
+// plain request could put the previous release's styles into this release's cache.
+function freshShellRequest(url) {
+    return new Request(new URL(url, self.location.origin).toString(), { cache: 'reload' });
+}
 
 const API_CACHE_PREFIX = 'event-genix-api-';
 // Which open windows are the "Genix Чат" app. Holds window ids and a date, no user data, so it
@@ -330,11 +336,11 @@ self.addEventListener('install', (event) => {
             .then((cache) => {
                 console.log('[SW] Caching App Shell assets');
                 // Use addAll but don't fail install if some optional assets are missing
-                return cache.addAll(APP_SHELL).catch((err) => {
+                return cache.addAll(APP_SHELL.map(freshShellRequest)).catch((err) => {
                     console.warn('[SW] Some App Shell assets failed to cache, trying individually:', err);
                     // Fallback: try each asset individually, skip failures
                     return Promise.allSettled(
-                        APP_SHELL.map((url) => cache.add(url).catch(() => {
+                        APP_SHELL.map((url) => cache.add(freshShellRequest(url)).catch(() => {
                             console.warn('[SW] Failed to cache:', url);
                         }))
                     );
@@ -436,6 +442,27 @@ self.addEventListener('fetch', (event) => {
 // STRATEGIES
 // ==========================================
 
+// Cache storage can be blocked or full. It is only a helper: its errors must never replace
+// an answer the network can give.
+async function readCache(request, cacheName) {
+    try {
+        const source = cacheName ? await caches.open(cacheName) : caches;
+        return await source.match(request);
+    } catch (err) {
+        console.warn('[SW] Cache read failed:', err);
+        return undefined;
+    }
+}
+
+async function writeCache(cacheName, request, response) {
+    try {
+        const cache = await caches.open(cacheName);
+        cache.put(request, response).catch((err) => console.warn('[SW] Cache write failed:', err));
+    } catch (err) {
+        console.warn('[SW] Cache write failed:', err);
+    }
+}
+
 /**
  * Cache-first strategy for static assets.
  * Serve from cache if available, fall back to network.
@@ -447,11 +474,10 @@ async function cacheFirstWithNetwork(request) {
     if (url.origin === self.location.origin && url.pathname.endsWith('.css')
         && APP_SHELL.includes(url.pathname)
         && url.search === '?v=' + CACHE_NAME.slice(RUNTIME_CACHE_PREFIX.length)) {
-        const shell = await caches.open(CACHE_NAME);
-        const style = await shell.match(url.pathname);
+        const style = await readCache(url.pathname, CACHE_NAME);
         if (style) return style;
     }
-    const cachedResponse = await caches.match(request);
+    const cachedResponse = await readCache(request);
     if (cachedResponse) {
         return cachedResponse;
     }
@@ -459,14 +485,13 @@ async function cacheFirstWithNetwork(request) {
     try {
         const networkResponse = await fetch(request);
         if (networkResponse.ok) {
-            const cache = await caches.open(CACHE_NAME);
-            cache.put(request, networkResponse.clone());
+            await writeCache(CACHE_NAME, request, networkResponse.clone());
         }
         return networkResponse;
     } catch (err) {
         // If both cache and network fail, return offline fallback for navigation
         if (request.mode === 'navigate') {
-            const fallback = await caches.match(OFFLINE_FALLBACK_URL);
+            const fallback = await readCache(OFFLINE_FALLBACK_URL);
             if (fallback) return fallback;
         }
         return new Response('Offline', { status: 503, statusText: 'Service Unavailable' });
@@ -514,11 +539,10 @@ async function networkFirstPage(request) {
     try {
         const networkResponse = await fetch(request);
         if (networkResponse.ok) {
-            const cache = await caches.open(CACHE_NAME);
             const pathname = new URL(request.url).pathname;
             if (pathname === '/' || pathname === OFFLINE_FALLBACK_URL) {
                 const cacheKey = new Request(new URL(OFFLINE_FALLBACK_URL, self.location.origin).toString());
-                cache.put(cacheKey, networkResponse.clone());
+                await writeCache(CACHE_NAME, cacheKey, networkResponse.clone());
             }
         }
         return networkResponse;
@@ -528,11 +552,11 @@ async function networkFirstPage(request) {
         try { navigationPath = decodeURIComponent(pathname); } catch {}
         if (LEGACY_GAME_NAVIGATION_PATH.test(navigationPath)) return offlineNavigationResponse(request);
 
-        const cachedResponse = await caches.match(request);
+        const cachedResponse = await readCache(request);
         if (cachedResponse) return cachedResponse;
 
         if (pathname === '/' || pathname === OFFLINE_FALLBACK_URL) {
-            const shell = await caches.match(OFFLINE_FALLBACK_URL);
+            const shell = await readCache(OFFLINE_FALLBACK_URL);
             if (shell) return shell;
         }
 
@@ -548,13 +572,12 @@ async function networkFirstWithCache(request) {
     try {
         const networkResponse = await fetch(request);
         if (networkResponse.ok) {
-            const cache = await caches.open(API_CACHE_NAME);
-            cache.put(request, networkResponse.clone());
+            await writeCache(API_CACHE_NAME, request, networkResponse.clone());
         }
         return networkResponse;
     } catch (err) {
         // Network failed — try cache
-        const cachedResponse = await caches.match(request);
+        const cachedResponse = await readCache(request);
         if (cachedResponse) {
             console.log('[SW] Serving cached API response for:', request.url);
             return cachedResponse;
@@ -690,7 +713,7 @@ async function clearPrivateCaches() {
 
     try {
         const cache = await caches.open(CACHE_NAME);
-        await cache.addAll(APP_SHELL);
+        await cache.addAll(APP_SHELL.map(freshShellRequest));
     } catch (err) {
         console.warn('[SW] Public shell could not be restored after private cleanup:', err);
     }
@@ -932,10 +955,11 @@ self.addEventListener('message', (event) => {
     if (event.data && event.data.type === 'INVALIDATE_CACHE') {
         const path = event.data.path;
         if (path) {
-            caches.open(API_CACHE_NAME).then((cache) => {
-                cache.delete(new Request(self.location.origin + path));
-                console.log('[SW] Cache invalidated for:', path);
-            });
+            const invalidated = caches.open(API_CACHE_NAME)
+                .then((cache) => cache.delete(new Request(self.location.origin + path)))
+                .then(() => console.log('[SW] Cache invalidated for:', path))
+                .catch((err) => console.warn('[SW] Cache invalidation failed:', err));
+            if (event.waitUntil) event.waitUntil(invalidated);
         }
     }
 });

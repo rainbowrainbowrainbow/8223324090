@@ -97,6 +97,7 @@ describe('announce channels on the other message routes', () => {
             lockClientMessageKey: async () => {},
             ensureDefaultMemberships: async () => {},
             updateActivityStats: async () => {},
+            loadFullMessage: async (_db, id) => ({ id, channelId: 1, content: 'stored' }),
             mapMessageRow: row => ({ id: row.id, channelId: row.channel_id, content: row.content })
         });
         installMock('../services/websocket', {

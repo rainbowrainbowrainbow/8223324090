@@ -107,3 +107,13 @@ describe('chat history cache: offline staff list', () => {
         assert.match(page, /_chatUsers = savedUsers\.users/);
     });
 });
+
+it('keeps the saved history working after the phone closed the database in the background', async () => {
+    const { fakeIndexedDb } = require('./helpers/fake-indexed-db');
+    const idb = fakeIndexedDb();
+    const backend = ChatHistoryCache.indexedDbBackend(idb);
+    await backend.put('a', 1);
+    idb.dropConnections();
+    assert.equal(await backend.get('a'), 1);
+    assert.equal(idb.connections.length, 2);
+});

@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.86.38",
+  "version": "0.86.39",
   "eventGenix": {
-    "releaseLabel": "Нова ліва колонка"
+    "releaseLabel": "Гроші, графік і чати без інтернету"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

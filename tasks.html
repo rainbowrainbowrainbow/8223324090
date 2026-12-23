@@ -186,16 +186,6 @@
             border-color: rgba(16,185,129,0.34);
             color: #047857;
         }
-        .done-today-board-note {
-            margin: 0 0 12px;
-            padding: 12px 14px;
-            border-radius: 14px;
-            border: 1px solid rgba(16,185,129,0.24);
-            background: rgba(16,185,129,0.1);
-            color: var(--gray-600);
-            font-size: 13px;
-            font-weight: 800;
-        }
         .task-checkbox-wrap {
             position: absolute; left: -4px; top: 50%; transform: translateY(-50%);
             width: 20px; height: 20px; z-index: 2; cursor: pointer; display: flex; align-items: center;
@@ -308,7 +298,6 @@
             border-color: rgba(45,212,191,0.28);
             color: #5eead4;
         }
-        body.dark-mode .done-today-board-note { color: #cbd5e1; background: rgba(16,185,129,0.12); }
         body.dark-mode .task-priority-select,
         body.dark-mode .task-sound-field select {
             background: rgba(15,23,42,0.82);
@@ -408,14 +397,6 @@
             opacity: 0.52;
             filter: grayscale(0.15);
         }
-
-        /* Group headers (mobile stacked view) */
-        .group-header {
-            font-weight: 800; font-size: 15px; margin: 16px 0 8px;
-            padding-bottom: 6px; border-bottom: 2px solid var(--gray-200);
-            color: var(--gray-700);
-        }
-        .group-header:first-child { margin-top: 0; }
 
         /* Legacy compact add rows used by templates */
         .quick-add:not(.task-composer) {
@@ -1796,7 +1777,6 @@
                     <details>
                         <summary>Інші перегляди</summary>
                         <div id="taskOtherViews">
-                            <button type="button" class="board-tab" data-view="today">Сьогодні</button>
                             <button type="button" class="board-tab" data-view="capacity">Завантаження команди</button>
                             <button type="button" class="board-tab" data-view="board">Канбан</button>
                             <button type="button" class="board-tab" data-view="routines">Рутини</button>
@@ -1845,7 +1825,6 @@
                 <div class="tasks-governance-panel hidden" id="tasksGovernancePanel">
                     <section class="tasks-governance-group" aria-label="Вигляд задач">
                         <h3>Вигляд</h3>
-                        <button type="button" data-task-governance-view="done_today">Виконано сьогодні</button>
                         <button type="button" data-task-governance-view="archive">Архів</button>
                     </section>
                     <section class="tasks-governance-group" aria-label="Масові дії">

@@ -48,6 +48,16 @@ test('legacy messages, html bookmarks and search aliases land in My Day without 
     assert.equal(legacyDestination('/tasks?highlight=21&taskId=30&task=42'), '/profile?tab=myday&open=21');
 });
 
+test('a plain link to the former today view opens My Day, a filtered one stays in Task Center', () => {
+    for (const query of ['view=today', 'view=focus', 'queue=today', 'mode=overview&queue=today']) {
+        assert.equal(legacyDestination(`/tasks?${query}`), '/profile?tab=myday', query);
+        assert.equal(legacyDestination(`/tasks?${query}&businessContext=dar`), '/profile?tab=myday&businessContext=dar', query);
+    }
+    for (const query of ['view=today&owner=9', 'view=today&search=a', 'mode=library&view=today', 'view=team', 'view=today&queue=team']) {
+        assert.equal(legacyDestination(`/tasks?${query}`), null, query);
+    }
+});
+
 test('compatibility redirects are temporary and never cached; ordinary Task Center remains available', () => {
     let next = 0;
     const res = { set(key, value) { assert.equal(key, 'Cache-Control'); assert.equal(value, 'no-store'); },

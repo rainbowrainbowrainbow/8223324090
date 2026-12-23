@@ -1013,17 +1013,25 @@ async function verifyScheduleAccountForms(browser, pool, actor) {
             await wizard.waitFor({ state: 'hidden' });
             checks.push('normal schedule row → HR profile → canonical form');
 
-            // Nothing in the app turns the retained linking mode on, so switch its state here.
+            // Nothing in the app turns the retained linking mode on. Expose it in the served script only.
+            await page.route(url => url.pathname === '/js/staff-page.js', async route => {
+                const response = await route.fetch();
+                const source = await response.text();
+                const marker = 'window.StaffSchedulePage = {';
+                assert.equal(source.split(marker).length, 2, 'the schedule script exposes its page object once');
+                await route.fulfill({ response, body: source.replace(marker, () => `window.qaShowAccountLinks = async () => {
+                    StaffState.showLinkView = true;
+                    await fetchLinkStatus();
+                    renderLinkStatsBar();
+                    renderSchedule();
+                };
+                ${marker}`) });
+            });
             await page.goto(new URL('/staff', target).href);
             await waitForRoster();
             await search.fill(name);
             await staffRow.waitFor({ state: 'visible' });
-            await page.evaluate(async () => {
-                StaffState.showLinkView = true;
-                await fetchLinkStatus();
-                renderLinkStatsBar();
-                renderSchedule();
-            });
+            await page.evaluate(() => window.qaShowAccountLinks());
             // The compact schedule hides position badges; open the retained link modal at its desktop entry.
             if (dark) await page.setViewportSize({ width: 1366, height });
             await page.locator(`[data-link-staff="${staff.id}"]`).click();

@@ -60,6 +60,7 @@
                         var db = request.result;
                         // Logout deletes the database from another tab: let it go.
                         db.onversionchange = function () { db.close(); opened = null; };
+                        db.onclose = function () { opened = null; };
                         resolve(db);
                     };
                     request.onerror = function () { opened = null; reject(request.error); };
@@ -68,7 +69,16 @@
             }
             return opened;
         }
+        // A phone may close the database while the app is in the background; the old
+        // connection then throws InvalidStateError forever, so open a new one once.
         function run(mode, work) {
+            return runOnce(mode, work).catch(function (err) {
+                if (!err || err.name !== 'InvalidStateError') throw err;
+                opened = null;
+                return runOnce(mode, work);
+            });
+        }
+        function runOnce(mode, work) {
             return open().then(function (db) {
                 return new Promise(function (resolve, reject) {
                     var tx = db.transaction(STORE, mode);

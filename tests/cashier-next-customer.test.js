@@ -1520,3 +1520,58 @@ test('visibility return performs one coordinated CRM refresh and applies a compl
     assert.equal(f.page.state.orderDetails.order.fiscalStatus, 'fiscalized');
     assert.equal(f.page.state.pollingOrderId, null);
 });
+
+function openShiftFixture(t, shift = {}) {
+    const f = fixture(); t.after(() => f.dom.window.close());
+    f.window.canAccess = action => action === 'fiscal.shift.close';
+    f.window.confirmModal = async () => true;
+    const registerState = {
+        integrationReady: true,
+        shift: { id: 77, status: 'open', openingCashMinor: null, suggestedOpeningCashMinor: '50000', cashCount: null, ...shift },
+        phase1Close: { visible: true, allowed: true, shiftId: 77, status: shift.status || 'opened' }
+    };
+    Object.assign(f.page.state, { unresolvedQueueState: 'available', unresolvedRegisterCount: 0, unresolvedLastRefreshAt: Date.now(), registerState });
+    f.posts = [];
+    f.reply = () => jsonResponse(202, { success: true, fiscalShiftId: 77 });
+    f.window.fetch = async (url, options = {}) => {
+        if (options.method === 'POST') {
+            f.posts.push({ url, body: JSON.parse(options.body), key: options.headers['Idempotency-Key'] });
+            return f.reply(url);
+        }
+        if (String(url).includes('pilot')) return jsonResponse(200, { success: true, ...registerState });
+        return jsonResponse(200, { success: true, orders: [], pagination: { total: 0 }, registerUnresolvedCount: 0 });
+    };
+    f.page.renderPhase1ShiftState();
+    return f;
+}
+
+test('a shift is not closed until the drawer is counted', async t => {
+    const f = openShiftFixture(t);
+    assert.equal(f.el('shiftCashForm').classList.contains('hidden'), false);
+    assert.match(f.el('shiftOpeningCashNotice').textContent, /Минулу зміну закрили з 500,00/);
+    await f.page.closePhase1Shift();
+    assert.equal(f.posts.length, 0);
+    assert.match(f.window.__notifications.at(-1).message, /Порахуйте готівку/);
+    assert.equal(f.window.document.activeElement.id, 'shiftActualCash');
+});
+
+test('opening cash is saved as kopiykas and typing survives a refresh', async t => {
+    const f = openShiftFixture(t);
+    f.reply = () => jsonResponse(200, { success: true, fiscalShiftId: 77, openingCashMinor: '50050' });
+    f.el('shiftOpeningCash').value = '500,50';
+    f.el('shiftActualCash').value = '12';
+    await f.page.saveOpeningCash();
+    assert.deepEqual(f.posts.map(post => [post.url, post.body]), [['/api/payments/shifts/77/opening-cash', { amountMinor: '50050' }]]);
+    assert.match(f.el('shiftOpeningCashNotice').textContent, /Записано: 500,50/);
+    f.page.renderPhase1ShiftState();
+    assert.equal(f.el('shiftActualCash').value, '12');
+});
+
+test('a closed shift shows the recorded count instead of the form', t => {
+    const f = openShiftFixture(t, {
+        status: 'closed',
+        cashCount: { expectedMinor: '50000', actualMinor: '45000', differenceMinor: '-5000', reason: 'Дали зайву решту' }
+    });
+    assert.equal(f.el('shiftCashForm').classList.contains('hidden'), true);
+    assert.match(f.el('shiftCashSummary').textContent, /не вистачає 50,00.*Причина: Дали зайву решту/);
+});

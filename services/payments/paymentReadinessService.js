@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const { TestDrainError, loadActiveTestDrain } = require('./testDrainGate');
+const { ShiftCashError, parseCloseCashCount, resolveCloseCashCount } = require('./shiftCash');
 const { pool } = require('../../db');
 const {
     assertFiscalCashierBindingCapability,
@@ -3723,6 +3724,15 @@ async function loadPhase1CloseReplay(client, {
     };
 }
 
+/** The drawer count for this close, or null when the request carries none (older page, retry). */
+async function evaluatePhase1CashCount(client, { count, shift, user }) {
+    if (!count) return null;
+    // Loaded lazily: the operations service itself depends on this module.
+    const { buildCloseChecklist } = require('./cashierOperationsService');
+    const checklist = await buildCloseChecklist(client, shift);
+    return resolveCloseCashCount({ count, shift, checklist, user });
+}
+
 async function requestPhase1ShiftClose({
     dbPool = pool,
     user,
@@ -3735,14 +3745,7 @@ async function requestPhase1ShiftClose({
 } = {}) {
     const key = String(idempotencyKey || '').trim();
     if (!key) throw new PaymentReadinessError('idempotency_key_required', 'Idempotency-Key is required', { status: 400 });
-    const hasMutableBody = Array.isArray(body)
-        ? body.length > 0
-        : body && typeof body === 'object'
-            ? Object.keys(body).length > 0
-            : body != null && String(body).trim() !== '';
-    if (hasMutableBody) {
-        throw new PaymentReadinessError('phase1_close_body_unsupported', 'Phase-1 close does not accept mutable request fields', { status: 422 });
-    }
+    const count = parseCloseCashCount(body);
     const numericShiftId = Number(shiftId);
     if (!Number.isSafeInteger(numericShiftId) || numericShiftId <= 0) {
         throw new PaymentReadinessError('shift_id_invalid', 'Fiscal shift id is invalid', { status: 422 });
@@ -3773,6 +3776,7 @@ async function requestPhase1ShiftClose({
             });
             return { shift, replay: null, blocked: { blockerCount: blockers } };
         }
+        await evaluatePhase1CashCount(client, { count, shift, user });
         return { shift, replay: null };
     });
     if (preflight.replay?.retried) {
@@ -3819,6 +3823,7 @@ async function requestPhase1ShiftClose({
             });
             return { blocked: { blockerCount: blockers } };
         }
+        const cashCount = await evaluatePhase1CashCount(client, { count, shift, user });
         await assertPaymentReadiness({
             client,
             user,
@@ -3876,7 +3881,8 @@ async function requestPhase1ShiftClose({
                     provider_shift_id: shift.provider_shift_id,
                     fiscal_configuration_hash: fiscalConfig.hash,
                     provider_context: fiscalConfig.snapshot,
-                    external_stage: 'auth'
+                    external_stage: 'auth',
+                    ...(cashCount ? { cash_count: cashCount } : {})
                 }),
                 user?.id || null,
                 fiscalConfig.snapshot.provider_organization_id,
@@ -3909,7 +3915,18 @@ async function requestPhase1ShiftClose({
                 shift.id,
                 closeOperation.id,
                 user?.id || null,
-                JSON.stringify({ phase: 'thin_mvp_shift_close', provider_shift_id: shift.provider_shift_id })
+                JSON.stringify({
+                    phase: 'thin_mvp_shift_close',
+                    provider_shift_id: shift.provider_shift_id,
+                    ...(cashCount ? { cash_count: cashCount } : {}),
+                    ...(cashCount && count.opening != null ? {
+                        opening_cash: {
+                            amount_minor: cashCount.opening_minor,
+                            recorded_by_user_id: cashCount.counted_by_user_id,
+                            recorded_at: cashCount.counted_at
+                        }
+                    } : {})
+                })
             ]
         );
         const job = await client.query(
@@ -3944,7 +3961,8 @@ async function requestPhase1ShiftClose({
                     fiscal_shift_id: Number(shift.id),
                     fiscal_operation_id: Number(closeOperation.id),
                     outbox_job_id: Number(job.rows[0].id),
-                    status: 'closing'
+                    status: 'closing',
+                    ...(cashCount ? { cash_count: cashCount } : {})
                 }),
                 JSON.stringify({
                     fiscal_register_id: Number(shift.fiscal_register_id),
@@ -4148,6 +4166,7 @@ async function runCheckboxReadinessProbeScheduler(options = {}) {
 function readinessErrorResponse(error) {
     if (error instanceof PaymentReadinessError
         || error instanceof TestDrainError
+        || error instanceof ShiftCashError
         || error instanceof FiscalAccessError
         || error instanceof CheckboxClientError
         || error?.name === 'FiscalSaleRouteError') {

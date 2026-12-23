@@ -198,6 +198,7 @@
         phase1CloseConfirmationInFlight: false,
         phase1CloseSafetyRefreshInFlight: false,
         phase1CloseInFlight: false,
+        shiftCash: { shiftId: null, difference: null, saving: false },
         phase1ClosePollingTimer: null,
         phase1ClosePollingStartedAt: 0,
         phase1CloseTargetShiftId: null,
@@ -3537,6 +3538,12 @@
             shared_test_scope_changed: 'Налаштування каси змінилися. Дію не виконано; потрібна повторна перевірка.',
             shared_test_other_shift_exists: 'Виявлено іншу зміну. Відновлення заблоковано до звірки.',
             shared_test_idempotency_conflict: 'Повторний запит не відповідає попередній дії. Оновіть стан каси.',
+            cash_count_required: 'Порахуйте готівку й впишіть суму в поле «Скільки в касі». Якщо готівки немає, впишіть 0.',
+            cash_count_invalid: 'Перевірте суму в полі «Скільки в касі».',
+            opening_cash_invalid: 'Перевірте суму в полі «Розмін на початок».',
+            opening_cash_required: 'Впишіть суму розміну. Якщо розміну немає, впишіть 0.',
+            opening_cash_shift_not_open: 'Розмін можна записати лише у відкритій зміні. Оновіть стан каси.',
+            cash_count_reason_required: 'Готівка не сходиться з чеками. Порахуйте ще раз або напишіть причину. Зміну не закрито.',
             cash_amount_invalid: 'Сума готівки має бути у гривнях, максимум з двома знаками після коми.',
             cash_received_too_low: 'Отримана готівка менша за суму оплати. Підтвердження заблоковано.',
             payment_date_required: 'Вкажіть дату квитка.',
@@ -5265,8 +5272,121 @@
         }
     }
 
+    function minorToInput(value) {
+        const amount = BigInt(value);
+        return `${amount / 100n},${String(amount % 100n).padStart(2, '0')}`;
+    }
+
+    function cashDifferenceText({ expectedMinor, actualMinor, differenceMinor }) {
+        const difference = BigInt(differenceMinor);
+        const gap = difference < 0n
+            ? `не вистачає ${formatMoneyMinor(-difference)}`
+            : `зайві ${formatMoneyMinor(difference)}`;
+        return `За чеками має бути ${formatMoneyMinor(expectedMinor)}, у касі ${formatMoneyMinor(actualMinor)}: ${difference === 0n ? 'сходиться' : gap}.`;
+    }
+
+    function setShown(element, shown) {
+        element?.classList.toggle('hidden', !shown);
+        element?.setAttribute('aria-hidden', shown ? 'false' : 'true');
+    }
+
+    function renderShiftCash(context) {
+        const shift = state.registerState?.shift;
+        const shiftId = context?.visible && shift?.id != null ? String(shift.id) : null;
+        const editable = Boolean(shiftId) && ['open', 'opened'].includes(normalizeStatus(context.status)) && !context.retryAvailable;
+        // Another shift or register starts with empty fields; typing in the same shift is never overwritten.
+        if (shiftId && state.shiftCash.shiftId !== shiftId) {
+            state.shiftCash = { shiftId, difference: null, saving: false };
+            if ($('shiftOpeningCash')) $('shiftOpeningCash').value = shift.openingCashMinor == null ? '' : minorToInput(shift.openingCashMinor);
+            if ($('shiftActualCash')) $('shiftActualCash').value = '';
+            if ($('shiftCashReason')) $('shiftCashReason').value = '';
+        }
+        setShown($('shiftCashForm'), editable);
+        const count = shiftId && !editable ? shift.cashCount : null;
+        setShown($('shiftCashSummary'), Boolean(count));
+        if (count) setText('shiftCashSummary', cashDifferenceText(count) + (count.reason ? ` Причина: ${count.reason}` : ''));
+        if (!editable) return;
+        const busy = state.phase1CloseConfirmationInFlight || state.phase1CloseSafetyRefreshInFlight || state.phase1CloseInFlight;
+        ['shiftOpeningCash', 'shiftActualCash', 'shiftCashReason'].forEach(id => { if ($(id)) $(id).disabled = busy; });
+        setDisabledReason($('saveOpeningCashBtn'), busy || state.shiftCash.saving, busy ? 'Зміна закривається.' : 'Записуємо розмін.');
+        setText('shiftOpeningCashNotice', shift.openingCashMinor != null
+            ? `Записано: ${formatMoneyMinor(shift.openingCashMinor)}.`
+            : `Гроші, які лежали в касі до першого продажу.${shift.suggestedOpeningCashMinor != null ? ` Минулу зміну закрили з ${formatMoneyMinor(shift.suggestedOpeningCashMinor)}.` : ''}`);
+        const difference = state.shiftCash.difference;
+        setShown($('shiftCashReasonField'), Boolean(difference));
+        setText('shiftCashNotice', !difference
+            ? 'Порахуйте готівку перед закриттям зміни.'
+            : `${cashDifferenceText(difference)} Порахуйте ще раз або напишіть причину.${BigInt(difference.differenceMinor) > 0n && shift.openingCashMinor == null ? ' Якщо це вчорашній розмін, впишіть його в поле «Розмін на початок».' : ''}`);
+    }
+
+    function parseCashField(id, emptyCode, invalidCode) {
+        const text = String($(id)?.value || '').replace(/\s/g, '');
+        if (!text) {
+            if (emptyCode) throw new Error(emptyCode);
+            return null;
+        }
+        try {
+            return parseUahToMinor(text);
+        } catch (_) {
+            throw new Error(invalidCode);
+        }
+    }
+
+    function readShiftCashCount() {
+        const opening = parseCashField('shiftOpeningCash', null, 'opening_cash_invalid');
+        const actual = parseCashField('shiftActualCash', 'cash_count_required', 'cash_count_invalid');
+        const recorded = state.registerState?.shift?.openingCashMinor;
+        const reason = String($('shiftCashReason')?.value || '').trim();
+        return {
+            cashActualMinor: actual.toString(),
+            ...(opening != null && opening.toString() !== String(recorded ?? '') ? { openingCashMinor: opening.toString() } : {}),
+            ...(reason ? { reason } : {})
+        };
+    }
+
+    function focusShiftCashField(id) {
+        const shiftConsole = $('cashierShiftConsole');
+        if (shiftConsole) shiftConsole.open = true;
+        $(id)?.focus?.({ preventScroll: false });
+    }
+
+    async function saveOpeningCash(event) {
+        event?.preventDefault?.();
+        const shiftId = state.registerState?.shift?.id;
+        if (!shiftId || state.shiftCash.saving) return;
+        let amount;
+        try {
+            amount = parseCashField('shiftOpeningCash', 'opening_cash_required', 'opening_cash_invalid');
+        } catch (error) {
+            notify(paymentUiError(error), 'error');
+            focusShiftCashField('shiftOpeningCash');
+            return;
+        }
+        state.shiftCash.saving = true;
+        renderPhase1ShiftState();
+        try {
+            const result = await apiRequest(`/api/payments/shifts/${encodeURIComponent(shiftId)}/opening-cash`, {
+                method: 'POST',
+                headers: apiHeaders(),
+                body: JSON.stringify({ amountMinor: amount.toString() })
+            });
+            const shift = state.registerState?.shift;
+            if (shift && String(shift.id) === String(shiftId)) {
+                shift.openingCashMinor = result.openingCashMinor;
+                state.shiftCash.difference = null;
+            }
+            notify('Розмін на початок записано.', 'success');
+        } catch (error) {
+            notify(paymentUiError(error), 'error');
+        } finally {
+            state.shiftCash.saving = false;
+            renderPhase1ShiftState();
+        }
+    }
+
     function renderPhase1ShiftState() {
         renderSharedTestDay();
+        renderShiftCash(phase1CloseContext());
         const panel = $('phase1ShiftPanel');
         const button = $('phase1CloseShiftBtn');
         const notice = $('phase1ShiftCloseNotice');
@@ -5566,6 +5686,16 @@
             focusTarget?.focus?.({ preventScroll: false });
             return;
         }
+        let closeBody = {};
+        if (!context.retryAvailable) {
+            try {
+                closeBody = readShiftCashCount();
+            } catch (error) {
+                notify(paymentUiError(error), 'error');
+                focusShiftCashField(error.message === 'opening_cash_invalid' ? 'shiftOpeningCash' : 'shiftActualCash');
+                return;
+            }
+        }
         state.phase1CloseConfirmationInFlight = true;
         renderPhase1ShiftState();
         let confirmed = false;
@@ -5607,7 +5737,7 @@
             const result = await apiRequest(`/api/payments/shifts/${encodeURIComponent(shiftId)}/phase1-close`, {
                 method: 'POST',
                 headers: apiHeaders(idempotencyKey),
-                body: JSON.stringify({})
+                body: JSON.stringify(closeBody)
             });
             const returnedShiftId = result.fiscalShiftId ?? result.shiftId ?? shiftId;
             if (String(returnedShiftId) !== String(shiftId)) throw new Error('phase1_shift_identity_mismatch');
@@ -5615,9 +5745,12 @@
             startPhase1ClosePolling(shiftId);
         } catch (error) {
             state.phase1CloseInFlight = false;
+            const cashMismatch = error?.code === 'cash_count_reason_required' && error.details?.differenceMinor != null;
+            if (cashMismatch) state.shiftCash.difference = error.details;
             renderPhase1ShiftState();
             notify(paymentUiError(error), 'error');
-            $('phase1CloseShiftBtn')?.focus?.({ preventScroll: false });
+            if (cashMismatch) focusShiftCashField('shiftActualCash');
+            else $('phase1CloseShiftBtn')?.focus?.({ preventScroll: false });
         }
     }
 
@@ -5992,6 +6125,7 @@
         $('checkboxReportNextPage')?.addEventListener('click', () => changeReceiptHistoryPage(1));
         $('refreshReadinessBtn')?.addEventListener('click', () => { void refreshReadiness({ silent: false }); });
         $('phase1CloseShiftBtn')?.addEventListener('click', () => { void closePhase1Shift(); });
+        $('shiftCashForm')?.addEventListener('submit', event => { void saveOpeningCash(event); });
         $('sharedTestDrainBtn')?.addEventListener('click', () => { void changeSharedTestDay('drain'); });
         $('sharedTestResumeBtn')?.addEventListener('click', () => { void changeSharedTestDay('resume'); });
         $('serviceOutForm')?.addEventListener('submit', createServiceOutRequest);
@@ -6211,6 +6345,7 @@
         openCheckboxConnection,
         closeCheckboxConnection,
         closePhase1Shift,
+        saveOpeningCash,
         renderFiscalReportsPanel,
         createXReportFromPanel,
         explainXReportUnavailable: createXReportFromPanel,

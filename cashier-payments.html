@@ -346,6 +346,17 @@
                 </div>
                 <p class="cashier-muted">Безпечне закриття поточної зміни Checkbox без розширених касових функцій. Закриття недоступне, доки є незавершені чеки або стан каси не підтверджено сервером.</p>
                 <p id="phase1ShiftCloseNotice" class="cashier-help" role="status" aria-live="polite">Стан зміни ще не завантажено.</p>
+                <form id="shiftCashForm" class="cashier-service-out-form hidden" autocomplete="off" aria-hidden="true">
+                    <label class="cashier-field"><span>Розмін на початок, грн</span><input id="shiftOpeningCash" name="openingCash" type="text" inputmode="decimal" placeholder="0,00" aria-describedby="shiftOpeningCashNotice"></label>
+                    <p id="shiftOpeningCashNotice" class="cashier-help" role="status" aria-live="polite"></p>
+                    <div class="cashier-action-row">
+                        <button type="submit" id="saveOpeningCashBtn" class="btn-page-secondary cashier-primary-action" aria-describedby="shiftOpeningCashNotice">Записати розмін</button>
+                    </div>
+                    <label class="cashier-field"><span>Скільки в касі, грн</span><input id="shiftActualCash" name="actualCash" type="text" inputmode="decimal" placeholder="0,00" aria-describedby="shiftCashNotice"></label>
+                    <p id="shiftCashNotice" class="cashier-help" role="status" aria-live="polite"></p>
+                    <label id="shiftCashReasonField" class="cashier-field cashier-service-out-reason hidden"><span>Чому не сходиться</span><textarea id="shiftCashReason" name="cashReason" rows="3" maxlength="240" aria-describedby="shiftCashNotice"></textarea></label>
+                </form>
+                <p id="shiftCashSummary" class="cashier-help hidden"></p>
                 <button type="button" id="phase1CloseShiftBtn" class="btn-page-secondary cashier-primary-action" disabled aria-describedby="phase1ShiftCloseNotice">Закрити зміну Checkbox</button>
             </section>
             <section id="serviceOutPanel" class="cashier-shift-action hidden" aria-labelledby="serviceOutTitle" aria-hidden="true">

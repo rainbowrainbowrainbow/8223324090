@@ -24,6 +24,7 @@ const {
     sanitizePersistedReadinessDetails,
     __readinessProbeTest
 } = require('../services/payments/paymentReadinessService');
+const { parseCloseCashCount, projectCashCount, resolveCloseCashCount } = require('../services/payments/shiftCash');
 const { assertCheckboxIntegrationReady } = require('../services/payments/paymentService');
 const {
     isCashierProEnabled,
@@ -2057,4 +2058,46 @@ test('confirmed payment idempotent replay re-authorizes but does not require new
         confirmFunction.indexOf('if (existingAttempt)') < confirmFunction.indexOf('await assertFreshPaymentReadiness({'),
         'idempotent replay must be evaluated before global integration-disabled checks'
     );
+});
+
+test('a close without a count stays valid, any other field is refused', () => {
+    assert.equal(parseCloseCashCount(undefined), null);
+    assert.equal(parseCloseCashCount({}), null);
+    for (const body of [[1], 'text', { force: true }, { reason: 'x' }, { cashActualMinor: '1', shiftId: 2 }]) {
+        assert.throws(() => parseCloseCashCount(body), { code: 'phase1_close_body_unsupported', status: 422 });
+    }
+    for (const cashActualMinor of ['-1', '1.5', 'abc', '100000001']) {
+        assert.throws(() => parseCloseCashCount({ cashActualMinor }), { code: 'cash_count_invalid', status: 422 });
+    }
+    assert.throws(() => parseCloseCashCount({ cashActualMinor: '0', openingCashMinor: '-5' }), { code: 'opening_cash_invalid' });
+});
+
+test('the drawer count is compared with the shift and a difference needs a reason', () => {
+    const shift = { provider_snapshot: { opening_cash: { amount_minor: '50000' } } };
+    // The checklist already contains the recorded 500,00 of change money.
+    const checklist = { cashExpectedMinor: '170000' };
+    const now = new Date('2026-12-24T18:00:00Z');
+    const resolve = body => resolveCloseCashCount({ count: parseCloseCashCount(body), shift, checklist, user: { id: 7 }, now });
+
+    const exact = resolve({ cashActualMinor: '170000', reason: 'not needed' });
+    assert.deepEqual(exact, {
+        opening_minor: '50000', expected_minor: '170000', actual_minor: '170000', difference_minor: '0',
+        reason: null, counted_by_user_id: 7, counted_at: '2026-12-24T18:00:00.000Z'
+    });
+
+    assert.throws(() => resolve({ cashActualMinor: '165000' }), error => {
+        const response = readinessErrorResponse(error);
+        assert.equal(response.status, 422);
+        assert.equal(response.body.code, 'cash_count_reason_required');
+        assert.deepEqual(response.body.details, { expectedMinor: '170000', actualMinor: '165000', differenceMinor: '-5000' });
+        return true;
+    });
+    const short = resolve({ cashActualMinor: '165000', reason: '  дали зайву решту ' });
+    assert.equal(short.difference_minor, '-5000');
+    assert.equal(short.reason, 'дали зайву решту');
+
+    // Opening cash corrected in the close form replaces the recorded amount instead of adding to it.
+    assert.equal(resolve({ cashActualMinor: '150000', openingCashMinor: '30000' }).difference_minor, '0');
+    assert.equal(projectCashCount({ provider_snapshot: { cash_count: short } }).differenceMinor, '-5000');
+    assert.equal(projectCashCount({ provider_snapshot: null }), null);
 });

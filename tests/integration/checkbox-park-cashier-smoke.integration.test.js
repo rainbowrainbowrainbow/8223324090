@@ -35,7 +35,8 @@ const {
     getOperationalReport,
     getXReportText,
     getZReportText,
-    reconcileDueXReports
+    reconcileDueXReports,
+    recordOpeningCash
 } = require('../../services/payments/cashierOperationsService');
 const {
     createActionPinHash,
@@ -2880,11 +2881,47 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
                     'z_report_document_unavailable'
                 );
             });
+            const drawerBefore = await getOperationalReport({ user: cashier, shiftId: shift.fiscal_shift_id });
+            assert.equal(drawerBefore.cashCount, null);
+            await recordOpeningCash({ user: cashier, shiftId: shift.fiscal_shift_id, body: { amountMinor: '30000' } });
+            await recordOpeningCash({ user: cashier, shiftId: shift.fiscal_shift_id, body: { amountMinor: '50000' } });
+            await recordOpeningCash({ user: cashier, shiftId: shift.fiscal_shift_id, body: { amountMinor: '50000' } });
+            await expectErrorCode(
+                recordOpeningCash({ user: secondCashier, shiftId: shift.fiscal_shift_id, body: { amountMinor: '1' } }),
+                'fiscal_binding_capability_denied'
+            );
+            assert.equal(
+                await countRows(
+                    `SELECT COUNT(*)::integer AS count FROM fiscal_audit_events
+                      WHERE entity_table = 'fiscal_shifts' AND entity_id = $1 AND event_type = 'shift_opening_cash_recorded'`,
+                    [shift.fiscal_shift_id]
+                ),
+                2,
+                'Every change of the opening cash is audited, an equal repeat is not'
+            );
+            const drawer = await getOperationalReport({ user: cashier, shiftId: shift.fiscal_shift_id });
+            const expectedCash = BigInt(drawer.checklist.cashExpectedMinor);
+            assert.equal(expectedCash - BigInt(drawerBefore.checklist.cashExpectedMinor), 50000n);
+            const closeCountBody = { cashActualMinor: (expectedCash - 5000n).toString() };
+            await assert.rejects(
+                requestPhase1ShiftClose({
+                    dbPool: pool,
+                    user: cashier,
+                    shiftId: shift.fiscal_shift_id,
+                    idempotencyKey: `phase1-close-recovery-${process.pid}`,
+                    body: closeCountBody,
+                    fetchImpl: createOfficialHostMockFetch(mock)
+                }),
+                error => error?.code === 'cash_count_reason_required' && error.details.differenceMinor === '-5000'
+            );
+            assert.deepEqual(await closeMutationCounts(), beforeUnsafeClose, 'A shortage without a reason must not start the close');
+            closeCountBody.reason = 'Дали зайву решту';
             const closeRequest = await requestPhase1ShiftClose({
                 dbPool: pool,
                 user: cashier,
                 shiftId: shift.fiscal_shift_id,
                 idempotencyKey: `phase1-close-recovery-${process.pid}`,
+                body: closeCountBody,
                 fetchImpl: createOfficialHostMockFetch(mock)
             });
             assert.equal(closeRequest.replayed, false);
@@ -2902,11 +2939,20 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
                 'Phase-1 close request must have one explicit append-only operator audit event'
             );
             const callsBeforeReplay = mock.state.calls.length;
+            const counted = (await getOperationalReport({ user: cashier, shiftId: shift.fiscal_shift_id })).cashCount;
+            assert.equal(counted.expectedMinor, expectedCash.toString());
+            assert.equal(counted.differenceMinor, '-5000');
+            assert.equal(counted.reason, 'Дали зайву решту');
+            await expectErrorCode(
+                recordOpeningCash({ user: cashier, shiftId: shift.fiscal_shift_id, body: { amountMinor: '1' } }),
+                'opening_cash_shift_not_open'
+            );
             const closeReplay = await requestPhase1ShiftClose({
                 dbPool: pool,
                 user: cashier,
                 shiftId: shift.fiscal_shift_id,
                 idempotencyKey: `phase1-close-recovery-${process.pid}`,
+                body: closeCountBody,
                 fetchImpl: createOfficialHostMockFetch(mock)
             });
             assert.equal(closeReplay.replayed, true);

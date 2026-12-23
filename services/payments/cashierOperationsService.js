@@ -32,6 +32,7 @@ const { createProviderFromConfig, safeCheckboxArtifactUrl } = require('../checkb
 const { countFiscalShiftCloseBlockers } = require('./shiftCloseBlockers');
 const { loadStoppedShiftClose, requeueStoppedShiftClose } = require('./shiftCloseRetry');
 const { isShiftCloseReminderDue, isShiftFromPreviousDay, saleMayFinishInPreviousDayShift } = require('./shiftDay');
+const { ShiftCashError, cashMinor, projectCashCount, recordedOpeningCashMinor } = require('./shiftCash');
 const { buildFiscalConfigurationSnapshot } = require('./paymentReadinessService');
 const { resolveFiscalSaleRoute } = require('./fiscalSaleRouteService');
 
@@ -1362,6 +1363,7 @@ async function loadPilotRegisterState({
             [row.fiscal_profile_id, row.fiscal_register_id]
         );
         const shift = shiftResult.rows[0] || null;
+        const suggestedOpeningCashMinor = await loadSuggestedOpeningCash(client, shift);
         let phase1CloseBinding = binding;
         let phase1CloseRuntimeConfigResolvable = runtimeConfigResolvable;
         if (shift?.open_operation_id) {
@@ -1453,7 +1455,10 @@ async function loadPilotRegisterState({
                 openedAt: shift.opened_at || null,
                 closedAt: shift.closed_at || null,
                 fromPreviousDay: isShiftFromPreviousDay(shift),
-                closeReminderDue: isShiftCloseReminderDue(shift)
+                closeReminderDue: isShiftCloseReminderDue(shift),
+                openingCashMinor: recordedOpeningCashMinor(shift)?.toString() ?? null,
+                suggestedOpeningCashMinor,
+                cashCount: projectCashCount(shift)
             } : null,
             phase1Close,
             checklist
@@ -2190,9 +2195,11 @@ async function buildCloseChecklist(client, shift) {
     const serviceOut = BigInt(service.rows[0]?.service_out_minor || 0);
     const cashRefunds = BigInt(refunds.rows[0]?.cash_refunds_minor || 0);
     const terminalRefunds = BigInt(refunds.rows[0]?.terminal_refunds_minor || 0);
+    const openingCash = recordedOpeningCashMinor(shift) ?? 0n;
     return {
         pendingUnknownOperations: blockers.rows.map(row => ({ id: Number(row.id), type: row.operation_type, status: row.status })),
-        cashExpectedMinor: String(saleCash + serviceIn - serviceOut - cashRefunds),
+        cashExpectedMinor: String(openingCash + saleCash + serviceIn - serviceOut - cashRefunds),
+        openingCashMinor: openingCash.toString(),
         terminalExpectedMinor: String(saleTerminal - terminalRefunds),
         salesCashMinor: String(saleCash),
         salesTerminalMinor: String(saleTerminal),
@@ -3522,13 +3529,66 @@ async function getOperationalReport({ user, shiftId }) {
             xReport: latestX.rows[0] ? projectXReportRequest(latestX.rows[0]) : null,
             checkboxZDocumentUrl: safeCheckboxArtifactUrl('https://api.checkbox.ua', shift.provider_snapshot?.z_report_url || shift.provider_snapshot?.document_url || null),
             checklist,
+            cashCount: projectCashCount(shift),
             lastReconciliation: lastReconciliation.rows[0] || null
         };
     });
 }
 
+/** What the drawer held when the previous shift was counted: a hint for the cashier, never applied by itself. */
+async function loadSuggestedOpeningCash(client, shift) {
+    if (!shift || !OPEN_SHIFT_STATUSES.includes(shift.status) || recordedOpeningCashMinor(shift) != null) return null;
+    const previous = await client.query(
+        `SELECT provider_snapshot->'cash_count'->>'actual_minor' AS amount_minor
+           FROM fiscal_shifts
+          WHERE fiscal_profile_id = $1
+            AND fiscal_register_id = $2
+            AND id < $3
+            AND status = 'closed'
+          ORDER BY id DESC
+          LIMIT 1`,
+        [shift.fiscal_profile_id, shift.fiscal_register_id, shift.id]
+    );
+    return previous.rows[0]?.amount_minor ?? null;
+}
+
+/** Records the change money left in the drawer. It is a CRM note: nothing is sent to Checkbox. */
+async function recordOpeningCash({ user, shiftId, body = {} }) {
+    const amount = cashMinor(body?.amountMinor, 'opening_cash_invalid').toString();
+    return withTransaction(async client => {
+        const shift = await loadShiftForUserAction(client, { user, shiftId, action: 'fiscal.shift.close' });
+        if (!OPEN_SHIFT_STATUSES.includes(shift.status)) {
+            throw new CashierOperationsError('opening_cash_shift_not_open', 'Opening cash can be recorded only while the shift is open', { status: 409 });
+        }
+        const before = recordedOpeningCashMinor(shift)?.toString() ?? null;
+        if (before !== amount) {
+            const recordedAt = new Date().toISOString();
+            await client.query(
+                `UPDATE fiscal_shifts
+                    SET provider_snapshot = provider_snapshot || $2::jsonb,
+                        updated_at = NOW()
+                  WHERE id = $1`,
+                [shift.id, JSON.stringify({
+                    opening_cash: { amount_minor: amount, recorded_by_user_id: user?.id || null, recorded_at: recordedAt }
+                })]
+            );
+            await insertAudit(client, {
+                fiscalProfileId: shift.fiscal_profile_id,
+                actorUserId: user?.id || null,
+                eventType: 'shift_opening_cash_recorded',
+                entityTable: 'fiscal_shifts',
+                entityId: shift.id,
+                idempotencyKey: `shift_opening_cash:${shift.id}:${crypto.randomUUID()}`,
+                beforeSnapshot: { opening_cash_minor: before },
+                afterSnapshot: { opening_cash_minor: amount }
+            });
+        }
+        return { fiscalShiftId: Number(shift.id), openingCashMinor: amount };
+    });
+}
+
 function cashierOperationsErrorResponse(error) {
-    if (error instanceof TestDrainError || error instanceof CashierOperationsError || error instanceof FiscalAccessError || error instanceof FiscalApprovalError) {
+    if (error instanceof TestDrainError || error instanceof ShiftCashError || error instanceof CashierOperationsError || error instanceof FiscalAccessError || error instanceof FiscalApprovalError) {
         return {
             status: error.status || 400,
             body: { success: false, error: error.code, message: error.message, details: error.details || {} }
@@ -3567,5 +3627,7 @@ module.exports = {
     enrollFiscalActionPin,
     verifyOwnFiscalActionPin,
     getOperationalReport,
+    buildCloseChecklist,
+    recordOpeningCash,
     cashierOperationsErrorResponse
 };

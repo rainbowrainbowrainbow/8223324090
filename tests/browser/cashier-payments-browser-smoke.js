@@ -66,6 +66,7 @@ const state = {
     salesReportRequestCount: 0,
     unresolvedDisplayOverride: null,
     phase1CloseReasonCode: null,
+    phase1CloseBodies: [],
     shift: null,
     serviceOutOperations: new Map(),
     operationCalls: [],
@@ -678,8 +679,15 @@ async function handleApi(req, res, url) {
     if (phase1CloseMatch && req.method === 'POST') {
         const shiftId = Number(phase1CloseMatch[1]);
         const key = req.headers['idempotency-key'];
+        const closeBody = await readBody(req);
         state.phase1CloseKeys.push(key);
+        state.phase1CloseBodies.push(closeBody);
         if (!state.shift || state.shift.id !== shiftId) return json(res, 409, { success: false, code: 'shift_identity_mismatch' });
+        if (closeBody.cashActualMinor !== '50000' && !closeBody.reason) {
+            return json(res, 422, { success: false, code: 'cash_count_reason_required', error: 'reason required', details: {
+                expectedMinor: '50000', actualMinor: closeBody.cashActualMinor, differenceMinor: String(BigInt(closeBody.cashActualMinor) - 50000n)
+            } });
+        }
         const replayed = state.shift.providerStatus === 'CLOSING' || state.shift.providerStatus === 'CLOSED';
         state.shift.status = 'closing';
         state.shift.providerStatus = 'CLOSING';
@@ -763,6 +771,7 @@ async function assertCanonicalCashierButtons(page) {
             'refreshUnresolvedOrdersBtn',
             'loadMoreUnresolvedOrdersBtn',
             'phase1CloseShiftBtn',
+            'saveOpeningCashBtn',
             'createServiceOutBtn',
             'refreshServiceOutBtn',
             'saveActionPinBtn',
@@ -1558,6 +1567,11 @@ async function run() {
         state.phase1CloseReasonCode = null;
         await page.evaluate(() => window.CashierPaymentsPage.loadPilotRegisterState({ silent: true }));
         await page.waitForSelector('#phase1CloseShiftBtn:not([disabled])');
+        await page.click('#phase1CloseShiftBtn');
+        await page.waitForFunction(() => document.querySelector('#cashierGlobalStatus')?.textContent.includes('Порахуйте готівку'));
+        assert.equal(state.phase1CloseKeys.length, 0, 'closing without a drawer count sends no request');
+        assert.equal(await page.evaluate(() => document.activeElement?.id), 'shiftActualCash', 'the missing drawer count gets focus');
+        await page.fill('#shiftActualCash', '450,00');
         await page.evaluate(() => {
             window.__cashierSmokeConfirmModal = window.confirmModal;
             window.confirmModal = undefined;
@@ -1590,6 +1604,23 @@ async function run() {
         await page.waitForSelector('.confirm-overlay[data-confirm-kind="confirm"]', { state: 'detached' });
         assert.equal(state.phase1CloseKeys.length, 0, 'cancelled final confirmation sends no Phase-1 close request');
         await page.waitForSelector('#phase1CloseShiftBtn:not([disabled])');
+        await page.click('#phase1CloseShiftBtn');
+        await page.waitForSelector('.confirm-overlay[data-confirm-kind="confirm"]');
+        await page.click('.confirm-overlay .confirm-ok');
+        await page.waitForSelector('#shiftCashReasonField:not(.hidden)');
+        assert.match((await page.textContent('#shiftCashNotice')).replace(/\s/g, ' '), /має бути 500,00.*у касі 450,00.*не вистачає 50,00/, 'the shortage is shown in plain words');
+        assert.equal(await page.textContent('#phase1ShiftStatus').then(text => text.trim() === 'закрита'), false, 'a shortage without a reason leaves the shift open');
+        for (const width of [1440, 390]) {
+            await page.setViewportSize({ width, height: 1000 });
+            await page.locator('#shiftCashForm').scrollIntoViewIfNeeded();
+            await captureVisualArtifact(page, `10-shift-cash-difference-${width}.png`);
+            assert.equal(await page.locator('#shiftCashForm').evaluate(el => el.scrollWidth <= el.clientWidth), true, 'the drawer count form fits the viewport');
+        }
+        await page.setViewportSize({ width: 1440, height: 1000 });
+        await page.fill('#shiftCashReason', 'Synthetic shortage');
+        state.phase1CloseKeys.length = 0;
+        state.phase1CloseBodies.length = 0;
+        await page.waitForSelector('#phase1CloseShiftBtn:not([disabled])');
         await page.evaluate(() => {
             const button = document.querySelector('#phase1CloseShiftBtn');
             button.click();
@@ -1602,6 +1633,7 @@ async function run() {
         assert.ok(state.unresolvedRequestCount > closeReadinessCallsBefore, 'confirmed Phase-1 close refreshes the register-wide queue before the close request');
         assert.equal(state.phase1CloseKeys.length, 1, 'Phase-1 close double click sends one request');
         assert.ok(state.phase1CloseKeys[0], 'Phase-1 close uses a stable Idempotency-Key');
+        assert.deepEqual(state.phase1CloseBodies, [{ cashActualMinor: '45000', reason: 'Synthetic shortage' }]);
         assert.equal(await page.evaluate(() => document.activeElement?.id), 'phase1ShiftStatus', 'focus moves to the confirmed CLOSED status');
 
         const disabledContext = monitorBrowserContext(await browser.newContext({ timezoneId: 'UTC' }), browserErrors);

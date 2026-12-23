@@ -383,6 +383,7 @@ let productDocumentSaving = false;
 let productDocumentLastFocus = null;
 let productWarehouseItems = [];
 let productWarehouseItemsLoaded = false;
+let productWarehouseLoadFailed = false;
 let techCardIngredientDrafts = [];
 let techCardLoadedProductId = null;
 let productFormFocusWriteOff = false;
@@ -3746,9 +3747,43 @@ function syncKitchenSubtypeFromForm() {
     setKitchenFormVisibility('kitchen', kitchenType);
 }
 
+const PRODUCT_WAREHOUSE_UNAVAILABLE = 'Склад не завантажився, тому техкарту не збережено. Перевірте звʼязок і повторіть.';
+
+// A linked stock item that is missing from the list stays visible and selected.
+function missingWarehouseOptionHtml(row = {}) {
+    const stockId = String(row.stockId || '');
+    if (!stockId || productWarehouseItems.some(item => String(item.id) === stockId)) return '';
+    const name = row.stockName || row.label || `Позиція №${stockId}`;
+    const note = productWarehouseItemsLoaded ? 'недоступний' : 'склад не завантажено';
+    return `<option value="${escapeHtml(stockId)}">${escapeHtml(name)} (${note})</option>`;
+}
+
+function requireProductWarehouse() {
+    return loadProductWarehouseItems().catch(() => {
+        throw new Error(PRODUCT_WAREHOUSE_UNAVAILABLE);
+    });
+}
+
+async function retryProductWarehouseLoad() {
+    syncTechCardDraftsFromDom();
+    try {
+        await loadProductWarehouseItems();
+    } catch (error) {
+        showNotification('Склад досі не завантажується. Спробуйте трохи пізніше.', 'error');
+    }
+    renderTechCardIngredientRows();
+}
+
 async function loadProductWarehouseItems() {
     if (productWarehouseItemsLoaded) return productWarehouseItems;
     const data = await apiGetWarehouse({ all: true });
+    // apiGetWarehouse turns a failed request into an empty list without `success`.
+    // Never cache that as "the warehouse is empty": it would erase saved links.
+    if (data?.success !== true && !data?.items?.length) {
+        productWarehouseLoadFailed = true;
+        throw new Error(PRODUCT_WAREHOUSE_UNAVAILABLE);
+    }
+    productWarehouseLoadFailed = false;
     productWarehouseItems = (data.items || [])
         .filter(item => item.isActive !== false)
         .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'uk'));
@@ -3770,15 +3805,20 @@ function normalizeTechCardDraftRow(row = {}, index = 0) {
         unit: row.unit || row.stockUnit || row.stock_unit || warehouseItem?.unit || '',
         wastePercent: Number.isFinite(wastePercent) && wastePercent >= 0 ? wastePercent : 0,
         notes: row.notes || '',
-        sortOrder: Number(row.sortOrder || row.sort_order || ((index + 1) * 10))
+        sortOrder: Number(row.sortOrder || row.sort_order || ((index + 1) * 10)),
+        stockName: row.stockName || row.stock_name || ''
     };
 }
 
 function syncTechCardDraftsFromDom() {
     const rows = Array.from(document.querySelectorAll('#pf-tech-card-rows .tech-card-row'));
     if (!rows.length) return techCardIngredientDrafts;
+    const knownStockNames = new Map(techCardIngredientDrafts
+        .filter(draft => draft.stockId && draft.stockName)
+        .map(draft => [String(draft.stockId), draft.stockName]));
     techCardIngredientDrafts = rows.map((row, index) => normalizeTechCardDraftRow({
         stockId: row.querySelector('[data-tech-card-field="stockId"]')?.value || '',
+        stockName: knownStockNames.get(String(row.querySelector('[data-tech-card-field="stockId"]')?.value || '')) || '',
         label: row.querySelector('[data-tech-card-field="label"]')?.value.trim() || '',
         quantity: row.querySelector('[data-tech-card-field="quantity"]')?.value || 1,
         unit: row.querySelector('[data-tech-card-field="unit"]')?.value.trim() || '',
@@ -3805,12 +3845,18 @@ function renderTechCardIngredientRows() {
         }))
         .join('');
 
-    container.innerHTML = techCardIngredientDrafts.map((row, index) => `
+    const warehouseNotice = productWarehouseLoadFailed
+        ? `<div class="tech-card-warehouse-notice" role="alert">
+            <span>Склад не завантажився. Звʼязки збережено, але змінити їх і зберегти техкарту зараз не можна.</span>
+            <button type="button" class="btn-page-secondary" onclick="retryProductWarehouseLoad()">Повторити</button>
+        </div>`
+        : '';
+    container.innerHTML = warehouseNotice + techCardIngredientDrafts.map((row, index) => `
         <div class="tech-card-row" data-tech-card-row="${index}">
             <label>
                 Склад
                 <select data-tech-card-field="stockId" onchange="updateTechCardIngredientRow(${index}, 'stockId', this.value)">
-                    ${warehouseOptions}
+                    ${warehouseOptions}${missingWarehouseOptionHtml(row)}
                 </select>
             </label>
             <label>
@@ -3981,7 +4027,7 @@ function getMenuAiProposal(key) {
     return getMenuAiBlock(key)?.proposal || {};
 }
 
-function getWarehouseOptionHtml(selectedId = '') {
+function getWarehouseOptionHtml(selectedId = '', label = '') {
     return ['<option value="">Без складської привʼязки</option>']
         .concat(productWarehouseItems.map(item => {
             const selected = String(selectedId || '') === String(item.id) ? ' selected' : '';
@@ -3989,7 +4035,7 @@ function getWarehouseOptionHtml(selectedId = '') {
             const location = item.locationName ? ` · ${escapeHtml(item.locationName)}` : '';
             return `<option value="${escapeHtml(item.id)}"${selected}>${escapeHtml(item.name)}${stockInfo}${location}</option>`;
         }))
-        .join('');
+        .join('') + missingWarehouseOptionHtml({ stockId: selectedId, label }).replace('<option ', '<option selected ');
 }
 
 async function openMenuAiReviewWizard(options = {}) {
@@ -4143,7 +4189,7 @@ function renderMenuAiBlockBody(key) {
 function renderMenuAiIngredientRow(row = {}, index = 0) {
     return `
         <div class="menu-ai-ingredient-row" data-menu-ai-ingredient-row="${index}">
-            <label>Склад<select data-ai-ingredient-field="stockId">${getWarehouseOptionHtml(row.stockId || row.warehouseStockId || '')}</select></label>
+            <label>Склад<select data-ai-ingredient-field="stockId">${getWarehouseOptionHtml(row.stockId || row.warehouseStockId || '', row.label || row.name || '')}</select></label>
             <label>Назва<input type="text" data-ai-ingredient-field="label" value="${escapeHtml(row.label || row.ingredientLabel || '')}"></label>
             <label>Грами<input type="number" min="1" step="1" data-ai-ingredient-field="quantity" value="${Number(row.quantity || row.quantityPerUnit || 1)}"></label>
             <label>Од.<input type="text" data-ai-ingredient-field="unit" value="${escapeHtml(row.unit || 'г')}"></label>
@@ -4330,12 +4376,15 @@ async function applyMenuAiReviewFinal() {
             status: 'applied',
             appliedAt: new Date().toISOString()
         };
-        await apiSaveProductMenuAiDraft(saved.savedProductId, {
+        const draftResult = await apiSaveProductMenuAiDraft(saved.savedProductId, {
             businessContext: getProductApiBusinessContext(),
             status: 'applied',
             draft,
             approvedBlocks: menuAiReviewState.approvedBlocks
         });
+        if (!draftResult || draftResult.success === false) {
+            throw new Error('Страву збережено, але AI-чернетку — ні. Повторіть підтвердження.');
+        }
         showNotification('AI-картку меню підтверджено і збережено', 'success');
         setMenuAiReviewSaving(false);
         closeMenuAiReviewWizard();
@@ -4945,6 +4994,8 @@ async function saveProduct(options = {}) {
     setMenuProductEditorBusy(true);
     setProductSavingState(true);
     try {
+        // Check the warehouse before the first write, so a failure leaves nothing half-saved.
+        if (product.techCardMode === 'detailed') await requireProductWarehouse();
         let result;
         if (id) {
             result = await apiUpdateProduct(id, product);

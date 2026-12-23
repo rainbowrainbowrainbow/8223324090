@@ -30,6 +30,8 @@ const {
 } = require('../checkbox/config');
 const { createProviderFromConfig, safeCheckboxArtifactUrl } = require('../checkbox/provider');
 const { countFiscalShiftCloseBlockers } = require('./shiftCloseBlockers');
+const { loadStoppedShiftClose, requeueStoppedShiftClose } = require('./shiftCloseRetry');
+const { isShiftCloseReminderDue, isShiftFromPreviousDay, saleMayFinishInPreviousDayShift } = require('./shiftDay');
 const { buildFiscalConfigurationSnapshot } = require('./paymentReadinessService');
 const { resolveFiscalSaleRoute } = require('./fiscalSaleRouteService');
 
@@ -533,6 +535,7 @@ function resolvePhase1CloseAvailability({
     binding,
     registerMetadata = {},
     shift = null,
+    stoppedClose = null,
     blockerCount = 0,
     checkboxIntegrationEnabled = false,
     registerFeatureEnabled = false,
@@ -555,6 +558,7 @@ function resolvePhase1CloseAvailability({
     else if (!runtimeConfigResolvable) reasonCode = 'credentials_missing';
     else if (!shift) reasonCode = 'no_open_shift';
     else if (shift.status === 'opening' || ['CREATED', 'OPENING'].includes(shift.lifecycle_stage)) reasonCode = 'shift_opening';
+    else if (stoppedClose) reasonCode = 'shift_close_failed';
     else if (shift.status === 'closing' || shift.lifecycle_stage === 'CLOSING') reasonCode = 'shift_closing';
     else if (shift.status !== 'open' || shift.lifecycle_stage !== 'OPENED' || !shift.provider_shift_id) reasonCode = 'shift_not_provider_open';
     else if (Number(blockerCount || 0) > 0) reasonCode = 'unresolved_operations';
@@ -563,6 +567,8 @@ function resolvePhase1CloseAvailability({
     return {
         visible,
         allowed: visible && reasonCode === 'ready',
+        retryAvailable: visible && reasonCode === 'shift_close_failed',
+        closeErrorCode: stoppedClose?.errorCode || null,
         reasonCode,
         shiftId,
         status: ['CREATED', 'OPENING', 'OPENED', 'CLOSING', 'CLOSED'].includes(lifecycleStatus)
@@ -575,6 +581,8 @@ function applyPhase1CloseReadiness(phase1Close = {}, readiness = {}) {
     const state = {
         visible: phase1Close.visible === true,
         allowed: phase1Close.allowed === true,
+        retryAvailable: phase1Close.retryAvailable === true,
+        closeErrorCode: phase1Close.closeErrorCode ? String(phase1Close.closeErrorCode).slice(0, 120) : null,
         reasonCode: String(phase1Close.reasonCode || 'not_available'),
         shiftId: Number.isSafeInteger(Number(phase1Close.shiftId)) && Number(phase1Close.shiftId) > 0
             ? Number(phase1Close.shiftId)
@@ -583,6 +591,9 @@ function applyPhase1CloseReadiness(phase1Close = {}, readiness = {}) {
             ? String(phase1Close.status).trim().toUpperCase()
             : null
     };
+    if (state.retryAvailable && readiness.paymentAcceptanceEnabled === true && phase1Close.testDrainActive !== true) {
+        return { ...state, retryAvailable: false, reasonCode: 'phase1_close_requires_payment_drain' };
+    }
     if (!state.visible || !state.allowed) return state;
     if (readiness.checkboxIntegrationEnabled !== true) {
         return { ...state, allowed: false, reasonCode: 'global_integration_disabled' };
@@ -1006,6 +1017,13 @@ async function ensureOpenShiftForSale(client, { order, user, fiscalConfig = null
         const shiftStatus = String(existing.status || '').trim().toLowerCase();
         const openJobStatus = String(existing.open_job_status || '').trim().toLowerCase();
         if (lifecycleStage === 'OPENED' && shiftStatus === 'open' && existing.provider_shift_id) {
+            if (isShiftFromPreviousDay(existing) && !saleMayFinishInPreviousDayShift(existing, order.created_at)) {
+                throw new CashierOperationsError(
+                    'shift_from_previous_day',
+                    'The open fiscal shift belongs to a previous day; close it before a new sale',
+                    { status: 409, details: { fiscalShiftId: Number(existing.id) } }
+                );
+            }
             return existing;
         }
         if (['CREATED', 'OPENING'].includes(lifecycleStage)
@@ -1399,6 +1417,7 @@ async function loadPilotRegisterState({
             binding: phase1CloseBinding,
             registerMetadata: row.register_metadata,
             shift,
+            stoppedClose: await loadStoppedShiftClose(client, shift),
             blockerCount: closeBlockerCount,
             checkboxIntegrationEnabled,
             registerFeatureEnabled: Boolean(row.feature_enabled),
@@ -1432,7 +1451,9 @@ async function loadPilotRegisterState({
                 status: shift.status,
                 lifecycleStage: shift.lifecycle_stage || null,
                 openedAt: shift.opened_at || null,
-                closedAt: shift.closed_at || null
+                closedAt: shift.closed_at || null,
+                fromPreviousDay: isShiftFromPreviousDay(shift),
+                closeReminderDue: isShiftCloseReminderDue(shift)
             } : null,
             phase1Close,
             checklist
@@ -2338,6 +2359,8 @@ async function closeShift({ user, shiftId, body = {}, idempotencyKey }) {
     if (!key) throw new CashierOperationsError('idempotency_key_required', 'Idempotency-Key is required');
     const result = await withTransaction(async client => {
         const shift = await loadShiftForUserAction(client, { user, shiftId, action: 'fiscal.shift.close' });
+        const retry = await requeueStoppedShiftClose(client, { shift, user });
+        if (retry) return retry;
         if (shift.status !== 'open') {
             throw new CashierOperationsError('shift_not_open', 'Only open shift can be closed', { status: 409 });
         }

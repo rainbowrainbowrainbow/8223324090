@@ -18,7 +18,7 @@ function fixture(business = 'event_genix', routeOptionId = '') {
     window.eval(fs.readFileSync(path.join(root, 'js/catalog-discount-calculator.js'), 'utf8'));
     const source = fs.readFileSync(path.join(root, 'js/cashier-payments-page.js'), 'utf8')
         .replace("document.addEventListener('DOMContentLoaded', () => { void initCashierPaymentsPage(); });", '')
-        .replace('window.CashierPaymentsPage = {', 'window.CashierPaymentsPage = { loadCatalogData, loadCheckboxSalesReport, renderCheckboxSalesReport, applyReceiptHistoryPeriod, handleReceiptHistoryFilterChange, loadReceiptHistoryOnOpen, changeReceiptHistoryPage, receiptHistorySnapshot, loadUnresolvedOrders, renderReadinessState, renderSharedTestDay, renderOrder, syncCreateAvailability, syncConfirmationAvailability, syncOrderPolling, scheduleUnresolvedRefresh, refreshCatalogSelects, startNextOrder, addCatalogLine, confirmPayment, bindEvents, clearCreateIdempotencyKey, cancelDraftOrder, renderRouteSelectors,');
+        .replace('window.CashierPaymentsPage = {', 'window.CashierPaymentsPage = { renderPhase1ShiftState, loadCatalogData, loadCheckboxSalesReport, renderCheckboxSalesReport, applyReceiptHistoryPeriod, handleReceiptHistoryFilterChange, loadReceiptHistoryOnOpen, changeReceiptHistoryPage, receiptHistorySnapshot, loadUnresolvedOrders, renderReadinessState, renderSharedTestDay, renderOrder, syncCreateAvailability, syncConfirmationAvailability, syncOrderPolling, scheduleUnresolvedRefresh, refreshCatalogSelects, startNextOrder, addCatalogLine, confirmPayment, bindEvents, clearCreateIdempotencyKey, cancelDraftOrder, renderRouteSelectors,');
     window.fetch = async () => { throw new Error('offline fixture'); };
     window.showNotification = (message, type) => { window.__notifications.push({ message, type }); };
     window.__notifications = [];
@@ -1294,6 +1294,47 @@ test('Z report affordance reuses guarded phase1 close instead of a separate repo
     assert.equal(confirmCalls, 1);
     assert.equal(fetchCalls, 0);
     assert.doesNotMatch(f.el('fiscalReportsNotice').textContent, /окремий report endpoint/i);
+});
+
+test('a stopped shift close offers a safe retry with a plain reason', t => {
+    const f = fixture(); t.after(() => f.dom.window.close());
+    f.window.canAccess = action => action === 'fiscal.shift.close';
+    Object.assign(f.page.state, {
+        unresolvedQueueState: 'available',
+        unresolvedRegisterCount: 0,
+        unresolvedLastRefreshAt: Date.now(),
+        registerState: {
+            integrationReady: true,
+            shift: { id: 77, status: 'closing' },
+            phase1Close: {
+                visible: true, allowed: false, retryAvailable: true, shiftId: 77, status: 'closing',
+                reasonCode: 'shift_close_failed', closeErrorCode: 'checkbox_network_unknown'
+            }
+        }
+    });
+    f.page.renderPhase1ShiftState();
+    const text = f.dom.window.document.body.textContent;
+    assert.match(text, /Повторити закриття/);
+    assert.match(text, /Не було відповіді від Checkbox/);
+    assert.match(text, /другого закриття не буде/);
+});
+
+test('a shift from a previous day stops new sales and says what to do', t => {
+    const f = fixture(); t.after(() => f.dom.window.close());
+    f.page.state.registerState = {
+        integrationReady: true,
+        readinessCode: 'ready',
+        shift: { id: 77, status: 'open', fromPreviousDay: true, closeReminderDue: false }
+    };
+    f.page.renderReadinessState();
+    f.page.syncCreateAvailability();
+    assert.match(f.el('cashierReadinessSummary').textContent, /з попереднього дня\. Закрийте її/);
+    assert.equal(f.el('createPaymentOrderBtn').disabled, true);
+
+    f.page.state.registerState.shift = { id: 77, status: 'open', fromPreviousDay: false, closeReminderDue: true };
+    f.page.renderReadinessState();
+    assert.match(f.el('cashierReadinessSummary').textContent, /Не забудьте закрити зміну сьогодні/);
+    assert.doesNotMatch(f.el('cashierReadinessSummary').textContent, /з попереднього дня/);
 });
 
 test('service-out binding 403 becomes scoped unavailable state without enabling request', async t => {

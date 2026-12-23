@@ -52,6 +52,7 @@ const {
 const { reportStuckReceipts } = require('../../services/payments/stuckReceiptWatchdog');
 const { verifyCheckboxWebhookSignature } = require('../../services/checkbox/webhookAuth');
 const { countFiscalShiftCloseBlockers } = require('../../services/payments/shiftCloseBlockers');
+const { loadStoppedShiftClose } = require('../../services/payments/shiftCloseRetry');
 const { assertRecoveryActorAuthorized } = require('../../scripts/checkbox-outbox-recovery');
 const {
     listUnresolvedPaymentOrders: listUnresolvedPaymentOrdersBase,
@@ -2891,7 +2892,38 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
             assert.equal(closeLookupPending.results[0].error.code, 'checkbox_shift_close_pending');
             assert.equal(mock.state.calls.filter(call => call.path === '/api/v1/shifts/close' && call.method === 'POST').length, 1);
 
-            await forceRetryNow(closeRequest.fiscalOperationId);
+            // The worker gives up before Checkbox confirms: the same close must stay recoverable.
+            await pool.query(
+                `UPDATE payment_outbox_jobs
+                    SET status = 'dead', max_attempts = attempts, last_error_code = 'checkbox_shift_close_pending'
+                  WHERE id = $1`,
+                [closeRequest.outboxJobId]
+            );
+            const stoppedShift = (await pool.query('SELECT * FROM fiscal_shifts WHERE id = $1', [shift.fiscal_shift_id])).rows[0];
+            assert.deepEqual(await loadStoppedShiftClose(pool, stoppedShift), {
+                outboxJobId: closeRequest.outboxJobId,
+                errorCode: 'checkbox_shift_close_pending'
+            });
+            const callsBeforeRetry = mock.state.calls.length;
+            const closeRetry = await requestPhase1ShiftClose({
+                dbPool: pool,
+                user: cashier,
+                shiftId: shift.fiscal_shift_id,
+                idempotencyKey: `phase1-close-retry-${process.pid}`,
+                fetchImpl: createOfficialHostMockFetch(mock)
+            });
+            assert.equal(closeRetry.retried, true);
+            assert.equal(closeRetry.outboxJobId, closeRequest.outboxJobId);
+            assert.equal(closeRetry.fiscalOperationId, closeRequest.fiscalOperationId);
+            assert.equal(closeRetry.providerRequestUuid, closeRequest.providerRequestUuid);
+            assert.equal(mock.state.calls.length, callsBeforeRetry, 'A close retry must not call Checkbox from the request');
+            assert.equal(await loadStoppedShiftClose(pool, stoppedShift), null);
+            const requeuedClose = (await pool.query(
+                'SELECT status, external_stage, attempts < max_attempts AS claimable FROM payment_outbox_jobs WHERE id = $1',
+                [closeRequest.outboxJobId]
+            )).rows[0];
+            assert.deepEqual(requeuedClose, { status: 'queued', external_stage: 'shift_close_lookup', claimable: true });
+
             const closeFinal = await processPaymentOutboxJobs({
                 dbPool: pool,
                 provider: createHttpProvider(mock),
@@ -5132,8 +5164,46 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
             error => error?.code === 'open_shift_cashier_binding_mismatch' && error?.status === 409,
             'Checkbox would look for the shift of another cashier, so no refund may be recorded'
         );
-        // The rest of the scenario needs the shift to belong to the refunding cashier.
-        await pool.query(
+        // Provider context is immutable by trigger, so test-only rewrites bypass it on the disposable database.
+        const rewriteClient = await pool.connect();
+        try {
+            const openShift = await rewriteClient.query(
+                `SELECT id FROM fiscal_shifts
+                  WHERE fiscal_profile_id = $1 AND fiscal_register_id = $2 AND status = 'open'`,
+                [scope.fiscalProfileId, scope.fiscalRegisterId]
+            );
+            assert.equal(openShift.rowCount, 1);
+            const saleOrder = (await rewriteClient.query(
+                `SELECT payment.*, profile.crm_profile_key, register.fiscal_location_id,
+                        COALESCE(register.metadata->>'expected_is_test', register.metadata->>'expectedIsTest') AS register_expected_is_test
+                   FROM payment_orders payment
+                   JOIN fiscal_profiles profile ON profile.id = payment.fiscal_profile_id
+                   JOIN fiscal_registers register ON register.id = payment.fiscal_register_id
+                  WHERE payment.id = $1`,
+                [refundRequest.orderId]
+            )).rows[0];
+
+            await rewriteClient.query('BEGIN');
+            await rewriteClient.query('SET LOCAL session_replication_role = replica');
+            const current = await ensureOpenShiftForSale(rewriteClient, { order: saleOrder, user: requester });
+            assert.equal(Number(current.id), Number(openShift.rows[0].id));
+            await rewriteClient.query(
+                `UPDATE fiscal_shifts
+                    SET opened_at = NOW() - INTERVAL '2 days', provider_opened_at = NOW() - INTERVAL '2 days'
+                  WHERE id = $1`,
+                [openShift.rows[0].id]
+            );
+            await assert.rejects(
+                ensureOpenShiftForSale(rewriteClient, { order: saleOrder, user: requester }),
+                error => error?.code === 'shift_from_previous_day' && error?.status === 409,
+                'a sale must not join a shift from a previous day'
+            );
+            await rewriteClient.query('ROLLBACK');
+
+            // The rest of the scenario needs the shift to belong to the refunding cashier.
+            await rewriteClient.query('BEGIN');
+            await rewriteClient.query('SET LOCAL session_replication_role = replica');
+            await rewriteClient.query(
             `UPDATE fiscal_operations operation
                 SET cashier_credential_ref = binding.provider_cashier_login_ref,
                     provider_cashier_id = binding.provider_cashier_id,
@@ -5146,8 +5216,13 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
                 AND binding.fiscal_profile_id = $1
                 AND binding.fiscal_register_id = $2
                 AND binding.user_id = $3`,
-            [scope.fiscalProfileId, scope.fiscalRegisterId, approver.id]
-        );
+                [scope.fiscalProfileId, scope.fiscalRegisterId, approver.id]
+            );
+            await rewriteClient.query('COMMIT');
+        } finally {
+            await rewriteClient.query('ROLLBACK').catch(() => {});
+            rewriteClient.release();
+        }
         const refund = await createFullRefund(refundRequest);
         const refundReplay = await createFullRefund(refundRequest);
         assert.equal(refundReplay.replayed, true);

@@ -85,6 +85,8 @@
         'fiscal_binding_capability_denied',
         'tax_mapping_missing',
         'paid_sale_closed_shift_reconciliation_required',
+        'shift_from_previous_day',
+        'open_shift_cashier_binding_mismatch',
         'cashier_binding_required',
         'cashier_binding_scope_invalid',
         'fiscal_route_option_required',
@@ -3607,6 +3609,12 @@
             provider_unavailable: 'Checkbox тимчасово недоступний. Нові оплати заблоковано.',
             paid_sale_closed_shift_reconciliation_required: 'Зміну Checkbox закрито до відправлення вже оплаченої операції. Нові оплати заблоковано до ручної звірки.',
             payment_acceptance_disabled: 'Приймання нових оплат вимкнене. Уже оплачені чеки продовжують безпечно відновлюватися.',
+            shift_from_previous_day: 'Зміна відкрита ще з попереднього дня. Закрийте її, потім повторіть. CRM оплату не записала: якщо картку вже списано, вдруге не списуйте — після закриття зміни підтвердьте цей самий продаж.',
+            open_shift_cashier_binding_mismatch: 'Зміну відкрив інший касир. Нехай він завершить операцію або закрийте його зміну. CRM нічого не записала: якщо картку вже списано, вдруге не списуйте.',
+            service_out_exceeds_cash_balance: `Видача ${formatMoneyMinor(details.requestedMinor)} більша, ніж обліковано в касі (${formatMoneyMinor(details.availableMinor)}). Якщо в касі є розмін, спершу запишіть його як внесення.`,
+            service_in_idempotency_conflict: 'Таке внесення вже створено з іншою сумою. Оновіть сторінку й перевірте касу перед новим внесенням.',
+            refund_idempotency_conflict: 'Повернення вже створено з іншими даними. Оновіть сторінку й перевірте стан чека.',
+            x_report_idempotency_conflict: 'Запит X-звіту не збігається з попереднім. Оновіть сторінку й запросіть звіт ще раз.',
             phase1_shift_identity_mismatch: 'Сервер повернув іншу зміну. Закриття зупинено без повторного запиту.',
             phase1_close_requires_payment_drain: 'Закриття зміни заблоковане, доки адміністратор не вимкне приймання нових оплат і система не підтвердить порожню чергу чеків.',
             phase1_close_confirmation_unavailable: 'Безпечне підтвердження тимчасово недоступне. Запит на закриття не надіслано.'
@@ -4701,6 +4709,18 @@
         return sharedTestDayProjection(day).reason;
     }
 
+    function shiftDayBlockReason() {
+        return state.registerState?.shift?.fromPreviousDay === true
+            ? 'Зміна відкрита ще з попереднього дня. Закрийте її в розділі зміни: нова відкриється з наступним продажем.'
+            : '';
+    }
+
+    function shiftCloseReminder() {
+        return state.registerState?.shift?.closeReminderDue === true
+            ? 'Не забудьте закрити зміну сьогодні: завтра продаж у ній зупиниться.'
+            : '';
+    }
+
     function queueUnavailableReason() {
         const queueState = effectiveUnresolvedQueueState();
         if (queueState === 'available') return '';
@@ -4831,6 +4851,8 @@
         if (sharedRouteReason) messages.push(sharedRouteReason);
         const testDayReason = sharedTestDayBlockReason();
         if (testDayReason) messages.push(testDayReason);
+        const shiftDayReason = shiftDayBlockReason();
+        if (shiftDayReason) messages.push(shiftDayReason);
         const queueReason = queueUnavailableReason();
         if (queueReason) messages.push(queueReason);
         const ready = integrationReady() && messages.length === 0;
@@ -4850,8 +4872,9 @@
                         : 'Каса готова до оплати готівкою.')
                     : (viewOnly
                         ? 'Оплати поки вимкнені — сторінка працює лише для перегляду.'
-                        : testDayReason || 'Каса ще не готова — приймання оплат заблоковано.')));
-        if (summary) summary.textContent = summaryText;
+                        : testDayReason || shiftDayReason || 'Каса ще не готова — приймання оплат заблоковано.')));
+        const closeReminder = shiftCloseReminder();
+        if (summary) summary.textContent = [summaryText, closeReminder].filter(Boolean).join(' ');
         setText('cashierReadinessLastChecked', state.readinessLastCheckedAt ? `Перевірено: ${formatKyivDateTime(state.readinessLastCheckedAt)}` : 'Стан ще не перевіряли');
         if (technicalList) {
             technicalList.innerHTML = canViewTechnicalDetails && (messages.length || warnings.length)
@@ -4863,10 +4886,10 @@
             if (!canViewTechnicalDetails) details.open = false;
         }
         panel.classList.remove('hidden');
-        panel.classList.toggle('is-ready', ready && warnings.length === 0 && !pinOnlyMode);
+        panel.classList.toggle('is-ready', ready && warnings.length === 0 && !closeReminder && !pinOnlyMode);
         panel.classList.toggle('is-blocked', !ready && !pinOnlyMode);
         panel.classList.toggle('is-info', pinOnlyMode);
-        panel.classList.toggle('cashier-alert-warning', (!ready && !pinOnlyMode) || warnings.length > 0);
+        panel.classList.toggle('cashier-alert-warning', (!ready && !pinOnlyMode) || warnings.length > 0 || Boolean(closeReminder));
         panel.setAttribute('aria-busy', state.readinessInFlight ? 'true' : 'false');
         renderAvailabilityReasons();
         syncFlowOverview();
@@ -4896,7 +4919,8 @@
             try { catalogSelectionValid = state.catalogReady && catalogLinesPayload().length > 0; }
             catch { catalogSelectionValid = false; }
         }
-        const disabled = !safeDraftCoordination || !ready || !state.routeReady || (!retryPending && (!cashierSelected || !catalogSelectionValid)) || state.createInFlight || hasCurrentOrder;
+        const shiftDayReason = shiftDayBlockReason();
+        const disabled = !safeDraftCoordination || !ready || Boolean(shiftDayReason) || !state.routeReady || (!retryPending && (!cashierSelected || !catalogSelectionValid)) || state.createInFlight || hasCurrentOrder;
         const editingDisabled = state.createInFlight || hasCurrentOrder || retryPending;
         let reason = '';
         if (!safeDraftCoordination) reason = 'Безпечні повтори недоступні. Відкрийте касу в актуальному браузері через HTTPS.';
@@ -4905,6 +4929,7 @@
         else if (active) reason = 'Спершу підтвердьте або скасуйте поточну чернетку.';
         else if (hasCurrentOrder) reason = 'Натисніть «Наступний клієнт» для нового продажу.';
         else if (sharedTestDayBlockReason()) reason = sharedTestDayBlockReason();
+        else if (shiftDayReason) reason = shiftDayReason;
         else if (!state.routeReady) reason = routeSalesBlockedReason() || 'Обрана каса ще не готова або приймання оплат для неї вимкнено.';
         else if (!ready) reason = queueUnavailableReason() || 'Каса не готова: перегляньте повідомлення про готовність вище.';
         else if (retryPending) reason = 'Результат створення ще не відновлено. Повторіть той самий запит; кошик збережено.';
@@ -5115,10 +5140,26 @@
         return {
             visible: raw.visible === true,
             allowed: raw.allowed === true,
+            retryAvailable: raw.retryAvailable === true,
+            closeErrorCode: String(raw.closeErrorCode || '').trim().toLowerCase(),
             shiftId: shiftId == null || shiftId === '' ? null : String(shiftId),
             status,
             reasonCode: String(raw.reasonCode || raw.code || '').trim().toLowerCase()
         };
+    }
+
+    function phase1CloseFailureText(context) {
+        const causes = {
+            checkbox_network_unknown: 'Не було відповіді від Checkbox.',
+            checkbox_shift_close_pending: 'Checkbox так і не підтвердив закриття.',
+            checkbox_shift_close_not_completed: 'Checkbox так і не підтвердив закриття.',
+            checkbox_shift_close_still_open: 'У Checkbox ця зміна ще відкрита.',
+            checkbox_shift_close_lookup_not_found: 'Checkbox не знайшов цю зміну.',
+            checkbox_shift_close_identity_mismatch: 'Checkbox показав іншу зміну. Якщо це повториться, покличте відповідального.'
+        };
+        return ['Закриття зміни не завершилося.', causes[context?.closeErrorCode], 'Натисніть «Повторити закриття»: спершу перевіримо цю зміну в Checkbox, другого закриття не буде.']
+            .filter(Boolean)
+            .join(' ');
     }
 
     function phase1CloseUnavailableReason(context = phase1CloseContext()) {
@@ -5126,6 +5167,7 @@
         if (!hasAction('fiscal.shift.close')) return 'Немає дозволу на закриття зміни Checkbox.';
         const queueReason = queueUnavailableReason();
         if (queueReason) return queueReason;
+        if (context.retryAvailable && context.shiftId) return '';
         const unresolvedCount = Number(state.unresolvedRegisterCount || 0);
         if (unresolvedCount > 0) return `Закриття заблоковане: незавершених чеків на касі — ${unresolvedCount}.`;
         if (!context.shiftId) return 'Сервер не підтвердив точну зміну для закриття.';
@@ -5250,11 +5292,13 @@
             : state.phase1CloseInFlight
             ? 'Запит на закриття прийнято. Очікуємо підтвердження Checkbox.'
             : reason;
+        if (button) button.textContent = context.retryAvailable ? 'Повторити закриття' : 'Закрити зміну Checkbox';
         setDisabledReason(button, disabled, busyReason);
         if (notice) {
-            notice.textContent = busyReason || 'Зміну відкрито, незавершених чеків немає. Можна безпечно надіслати запит на закриття.';
+            notice.textContent = busyReason || (context.retryAvailable && phase1CloseFailureText(context)) || 'Зміну відкрито, незавершених чеків немає. Можна безпечно надіслати запит на закриття.';
         }
         if (context.status === 'closing'
+            && !context.retryAvailable
             && context.shiftId
             && !state.phase1ClosePollingTimer
             && !state.phase1CloseInFlight
@@ -5311,7 +5355,7 @@
             badge.textContent = state.fiscalReportsInFlight
                 ? 'Оновлюємо звіти'
                 : canClose
-                ? `Зміна ${statusLabel} · можна закривати`
+                ? (context.retryAvailable ? 'Закриття не завершилося · можна повторити' : `Зміна ${statusLabel} · можна закривати`)
                 : (visible ? `Зміна ${statusLabel}` : 'Звіти недоступні');
         }
         if (notice) {
@@ -5439,12 +5483,14 @@
         );
     }
 
-    async function confirmPhase1ShiftClose() {
+    async function confirmPhase1ShiftClose({ retry = false } = {}) {
         const confirmFn = typeof window.confirmModal === 'function' ? window.confirmModal : null;
         if (!confirmFn) throw new Error('phase1_close_confirmation_unavailable');
         return Boolean(await confirmFn(
-            'Закрити поточну зміну в Checkbox? Після закриття нові чеки потребуватимуть відкриття нової зміни.',
-            { type: 'warning', okText: 'Закрити зміну', cancelText: 'Скасувати' }
+            retry
+                ? 'Повторити закриття зміни? Спершу CRM перевірить, чи Checkbox уже не закрив цю зміну.'
+                : 'Закрити поточну зміну в Checkbox? Після закриття нові чеки потребуватимуть відкриття нової зміни.',
+            { type: 'warning', okText: retry ? 'Повторити закриття' : 'Закрити зміну', cancelText: 'Скасувати' }
         ));
     }
 
@@ -5489,6 +5535,14 @@
                 status?.focus?.({ preventScroll: false });
                 return;
             }
+            if (result && context?.retryAvailable && String(context.shiftId) === String(target)) {
+                state.phase1CloseInFlight = false;
+                clearPhase1ClosePolling();
+                renderPhase1ShiftState();
+                notify(phase1CloseFailureText(context), 'error');
+                $('phase1CloseShiftBtn')?.focus?.({ preventScroll: false });
+                return;
+            }
             if (result && context?.shiftId && String(context.shiftId) !== String(target)) {
                 state.phase1CloseInFlight = false;
                 state.phase1ClosePollingPaused = true;
@@ -5516,7 +5570,7 @@
         renderPhase1ShiftState();
         let confirmed = false;
         try {
-            confirmed = await confirmPhase1ShiftClose();
+            confirmed = await confirmPhase1ShiftClose({ retry: context.retryAvailable });
         } catch (error) {
             notify(paymentUiError(error), 'error');
         } finally {
@@ -5557,7 +5611,7 @@
             });
             const returnedShiftId = result.fiscalShiftId ?? result.shiftId ?? shiftId;
             if (String(returnedShiftId) !== String(shiftId)) throw new Error('phase1_shift_identity_mismatch');
-            notify(result.replayed ? 'Запит на закриття зміни вже прийнято. Очікуємо підтвердження.' : 'Закриття зміни надіслано. Очікуємо підтвердження Checkbox.', 'success');
+            notify(result.retried ? 'Перевіряємо цю зміну в Checkbox і завершуємо закриття.' : result.replayed ? 'Запит на закриття зміни вже прийнято. Очікуємо підтвердження.' : 'Закриття зміни надіслано. Очікуємо підтвердження Checkbox.', 'success');
             startPhase1ClosePolling(shiftId);
         } catch (error) {
             state.phase1CloseInFlight = false;

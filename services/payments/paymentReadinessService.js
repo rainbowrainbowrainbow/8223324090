@@ -29,6 +29,8 @@ const {
 } = require('../checkbox/provider');
 const { requestPaymentOutboxWakeup } = require('./paymentOutboxWakeup');
 const { countFiscalShiftCloseBlockers } = require('./shiftCloseBlockers');
+const { requeueStoppedShiftClose } = require('./shiftCloseRetry');
+const { isShiftFromPreviousDay } = require('./shiftDay');
 const {
     CLOSED_SHIFT_PRE_SUBMIT_ERROR_CODE,
     guardPaidPreSubmitSalesForClosedShift
@@ -2570,6 +2572,13 @@ async function assertPaymentReadiness({
         }
         const providerReady = state.integrationReady === true;
         if (!providerReady) throwPaymentReadinessError(state);
+        if (action === 'payments.create' && isShiftFromPreviousDay(scope.shift)) {
+            throw new PaymentReadinessError(
+                'shift_from_previous_day',
+                'The open fiscal shift belongs to a previous day; close it before a new sale',
+                { status: 409, details: { fiscalShiftId: Number(scope.shift.id) } }
+            );
+        }
         if (!requirePaymentAcceptance) {
             return {
                 ...state,
@@ -3745,6 +3754,9 @@ async function requestPhase1ShiftClose({
             shiftId: numericShiftId
         });
         await assertPhase1ClosePaymentDrain(env, client, shift, user, routeOptionId);
+        // A stopped close is itself a close blocker, so its retry goes before the blocker check.
+        const retry = await requeueStoppedShiftClose(client, { shift, user });
+        if (retry) return { shift, replay: retry };
         const replay = await loadPhase1CloseReplay(client, { operationIdempotencyKey, shift });
         if (replay) return { shift, replay };
         if (shift.status !== 'open' || shift.lifecycle_stage !== 'OPENED' || !shift.provider_shift_id) {
@@ -3763,6 +3775,9 @@ async function requestPhase1ShiftClose({
         }
         return { shift, replay: null };
     });
+    if (preflight.replay?.retried) {
+        requestPaymentOutboxWakeup({ batchSize: 1, reason: 'shift_close_retry_requested' });
+    }
     if (preflight.replay) return preflight.replay;
     if (preflight.blocked) throw phase1CloseBlockedError(preflight.blocked.blockerCount);
     const preauthorizedShift = preflight.shift;

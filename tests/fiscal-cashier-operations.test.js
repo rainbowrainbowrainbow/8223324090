@@ -42,8 +42,9 @@ test('Phase-1 close is visible only to the exact owner and stays eligible when p
     readinessCode: 'payment_acceptance_disabled',
     shiftState: 'open'
   });
-  assert.deepEqual(ready, { visible: true, allowed: true, reasonCode: 'ready', shiftId: 9, status: 'OPENED' });
-  assert.deepEqual(Object.keys(ready).sort(), ['allowed', 'reasonCode', 'shiftId', 'status', 'visible']);
+  const noRetry = { retryAvailable: false, closeErrorCode: null };
+  assert.deepEqual(ready, { visible: true, allowed: true, ...noRetry, reasonCode: 'ready', shiftId: 9, status: 'OPENED' });
+  assert.deepEqual(Object.keys(ready).sort(), ['allowed', 'closeErrorCode', 'reasonCode', 'retryAvailable', 'shiftId', 'status', 'visible']);
   assert.deepEqual(applyPhase1CloseReadiness(local, {
     checkboxIntegrationEnabled: true,
     paymentAcceptanceEnabled: true,
@@ -53,6 +54,7 @@ test('Phase-1 close is visible only to the exact owner and stays eligible when p
   }), {
     visible: true,
     allowed: false,
+    ...noRetry,
     reasonCode: 'phase1_close_requires_payment_drain',
     shiftId: 9,
     status: 'OPENED'
@@ -69,6 +71,35 @@ test('Phase-1 close is visible only to the exact owner and stays eligible when p
   assert.equal(otherUser.visible, false);
   assert.equal(otherUser.allowed, false);
   assert.equal(otherUser.reasonCode, 'integration_owner_only');
+});
+
+test('a stopped shift close offers a retry instead of an endless closing state', () => {
+  const base = {
+    user: { id: 4, role: 'creator', business_contexts: ['event_genix'] },
+    binding: { capability_scope: ['payments.view', 'fiscal.shift.close'] },
+    registerMetadata: { integration_owner: 4 },
+    shift: { id: 9, status: 'closing', lifecycle_stage: 'CLOSING', provider_shift_id: 'provider-shift' },
+    blockerCount: 1,
+    checkboxIntegrationEnabled: true,
+    registerFeatureEnabled: true,
+    runtimeConfigResolvable: true
+  };
+  const closing = resolvePhase1CloseAvailability(base);
+  assert.equal(closing.reasonCode, 'shift_closing');
+  assert.equal(closing.retryAvailable, false);
+
+  const stopped = resolvePhase1CloseAvailability({ ...base, stoppedClose: { errorCode: 'checkbox_network_error' } });
+  assert.equal(stopped.allowed, false);
+  assert.equal(stopped.retryAvailable, true);
+  assert.equal(stopped.reasonCode, 'shift_close_failed');
+  assert.equal(stopped.closeErrorCode, 'checkbox_network_error');
+  assert.equal(applyPhase1CloseReadiness(stopped, { paymentAcceptanceEnabled: false }).retryAvailable, true);
+  const undrained = applyPhase1CloseReadiness(stopped, { paymentAcceptanceEnabled: true });
+  assert.equal(undrained.retryAvailable, false);
+  assert.equal(undrained.reasonCode, 'phase1_close_requires_payment_drain');
+
+  const stranger = resolvePhase1CloseAvailability({ ...base, user: { ...base.user, id: 3 }, stoppedClose: { errorCode: null } });
+  assert.equal(stranger.retryAvailable, false);
 });
 
 test('pilot register state sanitizes shift provider identity and reports the just-closed local shift', () => {

@@ -11,7 +11,8 @@ function isActive(task = {}) {
 
 function workloadDate(task = {}) {
     return dateOnly(
-        task.scheduledStartAt || task.scheduled_start_at || task.snoozedUntil || task.snoozed_until
+        task.workloadDate || task.workload_date
+        || task.scheduledStartAt || task.scheduled_start_at || task.snoozedUntil || task.snoozed_until
         || task.date || task.deadline || task.remindAt || task.remind_at
     );
 }

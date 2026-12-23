@@ -262,6 +262,17 @@ let taskTeamControlOptions = { scope: '', owners: new Map(), departments: new Se
 const TASK_CENTER_URL_STATUSES = Object.freeze(['todo', 'in_progress', 'waiting', 'scheduled', 'done', 'archived', 'cancelled']);
 const TASK_CENTER_URL_PRIORITIES = Object.freeze(['urgent', 'high', 'normal', 'low']);
 const TASK_CENTER_URL_SOURCES = Object.freeze(['manual', 'booking', 'lead', 'customer', 'event', 'order', 'hr', 'finance', 'automation']);
+// Statuses each view can really return; anything else would always give an empty list.
+const TASK_CENTER_ACTIVE_STATUSES = Object.freeze(['todo', 'in_progress', 'waiting', 'scheduled']);
+const TASK_CENTER_VIEW_STATUSES = Object.freeze({
+    board: Object.freeze([...TASK_CENTER_ACTIVE_STATUSES, 'done']),
+    done_today: Object.freeze(['done']),
+    archive: Object.freeze(['archived', 'done'])
+});
+const TASK_CENTER_SCOPES = Object.freeze(['all', 'work', 'personal', 'private', 'waiting', 'idea']);
+let _assigneeList = [];
+let _assigneeLoadFailed = false;
+let taskPlanningUnscheduledLimit = 50;
 let taskCenterQueryState = { mode: 'overview', queue: 'inbox', ownerUserId: '', dateFrom: '', dateTo: '', status: [], priority: [], category: '', scope: 'all', source: '', search: '', bookingOverdue: false, personalOverdue: false };
 let taskSavedViews = [];
 let taskSavedViewsRevision = 0;
@@ -383,6 +394,7 @@ function applyTaskCenterQueryState(state = {}, { syncShell = true, preserveSubca
     currentView = taskCenterQueryState.queue;
     currentCategory = taskCenterQueryState.category || 'all';
     currentScopeFilter = taskCenterQueryState.scope;
+    if (!taskCenterQueryState.overdue) assistantTaskFilter = '';
     if (!preserveSubcategory) currentSubcategory = 'all';
     if (syncShell) {
         setBoardView(currentView, currentTaskMode);
@@ -446,7 +458,6 @@ function taskCapabilityReason(capability, fallbackAllowed = false) {
 let pageCurrentUser = null;
 let currentTaskBusinessContext = 'event_genix';
 let currentMaysternyaTaskFilter = 'all';
-let showCompletedInSlices = localStorage.getItem('eg_tasks_show_completed') === 'true';
 let quickScheduleSlot = 'morning';
 let kanbanDragState = null;
 let lastKanbanDragEndedAt = 0;
@@ -927,36 +938,29 @@ function getTodayStr() {
     return window.TaskUiShared.taskDateKey(new Date().toISOString());
 }
 
-function getDateOffsetStr(days = 0) {
-    const d = new Date();
-    d.setDate(d.getDate() + Number(days || 0));
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
+// Calendar arithmetic starts from the Kyiv day, not from the clock of the device.
+function shiftDateText(dateText, days = 0) {
+    const d = new Date(`${dateText}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + Number(days || 0));
+    return d.toISOString().slice(0, 10);
 }
 
+function getDateOffsetStr(days = 0) {
+    return shiftDateText(getTodayStr(), days);
+}
+
+// 18:00 in Kyiv with an explicit offset: without one the server reads the time as UTC.
 function deadlineForDate(dateText) {
-    return dateText ? `${dateText}T18:00:00` : null;
+    if (!dateText) return null;
+    const kyivHour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: '2-digit', hourCycle: 'h23' })
+        .format(new Date(`${dateText}T12:00:00Z`)));
+    return `${dateText}T18:00:00+0${kyivHour - 12}:00`;
 }
 
 function getWeekRange() {
-    const now = new Date();
-    const day = now.getDay() || 7; // Mon=1, Sun=7
-    const mon = new Date(now);
-    mon.setDate(now.getDate() - day + 1);
-    const sun = new Date(mon);
-    sun.setDate(mon.getDate() + 6);
-    const fmtLocal = (dt) => {
-        const y = dt.getFullYear();
-        const m = String(dt.getMonth() + 1).padStart(2, '0');
-        const dd = String(dt.getDate()).padStart(2, '0');
-        return `${y}-${m}-${dd}`;
-    };
-    return {
-        from: fmtLocal(mon),
-        to: fmtLocal(sun)
-    };
+    const today = getTodayStr();
+    const day = new Date(`${today}T12:00:00Z`).getUTCDay() || 7; // Mon=1, Sun=7
+    return { from: shiftDateText(today, 1 - day), to: shiftDateText(today, 7 - day) };
 }
 
 function formatDateShort(dateStr) {
@@ -1010,7 +1014,7 @@ function renderScheduleBadge(task = {}) {
     if (!label) return '';
     const status = taskScheduleStatus(task);
     const tone = status === 'proposal' ? ' is-proposal' : (status === 'missed' ? ' is-missed' : '');
-    return `<span class="task-card-schedule${tone}" title="Smart schedule">${escapeHtml(label)}</span>`;
+    return `<span class="task-card-schedule${tone}" title="Запланований час">${escapeHtml(label)}</span>`;
 }
 
 function schedulePayloadFor(date, slot, durationMinutes) {
@@ -1269,7 +1273,7 @@ function setupTaskCenterShell() {
     syncTaskCenterShell();
 }
 function taskCenterOwnerOptions() {
-    return [`<option value="">\u0423\u0441\u0456 \u0432\u0438\u043a\u043e\u043d\u0430\u0432\u0446\u0456</option>`, ...(_assigneeList || []).map(owner => {
+    return [`<option value="">${_assigneeLoadFailed ? 'Усі виконавці (список не завантажено)' : 'Усі виконавці'}</option>`, ...(_assigneeList || []).map(owner => {
         const id = Number(owner?.id || owner?.userId || 0);
         if (!Number.isInteger(id) || id <= 0) return '';
         const label = window.TaskUiShared.taskPersonLabel(owner);
@@ -1300,7 +1304,7 @@ function renderTaskCenterQueryControls() {
     const categoryOptions = [`<option value="">\u0423\u0441\u0456 \u043a\u0430\u0442\u0435\u0433\u043e\u0440\u0456\u0457</option>`, ...getTopLevelTaskCategoryOrder().map(category =>
         `<option value="${escapeHtml(category)}" ${state.category === category ? 'selected' : ''}>${escapeHtml(getCategoryConfig(category).label)}</option>`
     )].join('');
-    const modeOptions = ['all', 'work', 'personal'].map(scope =>
+    const modeOptions = TASK_CENTER_SCOPES.map(scope =>
         `<option value="${scope}" ${scope === state.scope ? 'selected' : ''}>${scope === 'all' ? 'Усі' : getTaskScopeLabel(scope)}</option>`
     ).join('');
     const savedOptions = [`<option value="">\u0417\u0431\u0435\u0440\u0435\u0436\u0435\u043d\u0456 \u0432\u0438\u0433\u043b\u044f\u0434\u0438</option>`, ...taskSavedViews.map(view =>
@@ -1340,14 +1344,16 @@ function renderTaskCenterQueryControls() {
     const field = key => host.querySelector(`[data-task-center-query="${key}"]`);
     setOptions(field('ownerUserId'), taskCenterOwnerOptions(), state.ownerUserId);
     setOptions(field('category'), categoryOptions, state.category);
-    setOptions(field('scope'), modeOptions, ['work', 'personal'].includes(state.scope) ? state.scope : 'all');
+    setOptions(field('scope'), modeOptions, TASK_CENTER_SCOPES.includes(state.scope) ? state.scope : 'all');
     const allLabel = 'Усі';
     const statusLabels = { todo: 'До виконання', in_progress: 'У роботі', waiting: 'В очікуванні', scheduled: 'Заплановано',
         done: 'Виконано', archived: 'Архів', cancelled: 'Скасовано' };
     const priorityLabels = { low: 'Низький', normal: 'Звичайний', high: 'Високий', urgent: 'Терміновий' };
     const sourceLabels = { manual: 'Вручну', booking: 'Бронювання', lead: 'Лід', customer: 'Клієнт', event: 'Подія',
         hr: 'Персонал', order: 'Замовлення', finance: 'Фінанси', automation: 'Автоматизація' };
-    setOptions(field('status'), taskCenterSelectOptions(TASK_CENTER_URL_STATUSES, statusLabels, allLabel), state.status[0] || '');
+    const viewStatuses = TASK_CENTER_VIEW_STATUSES[currentView] || TASK_CENTER_ACTIVE_STATUSES;
+    const statusOptions = TASK_CENTER_URL_STATUSES.filter(value => viewStatuses.includes(value) || state.status.includes(value));
+    setOptions(field('status'), taskCenterSelectOptions(statusOptions, statusLabels, allLabel), state.status[0] || '');
     setOptions(field('priority'), taskCenterSelectOptions(TASK_CENTER_URL_PRIORITIES, priorityLabels, allLabel), state.priority[0] || '');
     setOptions(field('source'), taskCenterSelectOptions(TASK_CENTER_URL_SOURCES, sourceLabels, allLabel), state.source);
     for (const [key, value] of Object.entries({ dateFrom: state.dateFrom, dateTo: state.dateTo, search: state.search })) {
@@ -1688,9 +1694,11 @@ async function initPage() {
             currentView = 'today';
             applyTaskCenterQueryState({ ...taskCenterQueryState, mode: 'overview', queue: 'today' }, { syncShell: false });
         }
-        if (assistantTaskFilter === 'overdue' && !requestedView && !requestedMode) {
-            applyTaskCenterQueryState({ ...taskCenterQueryState, mode: 'team', queue: 'team' }, { syncShell: false });
-        }        await _loadAssigneeDropdown();
+        if (assistantTaskFilter === 'overdue') {
+            const target = requestedView || requestedMode ? {} : { mode: 'team', queue: 'team' };
+            applyTaskCenterQueryState({ ...taskCenterQueryState, ...target, overdue: true }, { syncShell: false });
+        }
+        await _loadAssigneeDropdown();
         bootStep('owners:loaded', { count: _assigneeList.length });
         setupTaskCenterShell();
         document.getElementById('taskCenterCreateSchedule')?.addEventListener('click', createParkScheduleTaskFromCenter);
@@ -1889,6 +1897,7 @@ async function apiGetTasksPage({ view = currentView, page = 1, limit = 100, sign
     if (state.priority.length) params.set('priority', state.priority.join(','));
     if (state.category) params.set('category', state.category);
     if (state.scope === 'personal' || state.scope === 'work') params.set('task_class', state.scope);
+    else if (state.scope && state.scope !== 'all') params.set('scope', state.scope);
     if (state.source) params.set('source', state.source);
     if (state.search) params.set('search', state.search);
     if (String(view || '') === 'archive') params.set('archive_system', taskArchiveSystemMode);
@@ -1925,6 +1934,7 @@ async function apiGetTaskTeamControl(filters = {}) {
     if (unassigned) params.set('unassigned', '1');
     if (overdue) params.set('overdue_work', '1');
     if (scope === 'personal' || scope === 'work') params.set('task_class', scope);
+    else if (scope && scope !== 'all') params.set('scope', scope);
     const response = await taskApiFetch(`${API_BASE}/tasks/team-control?${params}`, { headers: getAuthHeaders(false) });
     if (handleAuthError(response)) throw new Error('Unauthorized');
     if (!response?.ok) throw new Error(`Task team control API error: ${response?.status || 'offline'}`);
@@ -1955,24 +1965,34 @@ async function apiPatchTaskPriority(id, priority) {
     }
 }
 
+// One way to read a mutation answer: a refusal always carries text for the person.
+async function readTaskMutation(response, fallback) {
+    if (handleAuthError(response)) return taskMutationFailure({}, response, 'Сесію завершено. Увійдіть знову.');
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || payload?.success === false) return taskMutationFailure(payload || {}, response, fallback);
+    return { ...payload, success: true };
+}
+
 async function apiGetTaskDedupReport() {
     try {
         const response = await taskApiFetch(`${API_BASE}/tasks/dedup-report`, { headers: getAuthHeaders(false) });
-        if (handleAuthError(response)) return null;
-        return await response.json();
-    } catch (err) { console.error('API getTaskDedupReport error:', err); return null; }
+        return await readTaskMutation(response, 'Не вдалося перевірити дублікати');
+    } catch (err) {
+        console.error('API getTaskDedupReport error:', err);
+        return taskMutationOfflineFailure(err, 'Не вдалося перевірити дублікати. Перевірте зʼєднання і спробуйте ще раз.');
+    }
 }
 
 async function apiCleanupTaskDuplicates(dryRun = false) {
     try {
         const response = await taskApiFetch(`${API_BASE}/tasks/dedup-cleanup`, {
-            method: 'POST',
-            headers: getAuthHeaders(),
-            body: JSON.stringify({ dryRun })
+            method: 'POST', headers: getAuthHeaders(), body: JSON.stringify({ dryRun })
         });
-        if (handleAuthError(response)) return null;
-        return await response.json();
-    } catch (err) { console.error('API cleanupTaskDuplicates error:', err); return null; }
+        return await readTaskMutation(response, 'Не вдалося перевірити дублікати');
+    } catch (err) {
+        console.error('API cleanupTaskDuplicates error:', err);
+        return taskMutationOfflineFailure(err, 'Не вдалося перевірити дублікати. Перевірте зʼєднання і спробуйте ще раз.');
+    }
 }
 
 async function apiSnoozeTask(id, minutes = 60) {
@@ -1980,9 +2000,11 @@ async function apiSnoozeTask(id, minutes = 60) {
         const response = await taskApiFetch(`${API_BASE}/tasks/${id}/snooze`, {
             method: 'POST', headers: getAuthHeaders(), body: JSON.stringify({ minutes })
         });
-        if (handleAuthError(response)) return null;
-        return await response.json();
-    } catch (err) { console.error('API snoozeTask error:', err); return null; }
+        return await readTaskMutation(response, 'Не вдалося відкласти задачу');
+    } catch (err) {
+        console.error('API snoozeTask error:', err);
+        return taskMutationOfflineFailure(err, 'Не вдалося відкласти задачу. Перевірте зʼєднання і спробуйте ще раз.');
+    }
 }
 
 async function apiDeleteTask(id) {
@@ -1990,9 +2012,11 @@ async function apiDeleteTask(id) {
         const response = await taskApiFetch(`${API_BASE}/tasks/${id}`, {
             method: 'DELETE', headers: getAuthHeaders(false)
         });
-        if (handleAuthError(response)) return null;
-        return await response.json();
-    } catch (err) { console.error('API deleteTask error:', err); return null; }
+        return await readTaskMutation(response, 'Не вдалося видалити задачу');
+    } catch (err) {
+        console.error('API deleteTask error:', err);
+        return taskMutationOfflineFailure(err, 'Не вдалося видалити задачу. Перевірте зʼєднання і спробуйте ще раз.');
+    }
 }
 
 async function apiGetTemplates() {
@@ -2010,9 +2034,11 @@ async function apiSaveTemplate(data, id = null) {
         const response = await taskApiFetch(`${API_BASE}/task-templates${id ? '/' + id : ''}`, {
             method: id ? 'PUT' : 'POST', headers: getAuthHeaders(), body: JSON.stringify(data)
         });
-        if (handleAuthError(response) || !response.ok) return null;
-        return await response.json();
-    } catch (err) { console.error('API createTemplate error:', err); return null; }
+        return await readTaskMutation(response, 'Не вдалося зберегти шаблон');
+    } catch (err) {
+        console.error('API saveTemplate error:', err);
+        return taskMutationOfflineFailure(err, 'Не вдалося зберегти шаблон. Перевірте зʼєднання і спробуйте ще раз.');
+    }
 }
 
 async function apiDeleteTemplate(id) {
@@ -2020,9 +2046,11 @@ async function apiDeleteTemplate(id) {
         const response = await taskApiFetch(`${API_BASE}/task-templates/${id}`, {
             method: 'DELETE', headers: getAuthHeaders(false)
         });
-        if (handleAuthError(response)) return null;
-        return await response.json();
-    } catch (err) { console.error('API deleteTemplate error:', err); return null; }
+        return await readTaskMutation(response, 'Не вдалося видалити шаблон');
+    } catch (err) {
+        console.error('API deleteTemplate error:', err);
+        return taskMutationOfflineFailure(err, 'Не вдалося видалити шаблон. Перевірте зʼєднання і спробуйте ще раз.');
+    }
 }
 
 // v20.9.16: Permissions API
@@ -2057,13 +2085,11 @@ async function apiPatchTaskPreferences(data = {}) {
 }
 
 async function apiGetTaskOwners() {
-    try {
-        const response = await taskApiFetch(`${API_BASE}/tasks/owners`, { headers: getAuthHeaders(false) });
-        if (handleAuthError(response)) return [];
-        if (!response.ok) return [];
-        const data = await response.json();
-        return data.users || [];
-    } catch (err) { console.error('API getTaskOwners error:', err); return []; }
+    const response = await taskApiFetch(`${API_BASE}/tasks/owners`, { headers: getAuthHeaders(false) });
+    if (handleAuthError(response) || !response.ok) throw new Error('Не вдалося завантажити список виконавців.');
+    const data = await response.json();
+    if (!Array.isArray(data?.users)) throw new Error('Сервер повернув некоректний список виконавців.');
+    return data.users;
 }
 
 async function apiCompleteTask(taskId, options = {}) {
@@ -2148,7 +2174,7 @@ function renderSubcategoryFilters() {
 
 function taskOverviewModeActive() {
     const state = taskCenterQueryState;
-    return currentView === 'inbox' && !['work', 'personal'].includes(state.scope)
+    return currentView === 'inbox' && state.scope === 'all'
         && !state.automatic && !state.unassigned && !state.overdue && !state.ownerUserId
         && !state.search && !state.dateFrom && !state.dateTo && !state.source && !state.category
         && !state.status.length && !state.priority.length;
@@ -2168,7 +2194,7 @@ async function loadTaskOverview(options = {}) {
         allTasks = payload.queue.map(item => item.task).filter(Boolean);
         taskPagination = { page: 1, limit: allTasks.length, total: Number(payload.meta?.exceptionTotal || 0), hasMore: Boolean(payload.meta?.hasMore), loadingMore: false, view: 'overview' };
         taskOverviewLoading = false;
-        updateCounts();
+        void retryAssigneeDropdown();
         renderBoard();
     } catch (err) {
         if (loadSeq !== taskLoadSeq) return;
@@ -2210,7 +2236,7 @@ async function loadTaskTeamControl(options = {}) {
         allTasks = payload.owners.flatMap(owner => owner.tasks || []).map(item => item.task).filter(Boolean);
         taskPagination = { page: 1, limit: allTasks.length, total: allTasks.length, hasMore: false, loadingMore: false, view: currentTaskMode };
         taskTeamControlLoading = false;
-        updateCounts();
+        void retryAssigneeDropdown();
         renderBoard();
     } catch (err) {
         if (loadSeq !== taskLoadSeq) return;
@@ -2240,15 +2266,16 @@ async function loadAllTasks(options = {}) {
     }
     try {
         const targetPage = append ? Math.max(1, Number(taskPagination.nextPage) || Number(taskPagination.page || 0) + 1) : 1;
-        const limit = append ? taskPagination.limit || 100 : 100;
+        const requestKey = taskListRequestKey();
+        const limit = append ? taskPagination.limit || 100 : taskReloadLimit(requestKey);
         const payload = await apiGetTasksPage({ view: currentView, page: targetPage, limit, signal: requestSignal });
         if (loadSeq !== taskLoadSeq) return;
         const incoming = payload.tasks;
         allTasks = append
             ? [...allTasks, ...incoming.filter(task => !allTasks.some(current => Number(current.id) === Number(task.id)))]
             : incoming;
-        taskPagination = { ...payload.pagination, loadingMore: false, view: currentView };
-        updateCounts();
+        taskPagination = { ...payload.pagination, loadingMore: false, view: currentView, requestKey };
+        if (typeof retryAssigneeDropdown === 'function') void retryAssigneeDropdown();
         if (silent) renderBoardKeepingScroll(); else renderBoard();
     } catch (err) {
         if (loadSeq !== taskLoadSeq) return;
@@ -2259,6 +2286,20 @@ async function loadAllTasks(options = {}) {
         if (silent) return;
         if (board) board.innerHTML = '<div class="empty-state">Не вдалося завантажити задачі. <button type="button" class="btn-secondary" data-task-retry>Повторити</button></div>';
     }
+}
+
+function taskListRequestKey() {
+    return JSON.stringify([
+        currentView,
+        typeof taskCenterQueryState === 'undefined' ? null : taskCenterQueryState,
+        typeof taskArchiveSystemMode === 'undefined' ? null : taskArchiveSystemMode
+    ]);
+}
+
+// Reloading the same list keeps the pages the person has already opened.
+function taskReloadLimit(requestKey) {
+    if (taskPagination?.requestKey !== requestKey) return 100;
+    return Math.min(500, Math.max(100, Math.ceil(allTasks.length / 100) * 100));
 }
 
 function renderBoardKeepingScroll() {
@@ -2355,6 +2396,7 @@ function getViewLabel(view = currentView) {
         waiting: 'Чекаю',
         team: 'Командні',
         week: 'Тиждень',
+        capacity: 'Навантаження',
         my: 'Мої',
         board: 'Канбан',
         routines: 'Рутини',
@@ -2408,15 +2450,6 @@ function isCompletedToday(t = {}) {
 }
 function sortCompletedNewestFirst(a, b) {
     return new Date(taskCompletedAt(b) || b.updated_at || b.created_at || 0) - new Date(taskCompletedAt(a) || a.updated_at || a.created_at || 0);
-}
-function composeSliceTasks(activeTasks = [], completedTasks = []) {
-    const active = [...activeTasks];
-    if (!showCompletedInSlices) return active;
-    const completedIds = new Set(active.map(t => t.id));
-    const completed = completedTasks
-        .filter(t => t.status === 'done' && !completedIds.has(t.id))
-        .sort(sortCompletedNewestFirst);
-    return [...active, ...completed];
 }
 
 function taskModeBadge(t) {
@@ -2528,29 +2561,13 @@ function resetTaskFilters() {
 function setupTaskGovernanceMenu() {
     const toggle = document.getElementById('tasksGovernanceToggle');
     const panel = document.getElementById('tasksGovernancePanel');
-    const completedToggle = document.getElementById('toggleCompletedInSlices');
     if (!toggle || !panel) return;
-
-    const syncCompletedToggle = () => {
-        if (!completedToggle) return;
-        completedToggle.classList.toggle('active', showCompletedInSlices);
-        completedToggle.setAttribute('aria-pressed', showCompletedInSlices ? 'true' : 'false');
-        completedToggle.textContent = showCompletedInSlices ? 'Виконані показані' : 'Показувати виконані';
-    };
-    syncCompletedToggle();
 
     toggle.addEventListener('click', (event) => {
         event.stopPropagation();
         const isOpen = !panel.classList.contains('hidden');
         panel.classList.toggle('hidden', isOpen);
         toggle.setAttribute('aria-expanded', isOpen ? 'false' : 'true');
-    });
-
-    completedToggle?.addEventListener('click', () => {
-        showCompletedInSlices = !showCompletedInSlices;
-        localStorage.setItem('eg_tasks_show_completed', showCompletedInSlices ? 'true' : 'false');
-        syncCompletedToggle();
-        renderBoard();
     });
 
     panel.querySelectorAll('[data-task-governance-view]').forEach(button => {
@@ -2585,6 +2602,10 @@ function setupTaskGovernanceMenu() {
 
     document.getElementById('taskDedupCleanupBtn')?.addEventListener('click', async () => {
         const dryRun = await apiCleanupTaskDuplicates(true);
+        if (!dryRun?.success) {
+            showNotification(dryRun?.error || 'Не вдалося перевірити дублікати', 'error');
+            return;
+        }
         const victims = Number(dryRun?.victims || 0);
         if (!victims) {
             showNotification('Очищення не потрібне: активних дублів немає', 'success');
@@ -2606,68 +2627,6 @@ function setupTaskGovernanceMenu() {
         panel.classList.add('hidden');
         toggle.setAttribute('aria-expanded', 'false');
     });
-}
-
-function updateCounts() {
-    const today = getTodayStr();
-    const week = getWeekRange();
-
-    const active = filterByCategory(allTasks.filter(isActiveTask));
-    const activeNotDeferred = active.filter(t => !isDeferredTask(t));
-    const deferredTasks = active.filter(isDeferredTask);
-    const doneToday = filterByCategory(allTasks.filter(isCompletedToday));
-    const todayTasks = activeNotDeferred.filter(t => {
-        const due = taskDueDate(t);
-        return due === today;
-    });
-    const weekTasks = activeNotDeferred.filter(t => {
-        const due = taskDueDate(t);
-        return due >= week.from && due <= week.to;
-    });
-    const myTasks = active.filter(isTaskInMyWorkspace);
-    const nextTasks = activeNotDeferred.filter(t => {
-        const due = taskDueDate(t);
-        return due && due > today && due <= week.to;
-    });
-    const setCount = (id, value) => {
-        const el = document.getElementById(id);
-        if (el) el.textContent = value;
-    };
-    setCount('countInbox', active.filter(isInboxTask).length);
-    setCount('countToday', todayTasks.length);
-    setCount('countWeek', weekTasks.length);
-    setCount('countNext', nextTasks.length);
-    setCount('countDeferred', deferredTasks.length);
-    setCount('countWaiting', active.filter(isWaitingTask).length);
-    setCount('countTeam', active.filter(isTeamTask).length);
-    setCount('countMy', myTasks.length);
-    setCount('countDoneToday', doneToday.length);
-    setCount('summaryMy', myTasks.length);
-    setCount('summaryToday', todayTasks.length);
-    setCount('summaryWaiting', active.filter(isWaitingTask).length);
-    setCount('summaryDoneToday', doneToday.length);
-    setCount('taskCenterMetricMy', myTasks.length);
-    setCount('taskCenterMetricToday', todayTasks.length);
-    setCount('taskCenterMetricWaiting', active.filter(isWaitingTask).length);
-    setCount('taskCenterMetricTeam', active.filter(isTeamTask).length);
-
-    // A paged view knows its complete server-side total even before every page is
-    // loaded; keep the active navigation counter truthful instead of reflecting a
-    // partial client array.
-    const total = Number(taskPagination?.total);
-    if (!Number.isFinite(total) || taskPagination?.view !== currentView) return;
-    const activeCountTargets = {
-        inbox: ['countInbox'],
-        today: ['countToday', 'summaryToday', 'taskCenterMetricToday'],
-        next: ['countNext'],
-        deferred: ['countDeferred'],
-        waiting: ['countWaiting', 'summaryWaiting', 'taskCenterMetricWaiting'],
-        team: ['countTeam', 'taskCenterMetricTeam'],
-        week: ['countWeek'],
-        my: ['countMy', 'summaryMy', 'taskCenterMetricMy'],
-        done_today: ['countDoneToday', 'summaryDoneToday']
-    };
-    (activeCountTargets[currentView] || []).forEach(id => setCount(id, total));
 }
 
 function getTasksAssistantViewBase(view = currentView) {
@@ -2722,9 +2681,7 @@ function isTaskInArchive(task) {
 function getTasksAssistantCounts() {
     const today = getTodayStr();
     const week = getWeekRange();
-    const inTwoDays = new Date();
-    inTwoDays.setDate(inTwoDays.getDate() + 2);
-    const nearDeadlineLimit = inTwoDays.toISOString().slice(0, 10);
+    const nearDeadlineLimit = getDateOffsetStr(2);
     const active = filterByCategory(allTasks.filter(isActiveTask));
     const activeNotDeferred = active.filter(t => !isDeferredTask(t));
     const deferredTasks = active.filter(isDeferredTask);
@@ -2878,7 +2835,6 @@ function renderOperationsSummary() {
 function renderBoard() {
     const container = document.getElementById('boardContent');
     syncTaskSurfaceVisibility();
-    updateCounts();
     updateTaskExplainability();
     renderMaysternyaTaskOpsBar();
     renderOperationsSummary();
@@ -2901,26 +2857,21 @@ function renderBoard() {
     }
 
     switch (currentView) {
-        case 'inbox': renderSimpleTaskView(container, 'inbox', t => isInboxTask(t), 'Інбокс чистий. Нові задачі без контексту зʼявлятимуться тут.', t => taskWorkflow(t) === 'inbox' || (!t.date && !t.deadline)); break;
+        case 'inbox': renderSimpleTaskView(container, 'inbox', t => isInboxTask(t), 'Інбокс чистий. Нові задачі без контексту зʼявлятимуться тут.'); break;
         case 'today': renderCompactTeamList(container, 'Сьогодні'); break;
         case 'next': renderSimpleTaskView(container, 'next', t => {
             const today = getTodayStr();
             const week = getWeekRange();
             const due = taskDueDate(t);
             return isActiveTask(t) && !isDeferredTask(t) && due && due > today && due <= week.to;
-        }, 'На найближчі дні нічого не заплановано.', t => {
-            const today = getTodayStr();
-            const week = getWeekRange();
-            const due = taskDueDate(t) || (taskCompletedAt(t) || '').slice(0, 10);
-            return due && due > today && due <= week.to;
-        }); break;
-        case 'deferred': renderSimpleTaskView(container, 'deferred', t => isActiveTask(t) && isDeferredTask(t), 'Відкладених задач немає.', isDeferredTask); break;
-        case 'waiting': renderSimpleTaskView(container, 'waiting', t => isActiveTask(t) && isWaitingTask(t), 'Немає задач у стані “чекаю”.', isWaitingTask); break;
+        }, 'На найближчі дні нічого не заплановано.'); break;
+        case 'deferred': renderSimpleTaskView(container, 'deferred', t => isActiveTask(t) && isDeferredTask(t), 'Відкладених задач немає.'); break;
+        case 'waiting': renderSimpleTaskView(container, 'waiting', t => isActiveTask(t) && isWaitingTask(t), 'Немає задач у стані “чекаю”.'); break;
         case 'team': renderCompactTeamList(container, 'Задачі команди'); break;
         case 'week': renderWeekView(container); break;
         case 'my': renderMyView(container); break;
         case 'board': renderKanbanView(container); break;
-        case 'routines': renderSimpleTaskView(container, 'routines', t => isActiveTask(t) && isRoutineTask(t), 'Рутини поки не налаштовані.', isRoutineTask); break;
+        case 'routines': renderSimpleTaskView(container, 'routines', t => isActiveTask(t) && isRoutineTask(t), 'Рутини поки не налаштовані.'); break;
         case 'done_today': renderDoneTodayView(container); break;
         case 'archive': renderArchiveView(container); break;
         default: renderSimpleTaskView(container, 'inbox', t => isInboxTask(t), 'Інбокс чистий.');
@@ -3007,7 +2958,7 @@ function renderTaskOverview(container) {
         return `<article class="task-overview-item"><div class="task-overview-item-head"><div class="task-overview-reasons">${reasonHtml}</div><span class="task-overview-action">Рекомендована дія: ${escapeHtml(item.recommendedAction || '')}</span></div><div class="task-card task-work-row" data-task-open="true" data-task-id="${taskId}" tabindex="0" role="button" aria-label="Відкрити задачу: ${escapeHtml(task.title || 'Без назви')}"><div class="task-card-title">${escapeHtml(task.title || 'Без назви')}</div><div class="task-card-meta"><span>${escapeHtml(owner)}</span><span>${escapeHtml(String(due).slice(0, 10))}</span></div><div class="task-card-actions task-row-actions"><button type="button" class="task-row-primary" data-task-action="open-detail" data-task-id="${taskId}">Відкрити деталі</button></div></div></article>`;
     }).join('');
     const more = meta.hasMore ? `<p class="task-overview-more">Показано ${Number(meta.returned || queue.length)} з ${Number(meta.exceptionTotal || queue.length)} задач. Звузьте контекст або відкрийте деталі потрібної задачі.</p>` : '';
-    container.innerHTML = `<section class="task-overview" aria-live="polite"><header class="task-overview-header"><div><p class="task-overview-eyebrow">Операційний огляд</p><h2>Черга винятків</h2><p>Причина та рекомендована дія показані для кожної задачі. Перевірено ${Number(meta.activeTotal || 0)} активних задач без залежності від pagination.</p></div></header>${countHtml}<div class="task-overview-queue">${queueHtml}</div>${more}</section>`;
+    container.innerHTML = `<section class="task-overview" aria-live="polite"><header class="task-overview-header"><div><p class="task-overview-eyebrow">Операційний огляд</p><h2>Черга винятків</h2><p>Причина та рекомендована дія показані для кожної задачі. Перевірено ${Number(meta.activeTotal || 0)} активних задач, а не лише показані нижче.</p></div></header>${countHtml}<div class="task-overview-queue">${queueHtml}</div>${more}</section>`;
 }
 const TASK_TEAM_DEPARTMENT_LABELS = Object.freeze({
     admin: 'Адміністрація',
@@ -3107,9 +3058,10 @@ function renderTaskTeamControl(container) {
     }
     status.textContent = projection.owners.length ? '' : 'За вибраними фільтрами немає активних задач.';
     if (drilling) {
-        const owner = projection.owners.find(item => String(item.ownerUserId) === filters.ownerUserId);
-        const tasks = owner?.tasks || [];
-        if (tasks.length) status.textContent = `Активні задачі · ${tasks.length}`;
+        const tasks = projection.owners.flatMap(owner => owner.tasks || []);
+        const owned = projection.owners.find(item => String(item.ownerUserId) === filters.ownerUserId)?.tasks?.length || 0;
+        const shared = tasks.length - owned;
+        if (tasks.length) status.textContent = `Активні задачі · ${tasks.length}${shared ? ` (з них співвиконавець: ${shared})` : ''}`;
         results.innerHTML = `<button type="button" class="btn-secondary" data-task-team-close>До ${planning ? 'планування' : 'контролю команди'}</button>
             <div class="task-team-list task-team-drilldown">${tasks.map(({ task }) => renderCompactTeamRow(task)).join('')}</div>`;
         return;
@@ -3133,14 +3085,16 @@ function renderTaskTeamControl(container) {
             }).join('');
             return `<tr><th scope="row"><strong>${escapeHtml(owner.ownerLabel)}</strong><small>${owner.metrics.knownEffortMinutes} хв оціненого часу · ${owner.metrics.unknownEffortTasks} без оцінки</small><button type="button" class="btn-secondary" data-task-team-owner-open="${owner.ownerUserId || ''}" ${owner.ownerUserId ? '' : 'disabled'}>Показати задачі</button></th>${cells}</tr>`;
         }).join('');
-        const unscheduled = (projection.unscheduled || []).slice(0, 50).map(item => {
+        const unscheduledItems = projection.unscheduled || [];
+        const unscheduledShown = Math.min(unscheduledItems.length, taskPlanningUnscheduledLimit);
+        const unscheduled = unscheduledItems.slice(0, unscheduledShown).map(item => {
             const task = item.task || {};
             const canSchedule = task.drawer?.actions?.reschedule !== false;
             const minutes = item.facts?.effortMinutes;
             const estimate = minutes == null ? 'Без оцінки часу' : `${minutes} хв`;
             return `<article class="task-planning-unscheduled" data-team-plan-task="${task.id}"><div><strong>${escapeHtml(task.title || 'Без назви')}</strong><small>${escapeHtml(item.ownerLabel || 'Не призначено')} · ${escapeHtml(estimate)}</small></div><label><span>Дата</span><input type="date" value="${escapeHtml(meta.from || getTodayStr())}" data-task-team-plan-date="${task.id}"></label><label><span>Слот</span><select data-task-team-plan-slot="${task.id}"><option value="morning">Ранок</option><option value="midday">День</option><option value="afternoon">Після обіду</option><option value="evening">Вечір</option></select></label><button type="button" class="btn-secondary" data-task-team-schedule="${task.id}" ${canSchedule ? '' : 'disabled'}>Запланувати</button><button type="button" class="btn-secondary" data-task-action="open-detail" data-task-id="${task.id}">Деталі</button></article>`;
         }).join('') || '<div class="empty-state">Усі доступні задачі вже мають слот або немає доступних задач.</div>';
-        results.innerHTML = `<div class="task-planning-table-wrap" tabindex="0" role="region" aria-label="Графік навантаження"><table class="task-planning-table"><thead><tr><th scope="col">Відповідальний</th>${header}</tr></thead><tbody>${rows}</tbody></table></div><section class="task-planning-unscheduled-list"><h3>Без слоту</h3>${unscheduled}</section>`;
+        results.innerHTML = `<div class="task-planning-table-wrap" tabindex="0" role="region" aria-label="Графік навантаження"><table class="task-planning-table"><thead><tr><th scope="col">Відповідальний</th>${header}</tr></thead><tbody>${rows}</tbody></table></div><section class="task-planning-unscheduled-list"><h3>Без слоту${unscheduledItems.length ? ` · показано ${unscheduledShown} з ${unscheduledItems.length}` : ''}</h3>${unscheduled}${unscheduledShown < unscheduledItems.length ? '<button type="button" class="btn-secondary" data-task-unscheduled-more>Показати ще</button>' : ''}</section>`;
         return;
     }
     const cards = projection.owners.map(owner => {
@@ -3177,10 +3131,8 @@ async function scheduleTaskFromTeamControl(button) {
     showNotification((result.proposals || []).length ? 'Слот зайнятий: збережено пропозицію часу' : 'Задачу заплановано', (result.proposals || []).length ? 'info' : 'success');
     await loadTaskTeamControl();
 }
-function renderSimpleTaskView(container, view, predicate, emptyText, completedPredicate = predicate) {
-    const activeBase = allTasks.filter(predicate);
-    const completedBase = showCompletedInSlices ? allTasks.filter(t => t.status === 'done' && completedPredicate(t)) : [];
-    const baseTasks = composeSliceTasks(activeBase, completedBase);
+function renderSimpleTaskView(container, view, predicate, emptyText) {
+    const baseTasks = allTasks.filter(predicate);
     const tasks = sortTasksForDisplay(applyAssistantTaskFilter(filterByCategory(baseTasks)));
     if (!tasks.length) {
         container.innerHTML = taskEmptyState(view, baseTasks.length) || `<div class="empty-state">${escapeHtml(emptyText)}</div>`;
@@ -3199,17 +3151,11 @@ function renderSimpleTaskView(container, view, predicate, emptyText, completedPr
 
 function renderWeekView(container) {
     const week = getWeekRange();
-    const activeBase = allTasks.filter(t => {
+    const baseTasks = allTasks.filter(t => {
         if (!isActiveTask(t) || isDeferredTask(t)) return false;
         const due = taskDueDate(t);
         return due >= week.from && due <= week.to;
     });
-    const completedBase = allTasks.filter(t => {
-        if (t.status !== 'done') return false;
-        const due = taskDueDate(t) || (taskCompletedAt(t) || '').slice(0, 10);
-        return due >= week.from && due <= week.to;
-    });
-    const baseTasks = composeSliceTasks(activeBase, completedBase);
     let tasks = baseTasks;
     tasks = filterByCategory(tasks);
     tasks = applyAssistantTaskFilter(tasks);
@@ -3243,9 +3189,7 @@ function renderWeekView(container) {
 // ==========================================
 
 function renderMyView(container) {
-    const activeBase = allTasks.filter(t => isTaskInMyWorkspace(t) && isActiveTask(t));
-    const completedBase = allTasks.filter(t => t.status === 'done' && isTaskInMyWorkspace(t));
-    const baseTasks = composeSliceTasks(activeBase, completedBase);
+    const baseTasks = allTasks.filter(t => isTaskInMyWorkspace(t) && isActiveTask(t));
     let tasks = baseTasks;
     tasks = filterByCategory(tasks);
     tasks = applyAssistantTaskFilter(tasks);
@@ -3332,8 +3276,8 @@ function renderArchiveView(container) {
         include: 'Увесь архів'
     };
     const modeDescriptions = {
-        hide: 'Ручні або людські archived tasks. Системний cleanup-backlog тут прихований, щоб не засмічувати робочий список.',
-        only: 'Автоматично створені або cleanup-archived tasks. Вони збережені для аудиту, але не змішуються з робочим архівом.',
+        hide: 'Задачі, які архівували люди. Те, що система прибрала автоматично, тут приховано.',
+        only: 'Задачі, які система створила або прибрала в архів автоматично. Вони збережені для перевірки й не змішуються з робочим архівом.',
         include: 'Об’єднаний перегляд робочого та системного архіву для повної перевірки історії.'
     };
     const modeCountLabels = {
@@ -3351,8 +3295,8 @@ function renderArchiveView(container) {
                 </div>
             </div>
             <div class="task-archive-mode-help" role="note">
-                <span><b>Робочий архів</b> — ручні/людські archived tasks.</span>
-                <span><b>Системний архів</b> — автоматично створені або cleanup archived tasks.</span>
+                <span><b>Робочий архів</b> — задачі, які архівували люди.</span>
+                <span><b>Системний архів</b> — створені або прибрані системою автоматично.</span>
                 <span><b>Увесь архів</b> — обидва разом.</span>
             </div>
             <div class="task-archive-mode-buttons" role="group" aria-label="Перемкнути режим архіву">
@@ -3376,7 +3320,7 @@ function renderArchiveView(container) {
         return;
     }
     container.innerHTML = archiveControls +
-        archived.slice(0, 50).map(t => {
+        archived.map(t => {
             const bookingReasons = {
                 booking_rule_expired: 'Строк минув без підтвердження',
                 booking_rule_missed: 'Пропущено створення',
@@ -3415,20 +3359,16 @@ function renderArchiveView(container) {
 }
 
 async function restoreTask(taskId) {
-    const result = await apiPatchTaskStatus(taskId, 'todo');
-    const mutation = normalizeTaskMutationResult(result, 'Не вдалося відновити задачу');
-    if (mutation.success) {
-        // Clear archive fields
-        await taskApiFetchWithAuth(`/api/tasks/${taskId}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ status: 'todo', health_score: 50 })
-        }).catch(() => {});
-        if (typeof showNotification === 'function') showNotification('Задачу відновлено', 'success');
+    const id = Number(taskId);
+    // The bulk restore action is the only server path that may reopen an archived task.
+    const result = await apiBulkTasks([id], 'restore');
+    const item = (result?.results || []).find(entry => Number(entry.id) === id);
+    if (result?.success && item?.ok) {
+        showNotification('Задачу відновлено', 'success');
         await loadAllTasks();
-    } else if (typeof showNotification === 'function') {
-        showNotification(mutation.error, 'error');
+        return;
     }
+    showNotification(item?.error || result?.error || 'Не вдалося відновити задачу', 'error');
 }
 
 // ==========================================
@@ -3761,7 +3701,19 @@ function applyTaskScopeFilter(tasks = []) {
 async function _loadAssigneeDropdown() {
     try {
         _assigneeList = (await apiGetTaskOwners()).sort((a, b) => String(a.label || '').localeCompare(String(b.label || ''), 'uk'));
-    } catch {}
+        _assigneeLoadFailed = false;
+    } catch (err) {
+        console.error('API getTaskOwners error:', err);
+        // Tell once; every later list reload retries quietly until the names arrive.
+        if (!_assigneeLoadFailed) showNotification('Не вдалося завантажити список виконавців. Спробуємо ще раз при наступному оновленні списку.', 'error');
+        _assigneeLoadFailed = true;
+    }
+}
+
+async function retryAssigneeDropdown() {
+    if (!_assigneeLoadFailed) return;
+    await _loadAssigneeDropdown();
+    if (!_assigneeLoadFailed) renderTaskCenterQueryControls();
 }
 
 function setTaskActionBusy(button, busy) {
@@ -4137,6 +4089,11 @@ function setupTaskActionDelegation() {
             board.querySelector('[data-task-team-heading]')?.focus();
             return;
         }
+        if (event.target.closest('[data-task-unscheduled-more]')) {
+            taskPlanningUnscheduledLimit += 50;
+            renderBoard();
+            return;
+        }
         const retryButton = event.target.closest('[data-task-retry]');
         if (retryButton && board.contains(retryButton)) {
             event.preventDefault();
@@ -4292,7 +4249,9 @@ async function snoozeTaskQuick(event, taskId, minutes) {
     if (result?.success) {
         await loadAllTasks();
         if (typeof showNotification === 'function') showNotification('Задачу відкладено', 'success');
+        return;
     }
+    showNotification(result?.error || 'Не вдалося відкласти задачу', 'error');
 }
 
 async function quickScheduleTask(event, taskId, slot) {
@@ -4336,10 +4295,15 @@ async function markTaskWaiting(event, taskId) {
             task_kind: taskKind(task) === 'action' ? 'waiting' : taskKind(task)
         })
     }).catch(() => null);
-    if (response && !handleAuthError(response) && response.ok) {
+    const result = response
+        ? await readTaskMutation(response, 'Не вдалося перенести задачу у «Чекаю»')
+        : taskMutationOfflineFailure(null, 'Немає звʼязку з сервером. Перевірте інтернет і спробуйте ще раз.');
+    if (result.success) {
         await loadAllTasks();
         if (typeof showNotification === 'function') showNotification('Перенесено у “Чекаю”', 'success');
+        return;
     }
+    showNotification(result.error, 'error');
 }
 
 async function deleteTask(eventOrTaskId, maybeTaskId) {
@@ -4358,11 +4322,10 @@ async function deleteTask(eventOrTaskId, maybeTaskId) {
     const result = await apiDeleteTask(taskId);
     if (result && result.success) {
         allTasks = allTasks.filter(t => t.id !== taskId);
-        updateCounts();
         renderBoard();
         showNotification('Задачу видалено', 'success');
     } else {
-        showNotification('Помилка видалення', 'error');
+        showNotification(result?.error || 'Не вдалося видалити задачу', 'error');
     }
 }
 
@@ -4510,7 +4473,7 @@ async function addTemplate() {
         showNotification(savedTemplate ? 'Зміни шаблону збережено' : 'Шаблон додано', 'success');
         await loadTemplates();
     } else {
-        showNotification('Помилка додавання', 'error');
+        showNotification(result?.error || 'Не вдалося зберегти шаблон', 'error');
     }
 }
 
@@ -4522,7 +4485,7 @@ async function deleteTemplate(templateId) {
         showNotification('Шаблон видалено', 'success');
         await loadTemplates();
     } else {
-        showNotification('Помилка видалення', 'error');
+        showNotification(result?.error || 'Не вдалося видалити шаблон', 'error');
     }
 }
 

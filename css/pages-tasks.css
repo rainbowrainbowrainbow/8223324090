@@ -2541,7 +2541,7 @@ body.dark-mode .task-ai-created-marker {
     display: grid;
     gap: 8px;
     padding: 12px;
-    background: #fff;
+    background: var(--bg-card, #fff);
     border: 1px solid var(--gray-200);
     border-radius: 10px;
 }

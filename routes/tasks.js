@@ -17,6 +17,12 @@ const {
     parseOptionalRevenueAmount
 } = require('../services/revenueAccessPolicy');
 const { buildTaskPaginationMetadata } = require('../services/taskPagination');
+const {
+    addTaskScopeFilter,
+    addTaskSourceFilter,
+    addTaskStatusFilter,
+    parseTaskStatusFilter
+} = require('../services/taskListFilters');
 const { taskKpiCanonicalOverdueSql } = require('../services/taskPerformancePolicy');
 const { buildAuthoredTeamTaskMatch, buildTaskPersonalQuery } = require('../services/taskPersonalScope');
 const { buildParkScheduleSupervisorMatch } = require('../services/parkScheduleTaskControl');
@@ -1346,17 +1352,8 @@ async function buildTaskAiDraftBundleCommit(req, res) {
 }
 
 function addTaskListTextFilters(conditions, params, { source, search, q }) {
+    addTaskSourceFilter(conditions, params, source, 't');
     let idx = params.length + 1;
-    const sourceFilter = String(source || '').trim().toLowerCase().slice(0, 80);
-    if (sourceFilter) {
-        conditions.push(`(
-            LOWER(COALESCE(t.source_module, '')) = $${idx}
-            OR LOWER(COALESCE(t.source_entity_type, '')) = $${idx}
-            OR LOWER(COALESCE(t.related_entity_type, '')) = $${idx}
-        )`);
-        params.push(sourceFilter);
-        idx += 1;
-    }
     const searchTerm = String(search || q || '').trim().slice(0, 120);
     if (searchTerm) {
         const like = `%${searchTerm.replace(/[\\%_]/g, '\\$&')}%`;
@@ -1403,16 +1400,10 @@ router.get('/', async (req, res) => {
         let hasOnlyTerminalStatuses = false;
 
         if (status) {
-            const statuses = String(status).split(',').map(s => s.trim()).filter(s => FILTERABLE_STATUSES.includes(s));
-            hasOnlyTerminalStatuses = statuses.length > 0
-                && statuses.every(value => ['done', 'archived', 'cancelled'].includes(value));
-            if (statuses.length === 1) {
-                conditions.push(`t.status = $${idx++}`);
-                params.push(statuses[0]);
-            } else if (statuses.length > 1) {
-                conditions.push(`t.status = ANY($${idx++}::text[])`);
-                params.push(statuses);
-            }
+            const statusFilter = parseTaskStatusFilter(status, FILTERABLE_STATUSES);
+            hasOnlyTerminalStatuses = statusFilter.onlyTerminal;
+            addTaskStatusFilter(conditions, params, statusFilter, 't');
+            idx = params.length + 1;
         }
         if (priority) {
             const priorities = String(priority).split(',').map(value => value.trim()).filter(value => VALID_PRIORITIES.includes(value));
@@ -1428,13 +1419,20 @@ router.get('/', async (req, res) => {
             idx++;
             params.push(date);
         }
-        if (date_from && /^\d{4}-\d{2}-\d{2}$/.test(date_from)) {
-            conditions.push(`(t.date >= $${idx}::text OR (${taskPeriodEndSql('t')})::text >= $${idx}::text)`);
+        // The page asks for a range by the day it shows on the card; other callers keep the stored date.
+        const rangeByWorkloadDate = Boolean(view) && isTruthy(pagination ?? paginated);
+        if (date_from && isCalendarDateText(date_from)) {
+            const startsInRange = rangeByWorkloadDate
+                ? `(${taskWorkloadDateSql('t')}) >= $${idx}::date`
+                : `t.date >= $${idx}::text`;
+            conditions.push(`(${startsInRange} OR (${taskPeriodEndSql('t')})::text >= $${idx}::text)`);
             idx++;
             params.push(date_from);
         }
-        if (date_to && /^\d{4}-\d{2}-\d{2}$/.test(date_to)) {
-            conditions.push(`t.date <= $${idx++}`);
+        if (date_to && isCalendarDateText(date_to)) {
+            conditions.push(rangeByWorkloadDate
+                ? `(${taskWorkloadDateSql('t')}) <= $${idx++}::date`
+                : `t.date <= $${idx++}`);
             params.push(date_to);
         }
         if (assigned_to) {
@@ -1473,6 +1471,7 @@ router.get('/', async (req, res) => {
         }
         const classFilter = ['work', 'personal'].includes(task_class) ? task_class : category === 'personal' ? 'personal' : null;
         if (classFilter) conditions.push(classFilter === 'personal' ? taskIsPersonalSql() : `NOT ${taskIsPersonalSql()}`);
+        addTaskScopeFilter(conditions, req.query.scope, 't');
         if (category && category !== 'personal' && VALID_CATEGORIES.includes(category)) {
             conditions.push(`t.category = $${idx++}`);
             params.push(category);
@@ -1838,8 +1837,7 @@ router.get('/team-control', async (req, res) => {
         const owner = String(req.query.ownerUserId || req.query.owner_user_id || '');
         const ownerUserId = /^\d+$/.test(owner) && Number(owner) > 0 && Number(owner) <= 2147483647 ? Number(owner) : null;
         const { category, priority, source, search, q, automatic, unassigned, overdue_work } = req.query;
-        const statuses = String(req.query.status || '').split(',').map(value => value.trim())
-            .filter(value => FILTERABLE_STATUSES.includes(value) && value !== 'overdue');
+        const statusFilter = parseTaskStatusFilter(req.query.status, FILTERABLE_STATUSES.filter(value => value !== 'overdue'));
         const mode = req.query.mode === 'planning' ? 'planning' : 'team';
         const department = String(req.query.department || '').trim();
         if (department && !capacityAvailable) {
@@ -1859,12 +1857,12 @@ router.get('/team-control', async (req, res) => {
         }
         if (ownerUserId) {
             params.push(ownerUserId);
-            conditions.push(`t.owner_user_id = $${params.length}`);
+            conditions.push(`(t.owner_user_id = $${params.length} OR EXISTS (
+                SELECT 1 FROM task_co_assignees ca WHERE ca.task_id = t.id AND ca.user_id = $${params.length}
+            ))`);
         }
-        if (statuses.length) {
-            params.push(statuses);
-            conditions.push(`COALESCE(t.status, 'todo') = ANY($${params.length}::text[])`);
-        }
+        addTaskStatusFilter(conditions, params, statusFilter, 't');
+        addTaskScopeFilter(conditions, req.query.scope, 't');
         if (category !== 'personal' && VALID_CATEGORIES.includes(category)) {
             params.push(category);
             conditions.push(`t.category = $${params.length}`);
@@ -1897,7 +1895,8 @@ router.get('/team-control', async (req, res) => {
         const departmentField = capacityAvailable ? ', owner_staff.department AS owner_department' : '';
         const where = `WHERE ${conditions.join(' AND ')}`;
         const result = await pool.query(
-            `SELECT t.*, u.name AS owner_name, u.username AS owner_username
+            `SELECT t.*, u.name AS owner_name, u.username AS owner_username,
+                    (${taskWorkloadDateSql('t')})::text AS workload_date
                     ${departmentField},
                     COALESCE(dep.total, 0)::int AS dependency_count,
                     COALESCE(dep.open, 0)::int AS open_dependency_count,
@@ -1937,7 +1936,7 @@ router.get('/team-control', async (req, res) => {
                 paginationIndependent: true,
                 businessScope: taskBusinessScopeMeta(businessScope),
                 mode,
-                filters: { ownerUserId, department: department || null, status: statuses.join(',') || null }
+                filters: { ownerUserId, department: department || null, status: [...statusFilter.stored, ...statusFilter.workflow].join(',') || null }
             }
         });
     } catch (err) {

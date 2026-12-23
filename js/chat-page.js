@@ -5496,8 +5496,7 @@
     // ==========================================
 
     async function _init() {
-        _refreshShifts();
-        setInterval(_refreshShifts, 60 * 1000);
+        _startShiftRefresh();
         try {
             _setChatActionError('Чат ще завантажується. Дочекайтеся завершення.');
             _showDialogLoadingState();
@@ -10357,6 +10356,13 @@
         _renderShiftMarks();
     }
     document.addEventListener('visibilitychange', _refreshShifts);
+
+    var _shiftTimer = null;
+    /** "Retry" after a failed start runs _init again, so the timer is set only once. */
+    function _startShiftRefresh() {
+        _refreshShifts();
+        if (!_shiftTimer) _shiftTimer = setInterval(_refreshShifts, 60 * 1000);
+    }
 
     function _updateOnlineDots() {
         document.querySelectorAll('.chat-online-dot').forEach(function (dot) {

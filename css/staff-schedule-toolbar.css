@@ -133,11 +133,6 @@ body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-ba
     font-weight: 600;
 }
 
-body[data-page-group="hr"] .staff-schedule-data-region[data-schedule-state="loading"] :is(#scheduleWrapper, #loadViewWrapper) {
-    opacity: 0.6;
-    transition: opacity 120ms ease;
-}
-
 body[data-page-group="hr"] .staff-schedule-range-state.is-quiet {
     position: absolute;
     width: 1px;
@@ -150,7 +145,7 @@ body[data-page-group="hr"] .staff-schedule-range-state.is-quiet {
     border: 0;
 }
 
-.schedule-layout-switch {
+.schedule-layout-switch:not([hidden]) {
     display: inline-flex;
     gap: 0;
 }
@@ -1163,16 +1158,6 @@ body[data-page-group="hr"] #scheduleDayList .schedule-day-department > :is(.sche
     .header .header-content .ws-status-dot + .user-panel {
         margin-inline-start: 0;
     }
-}
-
-/* ---------- Schedule module frame on /hr (K-17, K-18 A) ---------- */
-/* hr-page.css paints this frame dark navy in both themes (the grey band in the light theme);
-   the toolbar and the grid are the one surface, so the frame stays transparent. */
-body[data-page-group="hr"] .hr-schedule-module-shell {
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
 }
 
 /* ---------- /staff phone shell (Г2): one thin row, ☰ drawer, tabs hide on scroll ---------- */

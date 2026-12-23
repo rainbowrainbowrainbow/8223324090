@@ -559,6 +559,36 @@ async function buildTaskCabinetBucketPage(options = {}) {
     };
 }
 
+// Menu badge numbers only. Ownership, business scope and the overdue rule match
+// buildTaskCabinetProjection: snoozed tasks stay open but are not overdue.
+async function buildTaskCounters({ pool, user = {}, businessScope, now = new Date() } = {}) {
+    if (!normalizeUserId(user)) {
+        const err = new Error('Unauthenticated');
+        err.statusCode = 401;
+        err.code = 'TASK_CABINET_UNAUTHENTICATED';
+        throw err;
+    }
+    const params = [];
+    const personalQuery = buildTaskPersonalQuery(user, params, 't');
+    const businessCondition = appendTaskBusinessScopeSql(params, businessScope, 't');
+    params.push(todayKyivDate(now));
+    const todaySql = `$${params.length}::date`;
+    const result = await pool.query(
+        `SELECT COUNT(*)::int AS open,
+                COUNT(*) FILTER (
+                    WHERE ${TASK_CABINET_READY_FILTER_SQL}
+                      AND ${taskWorkloadDateSql('t', todaySql)} < ${todaySql}
+                )::int AS overdue
+         FROM tasks t
+         WHERE ${personalQuery.match}
+           ${businessCondition}
+           AND COALESCE(t.status, 'todo') NOT IN ('done','cancelled','archived')`,
+        params
+    );
+    const row = result.rows[0] || {};
+    return { open: Number(row.open || 0), overdue: Number(row.overdue || 0) };
+}
+
 async function buildTaskCabinetProjection(options = {}) {
     const queryable = options.pool;
     if (!queryable || typeof queryable.query !== 'function') {
@@ -597,7 +627,8 @@ async function buildTaskCabinetProjection(options = {}) {
     const nextWeek = addDays(today, 7);
     const completedHistoryLimit = normalizeCompletionHistoryLimit(options.completedHistoryLimit);
 
-    const result = await queryable.query(
+    // Independent reads run together; at most four pool connections are used at once.
+    const activeRead = queryable.query(
         `SELECT t.*, ${taskWorkloadDateSql('t', kyivDateLiteralSql(today))}::text AS workload_date, u.name AS owner_name, u.username AS owner_username, ${personalQuery.roles} AS viewer_roles,
                 ${personalQuery.coAssignee} AS viewer_is_co_assignee,
                 t.deadline AT TIME ZONE 'UTC' AS deadline,
@@ -618,7 +649,6 @@ async function buildTaskCabinetProjection(options = {}) {
          LIMIT 160`,
         ownParams
     );
-    const activeSourceRowsRaw = Array.isArray(result.rows) ? result.rows : [];
 
     const countParams = [...ownParams];
     let controlCountSql = '';
@@ -633,7 +663,7 @@ async function buildTaskCabinetProjection(options = {}) {
               AND ((${ownMatch}) AND ${personalQuery.control}) IS NOT TRUE
         ))::int AS control_count`;
     }
-    const openCountResult = await queryable.query(
+    const openCountRead = queryable.query(
         `SELECT COUNT(*)::int AS open_count${controlCountSql}
          FROM tasks t
          WHERE ${ownMatch}
@@ -641,7 +671,6 @@ async function buildTaskCabinetProjection(options = {}) {
            AND COALESCE(t.status, 'todo') NOT IN ('done','cancelled','archived')`,
         countParams
     );
-    const openTaskCount = Number(openCountResult.rows[0]?.open_count ?? activeSourceRowsRaw.length);
     const calendar = {
         timezone: 'Europe/Kyiv',
         today,
@@ -665,7 +694,7 @@ async function buildTaskCabinetProjection(options = {}) {
     const planningFocusDateSql = focusDate
         ? `OR ${taskWorkloadDateSql('t', `$${planningFocusParam}::date`)} = $${planningFocusParam}::date`
         : '';
-    const planningResult = await queryable.query(
+    const planningRead = queryable.query(
         `SELECT t.*, ${taskWorkloadDateSql('t', `$${planningStartParam}::date`)}::text AS workload_date, u.name AS owner_name, u.username AS owner_username, ${personalQuery.roles} AS viewer_roles,
                 ${personalQuery.coAssignee} AS viewer_is_co_assignee,
                 t.deadline AT TIME ZONE 'UTC' AS deadline,
@@ -700,20 +729,20 @@ async function buildTaskCabinetProjection(options = {}) {
          LIMIT $${planningLimitParam}`,
         planningParams
     );
+    const [result, openCountResult, planningResult] = await Promise.all([activeRead, openCountRead, planningRead]);
+    const activeSourceRowsRaw = Array.isArray(result.rows) ? result.rows : [];
+    const openTaskCount = Number(openCountResult.rows[0]?.open_count ?? activeSourceRowsRaw.length);
     const planningResultRows = Array.isArray(planningResult.rows) ? planningResult.rows : [];
     const planningIsPartial = planningResultRows.length > planningRowLimit;
     const planningSourceRowsRaw = planningResultRows.slice(0, planningRowLimit);
 
-    const completedHistoryPage = await queryTaskCompletionHistoryPage(queryable, {
+    const completedHistoryRead = queryTaskCompletionHistoryPage(queryable, {
         user,
         businessScope,
         limit: completedHistoryLimit,
         excludeAutomatic: options.excludeControlFromPlanning,
     });
-    const completedHistorySourceRowsRaw = Array.isArray(completedHistoryPage.sourceRows)
-        ? completedHistoryPage.sourceRows
-        : [];
-    const { rows: cancelledHistory } = await queryable.query(
+    const cancelledHistoryRead = queryable.query(
         `SELECT t.id, t.title, t.status, event.created_at AS "cancelledAt"
          FROM tasks t
          JOIN LATERAL (
@@ -736,7 +765,7 @@ async function buildTaskCabinetProjection(options = {}) {
     const completedTodayParams = [...ownParams, today, completedTodayFetchLimit];
     const completedTodayLimitParam = completedTodayParams.length;
     const completedTodayDatePlaceholder = completedTodayParams.length - 1;
-    const completedTodayResult = await queryable.query(
+    const completedTodayRead = queryable.query(
         `SELECT t.*, t.completed_at AT TIME ZONE 'UTC' AS completed_at,
                 u.name AS owner_name, u.username AS owner_username, ${personalQuery.roles} AS viewer_roles,
                 ${personalQuery.coAssignee} AS viewer_is_co_assignee
@@ -750,12 +779,7 @@ async function buildTaskCabinetProjection(options = {}) {
          LIMIT $${completedTodayLimitParam}`,
         completedTodayParams
     );
-    const completedTodayResultRows = Array.isArray(completedTodayResult.rows)
-        ? completedTodayResult.rows
-        : [];
-    const completedTodayIsPartial = completedTodayResultRows.length > completedTodayRowLimit;
-    const completedTodaySourceRowsRaw = completedTodayResultRows.slice(0, completedTodayRowLimit);
-    const completedTodayCountResult = await queryable.query(
+    const completedTodayCountRead = queryable.query(
         `SELECT COUNT(*)::int AS total
          FROM tasks t
          WHERE ${ownMatch}
@@ -764,6 +788,20 @@ async function buildTaskCabinetProjection(options = {}) {
            AND (t.completed_at AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Kyiv')::date = $${completedTodayDatePlaceholder}::date`,
         completedTodayParams.slice(0, -1)
     );
+    const [completedHistoryPage, { rows: cancelledHistory }, completedTodayResult, completedTodayCountResult] = await Promise.all([
+        completedHistoryRead,
+        cancelledHistoryRead,
+        completedTodayRead,
+        completedTodayCountRead
+    ]);
+    const completedHistorySourceRowsRaw = Array.isArray(completedHistoryPage.sourceRows)
+        ? completedHistoryPage.sourceRows
+        : [];
+    const completedTodayResultRows = Array.isArray(completedTodayResult.rows)
+        ? completedTodayResult.rows
+        : [];
+    const completedTodayIsPartial = completedTodayResultRows.length > completedTodayRowLimit;
+    const completedTodaySourceRowsRaw = completedTodayResultRows.slice(0, completedTodayRowLimit);
     const completedTodayTotal = Number(completedTodayCountResult.rows?.[0]?.total || completedTodaySourceRowsRaw.length);
     const allSourceRowsRaw = [
         ...activeSourceRowsRaw,
@@ -1008,6 +1046,7 @@ async function buildTaskCabinetProjection(options = {}) {
 module.exports = {
     buildTaskCabinetBucketPage,
     buildTaskCabinetProjection,
+    buildTaskCounters,
     ensureTaskPreferences,
     normalizeTaskCabinetBucket,
     normalizeTaskCabinetFocusDate,

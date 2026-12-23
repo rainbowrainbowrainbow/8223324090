@@ -463,6 +463,9 @@ body[data-crm-page="dashboard"] .dashboard-page .dashboard-day-orientation-actio
 body.dark-mode .dashboard-page .dashboard-day-orientation {
     background: var(--dash-surface); border-color: #396b59; box-shadow: 0 8px 20px rgba(0,0,0,0.20), inset 4px 0 0 rgba(110, 231, 183, 0.42);
 }
+body[data-crm-page="dashboard"].dark-mode .dashboard-page .dashboard-day-orientation-status[data-tone="urgent"] { color: #fcd34d; }
+body[data-crm-page="dashboard"].dark-mode .dashboard-page .dashboard-day-orientation-status[data-tone="sales"] { color: #93c5fd; }
+body[data-crm-page="dashboard"].dark-mode .dashboard-page .dashboard-day-orientation-status[data-tone="calm"] { color: #6ee7b7; }
 body.dark-mode .dashboard-page .dashboard-day-orientation[data-tone="loading"] { background: var(--dash-subtle); border-color: var(--dash-border); }
 body.dark-mode .dashboard-page .dashboard-day-orientation[data-tone="urgent"] { border-color: #a17c3a; box-shadow: 0 8px 20px rgba(0,0,0,0.20), inset 4px 0 0 #f59e0b; }
 body[data-crm-page="dashboard"] .dashboard-page .widget-title { color: var(--dash-text); font-size: 16px; font-weight: 700; margin: 0; }

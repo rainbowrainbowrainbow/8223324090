@@ -180,8 +180,19 @@
             .then((registration) => registration.active?.postMessage({ type: 'crm:chat-app-window' }))
             .catch(() => {});
     }
+    // The browser looks for a new release only on a page load or about once a day, while this app is
+    // often just woken up. js/auth.js shows the "update" prompt once a new worker is found.
+    const UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000;
+    let updateCheckedAt = Date.now();
+    function checkForUpdate() {
+        if (document.visibilityState !== 'visible' || navigator.onLine === false) return;
+        if (Date.now() - updateCheckedAt < UPDATE_CHECK_INTERVAL_MS) return;
+        updateCheckedAt = Date.now();
+        navigator.serviceWorker.ready.then((registration) => registration.update()).catch(() => {});
+    }
     if (navigator.serviceWorker) {
         announceWindow();
+        document.addEventListener('visibilitychange', checkForUpdate);
         navigator.serviceWorker.addEventListener('controllerchange', announceWindow);
         global.addEventListener('pageshow', (event) => { if (event.persisted) announceWindow(); });
     }

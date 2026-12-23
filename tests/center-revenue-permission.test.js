@@ -150,6 +150,7 @@ test('Center denied loyalty view keeps operational tier data without undefined f
         let recalculateCalls = 0;
         ${page.slice(formatStart, formatEnd)}
         ${page.slice(syncStart, syncEnd)}
+        ${page.slice(page.indexOf('function centerPlural('), page.indexOf('function timeAgo('))}
         ${page.slice(loyaltyStart, loyaltyEnd)}
         async function apiRecalculateLoyalty() { recalculateCalls += 1; return { success: true, updated: 1 }; }
         function showNotification() {}
@@ -175,8 +176,8 @@ test('Center denied loyalty view keeps operational tier data without undefined f
     const tier = dom.window.document.querySelector('.loyalty-tier-card');
     assert.ok(tier);
     assert.match(tier.textContent, /Silver/);
-    assert.match(tier.textContent, /від 3 броней/);
-    assert.match(tier.textContent, /4 клієнтів/);
+    assert.match(tier.textContent, /від 3 бронювань/);
+    assert.match(tier.textContent, /4 клієнти/);
     assert.doesNotMatch(tier.textContent, /undefined/);
     assert.equal(tier.querySelector('.loyalty-tier-discount'), null);
     assert.equal(dom.window.document.querySelector('[data-revenue-action="recalculate-loyalty"]').hidden, true);

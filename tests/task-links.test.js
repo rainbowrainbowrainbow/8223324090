@@ -62,7 +62,8 @@ test('compatibility redirects are temporary and never cached; ordinary Task Cent
 test('Operations Center task and issue buttons use the shared scoped task destination', () => {
     const fs = require('node:fs'), vm = require('node:vm');
     const source = fs.readFileSync(require.resolve('../js/center-page.js'), 'utf8');
-    const context = vm.createContext({ TaskLinks: { taskUrl }, escapeHtml: String, opsRowMeta: () => '', opsBadge: () => '', formatDateTime: String });
+    const context = vm.createContext({ TaskLinks: { taskUrl }, escapeHtml: String, opsRowMeta: () => '', opsBadge: () => '', formatDateTime: String,
+        OPS_TASK_PRIORITY: {}, CENTER_TASK_STATUS: {} });
     for (const name of ['renderOpsIssue', 'renderOpsTask']) {
         const start = source.indexOf(`function ${name}(`);
         const end = source.indexOf('\nfunction ', start + 1);

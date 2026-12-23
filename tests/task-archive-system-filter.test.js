@@ -25,8 +25,8 @@ test('Task archive view hides system cleanup archive by default and supports exp
     assert.match(tasksPage, /Робочий архів/);
     assert.match(tasksPage, /Системний архів/);
     assert.match(tasksPage, /Увесь архів/);
-    assert.match(tasksPage, /Ручні або людські archived tasks/);
-    assert.match(tasksPage, /cleanup-archived tasks/);
+    assert.match(tasksPage, /Задачі, які архівували люди/);
+    assert.match(tasksPage, /система створила або прибрала в архів автоматично/);
     assert.match(tasksPage, /aria-pressed/);
     assert.match(tasksPage, /taskArchiveSystemMode = \['hide', 'only', 'include'\]\.includes\(nextMode\) \? nextMode : 'hide'/);
 });

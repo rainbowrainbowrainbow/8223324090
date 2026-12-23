@@ -348,13 +348,16 @@ async function assertLargeListsStayAccessible(page, state) {
         await page.getByRole('button', { name: '+ Нова задача', exact: true }).press('Enter');
         await title.fill(draft);
         composer = await title.evaluateHandle(element => element.closest('#cabinetTaskComposer'));
-        assert.equal(await page.locator('[data-park-period]').count(), 0, 'partial task lists stay out of the board while loading');
+        const partial = page.locator('[data-park-task-group="overdue"] .cabinet-section-head > span');
+        await partial.waitFor();
+        assert.match(await partial.innerText(), /^\d+\+$/, 'a count that is still loading is marked as incomplete');
+        assert.equal(await page.getByText('решта ще завантажується', { exact: false }).isVisible(), true);
     } finally {
         releaseBucketPages();
         state.waitForBucketPages = null;
     }
     const periods = page.locator('[data-park-period]');
-    await periods.last().waitFor();
+    await page.locator('[data-park-task-group="future"] .cabinet-section-head > span', { hasText: /^80$/ }).waitFor();
     assert.deepEqual(await periods.evaluateAll(columns => columns.map(column => column.dataset.parkPeriod)), ['today', 'overdue', 'future']);
     const originalViewport = page.viewportSize();
     const undated = page.locator('[data-park-period="today"] > [data-park-task-group="today"] + .park-undated');

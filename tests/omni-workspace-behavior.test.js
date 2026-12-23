@@ -1030,6 +1030,34 @@ test('the connection window names the real state and what each channel lacks', a
     assert.equal(grid.querySelectorAll('[data-account-action="test"]').length, 1);
 });
 
+test('Viber receiving is switched on from the card and then rechecked', async t => {
+    const h = harness(t);
+    const viber = { channel: 'viber', label: 'Viber Bot API', connected: true, sendCapable: true, receiveCapable: false, missingFields: [],
+        status: 'webhook_missing', statusLabel: 'Прийом не налаштовано', requiredDirections: { send: true, receive: true } };
+    const calls = [];
+    let setupResult = { success: false, error: 'Invalid URL' };
+    h.app.setApi(async (path, options = {}) => {
+        if (path === '/accounts') return { success: true, accounts: [viber] };
+        if (options.method === 'POST') calls.push(path);
+        if (path === '/setup/viber') return setupResult;
+        if (path === '/accounts/viber/recheck') return { success: true, account: { ...viber, status: 'connected', receiveCapable: true } };
+        return { success: true };
+    });
+    await h.app.loadOmniAccounts();
+    const grid = h.document.getElementById('omniAccountsGrid');
+    const button = () => grid.querySelector('[data-account-action="enable-receive"]');
+    button().click();
+    await h.flush(); await h.flush();
+    assert.deepEqual(calls, ['/setup/viber'], 'a refused address is not rechecked');
+    assert.match(h.document.body.textContent, /Viber не прийняв адресу CRM: Invalid URL/);
+    assert.equal(button().disabled, false);
+    setupResult = { success: true };
+    button().click();
+    await h.flush(); await h.flush(); await h.flush();
+    assert.deepEqual(calls, ['/setup/viber', '/setup/viber', '/accounts/viber/recheck']);
+    assert.equal(button(), null);
+});
+
 test('a failed connection list shows the server reason instead of an empty state', async t => {
     const h = harness(t);
     h.app.setApi(async path => path === '/accounts' ? { success: false, error: 'База тимчасово недоступна.' } : { success: true });

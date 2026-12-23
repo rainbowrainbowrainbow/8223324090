@@ -3358,6 +3358,7 @@
             if (acc?.channel !== 'viber_personal') {
                 return '<button type="button" class="omni-account-btn" data-account-action="connect" data-channel="' + esc(acc.channel) + '">' + actionLabel + '</button>' +
                     '<button type="button" class="omni-account-btn secondary" data-account-action="recheck" data-channel="' + esc(acc.channel) + '">Перевірити</button>' +
+                    (acc.channel === 'viber' && acc.connected && acc.status === 'webhook_missing' ? '<button type="button" class="omni-account-btn secondary" data-account-action="enable-receive" data-channel="viber" title="Передасть Viber адресу, на яку надсилати повідомлення клієнтів">Увімкнути прийом</button>' : '') +
                     (acc.channel === 'telegram' && acc.connected ? '<button type="button" class="omni-account-btn secondary" data-account-action="test" data-channel="telegram" title="Надішле тестове повідомлення в чат, вказаний у налаштуваннях">Надіслати тест</button>' : '') +
                     (acc.connected && acc.supportedActions && acc.supportedActions.includes('disconnect') ? '<button type="button" class="omni-account-btn secondary" data-account-action="disconnect" data-channel="' + esc(acc.channel) + '">Відключити</button>' : '');
             }
@@ -3769,16 +3770,27 @@
             }
             const bridgeCheckLabels = {
                 'bridge-receive-check': 'Перевіряємо приймання Viber…',
-                'bridge-send-check': 'Перевіряємо відправку Viber…'
+                'bridge-send-check': 'Перевіряємо відправку Viber…',
+                'enable-receive': 'Передаємо Viber адресу CRM…'
             };
-            if (!['recheck', 'test', 'bridge-receive-check', 'bridge-send-check'].includes(action)) return;
+            if (!['recheck', 'test', 'enable-receive', 'bridge-receive-check', 'bridge-send-check'].includes(action)) return;
             const epoch = workspaceEpoch;
             button.disabled = true;
             setChannelActionFeedback(bridgeCheckLabels[action] || ('Перевіряємо ' + (CHANNEL_NAMES[channel] || channel) + '…'));
-            const effectiveAction = action.startsWith('bridge-') ? 'test' : action;
+            const effectiveAction = action.startsWith('bridge-') ? 'test' : action === 'enable-receive' ? 'recheck' : action;
             const path = channel === 'telegram' && effectiveAction === 'test'
                 ? '/accounts/telegram/inbox/test'
                 : '/accounts/' + encodeURIComponent(channel) + '/' + effectiveAction;
+            if (action === 'enable-receive') {
+                // Viber has no cabinet field for the webhook: only an API call sets it.
+                const setup = await api('/setup/viber', { method: 'POST', body: '{}' });
+                if (epoch !== workspaceEpoch) return;
+                if (!setup.success) {
+                    button.disabled = false;
+                    setChannelActionFeedback('Viber не прийняв адресу CRM: ' + (setup.error || 'невідома помилка'), true);
+                    return;
+                }
+            }
             const res = await api(path, { method: 'POST' });
             button.disabled = false;
             if (epoch !== workspaceEpoch) return;

@@ -726,13 +726,14 @@ function nextActionForStatus(def, status, connected, sendCapable, receiveCapable
   if (status === 'needs_rebind') return `Натисніть «Підключити» і введіть дані ${def.label} ще раз.`;
   if (!connected || status === 'misconfigured') return `Натисніть «Підключити» і заповніть обовʼязкові поля для ${def.label}.`;
   if (status === 'token_expired') return 'Відкрийте налаштування, вставте новий токен і запустіть перевірку.';
+  if (status === 'webhook_missing' && def.channel === 'viber') return 'Натисніть «Увімкнути прийом»: CRM сама передасть Viber свою адресу.';
   if (status === 'webhook_missing') return 'Вкажіть адресу webhook у кабінеті провайдера і натисніть «Перевірити».';
   if (status === 'provider_unreachable') return 'Зачекайте кілька хвилин і натисніть «Перевірити» ще раз.';
   if (def.channel === 'binotel' && !receiveCapable) return 'Відкрийте налаштування Binotel, вставте ключ і секрет API та натисніть «Перевірити».';
   if (def.channel === 'viber_personal' && (!sendCapable || !receiveCapable)) return 'Відкрийте «Налаштувати міст» і пройдіть перевірки по черзі.';
   if (!sendCapable && def.inboundOnly) return 'Дзвінки видно на вкладці «Телефонія».';
   if (!receiveCapable && def.receiveSupported) return 'Напишіть у цей канал тестове повідомлення і перевірте, чи зʼявилося воно в CRM.';
-  return 'Можна працювати. Для контролю натисніть «Тест» або «Перевірити».';
+  return 'Можна працювати. Для контролю натисніть «Перевірити».';
 }
 
 function supportedActionsForStatus(status, def, options = {}) {

@@ -177,3 +177,33 @@ test('category and scope are offered once, in the extra filters', () => {
     const css = fs.readFileSync(path.join(__dirname, '../css/pages-tasks.css'), 'utf8');
     assert.match(css, /#tasksFilterShell\[hidden\] \{ display: none; \}/, 'the hidden block does not come back through display: grid');
 });
+
+test('an overdue link narrows the list even when it already names a view', () => {
+    const start = page.indexOf("if (assistantTaskFilter === 'overdue') {\n");
+    assert.ok(start > 0, 'the link is not limited to addresses without a view');
+    const source = page.slice(start, page.indexOf('\n        }\n', start) + 11);
+    const applied = [];
+    vm.runInNewContext(source, {
+        assistantTaskFilter: 'overdue', requestedView: 'team', requestedMode: '',
+        taskCenterQueryState: { mode: 'team', queue: 'team', overdue: false },
+        applyTaskCenterQueryState: state => applied.push(state)
+    });
+    assert.equal(applied.length, 1);
+    assert.equal(applied[0].overdue, true);
+    assert.equal(applied[0].queue, 'team');
+});
+
+test('groups of the schedule task dialog follow the theme background', () => {
+    const css = fs.readFileSync(path.join(root, 'css', 'pages-tasks.css'), 'utf8');
+    const rule = css.match(/\.park-schedule-rule-group \{([^}]*)\}/);
+    assert.ok(rule);
+    assert.match(rule[1], /background: var\(--bg-card/);
+});
+
+test('moving a task to a day means 18:00 in Kyiv, in winter and in summer', () => {
+    const { deadlineForDate } = runPage(['deadlineForDate'], {});
+    // The offset must be in the text: the server reads a bare time as UTC.
+    assert.equal(deadlineForDate('2026-12-23'), '2026-12-23T18:00:00+02:00');
+    assert.equal(deadlineForDate('2026-07-23'), '2026-07-23T18:00:00+03:00');
+    assert.equal(deadlineForDate(''), null);
+});

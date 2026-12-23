@@ -168,7 +168,7 @@
             return;
         }
         const summary = `<div class="dw-summary">
-                <span>Зараз: <strong>${nowCount}</strong></span>
+                <span>За графіком зараз: <strong>${nowCount}</strong></span>
                 <span>Пізніше сьогодні: <strong>${laterCount}</strong></span>
                 ${absent.length ? `<span>Відсутні: <strong>${absent.length}</strong></span>` : ''}
             </div>`;

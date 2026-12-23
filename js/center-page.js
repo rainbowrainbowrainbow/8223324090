@@ -489,6 +489,10 @@ function formatDateShort(value) {
     return new Date(`${value}T12:00:00`).toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit' });
 }
 
+function formatPeriod(from, to) {
+    return from === to ? formatDateShort(from) : `${formatDateShort(from)}–${formatDateShort(to)}`;
+}
+
 function formatDateTime(value) {
     if (!value) return '—';
     return new Date(value).toLocaleString('uk-UA', {
@@ -542,7 +546,7 @@ function renderCenterTruth(data) {
     const dueToday = Number(tasks.dueToday || 0);
     const taskClass = overdue > 0 ? ' is-danger' : dueToday > 0 ? ' is-warning' : '';
     const periodText = periodMeta
-        ? `${periodMeta.label}: ${formatDateShort(periodMeta.from)}-${formatDateShort(periodMeta.to)}`
+        ? `${periodMeta.label}: ${formatPeriod(periodMeta.from, periodMeta.to)}`
         : 'Обраний період';
 
     strip.innerHTML = `
@@ -646,7 +650,7 @@ function renderKPI(kpi, period) {
         return;
     }
     const periodMeta = centerData?.periods?.[period];
-    const periodText = periodMeta ? `${formatDateShort(periodMeta.from)}-${formatDateShort(periodMeta.to)}` : '';
+    const periodText = periodMeta ? formatPeriod(periodMeta.from, periodMeta.to) : '';
     const projectedNote = Number(data.projectedRevenue || 0) > Number(data.revenue || 0)
         ? `Планово з попередніми: ${formatPrice(data.projectedRevenue)}`
         : 'Тільки підтверджені бронювання';
@@ -860,11 +864,11 @@ function appendPricePositionsPanel(container) {
         <div class="price-position-panel">
             <div class="price-position-header">
                 <strong>Позиції каталогу</strong>
-                <span>${linkedCount}/${pricePositionsData.length} привʼязані до price_rules</span>
+                <span>${linkedCount}/${pricePositionsData.length} мають правило ціни</span>
             </div>
             ${unlinked.length
-                ? `<div class="price-position-note">Для цих програм ціна береться з каталогу: окремого правила ще немає.</div>${rows}${hiddenCount ? `<div class="price-position-note">+${hiddenCount} позицій приховано у короткому списку.</div>` : ''}`
-                : '<div class="price-position-note">Усі активні product-позиції мають price rule linkage.</div>'
+                ? `<div class="price-position-note">Для цих програм ціна береться з каталогу: окремого правила ще немає.</div>${rows}${hiddenCount ? `<div class="price-position-note">+${hiddenCount} позицій не показано в короткому списку.</div>` : ''}`
+                : '<div class="price-position-note">Усі активні позиції каталогу мають правило ціни.</div>'
             }
         </div>
     `);
@@ -911,7 +915,7 @@ function confirmPriceChange(input) {
     const linkedText = productId ? `\n\nЦіна автоматично оновиться в каталозі програм (${productId}).` : '\n\n⚠ Ціна НЕ прив\'язана до програми — бронювання не зміниться.';
 
     // Build confirmation dialog
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Kyiv' });
     const overlay = document.createElement('div');
     overlay.className = 'price-confirm-overlay';
     overlay.innerHTML = `
@@ -940,7 +944,7 @@ function confirmPriceChange(input) {
         </div>
     `;
 
-    document.body.appendChild(overlay);
+    openCenterPriceDialog(overlay, () => { input.value = original; overlay.remove(); });
 
     const dateInput = overlay.querySelector('.price-date-input');
     const timeInput = overlay.querySelector('.price-time-input');
@@ -1003,6 +1007,35 @@ function confirmPriceChange(input) {
     });
 }
 
+// Price dialogs: announced as a dialog, focus goes inside, Escape cancels, focus returns.
+function openCenterPriceDialog(overlay, cancel) {
+    const trigger = document.activeElement;
+    const dialog = overlay.querySelector('.price-confirm-dialog');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-label', dialog.querySelector('h3').textContent);
+    document.body.appendChild(overlay);
+    const onKey = event => {
+        if (!overlay.isConnected) return document.removeEventListener('keydown', onKey);
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            cancel();
+            document.removeEventListener('keydown', onKey);
+            trigger?.focus?.();
+            return;
+        }
+        if (event.key !== 'Tab') return;
+        const items = [...dialog.querySelectorAll('button, input, select')].filter(item => item.offsetParent && !item.disabled);
+        const edge = event.shiftKey ? items[0] : items[items.length - 1];
+        if (document.activeElement === edge) {
+            event.preventDefault();
+            (event.shiftKey ? items[items.length - 1] : items[0]).focus();
+        }
+    };
+    document.addEventListener('keydown', onKey);
+    dialog.querySelector('button, input, select')?.focus();
+}
+
 // v20.9.25: Link price_rule to a product
 async function linkPriceToProduct(code) {
     try {
@@ -1029,7 +1062,7 @@ async function linkPriceToProduct(code) {
                 </div>
             </div>
         `;
-        document.body.appendChild(overlay);
+        openCenterPriceDialog(overlay, () => overlay.remove());
 
         overlay.querySelector('.btn-confirm-cancel').addEventListener('click', () => overlay.remove());
         overlay.querySelector('.btn-confirm-save').addEventListener('click', async () => {
@@ -1962,7 +1995,7 @@ function renderProgramPerformance(data) {
         return;
     }
 
-    const catNames = { quest: 'Квест', animation: 'Анімація', show: 'Шоу', photo: 'Фото', masterclass: 'МК', pinata: 'Піньята', custom: 'Інше' };
+    const catNames = { quest: 'Квест', animation: 'Анімація', show: 'Шоу', photo: 'Фото', masterclass: 'МК', pinata: 'Піньята', cake: 'Торт', menu: 'Меню', custom: 'Інше' };
 
     el.innerHTML = `<table class="perf-table">
         <thead><tr>
@@ -2296,12 +2329,12 @@ function renderCatalog(products) {
 
     // Build category tabs
     const categories = [...new Set(catalogProducts.map(p => p.category))].filter(Boolean);
-    const catNames = { quest: 'Квести', animation: 'Анімація', show: 'Шоу', photo: 'Фото', masterclass: 'Майстер-класи', pinata: 'Піньяти', custom: 'Інше' };
+    const catNames = { quest: 'Квести', animation: 'Анімація', show: 'Шоу', photo: 'Фото', masterclass: 'Майстер-класи', pinata: 'Піньяти', cake: 'Торти', menu: 'Меню', custom: 'Інше' };
 
     if (tabsEl) {
         tabsEl.innerHTML = `
             <button class="catalog-filter-tab ${catalogFilter === 'all' ? 'active' : ''}" onclick="filterCatalog('all')">Всі</button>
-            ${categories.map(c => `<button class="catalog-filter-tab ${catalogFilter === c ? 'active' : ''}" onclick="filterCatalog('${c}')">${catNames[c] || c}</button>`).join('')}
+            ${categories.map(c => `<button class="catalog-filter-tab ${catalogFilter === c ? 'active' : ''}" onclick="filterCatalog('${c}')">${catNames[c] || escapeHtml(c)}</button>`).join('')}
         `;
     }
 
@@ -2648,7 +2681,7 @@ function renderOpsTask(task = {}) {
     return `<div class="center-ops-row ${task.isOverdue ? 'is-critical' : ''}">
         <div class="center-ops-row-main">
             <strong>${escapeHtml(task.title || 'Задача')}</strong>
-            ${opsRowMeta([OPS_TASK_PRIORITY[task.priority], task.assignedTo || 'без відповідального', task.deadline ? formatDateTime(task.deadline) : task.date])}
+            ${opsRowMeta([OPS_TASK_PRIORITY[task.priority], task.assignedTo || 'без відповідального', task.deadline ? formatDateTime(task.deadline) : (task.date ? formatDateShort(task.date) : '')])}
         </div>
         ${opsBadge(task.isOverdue ? 'прострочена' : (CENTER_TASK_STATUS[task.status] || 'відкрита'), task.isOverdue ? 'critical' : 'info')}
         <a href="${TaskLinks.taskUrl(task.id, { businessContext: task.businessContext || task.business_context })}" class="center-ops-link">Відкрити</a>
@@ -2698,6 +2731,20 @@ function renderOpsList(items, renderer, emptyTitle, emptyDetail = '') {
     return list.length ? list.map(renderer).join('') : renderOpsEmpty(emptyTitle, emptyDetail);
 }
 
+// A quiet morning can list a no-show for the whole team: keep the rest of the shift on screen.
+const CENTER_OPS_VISIBLE_ISSUES = 8;
+
+function renderOpsIssues(items) {
+    const list = opsItems(items);
+    if (list.length <= CENTER_OPS_VISIBLE_ISSUES + 2) return renderOpsList(list, renderOpsIssue, 'Критичних питань немає');
+    const rest = list.slice(CENTER_OPS_VISIBLE_ISSUES);
+    return `${list.slice(0, CENTER_OPS_VISIBLE_ISSUES).map(renderOpsIssue).join('')}
+        <details class="center-ops-more">
+            <summary>Показати ще ${rest.length}</summary>
+            ${rest.map(renderOpsIssue).join('')}
+        </details>`;
+}
+
 function renderOperationsCenter(data) {
     const container = document.getElementById('operationsCenter');
     if (!container) return;
@@ -2714,7 +2761,7 @@ function renderOperationsCenter(data) {
         <div class="center-ops-head">
             <div>
                 <h2>Зміна сьогодні</h2>
-                <p>${escapeHtml(data.date || '')} · оновлено ${escapeHtml(generated)}</p>
+                <p>${escapeHtml(data.date ? formatDateShort(data.date) : '')} · оновлено ${escapeHtml(generated)}</p>
             </div>
             <div class="center-ops-head-actions">
                 <a href="/staff" class="center-ops-link">Графік</a>
@@ -2739,7 +2786,7 @@ function renderOperationsCenter(data) {
                     <strong>Критичні питання</strong>
                     ${opsBadge(`${incidents.length}`, blockerTone)}
                 </div>
-                <div class="center-ops-list">${renderOpsList(incidents, renderOpsIssue, 'Критичних питань немає')}</div>
+                <div class="center-ops-list">${renderOpsIssues(incidents)}</div>
             </section>
 
             <section class="center-ops-panel">

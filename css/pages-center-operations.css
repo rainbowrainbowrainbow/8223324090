@@ -329,6 +329,47 @@
     font-weight: 750;
 }
 
+.center-ops-more > summary {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 12px;
+    color: var(--gray-800);
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+.dark-mode .center-ops-link {
+    border-color: rgba(147, 197, 253, 0.4);
+    color: #93C5FD;
+}
+
+.dark-mode .center-ops-link:hover {
+    background: rgba(37, 99, 235, 0.32);
+    color: #DBEAFE;
+}
+
+.dark-mode .center-ops-more > summary {
+    color: #E2E8F0;
+}
+
+.dark-mode .center-ops-badge {
+    color: #93C5FD;
+}
+
+.dark-mode .center-ops-badge.is-ok {
+    color: #6EE7B7;
+}
+
+.dark-mode .center-ops-badge.is-warning {
+    color: #FCD34D;
+}
+
+.dark-mode .center-ops-badge.is-critical {
+    color: #FCA5A5;
+}
+
 .dark-mode .center-ops-head,
 .dark-mode .center-ops-summary-item,
 .dark-mode .center-ops-panel {
@@ -401,6 +442,12 @@
 
     .center-ops-time {
         text-align: left;
+    }
+
+    .center-ops-link {
+        min-width: 44px;
+        min-height: 44px;
+        justify-self: start;
     }
 
     .center-ops-row-tags,

@@ -1005,6 +1005,7 @@ body.dark-mode .afisha-greeting-conflict {
 
 .afisha-greeting-row .afisha-item-actions button {
     min-height: 44px;
+    padding: 0 12px;
 }
 
 .afisha-month-toggle {

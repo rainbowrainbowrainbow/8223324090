@@ -25,6 +25,7 @@ function loadPolicy(options = {}) {
     const appShellAdds = [];
     const shellCacheModes = [];
     const cachePuts = [];
+    const cacheDeletes = [];
     const openedCaches = [];
     let skipWaitingCalls = 0;
     let claimCalls = 0;
@@ -50,7 +51,11 @@ function loadPolicy(options = {}) {
                         if (options.cachePutError) throw options.cachePutError;
                         cachePuts.push(request);
                     },
-                    async delete() {},
+                    async delete(request) {
+                        await new Promise((resolve) => setImmediate(resolve));
+                        if (options.cacheDeleteError) throw options.cacheDeleteError;
+                        cacheDeletes.push([name, new URL(request.url).pathname]);
+                    },
                     async match(key) { return options.namedMatch?.(name, key) ?? null; }
                 };
             },
@@ -113,6 +118,7 @@ function loadPolicy(options = {}) {
     context.self.__policy.__appShellAdds = appShellAdds;
     context.self.__policy.__shellCacheModes = shellCacheModes;
     context.self.__policy.__cachePuts = cachePuts;
+    context.self.__policy.__cacheDeletes = cacheDeletes;
     context.self.__policy.__openedCaches = openedCaches;
     context.self.__policy.__skipWaitingCalls = () => skipWaitingCalls;
     context.self.__policy.__claimCalls = () => claimCalls;
@@ -291,6 +297,20 @@ describe('Service Worker cache safety policy', () => {
         assert.equal((await runtimePolicy.cacheFirstWithNetwork(get('/js/api.js?v=old'))).status, 503);
         assert.equal((await runtimePolicy.networkFirstWithCache(get('/api/version'))).status, 503);
         assert.equal((await runtimePolicy.networkFirstPage(get('/'))).status, 503);
+    });
+
+    it('keeps the worker alive until a cached answer is dropped, and survives a cache error', async () => {
+        const invalidate = (runtimePolicy) => waitForWorkerEvent((event) => runtimePolicy.__listeners.message({
+            ...event, data: { type: 'INVALIDATE_CACHE', path: '/api/version' }
+        }));
+        const runtimePolicy = loadPolicy();
+        await invalidate(runtimePolicy);
+        assert.equal(runtimePolicy.__cacheDeletes.length, 1);
+        assert.equal(runtimePolicy.__cacheDeletes[0][1], '/api/version');
+        assert.match(runtimePolicy.__cacheDeletes[0][0], /^event-genix-api-/);
+
+        await assert.doesNotReject(invalidate(loadPolicy({ cacheOpenError: new Error('storage is blocked') })));
+        await assert.doesNotReject(invalidate(loadPolicy({ cacheDeleteError: new Error('storage is blocked') })));
     });
 
     it('cleans obsolete caches during an update and claims clients', async () => {

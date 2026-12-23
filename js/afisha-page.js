@@ -50,9 +50,9 @@
         if (typeof showNotification === 'function') showNotification(message, type);
     }
 
-    async function confirmAfishaAction(message, okText = 'Видалити') {
+    async function confirmAfishaAction(message, okText = 'Видалити', type = 'danger') {
         if (typeof confirmModal === 'function') {
-            return confirmModal(message, { type: 'danger', okText, cancelText: 'Скасувати' });
+            return confirmModal(message, { type, okText, cancelText: 'Скасувати' });
         }
         if (typeof customConfirm === 'function') {
             return customConfirm(message, 'Підтвердження');
@@ -644,6 +644,9 @@
     }
 
     async function generateTasks(id) {
+        const item = state.items.find(entry => String(entry.id) === String(id));
+        const label = item ? `«${item.title}» (${item.date})` : 'цієї події';
+        if (!(await confirmAfishaAction(`Створити задачі команді для ${label}?`, 'Створити задачі', 'warning'))) return;
         try {
             const result = await api('POST', `/afisha/${encodeURIComponent(id)}/generate-tasks`);
             notify(`Задачі створено: ${result?.count || result?.tasks?.length || 0}`, 'success');
@@ -676,6 +679,15 @@
             notify('Оберіть дату для розподілу', 'error');
             return;
         }
+        // Both actions change every event of the day, not only the selected one.
+        const dayItems = state.items.filter(entry => entry.date === date
+            && (reset ? entry.lineIds.length : !entry.lineIds.length && entry.type !== 'birthday'));
+        const known = date.startsWith(state.month) ? ` (${dayItems.length})` : '';
+        const confirmed = await confirmAfishaAction(reset
+            ? `Скинути всі призначення аніматорів за ${date}?\nПодій з аніматором${known}. Зніме й ті, кого призначили вручну, та поверне початковий час.`
+            : `Розподілити аніматорів на ${date}?\nПодій без аніматора${known}. Їхній час може зсунутися.`,
+        reset ? 'Скинути' : 'Розподілити', reset ? 'danger' : 'warning');
+        if (!confirmed) return;
         try {
             const path = reset ? `/afisha/undistribute/${encodeURIComponent(date)}` : `/afisha/distribute/${encodeURIComponent(date)}`;
             const result = await api('POST', path);
@@ -843,6 +855,24 @@
         }
     }
 
+    // Ignores repeated submits until the first request has finished.
+    function submitOnce(handler, buttonSelector) {
+        let busy = false;
+        return async event => {
+            event.preventDefault();
+            if (busy) return;
+            busy = true;
+            const button = document.querySelector(buttonSelector);
+            if (button) button.disabled = true;
+            try {
+                await handler(event);
+            } finally {
+                busy = false;
+                if (button) button.disabled = false;
+            }
+        };
+    }
+
     async function handleMaterialClick(event) {
         const button = event.target.closest('[data-material-action]');
         if (!button) return;
@@ -936,7 +966,7 @@
     }
 
     function bindEvents() {
-        $('afishaPageForm')?.addEventListener('submit', submitEvent);
+        $('afishaPageForm')?.addEventListener('submit', submitOnce(submitEvent, '#afishaPageSubmitBtn'));
         $('afishaPageType')?.addEventListener('change', syncTypeUi);
         $('afishaCancelEditBtn')?.addEventListener('click', resetForm);
         $('afishaRefreshBtn')?.addEventListener('click', loadData);
@@ -968,7 +998,7 @@
         $('afishaFilterDate')?.addEventListener('change', handleFilterChange);
         $('afishaFilterType')?.addEventListener('change', handleFilterChange);
         $('afishaExportBtn')?.addEventListener('click', exportCsv);
-        $('afishaTemplateForm')?.addEventListener('submit', submitTemplate);
+        $('afishaTemplateForm')?.addEventListener('submit', submitOnce(submitTemplate, '#afishaTemplateForm button[type="submit"]'));
         $('afishaTemplateList')?.addEventListener('click', handleTemplateClick);
         $('afishaTplPattern')?.addEventListener('change', event => {
             $('afishaTplDays')?.classList.toggle('hidden', event.target.value !== 'custom');
@@ -979,7 +1009,7 @@
             if (duration.disabled) duration.value = '15';
         });
         $('afishaMaterialKind')?.addEventListener('change', syncMaterialMode);
-        $('afishaMaterialForm')?.addEventListener('submit', submitMaterial);
+        $('afishaMaterialForm')?.addEventListener('submit', submitOnce(submitMaterial, '#afishaMaterialSubmitBtn'));
         $('afishaMaterialList')?.addEventListener('click', handleMaterialClick);
         $('afishaReloadMaterialsBtn')?.addEventListener('click', () => {
             if (state.selectedId) loadMaterials(state.selectedId);

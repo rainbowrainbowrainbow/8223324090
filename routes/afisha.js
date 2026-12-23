@@ -1030,18 +1030,23 @@ router.patch('/:id/line', async (req, res) => {
 });
 
 router.delete('/:id', async (req, res) => {
+    let client;
     try {
         const { id } = req.params;
+        // Tasks and the event go together: a failed event delete must not lose the tasks.
+        client = await pool.connect();
+        await client.query('BEGIN');
         // v8.1: Fetch before delete for history logging
-        const original = await pool.query('SELECT * FROM afisha WHERE id = $1', [id]);
+        const original = await client.query('SELECT * FROM afisha WHERE id = $1', [id]);
         // Cascade — delete non-done tasks (done tasks survive for history)
-        const deleted = await pool.query(
+        const deleted = await client.query(
             `DELETE FROM tasks WHERE afisha_id = $1 AND status != 'done' RETURNING id`, [id]
         );
+        await client.query('DELETE FROM afisha WHERE id = $1', [id]);
+        await client.query('COMMIT');
         if (deleted.rows.length > 0) {
             log.info(`Cascade-deleted ${deleted.rows.length} tasks for afisha #${id}`);
         }
-        await pool.query('DELETE FROM afisha WHERE id = $1', [id]);
         // v8.1: Log to history
         if (original.rows.length > 0) {
             const username = req.user?.username || 'system';
@@ -1054,8 +1059,11 @@ router.delete('/:id', async (req, res) => {
         }
         res.json({ success: true, deletedTasks: deleted.rows.length });
     } catch (err) {
+        await client?.query('ROLLBACK').catch(() => {});
         log.error('Delete error', err);
         res.status(500).json({ error: 'Internal server error' });
+    } finally {
+        client?.release();
     }
 });
 

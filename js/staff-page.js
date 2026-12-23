@@ -2877,7 +2877,9 @@ function isScheduleCompactMonth(dayCount) {
 function syncScheduleMonthDensityControls(dayCount) {
     const controls = document.getElementById('scheduleMonthDensity');
     if (!controls) return;
-    controls.hidden = dayCount < 28 || StaffState.showLoadView;
+    // Density only changes the table; the day list has nothing to compact.
+    const dayList = document.getElementById('scheduleDisplayMode')?.dataset.selected === 'day';
+    controls.hidden = dayCount < 28 || StaffState.showLoadView || dayList;
     controls.querySelectorAll('[data-schedule-month-density]').forEach(button => {
         const active = button.dataset.scheduleMonthDensity === staffScheduleMonthDensity;
         button.setAttribute('aria-pressed', active ? 'true' : 'false');
@@ -4768,6 +4770,16 @@ function scheduleMoreMenuItems(menu) {
         .filter(item => !item.hidden && !item.disabled && item.getClientRects().length);
 }
 
+// «Ще» opens to the left; when the wrapped toolbar puts it at the row start, that side is under the sidebar.
+function alignScheduleMoreMenu(menu) {
+    menu.classList.remove('is-start-aligned');
+    const bar = menu.closest('.staff-schedule-command-bar')?.getBoundingClientRect();
+    const anchor = menu.parentElement?.getBoundingClientRect();
+    const box = menu.getBoundingClientRect();
+    if (!bar || !anchor) return;
+    menu.classList.toggle('is-start-aligned', box.left < bar.left && anchor.left + box.width <= bar.right);
+}
+
 function bindScheduleMoreMenu() {
     const trigger = document.getElementById('scheduleMoreBtn');
     const menu = document.getElementById('scheduleMoreMenu');
@@ -4776,6 +4788,7 @@ function bindScheduleMoreMenu() {
     menu.addEventListener('schedule-popover-open', () => {
         syncScheduleMoreMenuItems();
         syncScheduleBulkActionLabels();
+        alignScheduleMoreMenu(menu);
     });
     bindScheduleToolbarPopover(trigger, menu);
     trigger.addEventListener('keydown', event => {
@@ -10584,13 +10597,20 @@ function scheduleAuditActionLabel(action) {
         staff_schedule_cleared: 'Очищено',
         staff_schedule_bulk_update: 'Масове заповнення',
         staff_schedule_copy_week: 'Копія тижня',
+        staff_schedule_hermes_apply: 'Імпортовано з фото графіка',
         staff_schedule_replacement_removed: 'Зміну знято через підміну',
         staff_schedule_replacement_set: 'Виставлено підміну',
         staff_schedule_replacement_clear_removed: 'Підміну знято',
         staff_schedule_replacement_restored: 'Повернено оригінальну зміну',
         staff_schedule_stale_rejected: 'Відхилено застаріле збереження'
     };
-    return labels[action] || action || 'Зміна графіка';
+    return labels[action] || 'Зміна графіка';
+}
+
+// Audit rows keep technical actor names; people see who acted, or that the CRM did it by itself.
+function scheduleAuditActorLabel(value) {
+    const actor = String(value || '').trim();
+    return !actor || actor === 'system' || actor === 'hermes_bot' ? 'Автоматично' : actor;
 }
 
 function scheduleAuditValueLabel(field, value) {
@@ -10675,7 +10695,7 @@ function renderScheduleHistoryList(staffId, date, state = 'ready') {
                 <strong>${escapeHtml(scheduleAuditActionLabel(row.action))}</strong>
                 <span>${escapeHtml(formatScheduleAuditTime(row.created_at))}</span>
             </div>
-            <div class="sch-history-meta">${escapeHtml(row.performed_by || 'system')} · ${escapeHtml(details.source || row.action || '')}</div>
+            <div class="sch-history-meta">${escapeHtml(scheduleAuditActorLabel(row.performed_by))}</div>
             <div class="sch-history-change">${escapeHtml(scheduleAuditChangesText(details))}</div>
         </div>`;
     }).join('');
@@ -11419,6 +11439,9 @@ function nextWeek() {
 }
 
 function goToday() {
+    // The day list remembers the last picked day, so «До сьогодні» must move it as well as the period.
+    const dayList = document.getElementById('scheduleDayList');
+    if (dayList) dayList.dataset.selectedDate = todayStr();
     goToWeek(getScheduleFocusStart(new Date()));
 }
 

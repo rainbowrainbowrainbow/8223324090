@@ -55,6 +55,8 @@ function fixtureServer() {
             if (!file.startsWith(ROOT + path.sep) || !fs.existsSync(file)) return res.writeHead(404).end();
             return res.writeHead(200, { 'content-type': url.pathname.endsWith('.css') ? 'text/css' : 'text/javascript' }).end(fs.readFileSync(file));
         }
+        // The sidebar loads its app-button script on every page; this fixture does not exercise it.
+        if (url.pathname === '/js/mobile-navigation.js') return res.writeHead(200, { 'content-type': 'text/javascript' }).end();
         return res.writeHead(200, { 'content-type': 'text/html' }).end(HTML);
     });
     return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve({ server, mutations, base: `http://127.0.0.1:${server.address().port}` })));

@@ -95,7 +95,6 @@ const Sidebar = (() => {
         ['/training', 'Навч'],
         ['/checkin', 'Check'],
         ['/programs', 'Прод'],
-        ['/programs#animation', 'Анім'],
         ['/programs#kitchen-cakes', 'Торти'],
         ['/programs#kitchen-menu', 'Меню'],
         ['/programs#catalogs', 'Каталог'],
@@ -193,7 +192,6 @@ const Sidebar = (() => {
         { href: '/customers',    icon: '👥', label: 'Клієнти',       access: 'customers',      group: 'sales' },
         { href: '/sales-funnel', icon: '🔥', label: 'Ліди',          access: 'leads',          group: 'sales', statusKey: 'leads' },
         { href: '/omni',         icon: '✉', label: 'Комунікації',    access: 'omni',           group: 'sales', statusKey: 'omni' },
-        { href: '/omni?telView=all', pageAccess: '/omni', icon: '☎', label: 'Телефонія', access: 'omni', group: 'sales', businessModule: 'omni' },
         { href: '/omni#accounts', icon: '🔌', label: 'Підключення чатів', access: 'omni', group: 'sales', businessModule: 'omni' },
         { href: '/reports',      icon: '📋', label: 'Звіти',         access: 'reports',        group: 'sales' },
         { href: '/finance',      icon: '📊', label: 'Фінанси та аналітика', access: 'finance', group: 'sales' },
@@ -201,7 +199,7 @@ const Sidebar = (() => {
         { href: '/accounting-deposits', icon: 'finance', label: 'Перевірка завдатків', access: 'accounting_deposits', group: 'sales' },
 
         { type: 'group', key: 'team', label: 'HR', icon: '🤝', priority: 3, defaultOpen: false },
-        { href: '/hr',           icon: '🤝', label: 'Пульс компанії', access: 'hr_page',        group: 'team', capabilityActions: ['hr.today.view', 'hr.schedule.view', 'hr.reports.view'], description: 'сьогодні, графік, звіти', activeHashes: ['today', 'schedule', 'reports'] },
+        { href: '/hr',           icon: '🤝', label: 'Пульс компанії', access: 'hr_page',        group: 'team', capabilityActions: ['hr.today.view', 'hr.schedule.view', 'hr.reports.view'], description: 'сьогодні, звіти', activeHashes: ['today', 'schedule', 'reports'] },
         { href: '/hr#team',      icon: '👥', label: 'Команда',       access: 'hr_page',        group: 'team', pageAccess: '/hr', capabilityActions: ['hr.staff.view'], description: 'робітники, стажери, резерв, чорний список, звільнені', activeHashes: ['team', 'workers', 'interns', 'reserve', 'blacklist', 'dismissed'] },
         { href: '/hr#structure', icon: 'center', label: 'Структура', access: 'hr_page',        group: 'team', pageAccess: '/hr', capabilityActions: ['hr.staff.view', 'manage_accounts'], description: 'структура, професії, чек-листи, акаунти', activeHashes: ['structure', 'professions', 'checklists', 'accounts'] },
         { href: '/hr#payroll',   icon: '📊', label: 'ЗП та KPI',     access: 'hr_page',        group: 'team', pageAccess: '/hr', capabilityActions: ['hr.payroll.view'], description: 'зарплата, ЗРС, KPI', activeHashes: ['payroll', 'salary', 'zrs', 'kpi', 'profiles'] },
@@ -211,7 +209,6 @@ const Sidebar = (() => {
 
         { type: 'group', key: 'product', label: 'Продукт', icon: '🎨', priority: 4, defaultOpen: false },
         { href: '/programs',     icon: '🧩', label: 'Продукти',       access: 'programs',       group: 'product' },
-        { href: '/programs#animation', icon: '🎪', label: 'Анімації', access: 'programs',       group: 'product' },
         { href: '/programs#kitchen-cakes', icon: '🎂', label: 'Торти', access: 'programs',       group: 'product' },
         { href: '/programs#kitchen-menu', icon: '🍽️', label: 'Меню',  access: 'programs',       group: 'product' },
         { href: '/kitchen-queue', icon: '🍽️', label: 'Черга видачі', access: '/kitchen-queue', group: 'product' },
@@ -876,7 +873,6 @@ const Sidebar = (() => {
         const href = String(item?.href || '');
         if (href.startsWith('/certificates')) return 'реєстр / видача / пакет';
         if (href === '/sales-funnel') return 'воронка лідів';
-        if (href === '/omni?telView=all') return 'журнал телефонії';
         if (href === '/omni#accounts') return 'підключення каналів';
         if (href === '/omni') return 'комунікації';
         if (href === '/finance') return 'фінанси';
@@ -893,7 +889,6 @@ const Sidebar = (() => {
         if (href === '/tasks') return 'усі задачі';
         if (href === '/chat') return 'командні повідомлення';
         if (href.startsWith('/certificates')) return 'сертифікати та швидка видача';
-        if (href === '/omni?telView=all') return 'журнал дзвінків і налаштування Binotel';
         if (href === '/omni#accounts') return 'канали та інтеграції';
         if (href === '/afisha') return 'афіша та події';
         if (href === '/customers') return 'клієнтська база';
@@ -1284,6 +1279,8 @@ const Sidebar = (() => {
         const role = _getSidebarActiveRole(savedUser);
         const businessContext = window.CrmBusinessContext?.current?.(savedUser);
         const currentHash = location.hash.replace('#', '');
+        const extraMenu = _getExtraMenuModel(role);
+        const pulsePinned = extraMenu.items.some(item => item.href === '/hr');
 
         let currentGroupKey = null;
         let html = '';
@@ -1338,6 +1335,8 @@ const Sidebar = (() => {
             // Skip if group is blocked
             if (currentGroupKey === '__skip__' || currentGroupKey === '__skip_today__') continue;
             if (item.quickAccessOnly) continue;
+            // A pinned company pulse is already one click away in the favorites.
+            if (item.href === '/hr' && pulsePinned) continue;
             if (!_businessAllowsSidebarItem(item, savedUser, businessContext)) continue;
             if (!_isNavItemVisible(item, savedUser, role)) continue;
             if (!_sidebarItemHasAvailableTimelineMode(item, savedUser)) continue;
@@ -1384,7 +1383,6 @@ const Sidebar = (() => {
         container.classList.add('rendered');
 
         _ensureAuroraLayer();
-        const extraMenu = _getExtraMenuModel(role);
         _ensureCommandDeck(extraMenu, scopeKey);
         _ensureSidebarMiniRail(role, currentPath, currentHash, extraMenu.items, scopeKey);
         _ensureDashboardShortcut(role, currentPath, savedUser);
@@ -4520,6 +4518,26 @@ const Sidebar = (() => {
         deck.dataset.visibleCount = String(1 + (canSeeTasks ? 1 : 0) + (canSeeFunnel ? 1 : 0));
     }
 
+    // Pages ship only the brand and the empty navigation; everything else in the shell is built here.
+    function _ensureSidebarShell() {
+        const header = document.getElementById('sidebarHeader');
+        if (!header) return;
+        if (!document.getElementById('sidebarUserCard')) {
+            header.insertAdjacentHTML('beforeend', `<div class="sidebar-user-card" id="sidebarUserCard">
+  <div class="sidebar-user-avatar" id="sidebarUserAvatar">?</div>
+  <div class="sidebar-user-info">
+    <div class="sidebar-user-name" id="sidebarUserName"></div>
+    <div class="sidebar-user-role" id="sidebarUserRole"></div>
+  </div>
+  <div class="sidebar-user-status online" id="sidebarUserStatus" role="img" aria-label="Онлайн">●</div>
+</div>`);
+        }
+        if (!document.getElementById('sidebarDayContext')) {
+            header.insertAdjacentHTML('beforeend', '<div class="sidebar-day-context" id="sidebarDayContext" style="display:none"></div>');
+        }
+    }
+    if (typeof document !== 'undefined' && document.getElementById) _ensureSidebarShell();
+
     function initUserCard({ commandDeckCurrent = false } = {}) {
         if (globalThis.CrmChatApp?.active && !globalThis.CrmChatApp.menuEnabled) return;
         let user = _getCurrentSidebarUser();
@@ -4545,6 +4563,7 @@ const Sidebar = (() => {
             const links = document.querySelector('#sidebarLinks') || document.querySelector('#sidebarNav .sidebar-links');
             if (links?.id) render('#' + links.id);
         }
+        window.dispatchEvent(new CustomEvent('sidebar:user-ready'));
     }
 
     function _sidebarAvatarFallback(user) {
@@ -4970,6 +4989,7 @@ const Sidebar = (() => {
 
     function init(containerSelector, { deferInitialRender = false } = {}) {
         document.body.classList.add('shell-baseline');
+        _ensureSidebarShell();
         if (globalThis.CrmChatApp?.active && !globalThis.CrmChatApp.menuEnabled) {
             void _ensureSidebarBusinessProfile();
             _bindShellLifecycleRecovery();
@@ -5258,10 +5278,8 @@ const Sidebar = (() => {
     };
 })();
 
-// The mobile shell is optional. Load it only on the setup surfaces and in installed windows.
-if (typeof document !== 'undefined' && typeof window !== 'undefined' && document.currentScript?.src
-    && (window.navigator?.standalone || window.matchMedia?.('(display-mode: standalone)').matches
-        || /^\/(chat|profile|chat-settings)(\.html)?$/.test(window.location.pathname))) {
+// The mobile app entry belongs to the menu, so every page with the menu offers it.
+if (typeof document !== 'undefined' && typeof window !== 'undefined' && document.currentScript?.src) {
     const assetVersion = new URL(document.currentScript.src).search;
     const mobileScript = document.createElement('script');
     mobileScript.src = '/js/mobile-navigation.js' + assetVersion;

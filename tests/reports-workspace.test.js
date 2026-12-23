@@ -315,8 +315,8 @@ test('operations checklist stores owner staff id with display snapshot', async (
     status.value = 'OK';
     status.dispatchEvent(new window.Event('input', { bubbles: true }));
 
-    assert.match(document.getElementById('reportSheetSummary').textContent, /Report quality/);
-    assert.match(document.getElementById('reportSheetSummary').textContent, /owner без staff_id/);
+    assert.match(document.getElementById('reportSheetSummary').textContent, /Якість звіту/);
+    assert.match(document.getElementById('reportSheetSummary').textContent, /відповідального не вибрано зі списку/);
     document.querySelector('[data-report-quality-issue-filter="operations_owner_staff_id_missing"]').click();
     assert.equal(document.querySelectorAll('#reportSheetTable tbody tr').length, 2);
     document.querySelector('[data-report-quality-filter="needs_review"]').click();
@@ -411,15 +411,15 @@ test('payroll report template is read-only and exports through canonical payroll
 
     assert.equal(document.getElementById('reportTemplateSaveBtn').disabled, true);
     assert.equal(document.getElementById('reportTemplateCloseBtn').disabled, true);
-    assert.match(document.getElementById('reportTemplateStatus').textContent, /canonical Payroll API|read-only/i);
-    assert.match(document.getElementById('reportSheetSummary').textContent, /Payroll read-only|Canonical API/i);
+    assert.match(document.getElementById('reportTemplateStatus').textContent, /лише для перегляду/i);
+    assert.match(document.getElementById('reportSheetSummary').textContent, /Лише перегляд/i);
 
     document.getElementById('reportTemplateExportCsvBtn').click();
     await waitFor(() => requests.some(req => req.url.startsWith('/api/payroll/export?month=2026-06')), 'canonical payroll CSV export request');
 
     document.getElementById('reportTemplateExportXlsxBtn').click();
     await waitFor(() => requests.some(req => req.url.startsWith('/api/payroll/export-xlsx?month=2026-06')), 'canonical payroll XLSX export request');
-    await waitFor(() => /XLSX payroll export from canonical API/i.test(document.getElementById('reportTemplateStatus').textContent), 'canonical payroll export completion');
+    await waitFor(() => /XLSX: вивантажено з розрахунку зарплати/i.test(document.getElementById('reportTemplateStatus').textContent), 'canonical payroll export completion');
 
     assert.equal(requests.some(req => req.url === '/api/reports/table/export-csv'), false);
     assert.equal(requests.some(req => req.url === '/api/reports/table/export-xlsx'), false);
@@ -470,7 +470,7 @@ test('canonical Reports payroll projection replaces legacy staff reconciliation 
 
     assert.equal(document.getElementById('reportTemplateSaveBtn').disabled, true);
     assert.equal(document.getElementById('reportTemplateCloseBtn').disabled, true);
-    assert.match(document.getElementById('reportSheetSummary').textContent, /Payroll read-only|Canonical API/i);
+    assert.match(document.getElementById('reportSheetSummary').textContent, /Лише перегляд/i);
 
     assert.equal(requests.some(req => req.url === '/api/reports' && req.options.method === 'POST'), false);
     assert.equal(requests.some(req => req.url === '/api/reports/table/export-csv'), false);
@@ -482,7 +482,7 @@ test('canonical Reports payroll projection replaces legacy staff reconciliation 
 test('legacy Reports payroll reconciliation stored canonical staff id with display snapshot is obsolete', async () => {
     const reportsPage = fs.readFileSync(path.join(ROOT, 'js/reports-page.js'), 'utf8');
     assert.match(reportsPage, /reportsPayrollDeprecatedMessage/);
-    assert.match(reportsPage, /canonical Payroll API/);
+    assert.match(reportsPage, /тільки з розрахунку зарплати/);
     assert.match(reportsPage, /api\/payroll\/export/);
     return;
     const { window, requests } = await setupReportsDom();
@@ -575,7 +575,7 @@ test('legacy Reports payroll reconciliation stored canonical staff id with displ
 
 test('legacy Reports payroll attendance ignored one-to-five minute legacy late status and warned on profession fallback is obsolete', async () => {
     const reportsPage = fs.readFileSync(path.join(ROOT, 'js/reports-page.js'), 'utf8');
-    assert.match(reportsPage, /Payroll read-only/);
+    assert.match(reportsPage, /Зарплата: лише перегляд/);
     assert.match(reportsPage, /loadPayrollReconciliationSources/);
     return;
     const { window, requests } = await setupReportsDom({
@@ -634,7 +634,7 @@ test('legacy Reports payroll attendance ignored one-to-five minute legacy late s
 test('legacy Reports payroll workspace ignored allocation overtime as an attendance event is obsolete', async () => {
     const reportsPage = fs.readFileSync(path.join(ROOT, 'js/reports-page.js'), 'utf8');
     assert.match(reportsPage, /isPayrollTableState/);
-    assert.match(reportsPage, /Use canonical Payroll API\/export/);
+    assert.match(reportsPage, /Вивантаження беруться з розрахунку зарплати/);
     return;
     const { window, requests } = await setupReportsDom({
         scheduleData: [{
@@ -707,8 +707,8 @@ test('legacy Reports payroll workspace ignored allocation overtime as an attenda
 
 test('legacy Reports payroll planned hours preferred segments over envelope and kept legacy fallback is obsolete', async t => {
     const reportsPage = fs.readFileSync(path.join(ROOT, 'js/reports-page.js'), 'utf8');
-    assert.match(reportsPage, /Payroll read-only/);
-    assert.match(reportsPage, /canonical API/);
+    assert.match(reportsPage, /Зарплата: лише перегляд/);
+    assert.match(reportsPage, /Зарплата · лише перегляд/);
     return;
     await t.test('adjacent segments sum without duplicating an additional role', async () => {
         const context = await createPayrollReportForSchedule([{
@@ -803,7 +803,7 @@ test('legacy Reports payroll report workspace no longer depends on staff options
     await waitFor(() => /payroll/i.test(document.getElementById('reportSheetTitle').textContent), 'payroll template switch without staff options');
 
     assert.equal(document.getElementById('reportTemplateSaveBtn').disabled, true);
-    assert.match(document.getElementById('reportSheetSummary').textContent, /Payroll read-only|Canonical API/i);
+    assert.match(document.getElementById('reportSheetSummary').textContent, /Лише перегляд/i);
 
     assert.equal(requests.some(req => req.url === '/api/reports' && req.options.method === 'POST'), false);
     assert.equal(requests.some(req => req.url.startsWith('/api/staff/schedule')), false);
@@ -827,7 +827,7 @@ test('legacy Reports payroll report workspace kept working when staff options AP
     assert.ok(staffSelect);
     assert.match(staffSelect.textContent, /Оберіть працівника/);
     assert.equal([...staffSelect.options].some(option => option.value === '42'), false);
-    assert.match(document.getElementById('reportSheetSummary').textContent, /snapshot fallback/);
+    assert.match(document.getElementById('reportSheetSummary').textContent, /імена, збережені у звіті/);
 
     const total = document.querySelector('[data-row-index="0"][data-column-key="total"]');
     total.value = '500';

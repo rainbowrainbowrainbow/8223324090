@@ -261,6 +261,7 @@ function playwright() {
         });
       }
       if (layoutOnly && url.pathname === '/api/my-day/timer') return json({ success: true, timer: null });
+      if (layoutOnly && url.pathname === '/api/mobile-navigation') return json({ success: true, enabled: false, items: [] });
       if(url.pathname.startsWith('/api/omni/')) {
         const p=url.pathname.slice('/api/omni'.length);
         if(req.method()!=='GET') {

@@ -2022,6 +2022,12 @@ function isScheduleScreenPhone() {
         && window.matchMedia(STAFF_SCHEDULE_PHONE_QUERY).matches;
 }
 
+// «Список» is a phone view. A wider screen always shows the table, even if the list was picked before rotating.
+function isScheduleDayListMode() {
+    return isScheduleScreenPhone()
+        && document.getElementById('scheduleDisplayMode')?.dataset.selected === 'day';
+}
+
 const STAFF_SCHEDULE_LAYOUT = {
     schedule: {
         desktop: { minWidth: 900, stickyColumn: 240, dayColumn: 144 },
@@ -2047,8 +2053,7 @@ function syncScheduleMonthDensityControls(dayCount) {
     const controls = document.getElementById('scheduleMonthDensity');
     if (!controls) return;
     // Density only changes the table; the day list has nothing to compact.
-    const dayList = document.getElementById('scheduleDisplayMode')?.dataset.selected === 'day';
-    controls.hidden = dayCount < 28 || dayList;
+    controls.hidden = dayCount < 28 || isScheduleDayListMode();
     controls.querySelectorAll('[data-schedule-month-density]').forEach(button => {
         const active = button.dataset.scheduleMonthDensity === staffScheduleMonthDensity;
         button.setAttribute('aria-pressed', active ? 'true' : 'false');
@@ -5982,7 +5987,8 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
     const list = document.getElementById('scheduleDayList');
     const modes = document.getElementById('scheduleDisplayMode');
     if (!list || !modes) return;
-    const dayMode = (modes.dataset.selected || 'week') === 'day';
+    const dayMode = isScheduleDayListMode();
+    modes.hidden = !isScheduleScreenPhone();
     list.hidden = !dayMode;
     const mobile = Boolean(list.closest('[data-mobile-schedule]'));
     const scopeLimited = mobile && StaffState.canManageSchedule && !canManageBusinessSchedule();

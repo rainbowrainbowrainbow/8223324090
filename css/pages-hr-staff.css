@@ -6023,7 +6023,7 @@ body.dark-mode .hr-shift-multi-guard__segments span,
     margin: .25rem 0 1.125rem;
     color: var(--gray-600);
 }
-#scheduleDisplayMode { display: inline-flex; gap: .25rem; }
+#scheduleDisplayMode:not([hidden]) { display: inline-flex; gap: .25rem; }
 #scheduleMyRowBtn { min-block-size: 44px; }
 .schedule-self-badge {
     flex: none;

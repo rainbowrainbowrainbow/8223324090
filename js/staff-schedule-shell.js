@@ -30,7 +30,7 @@
                             <button type="button" id="nextWeekBtn" title="Наступний період" aria-label="Показати наступний період">›</button>
                             <button type="button" id="todayWeekBtn" class="schedule-toolbar-today" title="Вчора, сьогодні і найближчі дні">До сьогодні</button>
                         </div>
-                        <div id="scheduleDisplayMode" class="schedule-layout-switch" role="group" aria-label="Вигляд графіка">
+                        <div id="scheduleDisplayMode" class="schedule-layout-switch" role="group" aria-label="Вигляд графіка" hidden>
                             <button type="button" data-layout="day" aria-pressed="false" title="Зміни за один день списком"><span class="schedule-layout-icon" aria-hidden="true">☰</span><span class="schedule-toolbar-label">Список</span></button>
                             <button type="button" data-layout="week" aria-pressed="true" title="Таблиця за весь період"><span class="schedule-layout-icon" aria-hidden="true">▦</span><span class="schedule-toolbar-label">Таблиця</span></button>
                         </div>

@@ -145,7 +145,7 @@ body[data-page-group="hr"] .staff-schedule-range-state.is-quiet {
     border: 0;
 }
 
-.schedule-layout-switch {
+.schedule-layout-switch:not([hidden]) {
     display: inline-flex;
     gap: 0;
 }

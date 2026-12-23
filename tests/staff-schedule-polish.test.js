@@ -15,16 +15,18 @@ function extractFunction(name) {
     return pageSource.slice(start, pageSource.indexOf('\n}\n', start) + 2);
 }
 
-function densityHidden({ dayCount, layout }) {
+function densityHidden({ dayCount, layout, phone = true }) {
     const controls = { hidden: null, querySelectorAll: () => [] };
     const elements = {
         scheduleMonthDensity: controls,
         scheduleDisplayMode: layout === null ? null : { dataset: { selected: layout } }
     };
-    new Function('document', 'dayCount', `
+    new Function('document', 'dayCount', 'phone', `
+        const isScheduleScreenPhone = () => phone;
+        ${extractFunction('isScheduleDayListMode')}
         ${extractFunction('syncScheduleMonthDensityControls')}
         syncScheduleMonthDensityControls(dayCount);`)(
-        { getElementById: id => elements[id] || null }, dayCount
+        { getElementById: id => elements[id] || null }, dayCount, phone
     );
     return controls.hidden;
 }
@@ -34,6 +36,7 @@ test('month density is offered only for a month in the table', () => {
     assert.equal(densityHidden({ dayCount: 31, layout: undefined }), false);
     assert.equal(densityHidden({ dayCount: 31, layout: null }), false);
     assert.equal(densityHidden({ dayCount: 31, layout: 'day' }), true);
+    assert.equal(densityHidden({ dayCount: 31, layout: 'day', phone: false }), false, 'a wide screen has only the table');
     assert.equal(densityHidden({ dayCount: 9, layout: 'week' }), true);
 });
 

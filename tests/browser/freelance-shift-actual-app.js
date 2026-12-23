@@ -291,6 +291,12 @@ async function run() {
             if (await dayButton.isVisible() && !await currentPage.locator('#scheduleDayList').isVisible()) await dayButton.click();
         };
 
+        // Wide screens have only the table, so there is no «Список / Таблиця» switch to press.
+        const showScheduleTable = async currentPage => {
+            const tableButton = currentPage.locator('#scheduleDisplayMode [data-layout="week"]');
+            if (await tableButton.isVisible()) await tableButton.click();
+        };
+
         // Г2: the phone search row is folded behind a header button until opened.
         const fillScheduleSearch = async (currentPage, value) => {
             const field = currentPage.locator('#scheduleStaffSearch');
@@ -304,7 +310,7 @@ async function run() {
             await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
             if (route === '/hr#schedule') await page.locator('#tab-schedule').waitFor({ state: 'visible' });
             await openStandaloneScheduleControls(page);
-            await page.locator('#scheduleDisplayMode [data-layout="week"]').click();
+            await showScheduleTable(page);
             await setScheduleWorkMode(page, 'all');
             if (await page.locator('#weekLabel').getAttribute('aria-expanded') === 'false') await page.locator('#weekLabel').click();
             await page.locator('#scheduleDateFrom').fill(workDate);
@@ -1233,7 +1239,7 @@ async function run() {
         await page.goto(new URL('/hr#schedule', base).href, { waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
         // Toolbar (C1): store «Таблиця» so the later 320px step keeps the department table instead of the day list.
-        await page.locator('#scheduleDisplayMode [data-layout="week"]').click();
+        await showScheduleTable(page);
         const beforeFirstFreelance = await readRange(rangeStart, trampolineDate);
         assert.equal(beforeFirstFreelance.some(entry => entry.segments?.some(segment => segment.workMode === 'freelance')), false);
         await clickScheduleDept(page, 'all');
@@ -1307,7 +1313,7 @@ async function run() {
         await clickScheduleDept(page, 'trampoline');
         await setScheduleWorkMode(page, 'freelance');
         const trampolineGroup = page.locator('[data-schedule-group-toggle="trampoline"]');
-        await page.locator('#scheduleDisplayMode [data-layout="week"]').click();
+        await showScheduleTable(page);
         if (await trampolineGroup.count() && await trampolineGroup.getAttribute('aria-expanded') !== 'true') await trampolineGroup.click();
         await trampolineRecord.waitFor();
         assert.match(await trampolineRecord.textContent(), /12–14/);
@@ -2338,7 +2344,7 @@ async function run() {
         await page.goto(new URL('/hr#schedule', base).href, { waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
         await readRange(reviewDate, reviewDate);
-        await page.locator('#scheduleDisplayMode [data-layout="week"]').click();
+        await showScheduleTable(page);
         await clickScheduleDept(page, 'animators');
         await setScheduleWorkMode(page, 'all');
         const animators = page.locator('[data-schedule-group-toggle="animators"]');

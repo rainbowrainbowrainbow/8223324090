@@ -49,7 +49,7 @@ async function openPage(page,date,next) {
     await page.goto(base+'/staff',{waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>window.StaffSchedulePage?.isInitialized());
     if (page.viewportSize().width <= 700) await openMobileScheduleControls(page);
-    await page.locator('#scheduleDisplayMode [data-layout="week"]').click();
+    await showScheduleTable(page);
     if (await page.locator('#weekLabel').getAttribute('aria-expanded') === 'false') await page.locator('#weekLabel').click();
     await page.locator('#scheduleDateFrom').fill(date);
     await page.locator('#scheduleDateTo').fill(next);
@@ -57,6 +57,12 @@ async function openPage(page,date,next) {
     await selectScheduleDepartment(page, 'animators');
     const toggle=page.locator('[data-schedule-group-toggle="animators"]');
     await toggle.waitFor(); if(await toggle.getAttribute('aria-expanded')!=='true')await toggle.click();
+}
+
+// Wide screens have only the table, so there is no «Список / Таблиця» switch to press.
+async function showScheduleTable(page) {
+    const table = page.locator('#scheduleDisplayMode [data-layout="week"]');
+    if (await table.isVisible()) await table.click();
 }
 
 async function openMobileScheduleControls(page) {
@@ -396,7 +402,7 @@ async function run() {
             await page.goto(base + entry, { waitUntil: 'domcontentloaded' });
             await page.waitForFunction(() => document.querySelector('#scheduleDataRegion')?.dataset.scheduleState === 'ready');
             if (entry === '/staff' && width === 390) await openMobileScheduleControls(page);
-            await page.locator('#scheduleDisplayMode [data-layout="week"]').click();
+            await showScheduleTable(page);
             await clickScheduleToday(page);
             await page.waitForFunction(() => document.querySelector('#scheduleDataRegion')?.dataset.scheduleState === 'ready');
             await selectScheduleDepartment(page, 'reception');

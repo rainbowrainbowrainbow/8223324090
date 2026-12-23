@@ -321,7 +321,7 @@
                     </table>
                 </div>
 
-                <section class="schedule-secondary-diagnostics" aria-label="Schedule diagnostics">
+                <section class="schedule-secondary-diagnostics" aria-label="Стан графіка">
                     <div id="scheduleAttendanceSummary" class="schedule-attendance-summary" aria-live="polite"></div>
                     <div id="scheduleHealthPanel" class="schedule-health-panel" aria-live="polite" hidden></div>
                     <div id="scheduleForecastPanel" class="schedule-forecast-panel" aria-live="polite" hidden></div>

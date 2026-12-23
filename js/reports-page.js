@@ -468,7 +468,7 @@ const ReportsPage = (() => {
     }
 
     function reportsPayrollDeprecatedMessage() {
-        return 'Payroll у Reports переведено у read-only режим. Суми, виплати й exports беруться тільки з canonical Payroll API.';
+        return 'Зарплата у «Звітах» доступна лише для перегляду. Суми, виплати й вивантаження беруться тільки з розрахунку зарплати.';
     }
 
     function deprecatedPayrollReconciliation(state = _reportTableState) {
@@ -489,72 +489,72 @@ const ReportsPage = (() => {
 
     const PAYROLL_RECONCILIATION_FILTERS = [
         { key: 'all', label: 'Всі' },
-        { key: 'needs_review', label: 'Review' },
-        { key: 'reconciled', label: 'OK' },
-        { key: 'draft', label: 'Draft' },
-        { key: 'approved', label: 'Approved' },
-        { key: 'deprecated_read_only', label: 'Read-only' }
+        { key: 'needs_review', label: 'Перевірити' },
+        { key: 'reconciled', label: 'Збігається' },
+        { key: 'draft', label: 'Чернетка' },
+        { key: 'approved', label: 'Затверджено' },
+        { key: 'deprecated_read_only', label: 'Лише перегляд' }
     ];
 
     const PAYROLL_RECONCILIATION_LABELS = {
-        draft: 'Draft',
-        needs_review: 'Review',
-        reconciled: 'OK',
-        approved: 'Approved',
-        deprecated_read_only: 'Read-only'
+        draft: 'Чернетка',
+        needs_review: 'Перевірити',
+        reconciled: 'Збігається',
+        approved: 'Затверджено',
+        deprecated_read_only: 'Лише перегляд'
     };
 
     const PAYROLL_ISSUE_LABELS = {
-        missing_staff_id: 'немає staff_id',
+        missing_staff_id: 'працівника не вибрано зі списку',
         missing_payroll_date: 'немає дати',
-        staff_not_active_or_missing: 'не в активному HR pool',
+        staff_not_active_or_missing: 'немає серед активних працівників',
         no_shift: 'немає зміни',
         no_attendance: 'немає факту',
         profession_card_fallback: 'план із картки професії',
-        attendance_unscheduled: 'attendance без плану',
-        actual_paid_hours_mismatch: 'факт != оплата',
-        duplicate_payroll_row: 'дубль payroll',
+        attendance_unscheduled: 'вихід без плану',
+        actual_paid_hours_mismatch: 'факт не збігається з оплатою',
+        duplicate_payroll_row: 'повтор рядка зарплати',
         amount_missing_or_zero: 'сума 0',
-        offboarded_staff: 'offboarded',
-        reports_payroll_deprecated: 'canonical Payroll API only'
+        offboarded_staff: 'звільнений працівник',
+        reports_payroll_deprecated: 'лише з розрахунку зарплати'
     };
 
     const REPORT_QUALITY_FILTERS = [
         { key: 'all', label: 'Всі' },
-        { key: 'needs_review', label: 'Review' },
-        { key: 'warning', label: 'Warnings' },
-        { key: 'ok', label: 'OK' }
+        { key: 'needs_review', label: 'Перевірити' },
+        { key: 'warning', label: 'Зауваження' },
+        { key: 'ok', label: 'Без зауважень' }
     ];
 
     const REPORT_QUALITY_STATUS_LABELS = {
-        ok: 'OK',
-        warning: 'Warnings',
-        needs_review: 'Needs review'
+        ok: 'Без зауважень',
+        warning: 'Є зауваження',
+        needs_review: 'Потрібна перевірка'
     };
 
     const REPORT_QUALITY_ISSUE_LABELS = {
-        payroll_employee_missing: 'payroll: немає працівника',
-        payroll_employee_staff_id_missing: 'payroll: немає staff_id',
-        payroll_duplicate_employee_date: 'payroll: дубль працівник/дата',
-        payroll_amount_missing: 'payroll: сума порожня',
-        payroll_amount_zero: 'payroll: сума 0',
-        payroll_no_shift_link: 'payroll: немає зміни',
-        payroll_no_attendance_link: 'payroll: немає факту',
-        payroll_profession_card_fallback: 'payroll: план із картки професії',
-        payroll_attendance_unscheduled: 'payroll: attendance без плану',
-        payroll_actual_hours_mismatch: 'payroll: факт != оплата',
-        payroll_offboarded_staff: 'payroll: offboarded staff',
-        payroll_staff_not_active_or_missing: 'payroll: staff не в active pool',
+        payroll_employee_missing: 'зарплата: немає працівника',
+        payroll_employee_staff_id_missing: 'зарплата: працівника не вибрано зі списку',
+        payroll_duplicate_employee_date: 'зарплата: повтор працівника й дати',
+        payroll_amount_missing: 'зарплата: сума порожня',
+        payroll_amount_zero: 'зарплата: сума 0',
+        payroll_no_shift_link: 'зарплата: немає зміни',
+        payroll_no_attendance_link: 'зарплата: немає факту',
+        payroll_profession_card_fallback: 'зарплата: план із картки професії',
+        payroll_attendance_unscheduled: 'зарплата: вихід без плану',
+        payroll_actual_hours_mismatch: 'зарплата: факт не збігається з оплатою',
+        payroll_offboarded_staff: 'зарплата: звільнений працівник',
+        payroll_staff_not_active_or_missing: 'зарплата: немає серед активних працівників',
         report_date_missing: 'немає дати звіту',
-        report_context_missing: 'немає department/context',
-        report_submitted_by_missing: 'немає submitted by',
+        report_context_missing: 'не вказано відділ або напрям',
+        report_submitted_by_missing: 'не вказано, хто подав звіт',
         report_required_sections_incomplete: 'обовʼязкові секції неповні',
         report_totals_mismatch: 'підсумки не збігаються',
-        operations_owner_missing: 'operations: немає owner',
-        operations_owner_staff_id_missing: 'operations: owner без staff_id',
-        operations_task_status_missing: 'operations: немає статусу задачі',
-        operations_open_critical_task: 'operations: відкритий критичний пункт',
-        staff_options_unavailable: 'staff API недоступний'
+        operations_owner_missing: 'операції: немає відповідального',
+        operations_owner_staff_id_missing: 'операції: відповідального не вибрано зі списку',
+        operations_task_status_missing: 'операції: немає статусу задачі',
+        operations_open_critical_task: 'операції: відкритий критичний пункт',
+        staff_options_unavailable: 'список працівників недоступний'
     };
 
     const REPORT_QUALITY_ISSUE_STATUS = {
@@ -1358,7 +1358,7 @@ const ReportsPage = (() => {
         } catch (_err) {
             _staffOptions = [];
             _staffOptionsAvailable = false;
-            _staffOptionsWarning = 'Список працівників недоступний. Staff-поля працюють у snapshot fallback.';
+            _staffOptionsWarning = 'Список працівників недоступний. Показуємо імена, збережені у звіті.';
         }
     }
 
@@ -1780,7 +1780,7 @@ const ReportsPage = (() => {
 
         const mode = document.getElementById('reportSheetModeChip');
         if (mode && payrollDeprecated) {
-            mode.textContent = 'Payroll read-only · canonical API';
+            mode.textContent = 'Зарплата · лише перегляд';
             mode.classList.toggle('closed', true);
         } else if (mode) {
             mode.textContent = locked
@@ -1810,7 +1810,7 @@ const ReportsPage = (() => {
         if (closeBtn) {
             closeBtn.classList.toggle('is-locked', locked);
             closeBtn.innerHTML = payrollDeprecated
-                ? '<span>Payroll read-only</span><small>Use canonical Payroll API/export</small>'
+                ? '<span>Зарплата: лише перегляд</span><small>Вивантаження беруться з розрахунку зарплати</small>'
                 : locked
                 ? '<span>Звіт закрито</span><small>Передано на перевірку бухгалтеру</small>'
                 : '<span>Закрити і передати бухгалтеру</span><small>Останній крок роботи зі звітом</small>';
@@ -1945,8 +1945,8 @@ const ReportsPage = (() => {
             <div class="rpt-payroll-reconciliation">
                 <div class="rpt-payroll-reconciliation-head">
                     <div>
-                        <span class="rpt-template-chip">Payroll read-only</span>
-                        <strong class="rpt-payroll-status deprecated_read_only">Canonical API</strong>
+                        <span class="rpt-template-chip">Зарплата</span>
+                        <strong class="rpt-payroll-status deprecated_read_only">Лише перегляд</strong>
                     </div>
                 </div>
                 <div class="rpt-payroll-issues">
@@ -1963,10 +1963,10 @@ const ReportsPage = (() => {
             <div class="rpt-payroll-reconciliation">
                 <div class="rpt-payroll-reconciliation-head">
                     <div>
-                        <span class="rpt-template-chip">Payroll reconciliation</span>
+                        <span class="rpt-template-chip">Звірка зарплати</span>
                         <strong class="rpt-payroll-status ${esc(reconciliation.status)}">${esc(PAYROLL_RECONCILIATION_LABELS[reconciliation.status] || reconciliation.status)}</strong>
                     </div>
-                    <div class="rpt-payroll-filter" aria-label="Payroll review filter">
+                    <div class="rpt-payroll-filter" aria-label="Фільтр звірки зарплати">
                         ${PAYROLL_RECONCILIATION_FILTERS.map(filter => `
                             <button type="button"
                                 class="rpt-payroll-filter-btn ${_payrollReviewFilter === filter.key ? 'active' : ''}"
@@ -2001,10 +2001,10 @@ const ReportsPage = (() => {
             <div class="rpt-report-quality ${compact ? 'compact' : ''}">
                 <div class="rpt-report-quality-head">
                     <div>
-                        <span class="rpt-template-chip">Report quality</span>
+                        <span class="rpt-template-chip">Якість звіту</span>
                         <strong class="rpt-report-quality-status ${esc(quality.status)}">${esc(REPORT_QUALITY_STATUS_LABELS[quality.status] || quality.status)}</strong>
                     </div>
-                    ${interactive ? `<div class="rpt-report-quality-filter" aria-label="Report quality filter">
+                    ${interactive ? `<div class="rpt-report-quality-filter" aria-label="Фільтр якості звіту">
                         ${REPORT_QUALITY_FILTERS.map(filter => `
                             <button type="button"
                                 class="rpt-report-quality-filter-btn ${_reportQualityFilter === filter.key && !_reportQualityIssueFilter ? 'active' : ''}"
@@ -2015,9 +2015,8 @@ const ReportsPage = (() => {
                     </div>` : ''}
                 </div>
                 <div class="rpt-report-quality-metrics">
-                    <span>Рядків з issues <b>${quality.totals?.issueRows || 0}</b></span>
-                    <span>OK <b>${quality.totals?.okRows || 0}</b></span>
-                    <span>Policy <b>informational</b></span>
+                    <span>Рядків із зауваженнями <b>${quality.totals?.issueRows || 0}</b></span>
+                    <span>Без зауважень <b>${quality.totals?.okRows || 0}</b></span>
                 </div>
                 <div class="rpt-report-quality-issues ${hasIssues ? '' : 'is-ok'}">
                     ${hasIssues
@@ -2025,7 +2024,7 @@ const ReportsPage = (() => {
                             ? `<button type="button" class="rpt-report-quality-issue-btn ${_reportQualityIssueFilter === code ? 'active' : ''}" data-report-quality-issue-filter="${esc(code)}" title="${esc(code)}">${esc(REPORT_QUALITY_ISSUE_LABELS[code] || code)} <b>${count}</b></button>`
                             : `<span title="${esc(code)}">${esc(REPORT_QUALITY_ISSUE_LABELS[code] || code)} <b>${count}</b></span>`
                         ).join('')
-                        : '<span>Якість звіту OK</span>'}
+                        : '<span>Зауважень немає</span>'}
                 </div>
             </div>
         `;
@@ -2697,7 +2696,7 @@ const ReportsPage = (() => {
                 a.remove();
                 URL.revokeObjectURL(url);
             }
-            setTemplateStatus(`${format.toUpperCase()} payroll export from canonical API`);
+            setTemplateStatus(`${format.toUpperCase()}: вивантажено з розрахунку зарплати`);
         } catch (err) {
             if (typeof closeTouchDownloadWindow === 'function') closeTouchDownloadWindow(touchWindow);
             showNotification(`Помилка ${format.toUpperCase()} експорту: ${err.message}`, 'error');
@@ -3064,18 +3063,18 @@ const ReportsPage = (() => {
         const buttonClass = compact ? 'rpt-action-btn' : 'rpt-action-btn text';
         const buttons = [];
         if (!report.approvalTaskId && !['approved', 'rejected'].includes(status)) {
-            buttons.push(`<button class="${buttonClass} primary" onclick="event.stopPropagation();ReportsPage.requestApproval(${report.id})" title="Поставити задачу на перевірку">${compact ? 'Task' : 'Поставити задачу'}</button>`);
+            buttons.push(`<button class="${buttonClass} primary" onclick="event.stopPropagation();ReportsPage.requestApproval(${report.id})" title="Поставити задачу на перевірку">${compact ? 'Задача' : 'Поставити задачу'}</button>`);
         }
         if (['pending', 'task_created', 'none'].includes(status) && !['approved', 'rejected'].includes(status)) {
-            buttons.push(`<button class="${buttonClass}" onclick="event.stopPropagation();ReportsPage.startApprovalReview(${report.id})" title="Взяти звіт в перевірку">${compact ? 'Review' : 'Взяти в перевірку'}</button>`);
+            buttons.push(`<button class="${buttonClass}" onclick="event.stopPropagation();ReportsPage.startApprovalReview(${report.id})" title="Взяти звіт в перевірку">${compact ? 'Перевірити' : 'Взяти в перевірку'}</button>`);
         }
         if (!['approved', 'rejected'].includes(status)) {
-            buttons.push(`<button class="${buttonClass} success" onclick="event.stopPropagation();ReportsPage.approveReport(${report.id})" title="Затвердити звіт">${compact ? 'OK' : 'Затвердити'}</button>`);
-            buttons.push(`<button class="${buttonClass} danger" onclick="event.stopPropagation();ReportsPage.rejectReport(${report.id})" title="Повернути звіт">${compact ? 'Back' : 'Повернути'}</button>`);
+            buttons.push(`<button class="${buttonClass} success" onclick="event.stopPropagation();ReportsPage.approveReport(${report.id})" title="Затвердити звіт">Затвердити</button>`);
+            buttons.push(`<button class="${buttonClass} danger" onclick="event.stopPropagation();ReportsPage.rejectReport(${report.id})" title="Повернути звіт">Повернути</button>`);
         }
         if (!closed) {
-            buttons.push(`<button class="${buttonClass}" onclick="event.stopPropagation();ReportsPage.editReport(${report.id})" title="Редагувати">${compact ? 'Edit' : 'Редагувати'}</button>`);
-            buttons.push(`<button class="${buttonClass} danger" onclick="event.stopPropagation();ReportsPage.deleteReport(${report.id})" title="Видалити">${compact ? 'Del' : 'Видалити'}</button>`);
+            buttons.push(`<button class="${buttonClass}" onclick="event.stopPropagation();ReportsPage.editReport(${report.id})" title="Редагувати">${compact ? 'Змінити' : 'Редагувати'}</button>`);
+            buttons.push(`<button class="${buttonClass} danger" onclick="event.stopPropagation();ReportsPage.deleteReport(${report.id})" title="Видалити">Видалити</button>`);
         }
         return buttons.join('');
     }

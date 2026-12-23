@@ -162,17 +162,21 @@ async function reorderProductCategories(client, businessContext, keys, username 
         throw new ProductCategoryError(400, 'category_order_invalid', 'Передайте список ключів категорій');
     }
     await lockCategories(client, businessContext);
-    const categories = (await listProductCategories(client, businessContext)).filter(item => item.isKnown);
-    const known = new Set(categories.map(item => item.key));
-    if (new Set(keys).size !== keys.length || keys.length !== known.size || keys.some(key => !known.has(key))) {
+    const categories = await listProductCategories(client, businessContext);
+    const nameByKey = new Map(categories.map(item => [item.key, item.name]));
+    if (new Set(keys).size !== keys.length || keys.length !== nameByKey.size || keys.some(key => !nameByKey.has(key))) {
         throw new ProductCategoryError(409, 'category_order_stale', 'Список категорій змінився. Оновіть сторінку й повторіть.');
     }
+    // The page shows undescribed keys too, so moving anything gives them a row.
     await client.query(
-        `UPDATE product_categories AS c
-            SET sort_order = wanted.position * 10, updated_at = NOW(), updated_by = $3
-           FROM UNNEST($2::text[]) WITH ORDINALITY AS wanted(key, position)
-          WHERE c.business_context = $1 AND c.key = wanted.key`,
-        [businessContext, keys, username]
+        `INSERT INTO product_categories (business_context, key, name, sort_order, updated_by)
+         SELECT $1, wanted.key, wanted.name, wanted.position * 10, $4
+           FROM UNNEST($2::text[], $3::text[]) WITH ORDINALITY AS wanted(key, name, position)
+         ON CONFLICT (business_context, key) DO UPDATE
+            SET sort_order = EXCLUDED.sort_order,
+                updated_at = NOW(),
+                updated_by = EXCLUDED.updated_by`,
+        [businessContext, keys, keys.map(key => nameByKey.get(key)), username]
     );
 }
 

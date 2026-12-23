@@ -37,6 +37,21 @@ async function waitForVisualReady(page) {
     `Inter font faces are unavailable: ${JSON.stringify(interFaces)}`);
 }
 
+// A missing colour token drops the whole declaration, so menus become see-through and fields lose their border.
+async function assertPainted(page, selector, label) {
+  const paint = await page.locator(selector).evaluate(node => {
+    const style = getComputedStyle(node);
+    return { background: style.backgroundColor, borderStyle: style.borderTopStyle, borderWidth: parseFloat(style.borderTopWidth) };
+  });
+  assert.ok(!/^(transparent|rgba\(.*, 0\))$/.test(paint.background) && paint.borderStyle === 'solid' && paint.borderWidth > 0,
+    `${label} has no background or border: ${JSON.stringify(paint)}`);
+}
+
+async function openMenu(page, selector) {
+  if (await page.locator(selector).evaluate(node => !node.open)) await page.locator(`${selector} > summary`).click();
+  await page.locator(`${selector}[open]`).waitFor();
+}
+
 async function setTheme(page, theme) {
   const wantsDark = theme === 'dark';
   const isDark = await page.evaluate(() => document.body.classList.contains('dark-mode'));
@@ -190,6 +205,13 @@ async function testListStates(page) {
   const popoverBox = await popover.boundingBox();
   assert.ok(popoverBox && popoverBox.x + popoverBox.width <= 1025 && popoverBox.y + popoverBox.height <= 601,
     `filter popover outside viewport: ${JSON.stringify(popoverBox)}`);
+  // Switching the theme is an outside click, so the menu closes and has to be opened again.
+  for (const theme of ['dark', 'light']) {
+    await setTheme(page, theme);
+    await openMenu(page, '#omniStatusFilters');
+    await assertPainted(page, '#omniStatusFilters .omni-filter-popover', `${theme} filter popover`);
+    await assertPainted(page, '#omniStatusSelect', `${theme} status field`);
+  }
   await page.locator('#omniStatusSelect').selectOption('spam');
   await page.getByText('Розмов за цим зрізом немає', { exact: true }).waitFor();
   await page.keyboard.press('Escape');
@@ -577,6 +599,9 @@ async function captureVisualAcceptance(page, artifacts) {
   await page.locator('#omniStatusFilters > summary').click();
   await page.locator('#omniStatusFilters .omni-filter-popover').waitFor({ state: 'visible' });
   await capture({ id: 'desktop-filters-dark', surface: 'list', theme: 'dark', features: ['expanded filters', 'four complete rows target'] });
+  await setTheme(page, 'light');
+  await openMenu(page, '#omniStatusFilters');
+  await capture({ id: 'desktop-filters-light', surface: 'list', theme: 'light', features: ['opaque filter menu', 'field borders'] });
 
   await reset(390, 844, 'light');
   await capture({ id: 'mobile-list-light', surface: 'list', theme: 'light', features: ['mobile navigation', 'conversation rows'] });
@@ -592,6 +617,12 @@ async function captureVisualAcceptance(page, artifacts) {
   await page.locator('#omniChatMore > summary').click();
   await page.locator('#omniChatMore[open]').waitFor();
   await capture({ id: 'mobile-more-dark', surface: 'conversation', theme: 'dark', features: ['additional actions menu'] });
+  await setTheme(page, 'light');
+  await openMenu(page, '#omniChatMore');
+  await assertPainted(page, '#omniChatMore .omni-chat-more-menu', 'light additional actions menu');
+  const quickReply = await page.locator('.omni-quick-btn').first().boundingBox();
+  assert.ok(quickReply && quickReply.height >= 36, `quick reply is too small to tap: ${JSON.stringify(quickReply)}`);
+  await capture({ id: 'mobile-more-light', surface: 'conversation', theme: 'light', features: ['additional actions menu', 'quick replies'] });
 
   const matrix = {
     schemaVersion: 1,

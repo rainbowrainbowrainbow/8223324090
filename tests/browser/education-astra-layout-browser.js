@@ -1,4 +1,5 @@
 'use strict';
+const { setTheme: setSidebarTheme } = require('../helpers/sidebar-shell');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -45,7 +46,7 @@ async function check(id,action){await results.check(id,id,action,{dependsOn:id==
             await page.locator('#username').fill(process.env.TEST_USER);await page.locator('#password').fill(process.env.TEST_PASS);
             await page.locator('#loginForm button[type="submit"]').click();await page.locator('#mainApp').waitFor({state:'visible',timeout:45000});await settleRuntime(page);
             await page.goto(base+'/?businessContext=dar&educationSchedule=today&date='+manifest.anchorDate,{waitUntil:'domcontentloaded'});
-            if(await page.locator('html').getAttribute('data-theme')!==theme)await page.locator('#headerThemeToggle').click();
+            await setSidebarTheme(page,theme);
             await page.waitForFunction(theme=>document.documentElement.dataset.theme===theme,theme);
             await page.locator('[data-education-booking-id="'+manifest.ids.bookings['robots-4']+'"]').click();
             await page.locator('#bookingModal .btn-edit-booking').click();

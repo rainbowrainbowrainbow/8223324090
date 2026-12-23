@@ -1911,7 +1911,7 @@ test('shared protected bootstrap waits for authenticated runtime readiness', () 
         '_ensureSidebarBusinessProfile',
         '_refreshSidebarOperationalWidgets',
         '_refreshSidebarTimelineSummary',
-        '_loadSidebarIdentityMeta'
+        '_syncFavorites'
     ]) {
         const start = SIDEBAR_CODE.indexOf(`function ${functionName}(`);
         const next = SIDEBAR_CODE.indexOf('\n    function ', start + 1);

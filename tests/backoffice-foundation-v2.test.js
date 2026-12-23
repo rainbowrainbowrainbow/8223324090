@@ -241,10 +241,8 @@ describe('backoffice foundation v2 contracts', () => {
     });
 
     it('keeps sidebar menu clicks from drawing the floating active frame', () => {
-        assert.match(sidebar, /function _ensureActiveIndicator\(\) \{[\s\S]*sidebarActiveIndicator'\)\?\.remove\(\);[\s\S]*\}/);
-        assert.match(sidebar, /function _updateActiveIndicator\(\) \{[\s\S]*indicator\.remove\(\);[\s\S]*\}/);
-        assert.match(sidebarAurora, /\.sidebar-active-indicator \{[\s\S]*display:\s*none !important/);
-        assert.match(sidebarAurora, /\.sidebar-active-indicator\.visible \{[\s\S]*opacity:\s*0/);
+        assert.doesNotMatch(sidebar, /ActiveIndicator/);
+        assert.match(sidebar, /sbn-row\$\{isActive \? ' is-active' : ''\}/, 'the open page is marked on its own row');
     });
 
     it('keeps warehouse owner partition while declaring location transfer truth', () => {

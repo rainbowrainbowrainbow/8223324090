@@ -13,18 +13,8 @@ const Sidebar = (() => {
         scrollRestored: false,
         userRetryStarted: false,
         operationalPolls: new Map(),
-        identityMetaTimer: null,
-        identityMetaLoading: false,
-        identityMetaLoadedAt: 0,
-        identityMetaDetails: {},
-        identityMetaCurrencyStatus: 'loading',
-        identityDetailOutsideBound: false,
         requestCache: new Map(),
         roleRenderApplied: false,
-        extraEditingId: '',
-        railCloseTimer: null,
-        railActiveAnchor: null,
-        railPinned: false,
         businessSwitching: false,
         businessSettingsOpen: false,
         businessSettingsDocumentBound: false,
@@ -38,86 +28,25 @@ const Sidebar = (() => {
         taskEntry: null,
         taskEntryPromise: null,
         taskWidgetSeq: 0,
-        taskWidgetLoaded: false
+        taskWidgetLoaded: false,
+        favoritesEditing: false,
+        popDismissBound: false,
+        mobileMenuOpener: null,
+        setMobileMenuOpen: null
     };
     const GROUP_STATE_VERSION = 'ai-cockpit-v2';
     const EXTRA_MENU_HREFS = ['/', '/staff', '/chat', '/certificates'];
     const EXTRA_MENU_STORAGE_KEY = 'eg_sidebar_extra_menu_items_v3';
-    const EXTRA_MENU_EDIT_STORAGE_KEY = 'eg_sidebar_extra_menu_edit_v1';
-    const EXTRA_MENU_COLLAPSED_STORAGE_KEY = 'eg_sidebar_extra_menu_collapsed_v1';
     const PRODUCTIVITY_MENU_STORAGE_KEY = 'eg_sidebar_productivity_menu_items_v1';
     const FAVORITES_MERGED_STORAGE_KEY = 'eg_sidebar_favorites_productivity_merged_v1';
-    const SIDEBAR_CURRENCY_SIGNAL_STORAGE_KEY = 'eg_sidebar_currency_signal_enabled_v1';
-    const SIDEBAR_CURRENCY_CODE_STORAGE_KEY = 'eg_sidebar_currency_code_v1';
-    const SIDEBAR_CURRENCY_RATES_STORAGE_KEY = 'eg_sidebar_currency_rates_v1';
-    const SIDEBAR_CURRENCY_DEFAULT_CODE = 'USD';
-    const SIDEBAR_CURRENCY_CODES = Object.freeze(['USD', 'EUR', 'PLN', 'GBP', 'CZK']);
-    const SIDEBAR_CURRENCY_NAMES = Object.freeze({
-        USD: 'Долар США',
-        EUR: 'Євро',
-        PLN: 'Злотий',
-        GBP: 'Фунт стерлінгів',
-        CZK: 'Чеська крона'
-    });
-    const SIDEBAR_CURRENCY_REFRESH_MS = 10 * 60 * 1000;
-    const SIDEBAR_CURRENCY_LOCAL_MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;
     const MY_DAY_FAVORITE_HREF = '/profile?tab=myday';
+    const TABBAR_PAGES = [[MY_DAY_FAVORITE_HREF, 'Мій день'], ['/tasks', 'Задачі'], ['/staff', 'Графік'], ['/chat', 'Чат']];
     const REQUIRED_WORK_HREFS = new Set(['/tasks', '/staff', '/chat', '/afisha', '/training']);
     const PRODUCTIVITY_QUICK_ITEMS = Object.freeze([
-        { href: MY_DAY_FAVORITE_HREF, icon: 'task', label: 'Мій день', description: 'сьогодні' },
+        { href: MY_DAY_FAVORITE_HREF, icon: 'sun', label: 'Мій день', description: 'сьогодні' },
         { href: '/tasks?view=my', icon: 'task', label: 'Мої задачі', description: 'повний список', access: 'tasks', businessModule: 'tasks', visible: _isTaskCenterEntryVisible },
         { href: '/tasks?view=today', icon: 'calendar', label: 'Сьогодні', description: 'план на день', access: 'tasks', businessModule: 'tasks', visible: _isTaskCenterEntryVisible },
         { href: '/tasks?view=waiting', icon: 'alert', label: 'Очікування', description: 'завислі задачі', access: 'tasks', businessModule: 'tasks', visible: _isTaskCenterEntryVisible }
-    ]);
-    const UTILITY_RAIL_PRIMARY_HREFS = ['/dashboard', '/', '/tasks', '/chat', '/finance'];
-    const UTILITY_RAIL_CONTEXT_GROUPS = ['sales', 'product', 'team', 'system'];
-    const UTILITY_RAIL_MAX_FAVORITES = 4;
-    const UTILITY_RAIL_MAX_GROUP_LINKS = 5;
-    const RAIL_SHORT_LABEL_BY_HREF = new Map([
-        ['/dashboard', 'Даш'],
-        ['/', 'ТЛ'],
-        ['/maysternya-doli', 'МД'],
-        ['/tasks', 'Задачі'],
-        ['/chat', 'Чат'],
-        ['/customers', 'Клієнт'],
-        ['/sales-funnel', 'Ліди'],
-        ['/omni', 'Omni'],
-        ['/omni#accounts', 'Чати'],
-        ['/reports', 'Звіти'],
-        ['/finance', 'Фін'],
-        ['/cashier-payments', '\u041e\u043f\u043b\u0430\u0442\u0430 \u0442\u0430 \u0447\u0435\u043a'],
-        ['/staff', 'Графік'],
-        ['/hr', 'Пульс'],
-        ['/hr#team', 'Команда'],
-        ['/hr#structure', 'Структ'],
-        ['/hr#payroll', 'ЗП/KPI'],
-        ['/hr#other', 'Ваканс'],
-        ['/training', 'Навч'],
-        ['/checkin', 'Check'],
-        ['/programs', 'Прод'],
-        ['/programs#kitchen-cakes', 'Торти'],
-        ['/programs#kitchen-menu', 'Меню'],
-        ['/programs#catalogs', 'Каталог'],
-        ['/content', 'Контент'],
-        ['/art', 'Арт'],
-        ['/hermes-studio', 'Hermes'],
-        ['/graduation', 'Випуск'],
-        ['/designs', 'Дизайн'],
-        ['/designer', 'Стиль'],
-        ['/sound#projects', 'Звук'],
-        ['/sound#library', 'Аудіо'],
-        ['/sound#announcements', 'Огол'],
-        ['/afisha', 'Афіша'],
-        ['/certificates', 'Серти'],
-        ['/certificates/new', 'Видати'],
-        ['/certificates/batch', 'Пакет'],
-        ['/guardian-ops', 'Ops'],
-        ['/center', 'Центр'],
-        ['/center?tab=tickets', 'Квитки'],
-        ['/warehouse', 'Склад'],
-        ['/game', 'Гра'],
-        ['/demo', 'Demo'],
-        ['#settings', 'Налашт']
     ]);
     const MAYSTERNYA_QUICK_ACCESS_HREFS = ['/maysternya-doli', '/sales-funnel', '/customers', '/omni#accounts', '/tasks', '/chat'];
     const MAYSTERNYA_SIDEBAR_HREFS = new Set([
@@ -144,9 +73,6 @@ const Sidebar = (() => {
     const EXTRA_MENU_DEFAULT_DESCRIPTION = 'вкладка CRM';
     const EXTRA_MENU_CUSTOM_DESCRIPTION = 'користувацька сторінка';
     const EXTRA_MENU_ICON_FALLBACK = 'crm';
-    const SIDEBAR_IDENTITY_WIDGETS = {
-        currency: '/api/dashboard/widgets/currency'
-    };
     const COMMAND_DEFAULT_STATE = {
         tasksActive: 0,
         tasksCompleted: 0,
@@ -169,11 +95,11 @@ const Sidebar = (() => {
     const SIDEBAR_COMPONENTS = Object.freeze({
         SidebarShell: 'sidebar-nav',
         SidebarBrand: 'sidebar-brand',
-        UserSummaryCard: 'sidebar-identity-card',
-        MetricChip: 'focus-chip',
-        QuickAccess: 'sidebar-design-extras',
-        SidebarSection: 'sidebar-group',
-        SidebarItem: 'nav-link'
+        UserSummaryCard: 'sbn-profile',
+        MetricChip: 'sbn-counter',
+        QuickAccess: 'sbn-favorites',
+        SidebarSection: 'sbn-group',
+        SidebarItem: 'sbn-row'
     });
 
     // ═══ NAV_ITEMS ════════════════════════════════════════════════
@@ -193,8 +119,8 @@ const Sidebar = (() => {
         { href: '/sales-funnel', icon: '🔥', label: 'Ліди',          access: 'leads',          group: 'sales', statusKey: 'leads' },
         { href: '/omni',         icon: '✉', label: 'Комунікації',    access: 'omni',           group: 'sales', statusKey: 'omni' },
         { href: '/omni#accounts', icon: '🔌', label: 'Підключення чатів', access: 'omni', group: 'sales', businessModule: 'omni' },
-        { href: '/reports',      icon: '📋', label: 'Звіти',         access: 'reports',        group: 'sales' },
         { href: '/finance',      icon: '📊', label: 'Фінанси та аналітика', access: 'finance', group: 'sales' },
+        { href: '/reports',      icon: '📋', label: 'Фінзвіти команди', access: 'reports',        group: 'sales' },
         { href: '/cashier-payments', icon: 'finance', label: '\u041e\u043f\u043b\u0430\u0442\u0430 \u0442\u0430 \u0447\u0435\u043a', access: '/cashier-payments', group: 'sales', businessModule: 'center' },
         { href: '/accounting-deposits', icon: 'finance', label: 'Перевірка завдатків', access: 'accounting_deposits', group: 'sales' },
 
@@ -540,7 +466,8 @@ const Sidebar = (() => {
         game: '<rect x="5" y="9" width="14" height="8" rx="4"/><path d="M8 13h4M10 11v4M16 12h.01M18 14h.01"/>',
         alert: '<path d="M12 4l9 16H3z"/><path d="M12 9v5M12 17h.01"/>',
         sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4 12H2M22 12h-2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/>',
-        moon: '<path d="M17 3a8 8 0 1 0 4 12 7 7 0 0 1-4-12z"/>'
+        moon: '<path d="M17 3a8 8 0 1 0 4 12 7 7 0 0 1-4-12z"/>',
+
     };
 
     function _iconKey(icon) {
@@ -548,29 +475,37 @@ const Sidebar = (() => {
         return ICON_ALIASES[raw] || raw;
     }
 
-    function _renderIcon(icon, className = 'nav-icon') {
+    function _renderIcon(icon, className = 'sbn-icon') {
         const key = _iconKey(icon);
         const safeKey = ICON_DRAWINGS[key] ? key : 'crm';
-        return `<span class="${className} eg-icon eg-icon--${safeKey}" aria-hidden="true"><span class="nav-icon-magnet"><svg class="eg-icon-svg" viewBox="0 0 24 24" focusable="false">${ICON_DRAWINGS[safeKey]}</svg></span></span>`;
+        return `<span class="${className} eg-icon eg-icon--${safeKey}" aria-hidden="true"><svg class="eg-icon-svg" viewBox="0 0 24 24" focusable="false">${ICON_DRAWINGS[safeKey]}</svg></span>`;
     }
 
-    function _renderStatusIcon(type) {
-        const drawings = {
-            tasks: '<rect x="6.2" y="6.2" width="11.6" height="11.6" rx="3.1"/><path d="M9.2 12.2l2 2 4-4.5"/><path d="M8.6 4.4h6.8"/><path d="M8.6 19.6h6.8"/>',
-            alerts: '<path d="M8.1 10.4a3.9 3.9 0 0 1 7.8 0c0 3 1.3 4.1 2.1 5H6c.8-.9 2.1-2 2.1-5z"/><path d="M10.5 17.5a1.7 1.7 0 0 0 3 0"/><path d="M12 4.2v1.4"/><path d="M5.4 7.1l1.2 1.1M18.6 7.1l-1.2 1.1"/>',
-            funnel: '<path d="M6.4 6.7h11.2l-4.2 5.2v3.3l-2.8 1.4v-4.7z"/><circle cx="8" cy="6.7" r="1.1"/><circle cx="16" cy="6.7" r="1.1"/><circle cx="12" cy="17.5" r="1.1"/><path d="M8 19.7h8"/>'
-        };
-        const safe = drawings[type] ? type : 'tasks';
-        return `<svg class="sidebar-status-svg sidebar-status-svg--${safe}" viewBox="0 0 24 24" focusable="false" aria-hidden="true">${drawings[safe]}</svg>`;
-    }
+    // Drawings that belong to the column itself, not to a page.
+    const FAVORITES_STORAGE_PREFIX = 'eg_sidebar_favorites_v4';
+    const FAVORITES_PUSH_DELAY_MS = 400;
+    const FAVORITES_SYNC_INTERVAL_MS = 60 * 1000;
+    const RAIL_STORAGE_KEY = 'eg_sidebar_rail_v1';
+    const GLYPHS = {
+        search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
+        chevron: '<path d="M9 6l6 6-6 6"/>',
+        fold: '<path d="M4 5h16v14H4z"/><path d="M9 5v14"/><path d="M16 9.5L13.5 12l2.5 2.5"/>',
+        moon: '<path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/>',
+        sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/>',
+        exit: '<path d="M10 4H5v16h5"/><path d="M14 8l4 4-4 4"/><path d="M18 12H9"/>',
+        building: '<path d="M5 20V5h9v15"/><path d="M14 10h5v10"/><path d="M8 8.5h3M8 12h3M8 15.5h3M3 20h18"/>',
+        user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>',
+        phone: '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 17.5h2"/>',
+        sliders: '<path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/>',
+        star: '<path d="M12 4l2.4 5 5.6.7-4.1 3.8 1.1 5.5-5-2.8-5 2.8 1.1-5.5L4 9.7 9.6 9z"/>',
+        pin: '<path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/>',
+        menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+        plus: '<path d="M12 5v14M5 12h14"/>',
+        close: '<path d="M6 6l12 12M18 6L6 18"/>'
+    };
 
-    function _renderGroupChevron() {
-        return `
-    <span class="sidebar-group-chevron" aria-hidden="true">
-      <svg class="sidebar-group-chevron-svg" viewBox="0 0 20 20" focusable="false">
-        <path d="M6 8l4 4 4-4"></path>
-      </svg>
-    </span>`;
+    function _glyph(name, className = 'sbn-icon') {
+        return `<span class="${className}" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false">${GLYPHS[name] || ''}</svg></span>`;
     }
 
     // ═══ ACCORDION STATE ══════════════════════════════════════════
@@ -615,11 +550,11 @@ const Sidebar = (() => {
         const root = sidebar || document.getElementById('sidebarNav');
         if (!root) return;
         const next = {};
-        root.querySelectorAll('.sidebar-group[data-group-key]').forEach((group) => {
+        root.querySelectorAll('.sbn-group[data-group-key]').forEach((group) => {
             const key = group.dataset.groupKey;
-            const items = group.querySelector('.sidebar-group-items');
+            const items = group.querySelector('.sbn-group-items');
             if (!key || !items) return;
-            next[key] = items.classList.contains('open');
+            next[key] = items.classList.contains('is-open');
         });
         localStorage.setItem('pzp_sidebar_groups', JSON.stringify(next));
     }
@@ -732,14 +667,6 @@ const Sidebar = (() => {
         }
     }
 
-    function _saveCustomExtraItems(items) {
-        const normalized = (Array.isArray(items) ? items : []).map(_normalizeCustomExtraItem).filter(Boolean);
-        try {
-            localStorage.setItem(EXTRA_MENU_STORAGE_KEY, JSON.stringify(normalized));
-        } catch {}
-        return normalized;
-    }
-
     function _getRoleQuickAccessHrefs(role, user = _getCurrentSidebarUser()) {
         if (_isMaysternyaSidebarContext(user)) return [MY_DAY_FAVORITE_HREF, ...MAYSTERNYA_QUICK_ACCESS_HREFS];
         const configured = window.RoleShell?.getQuickAccessHrefs?.(role);
@@ -795,16 +722,6 @@ const Sidebar = (() => {
             .filter(Boolean);
     }
 
-    function _saveExtraMenuSelection(hrefs, role) {
-        const selected = new Set((Array.isArray(hrefs) ? hrefs : []).map(_normalizeExtraHref).filter(Boolean));
-        const selectable = _getSelectableExtraMenuItems(role);
-        const available = new Map(selectable.map(item => [item.href, item]));
-        const outsideScope = _readCustomExtraItems().filter(item => !available.has(item.href));
-        const saved = _saveCustomExtraItems([...selected].map(href => available.get(href)).filter(Boolean).concat(outsideScope));
-        try { localStorage.setItem(FAVORITES_MERGED_STORAGE_KEY, 'true'); } catch {}
-        return saved;
-    }
-
     function _mergeLegacyProductivityFavorites(defaults) {
         try {
             if (localStorage.getItem(FAVORITES_MERGED_STORAGE_KEY) === 'true') return;
@@ -840,14 +757,159 @@ const Sidebar = (() => {
         return [...new Set([...required, ...saved])].filter(href => available.has(href));
     }
 
+    // Browser copy of the favorites: one list per person and business.
+    function _favoritesKey() {
+        const user = _getCurrentSidebarUser();
+        const userId = Number(user?.id || user?.userId || 0);
+        const business = window.CrmBusinessContext?.current?.(user) || 'default';
+        return userId ? `${FAVORITES_STORAGE_PREFIX}:${userId}:${business}` : '';
+    }
+
+    function _readFavoritesRecord() {
+        const key = _favoritesKey();
+        if (!key) return null;
+        try {
+            return JSON.parse(localStorage.getItem(key) || 'null');
+        } catch {
+            return null;
+        }
+    }
+
+    function _readFavorites() {
+        const record = _readFavoritesRecord();
+        return Array.isArray(record?.hrefs) ? record : null;
+    }
+
+    function _writeFavorites(record) {
+        const key = _favoritesKey();
+        if (!key) return;
+        try { localStorage.setItem(key, JSON.stringify(record)); } catch {}
+    }
+
+    function _canEditFavorites() {
+        return !_useRoleQuickAccessDefaults() && Boolean(_favoritesKey());
+    }
+
     function _getExtraMenuModel(role) {
         const selectable = _getSelectableExtraMenuItems(role);
         const byHref = new Map(selectable.map(item => [item.href, item]));
+        const own = _canEditFavorites() ? _readFavorites() : null;
+        if (own) {
+            const items = own.hrefs.map(href => byHref.get(href)).filter(Boolean);
+            return { selectable, selectedHrefs: items.map(item => item.href), items };
+        }
         const selectedHrefs = _getSelectedExtraMenuHrefs(role, selectable);
         const selected = selectedHrefs.map(href => byHref.get(href)).filter(item => item && !item.hidden);
-        const educationItem = selectable.find(item => item.educationWorkspace);
-        const items = educationItem ? [educationItem, ...selected.filter(item => !item.educationWorkspace)] : selected;
+        // The first list starts with the page people work in all day.
+        const first = selected.concat(selectable).find(item => item.educationWorkspace)
+            || selected.find(item => _isSidebarTimelineItem(item));
+        const items = first ? [first, ...selected.filter(item => item !== first)] : selected;
         return { selectable, selectedHrefs, items };
+    }
+
+    // Pages that are closed for this person right now stay in the saved list,
+    // so they come back together with the access.
+    function _saveFavorites(hrefs) {
+        if (!_canEditFavorites()) return;
+        const { selectable } = _getExtraMenuModel(_getSidebarActiveRole(_getCurrentSidebarUser()));
+        const available = new Set(selectable.map(item => item.href));
+        const stored = _readFavorites()?.hrefs || _legacyFavoriteHrefs();
+        const closed = stored.filter(href => !available.has(href));
+        _writeFavorites({ hrefs: [...new Set([...hrefs, ...closed])], source: 'manual', pending: true });
+        _rerenderMenu();
+        _queueFavoritesPush();
+    }
+
+    function _legacyFavoriteHrefs() {
+        return _hasSavedExtraMenuSelection() ? _getSavedExtraMenuHrefs() : [];
+    }
+
+    function _rerenderMenu() {
+        const links = document.getElementById('sidebarLinks') || document.querySelector('#sidebarNav .sidebar-links');
+        if (links?.id) render('#' + links.id, { refreshOperational: false, refreshTimelineSummary: false });
+    }
+
+    function _toggleFavorite(href) {
+        const { selectedHrefs, items } = _getExtraMenuModel(_getSidebarActiveRole(_getCurrentSidebarUser()));
+        const current = items.map(item => item.href);
+        _saveFavorites(selectedHrefs.includes(href) || current.includes(href)
+            ? current.filter(entry => entry !== href)
+            : [...current, href]);
+    }
+
+    // The server keeps the list, so it is the same on the phone and the computer.
+    // An edit is stored in the browser first (pending) and survives a lost connection:
+    // the next opened page sends it again.
+    function _queueFavoritesPush() {
+        clearTimeout(_state.favoritesPushTimer);
+        _state.favoritesPushTimer = setTimeout(() => { _pushFavorites(); }, FAVORITES_PUSH_DELAY_MS);
+    }
+
+    function _favoritesRequest(options = {}) {
+        const business = window.CrmBusinessContext?.current?.(_getCurrentSidebarUser());
+        const query = business ? `?businessContext=${encodeURIComponent(business)}` : '';
+        return fetch(`/api/sidebar-favorites${query}`, {
+            ...options,
+            headers: { ..._sidebarAuthHeaders(), ...(options.body ? { 'Content-Type': 'application/json' } : {}) }
+        });
+    }
+
+    async function _putFavorites(hrefs, source) {
+        // keepalive: the edit is sent even when a link is opened right after it.
+        const response = await _favoritesRequest({
+            method: 'PUT', keepalive: true, body: JSON.stringify({ hrefs, source })
+        });
+        const payload = await response.json().catch(() => null);
+        return { status: response.status, favorites: payload?.success ? payload.favorites : null };
+    }
+
+    async function _pushFavorites() {
+        const key = _favoritesKey();
+        const record = _readFavorites();
+        if (!key || !record?.pending) return;
+        try {
+            const { status, favorites } = await _putFavorites(record.hrefs, 'manual');
+            // A newer edit has its own push; a rejected list (400) would be rejected every time.
+            if (key !== _favoritesKey() || (!favorites && status !== 400)) return;
+            const current = _readFavorites();
+            if (current?.hrefs.join('\n') !== record.hrefs.join('\n')) return;
+            _writeFavorites({ ...current, pending: false, checkedAt: Date.now() });
+        } catch {}
+    }
+
+    function _applyRemoteFavorites(favorites) {
+        const before = _readFavorites()?.hrefs.join('\n');
+        _writeFavorites({ hrefs: favorites.hrefs, source: favorites.source, pending: false, checkedAt: Date.now() });
+        if (before !== favorites.hrefs.join('\n')) _rerenderMenu();
+    }
+
+    async function _syncFavorites() {
+        if (!_isAuthenticatedSidebarRuntimeReady() || !_canEditFavorites() || _state.favoritesSyncing || !localStorage.getItem('pzp_token')) return;
+        const key = _favoritesKey();
+        const known = _readFavoritesRecord();
+        if (known?.pending) { await _pushFavorites(); return; }
+        if (Date.now() - Number(known?.checkedAt || 0) < FAVORITES_SYNC_INTERVAL_MS) return;
+        _state.favoritesSyncing = true;
+        try {
+            const response = await _favoritesRequest();
+            const payload = response.ok ? await response.json() : null;
+            // The person may have edited the list or changed the business meanwhile.
+            const isStale = () => key !== _favoritesKey() || _state.favoritesEditing || _readFavorites()?.pending;
+            if (!payload?.success || isStale()) return;
+            let favorites = payload.favorites;
+            const firstOpenHere = !_readFavorites();
+            if (firstOpenHere && _hasSavedExtraMenuSelection() && favorites?.source !== 'manual') {
+                const shown = _getExtraMenuModel(_getSidebarActiveRole(_getCurrentSidebarUser())).items.map(item => item.href);
+                const imported = await _putFavorites([...new Set([...shown, ..._getSavedExtraMenuHrefs()])], 'import');
+                if (!imported.favorites || isStale()) return;
+                favorites = imported.favorites;
+            }
+            if (favorites) _applyRemoteFavorites(favorites);
+            // Nothing stored anywhere: the default list stays until the first edit.
+            else _writeFavorites({ ...(known || {}), checkedAt: Date.now() });
+        } catch {} finally {
+            _state.favoritesSyncing = false;
+        }
     }
 
     function _getSavedProductivityHrefs() {
@@ -860,402 +922,472 @@ const Sidebar = (() => {
         }
     }
 
-    function _railKeyForItem(item) {
-        return `${_normalizeExtraHref(item?.href || '')}|${item?.action || ''}`;
-    }
-
-    function _findNavItemByHref(href) {
-        const normalized = _normalizeExtraHref(href);
-        return NAV_ITEMS.find(item => item.href && _normalizeExtraHref(item.href) === normalized);
-    }
-
-    function _railRouteCue(item) {
-        const href = String(item?.href || '');
-        if (href.startsWith('/certificates')) return 'реєстр / видача / пакет';
-        if (href === '/sales-funnel') return 'воронка лідів';
-        if (href === '/omni#accounts') return 'підключення каналів';
-        if (href === '/omni') return 'комунікації';
-        if (href === '/finance') return 'фінанси';
-        if (href === '/center') return 'центр керування';
-        return href || 'CRM';
-    }
-
-    function _railMetaForItem(item) {
-        const statusText = _navStatusFor(item);
-        if (statusText) return statusText;
-        const href = String(item?.href || '');
-        if (href === '/dashboard') return _getSidebarSummaryState();
-        if (href === '/') return 'операційний таймлайн';
-        if (href === '/tasks') return 'усі задачі';
-        if (href === '/chat') return 'командні повідомлення';
-        if (href.startsWith('/certificates')) return 'сертифікати та швидка видача';
-        if (href === '/omni#accounts') return 'канали та інтеграції';
-        if (href === '/afisha') return 'афіша та події';
-        if (href === '/customers') return 'клієнтська база';
-        if (href === '/sales-funnel') return 'ліди та продажі';
-        if (href === '/staff') return 'графік команди';
-        if (href === '/warehouse') return 'складські операції';
-        return item?.description || _getExtraGroupLabel(item?.group) || 'CRM сторінка';
-    }
-
-    function _railShortLabel(item) {
-        const href = String(item?.href || '');
-        if (RAIL_SHORT_LABEL_BY_HREF.has(href)) return RAIL_SHORT_LABEL_BY_HREF.get(href);
-        const raw = String(item?.label || item?.description || href || 'CRM').trim();
-        const firstWord = raw.split(/\s+/)[0] || 'CRM';
-        return firstWord.length > 7 ? `${firstWord.slice(0, 7)}.` : firstWord;
-    }
-
-    function _railKindLabel(kind) {
-        if (kind === 'favorite') return 'обране';
-        if (kind === 'primary') return 'маршрут';
-        return 'розділ';
-    }
-
-    function _railPrimaryItems(role, user = _getCurrentSidebarUser()) {
-        const businessContext = window.CrmBusinessContext?.current?.(user);
-        return UTILITY_RAIL_PRIMARY_HREFS
-            .map(_findNavItemByHref)
-            .filter(Boolean)
-            .filter(item => (!role || hasAccess(item, role))
-                && _businessAllowsSidebarItem(item, user, businessContext)
-                && _isNavItemVisible(item, user, role)
-                && _sidebarItemHasAvailableTimelineMode(item, user));
-    }
-
-    function _railFavoriteItems(items, usedKeys) {
-        const seen = new Set(usedKeys);
-        const favorites = [];
-        items.forEach(item => {
-            const key = _railKeyForItem(item);
-            if (!key || seen.has(key)) return;
-            if (item.href && !String(item.href).startsWith('/')) return;
-            seen.add(key);
-            favorites.push(item);
-        });
-        return favorites.slice(0, UTILITY_RAIL_MAX_FAVORITES);
-    }
-
-    function _railFlyoutGroups(role, currentPath, currentHash, usedKeys = new Set()) {
-        const user = _getCurrentSidebarUser();
-        const businessContext = window.CrmBusinessContext?.current?.(user);
-        return UTILITY_RAIL_CONTEXT_GROUPS.map(groupKey => {
-            const group = NAV_ITEMS.find(item => item.type === 'group' && item.key === groupKey);
-            if (!group) return null;
-            const children = NAV_ITEMS
-                .filter(item => item.href && item.group === groupKey)
-                .filter(item => {
-                    if (role && !hasAccess(item, role)) return false;
-                    if (!_businessAllowsSidebarItem(item, user, businessContext)) return false;
-                    if (!_isNavItemVisible(item, user, role)) return false;
-                    if (!_sidebarItemHasAvailableTimelineMode(item, user)) return false;
-                    const href = String(item.href || '');
-                    if (!href.startsWith('/') && !href.startsWith('#')) return false;
-                    return !usedKeys.has(_railKeyForItem(item));
-                })
-                .slice(0, UTILITY_RAIL_MAX_GROUP_LINKS);
-            if (!children.length) return null;
-            return {
-                ...group,
-                children,
-                active: children.some(item => _isSidebarItemActive(item, currentPath, currentHash))
-            };
-        }).filter(Boolean);
-    }
-
-    function _buildUtilityRailModel(role, currentPath, currentHash, extraItems = _getExtraMenuModel(role).items) {
-        const primary = _railPrimaryItems(role);
-        const used = new Set(primary.map(_railKeyForItem));
-        const favorites = _railFavoriteItems(extraItems, used);
-        favorites.forEach(item => used.add(_railKeyForItem(item)));
-        const groups = _railFlyoutGroups(role, currentPath, currentHash, used);
-        return { favorites, primary, groups };
-    }
-
-    function _isExtraMenuEditorOpen() {
-        try {
-            return localStorage.getItem(EXTRA_MENU_EDIT_STORAGE_KEY) === 'true';
-        } catch {
-            return false;
-        }
-    }
-
-    function _setExtraMenuEditorOpen(open) {
-        try {
-            localStorage.setItem(EXTRA_MENU_EDIT_STORAGE_KEY, open ? 'true' : 'false');
-        } catch {}
-    }
-
-    function _isExtraMenuCollapsed() {
-        try {
-            return localStorage.getItem(EXTRA_MENU_COLLAPSED_STORAGE_KEY) === 'true';
-        } catch {
-            return false;
-        }
-    }
-
-    function _setExtraMenuCollapsed(collapsed) {
-        try {
-            localStorage.setItem(EXTRA_MENU_COLLAPSED_STORAGE_KEY, collapsed ? 'true' : 'false');
-        } catch {}
-    }
-
-    function _isSidebarCurrencySignalEnabled() {
-        try {
-            return localStorage.getItem(SIDEBAR_CURRENCY_SIGNAL_STORAGE_KEY) !== 'false';
-        } catch {
-            return true;
-        }
-    }
-
-    function _setSidebarCurrencySignalEnabled(enabled) {
-        try {
-            localStorage.setItem(SIDEBAR_CURRENCY_SIGNAL_STORAGE_KEY, enabled ? 'true' : 'false');
-        } catch {}
-        _state.identityMetaLoadedAt = 0;
-        if (!enabled) _closeSidebarIdentityDetail({ restoreFocus: false });
-    }
-
-    function _getSidebarCurrencyCode() {
-        try {
-            const stored = String(localStorage.getItem(SIDEBAR_CURRENCY_CODE_STORAGE_KEY) || '').toUpperCase();
-            if (SIDEBAR_CURRENCY_CODES.includes(stored)) return stored;
-        } catch {}
-        return SIDEBAR_CURRENCY_DEFAULT_CODE;
-    }
-
-    function _setSidebarCurrencyCode(code) {
-        const next = String(code || '').toUpperCase();
-        if (!SIDEBAR_CURRENCY_CODES.includes(next)) return;
-        try {
-            localStorage.setItem(SIDEBAR_CURRENCY_CODE_STORAGE_KEY, next);
-        } catch {}
-    }
-
-    function _removeSidebarTodayDock() {
-        document.getElementById('sidebarTodayDock')?.remove();
-    }
-
-    function _syncSidebarSectionOrder(sidebar, links) {
-        if (!sidebar || !links) return;
-        const deck = document.getElementById('sidebarCommandDeck');
-        const extras = document.getElementById('sidebarDesignExtras');
-        _removeSidebarTodayDock();
-
-        if (extras && extras.nextElementSibling !== links) sidebar.insertBefore(extras, links);
-        const anchor = extras || links;
-        if (deck && deck.nextElementSibling !== anchor) sidebar.insertBefore(deck, anchor);
-    }
-
-    function _renderExtraMenuLinkBody(item, options = {}) {
-        const statusText = _navStatusFor(item);
-        const statusTone = _navStatusToneFor(item);
-        const statusToneAttr = statusText && statusTone ? ` data-sidebar-status-tone="${_escAttr(statusTone)}"` : '';
-        const badgeType = _badgeTypeFor(item);
-        const badgeClass = badgeType === 'alerts' ? ' sidebar-design-extra-badge alert' : ' sidebar-design-extra-badge';
-        const showDescription = options.showDescription !== false;
-        const description = showDescription
-            ? (item.statusKey
-                ? `<small data-sidebar-status-key="${_escAttr(item.statusKey)}"${statusToneAttr}${statusText ? '' : ' hidden'}>${_escAttr(statusText || '')}</small>`
-                : `<small>${_escAttr(item.description || EXTRA_MENU_DEFAULT_DESCRIPTION)}</small>`)
-            : '';
-        const body = `
-            ${_renderIcon(item.icon, 'sidebar-design-extra-icon')}
-            <span class="sidebar-design-extra-copy">
-                <span>${_escAttr(item.label)}</span>
-                ${description}
-            </span>
-            ${badgeType ? `${_badgeMarkup(badgeType, badgeClass.trim())}` : '<span class="sidebar-design-extra-open" aria-hidden="true">›</span>'}`;
-        return body;
-    }
-
-    function _renderTimelineLauncher(item, timelineCard, currentPath, currentHash) {
-        const isActive = _isSidebarItemActive(item, currentPath, currentHash);
+    function _renderTimelineModes(item, timelineCard) {
         const activeMode = _sidebarCurrentTimelineView('', timelineCard.modes);
         const summaryModel = _sidebarTimelineSummaryModelForItem(item);
         const modeLinks = timelineCard.modes.map(mode => {
             const modeActive = mode.key === activeMode;
             const countText = _sidebarTimelineModeCountText(summaryModel, mode.key);
             const countStatus = _sidebarTimelineModeStatus(summaryModel, mode.key);
-            return `<a class="sidebar-design-timeline-segment${modeActive ? ' active' : ''}" href="${_escAttr(mode.href)}" data-sidebar-timeline-mode="${_escAttr(mode.key)}" aria-pressed="${modeActive ? 'true' : 'false'}"${modeActive ? ' aria-current="page"' : ''} aria-label="${_escAttr(_sidebarTimelineModeAriaLabel(mode, summaryModel))}">
-                <span class="sidebar-design-timeline-segment-label">${_escHtml(mode.label)}</span>
-                <span class="sidebar-design-timeline-segment-count" data-sidebar-timeline-count-mode="${_escAttr(mode.key)}" data-sidebar-timeline-count-status="${_escAttr(countStatus)}" aria-hidden="true">${_escHtml(countText)}</span>
-            </a>`;
+            return `<a class="sbn-mode" href="${_escAttr(mode.href)}" data-sidebar-timeline-mode="${_escAttr(mode.key)}" aria-pressed="${modeActive ? 'true' : 'false'}"${modeActive ? ' aria-current="page"' : ''} aria-label="${_escAttr(_sidebarTimelineModeAriaLabel(mode, summaryModel))}"><span>${_escHtml(mode.label)}</span><span class="sbn-mode-count" data-sidebar-timeline-count-mode="${_escAttr(mode.key)}" data-sidebar-timeline-count-status="${_escAttr(countStatus)}" aria-hidden="true">${_escHtml(countText)}</span></a>`;
         }).join('');
-        return `<div class="sidebar-design-timeline-launcher${isActive ? ' active' : ''}" data-sidebar-timeline-launcher data-sidebar-timeline-mode-count="${timelineCard.modeCount}" data-sidebar-timeline-active-mode="${_escAttr(activeMode)}" role="group" aria-label="Швидкий вибір таймлайна">
-            <a class="sidebar-design-timeline-main${isActive ? ' active' : ''}" href="${_escAttr(timelineCard.href)}">
-                ${_renderExtraMenuLinkBody(item, { showDescription: false })}
-            </a>
-            <div class="sidebar-design-timeline-inset" role="group" aria-label="Режим таймлайна">
-                ${modeLinks}
-            </div>
-        </div>`;
+        return `<div class="sbn-modes" data-sidebar-timeline-launcher data-sidebar-timeline-mode-count="${timelineCard.modeCount}" data-sidebar-timeline-active-mode="${_escAttr(activeMode)}" role="group" aria-label="Режим таймлайна">${modeLinks}</div>`;
     }
 
-    function _renderExtraMenuLink(item, currentPath, currentHash, options = {}) {
+    function _renderRowBadges(item) {
+        const badgeType = _badgeTypeFor(item);
+        const statusKey = badgeType ? '' : item.statusKey;
+        if (!badgeType && !statusKey) return '';
+        return `<span class="sbn-badges">${badgeType ? _badgeMarkup(badgeType) : `<span class="sbn-badge" data-sidebar-status-key="${_escAttr(statusKey)}" hidden></span>`}</span>`;
+    }
+
+    // One row for favorites and groups. The star is drawn only in groups:
+    // in favorites a page is removed in the edit mode.
+    function _renderMenuRow(item, { currentPath, currentHash, user, starred = null }) {
         const timelineCard = _sidebarTimelineCardModel(item);
         if (timelineCard && timelineCard.modeCount === 0) return '';
-        if (timelineCard?.variant === 'launcher') {
-            return _renderTimelineLauncher(item, timelineCard, currentPath, currentHash);
-        }
+        const inGroup = starred !== null;
         const isActive = _isSidebarItemActive(item, currentPath, currentHash);
-        const navigationHref = timelineCard?.href || _sidebarNavigationHrefForBusinessItem(item);
-        const targetAttrs = _isExternalExtraHref(navigationHref) ? ' target="_blank" rel="noopener noreferrer"' : '';
-        return `<a class="sidebar-design-extra-link${isActive ? ' active' : ''}" href="${_escAttr(navigationHref)}"${targetAttrs}>
-            ${_renderExtraMenuLinkBody(item)}
-        </a>`;
+        const href = timelineCard?.href || _sidebarNavigationHrefForBusinessItem(item, user);
+        const label = _escHtml(item.label);
+        const attrs = [
+            `href="${_escAttr(href)}"`,
+            _isExternalExtraHref(href) ? 'target="_blank" rel="noopener noreferrer"' : '',
+            inGroup ? `data-page-access="${_escAttr(item.pageAccess || item.href)}"` : `data-sidebar-favorite="${_escAttr(item.href)}"`,
+            item.navLegacy ? 'data-sidebar-legacy="hr"' : '',
+            item.hrTeamBucket ? `data-hr-team-bucket="${_escAttr(item.hrTeamBucket)}"` : '',
+            isActive ? 'aria-current="page"' : '',
+            item.action ? `onclick="event.preventDefault();if(typeof ${item.action}==='function')${item.action}();"` : ''
+        ].filter(Boolean).join(' ');
+        const favoriteHref = _normalizeExtraHref(item.href);
+        const star = inGroup && _canEditFavorites() && favoriteHref.startsWith('/')
+            ? `<button type="button" class="sbn-star" data-sidebar-favorite-star="${_escAttr(favoriteHref)}" aria-pressed="${starred ? 'true' : 'false'}" aria-label="${label}: ${starred ? 'прибрати з обраного' : 'додати в обране'}" title="${starred ? 'Прибрати з обраного' : 'Додати в обране'}">${_glyph('star', 'sbn-star-icon')}</button>`
+            : '';
+        // A favorite timeline shows the switch once, under its row in favorites.
+        const modes = timelineCard?.variant === 'launcher' && isActive && starred !== true ? _renderTimelineModes(item, timelineCard) : '';
+        return `<div class="sbn-row-wrap"><a class="sbn-row${isActive ? ' is-active' : ''}" ${attrs}>${_renderIcon(item.icon)}<span class="sbn-row-label">${label}</span>${_renderRowBadges(item)}</a>${star}</div>${modes}`;
     }
 
-    function _renderExtraMenuEditor(selectableItems, selectedHrefs) {
-        const selected = new Set(selectedHrefs);
-        const selectedCount = selectableItems.filter(item => selected.has(item.href)).length;
-        const currencySignalEnabled = _isSidebarCurrencySignalEnabled();
-        const pickerHtml = selectableItems.length ? selectableItems.map(item => {
-            const checked = selected.has(item.href);
-            const meta = item.description || item.href;
-            const searchText = `${item.label || ''} ${meta || ''} ${item.href || ''}`.toLowerCase();
-            return `<label class="sidebar-extra-check" data-sidebar-extra-row data-sidebar-extra-search-text="${_escAttr(searchText)}">
-                <input type="checkbox" data-sidebar-extra-page value="${_escAttr(item.href)}"${checked ? ' checked' : ''}>
-                <span class="sidebar-extra-checkmark" aria-hidden="true"></span>
-                <span class="sidebar-extra-check-copy">
-                    <b>${_escAttr(item.label)}</b>
-                    <small>${_escAttr(meta)}</small>
-                </span>
-            </label>`;
-        }).join('') : '<div class="sidebar-extra-empty">Для цієї ролі немає доступних CRM-сторінок.</div>';
-        return `<div class="sidebar-extra-editor" data-sidebar-extra-editor>
-            <div class="sidebar-extra-editor-title">
-                <span>Сторінки обраного</span>
-                <small data-sidebar-extra-count>${selectedCount} вибрано</small>
-            </div>
-            <div class="sidebar-extra-editor-tools">
-                <input type="search" class="sidebar-extra-search" data-sidebar-extra-search placeholder="Знайти сторінку CRM..." aria-label="Знайти сторінку обраного">
-            </div>
-            <div class="sidebar-widget-settings" data-sidebar-widget-settings>
-                <div class="sidebar-widget-settings-head">
-                    <span>Налаштування віджетів</span>
-                    <small>профіль sidebar</small>
-                </div>
-                <label class="sidebar-extra-preference">
-                    <input type="checkbox" data-sidebar-currency-signal${currencySignalEnabled ? ' checked' : ''}>
-                    <span class="sidebar-extra-preference-mark" aria-hidden="true"></span>
-                    <span class="sidebar-extra-preference-copy">
-                        <b>Курс валют у профілі</b>
-                        <small>Клік по курсу відкриває вибір валюти (НБУ). Зміна застосовується після збереження.</small>
-                    </span>
-                </label>
-            </div>
-            <div class="sidebar-extra-picker" data-sidebar-extra-picker>
-                ${pickerHtml}
-            </div>
-            <div class="sidebar-extra-form-actions">
-                <button type="button" class="sidebar-extra-save" data-sidebar-extra-save>Зберегти</button>
-            </div>
-        </div>`;
+    function _favoritesSectionMarkup(extraMenu) {
+        const canEdit = _canEditFavorites();
+        const editing = canEdit && _state.favoritesEditing === true;
+        if (!extraMenu.items.length && !canEdit) return '';
+        const head = `<div class="sbn-section-head"><span id="sidebarFavoritesTitle">Обране</span>${editing
+            ? '<button type="button" class="sbn-done" data-sidebar-favorites-edit="done">Готово</button>'
+            : (canEdit ? '<button type="button" class="sbn-text-button" data-sidebar-favorites-edit="start" aria-label="Змінити обране">Змінити</button>' : '')}</div>`;
+        if (!editing) {
+            const { currentPath, currentHash } = _currentSidebarLocation();
+            const user = _getCurrentSidebarUser();
+            return `${head}<div data-sidebar-favorites role="group" aria-labelledby="sidebarFavoritesTitle">${extraMenu.items
+                .map(item => _renderMenuRow(item, { currentPath, currentHash, user })).join('')}</div>`;
+        }
+        const rows = extraMenu.items.map(item => {
+            const label = _escHtml(item.label);
+            return `<div class="sbn-edit-row" data-sidebar-favorite-row="${_escAttr(item.href)}"><button type="button" class="sbn-grip" data-sidebar-favorite-grip aria-label="Перемістити «${label}» стрілками вгору та вниз" title="Перетягніть, щоб змінити порядок">⋮⋮</button>${_renderIcon(item.icon)}<span class="sbn-row-label">${label}</span><button type="button" class="sbn-icon-button" data-sidebar-favorite-remove aria-label="Прибрати «${label}» з обраного" title="Прибрати з обраного">×</button></div>`;
+        }).join('');
+        return `${head}<div data-sidebar-favorites-edit-list role="group" aria-labelledby="sidebarFavoritesTitle">${rows}</div>
+<button type="button" class="sbn-add" data-sidebar-favorites-add aria-haspopup="dialog">${_glyph('plus')}<span>Додати сторінку</span></button>`;
     }
 
-    function _updateExtraMenuEditorCount(extras) {
-        const count = extras?.querySelectorAll('[data-sidebar-extra-page]:checked').length || 0;
-        const counter = extras?.querySelector('[data-sidebar-extra-count]');
-        if (counter) counter.textContent = `${count} вибрано`;
+    function _favoriteRowHrefs(list) {
+        return [...list.querySelectorAll('[data-sidebar-favorite-row]')].map(row => row.dataset.sidebarFavoriteRow);
     }
 
-    function _applyExtraMenuEditorFilter(extras) {
-        const query = String(extras?.querySelector('[data-sidebar-extra-search]')?.value || '').trim().toLowerCase();
-        extras?.querySelectorAll('[data-sidebar-extra-row]').forEach(row => {
-            const haystack = row.dataset.sidebarExtraSearchText || '';
-            row.hidden = Boolean(query && !haystack.includes(query));
+    function _bindFavorites(section) {
+        if (section.dataset.favoritesBound) return;
+        section.dataset.favoritesBound = '1';
+        section.addEventListener('click', event => {
+            const edit = event.target.closest('[data-sidebar-favorites-edit]');
+            const remove = event.target.closest('[data-sidebar-favorite-remove]');
+            const add = event.target.closest('[data-sidebar-favorites-add]');
+            if (edit) {
+                _state.favoritesEditing = edit.dataset.sidebarFavoritesEdit === 'start';
+                _closePop();
+                _rerenderMenu();
+                section.querySelector('[data-sidebar-favorites-edit]')?.focus();
+            } else if (remove) {
+                const row = remove.closest('[data-sidebar-favorite-row]');
+                const index = _favoriteRowHrefs(section).indexOf(row.dataset.sidebarFavoriteRow);
+                _saveFavorites(_favoriteRowHrefs(section).filter(href => href !== row.dataset.sidebarFavoriteRow));
+                const next = section.querySelectorAll('[data-sidebar-favorite-remove]');
+                (next[Math.min(index, next.length - 1)] || section.querySelector('[data-sidebar-favorites-add]'))?.focus();
+            } else if (add) {
+                _openAddFavorite(add);
+            }
+        });
+        section.addEventListener('keydown', event => {
+            const grip = event.target.closest('[data-sidebar-favorite-grip]');
+            const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+            if (!grip || !step) return;
+            event.preventDefault();
+            const hrefs = _favoriteRowHrefs(section);
+            const href = grip.closest('[data-sidebar-favorite-row]').dataset.sidebarFavoriteRow;
+            const from = hrefs.indexOf(href);
+            const to = from + step;
+            if (to < 0 || to >= hrefs.length) return;
+            hrefs.splice(to, 0, ...hrefs.splice(from, 1));
+            _saveFavorites(hrefs);
+            section.querySelectorAll('[data-sidebar-favorite-grip]')[to]?.focus();
+        });
+        section.addEventListener('pointerdown', event => {
+            const grip = event.target.closest('[data-sidebar-favorite-grip]');
+            if (!grip || event.button > 0) return;
+            const row = grip.closest('[data-sidebar-favorite-row]');
+            const list = row.parentElement;
+            const before = _favoriteRowHrefs(list).join();
+            grip.setPointerCapture(event.pointerId);
+            row.classList.add('is-dragging');
+            const move = moveEvent => {
+                const others = [...list.children].filter(item => item !== row);
+                const below = others.findIndex(item => {
+                    const box = item.getBoundingClientRect();
+                    return moveEvent.clientY < box.top + box.height / 2;
+                });
+                const split = below < 0 ? others.length : below;
+                // The other rows move around the dragged one: taking it out of the page
+                // would drop the pointer capture and end the drag after one step.
+                const isAfter = item => Boolean(row.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING);
+                others.slice(0, split).filter(isAfter).forEach(item => row.before(item));
+                others.slice(split).filter(item => !isAfter(item)).reverse().forEach(item => row.after(item));
+            };
+            const stop = () => {
+                grip.removeEventListener('pointermove', move);
+                grip.removeEventListener('pointerup', stop);
+                grip.removeEventListener('pointercancel', stop);
+                row.classList.remove('is-dragging');
+                const hrefs = _favoriteRowHrefs(list);
+                if (hrefs.join() !== before) _saveFavorites(hrefs);
+            };
+            grip.addEventListener('pointermove', move);
+            grip.addEventListener('pointerup', stop);
+            grip.addEventListener('pointercancel', stop);
         });
     }
 
-    function _bindExtraMenuEditor(extras) {
-        if (!extras) return;
-        if (extras.dataset.sidebarExtraSectionBound !== 'true') {
-            extras.dataset.sidebarExtraSectionBound = 'true';
-            const isExtraSectionToggleEvent = (event) => {
-                const target = event.target?.closest?.('[data-sidebar-extra-toggle-section]');
-                return target && extras.contains(target) ? target : null;
-            };
-            const toggleExtraMenuSection = () => {
-                const editorWasOpen = _isExtraMenuEditorOpen();
-                if (editorWasOpen) {
-                    _state.extraEditingId = '';
-                    _setExtraMenuEditorOpen(false);
-                    _setExtraMenuCollapsed(false);
-                } else {
-                    const nextCollapsed = !extras.classList.contains('is-collapsed');
-                    _setExtraMenuCollapsed(nextCollapsed);
-                }
-                _ensureCommandDeck();
-            };
-            extras.addEventListener('click', (event) => {
-                if (!isExtraSectionToggleEvent(event)) return;
-                event.preventDefault();
-                event.stopPropagation();
-                toggleExtraMenuSection();
-            });
-            extras.addEventListener('keydown', (event) => {
-                if (event.key !== 'Enter' && event.key !== ' ') return;
-                if (!isExtraSectionToggleEvent(event)) return;
-                event.preventDefault();
-                event.stopPropagation();
-                toggleExtraMenuSection();
-            });
-        }
-
-        const toggle = extras.querySelector('[data-sidebar-extra-toggle-editor]');
-        if (toggle && toggle.dataset.sidebarExtraToggleBound !== 'true') {
-            toggle.dataset.sidebarExtraToggleBound = 'true';
-            toggle.addEventListener('click', (event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                const nextOpen = !_isExtraMenuEditorOpen();
-                _setExtraMenuEditorOpen(nextOpen);
-                _setExtraMenuCollapsed(true);
-                if (!nextOpen) _state.extraEditingId = '';
-                _ensureCommandDeck();
-            });
-        }
-
-        const savedUser = _getCurrentSidebarUser();
-        const role = _getSidebarActiveRole(savedUser);
-        const getCheckedHrefs = () => [...extras.querySelectorAll('[data-sidebar-extra-page]:checked')].map(input => input.value);
-        const saveCurrentCheckboxes = () => {
-            const checkedHrefs = getCheckedHrefs();
-            const currencySignal = extras.querySelector('[data-sidebar-currency-signal]');
-            if (currencySignal) _setSidebarCurrencySignalEnabled(currencySignal.checked);
-            _saveExtraMenuSelection(checkedHrefs, role);
-            _state.extraEditingId = '';
-            _setExtraMenuEditorOpen(false);
-            _setExtraMenuCollapsed(true);
-            _ensureCommandDeck();
+    function _openAddFavorite(anchor) {
+        const pop = _popElement('sidebarAddFavorite', 'Додати сторінку в обране');
+        pop.innerHTML = `<label class="sbn-find">${_glyph('search')}<input type="search" placeholder="Знайти сторінку" aria-label="Знайти сторінку" autocomplete="off"></label><div class="sbn-add-list"></div>`;
+        const input = pop.querySelector('input');
+        const list = pop.querySelector('.sbn-add-list');
+        const paint = () => {
+            const { selectable, items } = _getExtraMenuModel(_getSidebarActiveRole(_getCurrentSidebarUser()));
+            const taken = new Set(items.map(item => item.href));
+            const query = input.value.trim().toLocaleLowerCase('uk');
+            const found = selectable.filter(item => !taken.has(item.href) && item.label.toLocaleLowerCase('uk').includes(query));
+            list.innerHTML = found.map(item => `<button type="button" class="sbn-menu-item" data-sidebar-add-href="${_escAttr(item.href)}">${_renderIcon(item.icon)}<span>${_escHtml(item.label)}</span>${_glyph('plus', 'sbn-icon sbn-plus')}</button>`).join('')
+                || `<p class="sbn-pop-note">${query ? 'Такої сторінки не знайдено.' : 'Усі доступні сторінки вже в обраному.'}</p>`;
         };
+        input.oninput = paint;
+        list.onclick = event => {
+            const button = event.target.closest('[data-sidebar-add-href]');
+            if (!button) return;
+            _toggleFavorite(button.dataset.sidebarAddHref);
+            paint();
+            input.focus();
+        };
+        paint();
+        _openPop(pop, anchor);
+        input.focus();
+    }
 
-        const search = extras.querySelector('[data-sidebar-extra-search]');
-        if (search && search.dataset.sidebarExtraSearchBound !== 'true') {
-            search.dataset.sidebarExtraSearchBound = 'true';
-            search.addEventListener('input', () => _applyExtraMenuEditorFilter(extras));
+    // ---------- popovers of the column ----------
+    let openPop = null;
+
+    function _popElement(id, label) {
+        let pop = document.getElementById(id);
+        if (!pop) {
+            pop = document.createElement('div');
+            pop.id = id;
+            pop.className = 'sbn-pop';
+            pop.hidden = true;
+            document.getElementById('sidebarNav').append(pop);
         }
+        pop.setAttribute('role', 'dialog');
+        pop.setAttribute('aria-label', label);
+        return pop;
+    }
 
-        const currencySignal = extras.querySelector('[data-sidebar-currency-signal]');
-        if (currencySignal && currencySignal.dataset.sidebarCurrencySignalBound !== 'true') {
-            currencySignal.dataset.sidebarCurrencySignalBound = 'true';
-            currencySignal.addEventListener('change', () => {
-                extras.classList.add('has-widget-settings-dirty');
-            });
-        }
+    // The top layer keeps a popover above the page and out of the column's clipping.
+    function _showInTopLayer(el) {
+        el.hidden = false;
+        if (typeof el.showPopover !== 'function') return;
+        el.setAttribute('popover', 'manual');
+        if (!el.matches(':popover-open')) el.showPopover();
+    }
 
-        extras.querySelectorAll('[data-sidebar-extra-page]').forEach((input) => {
-            if (input.dataset.sidebarExtraPageBound === 'true') return;
-            input.dataset.sidebarExtraPageBound = 'true';
-            input.addEventListener('change', () => _updateExtraMenuEditorCount(extras));
+    function _placePop(pop, anchor) {
+        _showInTopLayer(pop);
+        const gap = 6;
+        const box = anchor.getBoundingClientRect();
+        const { offsetWidth: width, offsetHeight: height } = pop;
+        const beside = _isSidebarRail();
+        const left = beside ? box.right + gap + 6 : box.left;
+        const below = beside ? box.top : box.bottom + gap;
+        const top = !beside && below + height > innerHeight - 12 && box.top - gap - height >= 12
+            ? box.top - gap - height
+            : below;
+        pop.style.left = `${Math.max(12, Math.min(left, innerWidth - width - 12))}px`;
+        pop.style.top = `${Math.max(12, Math.min(top, innerHeight - height - 12))}px`;
+    }
+
+    function _openPop(pop, anchor) {
+        _hideTip();
+        if (openPop && openPop.pop !== pop) _closePop();
+        openPop = { pop, anchor, anchorId: anchor.id };
+        anchor.setAttribute('aria-expanded', 'true');
+        _placePop(pop, anchor);
+        if (_state.popDismissBound) return;
+        _state.popDismissBound = true;
+        document.addEventListener('pointerdown', event => {
+            if (openPop && !openPop.pop.contains(event.target) && !openPop.anchor.contains(event.target)) _closePop();
+        }, true);
+        document.addEventListener('keydown', event => {
+            if (event.key !== 'Escape' || !openPop) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            _closePop({ restoreFocus: true });
+        }, true);
+        // A phone keyboard changes only the height, and the page search inside a pop needs it.
+        let width = window.innerWidth;
+        window.addEventListener('resize', () => {
+            if (window.innerWidth === width) return;
+            width = window.innerWidth;
+            _closePop();
         });
+        document.getElementById('sidebarNav')?.addEventListener('scroll', event => {
+            if (openPop && !openPop.pop.contains(event.target)) _closePop();
+        }, true);
+    }
 
-        const save = extras.querySelector('[data-sidebar-extra-save]');
-        if (save && save.dataset.sidebarExtraSaveBound !== 'true') {
-            save.dataset.sidebarExtraSaveBound = 'true';
-            save.addEventListener('click', saveCurrentCheckboxes);
+    function _closePop({ restoreFocus = false } = {}) {
+        if (!openPop) return;
+        const { pop, anchor, anchorId } = openPop;
+        openPop = null;
+        if (pop.matches(':popover-open')) pop.hidePopover();
+        pop.hidden = true;
+        const button = anchor.isConnected ? anchor : document.getElementById(anchorId);
+        button?.setAttribute('aria-expanded', 'false');
+        if (restoreFocus) button?.focus();
+    }
+
+    // Moves the focus between menu items with the arrow keys.
+    function _bindMenuArrows(menu) {
+        menu.addEventListener('keydown', event => {
+            const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+            if (!step) return;
+            event.preventDefault();
+            const items = [...menu.querySelectorAll('.sbn-menu-item, .sbn-row')].filter(item => !item.hidden);
+            const index = items.indexOf(document.activeElement);
+            items[(index + step + items.length) % items.length]?.focus();
+        });
+    }
+
+    // ---------- profile menu ----------
+    function _isDarkTheme() {
+        return document.body.classList.contains('dark-mode');
+    }
+
+    function _toggleTheme() {
+        if (typeof applyCrmThemeMode === 'function') applyCrmThemeMode(!_isDarkTheme());
+        _syncThemeLabels();
+    }
+
+    function _syncThemeLabels() {
+        const dark = _isDarkTheme();
+        const value = document.querySelector('[data-sidebar-menu="theme"] .sbn-menu-value');
+        if (value) value.textContent = dark ? 'Темна' : 'Світла';
+        const foot = document.getElementById('sidebarThemeButton');
+        if (!foot) return;
+        foot.innerHTML = `${_glyph(dark ? 'sun' : 'moon')}<span class="sbn-foot-label">${dark ? 'Світла' : 'Темна'}</span>`;
+        foot.setAttribute('aria-label', dark ? 'Увімкнути світлу тему' : 'Увімкнути темну тему');
+    }
+
+    function _ensureProfileMenu() {
+        let menu = document.getElementById('sidebarProfileMenu');
+        if (menu) return menu;
+        menu = _popElement('sidebarProfileMenu', 'Профіль');
+        menu.setAttribute('role', 'menu');
+        const item = (key, icon, label, extra = '') => `<button type="button" class="sbn-menu-item" role="menuitem" data-sidebar-menu="${key}">${_glyph(icon)}<span>${label}</span>${extra}</button>`;
+        menu.innerHTML = `<a class="sbn-menu-item" role="menuitem" href="/profile" data-sidebar-menu="profile">${_glyph('user')}<span>Профіль</span></a>`
+            + item('theme', 'moon', 'Тема', '<span class="sbn-menu-value"></span>')
+            + item('settings', 'sliders', 'Налаштування')
+            + item('app', 'phone', 'Мобільний застосунок')
+            + '<div class="sbn-menu-line" role="separator"></div>';
+        // The page's own sign-out button moves here together with its handler.
+        let logout = document.getElementById('logoutBtn');
+        if (!logout) {
+            logout = document.createElement('button');
+            logout.id = 'logoutBtn';
         }
+        logout.type = 'button';
+        logout.className = 'sbn-menu-item';
+        logout.removeAttribute('style');
+        logout.setAttribute('role', 'menuitem');
+        logout.innerHTML = `${_glyph('exit')}<span>Вийти</span>`;
+        menu.append(logout);
+        if (typeof bindLogoutButton === 'function') bindLogoutButton();
+        menu.addEventListener('click', event => {
+            const key = event.target.closest('[data-sidebar-menu]')?.dataset.sidebarMenu;
+            if (key === 'theme') _toggleTheme();
+            if (key === 'settings') {
+                _closePop();
+                window.HeaderSettingsActions?.open?.();
+            }
+            if (key === 'app') {
+                _closePop();
+                window.CrmMobile?.open?.();
+            }
+        });
+        _bindMenuArrows(menu);
+        return menu;
+    }
+
+    function _toggleProfileMenu(button) {
+        const menu = _ensureProfileMenu();
+        if (openPop?.pop === menu) {
+            _closePop({ restoreFocus: true });
+            return;
+        }
+        _syncThemeLabels();
+        menu.querySelector('[data-sidebar-menu="app"]').hidden = window.CrmMobile?.available !== true;
+        const settings = menu.querySelector('[data-sidebar-menu="settings"]');
+        settings.disabled = window.HeaderSettingsActions?.available?.() !== true;
+        settings.title = settings.disabled ? 'У цього розділу немає окремих налаштувань' : 'Налаштування цього розділу';
+        _openPop(menu, button);
+        menu.querySelector('.sbn-menu-item')?.focus();
+    }
+
+    // ---------- footer and the 64 px column ----------
+    function _isSidebarRail() {
+        return document.documentElement.dataset.crmSidebar === 'rail' && innerWidth > 768;
+    }
+
+    function _setSidebarRail(rail) {
+        if (rail) document.documentElement.dataset.crmSidebar = 'rail';
+        else delete document.documentElement.dataset.crmSidebar;
+        try {
+            if (rail) localStorage.setItem(RAIL_STORAGE_KEY, '1');
+            else localStorage.removeItem(RAIL_STORAGE_KEY);
+        } catch {}
+        _closePop();
+        _hideTip();
+        if (rail && _state.favoritesEditing) {
+            _state.favoritesEditing = false;
+            _rerenderMenu();
+        }
+        _syncFoldButton();
+        _notifyGlobalTaskTimerShellChanged();
+        window.dispatchEvent(new Event('resize'));
+    }
+
+    function _syncFoldButton() {
+        const button = document.getElementById('sidebarFoldButton');
+        if (!button) return;
+        const rail = document.documentElement.dataset.crmSidebar === 'rail';
+        button.setAttribute('aria-pressed', rail ? 'true' : 'false');
+        button.setAttribute('aria-label', rail ? 'Розгорнути меню' : 'Згорнути меню');
+        button.querySelector('.sbn-foot-label').textContent = rail ? 'Розгорнути' : 'Згорнути';
+    }
+
+    function _ensureSidebarFooter() {
+        const sidebar = document.getElementById('sidebarNav');
+        if (!sidebar) return;
+        if (!document.getElementById('sidebarFooter')) {
+            const footer = document.createElement('div');
+            footer.id = 'sidebarFooter';
+            footer.className = 'sbn-footer';
+            footer.innerHTML = `<button type="button" class="sbn-foot-button sbn-foot-fold" id="sidebarFoldButton">${_glyph('fold')}<span class="sbn-foot-label"></span></button><button type="button" class="sbn-foot-button sbn-foot-theme" id="sidebarThemeButton"></button>`;
+            document.getElementById('sidebarLinks')?.after(footer);
+            footer.querySelector('#sidebarFoldButton').addEventListener('click', () => {
+                _setSidebarRail(document.documentElement.dataset.crmSidebar !== 'rail');
+            });
+            footer.querySelector('#sidebarThemeButton').addEventListener('click', _toggleTheme);
+            window.addEventListener('crm:theme-changed', _syncThemeLabels);
+            document.addEventListener('crm:theme-changed', _syncThemeLabels);
+            sidebar.addEventListener('click', event => {
+                const star = event.target.closest('[data-sidebar-favorite-star]');
+                if (!star) return;
+                const href = star.dataset.sidebarFavoriteStar;
+                _toggleFavorite(href);
+                sidebar.querySelector(`[data-sidebar-favorite-star="${CSS.escape(href)}"]`)?.focus();
+            });
+            _bindRailTips(sidebar);
+        }
+        _syncFoldButton();
+        _syncThemeLabels();
+    }
+
+    // In the narrow column a group opens beside its icon.
+    function _toggleGroupFlyout(button, items) {
+        const pop = _popElement('sidebarGroupFlyout', button.querySelector('.sbn-group-label')?.textContent || '');
+        if (openPop?.anchor === button) {
+            _closePop({ restoreFocus: true });
+            return;
+        }
+        pop.innerHTML = `<div class="sbn-pop-title">${_escHtml(button.querySelector('.sbn-group-label')?.textContent)}</div>`;
+        items.querySelectorAll('.sbn-row').forEach(row => pop.append(row.cloneNode(true)));
+        if (!pop.dataset.arrowsBound) {
+            pop.dataset.arrowsBound = '1';
+            _bindMenuArrows(pop);
+        }
+        _openPop(pop, button);
+        pop.querySelector('.sbn-row')?.focus();
+    }
+
+    let railTip = null;
+
+    function _railTipText(target) {
+        if (target.matches('.sbn-group-head')) {
+            const count = Number(target.querySelector('.sbn-group-count')?.textContent || 0);
+            return `${target.querySelector('.sbn-group-label')?.textContent} · ${count} ${_pluralUk(count, 'пункт', 'пункти', 'пунктів')}`;
+        }
+        if (target.matches('.sbn-profile')) return document.getElementById('sidebarIdentityName')?.textContent || 'Профіль';
+        if (target.matches('.sbn-business')) return target.querySelector('.sbn-business-name')?.textContent || '';
+        const label = target.querySelector('.sbn-row-label, .sbn-search-label, .sbn-foot-label')?.textContent || '';
+        const badge = [...target.querySelectorAll('.sbn-badge')]
+            .find(item => !item.hidden && item.style.display !== 'none' && item.textContent);
+        return badge ? `${label} · ${badge.textContent}` : label;
+    }
+
+    function _pluralUk(count, one, few, many) {
+        const mod10 = count % 10;
+        const mod100 = count % 100;
+        if (mod10 === 1 && mod100 !== 11) return one;
+        return mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14) ? few : many;
+    }
+
+    function _hideTip() {
+        if (!railTip || railTip.hidden) return;
+        if (railTip.matches(':popover-open')) railTip.hidePopover();
+        railTip.hidden = true;
+    }
+
+    function _bindRailTips(sidebar) {
+        const show = event => {
+            const target = event.target.closest?.('.sbn-row, .sbn-group-head, .sbn-search, .sbn-profile, .sbn-foot-button, .sbn-business');
+            if (!_isSidebarRail() || !target || openPop || target.closest('.sbn-pop')) {
+                _hideTip();
+                return;
+            }
+            const text = _railTipText(target);
+            if (!text) return;
+            if (!railTip) {
+                railTip = document.createElement('div');
+                railTip.className = 'sbn-tip';
+                railTip.setAttribute('aria-hidden', 'true');
+                sidebar.append(railTip);
+            }
+            railTip.textContent = text;
+            _showInTopLayer(railTip);
+            const box = target.getBoundingClientRect();
+            railTip.style.left = `${box.right + 10}px`;
+            railTip.style.top = `${box.top + (box.height - railTip.offsetHeight) / 2}px`;
+        };
+        sidebar.addEventListener('pointerover', show);
+        sidebar.addEventListener('focusin', show);
+        sidebar.addEventListener('pointerleave', _hideTip);
+        sidebar.addEventListener('focusout', _hideTip);
+        sidebar.addEventListener('scroll', _hideTip, true);
     }
 
     // ═══ RENDER ═══════════════════════════════════════════════════
@@ -1270,134 +1402,105 @@ const Sidebar = (() => {
         sidebarMarkup.set(root, { html, scopeKey });
     }
 
+    // Items of one group this person may open here, in menu order.
+    function _visibleGroupItems(groupKey, { savedUser, role, businessContext, favorites }) {
+        return NAV_ITEMS.filter(item => item.type !== 'group' && item.group === groupKey && !item.quickAccessOnly)
+            // A pinned company pulse is already one click away in the favorites.
+            .filter(item => !(item.href === '/hr' && favorites.has('/hr')))
+            .filter(item => _businessAllowsSidebarItem(item, savedUser, businessContext))
+            .filter(item => _isNavItemVisible(item, savedUser, role))
+            .filter(item => _sidebarItemHasAvailableTimelineMode(item, savedUser))
+            .filter(item => !role || hasAccess(item, role));
+    }
+
+    // Phone panel: the same pages and access rules as the menu, with "Menu" always last.
+    function _renderTabbar(scope, { currentPath, currentHash }) {
+        let bar = document.getElementById('crmTabbar');
+        if (typeof isEmbeddedShellMode === 'function' && isEmbeddedShellMode()) return;
+        if (!bar) {
+            bar = document.createElement('nav');
+            bar.id = 'crmTabbar';
+            bar.className = 'crm-tabbar';
+            bar.setAttribute('aria-label', 'Швидкий перехід');
+            bar.addEventListener('click', event => {
+                const menu = event.target.closest('#crmTabbarMenu');
+                if (menu) _state.setMobileMenuOpen?.(!document.getElementById('sidebarNav').classList.contains('open'), menu);
+            });
+            document.body.append(bar);
+        }
+        const pages = PRODUCTIVITY_QUICK_ITEMS.concat(_visibleGroupItems('today', scope));
+        const items = TABBAR_PAGES.map(([href, label]) => {
+            const item = pages.find(page => page.href === href);
+            return item && { ...item, tabLabel: label };
+        }).filter(Boolean);
+        const badge = item => item.href === '/chat'
+            ? '<span class="crm-tabbar-badge" data-badge-type="unread_total" style="display:none"></span>'
+            : item.statusKey ? `<span class="crm-tabbar-badge" data-sidebar-status-key="${item.statusKey}" hidden></span>` : '';
+        bar.innerHTML = items.map(item => {
+            const active = _isSidebarItemActive(item, currentPath, currentHash);
+            return `<a class="crm-tabbar-item${active ? ' is-active' : ''}" href="${_escAttr(_sidebarNavigationHrefForBusinessItem(item, scope.savedUser))}"${active ? ' aria-current="page"' : ''}>${_renderIcon(item.icon)}<span>${item.tabLabel}</span>${badge(item)}</a>`;
+        }).join('') + `<button type="button" class="crm-tabbar-item" id="crmTabbarMenu" aria-controls="sidebarNav" aria-expanded="${document.getElementById('sidebarNav')?.classList.contains('open') === true}">${_glyph('menu')}<span>Меню</span></button>`;
+        document.body.classList.add('has-crm-tabbar');
+    }
+
     function render(containerSelector, options = {}) {
         if (globalThis.CrmChatApp?.active && !globalThis.CrmChatApp.menuEnabled) return;
         const container = document.querySelector(containerSelector || '#sidebarNav .sidebar-links');
         if (!container) return;
-        const currentPath = window.location.pathname.replace(/\.html$/, '').replace(/\/$/, '') || '/';
+        const { currentPath, currentHash } = _currentSidebarLocation();
         const savedUser = _getCurrentSidebarUser();
         const role = _getSidebarActiveRole(savedUser);
         const businessContext = window.CrmBusinessContext?.current?.(savedUser);
-        const currentHash = location.hash.replace('#', '');
         const extraMenu = _getExtraMenuModel(role);
-        const pulsePinned = extraMenu.items.some(item => item.href === '/hr');
+        const favorites = new Set(extraMenu.items.map(item => item.href));
+        const scope = { savedUser, role, businessContext, favorites };
 
-        let currentGroupKey = null;
-        let html = '';
-
-        for (const item of NAV_ITEMS) {
-            // ── Group header ──────────────────────────────────────
-            if (item.type === 'group') {
-                // Close previous group
-                if (currentGroupKey !== null && currentGroupKey !== '__skip__' && currentGroupKey !== '__skip_today__') {
-                    html += '</div></div></div>'; // inner + items + group
-                }
-                currentGroupKey = item.key;
-                if (item.key === 'today') {
-                    currentGroupKey = '__skip_today__';
-                    continue;
-                }
-
-                // Check if group has accessible children
-                const hasChildren = NAV_ITEMS.some(c =>
-                    c.group === item.key && !c.quickAccessOnly && (!role || hasAccess(c, role))
-                        && _businessAllowsSidebarItem(c, savedUser, businessContext) && _isNavItemVisible(c, savedUser, role)
-                );
-                if (!hasChildren) { currentGroupKey = '__skip__'; continue; }
-
-                // Mark group that contains the current page without forcing it open.
-                const hasActive = NAV_ITEMS.some(c => {
-                    if (c.group !== item.key || c.noActive || c.isHashLink || c.quickAccessOnly) return false;
-                    const cBase = c.href.split('#')[0];
-                    const matchesPath = currentPath === cBase || (cBase !== '/' && currentPath.startsWith(cBase));
-                    return matchesPath && _businessAllowsSidebarItem(c, savedUser, businessContext)
-                        && _isNavItemVisible(c, savedUser, role);
-                });
-                const finalOpen = _isGroupOpen(item.key, item.defaultOpen, role, hasActive);
-
-                html += `
-<div class="sidebar-group${hasActive ? ' has-active' : ''}" data-group-key="${item.key}">
-  <button type="button" class="sidebar-group-header${finalOpen ? ' open' : ''}${hasActive ? ' has-active' : ''}"
-          onclick="Sidebar.toggleGroup('${item.key}', this)"
-          title="${item.label}"
-          aria-expanded="${finalOpen ? 'true' : 'false'}"
-          aria-controls="sidebarGroupItems-${item.key}">
-    ${_renderIcon(item.icon)}
-    <span class="nav-text sidebar-group-label">${item.label}</span>
-    <span class="sidebar-group-signal" id="sidebarGroupSignal-${item.key}" aria-hidden="true"></span>
-    ${_renderGroupChevron()}
-  </button>
-  <div class="sidebar-group-items${finalOpen ? ' open' : ''}" id="sidebarGroupItems-${item.key}" aria-hidden="${finalOpen ? 'false' : 'true'}"${finalOpen ? '' : ' inert'}>
-    <div class="sidebar-group-inner">`;
-                continue;
-            }
-
-            // Skip if group is blocked
-            if (currentGroupKey === '__skip__' || currentGroupKey === '__skip_today__') continue;
-            if (item.quickAccessOnly) continue;
-            // A pinned company pulse is already one click away in the favorites.
-            if (item.href === '/hr' && pulsePinned) continue;
-            if (!_businessAllowsSidebarItem(item, savedUser, businessContext)) continue;
-            if (!_isNavItemVisible(item, savedUser, role)) continue;
-            if (!_sidebarItemHasAvailableTimelineMode(item, savedUser)) continue;
-
-            // ── Skip no access ────────────────────────────────────
-            if (role && !hasAccess(item, role)) continue;
-
-            // ── Render nav-link ───────────────────────────────────
-            const isActive = _isSidebarItemActive(item, currentPath, currentHash);
-
-            // E9 FIX: simplified onclick
-            let onclickAttr = '';
-            if (item.action) {
-                onclickAttr = ` onclick="event.preventDefault();if(typeof ${item.action}==='function')${item.action}();"`;
-            }
-
-            const badgeType = _badgeTypeFor(item);
-            const badgeClass = badgeType === 'alerts' ? ' nav-badge alert' : ' nav-badge';
-
-            const statusText = _navStatusFor(item);
-            const statusTone = _navStatusToneFor(item);
-            const statusToneAttr = statusText && statusTone ? ` data-sidebar-status-tone="${_escAttr(statusTone)}"` : '';
-            const itemHref = _sidebarNavigationHrefForBusinessItem(item, savedUser);
-            const legacyClass = item.navLegacy ? ' nav-link--legacy' : '';
-            const legacyAttr = item.navLegacy ? ' data-sidebar-legacy="hr"' : '';
-            const bucketAttr = item.hrTeamBucket ? ` data-hr-team-bucket="${_escAttr(item.hrTeamBucket)}"` : '';
-            html += `<a href="${_escAttr(itemHref)}" class="nav-link${legacyClass}${isActive ? ' active' : ''}" data-page-access="${item.pageAccess || item.href}"${legacyAttr}${bucketAttr}${isActive ? ' aria-current="page"' : ''}${onclickAttr}>
-  ${_renderIcon(item.icon)}
-  <span class="nav-copy">
-    <span class="nav-text">${item.label}</span>
-    ${item.statusKey ? `<span class="nav-status" data-sidebar-status-key="${item.statusKey}"${statusToneAttr}${statusText ? '' : ' hidden'}>${statusText || ''}</span>` : ''}
-  </span>
-  ${badgeType ? `${_badgeMarkup(badgeType, badgeClass.trim())}` : ''}
-</a>`;
-        }
-
-        // Close last group
-        if (currentGroupKey && currentGroupKey !== '__skip__' && currentGroupKey !== '__skip_today__') {
-            html += '</div></div></div>';
-        }
+        const listed = new Set(); // a page shared by two groups is listed in the first one only
+        const html = NAV_ITEMS.filter(item => item.type === 'group').map(group => {
+            // "Today" holds the everyday pages that are not in the favorites right now.
+            const items = (group.key === 'today'
+                ? PRODUCTIVITY_QUICK_ITEMS.filter(item => item.href === MY_DAY_FAVORITE_HREF)
+                    .concat(_visibleGroupItems('today', scope))
+                    .filter(item => !favorites.has(_normalizeExtraHref(item.href)))
+                : _visibleGroupItems(group.key, scope)
+            ).filter(item => !listed.has(item.href) && listed.add(item.href));
+            if (!items.length) return '';
+            const hasActive = items.some(item => {
+                if (item.noActive || item.isHashLink) return false;
+                const base = item.href.split('#')[0];
+                return currentPath === base || (base !== '/' && currentPath.startsWith(base));
+            });
+            const open = _isGroupOpen(group.key, group.defaultOpen, role, hasActive);
+            const rows = items.map(item => _renderMenuRow(item, {
+                currentPath, currentHash, user: savedUser, starred: favorites.has(_normalizeExtraHref(item.href))
+            })).join('');
+            return `<div class="sbn-group" data-group-key="${group.key}">
+  <button type="button" class="sbn-group-head${hasActive ? ' has-active' : ''}" onclick="Sidebar.toggleGroup('${group.key}', this)" aria-expanded="${open ? 'true' : 'false'}" aria-controls="sidebarGroupItems-${group.key}">${_renderIcon(group.icon)}<span class="sbn-group-label">${group.label}</span><span class="sbn-group-signal" aria-hidden="true"></span><span class="sbn-group-line" aria-hidden="true"></span><span class="sbn-group-count" aria-label="сторінок: ${items.length}">${items.length}</span>${_glyph('chevron', 'sbn-icon sbn-chevron')}</button>
+  <div class="sbn-group-items${open ? ' is-open' : ''}" id="sidebarGroupItems-${group.key}"${open ? '' : ' inert'}><div class="sbn-group-inner">${rows}</div></div>
+</div>`;
+        }).join('');
 
         const scopeKey = _sidebarRequestScopeKey();
         renderSidebarMarkup(container, html, scopeKey);
         container.classList.add('rendered');
 
-        _ensureAuroraLayer();
         _ensureCommandDeck(extraMenu, scopeKey);
-        _ensureSidebarMiniRail(role, currentPath, currentHash, extraMenu.items, scopeKey);
+        _ensureSidebarFooter();
         _ensureDashboardShortcut(role, currentPath, savedUser);
-        _removeSidebarTodayDock();
-        _syncGroupSignals();
-        _ensureActiveIndicator();
+        _renderTabbar(scope, { currentPath, currentHash });
         _syncSidebarGroupPanelStates(container);
-        _initCollapsedRailInteractions(document.getElementById('sidebarNav'));
-        _initSpotlight();
-        _initRipple();
-        _initMagnetic();
+        _syncNavStatusLabels();
+        _syncChatBadges();
         _applyRequiredWorkAvailability(document.getElementById('sidebarNav'), savedUser);
         if (options.refreshOperational !== false) _refreshSidebarOperationalWidgets();
         if (options.refreshTimelineSummary !== false) _refreshSidebarTimelineSummary();
-        _queueActiveIndicatorUpdate();
+    }
+
+    function _currentSidebarLocation() {
+        return {
+            currentPath: window.location.pathname.replace(/\.html$/, '').replace(/\/$/, '') || '/',
+            currentHash: location.hash.replace('#', '')
+        };
     }
 
     function _refreshSidebarOperationalWidgets(options = {}) {
@@ -1406,7 +1509,8 @@ const Sidebar = (() => {
         return Promise.allSettled([
             _fetchLiveBadges(options),
             _refreshTaskMiniWidget(options),
-            _refreshFunnelWidget(options)
+            _refreshFunnelWidget(options),
+            _syncFavorites()
         ]);
     }
 
@@ -1524,40 +1628,27 @@ const Sidebar = (() => {
     // ═══ TOGGLE GROUP ══════════════════════════════════════════════
     function _setSidebarGroupPanelState(btn, items, expanded) {
         if (!btn || !items) return;
-        items.classList.toggle('open', expanded);
-        btn.classList.toggle('open', expanded);
+        items.classList.toggle('is-open', expanded);
         btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-        items.setAttribute('aria-hidden', expanded ? 'false' : 'true');
-        if (expanded) {
-            items.removeAttribute('inert');
-        } else {
-            items.setAttribute('inert', '');
-        }
-        try {
-            items.inert = !expanded;
-        } catch {}
+        items.toggleAttribute('inert', !expanded);
     }
 
     function _syncSidebarGroupPanelStates(root = document) {
-        root.querySelectorAll('.sidebar-group').forEach(group => {
-            const btn = group.querySelector('.sidebar-group-header');
-            const items = group.querySelector('.sidebar-group-items');
-            if (!btn || !items) return;
-            _setSidebarGroupPanelState(btn, items, items.classList.contains('open'));
+        root.querySelectorAll('.sbn-group').forEach(group => {
+            const items = group.querySelector('.sbn-group-items');
+            _setSidebarGroupPanelState(group.querySelector('.sbn-group-head'), items, items?.classList.contains('is-open'));
         });
     }
 
     function toggleGroup(key, btn) {
-        if (!btn) return;
-        const group = btn.closest('.sidebar-group');
-        if (!group) return;
-        const items = group.querySelector('.sidebar-group-items');
+        const items = btn?.closest('.sbn-group')?.querySelector('.sbn-group-items');
         if (!items) return;
-        const isOpen = items.classList.contains('open');
-        _setSidebarGroupPanelState(btn, items, !isOpen);
+        if (_isSidebarRail()) {
+            _toggleGroupFlyout(btn, items);
+            return;
+        }
+        _setSidebarGroupPanelState(btn, items, !items.classList.contains('is-open'));
         _saveGroupStateFromDom(document.getElementById('sidebarNav'));
-        _queueActiveIndicatorUpdate();
-        setTimeout(_queueActiveIndicatorUpdate, 260);
     }
 
     // ═══ ACCESS CHECK ══════════════════════════════════════════════
@@ -1721,16 +1812,14 @@ const Sidebar = (() => {
             const reason = descriptor?.reason || 'Робочий модуль недоступний у цьому бізнесі. Попросіть власника перевірити його налаштування.';
             link.setAttribute('aria-disabled', 'true');
             link.dataset.sidebarWorkUnavailable = reason;
-            const copy = link.querySelector('.sidebar-design-extra-copy, .nav-copy') || link;
-            const label = copy.querySelector('span');
-            const status = copy.querySelector('small, .nav-status') || document.createElement('small');
+            const label = link.querySelector('.sbn-row-label');
+            const status = document.createElement('small');
             const prefix = `sidebarWorkAvailability-${++index}`;
             status.id = prefix + '-reason';
-            status.removeAttribute('data-sidebar-status-key');
-            status.removeAttribute('data-sidebar-status-tone');
             status.textContent = descriptor?.canEnable === false ? 'Модуль ще не розмежовано' : 'Потребує налаштування';
-            status.hidden = false;
-            if (!status.parentElement) copy.append(status);
+            status.className = 'sbn-row-reason';
+            link.querySelector('.sbn-badges')?.remove();
+            link.append(status);
             if (label) {
                 label.id = prefix + '-label';
                 link.setAttribute('aria-labelledby', label.id);
@@ -2028,16 +2117,12 @@ const Sidebar = (() => {
     }
 
     // Chat gets two badges: personal messages (DM) and group chats, each with its own look.
-    function _badgeMarkup(badgeType, className) {
+    function _badgeMarkup(badgeType) {
         if (badgeType === 'unread') {
-            // One wrapper: menu rows are a 3-column grid (icon, text, badge).
-            const rail = /sidebar-mini-badge/.test(className) && !/flyout/.test(className) ? ' chat-badges--rail' : '';
-            return `<span class="chat-badges${rail}">`
-                + '<span class="chat-badge chat-badge--direct" data-badge-type="unread_direct" style="display:none"></span>'
-                + '<span class="chat-badge chat-badge--groups" data-badge-type="unread_groups" style="display:none"></span>'
-                + '</span>';
+            return '<span class="sbn-badge is-red" data-badge-type="unread_direct" style="display:none"></span>'
+                + '<span class="sbn-badge" data-badge-type="unread_groups" style="display:none"></span>';
         }
-        return `<span class="${className}" data-badge-type="${badgeType}" style="display:none"></span>`;
+        return `<span class="sbn-badge" data-badge-type="${badgeType}" style="display:none"></span>`;
     }
 
     function _syncChatBadges() {
@@ -2045,79 +2130,49 @@ const Sidebar = (() => {
         const direct = Number(state.directUnread || 0);
         const groups = Number(state.groupUnread || 0);
         _setBadge('unread_direct', direct > 0 ? direct : null, `Особисті повідомлення: ${direct}`);
+        _setBadge('unread_total', direct + groups > 0 ? direct + groups : null, `Непрочитані повідомлення: ${direct + groups}`);
         _setBadge('unread_groups', groups > 0 ? groups : null, `Повідомлення в групах: ${groups}`);
     }
 
     function _badgeTypeFor(item) {
-        const href = String(item?.href || '');
-        if (href === '/chat') return 'unread';
-        if (href === '/sales-funnel') return 'leads_new';
-        return '';
+        return String(item?.href || '') === '/chat' ? 'unread' : '';
     }
 
-    function _navStatusFor(item) {
-        switch (item?.statusKey) {
-            case 'tasks':
-                if (_commandState.tasksOverdue > 0) return `${_formatSignalCount(_commandState.tasksOverdue)} простр.`;
-                if (_commandState.tasksActive > 0) return `${_formatSignalCount(_commandState.tasksActive)} актив.`;
-                return '';
-            case 'leads':
-                if (_commandState.hotLeads > 0) return `${_formatSignalCount(_commandState.hotLeads)} гарячих`;
-                if (_commandState.newLeads > 0) return `${_formatSignalCount(_commandState.newLeads)} нових`;
-                return '';
-            case 'chat': {
-                const state = typeof ChatState !== 'undefined' && ChatState ? ChatState : {};
-                const direct = Number(state.directUnread || 0);
-                const groups = Number(state.groupUnread || 0);
-                const parts = [];
-                if (direct > 0) parts.push(`${_formatSignalCount(direct)} особ.`);
-                if (groups > 0) parts.push(`${_formatSignalCount(groups)} у групах`);
-                return parts.join(' · ');
-            }
-            case 'omni':
-                return _commandState.alertsCritical > 0 ? 'є ризики' : '';
-            default:
-                return '';
+    // The number beside a menu row; its words stay in the tooltip and for screen readers.
+    function _navStatusFor(statusKey) {
+        const { tasksOverdue, tasksActive, hotLeads, newLeads, alertsCritical } = _commandState;
+        if (statusKey === 'tasks') {
+            if (tasksOverdue > 0) return { text: _formatSignalCount(tasksOverdue), label: `Прострочені задачі: ${tasksOverdue}`, tone: 'critical' };
+            if (tasksActive > 0) return { text: _formatSignalCount(tasksActive), label: `Активні задачі: ${tasksActive}`, tone: 'neutral' };
         }
+        if (statusKey === 'leads') {
+            if (hotLeads > 0) return { text: _formatSignalCount(hotLeads), label: `Гарячі ліди: ${hotLeads}`, tone: 'critical' };
+            if (newLeads > 0) return { text: _formatSignalCount(newLeads), label: `Нові ліди: ${newLeads}`, tone: 'neutral' };
+        }
+        if (statusKey === 'omni' && alertsCritical > 0) {
+            return { text: '!', label: 'Є ризики', tone: 'critical' };
+        }
+        return null;
     }
 
-    function _navStatusToneFor(item) {
-        switch (item?.statusKey) {
-            case 'tasks':
-                if (_commandState.tasksOverdue > 0) return 'critical';
-                if (_commandState.tasksActive > 0) return 'neutral';
-                return '';
-            case 'leads':
-                if (_commandState.hotLeads > 0) return 'warning';
-                if (_commandState.newLeads > 0) return 'neutral';
-                return '';
-            case 'chat': {
-                const state = typeof ChatState !== 'undefined' && ChatState ? ChatState : {};
-                if (Number(state.directUnread || 0) > 0) return 'warning';
-                return Number(state.groupUnread || 0) > 0 ? 'neutral' : '';
-            }
-            case 'omni':
-                return _commandState.alertsCritical > 0 ? 'critical' : '';
-            default:
-                return '';
+    function _paintNavStatus(el) {
+        const status = _navStatusFor(el.dataset.sidebarStatusKey);
+        el.hidden = !status;
+        el.textContent = status?.text || '';
+        el.classList.toggle('is-red', status?.tone === 'critical');
+        if (status) {
+            el.dataset.sidebarStatusTone = status.tone;
+            el.setAttribute('aria-label', status.label);
+            el.title = status.label;
+        } else {
+            ['data-sidebar-status-tone', 'aria-label', 'title'].forEach(name => el.removeAttribute(name));
         }
     }
 
     function _syncNavStatusLabels() {
-        document.querySelectorAll('[data-sidebar-status-key]').forEach((el) => {
-            const key = el.dataset.sidebarStatusKey;
-            const text = _navStatusFor({ statusKey: key });
-            const tone = text ? _navStatusToneFor({ statusKey: key }) : '';
-            el.textContent = text;
-            el.hidden = !text;
-            if (tone) el.dataset.sidebarStatusTone = tone;
-            else el.removeAttribute('data-sidebar-status-tone');
-        });
+        document.querySelectorAll('[data-sidebar-status-key]').forEach(_paintNavStatus);
+        _syncGroupSignals();
     }
-
-    const GROUP_SIGNAL_SOURCES = {};
-
-    const SIGNAL_RANK = { idle: 0, live: 1, hot: 2, critical: 3 };
 
     function _formatSignalCount(value) {
         const count = Number(value || 0);
@@ -2272,7 +2327,6 @@ const Sidebar = (() => {
         const map = Object.fromEntries(parts.map(part => [part.type, part.value]));
         return `${map.year}-${map.month}-${map.day}`;
     }
-
 
     function _sidebarDateKey(value) {
         if (!value) return _sidebarKyivToday();
@@ -2674,23 +2728,6 @@ const Sidebar = (() => {
         return `${map.year}-${map.month}-${map.day}`;
     }
 
-    function _sidebarTaskWorkloadDate(task = {}) {
-        return _sidebarTaskDateOnly(
-            task.scheduledStartAt ||
-            task.scheduled_start_at ||
-            task.schedule?.startAt ||
-            task.date ||
-            task.deadline ||
-            task.remindAt ||
-            task.remind_at
-        );
-    }
-
-    function _isSidebarTaskTodayOrUndated(task = {}, today = _sidebarKyivToday()) {
-        const date = _sidebarTaskWorkloadDate(task);
-        return !date || date === today;
-    }
-
     function _isSidebarTaskOpen(task = {}) {
         return !['done', 'cancelled', 'archived'].includes(String(task.status || 'todo').toLowerCase());
     }
@@ -2728,34 +2765,12 @@ const Sidebar = (() => {
         };
     }
 
+    // A closed group shows a dot when one of its rows has a red counter.
     function _syncGroupSignals() {
-        const sidebar = document.getElementById('sidebarNav');
-        if (!sidebar) return;
-        Object.entries(GROUP_SIGNAL_SOURCES).forEach(([groupKey, ids]) => {
-            let total = 0;
-            let topSeverity = 'idle';
-            ids.forEach((id) => {
-                const el = document.getElementById(id);
-                if (!el || el.hidden) return;
-                const count = Number(el.dataset.sidebarCount || 0);
-                if (Number.isFinite(count) && count > 0) total += count;
-                const severity = el.dataset.sidebarSeverity || 'idle';
-                if ((SIGNAL_RANK[severity] || 0) > (SIGNAL_RANK[topSeverity] || 0)) topSeverity = severity;
-            });
-            const group = sidebar.querySelector(`.sidebar-group[data-group-key="${groupKey}"]`);
-            const header = group?.querySelector('.sidebar-group-header');
-            const signal = group?.querySelector('.sidebar-group-signal');
-            if (!group || !header || !signal) return;
-            const hasSignal = total > 0;
-            signal.textContent = _formatSignalCount(total);
-            signal.classList.toggle('is-visible', hasSignal);
-            signal.setAttribute('aria-hidden', hasSignal ? 'false' : 'true');
-            signal.classList.toggle('is-critical', topSeverity === 'critical');
-            signal.classList.toggle('is-hot', topSeverity === 'hot');
-            group.classList.toggle('has-signal', hasSignal);
-            header.classList.toggle('has-signal', hasSignal);
-            header.classList.toggle('signal-critical', topSeverity === 'critical');
-            header.classList.toggle('signal-hot', topSeverity === 'hot');
+        document.querySelectorAll('#sidebarNav .sbn-group').forEach(group => {
+            const urgent = [...group.querySelectorAll('.sbn-badge.is-red')]
+                .some(badge => !badge.hidden && badge.style.display !== 'none' && badge.textContent);
+            group.querySelector('.sbn-group-signal')?.classList.toggle('is-on', urgent);
         });
     }
 
@@ -2784,295 +2799,6 @@ const Sidebar = (() => {
             default:
                 return safeCount > 0 ? 'info' : 'neutral';
         }
-    }
-
-    function _queueActiveIndicatorUpdate() {
-        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(_updateActiveIndicator);
-        else setTimeout(_updateActiveIndicator, 0);
-    }
-
-    // ═══ COLLAPSED UTILITY RAIL PREVIEWS ═══
-    function _isUtilityRailInteractionEnabled() {
-        const sidebar = document.getElementById('sidebarNav');
-        return Boolean(sidebar?.classList.contains('collapsed') && window.innerWidth > 768);
-    }
-
-    function _ensureRailFloat() {
-        let panel = document.getElementById('sidebarRailFloat');
-        if (!panel) {
-            panel = document.createElement('div');
-            panel.id = 'sidebarRailFloat';
-            panel.className = 'sidebar-rail-float';
-            panel.hidden = true;
-            document.body.appendChild(panel);
-        }
-        if (panel.dataset.sidebarRailFloatBound !== 'true') {
-            panel.dataset.sidebarRailFloatBound = 'true';
-            panel.addEventListener('pointerenter', _cancelRailFloatClose);
-            panel.addEventListener('pointerleave', (event) => {
-                if (_state.railActiveAnchor?.contains(event.relatedTarget)) return;
-                if (_state.railPinned) return;
-                _scheduleRailFloatClose(120);
-            });
-            panel.addEventListener('focusout', () => {
-                setTimeout(() => {
-                    if (_state.railPinned) return;
-                    if (panel.contains(document.activeElement)) return;
-                    if (_state.railActiveAnchor?.contains(document.activeElement)) return;
-                    _closeRailFloat();
-                }, 0);
-            });
-            panel.addEventListener('keydown', (event) => {
-                if (event.key === 'Escape') {
-                    event.preventDefault();
-                    const anchor = _state.railActiveAnchor;
-                    _closeRailFloat();
-                    anchor?.focus?.({ preventScroll: true });
-                }
-            });
-            panel.addEventListener('click', (event) => {
-                if (event.target.closest('a[href]')) _closeRailFloat();
-            });
-        }
-        return panel;
-    }
-
-    function _positionRailFloat(anchor, panel) {
-        if (!anchor || !panel) return;
-        const rect = anchor.getBoundingClientRect();
-        const sidebarRect = document.getElementById('sidebarNav')?.getBoundingClientRect();
-        const gap = 10;
-        panel.style.left = '0px';
-        panel.style.top = '0px';
-        const panelRect = panel.getBoundingClientRect();
-        const maxLeft = Math.max(12, window.innerWidth - panelRect.width - 12);
-        const preferredLeft = Math.max(rect.right + gap, (sidebarRect?.right || 0) + 8);
-        const left = Math.min(maxLeft, preferredLeft);
-        const maxTop = Math.max(12, window.innerHeight - panelRect.height - 12);
-        const top = Math.min(maxTop, Math.max(12, rect.top + (rect.height / 2) - (panelRect.height / 2)));
-        panel.style.left = `${left}px`;
-        panel.style.top = `${top}px`;
-    }
-
-    function _renderRailPreviewPanel(anchor) {
-        const title = anchor.dataset.sidebarRailTitle || anchor.getAttribute('aria-label') || 'CRM';
-        const meta = anchor.dataset.sidebarRailMeta || '';
-        const cue = anchor.dataset.sidebarRailCue || '';
-        const kind = anchor.dataset.sidebarRailKind === 'favorite' ? 'Обране' : 'Маршрут';
-        return `
-            <div class="sidebar-rail-preview-head">
-                <span>${_escHtml(kind)}</span>
-                <strong>${_escHtml(title)}</strong>
-            </div>
-            ${meta ? `<p>${_escHtml(meta)}</p>` : ''}
-            ${cue ? `<div class="sidebar-rail-preview-cue">${_escHtml(cue)}</div>` : ''}`;
-    }
-
-    function _renderRailFlyoutPanel(currentPath, currentHash) {
-        const user = _getCurrentSidebarUser();
-        const role = _getSidebarActiveRole(user);
-        const { primary, favorites, groups } = _buildUtilityRailModel(role, currentPath, currentHash);
-        const usedCount = primary.length + favorites.length;
-        const sections = groups.map(group => {
-            const links = group.children.map(item => {
-                const isActive = _isSidebarItemActive(item, currentPath, currentHash);
-                const onclickAttr = item.action
-                    ? ` onclick="event.preventDefault();if(typeof ${item.action}==='function')${item.action}();"`
-                    : '';
-                const badgeType = _badgeTypeFor(item);
-                const itemHref = _sidebarNavigationHrefForBusinessItem(item, user);
-                return `<a href="${_escAttr(itemHref)}" class="sidebar-rail-flyout-link${isActive ? ' active' : ''}" role="menuitem"${isActive ? ' aria-current="page"' : ''}${onclickAttr}>
-                    ${_renderIcon(item.icon, 'sidebar-rail-flyout-icon')}
-                    <span class="sidebar-rail-flyout-copy">
-                        <span>${_escHtml(item.label)}</span>
-                        <small>${_escHtml(_railMetaForItem(item))}</small>
-                    </span>
-                    ${badgeType ? `${_badgeMarkup(badgeType, 'sidebar-mini-badge sidebar-rail-flyout-badge')}` : ''}
-                </a>`;
-            }).join('');
-            return `<section class="sidebar-rail-flyout-section${group.active ? ' has-active' : ''}" role="presentation">
-                <div class="sidebar-rail-flyout-section-head">
-                    ${_renderIcon(group.icon, 'sidebar-rail-flyout-group-icon')}
-                    <span>${_escHtml(group.label)}</span>
-                </div>
-                <div class="sidebar-rail-flyout-links">${links}</div>
-            </section>`;
-        }).join('');
-        return `
-            <div class="sidebar-rail-flyout-head">
-                <span>Контекстні розділи</span>
-                <strong>CRM command rail</strong>
-                <small>${_escHtml(`${usedCount} закріплено у rail, інші доступні тут`)}</small>
-            </div>
-            <div class="sidebar-rail-flyout-body" role="menu" aria-label="Контекстні розділи CRM">
-                ${sections || '<div class="sidebar-rail-flyout-empty">Для цієї ролі немає додаткових розділів.</div>'}
-            </div>`;
-    }
-
-    function _setRailActiveAnchor(anchor) {
-        if (_state.railActiveAnchor && _state.railActiveAnchor !== anchor && _state.railActiveAnchor.matches?.('[data-sidebar-rail-flyout]')) {
-            _state.railActiveAnchor.setAttribute('aria-expanded', 'false');
-        }
-        _state.railActiveAnchor = anchor;
-    }
-
-    function _showRailPreview(anchor) {
-        if (!_isUtilityRailInteractionEnabled() || !anchor) return;
-        _cancelRailFloatClose();
-        const panel = _ensureRailFloat();
-        panel.className = 'sidebar-rail-float sidebar-rail-preview';
-        panel.dataset.mode = 'preview';
-        panel.innerHTML = _renderRailPreviewPanel(anchor);
-        panel.hidden = false;
-        panel.style.visibility = 'hidden';
-        _state.railPinned = false;
-        _setRailActiveAnchor(anchor);
-        _positionRailFloat(anchor, panel);
-        panel.style.visibility = '';
-    }
-
-    function _showRailFlyout(anchor, focusFirst = false, options = {}) {
-        if (!_isUtilityRailInteractionEnabled() || !anchor) return;
-        _cancelRailFloatClose();
-        const currentPath = window.location.pathname.replace(/\.html$/, '').replace(/\/$/, '') || '/';
-        const currentHash = location.hash.replace('#', '');
-        const panel = _ensureRailFloat();
-        panel.className = 'sidebar-rail-float sidebar-rail-flyout';
-        panel.dataset.mode = 'flyout';
-        panel.innerHTML = _renderRailFlyoutPanel(currentPath, currentHash);
-        panel.hidden = false;
-        panel.style.visibility = 'hidden';
-        anchor.setAttribute('aria-expanded', 'true');
-        _state.railPinned = options.pinned === true;
-        _setRailActiveAnchor(anchor);
-        _positionRailFloat(anchor, panel);
-        panel.style.visibility = '';
-        if (focusFirst) {
-            setTimeout(() => panel.querySelector('a, button')?.focus?.({ preventScroll: true }), 0);
-        }
-        _syncNavStatusLabels();
-    }
-
-    function _closeRailFloat() {
-        _cancelRailFloatClose();
-        const panel = document.getElementById('sidebarRailFloat');
-        if (panel) {
-            panel.hidden = true;
-            panel.removeAttribute('data-mode');
-        }
-        if (_state.railActiveAnchor?.matches?.('[data-sidebar-rail-flyout]')) {
-            _state.railActiveAnchor.setAttribute('aria-expanded', 'false');
-        }
-        _state.railActiveAnchor = null;
-        _state.railPinned = false;
-    }
-
-    function _scheduleRailFloatClose(delay = 90) {
-        _cancelRailFloatClose();
-        _state.railCloseTimer = setTimeout(_closeRailFloat, delay);
-    }
-
-    function _cancelRailFloatClose() {
-        if (_state.railCloseTimer) {
-            clearTimeout(_state.railCloseTimer);
-            _state.railCloseTimer = null;
-        }
-    }
-
-    function _handleRailFloatDocumentScroll(event) {
-        const panel = document.getElementById('sidebarRailFloat');
-        if (!panel || panel.hidden) return;
-        const target = event.target;
-        if (panel.contains(target)) return;
-        if (_state.railActiveAnchor?.contains?.(target)) return;
-        const sidebar = document.getElementById('sidebarNav');
-        if (sidebar?.contains?.(target)) return;
-        _closeRailFloat();
-    }
-
-    function _initCollapsedRailInteractions(sidebar) {
-        if (!sidebar || sidebar.dataset.sidebarRailBound === 'true') return;
-        sidebar.dataset.sidebarRailBound = 'true';
-
-        sidebar.addEventListener('pointerover', (event) => {
-            const flyout = event.target.closest('[data-sidebar-rail-flyout]');
-            const item = event.target.closest('[data-sidebar-rail-item]');
-            const anchor = flyout || item;
-            if (!anchor || !sidebar.contains(anchor)) return;
-            if (flyout) _showRailFlyout(flyout);
-            else _showRailPreview(item);
-        });
-
-        sidebar.addEventListener('pointerout', (event) => {
-            const anchor = event.target.closest('[data-sidebar-rail-flyout], [data-sidebar-rail-item]');
-            if (!anchor || !sidebar.contains(anchor) || anchor.contains(event.relatedTarget)) return;
-            const panel = document.getElementById('sidebarRailFloat');
-            if (panel?.contains(event.relatedTarget)) return;
-            if (_state.railPinned) return;
-            _scheduleRailFloatClose(panel?.dataset.mode === 'flyout' ? 140 : 70);
-        });
-
-        sidebar.addEventListener('focusin', (event) => {
-            const flyout = event.target.closest('[data-sidebar-rail-flyout]');
-            const item = event.target.closest('[data-sidebar-rail-item]');
-            const anchor = flyout || item;
-            if (!anchor || !sidebar.contains(anchor)) return;
-            if (flyout) _showRailFlyout(flyout);
-            else _showRailPreview(item);
-        });
-
-        sidebar.addEventListener('focusout', () => {
-            setTimeout(() => {
-                if (_state.railPinned) return;
-                const panel = document.getElementById('sidebarRailFloat');
-                if (panel?.contains(document.activeElement)) return;
-                if (sidebar.contains(document.activeElement)) return;
-                _closeRailFloat();
-            }, 0);
-        });
-
-        sidebar.addEventListener('click', (event) => {
-            const flyout = event.target.closest('[data-sidebar-rail-flyout]');
-            if (flyout && sidebar.contains(flyout)) {
-                event.preventDefault();
-                event.stopPropagation();
-                const panel = document.getElementById('sidebarRailFloat');
-                if (panel && !panel.hidden && panel.dataset.mode === 'flyout' && _state.railActiveAnchor === flyout && _state.railPinned) {
-                    _closeRailFloat();
-                } else {
-                    _showRailFlyout(flyout, false, { pinned: true });
-                }
-                return;
-            }
-            if (event.target.closest('[data-sidebar-rail-item]')) _scheduleRailFloatClose(0);
-        });
-
-        sidebar.addEventListener('keydown', (event) => {
-            const flyout = event.target.closest('[data-sidebar-rail-flyout]');
-            if (event.key === 'Escape') {
-                _closeRailFloat();
-                return;
-            }
-            if (!flyout || !sidebar.contains(flyout)) return;
-            if (event.key === 'Enter' || event.key === ' ' || event.key === 'ArrowRight') {
-                event.preventDefault();
-                _showRailFlyout(flyout, true);
-            }
-        });
-
-        document.addEventListener('click', (event) => {
-            const panel = document.getElementById('sidebarRailFloat');
-            if (!panel || panel.hidden) return;
-            if (panel.contains(event.target)) return;
-            if (_state.railActiveAnchor?.contains(event.target)) return;
-            _closeRailFloat();
-        }, true);
-
-        document.addEventListener('keydown', (event) => {
-            if (event.key === 'Escape') _closeRailFloat();
-        });
-        window.addEventListener('resize', _closeRailFloat);
-        window.addEventListener('scroll', _handleRailFloatDocumentScroll, true);
     }
 
     // ═══ LIVE BADGES ═══
@@ -3137,16 +2863,6 @@ const Sidebar = (() => {
         });
     }
 
-    // ═══ AURORA SHELL ═══
-    function _ensureAuroraLayer() {
-        const sidebar = document.getElementById('sidebarNav');
-        if (!sidebar || sidebar.querySelector('.sidebar-aurora')) return;
-        const aurora = document.createElement('div');
-        aurora.className = 'sidebar-aurora';
-        aurora.innerHTML = '<div class="sidebar-aurora-blob-1"></div><div class="sidebar-aurora-blob-2"></div>';
-        sidebar.insertBefore(aurora, sidebar.firstChild);
-    }
-
     function _sidebarRoleLabel(role) {
         const labels = {
             creator: 'Creator',
@@ -3199,176 +2915,66 @@ const Sidebar = (() => {
         return key || 'crm';
     }
 
-    function _sidebarRoleBadgeText(user) {
-        const raw = _getSidebarPrimaryRole(user) || 'crm';
-        const label = _sidebarRoleLabel(raw);
-        return label || _sidebarRoleBadgeKey(user).replace(/_/g, ' ');
-    }
-
     function _ensureCommandDeck(extraMenu, scopeKey) {
         const sidebar = document.getElementById('sidebarNav');
-        if (!sidebar) return;
-        sidebar.querySelector('.sidebar-pills')?.remove();
-        sidebar.querySelector('.sidebar-dashboard-jump-wrap')?.remove();
-
-        const links = sidebar.querySelector('.sidebar-links');
+        const links = sidebar?.querySelector('.sidebar-links');
         if (!links) return;
-
         let deck = document.getElementById('sidebarCommandDeck');
-        const currencySignalEnabled = _isSidebarCurrencySignalEnabled();
         if (!deck) {
             deck = document.createElement('div');
             deck.id = 'sidebarCommandDeck';
             deck.className = 'sidebar-command-deck';
-            deck.innerHTML = `
-                <span class="sidebar-command-kicker">Помічник · операційний стан</span>
-                <div class="sidebar-identity-card" id="sidebarIdentityCard" aria-label="Відкрити профіль">
-                    <span class="sidebar-identity-title-row">
-                        <span class="sidebar-identity-title-line">
-                            <span class="sidebar-identity-name" id="sidebarIdentityName">Event Genix</span>
-                        </span>
-                        <span class="sidebar-identity-role" id="sidebarIdentityRole">CRM</span>
-                    </span>
-                    <span class="sidebar-identity-portrait">
-                        <span class="sidebar-identity-avatar" id="sidebarIdentityAvatar">?</span>
-                        <span class="sidebar-identity-aux" id="sidebarIdentityAux" data-sidebar-stop-profile="true" aria-label="Час і дата">
-                            <span class="sidebar-identity-aux-item" data-sidebar-meta="time" data-sidebar-static="true" aria-label="Поточний час">
-                                <span class="sidebar-identity-aux-k">Час</span>
-                                <span class="sidebar-identity-aux-v" id="sidebarIdentityTime">--:--</span>
-                            </span>
-                            <span class="sidebar-identity-aux-item" data-sidebar-meta="date" data-sidebar-static="true" aria-label="Сьогоднішній день">
-                                <span class="sidebar-identity-aux-k">День</span>
-                                <span class="sidebar-identity-aux-v" id="sidebarIdentityDate">--.--</span>
-                            </span>
-                        </span>
-                    </span>
-                    <span class="sidebar-identity-main">
-                        <span class="sidebar-identity-summary" id="sidebarIdentitySummary">Операційний стан завантажується...</span>
-                        <span class="sidebar-identity-meta" id="sidebarIdentityMeta" data-sidebar-stop-profile="true"${currencySignalEnabled ? '' : ' hidden'}>
-                            <button type="button" class="sidebar-identity-meta-item" id="sidebarCurrencyButton" data-sidebar-meta="currency" data-sidebar-stop-profile="true" data-state="loading" aria-haspopup="dialog" aria-expanded="false" aria-controls="sidebarIdentityDetailPanel" aria-busy="true" aria-label="Курс валюти завантажується">
-                                <span class="sidebar-identity-meta-k" id="sidebarIdentityCurrencyCode" aria-hidden="true">${_escHtml(_getSidebarCurrencyCode())}</span>
-                                <span class="sidebar-identity-meta-v" id="sidebarIdentityCurrency" aria-hidden="true"></span>
-                            </button>
-                        </span>
-                    </span>
-                    <span class="sidebar-business-context" id="sidebarBusinessContextHost" data-sidebar-stop-profile="true"></span>
-                    <span class="sidebar-identity-chevron" aria-hidden="true">›</span>
-                </div>
-
-                <div class="sidebar-focus-deck" id="sidebarFocusDeck" aria-label="Операційний фокус">
-                    <a href="${_escAttr(_taskEntryHref('/tasks?view=my'))}" class="focus-chip focus-chip--tasks" id="focusChipTasks" data-metric-kind="tasks" aria-label="Мої задачі">
-                        <span class="focus-chip-icon">${_renderStatusIcon('tasks')}</span>
-                        <span class="focus-chip-task-split" aria-hidden="true">
-                            <span class="focus-chip-task-part focus-chip-task-part--done">
-                                <span class="focus-chip-task-mark">✓</span>
-                                <span class="focus-chip-task-number" id="focusChipTasksDoneValue">0</span>
-                            </span>
-                            <span class="focus-chip-task-divider"></span>
-                            <span class="focus-chip-task-part focus-chip-task-part--remaining">
-                                <span class="focus-chip-task-mark">!</span>
-                                <span class="focus-chip-value focus-chip-task-number" id="focusChipTasksValue">0</span>
-                            </span>
-                        </span>
-                        <span class="focus-chip-label">Задачі</span>
-                        <span class="focus-chip-meta" id="focusChipTasksMeta">спокійно</span>
-                    </a>
-                    <button type="button" class="focus-chip focus-chip--alerts" id="focusChipAlerts" data-metric-kind="alerts" aria-label="Алерти">
-                        <span class="focus-chip-icon">${_renderStatusIcon('alerts')}</span>
-                        <span class="focus-chip-value" id="focusChipAlertsValue">0</span>
-                        <span class="focus-chip-label">Алерти</span>
-                        <span class="focus-chip-meta" id="focusChipAlertsMeta">спокійно</span>
-                    </button>
-                    <a href="/sales-funnel" class="focus-chip focus-chip--funnel" id="focusChipFunnel" data-metric-kind="leads" aria-label="Ліди">
-                        <span class="focus-chip-icon">${_renderStatusIcon('funnel')}</span>
-                        <span class="focus-chip-value" id="focusChipFunnelValue">0</span>
-                        <span class="focus-chip-label" id="focusChipFunnelLabel">Ліди</span>
-                        <span class="focus-chip-meta" id="focusChipFunnelMeta">без нових</span>
-                    </a>
-                </div>`;
-        }
-        if (deck.parentElement !== sidebar) {
+            deck.innerHTML = `<div class="sbn-business" id="sidebarBusinessContextHost" hidden></div>
+<button type="button" class="sbn-search" id="sidebarSearchButton" aria-keyshortcuts="Control+K">${_glyph('search')}<span class="sbn-search-label">Пошук</span><kbd class="sbn-kbd" aria-hidden="true">Ctrl K</kbd></button>
+<button type="button" class="sbn-profile" id="sidebarIdentityCard" aria-haspopup="menu" aria-expanded="false" aria-controls="sidebarProfileMenu"><span class="sbn-avatar" id="sidebarIdentityAvatar">?</span><span class="sbn-profile-copy"><span class="sbn-profile-name" id="sidebarIdentityName"></span><span class="sbn-profile-role" id="sidebarIdentityRole"></span></span>${_glyph('chevron', 'sbn-icon sbn-chevron')}</button>
+<div class="sbn-counters" id="sidebarFocusDeck" role="group" aria-label="Лічильники">
+  <a class="sbn-counter" id="focusChipTasks" href="${_escAttr(_taskEntryHref('/tasks?view=my'))}" data-metric-kind="tasks"><span class="sbn-counter-value" id="focusChipTasksValue">–</span><span class="sbn-counter-label">задачі</span></a>
+  <a class="sbn-counter" id="focusChipOverdue" href="${_escAttr(_taskEntryHref('/tasks?view=my&overdue_work=1'))}" data-metric-kind="overdue"><span class="sbn-counter-value" id="focusChipOverdueValue">–</span><span class="sbn-counter-label">прострочені</span></a>
+  <button type="button" class="sbn-counter" id="focusChipAlerts" data-metric-kind="alerts"><span class="sbn-counter-value" id="focusChipAlertsValue">–</span><span class="sbn-counter-label">алерти</span></button>
+  <a class="sbn-counter" id="focusChipFunnel" href="/sales-funnel" data-metric-kind="leads" hidden><span class="sbn-counter-value" id="focusChipFunnelValue">–</span><span class="sbn-counter-label" id="focusChipFunnelLabel">ліди</span></a>
+</div>`;
             sidebar.insertBefore(deck, links);
+            deck.querySelector('#sidebarSearchButton').addEventListener('click', () => {
+                if (typeof openGlobalHeaderSearch === 'function') openGlobalHeaderSearch();
+            });
+            deck.querySelector('#sidebarIdentityCard').addEventListener('click', event => _toggleProfileMenu(event.currentTarget));
+            deck.querySelector('#focusChipAlerts').addEventListener('click', openAlerts);
         }
+        deck.querySelector('#sidebarSearchButton').hidden = typeof openGlobalHeaderSearch !== 'function';
 
-        const savedUser = _getCurrentSidebarUser();
-        const role = _getSidebarActiveRole(savedUser);
-        const { items: selectedExtraItems, selectable: selectableExtraItems, selectedHrefs: selectedExtraHrefs }
-            = extraMenu || _getExtraMenuModel(role);
-        const timelineExtraItem = selectableExtraItems.find(item => _isSidebarTimelineItem(item)) || null;
-        const extraItems = selectedExtraItems.filter(item => !_isSidebarTimelineItem(item));
-        const editableExtraItems = selectableExtraItems.filter(item => !_isSidebarTimelineItem(item) && !item.educationWorkspace);
-        const extraEditorOpen = _isExtraMenuEditorOpen();
-        const extraCollapsed = _isExtraMenuCollapsed();
-        const extraListHidden = extraEditorOpen || extraCollapsed;
-        const currentPath = window.location.pathname.replace(/\.html$/, '').replace(/\/$/, '') || '/';
-        const currentHash = location.hash.replace('#', '');
-        let extras = document.getElementById('sidebarDesignExtras');
-        if (!extras) {
-            extras = document.createElement('div');
-            extras.id = 'sidebarDesignExtras';
+        let favorites = document.getElementById('sidebarDesignExtras');
+        if (!favorites) {
+            favorites = document.createElement('section');
+            favorites.id = 'sidebarDesignExtras';
+            favorites.className = 'sbn-favorites';
+            sidebar.insertBefore(favorites, links);
         }
-        extras.className = `sidebar-design-extras${extraEditorOpen ? ' is-editing' : ''}${extraCollapsed && !extraEditorOpen ? ' is-collapsed' : ''}`;
-        renderSidebarMarkup(extras, `
-                <div class="sidebar-design-extras-head-row">
-                <button type="button" class="sidebar-design-extras-head" data-sidebar-extra-toggle-section aria-expanded="${extraListHidden ? 'false' : 'true'}">
-                    <span class="sidebar-design-extras-dot" aria-hidden="true"></span>
-                    <span class="sidebar-design-extras-copy">
-                        <span class="sidebar-design-extras-title">Обране</span>
-                    </span>
-                    <span class="sidebar-design-extras-chevron" aria-hidden="true">${extraListHidden ? '⌄' : '⌃'}</span>
-                </button>
-                    <button type="button" class="sidebar-design-extras-manage" data-sidebar-extra-toggle-editor aria-expanded="${extraEditorOpen ? 'true' : 'false'}" aria-label="${extraEditorOpen ? 'Завершити редагування обраного' : 'Редагувати обране'}" title="${extraEditorOpen ? 'Готово' : 'Редагувати обране'}">
-                        <span class="sidebar-design-extras-gear" aria-hidden="true">⚙</span>
-                        <span class="sidebar-design-extras-manage-text">${extraEditorOpen ? 'Готово' : 'Редагувати'}</span>
-                    </button>
-                </div>
-                <div class="sidebar-design-extra-list"${extraListHidden ? ' hidden' : ''}>
-                    ${timelineExtraItem ? `<div class="sidebar-design-timeline-slot">${_renderExtraMenuLink(timelineExtraItem, currentPath, currentHash)}</div>` : ''}
-                    ${timelineExtraItem || extraItems.length ? extraItems.map(item => _renderExtraMenuLink(item, currentPath, currentHash, { editMode: extraEditorOpen })).join('') : '<div class="sidebar-design-extra-empty">Нічого не вибрано. Натисни шестерню і постав галочки.</div>'}
-                </div>
-                ${extraEditorOpen ? _renderExtraMenuEditor(editableExtraItems, selectedExtraHrefs) : ''}`, scopeKey);
-        if (extras.parentElement !== sidebar) sidebar.insertBefore(extras, links);
+        const html = _favoritesSectionMarkup(extraMenu);
+        favorites.hidden = !html;
+        renderSidebarMarkup(favorites, html, scopeKey);
+        _bindFavorites(favorites);
 
-        _syncSidebarSectionOrder(sidebar, links);
-        _bindExtraMenuEditor(extras);
         _syncSidebarTimelineLauncherState();
-
-        const alertsChip = document.getElementById('focusChipAlerts');
-        if (alertsChip && alertsChip.dataset.alertsBound !== 'true') {
-            alertsChip.dataset.alertsBound = 'true';
-            alertsChip.addEventListener('click', openAlerts);
-        }
-
         _hydrateCommandDeckUser();
-        _ensureSidebarIdentityMeta();
         _syncFocusDeckAccess();
-        _updateSidebarCommandDeck();
     }
 
     function _hydrateCommandDeckUser() {
         const user = _getCurrentSidebarUser();
-        const avatarEl = document.getElementById('sidebarIdentityAvatar');
-        const nameEl = document.getElementById('sidebarIdentityName');
-        const roleEl = document.getElementById('sidebarIdentityRole');
-        const cardEl = document.getElementById('sidebarIdentityCard');
-        const ready = Boolean(user && cardEl?.isConnected && avatarEl && nameEl);
-        if (!ready) {
-            document.getElementById('sidebarNav')?.classList.remove('has-command-identity');
-            return;
-        }
+        const card = document.getElementById('sidebarIdentityCard');
+        const sidebar = document.getElementById('sidebarNav');
+        sidebar?.classList.toggle('has-command-identity', Boolean(user && card));
+        if (!user || !card) return;
         const roleKey = _sidebarRoleBadgeKey(user);
-        _paintUserAvatar(avatarEl, user);
-        if (nameEl) nameEl.textContent = user.name || user.username || 'Event Genix';
-        if (roleEl) {
-            roleEl.textContent = _sidebarRoleBadgeText(user);
-            roleEl.dataset.role = roleKey;
-            roleEl.setAttribute('aria-label', _sidebarRoleLine(user));
-            roleEl.title = _sidebarRoleLine(user);
-        }
-        if (cardEl) cardEl.dataset.role = roleKey;
+        const roleEl = document.getElementById('sidebarIdentityRole');
+        const name = user.name || user.username || 'Event Genix';
+        _paintUserAvatar(document.getElementById('sidebarIdentityAvatar'), user);
+        document.getElementById('sidebarIdentityName').textContent = name;
+        roleEl.textContent = _sidebarRoleLine(user);
+        roleEl.dataset.role = roleKey;
+        card.dataset.role = roleKey;
+        card.setAttribute('aria-label', `${name}, ${_sidebarRoleLine(user)}. Меню профілю`);
         _syncSidebarBusinessSwitcher(user);
-        _bindProfileEntry(cardEl);
-        document.getElementById('sidebarNav')?.classList.add('has-command-identity');
     }
 
     function _cleanSidebarBusinessLabel(value) {
@@ -3429,15 +3035,13 @@ const Sidebar = (() => {
         };
         const current = scope.activeContext || businessState?.activeBusinessId || api.current(user);
         const currentContext = options.find(ctx => ctx.key === current) || options[0];
-        const sidebar = document.getElementById('sidebarNav');
-        const compactBusinessLabel = sidebar?.classList.contains('collapsed');
-        const businessLabelFor = (ctx) => _sidebarBusinessDisplayLabel(ctx, { compact: compactBusinessLabel });
+        const businessLabelFor = (ctx) => _sidebarBusinessDisplayLabel(ctx, { compact: false });
         const businessFullLabelFor = (ctx) => _sidebarBusinessFullLabel(ctx) || businessLabelFor(ctx);
         host.dataset.activeBusiness = currentContext.key || current;
         if (options.length <= 1) {
             _state.businessSettingsOpen = false;
-            host.innerHTML = `
-                <span class="sidebar-business-chip" title="${_escAttr(businessFullLabelFor(currentContext))}" aria-label="${_escAttr(businessFullLabelFor(currentContext))}">${_escAttr(businessLabelFor(currentContext))}</span>`;
+            host.classList.remove('has-menu');
+            host.innerHTML = `${_glyph('building')}<span class="sbn-business-name" title="${_escAttr(businessFullLabelFor(currentContext))}">${_escHtml(businessFullLabelFor(currentContext))}</span>`;
             return;
         }
         const tabPinned = Boolean(api.isTabPinned?.(user));
@@ -3458,46 +3062,33 @@ const Sidebar = (() => {
             multi: 'Кілька',
             all: 'Усі'
         };
-        if (!aggregateAllowed) _state.businessSettingsOpen = false;
+        const hasSettings = showTabPin || aggregateAllowed;
+        if (!hasSettings) _state.businessSettingsOpen = false;
         const settingsOpen = Boolean(_state.businessSettingsOpen);
-        const scopeSummary = activeMode === 'all'
-            ? 'Усі бізнеси'
-            : (activeMode === 'multi' ? `${selectedContexts.length} бізнеси` : 'Один бізнес');
-        const readOnlyNote = scope.readOnly
-            ? '<span class="sidebar-business-readonly-note">Огляд без змін</span>'
-            : '';
+        const disabled = _state.businessSwitching ? ' disabled' : '';
         const modeControls = aggregateAllowed ? `
-            <span class="sidebar-business-scope" role="group" aria-label="Режим бізнес-огляду" data-sidebar-business-scope="true">
-                ${['single', 'multi', 'all'].map(mode => `<button type="button" class="sidebar-business-scope-btn${mode === activeMode ? ' active' : ''}" data-business-scope-mode="${mode}" aria-pressed="${mode === activeMode ? 'true' : 'false'}"${_state.businessSwitching ? ' disabled' : ''}>${scopeLabels[mode]}</button>`).join('')}
-            </span>
-            ${readOnlyNote}
-            ${activeMode === 'multi' ? `<span class="sidebar-business-multi" role="group" aria-label="Вибрані бізнеси">
-                ${options.map(ctx => `<label class="sidebar-business-multi-option">
-                    <input class="sidebar-business-multi-check" type="checkbox" value="${_escAttr(ctx.key)}"${selectedSet.has(ctx.key) ? ' checked' : ''}${_state.businessSwitching ? ' disabled' : ''}>
-                    <span>${_escAttr(ctx.shortLabel || ctx.label || ctx.key)}</span>
-                </label>`).join('')}
-            </span>` : ''}
-        ` : '';
-        host.innerHTML = `
-            <span class="sidebar-business-control-row">
-                <span class="sidebar-business-select-shell">
-                    <select class="sidebar-business-select" id="sidebarBusinessContextSelect" aria-label="${_escAttr(`Поточний бізнес CRM: ${businessFullLabelFor(currentContext)}`)}" title="${_escAttr(businessFullLabelFor(currentContext))}" data-sidebar-business-switcher="true"${_state.businessSwitching ? ' disabled' : ''}>
-                        ${options.map(ctx => `<option value="${_escAttr(ctx.key)}"${ctx.key === current ? ' selected' : ''} title="${_escAttr(businessFullLabelFor(ctx))}" data-full-label="${_escAttr(businessFullLabelFor(ctx))}" data-display-label="${_escAttr(businessLabelFor(ctx))}">${_escAttr(compactBusinessLabel ? businessLabelFor(ctx) : businessFullLabelFor(ctx))}</option>`).join('')}
-                    </select>
-                    <span class="sidebar-business-name-viewport" aria-hidden="true"><span class="sidebar-business-name-text">${_escAttr(businessFullLabelFor(currentContext))}</span></span>
-                </span>
-            </span>
-            ${showTabPin ? `
-                <button type="button" class="sidebar-business-overview-toggle${tabPinned ? ' active' : ''}" data-sidebar-business-tab-pin aria-pressed="${tabPinned}"${_state.businessSwitching ? ' disabled' : ''}>
-                    Закріпити бізнес у вкладці
-                </button>` : ''}
-            ${aggregateAllowed ? `
-                <button type="button" class="sidebar-business-overview-toggle${settingsOpen ? ' active' : ''}" data-sidebar-business-settings-toggle aria-expanded="${settingsOpen ? 'true' : 'false'}" aria-controls="sidebarBusinessSettingsPanel"${_state.businessSwitching ? ' disabled' : ''}>
-                    <span>Огляд: ${_escAttr(scopeSummary)}</span><span class="sidebar-business-overview-caret" aria-hidden="true">⌄</span>
-                </button>
-                <span class="sidebar-business-settings-panel${settingsOpen ? ' open' : ''}" id="sidebarBusinessSettingsPanel" role="group" aria-label="Налаштування бізнес-огляду" aria-hidden="${settingsOpen ? 'false' : 'true'}"${settingsOpen ? '' : ' inert'}>
-                    ${modeControls}
-                </span>` : ''}`;
+            <div class="sbn-pop-title">Що показувати</div>
+            <div role="group" aria-label="Режим бізнес-огляду" data-sidebar-business-scope="true">
+                ${['single', 'multi', 'all'].map(mode => `<button type="button" class="sbn-menu-item" data-business-scope-mode="${mode}" aria-pressed="${mode === activeMode ? 'true' : 'false'}"${disabled}><span>${scopeLabels[mode]}</span>${mode === activeMode ? '<span class="sbn-menu-value" aria-hidden="true">✓</span>' : ''}</button>`).join('')}
+            </div>
+            ${scope.readOnly ? '<p class="sbn-pop-note">Огляд без змін</p>' : ''}
+            ${activeMode === 'multi' ? `<div role="group" aria-label="Вибрані бізнеси">${options.map(ctx => `<label class="sbn-check"><input class="sidebar-business-multi-check" type="checkbox" value="${_escAttr(ctx.key)}"${selectedSet.has(ctx.key) ? ' checked' : ''}${disabled}><span>${_escHtml(businessFullLabelFor(ctx))}</span></label>`).join('')}</div>` : ''}` : '';
+        const rowLabel = activeMode === 'all'
+            ? 'Усі бізнеси'
+            : (activeMode === 'multi' ? `Бізнесів: ${selectedContexts.length}` : businessFullLabelFor(currentContext));
+        host.classList.toggle('has-menu', hasSettings);
+        host.innerHTML = `${_glyph('building')}<span class="sbn-business-name" aria-hidden="true">${_escHtml(rowLabel)}</span>
+            <select class="sbn-business-select" id="sidebarBusinessContextSelect" data-sidebar-stop-profile="true"${disabled}>
+                ${options.map(ctx => `<option value="${_escAttr(ctx.key)}"${ctx.key === current ? ' selected' : ''} data-full-label="${_escAttr(businessFullLabelFor(ctx))}">${_escHtml(businessFullLabelFor(ctx))}</option>`).join('')}
+            </select>${_glyph('chevron', 'sbn-icon sbn-chevron')}
+            ${hasSettings ? `<button type="button" class="sbn-icon-button" data-sidebar-business-settings-toggle aria-expanded="${settingsOpen ? 'true' : 'false'}" aria-controls="sidebarBusinessSettingsPanel" aria-label="Налаштування бізнесу" title="Налаштування бізнесу"${disabled}>${_glyph(tabPinned ? 'pin' : 'sliders')}</button>
+            <div class="sbn-pop" id="sidebarBusinessSettingsPanel" role="group" aria-label="Налаштування бізнесу" hidden>
+                ${showTabPin ? `<button type="button" class="sbn-menu-item" data-sidebar-business-tab-pin aria-pressed="${tabPinned}"${disabled}>${_glyph('pin')}<span>Закріпити бізнес у вкладці</span>${tabPinned ? '<span class="sbn-menu-value" aria-hidden="true">✓</span>' : ''}</button>` : ''}
+                ${modeControls}
+            </div>` : ''}`;
+        if (settingsOpen) {
+            _placePop(host.querySelector('#sidebarBusinessSettingsPanel'), host.querySelector('[data-sidebar-business-settings-toggle]'));
+        }
         const select = host.querySelector('#sidebarBusinessContextSelect');
         if (!select) return;
         host.querySelector('[data-sidebar-business-tab-pin]')?.addEventListener('click', event => {
@@ -3509,7 +3100,7 @@ const Sidebar = (() => {
         });
         select.title = businessFullLabelFor(currentContext);
         select.setAttribute('aria-label', `Поточний бізнес CRM: ${businessFullLabelFor(currentContext)}`);
-        const nameText = host.querySelector('.sidebar-business-name-text');
+        const nameText = host.querySelector('.sbn-business-name');
         const finishSwitch = () => {
             if (window.__crmBusinessNavigationPending) return true;
             const container = document.querySelector('#sidebarLinks') || document.querySelector('#sidebarNav .sidebar-links');
@@ -3661,41 +3252,6 @@ const Sidebar = (() => {
         });
     }
 
-    function _formatSidebarKyivTime(date = new Date()) {
-        try {
-            return new Intl.DateTimeFormat('uk-UA', {
-                timeZone: 'Europe/Kyiv',
-                hour: '2-digit',
-                minute: '2-digit'
-            }).format(date);
-        } catch (err) {
-            return date.toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
-        }
-    }
-
-    function _formatSidebarKyivDate(date = new Date()) {
-        try {
-            const parts = new Intl.DateTimeFormat('uk-UA', {
-                timeZone: 'Europe/Kyiv',
-                weekday: 'short',
-                day: '2-digit'
-            }).formatToParts(date);
-            const weekday = (parts.find(part => part.type === 'weekday')?.value || '').replace(/\.$/, '');
-            const day = parts.find(part => part.type === 'day')?.value || '';
-            return [weekday, day].filter(Boolean).join(', ');
-        } catch (err) {
-            return date.toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit' });
-        }
-    }
-
-    function _setSidebarIdentityMetaValue(id, value, state = '') {
-        const el = document.getElementById(id);
-        if (!el) return;
-        el.textContent = value;
-        const item = el.closest('.sidebar-identity-meta-item');
-        if (item) item.dataset.state = state || '';
-    }
-
     function _escHtml(value) {
         return String(value ?? '')
             .replace(/&/g, '&amp;')
@@ -3705,452 +3261,19 @@ const Sidebar = (() => {
             .replace(/'/g, '&#39;');
     }
 
-    function _updateSidebarIdentityTime() {
-        const now = new Date();
-        _setSidebarIdentityMetaValue('sidebarIdentityTime', _formatSidebarKyivTime(now), 'live');
-        _setSidebarIdentityMetaValue('sidebarIdentityDate', _formatSidebarKyivDate(now), 'live');
-    }
-
-    async function _fetchSidebarWidget(type) {
-        if (!_isAuthenticatedSidebarRuntimeReady()) throw new Error('sidebar runtime is not authenticated');
-        const url = SIDEBAR_IDENTITY_WIDGETS[type];
-        if (!url) throw new Error(`unknown sidebar widget ${type}`);
-        const token = localStorage.getItem('pzp_token');
-        const response = await fetch(url, {
-            headers: token ? { Authorization: `Bearer ${token}` } : {}
-        });
-        if (!response.ok) throw new Error(`sidebar widget ${type} failed`);
-        const body = await response.json();
-        // Widget routes answer with the standard { success, data } envelope.
-        return body && body.success === true && body.data && typeof body.data === 'object' ? body.data : body;
-    }
-
-    function _normalizeSidebarCurrencyRates(source) {
-        const rates = {};
-        const sourceRates = source?.rates && typeof source.rates === 'object' ? source.rates : {};
-        SIDEBAR_CURRENCY_CODES.forEach((code) => {
-            const value = Number(sourceRates[code] ?? source?.[code.toLowerCase()]);
-            if (Number.isFinite(value) && value > 0) rates[code] = value;
-        });
-        const names = { ...SIDEBAR_CURRENCY_NAMES };
-        if (source?.names && typeof source.names === 'object') {
-            SIDEBAR_CURRENCY_CODES.forEach((code) => {
-                if (typeof source.names[code] === 'string' && source.names[code].trim()) names[code] = source.names[code].trim();
-            });
-        }
-        return {
-            base: source?.base || 'UAH',
-            source: source?.source || 'НБУ',
-            date: source?.date || '',
-            stale: source?.stale === true,
-            names,
-            rates
-        };
-    }
-
-    function _hasSidebarCurrencyRates(details) {
-        return Boolean(details && details.rates && Object.keys(details.rates).length);
-    }
-
-    function _readSidebarCurrencyLocal() {
-        try {
-            const raw = JSON.parse(localStorage.getItem(SIDEBAR_CURRENCY_RATES_STORAGE_KEY) || 'null');
-            if (!raw || !raw.savedAt || Date.now() - Number(raw.savedAt) > SIDEBAR_CURRENCY_LOCAL_MAX_AGE_MS) return null;
-            const details = _normalizeSidebarCurrencyRates(raw.details);
-            return _hasSidebarCurrencyRates(details) ? details : null;
-        } catch {
-            return null;
-        }
-    }
-
-    function _writeSidebarCurrencyLocal(details) {
-        try {
-            localStorage.setItem(SIDEBAR_CURRENCY_RATES_STORAGE_KEY, JSON.stringify({ savedAt: Date.now(), details }));
-        } catch {}
-    }
-
-    function _formatSidebarRate(value) {
-        const amount = Number(value);
-        if (!Number.isFinite(amount) || amount <= 0) return '';
-        return amount.toFixed(2);
-    }
-
-    // One place decides what the compact button shows: loading, ok, stale or error.
-    function _renderSidebarCurrencyButton() {
-        const button = document.getElementById('sidebarCurrencyButton');
-        if (!button) return;
-        const code = _getSidebarCurrencyCode();
-        const details = _state.identityMetaDetails.currency;
-        const status = _state.identityMetaCurrencyStatus || 'loading';
-        const rate = _hasSidebarCurrencyRates(details) ? Number(details.rates[code]) : NaN;
-        const codeEl = document.getElementById('sidebarIdentityCurrencyCode');
-        const valueEl = document.getElementById('sidebarIdentityCurrency');
-        let state = status;
-        let valueText = '';
-        let label = '';
-        if (Number.isFinite(rate) && rate > 0) {
-            state = details.stale ? 'stale' : 'ok';
-            valueText = _formatSidebarRate(rate);
-            const name = details.names?.[code] || code;
-            label = `Курс НБУ: ${name}, ${valueText} гривні${details.date ? ` на ${details.date}` : ''}${details.stale ? ', останні збережені дані' : ''}. Обрати валюту`;
-        } else if (status === 'loading') {
-            label = 'Курс валюти завантажується';
-        } else {
-            state = 'error';
-            valueText = 'н/д';
-            label = `Курс ${code} зараз недоступний. Відкрити вибір валюти й повторити`;
-        }
-        if (codeEl) codeEl.textContent = code;
-        if (valueEl) valueEl.textContent = valueText;
-        button.dataset.state = state;
-        button.setAttribute('aria-label', label);
-        button.setAttribute('title', label);
-        if (state === 'loading') button.setAttribute('aria-busy', 'true');
-        else button.removeAttribute('aria-busy');
-    }
-
-    async function _loadSidebarIdentityMeta(force = false) {
-        if (globalThis.CrmChatApp?.active && !globalThis.CrmChatApp.menuEnabled) return;
-        if (!_isAuthenticatedSidebarRuntimeReady()) return;
-        if (!_isSidebarCurrencySignalEnabled()) return;
-        const now = Date.now();
-        if (_state.identityMetaLoading) return;
-        if (!force && _state.identityMetaLoadedAt && now - _state.identityMetaLoadedAt < SIDEBAR_CURRENCY_REFRESH_MS) {
-            _renderSidebarCurrencyButton();
-            return;
-        }
-        _state.identityMetaLoading = true;
-        if (!_hasSidebarCurrencyRates(_state.identityMetaDetails.currency)) {
-            const local = _readSidebarCurrencyLocal();
-            if (local) {
-                _state.identityMetaDetails.currency = { ...local, stale: true };
-                _state.identityMetaCurrencyStatus = 'ok';
-            } else {
-                _state.identityMetaCurrencyStatus = 'loading';
-            }
-        }
-        _renderSidebarCurrencyButton();
-        _refreshOpenCurrencyPanel();
-        try {
-            const result = await _fetchSidebarWidget('currency');
-            const details = _normalizeSidebarCurrencyRates(result && !result.error ? result : null);
-            if (_hasSidebarCurrencyRates(details)) {
-                _state.identityMetaDetails.currency = details;
-                _state.identityMetaCurrencyStatus = 'ok';
-                if (!details.stale) _writeSidebarCurrencyLocal(details);
-            } else if (!_hasSidebarCurrencyRates(_state.identityMetaDetails.currency)) {
-                _state.identityMetaCurrencyStatus = 'error';
-            }
-        } catch {
-            if (!_hasSidebarCurrencyRates(_state.identityMetaDetails.currency)) _state.identityMetaCurrencyStatus = 'error';
-        } finally {
-            _state.identityMetaLoadedAt = Date.now();
-            _state.identityMetaLoading = false;
-            _renderSidebarCurrencyButton();
-            _refreshOpenCurrencyPanel();
-        }
-    }
-
-    function _ensureSidebarIdentityMeta() {
-        if (globalThis.CrmChatApp?.active && !globalThis.CrmChatApp.menuEnabled) return;
-        _updateSidebarIdentityTime();
-        const enabled = _isSidebarCurrencySignalEnabled();
-        const meta = document.getElementById('sidebarIdentityMeta');
-        if (meta) meta.hidden = !enabled;
-        _bindSidebarIdentityMetaInteractions();
-        if (!_state.identityMetaTimer) {
-            _state.identityMetaTimer = window.setInterval(_updateSidebarIdentityTime, 30 * 1000);
-        }
-        if (!enabled) {
-            _closeSidebarIdentityDetail({ restoreFocus: false });
-            return;
-        }
-        _renderSidebarCurrencyButton();
-        _loadSidebarIdentityMeta();
-    }
-
-    function _renderSidebarCurrencyPanel() {
-        const details = _state.identityMetaDetails.currency;
-        const status = _state.identityMetaCurrencyStatus || 'loading';
-        const selected = _getSidebarCurrencyCode();
-        const hasRates = _hasSidebarCurrencyRates(details);
-        const options = SIDEBAR_CURRENCY_CODES.map((code) => {
-            const rate = hasRates ? _formatSidebarRate(details.rates[code]) : '';
-            const name = (details?.names || SIDEBAR_CURRENCY_NAMES)[code] || code;
-            const isSelected = code === selected;
-            return `<button type="button" class="sidebar-currency-option" role="option" id="sidebarCurrencyOption${code}" data-sidebar-currency-code="${code}" aria-selected="${isSelected ? 'true' : 'false'}" tabindex="${isSelected ? '0' : '-1'}">
-                        <b>${_escHtml(code)}</b>
-                        <span class="sidebar-currency-option-name">${_escHtml(name)}</span>
-                        <span class="sidebar-currency-option-rate">${rate ? `₴${_escHtml(rate)}` : '—'}</span>
-                    </button>`;
-        }).join('');
-        let note = '';
-        if (status === 'loading' && !hasRates) {
-            note = '<span class="sidebar-identity-detail-muted" role="status">Завантажуємо курси НБУ…</span>';
-        } else if (!hasRates) {
-            note = `<span class="sidebar-currency-error" role="alert">Курси тимчасово недоступні.</span>
-                    <button type="button" class="sidebar-currency-retry" data-sidebar-currency-retry>Спробувати ще раз</button>`;
-        } else {
-            const dateText = details.date ? `курс на ${_escHtml(details.date)}` : 'дату курсу не вказано';
-            note = `<span class="sidebar-identity-detail-muted">${_escHtml(details.source || 'НБУ')} · ${dateText}${details.stale ? ' · останні збережені дані' : ''}</span>`;
-        }
-        return `
-            <div class="sidebar-identity-detail-head">
-                <strong id="sidebarCurrencyPanelTitle">Курс валют</strong>
-                <button type="button" class="sidebar-identity-detail-close" data-sidebar-detail-close aria-label="Закрити вибір валюти">×</button>
-            </div>
-            <div class="sidebar-identity-detail-body">
-                <div class="sidebar-currency-options" role="listbox" aria-labelledby="sidebarCurrencyPanelTitle" aria-describedby="sidebarCurrencyPanelHint">
-                    ${options}
-                </div>
-                <span class="sidebar-currency-hint" id="sidebarCurrencyPanelHint">Оберіть валюту для профілю. Вибір зберігається в цьому браузері.</span>
-                ${note}
-            </div>
-            <a class="sidebar-identity-detail-link" href="/finance?currency=rates" data-sidebar-currency-finance>Усі курси у фінансах ›</a>`;
-    }
-
-    function _getSidebarIdentityDetailPanel() {
-        const deck = document.getElementById('sidebarCommandDeck');
-        if (!deck) return null;
-        let panel = document.getElementById('sidebarIdentityDetailPanel');
-        if (!panel) {
-            panel = document.createElement('div');
-            panel.id = 'sidebarIdentityDetailPanel';
-            panel.className = 'sidebar-identity-detail-panel';
-            panel.setAttribute('data-sidebar-stop-profile', 'true');
-            panel.setAttribute('role', 'dialog');
-            panel.hidden = true;
-            const card = document.getElementById('sidebarIdentityCard');
-            if (card && card.parentElement === deck) card.insertAdjacentElement('afterend', panel);
-            else deck.appendChild(panel);
-            _bindSidebarIdentityDetailPanel(panel);
-        }
-        return panel;
-    }
-
-    function _refreshOpenCurrencyPanel() {
-        const panel = document.getElementById('sidebarIdentityDetailPanel');
-        if (!panel || panel.hidden || panel.dataset.type !== 'currency') return;
-        const focusedCode = document.activeElement?.closest?.('[data-sidebar-currency-code]')?.dataset.sidebarCurrencyCode || '';
-        panel.innerHTML = _renderSidebarCurrencyPanel();
-        if (focusedCode) panel.querySelector(`[data-sidebar-currency-code="${focusedCode}"]`)?.focus();
-    }
-
-    function _showSidebarIdentityDetail(type) {
-        if (type !== 'currency') return;
-        const panel = _getSidebarIdentityDetailPanel();
-        if (!panel) return;
-        panel.dataset.type = 'currency';
-        panel.setAttribute('aria-labelledby', 'sidebarCurrencyPanelTitle');
-        panel.innerHTML = _renderSidebarCurrencyPanel();
-        panel.hidden = false;
-        document.getElementById('sidebarCurrencyButton')?.setAttribute('aria-expanded', 'true');
-        const target = panel.querySelector('.sidebar-currency-option[aria-selected="true"]') || panel.querySelector('.sidebar-currency-option');
-        target?.focus();
-        if (_state.identityMetaCurrencyStatus === 'error') _loadSidebarIdentityMeta(true);
-    }
-
-    function _closeSidebarIdentityDetail({ restoreFocus = true } = {}) {
-        const panel = document.getElementById('sidebarIdentityDetailPanel');
-        const button = document.getElementById('sidebarCurrencyButton');
-        button?.setAttribute('aria-expanded', 'false');
-        if (!panel || panel.hidden) return;
-        panel.hidden = true;
-        if (restoreFocus && button && !button.closest('[hidden]')) button.focus();
-    }
-
-    function _selectSidebarCurrency(code) {
-        _setSidebarCurrencyCode(code);
-        _renderSidebarCurrencyButton();
-        _closeSidebarIdentityDetail();
-    }
-
-    function _bindSidebarIdentityDetailPanel(panel) {
-        panel.addEventListener('click', (event) => {
-            event.stopPropagation();
-            if (event.target.closest('[data-sidebar-detail-close]')) {
-                _closeSidebarIdentityDetail();
-                return;
-            }
-            if (event.target.closest('[data-sidebar-currency-retry]')) {
-                _loadSidebarIdentityMeta(true);
-                return;
-            }
-            const finance = event.target.closest('[data-sidebar-currency-finance]');
-            if (finance) {
-                event.preventDefault();
-                _closeSidebarIdentityDetail({ restoreFocus: false });
-                _openFinanceCurrencyRates();
-                return;
-            }
-            const option = event.target.closest('[data-sidebar-currency-code]');
-            if (option) _selectSidebarCurrency(option.dataset.sidebarCurrencyCode);
-        });
-        panel.addEventListener('keydown', (event) => {
-            if (event.key === 'Escape') {
-                event.preventDefault();
-                event.stopPropagation();
-                _closeSidebarIdentityDetail();
-                return;
-            }
-            const option = event.target.closest('[data-sidebar-currency-code]');
-            if (!option) return;
-            const options = Array.from(panel.querySelectorAll('[data-sidebar-currency-code]'));
-            const index = options.indexOf(option);
-            let next = null;
-            if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = options[(index + 1) % options.length];
-            else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = options[(index - 1 + options.length) % options.length];
-            else if (event.key === 'Home') next = options[0];
-            else if (event.key === 'End') next = options[options.length - 1];
-            if (!next) return;
-            event.preventDefault();
-            options.forEach(item => item.setAttribute('tabindex', item === next ? '0' : '-1'));
-            next.focus();
-        });
-        panel.addEventListener('focusout', (event) => {
-            const to = event.relatedTarget;
-            if (!to || panel.contains(to) || to.id === 'sidebarCurrencyButton') return;
-            _closeSidebarIdentityDetail({ restoreFocus: false });
-        });
-        if (!_state.identityDetailOutsideBound) {
-            _state.identityDetailOutsideBound = true;
-            document.addEventListener('pointerdown', (event) => {
-                const current = document.getElementById('sidebarIdentityDetailPanel');
-                if (!current || current.hidden) return;
-                if (current.contains(event.target) || event.target.closest?.('#sidebarCurrencyButton')) return;
-                _closeSidebarIdentityDetail({ restoreFocus: false });
-            });
-        }
-    }
-
-    function _bindSidebarIdentityMetaInteractions() {
-        const button = document.getElementById('sidebarCurrencyButton');
-        if (!button || button.dataset.sidebarMetaBound === 'true') return;
-        button.dataset.sidebarMetaBound = 'true';
-        button.addEventListener('click', (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            const panel = document.getElementById('sidebarIdentityDetailPanel');
-            if (panel && !panel.hidden && panel.dataset.type === 'currency') {
-                _closeSidebarIdentityDetail();
-                return;
-            }
-            _showSidebarIdentityDetail('currency');
-        });
-        button.addEventListener('keydown', (event) => {
-            if (event.key === 'ArrowDown') {
-                event.preventDefault();
-                _showSidebarIdentityDetail('currency');
-            }
-        });
-    }
-
-    function _openFinanceCurrencyRates() {
-        const normalizedPath = window.location.pathname.replace(/\.html$/, '').replace(/\/$/, '') || '/';
-        if (normalizedPath === '/finance') {
-            try {
-                const url = new URL(window.location.href);
-                url.searchParams.set('currency', 'rates');
-                window.history.replaceState({}, '', url.toString());
-            } catch {}
-            window.dispatchEvent(new CustomEvent('finance:open-currency-rates', { detail: { source: 'sidebar' } }));
-            return;
-        }
-        window.location.href = '/finance?currency=rates';
-    }
-
     function _setCommandDescription(widget, text) {
         if (!widget || !text) return;
-        widget.removeAttribute('title');
+        widget.title = text;
         widget.setAttribute('aria-label', text);
     }
 
-    function _setFocusChipOperationalState(widget, count, options = {}) {
+    function _setFocusChipOperationalState(widget, count, { red = false, amber = false } = {}) {
         if (!widget) return;
         const safeCount = Math.max(0, Number(count || 0));
-        const severity = options.critical ? 'critical' : (options.hot ? 'hot' : (safeCount > 0 ? 'live' : 'idle'));
-        const metricTone = getMetricTone(options.kind || widget.dataset.metricKind || 'tasks', safeCount);
         widget.dataset.sidebarCount = String(safeCount);
-        widget.dataset.sidebarSeverity = severity;
-        widget.dataset.metricTone = metricTone;
-        widget.classList.remove('is-zero', 'is-live', 'is-hot', 'is-critical');
-        widget.classList.add(safeCount > 0 ? 'is-live' : 'is-zero');
-        if (severity === 'hot') widget.classList.add('is-hot');
-        if (severity === 'critical') widget.classList.add('is-critical');
-        _updateSidebarCommandDeck();
+        widget.classList.toggle('is-red', red);
+        widget.classList.toggle('is-amber', amber && !red);
         _syncNavStatusLabels();
-    }
-
-    function _getSidebarSummaryState() {
-        if (_commandState.alertsCritical > 0) return `Критичні алерти: ${_formatSignalCount(_commandState.alertsCritical)}`;
-        if (_commandState.alertsUnread > 0) return `Нові алерти: ${_formatSignalCount(_commandState.alertsUnread)}`;
-        if (_commandState.tasksOverdue > 0) return `Прострочені задачі: ${_formatSignalCount(_commandState.tasksOverdue)}`;
-        if (_commandState.hotLeads > 0) return `Гарячі ліди: ${_formatSignalCount(_commandState.hotLeads)}`;
-        if (_commandState.tasksActive > 0) return `Задачі в роботі: ${_formatSignalCount(_commandState.tasksActive)}`;
-        return 'Термінового немає';
-    }
-
-    function _getSidebarHeroTone(state = _commandState) {
-        if (state.alertsCritical > 0) return 'critical';
-        if (state.alertsUnread > 0 || state.tasksOverdue > 0 || state.hotLeads > 0) return 'warning';
-        if (state.tasksActive > 0 || state.newLeads > 0) return 'info';
-        return 'ok';
-    }
-
-    function _sidebarToneLabel(tone) {
-        return {
-            critical: 'КРИТИЧНО',
-            warning: 'УВАГА',
-            info: 'ІНФО',
-            ok: 'УСЕ ОК'
-        }[tone] || 'ГОТОВО';
-    }
-
-    function _updateSidebarCommandDeck() {
-        const tone = _getSidebarHeroTone(_commandState);
-        const deck = document.getElementById('sidebarCommandDeck');
-        if (deck) deck.dataset.tone = tone;
-
-        const healthEl = document.getElementById('sidebarIdentityHealth');
-        const healthLabel = document.getElementById('sidebarIdentityHealthLabel');
-        if (healthEl) healthEl.dataset.tone = tone;
-        if (healthLabel) healthLabel.textContent = _sidebarToneLabel(tone);
-
-        const summaryEl = document.getElementById('sidebarIdentitySummary');
-        if (summaryEl) summaryEl.textContent = _getSidebarSummaryState();
-    }
-
-    function _ensureActiveIndicator() {
-        document.getElementById('sidebarActiveIndicator')?.remove();
-    }
-
-    function _updateActiveIndicator() {
-        const indicator = document.getElementById('sidebarActiveIndicator');
-        if (!indicator) return;
-        indicator.remove();
-    }
-
-    function _initSpotlight() {
-        const sidebar = document.getElementById('sidebarNav');
-        if (!sidebar || sidebar.dataset.spotlightBound === 'true') return;
-        sidebar.dataset.spotlightBound = 'true';
-        sidebar.addEventListener('mousemove', (event) => {
-            const rect = sidebar.getBoundingClientRect();
-            sidebar.style.setProperty('--sb-mx', `${event.clientX - rect.left}px`);
-            sidebar.style.setProperty('--sb-my', `${event.clientY - rect.top}px`);
-        });
-        sidebar.addEventListener('mouseleave', () => {
-            sidebar.style.setProperty('--sb-mx', '50%');
-            sidebar.style.setProperty('--sb-my', '-20%');
-        });
-    }
-
-    function _initRipple() {
-        return;
-    }
-
-    function _initMagnetic() {
-        return;
     }
 
     function _alertSetFromStorage(key) {
@@ -4168,29 +3291,18 @@ const Sidebar = (() => {
         const unread = active.filter(alert => !read.has(alert.id));
         const count = unread.length;
         const countEl = document.getElementById('focusChipAlertsValue');
-        const metaEl = document.getElementById('focusChipAlertsMeta');
         if (countEl) {
             countEl.textContent = count > 99 ? '99+' : String(count);
         }
-        if (metaEl) {
-            if (!active.length) metaEl.textContent = 'спокійно';
-            else if (count > 0) metaEl.textContent = 'нові';
-            else metaEl.textContent = 'перегл.';
-        }
+        const critical = unread.filter(alert => alert.level === 'critical').length;
         const alertTitle = !active.length
-            ? 'Алерти: все спокійно. Натисніть, щоб відкрити повну інформацію.'
-            : `Алерти: ${count} нових, ${active.length} активних. Натисніть, щоб відкрити повну інформацію.`;
+            ? 'Алерти: усе спокійно. Натисніть, щоб відкрити.'
+            : `Алерти: ${count} нових${critical ? `, з них критичних ${critical}` : ''}, усього активних ${active.length}. Натисніть, щоб відкрити.`;
         _commandState.alertsActive = active.length;
         _commandState.alertsUnread = count;
-        _commandState.alertsCritical = unread.filter(alert => alert.level === 'critical').length;
+        _commandState.alertsCritical = critical;
         _setCommandDescription(widget, alertTitle);
-        widget.classList.toggle('has-alerts', active.length > 0);
-        widget.classList.toggle('has-critical', unread.some(alert => alert.level === 'critical'));
-        _setFocusChipOperationalState(widget, active.length, {
-            kind: 'alerts',
-            critical: unread.some(alert => alert.level === 'critical'),
-            hot: count > 0
-        });
+        _setFocusChipOperationalState(widget, count, { red: critical > 0, amber: count > 0 });
     }
 
     function openAlerts(event) {
@@ -4200,6 +3312,8 @@ const Sidebar = (() => {
         }
         if (typeof _ensureAlertElements === 'function') _ensureAlertElements();
         if (typeof toggleAlertsPanel === 'function') {
+            // stopPropagation above keeps the column from closing itself, and an open phone menu covers the panel.
+            if (document.body.classList.contains('sidebar-mobile-open')) _state.setMobileMenuOpen?.(false, _state.mobileMenuOpener);
             toggleAlertsPanel(event);
             return;
         }
@@ -4279,51 +3393,29 @@ const Sidebar = (() => {
                 activeCount = openMine.length;
                 overdueCount = openMine.filter(task => task.deadline && new Date(task.deadline) < new Date()).length;
             }
-            const doneEl = document.getElementById('focusChipTasksDoneValue');
             const countEl = document.getElementById('focusChipTasksValue');
-            const metaEl = document.getElementById('focusChipTasksMeta');
-            if (doneEl) doneEl.textContent = _formatTaskWidgetCount(completedCount);
+            const overdueEl = document.getElementById('focusChipOverdueValue');
+            const overdueWidget = document.getElementById('focusChipOverdue');
             if (countEl) countEl.textContent = _formatTaskWidgetCount(activeCount);
-            if (metaEl) {
-                const parts = ['відкриті'];
-                if (overdueCount > 0) parts.push(`${overdueCount} простр.`);
-                metaEl.textContent = parts.join(' · ');
-            }
+            if (overdueEl) overdueEl.textContent = _formatTaskWidgetCount(overdueCount);
             const openHint = myDayTarget ? 'відкрити «Мій день»' : 'відкрити всі задачі';
-            const taskTitle = overdueCount > 0
-                ? `Задачі: ${completedCount} виконано сьогодні, ${activeCount} відкритих задач у поточному бізнес-контексті, ${overdueCount} прострочені. Натисніть, щоб ${openHint}.`
-                : `Задачі: ${completedCount} виконано сьогодні, ${activeCount} відкритих задач у поточному бізнес-контексті. Натисніть, щоб ${openHint}.`;
             _state.taskWidgetLoaded = true;
             _commandState.tasksActive = activeCount;
             _commandState.tasksCompleted = completedCount;
             _commandState.tasksOverdue = overdueCount;
-            _setCommandDescription(widget, taskTitle);
-            widget.classList.toggle('has-overdue', overdueCount > 0);
-            _setFocusChipOperationalState(widget, activeCount, { kind: 'tasks', critical: overdueCount > 0 });
+            _setCommandDescription(widget, `Задачі: відкритих ${activeCount}, виконано сьогодні ${completedCount}. Натисніть, щоб ${openHint}.`);
+            _setCommandDescription(overdueWidget, `Прострочені задачі: ${overdueCount}. Натисніть, щоб відкрити їх.`);
+            _setFocusChipOperationalState(widget, activeCount);
+            _setFocusChipOperationalState(overdueWidget, overdueCount, { red: overdueCount > 0 });
         } catch {}
         if (isCurrentRead()) _scheduleOperationalPoll(_refreshTaskMiniWidget);
     }
 
-    function _sidebarLeadNoun(count, capitalized = false) {
-        const safe = Math.max(0, Math.floor(Number(count) || 0));
-        const mod10 = safe % 10;
-        const mod100 = safe % 100;
-        let noun = 'лідів';
-        if (mod10 === 1 && mod100 !== 11) noun = 'лід';
-        else if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) noun = 'ліди';
-        return capitalized ? noun.charAt(0).toUpperCase() + noun.slice(1) : noun;
-    }
-
     function _renderFunnelWidgetUnavailable(widget) {
         const countEl = document.getElementById('focusChipFunnelValue');
-        const metaEl = document.getElementById('focusChipFunnelMeta');
-        const labelEl = document.getElementById('focusChipFunnelLabel');
-        if (countEl) countEl.textContent = '—';
-        if (labelEl) labelEl.textContent = 'Ліди';
-        if (metaEl) metaEl.textContent = 'немає даних';
-        _setCommandDescription(widget, 'Воронка: не вдалося оновити лічильник лідів. Натисніть, щоб відкрити повну воронку.');
-        widget.classList.remove('has-action', 'has-new');
-        widget.href = '/sales-funnel';
+        if (countEl) countEl.textContent = '–';
+        _setCommandDescription(widget, 'Ліди: не вдалося оновити лічильник. Натисніть, щоб відкрити воронку.');
+        widget.classList.remove('is-red', 'is-amber');
     }
 
     async function _refreshFunnelWidget(options = {}) {
@@ -4333,7 +3425,8 @@ const Sidebar = (() => {
         if (!widget) return;
         const user = _getCurrentSidebarUser();
         const role = _getSidebarActiveRole(user);
-        const canSeeFunnel = role ? hasAccess({ access: 'leads' }, role) : true;
+        const leadItem = { href: '/sales-funnel', access: 'leads' };
+        const canSeeFunnel = (role ? hasAccess(leadItem, role) : true) && _businessAllowsSidebarItem(leadItem, user);
         widget.hidden = !canSeeFunnel;
         _syncFocusDeckAccess(canSeeFunnel);
         if (!canSeeFunnel) return;
@@ -4354,32 +3447,16 @@ const Sidebar = (() => {
             const newCount = _toSidebarCounterValue(leadCounters.new);
             const displayCount = actionCount > 0 ? actionCount : newCount;
             const countEl = document.getElementById('focusChipFunnelValue');
-            const metaEl = document.getElementById('focusChipFunnelMeta');
             const labelEl = document.getElementById('focusChipFunnelLabel');
-
             if (countEl) countEl.textContent = displayCount > 99 ? '99+' : String(displayCount);
-            if (labelEl) labelEl.textContent = _sidebarLeadNoun(displayCount, true);
-            if (metaEl) {
-                if (actionCount > 0) {
-                    metaEl.textContent = newCount > 0
-                        ? `дії · ${newCount} нов.`
-                        : 'дії';
-                } else if (newCount > 0) {
-                    metaEl.textContent = 'нові';
-                } else {
-                    metaEl.textContent = 'без нових';
-                }
-            }
+            if (labelEl) labelEl.textContent = _pluralUk(displayCount, 'лід', 'ліди', 'лідів');
             const funnelTitle = actionCount > 0
                 ? `Воронка: чекають дії — ${actionCount}, нових — ${newCount}. Натисніть, щоб відкрити повну воронку.`
                 : `Воронка: нових лідів — ${newCount}. Натисніть, щоб відкрити повну воронку.`;
             _commandState.hotLeads = actionCount;
             _commandState.newLeads = newCount;
             _setCommandDescription(widget, `${funnelTitle} ${scopeLabel}.`);
-            widget.classList.toggle('has-action', actionCount > 0);
-            widget.classList.toggle('has-new', actionCount === 0 && newCount > 0);
-            _setFocusChipOperationalState(widget, displayCount, { kind: 'leads', hot: actionCount > 0 });
-            widget.href = '/sales-funnel';
+            _setFocusChipOperationalState(widget, displayCount, { amber: actionCount > 0 });
         } catch {}
         _scheduleOperationalPoll(_refreshFunnelWidget);
     }
@@ -4502,6 +3579,7 @@ const Sidebar = (() => {
     function _syncFocusDeckAccess(forceFunnelAccess = null) {
         const deck = document.getElementById('sidebarFocusDeck');
         const tasks = document.getElementById('focusChipTasks');
+        const overdue = document.getElementById('focusChipOverdue');
         const funnel = document.getElementById('focusChipFunnel');
         if (!deck || !tasks || !funnel) return;
         const user = _getCurrentSidebarUser();
@@ -4512,51 +3590,23 @@ const Sidebar = (() => {
             ? ((role ? hasAccess(leadItem, role) : true) && _businessAllowsSidebarItem(leadItem, user))
             : !!forceFunnelAccess;
         tasks.hidden = !canSeeTasks;
+        overdue.hidden = !canSeeTasks;
         funnel.hidden = !canSeeFunnel;
-        deck.classList.toggle('has-tasks', canSeeTasks);
-        deck.classList.toggle('has-funnel', canSeeFunnel);
-        deck.dataset.visibleCount = String(1 + (canSeeTasks ? 1 : 0) + (canSeeFunnel ? 1 : 0));
+        deck.dataset.visibleCount = String(1 + (canSeeTasks ? 2 : 0) + (canSeeFunnel ? 1 : 0));
     }
 
-    // Pages ship only the brand and the empty navigation; everything else in the shell is built here.
-    function _ensureSidebarShell() {
-        const header = document.getElementById('sidebarHeader');
-        if (!header) return;
-        if (!document.getElementById('sidebarUserCard')) {
-            header.insertAdjacentHTML('beforeend', `<div class="sidebar-user-card" id="sidebarUserCard">
-  <div class="sidebar-user-avatar" id="sidebarUserAvatar">?</div>
-  <div class="sidebar-user-info">
-    <div class="sidebar-user-name" id="sidebarUserName"></div>
-    <div class="sidebar-user-role" id="sidebarUserRole"></div>
-  </div>
-  <div class="sidebar-user-status online" id="sidebarUserStatus" role="img" aria-label="Онлайн">●</div>
-</div>`);
-        }
-        if (!document.getElementById('sidebarDayContext')) {
-            header.insertAdjacentHTML('beforeend', '<div class="sidebar-day-context" id="sidebarDayContext" style="display:none"></div>');
-        }
-    }
-    if (typeof document !== 'undefined' && document.getElementById) _ensureSidebarShell();
+    // Set before the first paint of the menu, so a narrow column does not jump.
+    try {
+        if (localStorage.getItem(RAIL_STORAGE_KEY) === '1') document.documentElement.dataset.crmSidebar = 'rail';
+    } catch {}
 
     function initUserCard({ commandDeckCurrent = false } = {}) {
         if (globalThis.CrmChatApp?.active && !globalThis.CrmChatApp.menuEnabled) return;
         let user = _getCurrentSidebarUser();
         if (!user) return;
-        const avatarEl = document.getElementById('sidebarUserAvatar');
-        const compactAvatarEl = document.getElementById('sidebarCompactAvatar');
-        const nameEl = document.getElementById('sidebarUserName');
-        const roleEl = document.getElementById('sidebarUserRole');
-        const cardEl = document.getElementById('sidebarUserCard');
-        _paintUserAvatar(avatarEl, user);
-        _paintUserAvatar(compactAvatarEl, user);
-        if (nameEl) nameEl.textContent = user.name || user.username || '';
-        if (roleEl) roleEl.textContent = _sidebarRoleLine(user);
-        _bindProfileEntry(cardEl);
-        _bindProfileEntry(nameEl);
         if (!commandDeckCurrent) {
             _hydrateCommandDeckUser();
             _syncFocusDeckAccess();
-            _updateSidebarCommandDeck();
         }
         if (!_state.roleRenderApplied && Object.keys(_getGroupState()).length === 0) {
             _state.roleRenderApplied = true;
@@ -4627,27 +3677,6 @@ const Sidebar = (() => {
         el.style.background = fallback.background;
     }
 
-    function _bindProfileEntry(el) {
-        if (!el || el.dataset.sidebarProfileBound === 'true') return;
-        el.dataset.sidebarProfileBound = 'true';
-        el.setAttribute('role', 'link');
-        el.setAttribute('tabindex', '0');
-        el.setAttribute('title', 'Відкрити профіль');
-        const go = () => { window.location.href = '/profile'; };
-        el.addEventListener('click', (e) => {
-            if (e.target.closest('[data-sidebar-stop-profile="true"]')) return;
-            e.preventDefault();
-            go();
-        });
-        el.addEventListener('keydown', (e) => {
-            if (e.target.closest('[data-sidebar-stop-profile="true"]')) return;
-            if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                go();
-            }
-        });
-    }
-
     function _escAttr(value) {
         return String(value || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
     }
@@ -4664,22 +3693,6 @@ const Sidebar = (() => {
         return null;
     }
 
-    function _syncSidebarCollapseButton(sidebar) {
-        const root = sidebar || document.getElementById('sidebarNav');
-        const btn = document.getElementById('sidebarCollapseBtn');
-        if (!root) return;
-        const collapsed = root.classList.contains('collapsed');
-        document.body.classList.toggle('sidebar-is-collapsed', collapsed);
-        if (!btn) return;
-        const icon = btn.querySelector('.collapse-icon');
-        const text = btn.querySelector('.collapse-text');
-        if (icon) icon.textContent = collapsed ? '›' : '‹';
-        if (text) text.textContent = collapsed ? 'Розгорнути' : 'Згорнути';
-        btn.setAttribute('aria-label', collapsed ? 'Розгорнути меню' : 'Згорнути меню');
-        btn.setAttribute('title', collapsed ? 'Розгорнути меню' : 'Згорнути меню');
-        btn.setAttribute('aria-pressed', collapsed ? 'true' : 'false');
-    }
-
     function _notifyGlobalTaskTimerShellChanged() {
         try {
             if (window.GlobalTaskTimer && typeof window.GlobalTaskTimer.mount === 'function') {
@@ -4691,96 +3704,11 @@ const Sidebar = (() => {
         } catch {}
     }
 
-    function _setSidebarCollapsed(nextCollapsed, persist = true) {
-        const sidebar = document.getElementById('sidebarNav');
-        if (!sidebar) return;
-        sidebar.classList.remove('collapsed');
-        if (persist) {
-            try { localStorage.removeItem('pzp_sidebar_collapsed'); } catch {}
-        }
-        _syncSidebarCollapseButton(sidebar);
-        _syncSidebarBusinessSwitcher();
-        _queueActiveIndicatorUpdate();
-        _notifyGlobalTaskTimerShellChanged();
-    }
-
-    function _renderSidebarMiniLink(item, currentPath, currentHash, options = {}) {
-        const isActive = _isSidebarItemActive(item, currentPath, currentHash);
-        const onclickAttr = item.action
-            ? ` onclick="event.preventDefault();if(typeof ${item.action}==='function')${item.action}();"`
-            : '';
-        const badgeType = _badgeTypeFor(item);
-        const kind = options.kind || 'route';
-        const meta = _railMetaForItem(item);
-        const cue = options.cue || _railRouteCue(item);
-        const itemHref = _sidebarNavigationHrefForBusinessItem(item);
-        const shortLabel = _railShortLabel(item);
-        const kindLabel = _railKindLabel(kind);
-        return `<a href="${_escAttr(itemHref)}" class="sidebar-mini-link sidebar-mini-link--${_escAttr(kind)}${isActive ? ' active' : ''}" aria-label="${_escAttr(item.label)}"${isActive ? ' aria-current="page"' : ''}${onclickAttr}
-            data-sidebar-rail-item
-            data-sidebar-rail-kind="${_escAttr(kind)}"
-            data-sidebar-rail-title="${_escAttr(item.label)}"
-            data-sidebar-rail-meta="${_escAttr(meta)}"
-            data-sidebar-rail-cue="${_escAttr(cue)}">
-            <span class="sidebar-mini-current" aria-hidden="true"></span>
-            ${_renderIcon(item.icon, 'sidebar-mini-icon')}
-            <span class="sidebar-mini-label">${_escHtml(shortLabel)}</span>
-            <span class="sidebar-mini-hint" aria-hidden="true">${_escHtml(kindLabel)}</span>
-            ${badgeType ? `${_badgeMarkup(badgeType, 'sidebar-mini-badge')}` : ''}
-        </a>`;
-    }
-
-    function _renderSidebarRailSection(kind, label, body) {
-        if (!body) return '';
-        return `<div class="sidebar-rail-section sidebar-rail-section--${_escAttr(kind)}" role="group" aria-label="${_escAttr(label)}">
-            <span class="sidebar-rail-section-title" aria-hidden="true">${_escHtml(label)}</span>
-            ${body}
-        </div>`;
-    }
-
-    function _renderSidebarRailFlyoutButton(groups) {
-        if (!groups.length) return '';
-        const total = groups.reduce((sum, group) => sum + group.children.length, 0);
-        const active = groups.some(group => group.active);
-        return `<button type="button" class="sidebar-mini-link sidebar-mini-link--flyout${active ? ' active' : ''}" aria-label="Інші розділи CRM" aria-haspopup="menu" aria-expanded="false"
-            data-sidebar-rail-flyout
-            data-sidebar-rail-title="Розділи CRM"
-            data-sidebar-rail-meta="${_escAttr(`${total} сторінок за вашим доступом`)}"
-            data-sidebar-rail-cue="Продажі / продукт / команда / система">
-            <span class="sidebar-mini-current" aria-hidden="true"></span>
-            ${_renderIcon('system', 'sidebar-mini-icon')}
-            <span class="sidebar-mini-label">Меню</span>
-            <span class="sidebar-mini-count" aria-hidden="true">${_escHtml(String(total))}</span>
-        </button>`;
-    }
-
-    function _ensureSidebarMiniRail(role, currentPath, currentHash, extraItems, scopeKey) {
-        const sidebar = document.getElementById('sidebarNav');
-        if (!sidebar) return;
-        let rail = document.getElementById('sidebarMiniRail');
-        if (!rail) {
-            rail = document.createElement('nav');
-            rail.id = 'sidebarMiniRail';
-            rail.className = 'sidebar-mini-rail';
-            rail.setAttribute('aria-label', 'Згорнуте меню сторінок');
-        }
-        const model = _buildUtilityRailModel(role, currentPath, currentHash, extraItems);
-        const favorites = model.favorites.map(item => _renderSidebarMiniLink(item, currentPath, currentHash, { kind: 'favorite', cue: 'Обране' })).join('');
-        const primary = model.primary.map(item => _renderSidebarMiniLink(item, currentPath, currentHash, { kind: 'primary' })).join('');
-        const utility = _renderSidebarRailFlyoutButton(model.groups);
-        renderSidebarMarkup(rail, [
-            _renderSidebarRailSection('favorites', 'Обране', favorites),
-            _renderSidebarRailSection('primary', 'Основні маршрути', primary),
-            _renderSidebarRailSection('utility', 'Контекстні розділи', utility)
-        ].join(''), scopeKey);
-        const anchor = document.getElementById('sidebarCommandDeck') || sidebar.querySelector('.sidebar-links');
-        if (anchor && rail.parentElement !== sidebar) sidebar.insertBefore(rail, anchor);
-        else if (!rail.parentElement) sidebar.appendChild(rail);
-        _initCollapsedRailInteractions(sidebar);
-    }
-
     function _ensureDashboardShortcut(role, currentPath, user) {
-        const item = _railPrimaryItems(role, user).find(entry => entry.href === '/dashboard');
+        const item = NAV_ITEMS.find(entry => entry.href === '/dashboard'
+            && (!role || hasAccess(entry, role))
+            && _businessAllowsSidebarItem(entry, user, window.CrmBusinessContext?.current?.(user))
+            && _isNavItemVisible(entry, user, role));
         const header = document.querySelector('.header .header-content');
         let shortcut = document.getElementById('crmDashboardShortcut');
         if (!user || !role || !item || !header) {
@@ -4806,12 +3734,8 @@ const Sidebar = (() => {
         const toggle = document.getElementById('sidebarToggle');
         const sidebar = document.getElementById('sidebarNav');
         const overlay = document.getElementById('sidebarOverlay');
-        const collapseBtn = _ensureSidebarCollapseButton(sidebar);
-        _ensureCompactProfileAvatar(sidebar);
+        _ensureSidebarCollapseButton(sidebar);
         if (sidebar) sidebar.dataset.sidebarStateOwner = 'aurora';
-        if (sidebar) {
-            _setSidebarCollapsed(localStorage.getItem('pzp_sidebar_collapsed') === 'true', false);
-        }
         const isMobileSidebar = () => document.body.classList.contains('timeline-phone-layout')
             || document.body.classList.contains('staff-schedule-compact')
             || document.body.classList.contains('chat-phone-layout')
@@ -4821,6 +3745,7 @@ const Sidebar = (() => {
             for (let branch = sidebar; branch && branch !== document.body; branch = branch.parentElement) {
                 for (const sibling of branch.parentElement.children) {
                     if (sibling === branch || sibling === overlay || sibling.inert || sibling.hidden
+                        || sibling.classList.contains('crm-tabbar')
                         || ['SCRIPT', 'STYLE', 'LINK'].includes(sibling.tagName)) continue;
                     sibling.inert = true;
                     background.add(sibling);
@@ -4848,21 +3773,12 @@ const Sidebar = (() => {
                 if (brand) brand.appendChild(closeButton);
                 else sidebar.prepend(closeButton);
             }
-            if (nextOpen) {
-                if (sidebar.dataset.sidebarMobileRestoreCollapsed === undefined) {
-                    sidebar.dataset.sidebarMobileRestoreCollapsed = sidebar.classList.contains('collapsed') ? 'true' : 'false';
-                }
-                sidebar.classList.remove('collapsed');
-            } else if (sidebar.dataset.sidebarMobileRestoreCollapsed !== undefined) {
-                delete sidebar.dataset.sidebarMobileRestoreCollapsed;
-                sidebar.classList.remove('collapsed');
-            }
             sidebar.classList.toggle('open', nextOpen);
             if (overlay) {
                 overlay.classList.toggle('hidden', !nextOpen);
                 overlay.setAttribute('aria-hidden', nextOpen ? 'false' : 'true');
             }
-            if (toggle) toggle.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+            [toggle, document.getElementById('crmTabbarMenu')].forEach(button => button?.setAttribute('aria-expanded', String(nextOpen)));
             document.body.classList.toggle('sidebar-mobile-open', nextOpen);
             if (nextOpen) {
                 const originalRole = sidebar.getAttribute('role');
@@ -4896,18 +3812,14 @@ const Sidebar = (() => {
                 delete sidebar.dataset.sidebarDrawerLabel;
                 if (closeButton) closeButton.hidden = true;
                 if (typeof closeModal === 'function') closeModal(sidebar, { force: true, hide() {} });
-                toggle?.focus({ preventScroll: true });
+                const opener = _state.mobileMenuOpener?.isConnected ? _state.mobileMenuOpener : toggle;
+                opener?.focus({ preventScroll: true });
             }
         };
-        if (collapseBtn && sidebar && collapseBtn.dataset.sidebarCollapseBound !== 'true') {
-            collapseBtn.dataset.sidebarCollapseOwner = 'aurora';
-            collapseBtn.dataset.sidebarCollapseBound = 'true';
-            collapseBtn.addEventListener('click', () => {
-                _setSidebarCollapsed(!sidebar.classList.contains('collapsed'));
-            });
-        } else if (collapseBtn) {
-            collapseBtn.dataset.sidebarCollapseOwner = 'aurora';
-        }
+        _state.setMobileMenuOpen = (open, opener) => {
+            _state.mobileMenuOpener = opener;
+            setMobileSidebarOpen(open);
+        };
         if (toggle && sidebar) {
             toggle.dataset.sidebarToggleOwner = 'aurora';
             toggle.setAttribute('aria-controls', 'sidebarNav');
@@ -4918,6 +3830,7 @@ const Sidebar = (() => {
             const toggleMobileSidebar = (event) => {
                 event?.preventDefault?.();
                 event?.stopPropagation?.();
+                _state.mobileMenuOpener = toggle;
                 setMobileSidebarOpen(!sidebar.classList.contains('open'));
             };
             // Opening on pointerup changes the hit target before Android's
@@ -4938,7 +3851,7 @@ const Sidebar = (() => {
         if (sidebar && sidebar.dataset.sidebarMobileStateBound !== 'true') {
             sidebar.dataset.sidebarMobileStateBound = 'true';
             document.addEventListener('keydown', (event) => {
-                if (event.key === 'Escape' && sidebar.classList.contains('open')) {
+                if (event.key === 'Escape' && !openPop && sidebar.classList.contains('open')) {
                     setMobileSidebarOpen(false);
                 }
             });
@@ -4959,25 +3872,11 @@ const Sidebar = (() => {
                     setMobileSidebarOpen(false);
                     return;
                 }
-                const link = e.target.closest('.nav-link, .sidebar-quick-nav-link, .focus-chip, .sidebar-primary-action, .sidebar-design-extra-link, .sidebar-mini-link, [data-sidebar-rail-item], [data-sidebar-timeline-mode]');
+                const link = e.target.closest('.sbn-row, .sbn-counter, .sbn-search, [data-sidebar-timeline-mode], a.sbn-menu-item');
                 if (!link) return;
                 if (isMobileSidebar()) setMobileSidebarOpen(false);
             });
         }
-        // Desktop collapsed state remains owned by the shared shell controls.
-    }
-
-    function _ensureCompactProfileAvatar(sidebar) {
-        if (!sidebar || document.getElementById('sidebarCompactProfile')) return;
-        const brand = sidebar.querySelector('.sidebar-brand');
-        if (!brand) return;
-        const link = document.createElement('a');
-        link.id = 'sidebarCompactProfile';
-        link.className = 'sidebar-compact-profile';
-        link.href = '/profile';
-        link.title = 'Відкрити профіль';
-        link.innerHTML = '<span class="sidebar-user-avatar" id="sidebarCompactAvatar">?</span>';
-        brand.appendChild(link);
     }
 
     function checkPageAccess() {
@@ -4989,7 +3888,6 @@ const Sidebar = (() => {
 
     function init(containerSelector, { deferInitialRender = false } = {}) {
         document.body.classList.add('shell-baseline');
-        _ensureSidebarShell();
         if (globalThis.CrmChatApp?.active && !globalThis.CrmChatApp.menuEnabled) {
             void _ensureSidebarBusinessProfile();
             _bindShellLifecycleRecovery();
@@ -4999,6 +3897,7 @@ const Sidebar = (() => {
         if (deferInitialRender) _state.deferredInitialRenderSelector = containerSelector || '#sidebarNav .sidebar-links';
         else render(containerSelector);
         void _ensureSidebarBusinessProfile();
+        _ensureProfileMenu();
         initToggle();
         _initPageTransitions();
         _bindShellLifecycleRecovery();
@@ -5029,7 +3928,7 @@ const Sidebar = (() => {
         _state.transitionsBound = true;
 
         document.addEventListener('click', (e) => {
-            const link = e.target.closest('.sidebar-links .nav-link[href]');
+            const link = e.target.closest('.sidebar-links .sbn-row[href]');
             if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
             if (!link || link.getAttribute('onclick')) return;
             const href = link.getAttribute('href');
@@ -5046,15 +3945,14 @@ const Sidebar = (() => {
                     // Update active states in sidebar
                     const container = link.closest('.sidebar-links');
                     if (container) {
-                        container.querySelectorAll('.nav-link').forEach(l => {
+                        container.querySelectorAll('.sbn-row').forEach(l => {
                             const lHref = l.getAttribute('href') || '';
                             const lBase = lHref.split('#')[0];
                             const lHash = lHref.includes('#') ? lHref.split('#')[1] : '';
                             if (lBase === hrefBase) {
-                                l.classList.toggle('active', lHash === hrefHash);
+                                l.classList.toggle('is-active', lHash === hrefHash);
                             }
                         });
-                        _queueActiveIndicatorUpdate();
                     }
                     return;
                 }
@@ -5108,7 +4006,7 @@ const Sidebar = (() => {
 
     async function _retryUserCard() {
         initUserCard();
-        const avatarEl = document.getElementById('sidebarUserAvatar');
+        const avatarEl = document.getElementById('sidebarIdentityAvatar');
         const stillDefault = !avatarEl || avatarEl.textContent.trim() === '?';
         if (!stillDefault) return; // Already showing real initial
 
@@ -5142,6 +4040,9 @@ const Sidebar = (() => {
     }
 
     document.addEventListener('visibilitychange', _resumeOperationalPolls);
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && _isAuthenticatedSidebarRuntimeReady()) void _syncFavorites();
+    });
     window.addEventListener('pageshow', _resumeOperationalPolls);
     window.addEventListener('roleSwitched', (event) => {
         if (event.detail?.shellApplied) return;
@@ -5164,7 +4065,6 @@ const Sidebar = (() => {
         void _ensureSidebarBusinessProfile();
         _refreshSidebarOperationalWidgets();
         _queueSidebarTimelineScopeRefresh();
-        void _loadSidebarIdentityMeta(true);
         initUserCard();
         _notifyGlobalTaskTimerShellChanged();
     });

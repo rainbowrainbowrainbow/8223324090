@@ -1,5 +1,7 @@
 'use strict';
 
+const { setTheme: setSidebarTheme } = require('../helpers/sidebar-shell');
+
 function runEducationVisualPreview(baselineFile) {
     const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
     const {Pool}=require('pg');const {chromium}=require(process.env.EDU_QA_PLAYWRIGHT);
@@ -70,7 +72,7 @@ function runEducationVisualPreview(baselineFile) {
         evidence.failedReads=[];evidence.routeErrors=[];evidence.cancelledReadRoutes=0;page.on('response',response=>{const url=new URL(response.url());if(response.request().method()==='GET'&&response.status()>=400&&url.pathname.startsWith('/api/'))evidence.failedReads.push({path:url.pathname,status:response.status()});});
         await page.goto(base,{waitUntil:'domcontentloaded'});await page.locator('#username').fill(username);await page.locator('#password').fill(password);await page.locator('#loginForm button[type="submit"]').click();await page.locator('#mainApp').waitFor({state:'visible',timeout:45000});
         async function go(view,date=m.anchorDate,extra=''){await page.goto(`${base}/?businessContext=dar&educationSchedule=${view}&date=${date}${extra}`,{waitUntil:'domcontentloaded'});await page.locator('#mainApp').waitFor({state:'visible',timeout:45000});await page.waitForFunction(view=>window.EducationScheduleWorkspace?.state.activeView===view,view);}
-        async function theme(value){if(await page.evaluate(()=>document.documentElement.dataset.theme)!==value)await page.locator('#headerThemeToggle').click();await page.waitForFunction(value=>document.documentElement.dataset.theme===value&&document.body.classList.contains('dark-mode')===(value==='dark'),value);await page.evaluate(async()=>{getComputedStyle(document.body).backgroundColor;await Promise.allSettled(document.getAnimations().filter(a=>a instanceof CSSTransition).map(a=>a.finished));});}
+        async function theme(value){await setSidebarTheme(page,value);await page.waitForFunction(value=>document.documentElement.dataset.theme===value&&document.body.classList.contains('dark-mode')===(value==='dark'),value);await page.evaluate(async()=>{getComputedStyle(document.body).backgroundColor;await Promise.allSettled(document.getAnimations().filter(a=>a instanceof CSSTransition).map(a=>a.finished));});}
         if(process.env.EDU_VISUAL_STATIC_REFERENCE==='settings'){
             assert.equal(phase,'before');const {execFileSync}=require('node:child_process');
             const revision=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8',windowsHide:true}).trim();

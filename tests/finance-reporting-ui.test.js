@@ -100,37 +100,23 @@ test('currency ignores an in-flight response after same-actor permissions change
     assert.ok(f.el('currencyRatesGrid').querySelector('[role="status"]'));
 });
 
-test('sidebar currency failure cannot substitute hardcoded finance-converter rates', async () => {
-    const source = fs.readFileSync(path.join(root, 'js/components/sidebar.js'), 'utf8');
-    const functions = source.slice(source.indexOf('    function _normalizeSidebarCurrencyRates('), source.indexOf('    function _ensureSidebarIdentityMeta('));
-    let fallbackCalls = 0;
-    const button = { dataset: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; } };
-    const value = { textContent: '' };
-    const code = { textContent: '' };
-    const elements = { sidebarCurrencyButton: button, sidebarIdentityCurrency: value, sidebarIdentityCurrencyCode: code };
-    const context = vm.createContext({
-        _state: { identityMetaDetails: {} },
-        SIDEBAR_CURRENCY_CODES: ['USD', 'EUR', 'PLN', 'GBP', 'CZK'],
-        SIDEBAR_CURRENCY_NAMES: { USD: 'Долар США' },
-        SIDEBAR_CURRENCY_RATES_STORAGE_KEY: 'rates',
-        SIDEBAR_CURRENCY_LOCAL_MAX_AGE_MS: 1000,
-        SIDEBAR_CURRENCY_REFRESH_MS: 1000,
-        localStorage: { getItem: () => null, setItem: () => {} },
-        document: { getElementById: id => elements[id] || null },
-        _getSidebarCurrencyCode: () => 'USD',
-        _refreshOpenCurrencyPanel: () => {},
-        _isAuthenticatedSidebarRuntimeReady: () => true,
-        _isSidebarCurrencySignalEnabled: () => true,
-        _fetchSidebarWidget: async () => ({ error: 'Synthetic source failure' }),
-        _fetchSidebarCurrencyFallback: async () => { fallbackCalls++; return { rates: { USD: 41.2 } }; }
-    });
-    vm.runInContext(functions, context);
-    await vm.runInContext('_loadSidebarIdentityMeta(true)', context);
-    assert.equal(fallbackCalls, 0);
-    assert.equal(value.textContent, 'н/д');
-    assert.equal(button.dataset.state, 'error');
-    assert.equal(code.textContent, 'USD');
-    assert.equal(button.attrs['aria-busy'], undefined);
+test('dashboard currency failure cannot substitute hardcoded finance-converter rates', () => {
+    const renderers = {};
+    const window = {
+        DashboardWidgets: {
+            registry: { register: (key, render) => { renderers[key] = render; } },
+            ui: { empty: text => `empty:${text}`, stat: ({ valueHtml, label }) => `${label}=${valueHtml}` },
+            util: { escapeHtml: String, icon: () => '' }
+        }
+    };
+    window.window = window;
+    vm.runInNewContext(fs.readFileSync(path.join(root, 'js/dashboard-widgets/ambient.js'), 'utf8'), window);
+    const container = { innerHTML: '' };
+    renderers.currency(container, { error: 'Synthetic source failure' });
+    assert.equal(container.innerHTML, 'empty:Synthetic source failure');
+    renderers.currency(container, { usd: null, eur: 0 });
+    assert.match(container.innerHTML, /USD=—.*EUR=—/s);
+    assert.doesNotMatch(container.innerHTML, /\d/, 'a missing rate is never replaced by a number');
 });
 
 test('forecast distinguishes unpaid balance, booking value and historical booking pattern', async t => {

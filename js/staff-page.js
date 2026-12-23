@@ -4645,6 +4645,18 @@ function closeScheduleToolbarPopovers(except = null, options = {}) {
     }
 }
 
+// The fixed «Мій день» edge tab paints above the toolbar: a dropdown moves aside
+// instead of losing its right edge. Phone bottom sheets keep their full width.
+function keepScheduleDropdownOffDayTab(panel) {
+    panel.style.translate = '';
+    const tab = document.querySelector('.crm-day-panel__tab')?.getBoundingClientRect();
+    if (!tab?.width || getComputedStyle(panel).position === 'fixed') return;
+    const box = panel.getBoundingClientRect();
+    if (box.right > tab.left && box.top < tab.bottom && box.bottom > tab.top) {
+        panel.style.translate = `${Math.floor(tab.left - box.right - 8)}px`;
+    }
+}
+
 function setScheduleToolbarPopover(trigger, open, options = {}) {
     const panel = scheduleToolbarPopovers.get(trigger);
     if (!panel) return;
@@ -4653,6 +4665,7 @@ function setScheduleToolbarPopover(trigger, open, options = {}) {
     trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (open) {
         panel.dispatchEvent(new CustomEvent('schedule-popover-open'));
+        keepScheduleDropdownOffDayTab(panel);
         const first = panel.querySelector('[aria-pressed="true"], [role="menuitem"]:not([hidden]):not(:disabled), button:not([hidden]):not(:disabled), input, select');
         if (options.focus !== false) first?.focus({ preventScroll: true });
     } else if (options.restoreFocus !== false && panel.contains(document.activeElement)) {

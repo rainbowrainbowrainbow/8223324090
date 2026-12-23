@@ -1,4 +1,5 @@
 'use strict';
+const { signOut } = require('../helpers/sidebar-shell');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { requirePlaywright } = require('./timeline-room-summary-browser-smoke');
@@ -41,8 +42,12 @@ async function verifyPinnedTaskTabs({ origin, session }, context, engine) {
     const pin = async page => {
         await page.waitForFunction(() => AppState.currentUser?.accessContext?.status === 'ready'
             && document.body.dataset.crmBusinessContext === AppState.currentUser.activeBusinessContext);
+        const settings = page.locator('[data-sidebar-business-settings-toggle]');
+        await settings.click();
         await page.locator('[data-sidebar-business-tab-pin][aria-pressed="false"]').click();
         await page.locator('[data-sidebar-business-tab-pin][aria-pressed="true"]').waitFor();
+        await settings.click();
+        await page.locator('[data-sidebar-business-tab-pin]').waitFor({ state: 'hidden' });
     };
     try {
         await open(park, '/tasks.html?highlight=' + parkId + '&businessContext=event_genix');
@@ -121,7 +126,7 @@ async function verifyPinnedTaskTabs({ origin, session }, context, engine) {
         await card(dar).waitFor();
         await dar.keyboard.press('Escape');
         await card(dar).waitFor({ state: 'hidden' });
-        await dar.locator('#logoutBtn').click();
+        await signOut(dar);
         await park.locator('#loginForm').waitFor();
         await card(park).waitFor({ state: 'hidden' });
         assert.equal(await park.evaluate(() => AppState.currentUser), null);
@@ -731,7 +736,7 @@ async function verifyTaskEntry({ origin, session, evidence }) {
             try {
                 await logoutTab.goto(origin + '/profile?tab=myday&businessContext=event_genix', { waitUntil: 'domcontentloaded' });
                 await Promise.all([settleBootstrapReads(page), settleBootstrapReads(logoutTab)]);
-                await logoutTab.locator('#logoutBtn').click();
+                await signOut(logoutTab);
                 await dialog.waitFor({ state: 'hidden' });
                 await page.locator('#loginForm').waitFor({ state: 'visible' });
                 assert.equal(await page.evaluate(() => AppState.currentUser), null);

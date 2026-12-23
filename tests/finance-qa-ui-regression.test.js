@@ -70,14 +70,16 @@ test('overview and insights expose one labelled shared date range; monthly works
 test('forecast renders a serialized PostgreSQL week date and arithmetic without timestamp fragments', async t => {
     const f = fixture(t);
     f.transport(async () => ({ ok: true, json: async () => ({
-        totals: { expectedRevenue: 8700, bookingCount: 5 },
-        weekly: [{ week_start: '2026-09-28T00:00:00.000Z', booking_count: 5, expected_revenue: 8700 }],
+        totals: { expectedOutstanding: 8700, expectedRevenue: 8700, bookingCount: 5 },
+        weekly: [{ week_start: '2026-09-28T00:00:00.000Z', booking_count: 5, expected_revenue: 8700, expected_outstanding: 8700 }],
         historicalAverage: []
     }) }));
     await f.api.loadForecast();
     assert.equal(f.el('forecastContent').querySelector('tbody td').textContent.trim(), '28.09.2026');
     assert.doesNotMatch(f.el('forecastContent').textContent, /T00:00/);
-    assert.match(f.el('forecastContent').textContent.replace(/\s/g, ''), /1740₴/);
+    const summary = f.el('forecastContent').textContent.replace(/\s/g, '');
+    assert.match(summary, /8700₴Залишокдосплати/);
+    assert.match(summary, /5Підтвердженихбронювань8700₴Вартість/);
     assert.equal(f.api.formatDate('2026-09-28'), '28.09.2026');
     assert.equal(f.api.formatDate(null), '—');
 });

@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const { USER, createStaticServer, openContext, requirePlaywright, shot } = require('./chat-app-install-browser-smoke');
+const { openProfileMenu } = require('../helpers/sidebar-shell');
 
 async function exercise(browser, baseUrl, width, standalone) {
     const { context, page, state } = await openContext(browser, baseUrl, {
@@ -15,8 +16,8 @@ async function exercise(browser, baseUrl, width, standalone) {
         await page.waitForSelector('#chatInput:not([disabled])');
         const trigger = page.locator('.mobile-launch');
         if (!standalone) {
-            await page.click('#sidebarToggle');
-            await trigger.click();
+            await openProfileMenu(page);
+            await page.locator('#sidebarProfileMenu [data-sidebar-menu="app"]').click();
             assert.equal(await page.locator('.mobile-workspace a[href="/install"]').count(), 1);
             await page.click('.mobile-workspace a[href="/profile?install=crm"]');
             await page.waitForSelector('.mobile-workspace[open]');

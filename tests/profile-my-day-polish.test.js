@@ -130,3 +130,23 @@ test('deadline and reminder fields are Kyiv time on any device', () => {
     const source = fs.readFileSync(path.join(ROOT, 'js', 'profile-my-day.js'), 'utf8');
     assert.doesNotMatch(source, /місцевий час/);
 });
+
+test('moving a task that has only a date does not give it a time of day', async () => {
+    const ctx = loadProfile();
+    const sent = [];
+    const shown = [];
+    ctx.__post = async (_path, body) => { sent.push(JSON.parse(JSON.stringify(body))); return { success: true }; };
+    ctx.__show = message => shown.push(message);
+    vm.runInContext(`
+        apiPost = __post;
+        showNotification = __show;
+        notifyTaskWidgetsChanged = () => {};
+        findCabinetTask = id => id === 1 ? { id, date: '2030-05-01' } : { id, date: '2030-05-01', deadline: '2030-05-01T07:00:00Z' };
+    `, ctx);
+    await ctx.rescheduleCabinetTask(1, 'custom', { date: '2030-05-02', refresh: false });
+    await ctx.rescheduleCabinetTask(2, 'custom', { date: '2030-05-02', refresh: false });
+    assert.equal(sent[0].dateOnly, '2030-05-02');
+    assert.equal('deadline' in sent[0], false);
+    assert.equal(sent[1].deadline, '2030-05-02T18:00:00');
+    assert.equal(shown[0], 'Задачу перенесено на 02.05.2030');
+});

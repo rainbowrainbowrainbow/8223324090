@@ -455,6 +455,11 @@ body.dark-mode.profile-workspace-page:has(.park-my-day) {
 @media (max-width: 23rem) {
     .profile-park-nav .profile-secondary-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* Long names such as «Налаштування» must fit their own cell, or the active line is shorter than the text. */
+@media (min-width: 23.01rem) and (max-width: 30rem) {
+    .profile-park-nav .profile-secondary-tabs { grid-template-columns: repeat(3, minmax(max-content, 1fr)); gap: .25rem; }
+    .profile-park-nav .profile-secondary-tabs .profile-primary-tab { padding-inline: .2rem; }
+}
 /* Phones: a compact own header so the tabs and the list start on the first screen. */
 @media (max-width: 30rem) {
     .profile-work-header.profile-work-header--own { padding: .75rem; gap: .5rem; }

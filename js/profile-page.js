@@ -192,6 +192,12 @@ function profileDeadlineForDate(dateText) {
     return dateText ? `${dateText}T18:00:00` : null;
 }
 
+// A task without its own time keeps being «на дату»; only a timed one gets a new deadline.
+function profileReschedulePayload(task, date) {
+    return task && !(task.deadline || task.scheduledStartAt || task.scheduled_start_at)
+        ? { dateOnly: date } : { deadline: profileDeadlineForDate(date) };
+}
+
 function profileFormatTime(value) {
     if (!value) return '';
     const dt = new Date(value);
@@ -6188,8 +6194,7 @@ function syncMyDayTaskDialog(opener = null, { initialize = false } = {}) {
             onMyDayTaskActionConfirmed('cancel', taskId);
         },
         reschedule: (date, task, operationId) => submitMyDayTaskAction(task, 'schedule',
-            task.deadline || task.scheduledStartAt || task.scheduled_start_at
-                ? { deadline: profileDeadlineForDate(date) } : { dateOnly: date }, operationId),
+            profileReschedulePayload(task, date), operationId),
         onReconciled: kind => onMyDayTaskActionConfirmed(kind, taskId),
         selectDate: task => {
             const due = cabinetTaskFocusDateKey(task);
@@ -6893,13 +6898,13 @@ async function rescheduleCabinetTask(taskId, option = 'tomorrow', options = {}) 
     if (!dateText) return { cancelled: true };
     const sourceSurface = options.sourceSurface || 'profile_my_cabinet_overdue_badge';
     const result = await apiPost(`/tasks/${id}/reschedule`, {
-        deadline: profileDeadlineForDate(dateText),
+        ...profileReschedulePayload(findCabinetTask(id), dateText),
         sourceSurface
     });
     if (!result?.success) throw new Error(result?.error || 'Task reschedule failed');
     notifyTaskWidgetsChanged({ action: 'task_reschedule', taskId: id, option });
     if (typeof showNotification === 'function' && options.notify !== false) {
-        const label = option === 'today' ? 'сьогодні' : dateText;
+        const label = option === 'today' ? 'сьогодні' : dateText.split('-').reverse().join('.');
         showNotification(`Задачу перенесено на ${label}`, 'success');
     }
     if (options.refresh !== false) await refreshMyCabinetTab({ force: true });

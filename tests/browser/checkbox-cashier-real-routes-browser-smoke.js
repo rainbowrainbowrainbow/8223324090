@@ -701,6 +701,7 @@ async function run() {
 
         await page.waitForSelector('#cancelDraftOrderBtn:not(.hidden)');
         await page.click('#cancelDraftOrderBtn');
+        await page.click('.confirm-overlay[data-confirm-kind="confirm"] .confirm-ok');
         await page.waitForSelector('#startNextOrderBtn:not(.hidden)');
         const cancelled = await pool.query('SELECT status, payment_status, fiscal_status FROM payment_orders ORDER BY id DESC LIMIT 1');
         assert.deepEqual(cancelled.rows[0], { status: 'cancelled', payment_status: 'unpaid', fiscal_status: 'not_required' });

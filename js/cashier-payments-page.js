@@ -97,8 +97,18 @@
         'fiscal_route_mode_mismatch',
         'shared_test_register_draining',
         'shared_test_register_owned_by_other_business',
-        'shared_test_register_recovery_incomplete'
+        'shared_test_register_recovery_incomplete',
+        'terminal_screen_locked',
+        'terminal_session_expired',
+        'terminal_session_not_found',
+        'terminal_session_pin_locked',
+        'terminal_session_version_required',
+        'terminal_session_version_stale',
+        'terminal_cashier_login_required'
     ]);
+    // The server checks the terminal session before it creates or confirms anything.
+    const TERMINAL_ENDED_CODES = new Set(['terminal_session_expired', 'terminal_session_not_found']);
+    const TERMINAL_REJECTION_CODES = new Set([...KNOWN_PRE_PAYMENT_REJECTION_CODES].filter(code => code.startsWith('terminal_')));
     const POLLING_INTERVAL_MS = 2500;
     const POLLING_FAST_WINDOW_MS = boundedTestTiming('pollFastWindowMs', 60000);
     const POLLING_RECOVERY_INTERVAL_MS = boundedTestTiming('pollRecoveryIntervalMs', 15000);
@@ -106,6 +116,8 @@
     const READINESS_REFRESH_MIN_MS = 15000;
     const READINESS_REFRESH_MAX_MS = 60000;
     const READINESS_REQUEST_TIMEOUT_MS = 8000;
+    const PAYMENT_REQUEST_TIMEOUT_MS = boundedTestTiming('paymentRequestTimeoutMs', 45000);
+    const PAGE_LOAD_TIMEOUT_MS = boundedTestTiming('pageLoadTimeoutMs', 20000);
     const UNRESOLVED_PAGE_SIZE = 50;
     const RECEIPT_HISTORY_PAGE_SIZE = 50;
     const KYIV_DATE_TIME_FORMATTER = new Intl.DateTimeFormat('uk-UA', {
@@ -135,6 +147,8 @@
     }
 
     const state = {
+        loadFailures: new Map(),
+        loadRetryInFlight: false,
         user: null,
         saleMode: SALE_MODE,
         routeOptions: [],
@@ -2073,7 +2087,7 @@
         state.routeReady = false;
         setText('cashierRouteStatus', 'завантаження');
         try {
-            const result = await apiRequest('/api/payments/catalog/routes', { method: 'GET', headers: apiHeaders() });
+            const result = await apiRequest('/api/payments/catalog/routes', { method: 'GET', headers: apiHeaders(), timeoutMs: PAGE_LOAD_TIMEOUT_MS });
             if (loadGeneration !== state.routeOptionsLoadGeneration) return state.routeOptions;
             state.routeOptions = Array.isArray(result.routes) ? result.routes : [];
             if (!state.routeOptions.length) throw new Error('fiscal_route_options_unavailable');
@@ -2085,6 +2099,8 @@
     }
 
     function clearRouteData() {
+        state.loadFailures.clear();
+        renderLoadFailures();
         invalidateInteractionRequests();
         clearReadinessRefreshTimer();
         clearUnresolvedRefreshTimer();
@@ -2153,6 +2169,90 @@
         await loadSelectedRouteWorkspace();
     }
 
+    const WORKSPACE_PARTS = {
+        cashiers: {
+            label: 'список касирів',
+            load: () => loadSelectableCashiers(),
+            onError: () => $('paymentCashierBinding')?.replaceChildren(new Option('Касирів не завантажено', ''))
+        },
+        catalog: {
+            label: 'товари й послуги',
+            load: () => loadCatalogData(),
+            onError: () => setText('catalogSaleSummary', 'Товари не завантажено. Натисніть «Повторити» вгорі сторінки.')
+        }
+    };
+
+    function renderLoadFailures() {
+        const panel = $('cashierLoadFailure');
+        if (!panel) return;
+        const failures = [...state.loadFailures.values()];
+        panel.classList.toggle('hidden', !failures.length);
+        const reasons = [...new Set(failures.map(failure => failure.reason))].join(' ');
+        setText('cashierLoadFailureText', failures.length
+            ? `Не завантажилось: ${failures.map(failure => failure.label).join(', ')}. ${reasons}`
+            : '');
+        setButtonBusy($('cashierLoadRetryBtn'), state.loadRetryInFlight, 'Завантажуємо…');
+        if ($('cashierLoadRetryBtn')) $('cashierLoadRetryBtn').disabled = state.loadRetryInFlight;
+    }
+
+    function clearLoadFailure(key) {
+        if (state.loadFailures.delete(key)) renderLoadFailures();
+    }
+
+    function reportTerminalLoadFailure(error) {
+        state.loadFailures.set('terminal', {
+            label: 'дані термінала',
+            reason: paymentUiError(error),
+            retry: () => refreshTerminalSession({ silent: true })
+        });
+        renderLoadFailures();
+    }
+
+    async function loadPagePart(key, { label, load, onError }) {
+        const scope = interactionScopeKey();
+        try {
+            await load();
+            if (scope !== interactionScopeKey()) return false;
+            state.loadFailures.delete(key);
+            return true;
+        } catch (error) {
+            if (scope !== interactionScopeKey()) return false;
+            onError?.(error);
+            state.loadFailures.set(key, { label, reason: paymentUiError(error), retry: () => loadPagePart(key, { label, load, onError }) });
+            return false;
+        } finally {
+            renderLoadFailures();
+            syncCreateAvailability();
+        }
+    }
+
+    function interactionScopeKey() {
+        return `${PILOT_SCOPE.crmProfileKey}:${PILOT_SCOPE.routeOptionId}`;
+    }
+
+    function loadWorkspacePart(key) {
+        return loadPagePart(key, WORKSPACE_PARTS[key]);
+    }
+
+    async function retryFailedLoads() {
+        if (state.loadRetryInFlight) return;
+        state.loadRetryInFlight = true;
+        renderLoadFailures();
+        try {
+            // The saved cart and draft are stored per register, so the register goes first.
+            if (!state.registerState && await loadPilotRegisterState({ silent: true })) {
+                state.draftRevision = storageGet('draftRevision') || '';
+            }
+            for (const [key, failure] of [...state.loadFailures]) {
+                const loaded = await failure.retry();
+                if (loaded && key === 'catalog') restoreCatalogCartDraft();
+            }
+        } finally {
+            state.loadRetryInFlight = false;
+            renderLoadFailures();
+        }
+    }
+
     async function loadSelectedRouteWorkspace() {
         const route = selectedRoute();
         if (!route?.configured) {
@@ -2172,8 +2272,8 @@
             $('paymentCashierBinding')?.replaceChildren(new Option('Продажі недоступні для цього доступу', ''));
             state.catalogReady = false; state.routeReady = false; renderReadinessState(); syncCreateAvailability(); renderServiceOutPanel(); renderTerminalPanel(); await loadActionPinBindings({ silent: true }); loadReceiptHistoryOnOpen(); return;
         }
-        await loadSelectableCashiers();
-        await loadCatalogData();
+        await loadWorkspacePart('cashiers');
+        await loadWorkspacePart('catalog');
         await loadPilotRegisterState({ silent: true });
         state.draftRevision = storageGet('draftRevision') || '';
         state.unresolvedAutoRefreshEnabled = true;
@@ -2181,7 +2281,7 @@
         await loadServiceOutRequests({ silent: true });
         await loadActionPinBindings({ silent: true });
         await restoreTerminalFromStorage();
-        restoreCatalogCartDraft();
+        if (!state.loadFailures.has('catalog')) restoreCatalogCartDraft();
         scheduleReadinessRefresh();
         loadReceiptHistoryOnOpen();
     }
@@ -2423,7 +2523,7 @@
         return DiscountCalculator.quantityRule(item);
     }
 
-    function syncCatalogLine(row) {
+    function syncCatalogLine(row, { typing = false } = {}) {
         const select = row.querySelector('[data-catalog-item]');
         const quantity = row.querySelector('[data-catalog-quantity]');
         const price = row.querySelector('[data-catalog-price]');
@@ -2433,7 +2533,8 @@
             quantity.min = String(rule.minimumMillis / 1000);
             quantity.step = String(rule.stepMillis / 1000);
             const currentMillis = Math.round(Number(quantity.value || 0) * 1000);
-            if (!Number.isSafeInteger(currentMillis) || currentMillis < rule.minimumMillis || currentMillis % rule.stepMillis !== 0) {
+            // While the cashier is typing, an empty or partial number is normal; correct it on change.
+            if (!typing && (!Number.isSafeInteger(currentMillis) || currentMillis < rule.minimumMillis || currentMillis % rule.stepMillis !== 0)) {
                 quantity.value = String(rule.minimumMillis / 1000);
             }
             quantity.setAttribute('aria-label', `Кількість: ${item?.name || 'позиція'}`);
@@ -2494,7 +2595,8 @@
         const select = row.querySelector('[data-catalog-item]');
         fillCatalogSelect(select, selectedItem.itemCode);
         select.addEventListener('change', () => syncCatalogLine(row));
-        row.querySelector('[data-catalog-quantity]')?.addEventListener('input', () => syncCatalogLine(row));
+        row.querySelector('[data-catalog-quantity]')?.addEventListener('input', () => syncCatalogLine(row, { typing: true }));
+        row.querySelector('[data-catalog-quantity]')?.addEventListener('change', () => syncCatalogLine(row));
         row.querySelectorAll('[data-catalog-step]').forEach(button => button.addEventListener('click', () => {
             if (state.orderDetails?.order?.id || state.createInFlight || createDraft()?.payload) return;
             invalidateUnsubmittedDraft();
@@ -2541,18 +2643,21 @@
         state.catalogReady = false;
         const params = routeQueryParams();
         const [catalog, discounts] = await Promise.all([
-            apiRequest(`/api/payments/catalog/items?${params.toString()}`, { method: 'GET', headers: apiHeaders() }),
-            apiRequest(`/api/payments/catalog/discounts?${params.toString()}`, { method: 'GET', headers: apiHeaders() })
+            apiRequest(`/api/payments/catalog/items?${params.toString()}`, { method: 'GET', headers: apiHeaders(), timeoutMs: PAGE_LOAD_TIMEOUT_MS }),
+            apiRequest(`/api/payments/catalog/discounts?${params.toString()}`, { method: 'GET', headers: apiHeaders(), timeoutMs: PAGE_LOAD_TIMEOUT_MS })
         ]);
         state.catalogItems = Array.isArray(catalog.items) ? catalog.items : [];
         state.catalogDiscounts = Array.isArray(discounts.discounts) ? discounts.discounts : [];
         if (!state.catalogItems.length) throw new Error('catalog_items_unavailable');
         state.catalogReady = true;
+        // Redrawing the empty cart saves it; keep the stored one for restoreCatalogCartDraft().
+        const savedCart = storageGet(cartDraftKey());
         $('catalogSaleLines')?.replaceChildren();
         renderCatalogCategories();
         renderCatalogDiscounts();
         renderCatalogSearchResults();
         updateCatalogCartSummary();
+        if (savedCart) storageSet(cartDraftKey(), savedCart);
         setText('catalogSaleSummary', `${state.catalogItems.length} активних позицій · актуальні ціни · без ПДВ`);
         syncCreateAvailability();
     }
@@ -2636,7 +2741,7 @@
             return;
         }
         const params = routeQueryParams({ businessContext: route.businessContext, routeOptionId: route.id });
-        const result = await apiRequest(`/api/payments/catalog/cashiers?${params.toString()}`, { method: 'GET', headers: apiHeaders() });
+        const result = await apiRequest(`/api/payments/catalog/cashiers?${params.toString()}`, { method: 'GET', headers: apiHeaders(), timeoutMs: PAGE_LOAD_TIMEOUT_MS });
         const cashiers = Array.isArray(result.cashiers) ? result.cashiers : [];
         state.selectableCashiers = cashiers;
         select.replaceChildren();
@@ -2923,7 +3028,9 @@
             : session?.id
             ? 'Оберіть касира на стартовому екрані. Кошик лишається на сторінці, але продаж не створиться без активного касира.'
             : 'Відкрийте термінал для цієї тестової каси.';
-        setText('cashierTerminalNotice', notice);
+        setText('cashierTerminalNotice', state.loadFailures.has('terminal') && session?.id && !ended
+            ? `Не вдалося перевірити сесію термінала. Її збережено; перевірте зв’язок. ${notice}`
+            : notice);
         $('openTerminalSessionBtn')?.classList.toggle('hidden', Boolean(session?.id && !ended));
         $('changeTerminalCashierBtn')?.classList.toggle('hidden', !session?.id || ended || screenLocked);
         $('lockTerminalBtn')?.classList.toggle('hidden', !session?.id || ended || screenLocked);
@@ -2970,15 +3077,18 @@
         try {
             const result = await apiRequest(`/api/payments/terminal/sessions/${encodeURIComponent(state.terminal.session.id)}/cashiers`, {
                 method: 'GET',
-                headers: apiHeaders()
+                headers: apiHeaders(),
+                timeoutMs: PAGE_LOAD_TIMEOUT_MS
             });
             state.terminal.session = result.session || state.terminal.session;
+            clearLoadFailure('terminal');
             state.terminal.cashiers = Array.isArray(result.cashiers) ? result.cashiers.map(projectTerminalCashier) : [];
             saveTerminalSessionRef();
             if (!silent) notify('Список касирів термінала оновлено.', 'success');
             return state.terminal.cashiers;
         } catch (error) {
             if (!silent) notify(paymentUiError(error), 'error');
+            reportTerminalLoadFailure(error);
             return state.terminal.cashiers;
         } finally {
             state.terminal.loadInFlight = false;
@@ -2992,8 +3102,10 @@
             const result = await apiRequest(`/api/payments/terminal/sessions/${encodeURIComponent(state.terminal.session.id)}`, {
                 method: 'GET',
                 headers: apiHeaders(),
-                cache: 'no-store'
+                cache: 'no-store',
+                timeoutMs: PAGE_LOAD_TIMEOUT_MS
             });
+            clearLoadFailure('terminal');
             state.terminal.session = result.session || null;
             if (!terminalSessionActive()) state.terminal.activeCashier = null;
             else if (state.terminal.session?.activeCashier) state.terminal.activeCashier = state.terminal.session.activeCashier;
@@ -3002,11 +3114,16 @@
             return state.terminal.session;
         } catch (error) {
             if (!silent) notify(paymentUiError(error), 'error');
-            state.terminal.session = null;
-            state.terminal.activeCashier = null;
-            clearTerminalSessionRef();
+            const ended = TERMINAL_ENDED_CODES.has(String(error?.code || ''));
+            if (!ended) reportTerminalLoadFailure(error);
+            else {
+                clearLoadFailure('terminal');
+                state.terminal.session = null;
+                state.terminal.activeCashier = null;
+                clearTerminalSessionRef();
+            }
             renderTerminalPanel();
-            return null;
+            return ended ? null : state.terminal.session;
         }
     }
 
@@ -3192,6 +3309,15 @@
         }, TERMINAL_IDLE_LOCK_MS + 250);
     }
 
+    function focusUnavailableCatalogLine(error) {
+        const codes = new Set((error?.details?.itemCodes || []).map(String));
+        if (!codes.size) return;
+        syncCreateAvailability();
+        [...document.querySelectorAll('#catalogSaleLines .cashier-catalog-line')]
+            .find(row => codes.has(row.querySelector('[data-catalog-item]')?.value))
+            ?.querySelector('[data-catalog-remove]')?.focus?.({ preventScroll: false });
+    }
+
     async function createPaymentOrder(event) {
         event?.preventDefault?.();
         if (state.createInFlight) return;
@@ -3210,6 +3336,7 @@
             return;
         }
         state.createInFlight = true;
+        let repeatedDraft = false;
         syncCreateAvailability();
         try {
             if (!window.navigator.locks?.request) throw new Error('Безпечні повтори недоступні у цьому браузері. Відкрийте касу в актуальному браузері через HTTPS.');
@@ -3224,6 +3351,7 @@
                     notify('Інша вкладка вже почала нового клієнта. Оновіть сторінку перед створенням продажу.', 'info');
                     return;
                 }
+                repeatedDraft = Boolean(createDraft()?.payload);
                 const payload = createDraft()?.payload || (state.saleMode === 'catalog_sale' ? buildCatalogSalePayload() : buildAdmissionTicketPayload());
                 const idempotencyKey = getCreateIdempotencyKey();
                 window.localStorage.setItem(storageKey('createDraft'), JSON.stringify({ ...createDraft(), payload }));
@@ -3233,7 +3361,8 @@
                 const result = await apiRequest(endpoint, {
                     method: 'POST',
                     headers: shouldUseTerminalForSales() ? terminalMutationHeaders(idempotencyKey) : apiHeaders(idempotencyKey),
-                    body: JSON.stringify(payload)
+                    body: JSON.stringify(payload),
+                    timeoutMs: PAYMENT_REQUEST_TIMEOUT_MS
             });
             const orderId = result.order?.id;
             if (!orderId) throw new Error('payment_order_missing_in_response');
@@ -3245,8 +3374,17 @@
             focusFirstConfirmationControl();
             });
         } catch (error) {
-            if ([400, 403, 404, 422].includes(Number(error?.status)) && !storageGet('lastOrderId')) clearCreateIdempotencyKey();
+            const code = String(error?.code || '');
+            const terminalRejected = TERMINAL_REJECTION_CODES.has(code);
+            // The server looks for an existing order before it checks prices, so this code means none was created.
+            // A terminal refusal comes earlier: it proves that only for the first attempt of this draft.
+            const rejectedBeforeCreate = terminalRejected
+                ? !repeatedDraft
+                : [400, 403, 404, 422].includes(Number(error?.status)) || code === 'catalog_item_unavailable';
+            if (rejectedBeforeCreate && !storageGet('lastOrderId')) clearCreateIdempotencyKey();
             notify(paymentUiError(error), 'error');
+            if (terminalRejected) await refreshTerminalSession({ silent: true });
+            else focusUnavailableCatalogLine(error);
         } finally {
             state.createInFlight = false;
             syncCreateAvailability();
@@ -3263,7 +3401,8 @@
             const result = await apiRequest(`/api/payments/orders/${encodeURIComponent(requestedOrderId)}`, {
                 method: 'GET',
                 headers: apiHeaders(),
-                cache: 'no-store'
+                cache: 'no-store',
+                timeoutMs: PAGE_LOAD_TIMEOUT_MS
             });
             if (loadGeneration !== state.orderLoadGeneration
                 || interactionGeneration !== state.interactionGeneration
@@ -3278,6 +3417,7 @@
                 return state.orderDetails;
             }
             state.orderDetails = result;
+            clearLoadFailure('order');
             state.tender = result.order?.sourceSnapshot?.tender || (result.order?.paymentMethod === 'card_terminal' ? 'card_terminal_manual' : 'cash');
             if (orderPaymentConfirmed(result.order) || normalizeStatus(result.order?.status) === 'cancelled') {
                 state.confirmOutcomePending = false;
@@ -3509,8 +3649,10 @@
     }
 
     function paymentUiError(error) {
-        const code = error?.code || error?.message;
+        const code = error?.name === 'AbortError' ? 'request_timeout' : (error?.code || error?.message);
         const details = error?.details && typeof error.details === 'object' ? error.details : {};
+        const unavailableItems = (Array.isArray(details.itemCodes) ? details.itemCodes : [])
+            .map(itemCode => catalogItemByCode(itemCode)?.name || itemCode).join(', ');
         const unreportedPermissions = Array.isArray(details.unreportedPaymentPermissions)
             ? details.unreportedPaymentPermissions
             : [];
@@ -3586,7 +3728,18 @@
             adults_count_invalid: 'Кількість дорослих не може бути від’ємною.',
             catalog_items_required: 'Додайте хоча б одну позицію каталогу.',
             catalog_items_unavailable: 'Для цього бізнесу немає доступних позицій каталогу.',
-            catalog_item_unavailable: 'Позиція неактивна, має нульову або неоднозначну ціну.',
+            catalog_item_unavailable: unavailableItems
+                ? `Зараз не можна продати: ${unavailableItems}. Приберіть це з кошика й створіть оплату ще раз. Оплати не було.`
+                : 'Позиція неактивна, має нульову або неоднозначну ціну.',
+            payment_order_not_found: 'Такого продажу не знайдено в CRM. Перевірте посилання або знайдіть його в історії чеків.',
+            request_timeout: 'Сервер не відповів вчасно. Перевірте зв’язок і повторіть цю дію.',
+            terminal_screen_locked: 'Екран термінала заблоковано. Введіть PIN касира ще раз. Оплати не було.',
+            terminal_session_expired: 'Сесія термінала завершилась. Відкрийте термінал і увійдіть за PIN. Оплати не було.',
+            terminal_session_not_found: 'Сесію термінала не знайдено. Відкрийте термінал і увійдіть за PIN. Оплати не було.',
+            terminal_session_pin_locked: 'Термінал тимчасово заблоковано через неправильні PIN-коди. Зачекайте й увійдіть знову. Оплати не було.',
+            terminal_session_version_required: 'Сесію термінала потрібно оновити. Повторіть дію. Оплати не було.',
+            terminal_session_version_stale: 'Сесію термінала змінено в іншій вкладці. Ми оновили її: перевірте касира й повторіть дію. Оплати не було.',
+            terminal_cashier_login_required: 'Спочатку увійдіть касиром за PIN. Оплати не було.',
             payment_order_zero_price_line: 'У чеку є позиція за 0 грн, Checkbox такий чек не прийме. Приберіть її з кошика й оформіть продаж ще раз. Оплату не проведено.',
             catalog_quantity_invalid: 'Перевірте кількість: для цієї позиції діє мінімум і крок продажу.',
             catalog_discount_invalid: 'Обране правило знижки недоступне.',
@@ -5002,10 +5155,12 @@
         const canCancel = orderIsUnpaidDraft(order);
         if (cancelBtn) {
             cancelBtn.classList.toggle('hidden', !canCancel && !state.confirmOutcomePending);
-            const cancelReason = state.confirmOutcomePending
-                ? 'Результат підтвердження уточнюється. Скасування заблоковано до звірки.'
-                : 'Скасувати можна тільки неоплачену чернетку.';
-            setDisabledReason(cancelBtn, !canCancel || state.confirmOutcomePending, canCancel && !state.confirmOutcomePending ? '' : cancelReason);
+            const cancelReason = state.confirmInFlight
+                ? 'Оплата підтверджується. Дочекайтеся результату.'
+                : state.confirmOutcomePending
+                    ? 'Результат підтвердження уточнюється. Скасування заблоковано до звірки.'
+                    : (canCancel ? '' : 'Скасувати можна тільки неоплачену чернетку.');
+            setDisabledReason(cancelBtn, Boolean(cancelReason), cancelReason);
         }
         renderAvailabilityReasons();
     }
@@ -5802,11 +5957,17 @@
         const output = $('cashChangeAmount');
         if (!output) return;
         try {
-            const received = parseUahToMinor($('cashReceivedAmount')?.value || '0');
+            const entered = String($('cashReceivedAmount')?.value || '').trim();
+            const received = parseUahToMinor(entered || '0');
             const total = BigInt(String(order?.totalAmountMinor || 0));
-            const change = received > total ? received - total : 0n;
-            output.textContent = formatMoneyMinor(change.toString());
+            const short = Boolean(entered) && received < total;
+            const difference = short ? total - received : (received > total ? received - total : 0n);
+            setText('cashChangeLabel', short ? 'Не вистачає:' : 'Решта:');
+            output.closest('.cashier-change')?.classList.toggle('is-short', short);
+            output.textContent = formatMoneyMinor(difference.toString());
         } catch {
+            setText('cashChangeLabel', 'Решта:');
+            output.closest('.cashier-change')?.classList.remove('is-short');
             output.textContent = '—';
         }
     }
@@ -5856,7 +6017,8 @@
             const result = await apiRequest(`/api/payments/orders/${encodeURIComponent(orderId)}/confirm`, {
                 method: 'POST',
                 headers: shouldUseTerminalForSales() ? terminalMutationHeaders(idempotencyKey) : apiHeaders(idempotencyKey),
-                body: JSON.stringify(payload)
+                body: JSON.stringify(payload),
+                timeoutMs: PAYMENT_REQUEST_TIMEOUT_MS
             });
             if (result.order?.id) storageSet('lastOrderId', result.order.id);
             const loaded = await loadPaymentOrder(result.order?.id || orderId, { silent: true });
@@ -5889,6 +6051,7 @@
                 state.confirmSubmitted = false;
                 state.confirmOutcomePending = false;
                 notifyPaymentError(paymentUiError(error));
+                if (TERMINAL_REJECTION_CODES.has(String(error?.code || ''))) await refreshTerminalSession({ silent: true });
             } else {
                 state.confirmSubmitted = true;
                 state.confirmOutcomePending = true;
@@ -5902,17 +6065,30 @@
         }
     }
 
-    async function cancelDraftOrder() {
+    function draftCancelAllowed(orderId) {
         const order = state.orderDetails?.order;
-        if (!order?.id) return;
+        if (!order?.id || String(order.id) !== String(orderId) || state.confirmInFlight) return false;
         if (state.confirmOutcomePending) {
             notify(paymentUiError(new Error('payment_confirmation_outcome_unknown')), 'error');
-            return;
+            return false;
         }
-        if (!(normalizeStatus(order.paymentStatus) === 'unpaid' && normalizeStatus(order.status) === 'draft')) {
+        if (!orderIsUnpaidDraft(order)) {
             notify(paymentUiError(new Error('payment_order_cancel_denied')), 'error');
-            return;
+            return false;
         }
+        return true;
+    }
+
+    async function cancelDraftOrder() {
+        const order = state.orderDetails?.order;
+        if (!order?.id || !draftCancelAllowed(order.id)) return;
+        const confirmed = await window.confirmModal('Скасувати цей продаж? Чернетку буде закрито, і оплатити її вже не вийде. Якщо клієнт уже заплатив, не скасовуйте.', {
+            okText: 'Скасувати продаж',
+            cancelText: 'Повернутися',
+            type: 'danger'
+        });
+        // The order may have been paid or replaced while the dialog was open.
+        if (!confirmed || !draftCancelAllowed(order.id)) return;
         const idempotencyKey = getOperationIdempotencyKey('cancel-draft', order.id);
         state.orderLoadGeneration += 1;
         const button = $('cancelDraftOrderBtn');
@@ -5998,6 +6174,7 @@
         const currentOrderId = state.orderDetails?.order?.id;
         if (currentOrderId) storageRemove(`confirm:${PILOT_SCOPE.routeOptionId}:${currentOrderId}`);
         state.orderDetails = null;
+        clearLoadFailure('order');
         state.confirmSubmitted = false;
         state.confirmOutcomePending = false;
         state.paymentErrorActive = false;
@@ -6107,6 +6284,7 @@
         $('confirmCardBtn')?.addEventListener('click', confirmPayment);
         $('startNextOrderBtn')?.addEventListener('click', startNextOrder);
         $('cancelDraftOrderBtn')?.addEventListener('click', cancelDraftOrder);
+        $('cashierLoadRetryBtn')?.addEventListener('click', () => { void retryFailedLoads(); });
         $('refreshUnresolvedOrdersBtn')?.addEventListener('click', () => { void loadUnresolvedOrders({ silent: false }); });
         $('loadMoreUnresolvedOrdersBtn')?.addEventListener('click', () => { void loadUnresolvedOrders({ silent: false, append: true }); });
         $('loadCheckboxSalesReportBtn')?.addEventListener('click', () => { void loadCheckboxSalesReport({ silent: false }); });
@@ -6272,15 +6450,18 @@
             const storedOrderId = storageGet('lastOrderId');
             const orderId = queryOrderId || storedOrderId;
             if (orderId) {
-                try { await loadPaymentOrder(orderId, { silent: true }); }
-                catch (error) {
-                    if (!queryOrderId
-                        && String(storedOrderId || '') === String(orderId)
-                        && (Number(error?.status) === 404 || error?.code === 'payment_order_not_found')) {
-                        storageRemove('lastOrderId');
+                await loadPagePart('order', {
+                    label: queryOrderId ? 'продаж за посиланням' : 'останній продаж цієї каси',
+                    load: async () => {
+                        try { await loadPaymentOrder(orderId, { silent: true }); }
+                        catch (error) {
+                            const missing = Number(error?.status) === 404 || error?.code === 'payment_order_not_found';
+                            if (queryOrderId || !missing) throw error;
+                            // A stale local order id must not block opening the page.
+                            if (String(storageGet('lastOrderId') || '') === String(orderId)) storageRemove('lastOrderId');
+                        }
                     }
-                    /* A stale local order id must not block opening the page. */
-                }
+                });
             }
         } catch (error) {
             if (error?.message === 'Invalid token') {

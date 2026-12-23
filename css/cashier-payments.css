@@ -101,6 +101,14 @@
     overflow-wrap: anywhere;
 }
 
+.cashier-load-failure:not(.hidden) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+}
+
 .cashier-alert-danger {
     border-color: rgba(239,68,68,.30);
     background: rgba(239,68,68,.10);
@@ -862,6 +870,12 @@
     font-size: 18px;
 }
 
+.cashier-change.is-short,
+.cashier-change.is-short strong {
+    color: #991b1b;
+    font-weight: 800;
+}
+
 .cashier-checkbox-row {
     padding: 12px;
 }
@@ -1422,6 +1436,11 @@ body.dark-mode .cashier-total-row strong,
 body.dark-mode .cashier-change strong,
 body.dark-mode .cashier-exact-amount strong {
     color: #f8fafc;
+}
+
+body.dark-mode .cashier-change.is-short,
+body.dark-mode .cashier-change.is-short strong {
+    color: #fecaca;
 }
 
 body.dark-mode .cashier-muted,

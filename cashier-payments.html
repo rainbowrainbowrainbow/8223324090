@@ -80,6 +80,10 @@
             </section>
             <div id="cashierAccessDenied" class="cashier-alert cashier-alert-danger hidden" role="alert">Немає доступу до оплати або фіскалізації.</div>
             <div id="cashierGlobalStatus" class="cashier-alert hidden" role="status" aria-live="polite"></div>
+            <div id="cashierLoadFailure" class="cashier-alert cashier-alert-danger cashier-load-failure hidden" role="alert">
+                <span id="cashierLoadFailureText"></span>
+                <button type="button" id="cashierLoadRetryBtn" class="btn-page-secondary">Повторити</button>
+            </div>
             <section id="cashierRouteSelector" class="cashier-card cashier-route-card" aria-labelledby="cashierRouteTitle">
                 <div class="cashier-route-heading">
                     <div><p class="cashier-kicker">Маршрут продажу</p><h2 id="cashierRouteTitle">Напрямок і каса</h2></div>
@@ -282,7 +286,7 @@
                     <div id="cashConfirmationPanel" class="cashier-confirm-panel">
                         <h3>Готівка</h3>
                         <label class="cashier-field"><span>Отримано від клієнта</span><input id="cashReceivedAmount" type="number" min="0" step="0.01" inputmode="decimal" disabled aria-describedby="confirmDisabledReason"></label>
-                        <div class="cashier-change" aria-live="polite">Решта: <strong id="cashChangeAmount">0,00 ₴</strong></div>
+                        <div class="cashier-change" aria-live="polite"><span id="cashChangeLabel">Решта:</span> <strong id="cashChangeAmount">0,00 ₴</strong></div>
                         <button type="button" id="confirmCashBtn" class="btn-page-primary cashier-primary-action" disabled aria-describedby="confirmDisabledReason">Готівку отримано — створити чек</button>
                     </div>
                     <div id="cardConfirmationPanel" class="cashier-confirm-panel hidden">

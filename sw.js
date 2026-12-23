@@ -26,6 +26,12 @@ const APP_SHELL = [
     '/css/responsive.css'
 ];
 
+// The chat page is the second page that opens without a network. chat.html is the same public
+// file for everyone (messages come from the API), so one copy serves every /chat?... address.
+const OFFLINE_CHAT_URL = '/chat';
+const OFFLINE_CHAT_PATHS = [OFFLINE_CHAT_URL, '/chat.html'];
+const OFFLINE_CHAT_REFRESH_TIMEOUT_MS = 20000;
+
 // Styles are sent with a week-long browser cache and the shell asks for them without ?v=, so a
 // plain request could put the previous release's styles into this release's cache.
 function freshShellRequest(url) {
@@ -166,21 +172,27 @@ function offlineNavigationResponse(request) {
         main { max-width: 520px; margin: 24px; padding: 24px; border: 1px solid rgba(148, 163, 184, 0.35); border-radius: 18px; background: #fff; box-shadow: 0 18px 45px rgba(15, 23, 42, 0.12); }
         h1 { margin: 0 0 12px; font-size: 24px; }
         p { margin: 0 0 14px; line-height: 1.5; }
-        code { display: inline-block; max-width: 100%; padding: 2px 6px; border-radius: 6px; background: rgba(15, 23, 42, 0.08); overflow-wrap: anywhere; }
-        button { border: 0; border-radius: 10px; padding: 10px 14px; font-weight: 700; color: #fff; background: #2563eb; cursor: pointer; }
+        .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+        button, a { box-sizing: border-box; min-height: 44px; padding: 10px 16px; border: 1px solid #2563eb; border-radius: 10px; font: inherit; font-weight: 700; line-height: 22px; text-decoration: none; cursor: pointer; }
+        button { color: #fff; background: #2563eb; }
+        a { color: #1d4ed8; }
+        [hidden] { display: none; }
         @media (prefers-color-scheme: dark) {
             body { background: #020617; color: #e2e8f0; }
             main { background: #0f172a; border-color: rgba(148, 163, 184, 0.28); }
-            code { background: rgba(226, 232, 240, 0.1); }
+            a { color: #93c5fd; }
         }
     </style>
 </head>
 <body data-offline-navigation="true" data-requested-route="${safeRoute}" data-sw-version="${CACHE_NAME}">
     <main role="alert">
-        <h1>Модуль тимчасово недоступний офлайн</h1>
-        <p>Запитаний маршрут: <code>${safeRoute}</code></p>
-        <p>Підключіться до мережі й повторіть відкриття цієї сторінки.</p>
-        <button type="button" onclick="location.reload()">Спробувати ще раз</button>
+        <h1>Немає зв’язку</h1>
+        <p>Ця сторінка працює лише з інтернетом. Вона відкриється сама, щойно зв’язок з’явиться.</p>
+        <div class="actions">
+            <button type="button" onclick="location.reload()">Спробувати ще раз</button>
+            <a href="/chat" id="offlineChatLink" hidden>До чату</a>
+            <a href="/" id="offlineHomeLink">На головну</a>
+        </div>
     </main>
     <script>
         (function () {
@@ -310,6 +322,13 @@ function offlineNavigationResponse(request) {
                 localStorage.setItem(key, payload);
             } catch (_) {}
         })();
+        // The Genix Чат app has no CRM home page: its way back is the chat.
+        try {
+            if (sessionStorage.getItem('crm:chat-app') === '1') {
+                document.getElementById('offlineChatLink').hidden = false;
+                document.getElementById('offlineHomeLink').hidden = true;
+            }
+        } catch (_) {}
         window.addEventListener('online', function () {
             setTimeout(function () { location.reload(); }, 100);
         }, { once: true });
@@ -323,6 +342,55 @@ function offlineNavigationResponse(request) {
             'Cache-Control': 'no-store'
         }
     });
+}
+
+// ==========================================
+// OFFLINE CHAT PAGE
+// ==========================================
+
+function isOfflineChatPath(pathname) {
+    return OFFLINE_CHAT_PATHS.includes(pathname);
+}
+
+/** Has this device used the chat: a copy from an earlier release, or a chat window open now. */
+async function usesChatPage() {
+    if (await readCache(OFFLINE_CHAT_URL)) return true;
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    return windows.some((client) => isOfflineChatPath(new URL(client.url).pathname));
+}
+
+/** Same-origin public scripts and styles the page names in its markup. */
+function publicPageAssets(html) {
+    const urls = new Set();
+    for (const [, reference] of html.matchAll(/<(?:script|link)\b[^>]*?\b(?:src|href)="([^"]+)"/g)) {
+        const url = new URL(reference.replace(/&amp;/g, '&'), self.location.origin);
+        if (url.origin === self.location.origin && /\.(?:js|css)$/.test(url.pathname)
+            && isStaticRuntimeCacheAllowed(new Request(url.toString()), url)) urls.add(url.toString());
+    }
+    return [...urls];
+}
+
+/** Puts this release's chat page and its files into this release's cache. The page goes last. */
+async function storeOfflineChat() {
+    const response = await fetch(freshShellRequest(OFFLINE_CHAT_URL));
+    if (!response.ok || response.redirected) return;
+    const cache = await caches.open(CACHE_NAME);
+    await Promise.all(publicPageAssets(await response.clone().text()).map((url) => cache.add(url)));
+    await cache.put(OFFLINE_CHAT_URL, response);
+}
+
+/** A new release drops the old cache, so the chat is stored again. Never holds back the update. */
+async function refreshOfflineChat() {
+    let timer;
+    try {
+        if (!await usesChatPage()) return;
+        const timeout = new Promise((resolve) => { timer = setTimeout(resolve, OFFLINE_CHAT_REFRESH_TIMEOUT_MS); });
+        await Promise.race([storeOfflineChat(), timeout]);
+    } catch (err) {
+        console.warn('[SW] Offline chat page was not stored:', err);
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
 }
 
 // ==========================================
@@ -346,6 +414,7 @@ self.addEventListener('install', (event) => {
                     );
                 });
             })
+            .then(refreshOfflineChat)
             .then(() => self.skipWaiting())
     );
 });
@@ -543,6 +612,8 @@ async function networkFirstPage(request) {
             if (pathname === '/' || pathname === OFFLINE_FALLBACK_URL) {
                 const cacheKey = new Request(new URL(OFFLINE_FALLBACK_URL, self.location.origin).toString());
                 await writeCache(CACHE_NAME, cacheKey, networkResponse.clone());
+            } else if (isOfflineChatPath(pathname) && !networkResponse.redirected) {
+                await writeCache(CACHE_NAME, OFFLINE_CHAT_URL, networkResponse.clone());
             }
         }
         return networkResponse;
@@ -558,6 +629,10 @@ async function networkFirstPage(request) {
         if (pathname === '/' || pathname === OFFLINE_FALLBACK_URL) {
             const shell = await readCache(OFFLINE_FALLBACK_URL);
             if (shell) return shell;
+        }
+        if (isOfflineChatPath(pathname)) {
+            const chatPage = await readCache(OFFLINE_CHAT_URL, CACHE_NAME);
+            if (chatPage) return chatPage;
         }
 
         return offlineNavigationResponse(request);

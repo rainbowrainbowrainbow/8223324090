@@ -317,3 +317,78 @@ test('a failed member list is not taken for everybody in the park', async () => 
     assert.equal(panel.querySelector('#chatAddMemberBtn'), null);
     assert.doesNotMatch(panel.textContent, /Увімкнути модерацію/);
 });
+
+test('older messages that did not load say so and wait for the button', async () => {
+    const chat = loadChat();
+    await chat.ready;
+    await chat.open(channel(7), feed(31, 40));
+    const row = () => chat.doc.getElementById('chatOlderState');
+    const answer = hold();
+    let asked = 0;
+    chat.route('GET', /\/channels\/7\/messages\?before=/, () => { asked += 1; return answer.promise; });
+    const first = chat.feed.loadOlder();
+    await chat.flush();
+    assert.match(row().textContent, /Завантажуємо/);
+    answer.release(jsonResponse(500, { error: 'помилка' }));
+    await first;
+    assert.equal(row().getAttribute('role'), 'alert');
+    const container = chat.doc.getElementById('chatMessages');
+    container.scrollTop = 0;
+    container.dispatchEvent(new chat.window.Event('scroll'));
+    await chat.flush();
+    assert.equal(asked, 1, 'scrolling does not repeat a failed request');
+    assert.equal(ids(chat).length, 10);
+
+    chat.route('GET', /\/channels\/7\/messages\?before=/, () => jsonResponse(200, feed(21, 30)));
+    row().querySelector('button').click();
+    await chat.flush();
+    assert.equal(row(), null);
+    assert.deepEqual(ids(chat), range(21, 40).map(String));
+});
+
+test('a refused moderator action gives the button back and says why', async () => {
+    const chat = loadChat();
+    await chat.ready;
+    chat.receive.setAdmin(true);
+    const actions = [{ action: 'watch', label: 'Спостерігати' }];
+    await chat.open(channel(7), feed(1, 1, { metadata: { actions } }));
+    const button = chat.doc.querySelector('.guardian-action-btn');
+    chat.route('POST', /\/guardian\/action$/, () => jsonResponse(403, { error: 'Немає прав' }));
+    button.click();
+    assert.equal(button.disabled, true);
+    await chat.flush();
+    assert.equal(button.textContent, 'Спостерігати');
+    assert.equal(button.disabled, false);
+    assert.equal(chat.notices.at(-1).text, 'Немає прав');
+
+    chat.route('POST', /\/guardian\/action$/, () => Promise.reject(new Error('offline')));
+    button.click();
+    await chat.flush();
+    assert.equal(button.disabled, false);
+    assert.match(chat.notices.at(-1).text, /Не вдалося виконати дію/);
+});
+
+test('templates that did not load are asked for again on the next slash', async () => {
+    let asked = 0;
+    const chat = loadChat({ early: [{ method: 'GET', pattern: /\/templates$/, handler: () => {
+        asked += 1;
+        return asked < 3 ? jsonResponse(500, {}) : jsonResponse(200, [{ shortcut: 'адреса', content: 'Парк' }]);
+    } }] });
+    await chat.ready;
+    await chat.open(channel(7), feed(1, 1));
+    const input = chat.doc.getElementById('chatInput');
+    const type = async (text) => {
+        input.value = text;
+        input.dispatchEvent(new chat.window.Event('input'));
+        await chat.flush();
+    };
+    const before = asked;
+    assert.equal(before, 1);
+    await type('/');
+    assert.match(chat.notices.at(-1).text, /Шаблони не завантажилися/);
+    await type('/а');
+    assert.equal(asked, 2, 'not on every letter');
+    await type('/');
+    assert.equal(asked, 3);
+    assert.match(chat.doc.querySelector('.chat-slash-popup').textContent, /адреса/);
+});

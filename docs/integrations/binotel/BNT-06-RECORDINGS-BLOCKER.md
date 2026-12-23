@@ -1,5 +1,7 @@
 # BNT-06 recordings and customer-navigation blocker
 
+> Superseded on 2026-12-23: recordings open on click, see the first section of `STATUS.md`.
+
 `taskStatus`: `BLOCKED`
 
 No Binotel account-specific recording method, URL host allowlist, redirect policy, TTL, call-record identity mapping, or recording authorization policy was supplied. Implementing an audio proxy, a public media endpoint, URL query token, browser player, or arbitrary customer lookup without those facts would alter protected access behavior and could expose customer recordings.

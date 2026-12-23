@@ -149,7 +149,7 @@ describe('chat reliable receive routes', () => {
         const res = await call('GET', '/api/chat/channels/10/changes?afterSeq=5&since=' + encodeURIComponent('2026-12-17 09:00:00'), 2);
         assert.equal(res.status, 200);
         assert.equal(res.data.cursor, '2026-12-17 10:00:00');
-        assert.deepEqual(state.changesCalls, [{ channelId: 10, options: { afterSeq: 5, since: '2026-12-17 09:00:00' } }]);
+        assert.deepEqual(state.changesCalls, [{ channelId: 10, options: { afterSeq: 5, since: '2026-12-17 09:00:00', userId: 2 } }]);
     });
 
     it('broadcasts a delete with seq, author and the new list preview', async () => {

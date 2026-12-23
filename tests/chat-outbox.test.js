@@ -3,6 +3,7 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const ChatOutbox = require('../js/chat-outbox');
+const { fakeIndexedDb } = require('./helpers/fake-indexed-db');
 
 function fakeStorage() {
     const data = new Map();
@@ -21,6 +22,31 @@ function sharedBackend() {
 }
 
 describe('chat outbox', () => {
+    it('keeps saving to the device after the phone closed the database in the background', async () => {
+        const idb = fakeIndexedDb();
+        const before = ChatOutbox.createOutbox({ backend: ChatOutbox.indexedDbBackend(idb) });
+        await before.setUser(7);
+        await before.add({ clientMessageId: 'one', channelId: 3 });
+        idb.dropConnections();
+        await before.add({ clientMessageId: 'two', channelId: 3 });
+        assert.equal(before.backendKind(), 'indexeddb');
+
+        const reloaded = ChatOutbox.createOutbox({ backend: ChatOutbox.indexedDbBackend(idb) });
+        const entries = await reloaded.setUser(7);
+        assert.deepEqual(entries.map((entry) => entry.clientMessageId).sort(), ['one', 'two']);
+    });
+
+    it('gives up after one new connection, so a broken database cannot block sending', async () => {
+        const idb = fakeIndexedDb();
+        idb.bornDead = true;
+        const outbox = ChatOutbox.createOutbox({ backend: ChatOutbox.indexedDbBackend(idb) });
+        await outbox.setUser(7);
+        await outbox.add({ clientMessageId: 'one', channelId: 3 });
+        assert.equal(outbox.backendKind(), 'memory');
+        assert.equal(outbox.list().length, 1);
+        assert.equal(idb.connections.length, 2);
+    });
+
     it('restores unsent entries after a reload with their original key', async () => {
         const backend = sharedBackend();
         const storage = fakeStorage();

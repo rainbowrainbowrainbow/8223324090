@@ -908,7 +908,7 @@ var ParkWS = (function () {
     // Pause reconnection when browser goes offline
     window.addEventListener('offline', function () {
         _debug('[WS] Browser is offline, pausing reconnection');
-        _showConnectionToast('Ви офлайн — зміни збережені локально', 'error');
+        _showConnectionToast('Ви офлайн. Зміни в CRM не збережуться, доки немає зв’язку', 'error');
         if (_reconnectTimer) {
             clearTimeout(_reconnectTimer);
             _reconnectTimer = null;

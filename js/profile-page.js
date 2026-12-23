@@ -1252,6 +1252,8 @@ function renderProfile() {
             && (!user.accessContext || user.accessContext.status === 'ready')) {
             // My Day loads its authorized task projection independently of the profile summary.
             mainContent.innerHTML = `<div class="profile-page profile-work-mode">
+                ${isChatAppWindow() ? '' : `<div class="profile-month-message profile-load-error"><p role="alert">Профіль не завантажився.</p><button type="button" class="profile-inline-switch" onclick="window.location.reload()">Спробувати знову</button></div>
+                ${renderProfileSecondaryTabs()}`}
                 <div id="tabContent">${renderTabContent()}</div>
                 ${isChatAppWindow() ? `<details class="profile-work-panel profile-chat-app-sounds">
                     <summary>Звуки та сповіщення</summary>

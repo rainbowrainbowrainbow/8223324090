@@ -1446,6 +1446,8 @@ const ReportsPage = (() => {
             ).join('');
         } catch (err) {
             console.error('Load on-duty error:', err);
+            const list = document.getElementById('onDutyList');
+            if (list) list.innerHTML = '<li style="color:#EF4444">Не вдалося завантажити, хто на зміні</li>';
         }
     }
 
@@ -1738,7 +1740,8 @@ const ReportsPage = (() => {
         } catch (err) {
             console.warn('Report drafts unavailable', err);
             _reportDrafts = [];
-            renderReportDrafts();
+            const container = document.getElementById('reportDraftList');
+            if (container) container.innerHTML = '<span style="color:#EF4444">Не вдалося завантажити чернетки</span>';
         }
     }
 

@@ -257,6 +257,42 @@
         dialog.showModal();
     }
 
+    const ICONS = {
+        search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/>',
+        bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 21h4"/>',
+        settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'
+    };
+    function iconButton(icon, name, fn) {
+        const node = button('', fn);
+        node.className = 'mobile-bar-icon';
+        node.title = name;
+        node.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + ICONS[icon] + '</svg>';
+        node.append(element('span', name, 'mobile-bar-name'));
+        return node;
+    }
+
+    // The same search and notifications as in the ☰ menu, one tap away. js/alerts.js keeps #alertBadge up to date.
+    function quickActions() {
+        const actions = [];
+        if (typeof openGlobalHeaderSearch === 'function') {
+            actions.push(iconButton('search', 'Пошук', () => openGlobalHeaderSearch()));
+        }
+        if (typeof toggleAlertsPanel === 'function') {
+            const bell = iconButton('bell', 'Сповіщення', event => toggleAlertsPanel(event));
+            const badge = element('span', '', 'alert-badge');
+            badge.id = 'alertBadge';
+            badge.style.display = 'none';
+            bell.append(badge);
+            actions.push(bell);
+        }
+        return actions;
+    }
+
+    function accountName() {
+        const user = AppState.currentUser;
+        return user?.name || user?.displayName || user?.username || 'Event Genix';
+    }
+
     let panel;
     function collapse() {
         window.CrmChatApp?.setMenuEnabled?.(false);
@@ -273,10 +309,12 @@
         window.CrmChatApp.setMenuEnabled(true);
         const hamburger = document.getElementById('sidebarToggle');
         if (!hamburger) return collapse();
-        const settings = button('Налаштування', open);
+        const settings = iconButton('settings', 'Налаштування застосунку', open);
         settings.setAttribute('aria-haspopup', 'dialog');
-        panel.append(hamburger, element('strong', 'Event Genix'), settings);
+        panel.append(hamburger, element('strong', accountName()), ...quickActions(), settings);
         document.querySelector('.header-content').after(panel);
+        // The bar is rebuilt after every access check; the counter must not wait for the next poll.
+        if (typeof _syncAlertBadge === 'function') _syncAlertBadge();
         if (!initialized) {
             Sidebar.init('#sidebarLinks');
             Sidebar.markShellReady();

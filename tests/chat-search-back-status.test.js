@@ -274,6 +274,33 @@ describe('status', () => {
         assert.equal(chat.$('#chatHeaderStatus').textContent, '');
     });
 
+    it('that ends while it is being painted still leaves the page', async () => {
+        const chat = await loadChat();
+        const { window } = chat;
+        const RealDate = window.Date;
+        const end = RealDate.now() + 60000;
+        const realSetTimeout = window.setTimeout;
+        const delays = [];
+        let now = end - 1;
+        window.Date = class extends RealDate {
+            constructor(...args) { super(...(args.length ? args : [now])); }
+            static now() { return now; }
+        };
+        // The label is painted a millisecond before the end; the timer is set after it.
+        const label = chat.$('#chatHeaderStatus');
+        const text = Object.getOwnPropertyDescriptor(window.Node.prototype, 'textContent');
+        Object.defineProperty(label, 'textContent', {
+            configurable: true,
+            get() { return text.get.call(this); },
+            set(value) { text.set.call(this, value); now = end + 1; }
+        });
+        window.setTimeout = (fn, ms) => { delays.push(ms); return realSetTimeout(fn, ms); };
+        chat.event('user:status', { userId: OTHER, status: 'На дзвінку', until: new RealDate(end).toISOString() });
+        await wait(30);
+        assert.equal(label.textContent, '');
+        assert.ok(delays.length < 10, 'the page does not wake up again and again');
+    });
+
     it('of the other person stands beside the name, apart from presence', async () => {
         const chat = await loadChat();
         assert.equal(chat.$('#chatHeaderStatus').textContent, 'Перерва');

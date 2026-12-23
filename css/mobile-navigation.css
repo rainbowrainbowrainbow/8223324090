@@ -56,10 +56,15 @@
 .chat-app-nav .mobile-launch { margin: 0; padding-inline: .6rem; }
 .chat-app-nav .mobile-launch[aria-pressed=true] { background: #08684f; color: white; border-color: #43b497; }
 .mobile-bar {
-    display: flex; align-items: center; gap: .7rem; width: 100%; padding: 0 .5rem;
+    display: flex; align-items: center; gap: .25rem; width: 100%; padding: 0 .5rem;
     background: inherit; color: inherit; border-block-start: 1px solid #87929e55;
 }
-.mobile-bar strong { flex: 1; }
+.mobile-bar strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mobile-bar button { background: transparent; color: inherit; font: inherit; border: 0; cursor: pointer; min-height: 48px; }
 .mobile-bar #sidebarToggle { display: inline-flex !important; justify-content: center; align-items: center; min-width: 48px; font-size: 1.3rem; }
+.mobile-bar .mobile-bar-icon { position: relative; display: inline-flex; flex: 0 0 48px; justify-content: center; align-items: center; padding: 0; }
+.mobile-bar-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.mobile-bar-icon .alert-badge { top: 5px; right: 3px; animation: none; }
+.mobile-bar-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.mobile-bar button:focus-visible { outline: 3px solid #468cef; outline-offset: -3px; }
 html.chat-with-menu .header:has(.mobile-bar) { height: auto !important; flex-direction: column; }

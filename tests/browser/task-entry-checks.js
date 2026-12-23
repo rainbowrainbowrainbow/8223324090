@@ -591,6 +591,10 @@ async function verifyTaskEntry({ origin, session, evidence }) {
             await dialog.locator('[name=title]').fill(dirtyTitle);
             await openSchedule();
             await dialog.locator('[data-dialog-schedule] [name=date]').fill(dirtyDate);
+            // A late bootstrap answer in the Park tab writes Park back to shared storage,
+            // which drops the Dar task link in the new tab. Let that tab finish first.
+            await page.waitForFunction(() => getPermissionLifecycle().status === 'ready');
+            await settleBootstrapReads(page);
             const otherTab = await context.newPage();
             try {
                 await otherTab.goto(origin + darLink, { waitUntil: 'domcontentloaded' });
@@ -598,6 +602,7 @@ async function verifyTaskEntry({ origin, session, evidence }) {
                     await otherTab.screenshot({ path: path.join(evidence, `task-entry-context-failure-${engine}.png`), animations: 'disabled' });
                     console.log('Local context diagnostic:', await otherTab.evaluate(() => ({
                         path: location.pathname + location.search,
+                        sharedBusiness: JSON.parse(localStorage.getItem('pzp_current_user') || 'null')?.activeBusinessContext,
                         businessPolicy: window.CrmBusinessContext?.policy?.(AppState.currentUser),
                         activeBusiness: AppState.currentUser?.activeBusinessContext,
                         dialog: document.querySelector('.park-task-dialog')?.textContent,

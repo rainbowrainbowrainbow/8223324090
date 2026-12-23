@@ -5405,9 +5405,6 @@ body.dark-mode :is(#hrTodayClockError, #hrTodayBreakError) { color: #fecaca; }
 #tab-reports .hr-report-tasks-wrap { margin: 0 12px 12px; box-shadow: none; }
 #tab-reports .hr-report-tasks-table { min-width: 0; }
 
-/* R-9: substitution actions belong to «Сьогодні» / «Графік», never above «Звіти». */
-.page-container:has(#tab-reports.active) > .page-header > #staffSubstitutionActions { display: none !important; }
-
 /* Roles report: a lazily opened disclosure under «Професії». */
 details.hr-role-report {
     margin-top: 20px;

@@ -58,7 +58,9 @@
                                 <button type="button" role="menuitem" id="exportExcelBtn" class="staff-schedule-action-button" title="Експорт графіку в Excel" hidden disabled aria-disabled="true">Експорт у Excel<small>.xlsx</small></button>
                                 <button type="button" role="menuitem" id="printBtn" class="staff-schedule-action-button" title="Друк Excel-таблиці графіку" disabled aria-disabled="true">Друк</button>
                                 <button type="button" role="menuitem" id="scheduleOcrOpenBtn" class="staff-schedule-action-button" aria-haspopup="dialog" hidden>Розпізнати графік із фото<small>платно</small></button>
-                                <button type="button" role="menuitem" id="scheduleSubstitutionJournalBtn" class="staff-schedule-action-button" aria-haspopup="dialog" hidden>Журнал підмін<small>за період графіка</small></button>
+                                <button type="button" role="menuitem" class="staff-schedule-action-button" data-substitution-action="create" aria-haspopup="dialog" hidden>Людина на заміну</button>
+                                <button type="button" role="menuitem" class="staff-schedule-action-button" data-substitution-action="register-work" aria-haspopup="dialog" hidden>Призначити роботу</button>
+                                <button type="button" role="menuitem" class="staff-schedule-action-button" data-substitution-action="list" aria-haspopup="dialog" hidden>Журнал підмін<small>за період графіка</small></button>
                                 <button type="button" role="menuitem" id="scheduleAttendanceHelpBtn" class="staff-schedule-action-button" aria-haspopup="dialog">Як відмітити прихід і вихід</button>
                                 <a id="staffFreelanceFinanceLink" class="staff-schedule-action-button" href="/finance?mode=operations&amp;tab=freelance" hidden>Фріланс-розрахунки<small>Фінанси ↗</small></a>
                                 <div id="staffScheduleActions" class="schedule-more-section" data-schedule-more-section="view" role="none"></div>

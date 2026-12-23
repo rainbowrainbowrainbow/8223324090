@@ -29,7 +29,6 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="css/hr-page.css?v=0.86.35">
-    <link rel="stylesheet" href="css/hr-substitution-actions.css?v=0.86.35">
     <link rel="stylesheet" href="css/account-access-editor.css?v=0.86.35">
     <link rel="stylesheet" href="css/hr-team/base.css?v=0.86.35">
     <link rel="stylesheet" href="css/hr-team/list.css?v=0.86.35">
@@ -92,17 +91,6 @@
         <main id="main-content" class="page-container">
             <div class="page-header">
                 <h2 id="hrPageTitle">HR</h2>
-                <div id="staffSubstitutionActions" class="hr-substitution-actions" role="group" aria-labelledby="hrSubstitutionActionsLabel" hidden>
-                    <span id="hrSubstitutionActionsLabel" class="hr-substitution-actions-label">Підміни</span>
-                    <button type="button" class="btn-page-secondary" data-substitution-action="create">Людина на заміну</button>
-                    <div class="hr-substitution-more">
-                        <button type="button" class="hr-substitution-more-toggle" data-substitution-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-controls="hrSubstitutionMenu" aria-label="Інші дії з підмінами" title="Інші дії з підмінами"><span aria-hidden="true">⋯</span></button>
-                        <div id="hrSubstitutionMenu" class="hr-substitution-menu" role="menu" aria-label="Інші дії з підмінами" popover="manual" hidden>
-                            <button type="button" role="menuitem" tabindex="-1" data-substitution-action="list">Журнал підмін</button>
-                            <button type="button" role="menuitem" tabindex="-1" data-substitution-action="register-work" hidden>Призначити роботу</button>
-                        </div>
-                    </div>
-                </div>
             </div>
 
             <div id="hrNav" class="hr-nav" aria-label="Навігація HR"></div>
@@ -271,7 +259,6 @@
 
             <!-- TAB 2: SCHEDULE -->
             <div id="tab-schedule" class="hr-tab-content">
-                <div id="hrScheduleSubstitutions" class="hr-substitution-slot"></div>
                 <section class="hr-schedule-module-shell" aria-label="Графік роботи">
                     <div id="hrStaffScheduleShell" data-staff-schedule-shell="hr"></div>
                 </section>

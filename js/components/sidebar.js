@@ -483,6 +483,8 @@ const Sidebar = (() => {
 
     // Drawings that belong to the column itself, not to a page.
     const FAVORITES_STORAGE_PREFIX = 'eg_sidebar_favorites_v4';
+    const FAVORITES_PUSH_DELAY_MS = 400;
+    const FAVORITES_SYNC_INTERVAL_MS = 60 * 1000;
     const RAIL_STORAGE_KEY = 'eg_sidebar_rail_v1';
     const GLYPHS = {
         search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
@@ -763,15 +765,19 @@ const Sidebar = (() => {
         return userId ? `${FAVORITES_STORAGE_PREFIX}:${userId}:${business}` : '';
     }
 
-    function _readFavorites() {
+function _readFavoritesRecord() {
         const key = _favoritesKey();
         if (!key) return null;
         try {
-            const record = JSON.parse(localStorage.getItem(key) || 'null');
-            return Array.isArray(record?.hrefs) ? record : null;
+            return JSON.parse(localStorage.getItem(key) || 'null');
         } catch {
             return null;
         }
+    }
+
+    function _readFavorites() {
+        const record = _readFavoritesRecord();
+        return Array.isArray(record?.hrefs) ? record : null;
     }
 
     function _writeFavorites(record) {
@@ -831,7 +837,80 @@ const Sidebar = (() => {
             : [...current, href]);
     }
 
-    function _queueFavoritesPush() {}
+// The server keeps the list, so it is the same on the phone and the computer.
+    // An edit is stored in the browser first (pending) and survives a lost connection:
+    // the next opened page sends it again.
+    function _queueFavoritesPush() {
+        clearTimeout(_state.favoritesPushTimer);
+        _state.favoritesPushTimer = setTimeout(() => { _pushFavorites(); }, FAVORITES_PUSH_DELAY_MS);
+    }
+
+    function _favoritesRequest(options = {}) {
+        const business = window.CrmBusinessContext?.current?.(_getCurrentSidebarUser());
+        const query = business ? `?businessContext=${encodeURIComponent(business)}` : '';
+        return fetch(`/api/sidebar-favorites${query}`, {
+            ...options,
+            headers: { ..._sidebarAuthHeaders(), ...(options.body ? { 'Content-Type': 'application/json' } : {}) }
+        });
+    }
+
+    async function _putFavorites(hrefs, source) {
+        // keepalive: the edit is sent even when a link is opened right after it.
+        const response = await _favoritesRequest({
+            method: 'PUT', keepalive: true, body: JSON.stringify({ hrefs, source })
+        });
+        const payload = await response.json().catch(() => null);
+        return { status: response.status, favorites: payload?.success ? payload.favorites : null };
+    }
+
+    async function _pushFavorites() {
+        const key = _favoritesKey();
+        const record = _readFavorites();
+        if (!key || !record?.pending) return;
+        try {
+            const { status, favorites } = await _putFavorites(record.hrefs, 'manual');
+            // A newer edit has its own push; a rejected list (400) would be rejected every time.
+            if (key !== _favoritesKey() || (!favorites && status !== 400)) return;
+            const current = _readFavorites();
+            if (current?.hrefs.join('\n') !== record.hrefs.join('\n')) return;
+            _writeFavorites({ ...current, pending: false, checkedAt: Date.now() });
+        } catch {}
+    }
+
+    function _applyRemoteFavorites(favorites) {
+        const before = _readFavorites()?.hrefs.join('\n');
+        _writeFavorites({ hrefs: favorites.hrefs, source: favorites.source, pending: false, checkedAt: Date.now() });
+        if (before !== favorites.hrefs.join('\n')) _rerenderMenu();
+    }
+
+    async function _syncFavorites() {
+        if (!_canEditFavorites() || _state.favoritesSyncing || !localStorage.getItem('pzp_token')) return;
+        const key = _favoritesKey();
+        const known = _readFavoritesRecord();
+        if (known?.pending) { await _pushFavorites(); return; }
+        if (Date.now() - Number(known?.checkedAt || 0) < FAVORITES_SYNC_INTERVAL_MS) return;
+        _state.favoritesSyncing = true;
+        try {
+            const response = await _favoritesRequest();
+            const payload = response.ok ? await response.json() : null;
+            // The person may have edited the list or changed the business meanwhile.
+            const isStale = () => key !== _favoritesKey() || _state.favoritesEditing || _readFavorites()?.pending;
+            if (!payload?.success || isStale()) return;
+            let favorites = payload.favorites;
+            const firstOpenHere = !_readFavorites();
+            if (firstOpenHere && _hasSavedExtraMenuSelection() && favorites?.source !== 'manual') {
+                const shown = _getExtraMenuModel(_getSidebarActiveRole(_getCurrentSidebarUser())).items.map(item => item.href);
+                const imported = await _putFavorites([...new Set([...shown, ..._getSavedExtraMenuHrefs()])], 'import');
+                if (!imported.favorites || isStale()) return;
+                favorites = imported.favorites;
+            }
+            if (favorites) _applyRemoteFavorites(favorites);
+            // Nothing stored anywhere: the default list stays until the first edit.
+            else _writeFavorites({ ...(known || {}), checkedAt: Date.now() });
+        } catch {} finally {
+            _state.favoritesSyncing = false;
+        }
+    }
 
     function _getSavedProductivityHrefs() {
         try {
@@ -1422,7 +1501,8 @@ const Sidebar = (() => {
         return Promise.allSettled([
             _fetchLiveBadges(options),
             _refreshTaskMiniWidget(options),
-            _refreshFunnelWidget(options)
+            _refreshFunnelWidget(options),
+            _syncFavorites()
         ]);
     }
 
@@ -3949,6 +4029,9 @@ const Sidebar = (() => {
     }
 
     document.addEventListener('visibilitychange', _resumeOperationalPolls);
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && _isAuthenticatedSidebarRuntimeReady()) void _syncFavorites();
+    });
     window.addEventListener('pageshow', _resumeOperationalPolls);
     window.addEventListener('roleSwitched', (event) => {
         if (event.detail?.shellApplied) return;

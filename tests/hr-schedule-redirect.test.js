@@ -11,10 +11,10 @@ function extract(start) {
     return source.slice(from, source.indexOf('\n}\n', from) + 3);
 }
 
-function hr({ hash = '', search = '', allowed = ['today', 'schedule'] } = {}) {
+function hr({ hash = '', search = '', allowed = ['today', 'schedule'], page = true } = {}) {
     const went = [];
     const location = { hash, search, replace: href => went.push(['replace', href]), set href(value) { went.push(['open', value]); } };
-    const api = new Function('window', 'document', 'allowed', `
+    const api = new Function('window', 'document', 'allowed', 'canAccessPage', `
         ${source.match(/^const HR_TAB_ALIASES = \{[\s\S]*?\n\};/m)[0]}
         const requestedHrTarget = () => window.location.hash.slice(1) || 'today';
         const canViewHrTab = tab => allowed.includes(tab);
@@ -27,7 +27,7 @@ function hr({ hash = '', search = '', allowed = ['today', 'schedule'] } = {}) {
         ${extract('function resolveHrTabTarget(')}
         ${extract('function getInitialHrTab(')}
         ${extract('async function activateHrTab(').split('    target = resolved.tab;')[0]} return resolved.tab; }
-        return { getInitialHrTab, activateHrTab };`)({ location }, { getElementById: () => ({}) }, allowed);
+        return { getInitialHrTab, activateHrTab };`)({ location }, { getElementById: () => ({}) }, allowed, () => page);
     return { ...api, went };
 }
 
@@ -53,4 +53,18 @@ test('a role that sees only the schedule in HR lands on /staff; a role without a
     const none = hr({ allowed: [] });
     assert.equal(none.getInitialHrTab(), null);
     assert.deepEqual(none.went, []);
+});
+
+test('without access to /hr the shared page guard is the only redirect', () => {
+    const denied = hr({ hash: '#checklists', allowed: ['schedule'], page: false });
+    assert.equal(denied.getInitialHrTab(), null);
+    assert.deepEqual(denied.went, []);
+});
+
+test('a leaving page loads no HR tab, and the staff card still finds its schedule refresh', () => {
+    assert.match(source, /if \(initialTab\) await activateHrTab\(initialTab/);
+    assert.match(extract('async function syncHrLocationState('), /if \(!tab\) return;/);
+    const cardSave = fs.readFileSync(path.join(__dirname, '..', 'js', 'hr-team', 'card-save.js'), 'utf8');
+    assert.match(cardSave, /refreshHrStaffScheduleAfterWorkSave\(/);
+    assert.match(source, /^async function refreshHrStaffScheduleAfterWorkSave\(/m);
 });

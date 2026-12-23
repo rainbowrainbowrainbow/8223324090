@@ -1372,7 +1372,7 @@ async function initPage() {
     bindHrNavClicks();
     initContextMenu();
     const initialTab = getInitialHrTab();
-    await activateHrTab(initialTab, { updateHash: false });
+    if (initialTab) await activateHrTab(initialTab, { updateHash: false });
     const organizationLink = document.getElementById('hrOrganizationMembersLink');
     if (organizationLink) organizationLink.hidden = !canOpenOrganizationSettings(user);
     if (new URLSearchParams(window.location.search).get('open') === 'organization-members' && canOpenOrganizationSettings(user)) {
@@ -1699,8 +1699,15 @@ function staffScheduleHref(search = window.location.search) {
 
 // Opens the schedule for the «Графік» tab and for old /hr#schedule and /hr#leaves links.
 function loadHrScheduleModule({ replace = false } = {}) {
+    // Without access to /hr the shared page guard is already leaving; a second redirect would abort it.
+    if (!canAccessPage('/hr')) return;
     if (replace) window.location.replace(staffScheduleHref());
     else window.location.href = staffScheduleHref();
+}
+
+// The staff card calls this after saving work data. No schedule lives on this page, so nothing refreshes.
+async function refreshHrStaffScheduleAfterWorkSave() {
+    return { success: false, skipped: true, reason: 'refresh_unavailable' };
 }
 
 function resolveHrTabTarget(rawTarget) {
@@ -4218,6 +4225,7 @@ async function syncHrLocationState() {
     if (await syncProfessionWorkspaceFromLocation()) return;
     closeProfessionWorkspaceUi();
     const tab = getInitialHrTab();
+    if (!tab) return;
     await activateHrTab(tab, { updateHash: false });
     await restoreProfessionReturnContext(history.state?.professionReturnContext || {});
 }

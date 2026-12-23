@@ -925,11 +925,9 @@ checkPage('index.html', (doc, html) => {
     check('Timeline filter trigger uses a stable default-state badge contract',
         !!doc.querySelector('#timelineViewPanelToggle #timelineViewPanelBadge.timeline-filter-badge[data-filter-badge][aria-hidden="true"]')
         && doc.querySelector('#timelineViewPanelToggle')?.textContent.trim() === 'Фільтри'
-        && htmlContains('js/app.js', 'function getTimelineDefaultZoomLevel')
         && htmlContains('js/app.js', 'function getTimelineViewPanelActiveFilterCount')
         && htmlContains('js/app.js', "const status = String(AppState.statusFilter || 'all')")
-        && htmlContains('js/app.js', "if (getTimelineShelfPeriodMode() !== 'day') count += 1")
-        && htmlContains('js/app.js', 'const defaultZoom = getTimelineDefaultZoomLevel()')
+        && htmlContains('js/app.js', "return status && status !== 'all' ? 1 : 0")
         && htmlContains('js/app.js', "toggle.classList.toggle('has-active-filters', active)")
         && htmlContains('js/app.js', "toggle.dataset.filterCount = String(count)")
         && htmlContains('js/app.js', "toggle.setAttribute('data-filter-state', active ? 'custom' : 'default')")
@@ -5191,10 +5189,10 @@ check('Critical booking mutations use normalized failure contract and user-visib
     && /async function apiDeleteBooking[\s\S]*apiAuthFailure\(response\)[\s\S]*apiFailureFromBody\(body, response\)[\s\S]*apiOfflineFailure\(err, 'Не вдалося видалити бронювання/.test(apiCode)
     && /async function apiUpdateBooking[\s\S]*apiAuthFailure\(response\)[\s\S]*apiFailureFromBody\(body, response, 'Конфлікт даних'\)[\s\S]*apiFailureFromBody\(body, response\)[\s\S]*apiOfflineFailure\(err, 'Не вдалося оновити бронювання/.test(apiCode)
     && bookingMutationCode.includes('if (!updateResult || updateResult.success === false)')
-    && bookingMutationCode.includes('const result = await apiDeleteBooking(id);')
     && bookingMutationCode.includes('if (!result || result.success === false)')
-    && bookingMutationCode.includes('const failures = []')
-    && bookingMutationCode.includes('Скасовано ${successCount}/${ids.length}. ${failures[0]}'));
+    && bookingMutationCode.includes('const result = await apiDeleteBooking(booking.id);')
+    && bookingMutationCode.includes('failures.push(`Не вдалося скасувати «${this.describeBooking(booking)}»')
+    && bookingMutationCode.includes('showNotification(`${verb}: ${done} з ${total}. ${failures[0]}${more}`'));
 check('Explainability shared styles exist', pagesCss.includes('.explain-filter-summary') && pagesCss.includes('.explain-empty') && pagesCss.includes('.explain-clear-btn'));
 check('Explainability empty states are styled by the shared shell without task CSS',
     cssTextWithImports('css/pages-shell.css').includes('.explain-empty')

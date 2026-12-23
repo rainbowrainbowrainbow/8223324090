@@ -396,7 +396,7 @@
                     <div class="time-scale" id="timeScale"></div>
                     <div class="timeline-lines" id="timelineLines"></div>
                     <!-- Кнопка додати лінію -->
-                    <button id="addLineBtn" class="btn-add-line-big" title="Одразу додати нову лінію аніматора">
+                    <button id="addLineBtn" class="btn-add-line-big" title="Запитати аніматора в Telegram">
                         <span>+</span>
                         <span>Додати аніматора</span>
                     </button>
@@ -1221,10 +1221,11 @@
                 <input type="hidden" id="editLineId">
                 <input type="hidden" id="editLineColor" value="#4CAF50">
                 <div class="form-group">
-                    <label for="editLineNameSelect">Аніматор зі Staff</label>
+                    <label for="editLineNameSelect">Аніматор із розділу «Команда»</label>
                     <select id="editLineNameSelect">
                         <option value="">Оберіть аніматора</option>
                     </select>
+                    <button type="button" id="editLineNameRetry" class="timeline-line-editor-retry" hidden>Завантажити ще раз</button>
                 </div>
                 <div class="form-group">
                     <label for="editLineName">Назва в таймлайні</label>
@@ -1232,7 +1233,7 @@
                 </div>
                 <div class="form-buttons timeline-line-editor-actions">
                     <button type="submit" class="btn-submit">Зберегти</button>
-                    <button type="button" id="deleteLineBtn" class="btn-danger">Видалити</button>
+                    <button type="button" id="deleteLineBtn" class="btn-danger">Прибрати з дня</button>
                 </div>
             </form>
         </div>
@@ -1869,8 +1870,9 @@
     <!-- v3.9: Модальне вікно примітки (замість prompt) -->
     <div id="noteModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Введіть примітку">
         <div class="modal-content modal-confirm">
-            <h3>Додати аніматора</h3>
-            <p>Примітка (опціонально):</p>
+            <h3>Запитати аніматора</h3>
+            <p>Запит піде в Telegram. Аніматор зʼявиться в розкладі, коли там погодять. Чекаємо до 5 хвилин.</p>
+            <p><label for="noteModalInput">Примітка (необовʼязково):</label></p>
             <div class="form-group">
                 <input type="text" id="noteModalInput" placeholder='наприклад: "потрібен на 14:00-17:00"'>
             </div>

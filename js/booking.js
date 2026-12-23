@@ -19609,9 +19609,10 @@ const BulkOps = {
             showNotification('Недостатньо прав для зміни статусу бронювань', 'error');
             return;
         }
-        const request = status === 'confirmed' ? apiConfirmBooking
-            : status === 'preliminary' ? apiMarkBookingPreliminary
-                : null;
+        const request = {
+            confirmed: id => apiConfirmBooking(id, { source: 'booking_panel' }),
+            preliminary: id => apiMarkBookingPreliminary(id, { source: 'booking_panel' })
+        }[status];
         if (!request) return;
         this._busy = true;
         try {
@@ -19630,7 +19631,7 @@ const BulkOps = {
                 }
                 let reason = '';
                 try {
-                    const result = await request(booking.id, { source: 'booking_panel' });
+                    const result = await request(booking.id);
                     if (result && result.success !== false) {
                         done += 1;
                         continue;

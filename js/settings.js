@@ -25,7 +25,9 @@ async function showHistory() {
             ? window.ActionHistoryView.renderState('Завантажуємо історію змін...', { role: 'status' })
             : '<div class="loading-spinner">Завантаження історії...</div>';
     }
-    modal?.classList.remove('hidden');
+    // openModal moves focus into the window and keeps Tab inside it.
+    if (modal && typeof openModal === 'function') openModal(modal, document.activeElement);
+    else modal?.classList.remove('hidden');
     await loadHistoryPage();
 }
 
@@ -425,7 +427,7 @@ async function addNewLine() {
 
     // Показати заглушку "Очікування..."
     renderPendingLine();
-    showNotification('Запит надіслано в Telegram...', 'success');
+    showNotification('Запит надіслано в Telegram. Аніматора ще не додано: чекаємо підтвердження.', 'info');
 
     // Поллінг статусу кожні 3 секунди (макс 5 хвилин)
     const requestId = result.requestId;
@@ -435,12 +437,13 @@ async function addNewLine() {
     // v3.9: Store interval in AppState for cleanup
     AppState.pendingPollInterval = setInterval(async () => {
         attempts++;
+        // A missed answer is not a refusal: keep waiting until the limit.
         const statusResult = await apiCheckAnimatorStatus(requestId);
 
         // Оновити таймер на заглушці
         updatePendingLineTimer(attempts * 3);
 
-        if (statusResult.status === 'approved') {
+        if (statusResult?.status === 'approved') {
             clearInterval(AppState.pendingPollInterval);
             AppState.pendingPollInterval = null;
             removePendingLine();
@@ -448,16 +451,16 @@ async function addNewLine() {
             window.invalidateTimelineDateCache?.(dateStr, { bookings: false });
             await renderTimeline();
             showNotification('Аніматора додано!', 'success');
-        } else if (statusResult.status === 'rejected') {
+        } else if (statusResult?.status === 'rejected') {
             clearInterval(AppState.pendingPollInterval);
             AppState.pendingPollInterval = null;
             removePendingLine();
-            showNotification('На жаль, не вдалося додати аніматора', 'error');
+            showNotification('У Telegram відмовили. Аніматора не додано.', 'error');
         } else if (attempts >= maxAttempts) {
             clearInterval(AppState.pendingPollInterval);
             AppState.pendingPollInterval = null;
             removePendingLine();
-            showNotification('Час очікування вичерпано', 'error');
+            showNotification('За 5 хвилин відповіді немає, аніматора поки не додано. Якщо в Telegram погодять пізніше, він зʼявиться в розкладі сам.', 'info');
         }
     }, 3000);
 }
@@ -513,7 +516,7 @@ async function getTimelineAnimatorStaffOptions() {
 
     try {
         const response = await fetch(`${API_BASE}/staff?active=true`, { headers: getAuthHeaders(false) });
-        if (typeof handleAuthError === 'function' && handleAuthError(response)) return [];
+        if (typeof handleAuthError === 'function' && handleAuthError(response)) return null;
         if (!response.ok) throw new Error(`Staff API ${response.status}`);
         const data = await response.json();
         const rows = Array.isArray(data?.data) ? data.data : [];
@@ -531,8 +534,8 @@ async function getTimelineAnimatorStaffOptions() {
         _timelineAnimatorStaffCache = { ts: now, items };
         return items;
     } catch (err) {
-        console.warn('[Timeline] Animator staff list fallback:', err);
-        return [];
+        console.warn('[Timeline] Animator staff list failed:', err);
+        return null;
     }
 }
 
@@ -563,13 +566,23 @@ async function populateAnimatorsSelect(selectedName = '') {
     select.disabled = true;
     select.innerHTML = '<option value="">Завантаження аніматорів...</option>';
 
-    const animators = await getTimelineAnimatorStaffOptions();
+    const loadedAnimators = await getTimelineAnimatorStaffOptions();
+    const retry = document.getElementById('editLineNameRetry');
+    if (retry) {
+        retry.hidden = loadedAnimators !== null;
+        retry.onclick = () => populateAnimatorsSelect(selectedName);
+    }
+    if (loadedAnimators === null) {
+        select.innerHTML = '<option value="">Список аніматорів не завантажився</option>';
+        return;
+    }
+    const animators = loadedAnimators;
 
     select.innerHTML = '<option value="">Оберіть аніматора</option>';
     if (!animators.length) {
         const empty = document.createElement('option');
         empty.value = '';
-        empty.textContent = 'У Staff немає активних аніматорів';
+        empty.textContent = 'У розділі «Команда» немає активних аніматорів';
         empty.disabled = true;
         select.appendChild(empty);
     }
@@ -583,6 +596,17 @@ async function populateAnimatorsSelect(selectedName = '') {
     select.disabled = false;
 }
 
+async function loadLinesForLineEditing() {
+    try {
+        const lines = await getLinesForDate(AppState.selectedDate);
+        if (Array.isArray(lines)) return lines;
+    } catch (error) {
+        console.warn('[Timeline] lines load failed:', error);
+    }
+    showNotification('Список аніматорів цього дня не завантажився. Спробуйте ще раз.', 'error');
+    return null;
+}
+
 async function handleEditLine(e) {
     e.preventDefault();
     if (isRoomTimelineLineEditingBlocked()) {
@@ -591,7 +615,8 @@ async function handleEditLine(e) {
     }
 
     const lineId = document.getElementById('editLineId')?.value;
-    const lines = await getLinesForDate(AppState.selectedDate);
+    const lines = await loadLinesForLineEditing();
+    if (!lines) return;
     const index = lines.findIndex(l => l.id === lineId);
 
     if (index !== -1) {
@@ -607,9 +632,11 @@ async function handleEditLine(e) {
             showNotification(`Аніматор "${newName}" вже існує на цю дату`, 'error');
             return;
         }
-        lines[index].name = newName;
-        lines[index].color = document.getElementById('editLineColor')?.value || lines[index].color;
-        const saved = await saveLinesForDate(AppState.selectedDate, lines, lines);
+        // Edit a copy: a refused save must not leave the new name in the cached roster.
+        const nextLines = lines.map(line => ({ ...line }));
+        nextLines[index].name = newName;
+        nextLines[index].color = document.getElementById('editLineColor')?.value || nextLines[index].color;
+        const saved = await saveLinesForDate(AppState.selectedDate, nextLines, lines);
         if (!saved) return;
 
         closeAllModals();
@@ -618,20 +645,53 @@ async function handleEditLine(e) {
     }
 }
 
+async function loadActiveBookingsOfLine(lineId) {
+    const bookings = await getBookingsForDate(AppState.selectedDate);
+    if (!Array.isArray(bookings)) throw new Error('Bookings response is not a list');
+    return bookings.filter(booking =>
+        String(booking.lineId ?? booking.line_id ?? '') === String(lineId) && booking.status !== 'cancelled');
+}
+
 async function deleteLine() {
     if (isRoomTimelineLineEditingBlocked()) {
         notifyRoomTimelineLineEditingBlocked();
         return;
     }
     const lineId = document.getElementById('editLineId')?.value;
-    const lines = await getLinesForDate(AppState.selectedDate);
+    const lines = await loadLinesForLineEditing();
+    if (!lines) return;
 
     if (lines.length <= 1) {
         showNotification('Має бути хоча б один аніматор', 'error');
         return;
     }
 
-    const confirmed = await customConfirm('Видалити цього аніматора?', 'Видалення аніматора');
+    const line = lines.find(l => String(l.id) === String(lineId));
+    if (!line) {
+        showNotification('Цього аніматора вже немає в розкладі. Оновіть таймлайн.', 'error');
+        return;
+    }
+    let lineBookings;
+    try {
+        lineBookings = await loadActiveBookingsOfLine(lineId);
+    } catch (error) {
+        console.warn('[Timeline] line bookings load failed:', error);
+        showNotification('Не вдалося перевірити бронювання аніматора. Нічого не видалено.', 'error');
+        return;
+    }
+    const dayLabel = AppState.selectedDate.toLocaleDateString('uk-UA', { day: 'numeric', month: 'long' });
+    if (lineBookings.length) {
+        const times = lineBookings.map(booking => booking.time).filter(Boolean).sort().join(', ');
+        showNotification(`${line.name}: ${dayLabel} є бронювання (${times}). Спочатку перенесіть їх до іншого аніматора.`, 'error');
+        return;
+    }
+
+    const confirmed = await customConfirm(
+        `Прибрати «${line.name}» з розкладу на ${dayLabel}? Інші дні та розділ «Команда» не зміняться.`,
+        'Прибрати аніматора з дня',
+        'Прибрати',
+        'Залишити'
+    );
     if (!confirmed) return;
 
     const newLines = lines.filter(l => l.id !== lineId);
@@ -640,7 +700,7 @@ async function deleteLine() {
 
     closeAllModals();
     await renderTimeline();
-    showNotification('Аніматора видалено', 'success');
+    showNotification(`${line.name}: прибрано з розкладу на ${dayLabel}`, 'success');
 }
 
 // ==========================================
@@ -2706,14 +2766,14 @@ async function apiGetAfisha() {
     }
 }
 
+// Throws when the day could not be loaded, so callers can tell a failure from "no events".
 async function apiGetAfishaByDate(date) {
-    try {
-        const response = await fetch(`${API_BASE}/afisha/${date}`, { headers: getAuthHeaders(false) });
-        if (handleAuthError(response)) return [];
-        return await response.json();
-    } catch (err) {
-        return [];
-    }
+    const response = await fetch(`${API_BASE}/afisha/${date}`, { headers: getAuthHeaders(false) });
+    if (handleAuthError(response)) return [];
+    if (!response.ok) throw new Error(`Afisha API ${response.status}`);
+    const events = await response.json();
+    if (!Array.isArray(events)) throw new Error('Afisha API returned no list');
+    return events;
 }
 
 async function apiCreateAfisha(data) {
@@ -3000,10 +3060,18 @@ async function autoPositionAfisha() {
     const endHour = 20;
 
     // Get all bookings and afisha events for this date
-    const [bookings, afishaEvents] = await Promise.all([
-        getBookingsForDate(date),
-        apiGetAfishaByDate(dateInput.value)
-    ]);
+    let bookings;
+    let afishaEvents;
+    try {
+        [bookings, afishaEvents] = await Promise.all([
+            getBookingsForDate(date),
+            apiGetAfishaByDate(dateInput.value)
+        ]);
+    } catch (error) {
+        console.warn('[Afisha] free slot lookup failed:', error);
+        showNotification('Не вдалося завантажити зайнятий час цього дня. Вільний слот не підібрано.', 'error');
+        return;
+    }
 
     // Build occupied intervals (in minutes from midnight)
     const occupied = [];

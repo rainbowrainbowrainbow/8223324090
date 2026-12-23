@@ -716,9 +716,10 @@ body.timeline-dashboard-page .afisha-dist-btn {
     align-items: center;
     justify-content: center;
     flex: 0 0 auto;
-    width: 24px;
-    height: 24px;
-    padding: 0;
+    width: auto;
+    min-height: 26px;
+    margin: 0;
+    padding: 0 8px;
     border: 1px solid rgba(139, 92, 246, 0.22);
     border-radius: 999px;
     background: rgba(139, 92, 246, 0.06);
@@ -763,8 +764,8 @@ body.timeline-dashboard-page .afisha-dist-btn:focus-visible {
         min-height: 44px !important;
     }
 
-    /* The round afisha button stays 24 px wide in the narrow row title; an
-       invisible ring gives it a 44 px hit area. */
+    /* The afisha button stays low in the narrow row title; an invisible ring
+       gives it a 44 px hit area. */
     body.timeline-dashboard-page .afisha-dist-btn {
         position: relative;
     }
@@ -773,7 +774,7 @@ body.timeline-dashboard-page .afisha-dist-btn:focus-visible {
         content: '';
         position: absolute;
         inset: 50% auto auto 50%;
-        width: 44px;
+        width: max(100%, 44px);
         height: 44px;
         transform: translate(-50%, -50%);
     }
@@ -5530,6 +5531,62 @@ body.timeline-constructor-active::after {
     line-height: 1.5;
     border-radius: 8px;
     background: var(--bg-secondary);
+}
+
+/* The grid scrolls sideways to the current hour: keep messages in view. */
+.timeline-loading-state,
+.timeline-empty-state,
+.timeline-data-error {
+    position: sticky;
+    left: 16px;
+    width: fit-content;
+}
+
+.timeline-afisha-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin: 0 0 8px;
+    padding: 8px 12px;
+    border: 1px solid var(--warning, #D97706);
+    border-radius: 8px;
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    font-size: 14px;
+    line-height: 1.4;
+}
+
+.timeline-afisha-notice button,
+.timeline-line-editor-retry {
+    min-height: 44px;
+    padding: 8px 14px;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.timeline-line-editor-retry {
+    margin-top: 8px;
+}
+
+.timeline-line-editor-retry[hidden],
+.timeline-header-filter-group--zoom[hidden] {
+    display: none !important;
+}
+
+.mini-line-afisha-error {
+    position: sticky;
+    left: 8px;
+    display: inline-block;
+    padding: 6px 8px;
+    color: var(--danger, #DC2626);
+    font-size: 12px;
+    font-weight: 700;
 }
 
 .timeline-empty-state button {

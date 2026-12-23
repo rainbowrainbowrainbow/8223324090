@@ -1194,6 +1194,7 @@ body.dark-mode .sidebar-nav .sbn-pop {
     }
 
     body .sidebar-nav.sidebar-nav {
+        z-index: calc(var(--z-sidebar-overlay, 950) + 2);
         padding: max(12px, env(safe-area-inset-top, 0px)) 16px calc(var(--crm-tabbar-h) + 16px);
         border-right: 0;
     }

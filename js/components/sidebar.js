@@ -963,7 +963,8 @@ const Sidebar = (() => {
         const star = inGroup && _canEditFavorites() && favoriteHref.startsWith('/')
             ? `<button type="button" class="sbn-star" data-sidebar-favorite-star="${_escAttr(favoriteHref)}" aria-pressed="${starred ? 'true' : 'false'}" aria-label="${label}: ${starred ? 'прибрати з обраного' : 'додати в обране'}" title="${starred ? 'Прибрати з обраного' : 'Додати в обране'}">${_glyph('star', 'sbn-star-icon')}</button>`
             : '';
-        const modes = timelineCard?.variant === 'launcher' && isActive ? _renderTimelineModes(item, timelineCard) : '';
+        // A favorite timeline shows the switch once, under its row in favorites.
+        const modes = timelineCard?.variant === 'launcher' && isActive && starred !== true ? _renderTimelineModes(item, timelineCard) : '';
         return `<div class="sbn-row-wrap"><a class="sbn-row${isActive ? ' is-active' : ''}" ${attrs}>${_renderIcon(item.icon)}<span class="sbn-row-label">${label}</span>${_renderRowBadges(item)}</a>${star}</div>${modes}`;
     }
 

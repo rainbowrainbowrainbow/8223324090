@@ -969,7 +969,7 @@ async function run() {
         await page.setViewportSize({ width: 390, height: 844 });
         await page.locator('#sidebarToggle').click();
         await favorites.locator('a[href="/profile?tab=myday"]').waitFor();
-        await page.locator('#sidebarOverlay').click({ position: { x: 380, y: 400 } });
+        await page.locator('#crmTabbarMenu').click();
         await page.setViewportSize({ width: 1440, height: 1000 });
         await page.evaluate(() => {
             localStorage.removeItem('eg_sidebar_favorites_productivity_merged_v1');

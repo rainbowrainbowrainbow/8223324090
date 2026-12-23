@@ -73,7 +73,7 @@ async function runMobileSidebarNavigation({ browser, baseUrl, output }) {
         await ready();
         async function menu(open) {
             if (open) await page.locator('#sidebarToggle').tap();
-            else await page.locator('#sidebarOverlay').tap({ position: { x: page.viewportSize().width - 8, y: 300 } });
+            else await page.locator('#crmTabbarMenu').tap();
             await page.waitForFunction(expected => document.getElementById('sidebarNav').classList.contains('open') === expected, open);
             if (open) await page.waitForFunction(() => Math.abs(document.getElementById('sidebarNav').getBoundingClientRect().left) < 1);
             assert.equal(await page.locator('#sidebarToggle').getAttribute('aria-expanded'), String(open));
@@ -100,7 +100,7 @@ async function runMobileSidebarNavigation({ browser, baseUrl, output }) {
             await f.page.keyboard.press('Escape');
             await f.page.waitForFunction(() => !document.getElementById('sidebarNav').classList.contains('open'));
             await f.menu(true);
-            await f.page.locator('.sidebar-design-extra-link[href="/staff"]').first().tap();
+            await f.page.locator('.sbn-favorites a.sbn-row[href="/staff"]').first().tap();
             await f.page.waitForURL(url => url.pathname === '/staff');
             await f.ready();
             await f.menu(true); await f.menu(false);
@@ -130,10 +130,10 @@ async function runMobileSidebarNavigation({ browser, baseUrl, output }) {
                 return fault === 'abort' ? route.abort('aborted') : route.fulfill({ status: 204 });
             });
             await f.menu(true);
-            const link = f.page.locator('.sidebar-links a.nav-link[href^="/customers"]').first();
+            const link = f.page.locator('.sidebar-links a.sbn-row[href^="/customers"]').first();
             if (!await link.isVisible()) {
-                const key = await link.evaluate(el => el.closest('.sidebar-group').dataset.groupKey);
-                await f.page.locator(`.sidebar-group[data-group-key="${key}"] .sidebar-group-header`).tap();
+                const key = await link.evaluate(el => el.closest('.sbn-group').dataset.groupKey);
+                await f.page.locator(`.sbn-group[data-group-key="${key}"] .sbn-group-head`).tap();
             }
             await link.tap({ noWaitAfter: true });
             await requested;
@@ -152,7 +152,12 @@ async function runMobileSidebarNavigation({ browser, baseUrl, output }) {
             });
             await f.page.touchscreen.tap(button.x, button.y);
             await f.page.waitForFunction(() => document.getElementById('sidebarNav').classList.contains('open'));
-            await f.page.touchscreen.tap(f.page.viewportSize().width - 8, 300);
+            // The open menu is a full sheet: «Меню» in the bottom panel closes it.
+            const menuTab = await f.page.evaluate(() => {
+                const rect = document.getElementById('crmTabbarMenu').getBoundingClientRect();
+                return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+            });
+            await f.page.touchscreen.tap(menuTab.x, menuTab.y);
             await f.page.waitForFunction(() => !document.getElementById('sidebarNav').classList.contains('open'));
             await f.page.screenshot({ path: path.join(output, `${fault}-recovered.png`) });
             assert.deepEqual(f.writes, []); assert.deepEqual(f.errors, []);

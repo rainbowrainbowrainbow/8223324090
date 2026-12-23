@@ -614,8 +614,8 @@ async function main() {
         await page.navigate(`${origin}/sales-funnel`);
         await page.waitForFunction(`document.querySelector('#leadsApp')
             && getComputedStyle(document.getElementById('mainApp') || document.getElementById('main-content')).visibility === 'visible'`);
-        await page.waitForFunction(`document.querySelector('.sidebar-links .nav-link[href="/certificates"]')`);
-        const clickedCertificateLink = await page.clickSelector('.sidebar-links .nav-link[href="/certificates"]');
+        await page.waitForFunction(`document.querySelector('.sidebar-links .sbn-row[href="/certificates"]')`);
+        const clickedCertificateLink = await page.clickSelector('.sidebar-links .sbn-row[href="/certificates"]');
         assert.equal(clickedCertificateLink, true, 'INFRA: Certificates sidebar link was not available on Leads page');
         const transitionProof = await page.evaluate(`(() => ({
             path: location.pathname,

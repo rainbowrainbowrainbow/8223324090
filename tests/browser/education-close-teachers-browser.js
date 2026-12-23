@@ -584,7 +584,7 @@ async function closeChecks(){
             await page.locator('#staffEditModal').waitFor({ state: 'hidden' });
             await page.setViewportSize({ width: 390, height: 844 });
             if (await page.evaluate(() => document.documentElement.dataset.theme) !== theme) {
-                await page.locator('#headerThemeToggle').click();
+                await page.locator('#sidebarThemeButton').evaluate(button => button.click());
                 await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme);
             }
             await openParkWorkTab();

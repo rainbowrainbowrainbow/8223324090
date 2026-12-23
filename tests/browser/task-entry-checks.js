@@ -1,4 +1,5 @@
 'use strict';
+const { signOut } = require('../helpers/sidebar-shell');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { requirePlaywright } = require('./timeline-room-summary-browser-smoke');
@@ -121,7 +122,7 @@ async function verifyPinnedTaskTabs({ origin, session }, context, engine) {
         await card(dar).waitFor();
         await dar.keyboard.press('Escape');
         await card(dar).waitFor({ state: 'hidden' });
-        await dar.locator('#logoutBtn').click();
+        await signOut(dar);
         await park.locator('#loginForm').waitFor();
         await card(park).waitFor({ state: 'hidden' });
         assert.equal(await park.evaluate(() => AppState.currentUser), null);
@@ -731,7 +732,7 @@ async function verifyTaskEntry({ origin, session, evidence }) {
             try {
                 await logoutTab.goto(origin + '/profile?tab=myday&businessContext=event_genix', { waitUntil: 'domcontentloaded' });
                 await Promise.all([settleBootstrapReads(page), settleBootstrapReads(logoutTab)]);
-                await logoutTab.locator('#logoutBtn').click();
+                await signOut(logoutTab);
                 await dialog.waitFor({ state: 'hidden' });
                 await page.locator('#loginForm').waitFor({ state: 'visible' });
                 assert.equal(await page.evaluate(() => AppState.currentUser), null);

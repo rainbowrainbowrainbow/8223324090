@@ -645,7 +645,7 @@ async function testMobileNavigation(page) {
     await page.locator('#sidebarToggle').click();
     await page.locator('#sidebarNav').waitFor({ state: 'visible' });
     assert.ok(await page.locator('#sidebarNav').evaluate(node => node.classList.contains('open')));
-    await page.locator('#sidebarOverlay').click({ position: { x: width - 10, y: 200 } });
+    await page.locator('#crmTabbarMenu').click();
     assert.equal(await page.locator('#sidebarNav').evaluate(node => node.classList.contains('open')), false);
     await page.locator('#omniConvList').evaluate(node => { node.scrollTop = Math.min(350, node.scrollHeight); });
     await waitForLayout(page);

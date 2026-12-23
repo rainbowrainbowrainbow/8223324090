@@ -345,6 +345,7 @@ html:not(.dark-mode) body:not(.dark-mode) .omni-container .omni-telephony-worksp
 .omni-narrow.omni-short .omni-status-filters summary { min-height: 32px; padding-block: 5px; }
 .omni-short .omni-case-context { max-height: 36px; padding-block: 0; }
 .omni-short .omni-case-details summary { min-height: 24px; }
+.omni-narrow.omni-tiny .omni-quick-replies { display: none !important; }
 .omni-short #omniFileHint { display: none; }
 .omni-short .omni-chat-input { padding-block: 4px; }
 .omni-short .omni-chat-header { padding-block: 4px; gap: 4px; }

@@ -1316,6 +1316,7 @@ function renderTaskCenterQueryControls() {
     if (!host.dataset.bound) {
         host.innerHTML = `<div class="task-center-query-row">
         <label><span>Пошук</span><input type="search" data-task-center-query="search" value="${escapeHtml(state.search)}" placeholder="Назва, ID, виконавець або CRM-контекст"></label>
+        <button type="button" class="btn-secondary task-center-phone-filters" data-task-phone-filters aria-expanded="false">Фільтри</button>
     </div><div class="task-center-quick-filters">
         <button type="button" class="btn-secondary" data-task-quick-filter="all" aria-pressed="${allSelected}">Усі</button>
         ${quickFilters.map(([key, label]) => `<button type="button" class="btn-secondary" data-task-quick-filter="${key}" aria-pressed="${state[key]}">${label}</button>`).join('')}
@@ -1362,6 +1363,10 @@ function renderTaskCenterQueryControls() {
     for (const [key, active] of [['all', allSelected], ...quickFilters.map(([key]) => [key, state[key]])]) {
         host.querySelector(`[data-task-quick-filter="${key}"]`).setAttribute('aria-pressed', String(active));
     }
+    const activeFilters = countTaskCenterFilters(state);
+    const phoneFilters = host.querySelector('[data-task-phone-filters]');
+    phoneFilters.textContent = activeFilters ? `Фільтри · ${activeFilters}` : 'Фільтри';
+    phoneFilters.classList.toggle('has-active-filters', activeFilters > 0);
     const dashboardFilter = host.querySelector('[data-task-clear-dashboard-overdue]');
     dashboardFilter.parentElement.hidden = !drilldownActive;
     dashboardFilter.textContent = drilldownLabel + ' ×';
@@ -1401,6 +1406,12 @@ function renderTaskCenterQueryControls() {
         if (remove) { remove.disabled = !view; remove.dataset.taskSavedViewId = view?.id || ''; }
     });
     host.addEventListener('click', event => {
+        const phoneToggle = event.target.closest('[data-task-phone-filters]');
+        if (phoneToggle) {
+            const open = host.classList.toggle('is-phone-filters-open');
+            phoneToggle.setAttribute('aria-expanded', String(open));
+            return;
+        }
         const quickFilter = event.target.closest('[data-task-quick-filter]')?.dataset.taskQuickFilter;
         if (quickFilter === 'all') {
             const { mode, queue } = taskCenterQueryState;
@@ -1526,7 +1537,7 @@ async function createParkScheduleTaskFromCenter(event) {
 function syncTaskSurfaceVisibility(view = currentView) {
     const isTemplates = view === 'templates';
     const filterShell = document.getElementById('tasksFilterShell');
-    if (filterShell) filterShell.hidden = ['team', 'today'].includes(view);
+    if (filterShell) filterShell.hidden = isTemplates || ['team', 'today'].includes(view) || !supportsSubcategory(currentCategory);
     const catFilters = document.getElementById('catFilters');
     const operationsSummary = document.getElementById('operationsSummary');
     const boardContent = document.getElementById('boardContent');
@@ -1534,9 +1545,10 @@ function syncTaskSurfaceVisibility(view = currentView) {
     const subcatFilters = document.getElementById('subcatFilters');
     const scopeFilters = document.getElementById('taskScopeFilters');
     const canCreate = taskCapabilityAllowed('create', userPermissions?.canCreateTasks !== false);
-    if (catFilters) catFilters.hidden = isTemplates;
+    // Category and scope are chosen in «Додаткові фільтри»; only subcategories live here.
+    if (catFilters) catFilters.hidden = true;
     if (subcatFilters) subcatFilters.hidden = isTemplates;
-    if (scopeFilters) scopeFilters.hidden = isTemplates;
+    if (scopeFilters) scopeFilters.hidden = true;
     const createLink = document.getElementById('taskCenterCreateLink');
     if (createLink) {
         const scope = taskBusinessScope();
@@ -1593,6 +1605,11 @@ function openTaskDeepLink() {
 }
 
 function setupTaskFilterToggle() {
+    const phone = window.matchMedia?.('(max-width: 760px)');
+    if (phone) {
+        placeTaskScheduleRuleButton(phone.matches);
+        phone.addEventListener?.('change', event => placeTaskScheduleRuleButton(event.matches));
+    }
     const shell = document.getElementById('tasksFilterShell');
     const toggle = document.getElementById('tasksFilterToggle');
     if (!shell || !toggle || toggle.dataset.taskFilterToggleBound === 'true') return;
@@ -1600,7 +1617,7 @@ function setupTaskFilterToggle() {
     const sync = expanded => {
         shell.classList.toggle('is-secondary-collapsed', !expanded);
         toggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-        toggle.textContent = expanded ? 'Згорнути фільтри' : 'Фільтри';
+        toggle.textContent = expanded ? 'Згорнути підкатегорії' : 'Підкатегорії';
     };
     sync(!shell.classList.contains('is-secondary-collapsed'));
     toggle.addEventListener('click', () => {
@@ -2170,6 +2187,23 @@ function renderSubcategoryFilters() {
     host.classList.remove('hidden');
     host.hidden = false;
     renderTaskTaxonomyChips(host, items, 'subcat-chip', 'data-subcat', currentSubcategory);
+}
+
+// Shown on the phone button so a collapsed filter never narrows the list unnoticed.
+function countTaskCenterFilters(state) {
+    return [state.overdue, state.unassigned, state.automatic, state.ownerUserId, state.dateFrom, state.dateTo,
+        state.status.length, state.priority.length, state.category, state.source,
+        state.scope && state.scope !== 'all', state.bookingOverdue, state.personalOverdue].filter(Boolean).length;
+}
+
+// The schedule settings are rare, so on a phone the button waits under «Інструменти».
+function placeTaskScheduleRuleButton(phone) {
+    const button = document.getElementById('taskCenterScheduleRule');
+    const tools = document.getElementById('taskCenterLegacyControls');
+    const actions = document.querySelector('.task-center-create-actions');
+    if (!button || !tools || !actions) return;
+    if (phone) tools.prepend(button);
+    else actions.insertBefore(button, document.getElementById('taskCenterCreateLink'));
 }
 
 function taskOverviewModeActive() {

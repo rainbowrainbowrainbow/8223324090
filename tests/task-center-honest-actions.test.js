@@ -158,3 +158,22 @@ test('lists never cut rows without saying so', () => {
     assert.match(page, /показано \$\{unscheduledShown\} з \$\{unscheduledItems\.length\}/);
     assert.match(page, /data-task-unscheduled-more/);
 });
+
+test('a collapsed phone filter block still says how many filters narrow the list', () => {
+    const start = page.indexOf('function countTaskCenterFilters(state)');
+    assert.ok(start > 0, 'the counter exists');
+    const count = vm.runInNewContext(`(${page.slice(start, page.indexOf('\n}\n', start) + 2)})`);
+    const empty = { scope: 'all', status: [], priority: [] };
+    assert.equal(count(empty), 0);
+    assert.equal(count({ ...empty, overdue: true, priority: ['high'], scope: 'work', ownerUserId: '7' }), 4);
+    assert.match(page, /data-task-phone-filters aria-expanded="false"/);
+});
+
+test('category and scope are offered once, in the extra filters', () => {
+    const start = page.indexOf('function syncTaskSurfaceVisibility(');
+    const source = page.slice(start, page.indexOf('\n}\n', start));
+    assert.match(source, /catFilters\.hidden = true/);
+    assert.match(source, /scopeFilters\.hidden = true/);
+    const css = fs.readFileSync(path.join(__dirname, '../css/pages-tasks.css'), 'utf8');
+    assert.match(css, /#tasksFilterShell\[hidden\] \{ display: none; \}/, 'the hidden block does not come back through display: grid');
+});

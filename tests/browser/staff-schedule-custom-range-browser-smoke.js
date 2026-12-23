@@ -1928,9 +1928,7 @@ async function assertWideScheduleLayout(page, label, options = {}) {
     const metrics = await page.evaluate(({ wrapperSelector, expectedDataDays, expectedHeaderCount }) => {
         const wrapper = document.querySelector(wrapperSelector);
         const table = wrapper?.querySelector('.schedule-table');
-        const dayHeaderSelector = wrapperSelector === '#loadViewWrapper'
-            ? 'thead th:not(:first-child):not(:last-child)'
-            : 'thead th:not(:first-child)';
+        const dayHeaderSelector = 'thead th:not(:first-child)';
         const dayHeaders = table ? Array.from(table.querySelectorAll(dayHeaderSelector)) : [];
         const firstHeader = table?.querySelector('thead th:first-child');
         const firstBodyCell = table?.querySelector('tbody tr:not(.dept-row):not(.sub-group-row) > td:first-child');
@@ -4416,7 +4414,7 @@ async function runRecoveryReadOnlyFlow(browser, base) {
         await waitForCommittedScheduleRange(page, '2026-07-16', '2026-07-17');
         await activateScheduleDepartment(page, 'animators');
         await expandScheduleGroup(page, 'animators');
-        for (const id of ['addStaffBtn', 'copyWeekBtn', 'fillWeekBtn', 'bulkCreateBtn', 'importExcelBtn', 'exportExcelBtn']) {
+        for (const id of ['addStaffBtn', 'copyWeekBtn', 'bulkCreateBtn', 'importExcelBtn', 'exportExcelBtn']) {
             assert.equal(await page.locator(`#${id}`).isVisible(), false, `${id} is hidden in recovery`);
             if (await page.locator(`#${id}`).count()) {
                 assert.equal(await page.locator(`#${id}`).isDisabled(), true, `${id} is disabled in recovery`);
@@ -4617,8 +4615,7 @@ async function runDesktopFlow(browser, base) {
 
         const hoursCallsBefore = apiCalls.hoursRanges.length;
         assert.equal(apiCalls.hoursRanges.length, hoursCallsBefore, 'removed hours view does not fetch hours');
-        assert.equal(await page.locator('#scheduleBody').evaluate(el => el.classList.contains('show-hours')), false, 'removed hours view cannot mark schedule rows');
-        assert.equal(await page.locator('#loadViewWrapper').isHidden(), true, 'removed load view keeps diagnostics hidden');
+        assert.equal(await page.locator('#loadViewWrapper').count(), 0, 'the unreachable load view is gone');
         assert.equal(await page.locator('#linkStatsBar').count(), 0, 'removed accounts view keeps account stats hidden');
 
         const downloadPromise = page.waitForEvent('download');
@@ -4710,7 +4707,6 @@ async function runDesktopFlow(browser, base) {
         await assertWideScheduleLayout(page, 'desktop month schedule', { expectedDays: monthDays, minDayWidth: 28, shouldFit: true });
         await assertDetailedMonthLayout(page, 'desktop July', monthDays, 150, '2026-07-11', 'desktop-month-detailed.png', true);
         await assertDepartmentChipsFit(page, 'desktop month');
-        assert.equal(await page.locator('#loadViewWrapper').isHidden(), true, 'month schedule keeps removed load view hidden');
         await captureStableScheduleScreenshot(page, 'desktop-month.png');
 
         await applyManualRange(page, '2026-09-01', '2026-09-30');

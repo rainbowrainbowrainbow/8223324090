@@ -9,7 +9,7 @@ const page = fs.readFileSync(path.join(root, 'js', 'staff-page.js'), 'utf8');
 const shell = fs.readFileSync(path.join(root, 'js', 'staff-schedule-shell.js'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'css', 'pages-hr-staff.css'), 'utf8');
 
-const markerSource = page.slice(page.indexOf('const SCHEDULE_MARKERS = '), page.indexOf('function openFillWeekModal('));
+const markerSource = page.slice(page.indexOf('const SCHEDULE_MARKERS = '), page.indexOf('// COPY WEEK'));
 
 function segment(start, end, extra = {}) {
     return { id: extra.id ?? null, professionKey: 'admin', workMode: 'regular', shiftStart: start, shiftEnd: end,
@@ -27,7 +27,6 @@ function loadMarker(options = {}) {
             schedule,
             canManageSchedule: true,
             recoveryReadOnly: false,
-            showLoadView: false,
             showLinkView: false,
             shiftPreferences: options.shiftPreferences || {},
             shiftTemplates: options.shiftTemplates || {}

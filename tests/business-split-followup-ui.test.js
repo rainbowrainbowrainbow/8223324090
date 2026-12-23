@@ -15,7 +15,7 @@ function response(status, body) {
 }
 
 function harness(t, page = 'staff') {
-    const dom = new JSDOM('<body><button id="copyWeekBtn"></button><button id="fillWeekBtn"></button><button id="exportExcelBtn"></button><div id="scheduleWrapper"></div></body>', {
+    const dom = new JSDOM('<body><button id="copyWeekBtn"></button><button id="exportExcelBtn"></button><div id="scheduleWrapper"></div></body>', {
         url: `https://fixture.local/${page}?businessContext=event_genix`, runScripts: 'outside-only'
     });
     t.after(() => dom.window.close());
@@ -47,7 +47,7 @@ function harness(t, page = 'staff') {
                 context: staffScheduleRequestContext,
                 markInitialized() { staffScheduleInitialized = true; staffScheduleInitPromise = Promise.resolve(); staffScheduleAccessFingerprint = staffScheduleRequestContext(); },
                 resetInitialization() { staffScheduleInitialized = false; staffScheduleInitPromise = null; },
-                stubPresentation() { renderDeptFilter = () => {}; renderSchedule = () => {}; renderLoadView = () => {}; closeEditModal = async () => {}; },
+                stubPresentation() { renderDeptFilter = () => {}; renderSchedule = () => {}; closeEditModal = async () => {}; },
                 flush: () => staffScheduleRefreshQueue };
             window.StaffSchedulePage = {`));
         win.__followup.stubPresentation();
@@ -155,7 +155,7 @@ for (const status of [401, 403, 500]) {
     test(`schedule refresh ${status} ${status === 500 ? 'preserves current data' : 'clears old data and disables writes'}`, async t => {
         const h = harness(t);
         Object.assign(h.api.state, { staff: [{ id: 97002, name: 'Synthetic Park' }], professions: [{ key: 'host' }],
-            schedule: { old: {} }, attendance: { old: {} }, hoursData: { old: {} } });
+            schedule: { old: {} }, attendance: { old: {} } });
         h.setTransport(async () => response(status, { success: false, error: 'Synthetic failure' }));
         const result = await h.api.performStaffScheduleRefresh();
         assert.equal(result.success, false);
@@ -164,7 +164,6 @@ for (const status of [401, 403, 500]) {
             assert.equal(h.api.state.professions.length, 1);
         } else {
             for (const field of ['staff', 'professions', 'schedule', 'attendance']) assert.equal(Object.keys(h.api.state[field]).length, 0, field);
-            assert.equal(h.api.state.hoursData, null);
             assert.equal(h.api.state.canManageSchedule, false);
             assert.equal(h.api.state.canManageStaff, false);
         }

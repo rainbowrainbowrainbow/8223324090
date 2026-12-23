@@ -20,10 +20,6 @@ test('staff schedule exposes one day status and reusable segment editors', () =>
     assert.match(shell, /id="schPrimaryProfession"/);
     assert.match(shell, /id="schPlanSummary"[^>]*aria-live="polite"/);
     assert.match(shell, /id="schNonWorkingWarning"/);
-    assert.match(shell, /id="fillSegmentsList"/);
-    assert.match(shell, /id="fillAddSegmentBtn"/);
-    assert.match(shell, /id="fillPrimaryProfession"/);
-    assert.match(shell, /повний шаблон застосовується|Повний шаблон застосовується/);
 });
 
 test('segment cards separate unpaid and paid simultaneous roles and keep keyboard-safe controls', () => {
@@ -138,14 +134,11 @@ test('physical summary merges overlap before applying one break per physical int
     assert.doesNotMatch(page, /const totalBreakMinutes = segments\.reduce/);
 });
 
-test('single and fill-week saves send the normalized segment contract', () => {
+test('day plan saves send the normalized segment contract', () => {
     assert.match(page, /payload\.segments = dayPlan\.segments/);
     assert.match(page, /payload\.primaryProfessionKey = dayPlan\.primaryProfessionKey/);
     assert.match(page, /segments:\s*validation\.segments\.map/);
     assert.match(page, /primaryProfessionKey:\s*professionKey/);
-    assert.match(page, /scheduleSegmentsWithShiftPreferences\(segmentTemplate, preferences, date\)/);
-    assert.match(page, /_staffFillMutationPending = true/);
-    assert.match(page, /finally\s*\{[\s\S]*_staffFillMutationPending = false/);
 });
 
 test('legacy HR shift modal cannot flatten a multi-segment plan and links to the canonical editor', () => {
@@ -267,15 +260,11 @@ test('segment editor keeps dark and 320-390px layouts explicit', () => {
     assert.match(css, /\.sch-field-error/);
 });
 
-test('schedule health and forecast use segment roles and time windows', () => {
+test('schedule health uses segment roles and time windows', () => {
     assert.match(page, /code: 'overlapping_segments'/);
     assert.match(page, /code: 'long_segment'/);
     assert.match(page, /code: 'long_total_day'/);
-    assert.match(page, /code: 'booking_outside_availability'/);
-    assert.match(page, /scheduleHealthSegmentRoles\(segment\)/);
-    assert.match(page, /function staffingForecastScheduledCounts\(date, staffList = \[\], atMinutes = null\)/);
-    assert.match(page, /coverageSlots/);
-    assert.match(page, /bookings_timeline_windows_v2/);
+    assert.match(page, /flatMap\(scheduleHealthSegmentRoles\)/);
 });
 
 test('live write smoke snapshots and restores the complete versioned segment plan', () => {
@@ -410,7 +399,7 @@ test('quick «Додати зміну» dialog: template chips, «гг:хх» pl
 });
 
 test('«План дня» P1: status switch, block rows, one day note, rare fields and pay under «Більше»', () => {
-    const modal = shell.slice(shell.indexOf('id="schModalOverlay"'), shell.indexOf('id="fillWeekOverlay"'));
+    const modal = shell.slice(shell.indexOf('id="schModalOverlay"'), shell.indexOf('id="linkModalOverlay"'));
     assert.match(modal, /<p id="schModalContext" class="sch-modal-context"><\/p>/);
     assert.match(modal, /data-status-switch/);
     const moreStart = modal.indexOf('id="schPlanMore"');

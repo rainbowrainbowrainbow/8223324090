@@ -168,14 +168,6 @@
                     <button type="button" id="scheduleRangeRetryBtn" class="staff-schedule-range-retry" hidden>Повторити</button>
                 </div>
 
-                <div id="loadViewWrapper" class="schedule-wrapper" style="display:none">
-                    <table class="schedule-table load-table">
-                        <caption class="staff-schedule-table-caption">Навантаження співробітників за вибраний період</caption>
-                        <thead id="loadViewHead"></thead>
-                        <tbody id="loadViewBody"></tbody>
-                    </table>
-                </div>
-
                 <div id="scheduleMonthDensity" class="staff-schedule-month-density" role="group" aria-label="Вигляд графіка за місяць" hidden>
                     <button type="button" data-schedule-month-density="compact" aria-pressed="true">Місяць компактно</button>
                     <button type="button" data-schedule-month-density="detailed" aria-pressed="false">Місяць детально</button>
@@ -321,11 +313,8 @@
                     </table>
                 </div>
 
-                <section class="schedule-secondary-diagnostics" aria-label="Стан графіка">
+                <section class="schedule-secondary-diagnostics" aria-label="Прихід і вихід">
                     <div id="scheduleAttendanceSummary" class="schedule-attendance-summary" aria-live="polite"></div>
-                    <div id="scheduleHealthPanel" class="schedule-health-panel" aria-live="polite" hidden></div>
-                    <div id="scheduleForecastPanel" class="schedule-forecast-panel" aria-live="polite" hidden></div>
-                    <div id="managerAccountabilityPanel" class="manager-accountability-panel" aria-live="polite" hidden></div>
                 </section>
             </section>
             <dialog id="scheduleAttendanceHelpDialog" class="schedule-legend-dialog" aria-labelledby="scheduleAttendanceHelpTitle">
@@ -443,65 +432,6 @@
                     <div class="modal-actions sch-primary-actions">
                         <button type="button" id="schSaveBtn" class="btn-page-primary">Зберегти план</button>
                         <button type="button" id="schCancelBtn" class="btn-page-secondary">Закрити</button>
-                    </div>
-                </div>
-            </div>
-
-            <div id="fillWeekOverlay" class="sch-modal-overlay" role="dialog" aria-modal="true" aria-label="Заповнити тиждень">
-                <div class="sch-modal sch-modal--fill-week">
-                    <h3 id="fillWeekTitle">Заповнити тиждень</h3>
-                    <p id="fillWeekPeriodHint" class="fill-period-hint"></p>
-                    <div class="form-group">
-                        <label>Працівник</label>
-                        <select id="fillStaffSelect"></select>
-                    </div>
-                    <div class="form-group">
-                        <label>Дні тижня</label>
-                        <div id="fillDaysRow">
-                            <label><input type="checkbox" value="1" checked> Пн</label>
-                            <label><input type="checkbox" value="2" checked> Вт</label>
-                            <label><input type="checkbox" value="3" checked> Ср</label>
-                            <label><input type="checkbox" value="4" checked> Чт</label>
-                            <label><input type="checkbox" value="5" checked> Пт</label>
-                            <label><input type="checkbox" value="6"> Сб</label>
-                            <label><input type="checkbox" value="0"> Нд</label>
-                        </div>
-                    </div>
-                    <div class="form-group">
-                        <label>Статус</label>
-                        <select id="fillStatus">
-                            <option value="working">Робочий день</option>
-                            <option value="remote">Віддалено</option>
-                            <option value="dayoff">Вихідний</option>
-                            <option value="vacation">Відпустка</option>
-                            <option value="sick">Лікарняний</option>
-                        </select>
-                    </div>
-                    <div id="fillNonWorkingWarning" class="sch-nonworking-warning" hidden>
-                        Неробочий статус очистить робочий план на вибраних датах.
-                    </div>
-                    <section id="fillDayPlanEditor" class="sch-day-plan-editor" aria-labelledby="fillDayPlanTitle">
-                        <div class="sch-day-plan-head">
-                            <div>
-                                <strong id="fillDayPlanTitle">Шаблон часових блоків</strong>
-                                <span>Повний шаблон застосовується до кожної вибраної дати.</span>
-                            </div>
-                            <button type="button" id="fillAddSegmentBtn" class="btn-page-secondary sch-add-segment-btn">+ Додати часовий блок</button>
-                        </div>
-                        <div id="fillSegmentsList" class="sch-segments-list" aria-live="polite"></div>
-                        <div class="form-group sch-primary-profession-group">
-                            <label for="fillPrimaryProfession">Основна роль дня</label>
-                            <select id="fillPrimaryProfession"></select>
-                        </div>
-                        <div id="fillPlanSummary" class="sch-plan-summary" role="status" aria-live="polite"></div>
-                    </section>
-                    <div class="form-group">
-                        <label>Примітка</label>
-                        <input type="text" id="fillNote" aria-label="Необов'язково" placeholder="Необов'язково">
-                    </div>
-                    <div class="modal-actions">
-                        <button type="button" id="fillSaveBtn" class="btn-page-primary">Заповнити</button>
-                        <button type="button" id="fillCancelBtn" class="btn-page-secondary">Скасувати</button>
                     </div>
                 </div>
             </div>

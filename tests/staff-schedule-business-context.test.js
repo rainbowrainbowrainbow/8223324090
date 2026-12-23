@@ -38,7 +38,7 @@ function loadSchedule(fetchImpl, businessContext = 'event_genix', role = 'direct
         ['pzp_current_user', JSON.stringify(user)]
     ]);
     const elements = new Map();
-    for (const id of ['copyWeekBtn', 'fillWeekBtn', 'exportExcelBtn', 'printBtn']) {
+    for (const id of ['copyWeekBtn', 'exportExcelBtn', 'printBtn']) {
         elements.set(id, { style: {}, hidden: false, disabled: false, setAttribute() {} });
     }
     const context = {
@@ -80,7 +80,6 @@ window.scheduleReads = {
     fetchStaff,
     fetchSchedule,
     fetchScheduleAttendance,
-    fetchScheduleHours,
     fetchScheduleHistory,
     saveScheduleEntry,
     replaceScheduleEntry,
@@ -124,7 +123,6 @@ const reads = [
     ['fetchStaff', [], '/api/staff?active=true'],
     ['fetchSchedule', dateRange, '/api/staff/schedule?'],
     ['fetchScheduleAttendance', dateRange, '/api/staff/attendance?'],
-    ['fetchScheduleHours', dateRange, '/api/staff/schedule/hours?'],
     ['fetchScheduleHistory', [9701, dateRange[0]], '/api/staff/schedule/history/9701/']
 ];
 
@@ -167,12 +165,12 @@ test('denied schedule reads retain the server error without retrying another bus
         calls.push({ url, options });
         return response(403, { success: false, code: 'staff_not_migrated', error: 'Staff unavailable for this business' });
     }, 'park_restaurant');
-    for (const [name, args] of reads.filter(([name]) => ['fetchSchedule', 'fetchScheduleHours', 'fetchScheduleHistory'].includes(name))) {
+    for (const [name, args] of reads.filter(([name]) => ['fetchSchedule', 'fetchScheduleHistory'].includes(name))) {
         const result = await api[name](...args);
         assert.equal(result.success, false, name);
         assert.equal(result.error, 'Staff unavailable for this business', name);
     }
-    assert.equal(calls.length, 3);
+    assert.equal(calls.length, 2);
     assert.ok(calls.every(call => call.options.headers['X-Business-Context'] === 'park_restaurant'));
 });
 

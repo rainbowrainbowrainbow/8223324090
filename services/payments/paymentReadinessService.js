@@ -11,6 +11,7 @@ const {
     FiscalAccessError
 } = require('./fiscalAccess');
 const {
+    describeCheckboxRuntimeEnvGaps,
     isCheckboxIntegrationEnabled,
     isCheckboxPaymentAcceptanceEnabled,
     loadCheckboxRuntimeConfig
@@ -986,6 +987,59 @@ function baseReadiness({
     };
 }
 
+const CONNECTION_RECHECK_CODES = new Set([
+    'checkbox_shift_status_unknown',
+    'readiness_context_changed',
+    'readiness_missing',
+    'readiness_stale',
+    'shift_opening',
+    'shift_closing',
+    'local_shift_requires_reconciliation'
+]);
+
+// Read-only answer to "is this register connected and what is still missing?".
+// Works with every gate off, and carries codes only: no variable names, no values.
+function describeCheckboxConnection({ env = process.env, mapping = null, matches = 0, binding = null, tax = null, readiness = {} } = {}) {
+    if (!mapping || matches !== 1) {
+        return { status: 'not_connected', acceptsPayments: false, missing: [{ code: 'register_mapping' }] };
+    }
+    const missing = [];
+    const refs = fiscalCredentialRefs(mapping, binding || {});
+    const context = missingLocalFiscalContext(mapping, binding || {})
+        .filter(code => binding || !['provider_cashier_id', 'cashier_credential_ref'].includes(code));
+    missing.push(...context.map(code => ({ code: code.replace(/^provider_(\w+)_id$/, '$1_link') })));
+    // Without a chosen cashier the login variables are unknown, so only complete refs are checked.
+    if (binding && !refs.missing.length) {
+        missing.push(...describeCheckboxRuntimeEnvGaps({
+            env,
+            credentialRef: refs.cashierCredentialRef,
+            licenseRef: refs.registerCredentialRef,
+            expectedIsTest: mapping.register_expected_is_test
+        }).map(code => ({ code })));
+    }
+    if (tax?.ready !== true) missing.push({ code: 'tax_mapping' });
+    if (mapping.feature_enabled !== true) missing.push({ code: 'register_disabled' });
+    if (!isCheckboxIntegrationEnabled(env)) missing.push({ code: 'integration_disabled' });
+
+    let status = missing.length ? 'not_connected' : 'connected';
+    if (!binding) {
+        missing.push({ code: 'cashier_not_selected' });
+        if (status === 'connected') status = 'needs_check';
+    } else if (status === 'connected' && readiness.readinessCode === 'paid_sale_closed_shift_reconciliation_required') {
+        status = 'needs_check';
+        missing.push({ code: 'paid_sale_needs_review' });
+    } else if (status === 'connected' && readiness.providerReady !== true) {
+        const recheck = readiness.providerUnavailable === true || CONNECTION_RECHECK_CODES.has(readiness.readinessCode);
+        status = recheck ? 'needs_check' : 'not_connected';
+        missing.push({ code: recheck ? 'checkbox_not_checked' : 'checkbox_check_failed' });
+    }
+    const acceptsPayments = status === 'connected' && readiness.integrationReady === true;
+    if (!isCheckboxPaymentAcceptanceEnabled(env)) {
+        missing.push({ code: 'acceptance_disabled' });
+    } else if (mapping.acceptance_enabled !== true) missing.push({ code: 'register_acceptance_disabled' });
+    return { status, acceptsPayments, missing };
+}
+
 function assertRuntimeConfigMatchesMapping(mapping = {}, runtimeConfig = {}) {
     const mappingExpected = normalizeBoolean(mapping.register_expected_is_test);
     if (mappingExpected != null && mappingExpected !== runtimeConfig.expectedIsTest) {
@@ -1921,20 +1975,31 @@ async function loadReadinessState({
             runtimeConfig,
             runtimeConfigError
         });
+        const withConnection = readiness => ({
+            ...readiness,
+            connection: describeCheckboxConnection({
+                env,
+                mapping: scope.mapping,
+                matches: scope.matches,
+                binding: scope.binding,
+                tax: scope.tax,
+                readiness
+            })
+        });
         if (!scope.mapping || !runtimeConfig || !canProbeProviderReadiness(local)) {
-            return {
+            return withConnection({
                 ...local,
                 requiredTender: normalizedTender,
                 fiscalProfileId: scope.mapping ? Number(scope.mapping.fiscal_profile_id) : null,
                 fiscalLocationId: scope.mapping ? Number(scope.mapping.fiscal_location_id) : null,
                 fiscalRegisterId: scope.mapping ? Number(scope.mapping.fiscal_register_id) : null,
                 readinessSnapshot: null
-            };
+            });
         }
         const latest = await loadLatestReadinessSnapshot(client, scope);
         const serialized = serializeReadinessSnapshot(latest);
         if (!serialized) {
-            return {
+            return withConnection({
                 ...local,
                 readinessCode: 'readiness_missing',
                 requiredTender: normalizedTender,
@@ -1942,7 +2007,7 @@ async function loadReadinessState({
                 fiscalLocationId: Number(scope.mapping.fiscal_location_id),
                 fiscalRegisterId: Number(scope.mapping.fiscal_register_id),
                 readinessSnapshot: null
-            };
+            });
         }
         const staleReadiness = serialized.staleReadiness === true;
         const cachedShift = reconcileCachedShiftReadiness(latest, scope.shift);
@@ -1986,12 +2051,12 @@ async function loadReadinessState({
             fiscalRegisterId: Number(scope.mapping.fiscal_register_id),
             readinessSnapshot: serialized
         };
-        return applyPaymentAcceptanceGate(merged, {
+        return withConnection(applyPaymentAcceptanceGate(merged, {
             providerReady: !testModeMismatch
                 && cachedShift.matches
                 && !permissionBlocked
                 && deriveIntegrationReady(merged)
-        });
+        }));
     });
 }
 
@@ -4066,6 +4131,7 @@ module.exports = {
     assertFreshPaymentReadiness,
     assertPaymentReadiness,
     buildFiscalConfigurationSnapshot,
+    describeCheckboxConnection,
     loadOperationalHealth,
     loadCheckboxSalesReport,
     loadReadinessState,

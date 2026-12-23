@@ -905,6 +905,29 @@ async function assertNoCashierPageOverflow(page) {
     }, originalDisclosureState);
 }
 
+async function assertCheckboxConnectionModal(page) {
+    const viewport = page.viewportSize();
+    await page.click('#openCheckboxConnectionBtn');
+    await page.waitForSelector('#checkboxConnectionList .cashier-pin-manager-card');
+    const text = await page.textContent('#checkboxConnectionList');
+    assert.match(text, /Не підключено/);
+    assert.match(text, /Чого бракує/);
+    assert.match(text, /На сервері немає ключа ліцензії каси/, 'the window names what is missing');
+    assert.equal(await page.isEnabled('#checkboxConnectionRefresh'), true, 'refresh is available again after loading');
+    await page.setViewportSize({ width: 390, height: 844 });
+    const overflow = await page.evaluate(() => {
+        const card = document.querySelector('#checkboxConnectionModal .cashier-modal-card');
+        return card.scrollWidth - card.clientWidth;
+    });
+    assert.ok(overflow <= 1, `connection window fits a phone: ${overflow}`);
+    await captureVisualArtifact(page, '10-close-modal-checkbox-connection-390.png');
+    await page.setViewportSize(viewport);
+    await captureVisualArtifact(page, '10-close-modal-checkbox-connection.png');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.isHidden('#checkboxConnectionModal'), true, 'Escape closes the connection window');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'openCheckboxConnectionBtn', 'focus returns to the button');
+}
+
 async function elementContrast(page, selector) {
     return page.evaluate(targetSelector => {
         const parse = value => {
@@ -1608,7 +1631,18 @@ async function run() {
                 readinessCode: 'global_integration_disabled',
                 shift: null,
                 phase1Close: null,
-                checklist: null
+                checklist: null,
+                connection: {
+                    status: 'not_connected',
+                    acceptsPayments: false,
+                    missing: [
+                        { code: 'env_license_missing' },
+                        { code: 'env_cashier_sign_in_missing' },
+                        { code: 'register_disabled' },
+                        { code: 'integration_disabled' },
+                        { code: 'acceptance_disabled' }
+                    ]
+                }
             })
         }));
         await disabledContext.route('**/api/payments/unresolved-orders*', route => route.fulfill({
@@ -1666,6 +1700,7 @@ async function run() {
         await disabledPage.locator('#cashierContrastSamples').evaluate(element => element.remove());
         await disabledPage.setViewportSize({ width: 1440, height: 1000 });
         await captureVisualArtifact(disabledPage, '03-dark-disabled-admin.png');
+        await assertCheckboxConnectionModal(disabledPage);
         await disabledPage.setViewportSize({ width: 390, height: 844 });
         await captureVisualArtifact(disabledPage, '04-dark-disabled-admin-mobile.png');
         await disabledContext.close();

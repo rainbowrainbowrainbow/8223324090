@@ -2901,6 +2901,7 @@ body.dark-mode .cashier-report-body.is-error:not(.is-stale) {
 .cashier-modal-close {
     width: 38px;
     height: 38px;
+    flex-shrink: 0;
     border: 1px solid var(--gray-100);
     border-radius: 999px;
     background: var(--gray-50);
@@ -3168,6 +3169,35 @@ body.dark-mode .cashier-pin-error {
     max-width: 240px;
     margin: 0;
     text-align: right;
+}
+
+.cashier-connection-missing {
+    grid-column: 1 / -1;
+    color: var(--gray-700);
+    font-size: 14px;
+    line-height: 1.45;
+}
+
+.cashier-connection-missing ul {
+    display: grid;
+    gap: 6px;
+    margin: 6px 0 0;
+    padding-left: 18px;
+}
+
+.cashier-connection-env {
+    display: block;
+    color: var(--gray-500);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+body.dark-mode .cashier-connection-missing {
+    color: #e2e8f0;
+}
+
+body.dark-mode .cashier-connection-env {
+    color: #94a3b8;
 }
 
 body.dark-mode .cashier-route-actions,

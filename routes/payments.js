@@ -257,7 +257,8 @@ function projectPilotRegisterStateForViewer(user, localState = {}, readiness = {
         requiredTender: readiness.requiredTender || null,
         readiness: projectReadinessForViewer(user, readiness),
         readinessCode: readiness.readinessCode || 'unknown',
-        integrationReady: readiness.integrationReady === true
+        integrationReady: readiness.integrationReady === true,
+        connection: readiness.connection || null
     };
 }
 

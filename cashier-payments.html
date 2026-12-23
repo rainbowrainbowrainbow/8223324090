@@ -86,6 +86,7 @@
                     <div class="cashier-route-actions">
                         <span id="cashierRouteStatus" class="cashier-pill">завантаження</span>
                         <button type="button" id="openActionPinManagerBtn" class="btn-page-secondary btn-page-toolbar hidden">Касири та PIN</button>
+                        <button type="button" id="openCheckboxConnectionBtn" class="btn-page-secondary btn-page-toolbar">Підключення Checkbox</button>
                     </div>
                 </div>
                 <div class="cashier-route-grid">
@@ -422,6 +423,25 @@
             </section>
         </main>
     </div>
+    <div id="checkboxConnectionModal" class="cashier-modal hidden" role="dialog" aria-modal="true" aria-labelledby="checkboxConnectionTitle" aria-describedby="checkboxConnectionHelp" aria-hidden="true">
+        <div class="cashier-modal-backdrop" data-checkbox-connection-close="backdrop"></div>
+        <div class="cashier-modal-card cashier-pin-manager-modal" role="document">
+            <div class="cashier-modal-head">
+                <div>
+                    <span class="cashier-eyebrow">Checkbox</span>
+                    <h2 id="checkboxConnectionTitle">Підключення Checkbox</h2>
+                    <p id="checkboxConnectionHelp" class="cashier-muted">Що готово і чого бракує по кожній касі. Вікно нічого не вмикає, а самих ключів не показує.</p>
+                </div>
+                <button type="button" id="checkboxConnectionClose" class="cashier-modal-close" aria-label="Закрити вікно підключення">×</button>
+            </div>
+            <div id="checkboxConnectionList" class="cashier-pin-manager-list" aria-live="polite"></div>
+            <div class="cashier-modal-actions">
+                <button type="button" id="checkboxConnectionRefresh" class="btn-page-secondary">Оновити</button>
+                <button type="button" id="checkboxConnectionDone" class="btn-page-primary">Готово</button>
+            </div>
+        </div>
+    </div>
+
     <div id="actionPinManagerModal" class="cashier-modal hidden" role="dialog" aria-modal="true" aria-labelledby="actionPinManagerTitle" aria-describedby="actionPinManagerHelp" aria-hidden="true">
         <div class="cashier-modal-backdrop" data-action-pin-manager-close="backdrop"></div>
         <div class="cashier-modal-card cashier-pin-manager-modal" role="document">

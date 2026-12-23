@@ -10,6 +10,7 @@ const {
     applyPaymentAcceptanceGate,
     buildFiscalConfigurationSnapshot,
     canProbeProviderReadiness,
+    describeCheckboxConnection,
     finalizeFreshReadiness,
     freshShiftContextMatches,
     loadCheckboxSalesReport,
@@ -218,6 +219,101 @@ test('Phase-1 close blocker audit survives EventBus publish failure', async () =
         'ROLLBACK TO SAVEPOINT payment_readiness_event_publish',
         'RELEASE SAVEPOINT payment_readiness_event_publish'
     ]);
+});
+
+const CONNECTION_MAPPING = Object.freeze({
+    provider_organization_id: 'org-1',
+    provider_register_id: 'register-1',
+    provider_license_ref: 'connection_register',
+    register_expected_is_test: true,
+    feature_enabled: true,
+    acceptance_enabled: true
+});
+const CONNECTION_BINDING = Object.freeze({ provider_cashier_id: 'cashier-1', provider_cashier_login_ref: 'connection_cashier' });
+const CONNECTION_SECRET = 'never-print-this-value';
+const CONNECTION_ENV = Object.freeze({
+    CHECKBOX_INTEGRATION_ENABLED: 'true',
+    CHECKBOX_ACCEPT_PAYMENTS_ENABLED: 'true',
+    CHECKBOX_EXPECT_IS_TEST: 'true',
+    CHECKBOX_CONNECTION_REGISTER_BASE_URL: 'https://api.checkbox.in.ua',
+    CHECKBOX_CONNECTION_REGISTER_LICENSE_KEY: CONNECTION_SECRET,
+    CHECKBOX_CONNECTION_CASHIER_LOGIN: CONNECTION_SECRET,
+    CHECKBOX_CONNECTION_CASHIER_PASSWORD: CONNECTION_SECRET
+});
+
+function connectionOf(overrides = {}) {
+    return describeCheckboxConnection({
+        env: CONNECTION_ENV,
+        mapping: CONNECTION_MAPPING,
+        matches: 1,
+        binding: CONNECTION_BINDING,
+        tax: { ready: true },
+        readiness: { providerReady: true, integrationReady: true, readinessCode: 'ready' },
+        ...overrides
+    });
+}
+
+test('Checkbox connection stays honest without keys and tells everything that is missing', () => {
+    const connection = connectionOf({ env: {}, readiness: {} });
+    assert.equal(connection.status, 'not_connected');
+    assert.equal(connection.acceptsPayments, false);
+    assert.deepEqual(connection.missing.map(item => item.code), [
+        'env_base_url_missing', 'env_license_missing', 'env_cashier_sign_in_missing',
+        'integration_disabled', 'acceptance_disabled'
+    ]);
+    assert.deepEqual(describeCheckboxConnection({ env: {} }).missing, [{ code: 'register_mapping' }]);
+    assert.deepEqual(
+        describeCheckboxConnection({ env: {}, mapping: {}, matches: 1, binding: {} }).missing.slice(0, 3).map(item => item.code),
+        ['organization_link', 'register_link', 'cashier_link']
+    );
+});
+
+test('Checkbox connection never returns a key value', () => {
+    const { CHECKBOX_CONNECTION_CASHIER_PASSWORD: _password, ...partial } = CONNECTION_ENV;
+    for (const env of [
+        CONNECTION_ENV,
+        partial,
+        { ...CONNECTION_ENV, CHECKBOX_CONNECTION_REGISTER_BASE_URL: `http://${CONNECTION_SECRET}.example` },
+        { ...CONNECTION_ENV, CHECKBOX_CONNECTION_CASHIER_AUTH_MODE: CONNECTION_SECRET }
+    ]) assert.doesNotMatch(JSON.stringify(connectionOf({ env })), new RegExp(CONNECTION_SECRET));
+});
+
+test('Checkbox connection is reported only after a fresh provider confirmation', () => {
+    assert.deepEqual(connectionOf(), { status: 'connected', acceptsPayments: true, missing: [] });
+    const code = readiness => {
+        const connection = connectionOf({ readiness });
+        assert.equal(connection.acceptsPayments, false);
+        return [connection.status, connection.missing[0].code];
+    };
+    assert.deepEqual(code({ providerReady: false, readinessCode: 'readiness_missing' }), ['needs_check', 'checkbox_not_checked']);
+    assert.deepEqual(code({ providerReady: false, readinessCode: 'readiness_stale' }), ['needs_check', 'checkbox_not_checked']);
+    assert.deepEqual(code({ providerReady: false, readinessCode: 'cashier_permissions_missing' }), ['not_connected', 'checkbox_check_failed']);
+    assert.deepEqual(code({ providerReady: false, readinessCode: 'paid_sale_closed_shift_reconciliation_required' }), ['needs_check', 'paid_sale_needs_review']);
+});
+
+test('Checkbox connection keeps payments off when only the acceptance gate is off', () => {
+    const connection = connectionOf({
+        env: { ...CONNECTION_ENV, CHECKBOX_ACCEPT_PAYMENTS_ENABLED: 'false' },
+        readiness: { providerReady: true, integrationReady: false, readinessCode: 'payment_acceptance_disabled' }
+    });
+    assert.equal(connection.status, 'connected');
+    assert.equal(connection.acceptsPayments, false);
+    assert.deepEqual(connection.missing.map(item => item.code), ['acceptance_disabled']);
+});
+
+test('Checkbox connection asks for a cashier before judging the cashier keys', () => {
+    const connection = connectionOf({ binding: null, readiness: {} });
+    assert.equal(connection.status, 'needs_check');
+    assert.deepEqual(connection.missing, [{ code: 'cashier_not_selected' }]);
+});
+
+test('Checkbox connection sends codes without variable names or key set names to every viewer', () => {
+    const readiness = { connection: connectionOf({ env: {}, readiness: {} }) };
+    for (const user of [{ id: 3, role: 'cashier', extra_roles: [] }, { id: 1, role: 'creator', extra_roles: [] }]) {
+        const { connection } = cashierProjection.projectPilotRegisterStateForViewer(user, {}, readiness, null);
+        assert.equal(connection.status, 'not_connected');
+        assert.doesNotMatch(JSON.stringify(connection), /CHECKBOX_|connection_register|connection_cashier/);
+    }
 });
 
 test('ordinary cashier payment read routes redact configuration diagnostics even for a creator with only a thin binding', () => {

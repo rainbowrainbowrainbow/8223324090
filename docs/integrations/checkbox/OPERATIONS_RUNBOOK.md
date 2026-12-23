@@ -82,6 +82,8 @@ Track these read-only signals:
 - provider identity mismatch incidents;
 - sanitized worker errors.
 
+The «Підключення Checkbox» window on `/cashier-payments` answers "connected / needs a check / not connected / what is missing" per register. It reads the `connection` field of `GET /api/payments/pilot-register-state`, which carries stable codes only: no environment variable names, credential refs, or values. A register is reported as connected only after a fresh provider readiness confirmation.
+
 ## Unresolved recovery
 
 1. Use the unresolved operations UI or `npm run checkbox:readiness-status` for scoped status.
@@ -89,6 +91,10 @@ Track these read-only signals:
 3. For operations at or after `sale_submit`, run lookup-only recovery with the same provider receipt UUID.
 4. Never create a second sale UUID for the same payment order.
 5. Escalate dead jobs with sanitized incident details before any manual correction.
+
+### X-reports without an answer
+
+The payment outbox worker also finishes `fiscal_x_report_requests` rows left in `submitting` or `unknown`. It is lookup-only: it searches the reports of the same register and shift near the submit time and never sends a second report request. It does nothing while `CHECKBOX_INTEGRATION_ENABLED` is off. After 24 hours without a match the row stops with `unknown` / `report_search_exhausted`; check that shift in the Checkbox portal.
 
 ## End of day
 

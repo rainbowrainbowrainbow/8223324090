@@ -220,6 +220,11 @@
         actionPinSetOpen: false,
         actionPinSetError: '',
         actionPinModalTrigger: null,
+        connectionOpen: false,
+        connectionLoading: false,
+        connectionRows: [],
+        connectionLoadGeneration: 0,
+        connectionTrigger: null,
         activeWorkspaceTab: 'sale',
         terminal: {
             session: null,
@@ -1651,13 +1656,173 @@
         if (restoreFocus) trigger?.focus?.({ preventScroll: true });
     }
 
+    const CONNECTION_STATUS = Object.freeze({
+        connected: { label: 'Підключено', tone: 'is-ok' },
+        needs_check: { label: 'Потрібна перевірка', tone: 'is-warn' },
+        not_connected: { label: 'Не підключено', tone: 'is-danger' },
+        unknown: { label: 'Не вдалося перевірити', tone: 'is-warn' }
+    });
+
+    const CONNECTION_MISSING_LABELS = Object.freeze({
+        register_mapping: 'Каса ще не налаштована в CRM.',
+        organization_link: 'У CRM не вказана організація з Checkbox.',
+        register_link: 'У CRM не вказана каса з Checkbox.',
+        cashier_link: 'Касир у CRM не зв’язаний із касиром Checkbox.',
+        register_credential_ref: 'Для каси не задана назва набору ключів.',
+        cashier_credential_ref: 'Для касира не задана назва набору ключів.',
+        expected_is_test_mapping: 'Не позначено, тестова це каса чи справжня.',
+        expected_is_test_env: 'Не позначено, тестова це каса чи справжня.',
+        env_base_url_missing: 'На сервері немає адреси Checkbox.',
+        env_base_url_wrong: 'Адреса Checkbox на сервері записана з помилкою.',
+        env_license_missing: 'На сервері немає ключа ліцензії каси.',
+        env_cashier_sign_in_missing: 'На сервері немає входу касира в Checkbox.',
+        env_auth_mode_wrong: 'Спосіб входу касира записаний з помилкою.',
+        env_test_mode_wrong: 'Не позначено, тестова це каса чи справжня.',
+        env_invalid: 'Ключі Checkbox на сервері записані з помилкою.',
+        tax_mapping: 'Не для всіх товарів задані податкові коди.',
+        register_disabled: 'Каса в CRM вимкнена.',
+        integration_disabled: 'Зв’язок із Checkbox вимкнено.',
+        cashier_not_selected: 'Оберіть касира на сторінці, щоб перевірити і його ключі.',
+        checkbox_not_checked: 'Свіжої перевірки з Checkbox немає. Натисніть «Оновити стан каси» на сторінці.',
+        checkbox_check_failed: 'Checkbox не підтвердив готовність каси або касира.',
+        paid_sale_needs_review: 'Є оплата без чека після закриття зміни. Її треба розібрати.',
+        acceptance_disabled: 'Прийом оплат вимкнено.',
+        register_acceptance_disabled: 'Прийом оплат для цієї каси вимкнено.',
+        state_unavailable: 'Стан каси зараз не завантажився. Спробуйте «Оновити».'
+    });
+
+    // The server sends codes only. These public name patterns are shown to people who may configure the register.
+    const CONNECTION_ENV_HINTS = Object.freeze({
+        env_base_url_missing: 'CHECKBOX_<НАБІР_КАСИ>_BASE_URL',
+        env_base_url_wrong: 'CHECKBOX_<НАБІР_КАСИ>_BASE_URL',
+        env_license_missing: 'CHECKBOX_<НАБІР_КАСИ>_LICENSE_KEY',
+        env_cashier_sign_in_missing: 'CHECKBOX_<НАБІР_КАСИРА>_LOGIN і _PASSWORD або _PIN_CODE',
+        env_auth_mode_wrong: 'CHECKBOX_<НАБІР_КАСИРА>_AUTH_MODE',
+        env_test_mode_wrong: 'CHECKBOX_EXPECT_IS_TEST',
+        integration_disabled: 'CHECKBOX_INTEGRATION_ENABLED',
+        acceptance_disabled: 'CHECKBOX_ACCEPT_PAYMENTS_ENABLED'
+    });
+
+    function connectionMissingLabel(item) {
+        return CONNECTION_MISSING_LABELS[item.code] || 'Налаштування каси неповне.';
+    }
+
+    // Combines the register answer with the sale route gates the page already knows.
+    function connectionRowFromState(route, connection) {
+        const missing = [...(connection.missing || [])];
+        let status = connection.status;
+        if (route.featureEnabled !== true) {
+            if (!missing.some(item => item.code === 'register_disabled')) missing.push({ code: 'register_disabled' });
+            status = 'not_connected';
+        }
+        if (route.acceptanceEnabled !== true && !missing.some(item => /acceptance_disabled$/.test(item.code))) {
+            missing.push({ code: 'register_acceptance_disabled' });
+        }
+        return {
+            route,
+            status,
+            missing,
+            acceptsPayments: status === 'connected' && connection.acceptsPayments === true && route.acceptanceEnabled === true
+        };
+    }
+
+    async function loadConnectionRow(route) {
+        if (route.configured !== true) return { route, status: 'not_connected', missing: [{ code: 'register_mapping' }], acceptsPayments: false };
+        const params = new URLSearchParams({ businessContext: route.businessContext, routeOptionId: route.id });
+        const bindingId = route.id === PILOT_SCOPE.routeOptionId ? selectedCashierBindingId() : null;
+        if (bindingId) params.set('cashierBindingId', String(bindingId));
+        try {
+            const result = await apiRequest(`/api/payments/pilot-register-state?${params.toString()}`, {
+                method: 'GET',
+                headers: apiHeaders(),
+                timeoutMs: READINESS_REQUEST_TIMEOUT_MS
+            });
+            if (result.connection) return connectionRowFromState(route, result.connection);
+        } catch (error) {
+            if (error?.code === 'fiscal_route_mapping_missing') {
+                return { route, status: 'not_connected', missing: [{ code: 'register_mapping' }], acceptsPayments: false };
+            }
+        }
+        return { route, status: 'unknown', missing: [{ code: 'state_unavailable' }], acceptsPayments: false };
+    }
+
+    function connectionEnvHtml(item) {
+        const hint = hasAction('fiscal.configure') ? CONNECTION_ENV_HINTS[item.code] : null;
+        return hint ? `<code class="cashier-connection-env">${escapeHtml(hint)}</code>` : '';
+    }
+
+    function renderCheckboxConnectionModal() {
+        const modal = $('checkboxConnectionModal');
+        if (!modal) return;
+        modal.classList.toggle('hidden', !state.connectionOpen);
+        modal.setAttribute('aria-hidden', state.connectionOpen ? 'false' : 'true');
+        if (!state.connectionOpen) return;
+        const refresh = $('checkboxConnectionRefresh');
+        setButtonBusy(refresh, state.connectionLoading, 'Перевіряємо…');
+        if (refresh) refresh.disabled = state.connectionLoading;
+        const list = $('checkboxConnectionList');
+        if (!list) return;
+        if (!state.connectionRows.length) {
+            list.innerHTML = `<p class="cashier-help">${state.connectionLoading ? 'Перевіряємо каси…' : 'Немає кас, доступних вам у цьому напрямку.'}</p>`;
+            return;
+        }
+        list.innerHTML = state.connectionRows.map(row => {
+            const status = CONNECTION_STATUS[row.status] || CONNECTION_STATUS.unknown;
+            const mode = row.route.mode === 'test' ? 'тестова' : 'справжня';
+            const missing = row.missing.map(item => `<li>${escapeHtml(connectionMissingLabel(item))}${connectionEnvHtml(item)}</li>`).join('');
+            return `
+                <article class="cashier-pin-manager-card">
+                    <div class="cashier-pin-manager-main">
+                        <strong>${escapeHtml(`${row.route.businessLabel} · ${row.route.registerLabel}`)}</strong>
+                        <span>${escapeHtml(row.acceptsPayments ? `${mode} каса, оплати приймаються` : `${mode} каса, оплати не приймаються`)}</span>
+                    </div>
+                    <span class="cashier-status ${escapeAttribute(status.tone)}">${escapeHtml(status.label)}</span>
+                    ${missing ? `<div class="cashier-connection-missing"><b>Чого бракує</b><ul>${missing}</ul></div>` : ''}
+                </article>`;
+        }).join('');
+    }
+
+    async function loadCheckboxConnections() {
+        const generation = ++state.connectionLoadGeneration;
+        state.connectionLoading = true;
+        renderCheckboxConnectionModal();
+        const rows = await Promise.all(state.routeOptions.map(loadConnectionRow));
+        if (generation !== state.connectionLoadGeneration) return;
+        state.connectionRows = rows;
+        state.connectionLoading = false;
+        renderCheckboxConnectionModal();
+    }
+
+    function openCheckboxConnection(trigger = null) {
+        state.connectionOpen = true;
+        state.connectionRows = [];
+        state.connectionTrigger = trigger || document.activeElement || null;
+        window.setTimeout(() => $('checkboxConnectionClose')?.focus?.({ preventScroll: true }), 0);
+        return loadCheckboxConnections();
+    }
+
+    function closeCheckboxConnection() {
+        const trigger = state.connectionTrigger;
+        state.connectionOpen = false;
+        state.connectionLoading = false;
+        state.connectionLoadGeneration += 1;
+        state.connectionTrigger = null;
+        renderCheckboxConnectionModal();
+        trigger?.focus?.({ preventScroll: true });
+    }
+
     function handleActionPinModalKeydown(event) {
-        const activeModal = state.actionPinSetOpen ? $('actionPinSetModal') : state.actionPinManagerOpen ? $('actionPinManagerModal') : null;
+        const activeModal = state.actionPinSetOpen
+            ? $('actionPinSetModal')
+            : state.actionPinManagerOpen
+                ? $('actionPinManagerModal')
+                : state.connectionOpen ? $('checkboxConnectionModal') : null;
         if (!activeModal) return;
         if (event.key === 'Escape') {
             event.preventDefault();
             if (state.actionPinSetOpen) closeActionPinSetModal();
-            else closeActionPinManager();
+            else if (state.actionPinManagerOpen) closeActionPinManager();
+            else closeCheckboxConnection();
             return;
         }
         if (event.key !== 'Tab') return;
@@ -5782,6 +5947,14 @@
         $('actionPinCheckValue')?.addEventListener('input', renderActionPinPanel);
         $('openActionPinManagerBtn')?.addEventListener('click', event => { void openActionPinManager(event.currentTarget); });
         $('openActionPinManagerFromPanelBtn')?.addEventListener('click', event => { void openActionPinManager(event.currentTarget); });
+        $('openCheckboxConnectionBtn')?.addEventListener('click', event => { void openCheckboxConnection(event.currentTarget); });
+        $('checkboxConnectionClose')?.addEventListener('click', closeCheckboxConnection);
+        $('checkboxConnectionDone')?.addEventListener('click', closeCheckboxConnection);
+        $('checkboxConnectionRefresh')?.addEventListener('click', () => { void loadCheckboxConnections(); });
+        $('checkboxConnectionModal')?.addEventListener('keydown', handleActionPinModalKeydown);
+        $('checkboxConnectionModal')?.addEventListener('click', event => {
+            if (event.target?.getAttribute?.('data-checkbox-connection-close') === 'backdrop') closeCheckboxConnection();
+        });
         $('actionPinManagerClose')?.addEventListener('click', () => closeActionPinManager());
         $('actionPinManagerDone')?.addEventListener('click', () => closeActionPinManager());
         $('actionPinManagerRefresh')?.addEventListener('click', () => { void loadActionPinBindings({ silent: false }); });
@@ -5969,6 +6142,8 @@
         unresolvedQueueIsFresh,
         loadPaymentOrder,
         loadPilotRegisterState,
+        openCheckboxConnection,
+        closeCheckboxConnection,
         closePhase1Shift,
         renderFiscalReportsPanel,
         createXReportFromPanel,

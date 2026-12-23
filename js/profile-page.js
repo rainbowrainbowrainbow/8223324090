@@ -428,14 +428,15 @@ function profileStaffProfile() {
     return profileData?.staffProfile || {};
 }
 
+// The "Genix Чат" app in its simplified view. Its CRM mode shows the same profile as the full CRM.
 function isChatAppWindow() {
-    return globalThis.CrmChatApp?.active === true;
+    return globalThis.CrmChatApp?.active === true && globalThis.CrmChatApp.crmMode !== true;
 }
 
 // Results and salary exist only for a user with exactly one active employee
 // record; the server sends staffProfile only in that case.
 function profileVisibleOwnTab(tab) {
-    // The "Genix Чат" app has only My Day; the other sections stay in the full CRM.
+    // The simplified app has only My Day; the other sections stay in CRM mode.
     if (isChatAppWindow()) return 'myday';
     return profileData && Object.hasOwn(PROFILE_EMPLOYEE_TABS, tab) && !profileData.staffProfile?.id ? 'myday' : tab;
 }
@@ -997,6 +998,10 @@ async function initProfilePage() {
         return;
     }
 
+    // A saved CRM mode comes back a moment later: keep the address the page was opened with.
+    if (isChatAppWindow() && window.CrmChatApp.crmModePending) {
+        profileChatAppRequestedUrl = window.location.pathname + window.location.search + window.location.hash;
+    }
     // Check URL for user ID
     const params = new URLSearchParams(window.location.search);
     const viewUserId = (!isChatAppWindow() && parseInt(params.get('id'))) || currentUserId;
@@ -1099,6 +1104,51 @@ async function initProfilePage() {
     if (typeof showAuthenticatedPageShell === 'function') showAuthenticatedPageShell();
     else if (typeof Sidebar !== 'undefined' && Sidebar.markShellReady) Sidebar.markShellReady();
     syncMyDayTaskDialog(null, { initialize: true });
+    profileChatAppReady = true;
+    if (globalThis.CrmChatApp?.crmMode) await syncProfileChatAppMode();
+}
+
+let profileChatAppReady = false;
+let profileChatAppRequestedUrl = '';
+
+/** The «CRM» button of the "Genix Чат" app: show or hide the profile sections in place. */
+async function syncProfileChatAppMode() {
+    if (!profileChatAppReady) return;
+    if (isChatAppWindow()) {
+        profileChatAppRequestedUrl = '';
+        // The simplified app has no other people's profiles.
+        if (!isOwnProfile) { window.location.replace('/profile?tab=myday'); return; }
+        if (activeTab !== 'myday' && !await switchTab('myday')) return;
+        renderProfileAroundTab();
+        return;
+    }
+    const requestedUrl = profileChatAppRequestedUrl;
+    profileChatAppRequestedUrl = '';
+    const requested = new URL(requestedUrl || window.location.href, window.location.origin);
+    const requestedUser = parseInt(requested.searchParams.get('id'));
+    if (requestedUrl && requestedUser && requestedUser !== currentUserId) {
+        window.history.replaceState(window.history.state, '', requestedUrl);
+        isOwnProfile = false;
+        await loadProfileData(requestedUser);
+        renderProfile();
+        return;
+    }
+    renderProfileAroundTab();
+    const tab = normalizeProfileTab(requested.searchParams.get('tab') || (requested.hash === '#sound-settings' ? 'settings' : null));
+    if (!requestedUrl || tab === activeTab || document.querySelector('.park-task-dialog[open]')) return;
+    window.history.replaceState({ profileTab: tab }, '', requestedUrl);
+    syncProfileTabToUrl(tab, { replace: true });
+    applyProfileControlViewFromUrl();
+    await switchTab(tab, { skipUrl: true });
+    syncMyDayTaskDialog(null, { initialize: true });
+}
+
+/** Redraws the header and the tabs; the open section keeps its node, so typed text stays. */
+function renderProfileAroundTab() {
+    const current = document.getElementById('tabContent');
+    renderProfile();
+    const next = document.getElementById('tabContent');
+    if (current && next && current !== next) next.replaceWith(current);
 }
 
 async function loadProfileData(userId) {
@@ -1259,6 +1309,16 @@ function renderProfile() {
 
     mainContent.innerHTML = html;
     attachProfileListeners();
+    revealActiveProfileTab();
+}
+
+// In the app the tabs are one scrolling row (css/pwa-hints.css); elsewhere there is nothing to scroll.
+function revealActiveProfileTab() {
+    const strip = document.querySelector('.profile-secondary-tabs');
+    const active = strip?.querySelector('[aria-current="page"]');
+    if (!active || strip.scrollWidth <= strip.clientWidth) return;
+    const shift = active.getBoundingClientRect().left - strip.getBoundingClientRect().left;
+    strip.scrollLeft += shift - (strip.clientWidth - active.offsetWidth) / 2;
 }
 
 async function switchTab(tab, options = {}) {
@@ -1322,6 +1382,7 @@ function syncProfilePrimaryTabs(tab) {
         if (isActive) btn.setAttribute('aria-current', 'page');
         else btn.removeAttribute('aria-current');
     });
+    revealActiveProfileTab();
 }
 
 // The header avatar promises «Змінити аватар»: open Settings at the avatar editor.
@@ -7599,6 +7660,7 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
     window.addEventListener('workingRoleChanged', () => {
         if (profileData && isOwnProfile) renderProfile();
     });
+    window.addEventListener('crm:chat-app-mode', () => { void syncProfileChatAppMode(); });
     window.addEventListener('rolePreviewChanged', () => {
         if (profileData && isOwnProfile) renderProfile();
     });

@@ -6,7 +6,7 @@
 // Run: npm run test:browser:chat-app-shell (CHAT_APP_SHOT_DIR saves screenshots).
 
 const assert = require('node:assert/strict');
-const { UA, createStaticServer, openContext, requirePlaywright, shot } = require('./chat-app-install-browser-smoke.js');
+const { UA, USER, createStaticServer, openContext, requirePlaywright, shot } = require('./chat-app-install-browser-smoke.js');
 
 const SIZES = [
     { name: '320', width: 320, height: 568 },
@@ -153,6 +153,87 @@ async function checkOnlyMyDay(browser, baseUrl) {
     await context.close();
 }
 
+const PROFILE_TABS = ['myday', 'control', 'results', 'salary', 'workbase', 'settings'];
+
+/** The «CRM» button: the whole profile without a reload, kept on the next pages, and back again. */
+async function checkCrmMode(browser, baseUrl, size) {
+    const label = `CRM mode ${size.name}`;
+    const { context, page, state } = await openContext(browser, baseUrl, phone(size));
+    const reply = (payload) => (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(payload) });
+    await context.route('**/api/mobile-navigation', reply({ userId: USER.id, enabled: true, manage: false }));
+    await context.route(/\/api\/auth\/profile(\?|$)/, reply({ user: USER, staffProfile: { id: 41, name: USER.name } }));
+    const tabs = () => page.$$eval('.profile-secondary-tabs [data-profile-tab]', (els) => els.map((el) => el.dataset.profileTab));
+    const crm = page.locator('#chatAppNav .mobile-launch');
+    const assertTabs = async (active, note) => {
+        await page.waitForFunction((tab) => document.querySelector('.profile-secondary-tabs [aria-current="page"]')?.dataset.profileTab === tab, active, { polling: 50 });
+        assert.deepEqual(await tabs(), PROFILE_TABS, `${label}: ${note}: all sections`);
+        assert.equal(new URL(page.url()).searchParams.get('tab'), active, `${label}: ${note}: address`);
+        assert.equal(await crm.getAttribute('aria-pressed'), 'true', `${label}: ${note}: mode is on`);
+        assert.ok(await noSideScroll(page), `${label}: ${note}: no sideways page scroll`);
+        const bar = await page.$$eval('#chatAppNav > *, .header button, .header a', (els) => els.filter((el) => !el.closest('#mobileBar') && el.getClientRects().length).map((el) => {
+            const box = el.getBoundingClientRect();
+            return { name: el.textContent.trim() || el.id, left: Math.round(box.left), right: Math.round(box.right) };
+        }).sort((a, b) => a.left - b.left));
+        for (let i = 1; i < bar.length; i += 1) assert.ok(bar[i].left >= bar[i - 1].right - 1, `${label}: ${note}: the bar does not overlap ${JSON.stringify(bar)}`);
+        const strip = await page.$eval('.profile-secondary-tabs', (el) => {
+            const box = el.getBoundingClientRect();
+            const current = el.querySelector('[aria-current="page"]').getBoundingClientRect();
+            const all = [...el.children].map((item) => item.getBoundingClientRect());
+            return {
+                fits: box.left >= 0 && box.right <= window.innerWidth + 1,
+                activeSeen: current.left >= box.left - 1 && current.right <= box.right + 1,
+                oneRow: all.every((item) => Math.abs(item.top - all[0].top) < 1),
+                tall: all.every((item) => item.height >= 43.5)
+            };
+        });
+        if (isPhone(size) && size.width <= 768) {
+            assert.deepEqual(strip, { fits: true, activeSeen: true, oneRow: true, tall: true }, `${label}: ${note}: strip`);
+        }
+    };
+
+    await page.goto(`${baseUrl}/profile?tab=myday&source=chat-app`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#tabContent > *');
+    await crm.waitFor();
+    assert.deepEqual(await tabs(), [], `${label}: simplified mode has no sections`);
+    await page.evaluate(() => { window.qaSameDocument = true; });
+    await crm.click();
+    await assertTabs('myday', 'after the button');
+    assert.equal(await page.evaluate(() => window.qaSameDocument), true, `${label}: no reload`);
+    await page.waitForTimeout(500);
+    await shot(page, `shell-crm-mode-${size.name}-myday`);
+
+    for (const tab of ['control', 'results', 'salary', 'workbase', 'settings']) {
+        await page.locator(`.profile-secondary-tabs [data-profile-tab="${tab}"]`).click();
+        await assertTabs(tab, tab);
+        await page.waitForTimeout(400);
+        await shot(page, `shell-crm-mode-${size.name}-${tab}`);
+    }
+    await page.goto(`${baseUrl}/profile?tab=salary`, { waitUntil: 'domcontentloaded' });
+    await assertTabs('salary', 'opened by address');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await assertTabs('salary', 'after a reload');
+    await page.goto(`${baseUrl}/profile#sound-settings`, { waitUntil: 'domcontentloaded' });
+    await assertTabs('settings', 'sound settings link');
+
+    await openChat(page, `${baseUrl}/chat`);
+    await page.waitForSelector('#mobileBar');
+    await page.click('#chatAppNav a[href="/profile?tab=myday"]');
+    await assertTabs('myday', 'after the chat');
+
+    await page.locator('.profile-secondary-tabs [data-profile-tab="settings"]').click();
+    await assertTabs('settings', 'before leaving');
+    await crm.click();
+    await page.waitForFunction(() => !document.querySelector('.profile-secondary-tabs'), null, { polling: 50 });
+    assert.equal(new URL(page.url()).searchParams.get('tab'), 'myday', `${label}: simplified mode returns to My Day`);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await crm.waitFor();
+    await page.waitForTimeout(300);
+    assert.deepEqual(await tabs(), [], `${label}: leaving is remembered too`);
+    await shot(page, `shell-crm-mode-${size.name}-off`);
+    assert.deepEqual(state.errors, [], `${label}: no script errors`);
+    await context.close();
+}
+
 async function checkSignOut(browser, baseUrl) {
     const { context, page } = await openContext(browser, baseUrl, phone(SIZES[2]));
     await openChat(page, baseUrl + APP_URL);
@@ -204,6 +285,7 @@ async function main() {
             await checkCrm(browser, baseUrl, size);
         }
         await checkOnlyMyDay(browser, baseUrl);
+        for (const size of SIZES) await checkCrmMode(browser, baseUrl, size);
         await checkSignOut(browser, baseUrl);
         await checkAnnouncement(browser, baseUrl);
         console.log('Chat app shell smoke passed.');

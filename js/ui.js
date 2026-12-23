@@ -1491,19 +1491,35 @@ function finishAsyncNavigationWindow(asyncWindow, url) {
     return openSafeNewTab(url);
 }
 
+// The "Genix Чат" app opens CRM pages only in its CRM mode, and only in its own window: a new
+// window would lose the app marker and show the whole CRM.
+function canOpenCrmPage() {
+    const app = window.CrmChatApp;
+    return !app?.active || app.crmMode === true;
+}
+
+function openCrmPage(url) {
+    if (!canOpenCrmPage()) {
+        if (typeof showNotification === 'function') showNotification('Ця сторінка відкривається в режимі CRM', 'warning');
+        return;
+    }
+    if (window.CrmChatApp?.active) window.location.assign(String(url));
+    else openSafeNewTab(url);
+}
+
 function openStaffProfile(identifier) {
     if (identifier === null || identifier === undefined || identifier === '') return;
     const raw = String(identifier).trim();
     const userId = Number(raw);
     if (Number.isInteger(userId) && userId > 0) {
-        openSafeNewTab('/profile?id=' + encodeURIComponent(String(userId)));
+        openCrmPage('/profile?id=' + encodeURIComponent(String(userId)));
         return;
     }
     const link = getStaffLinksForCurrentContext()
         ?.find(item => String(item.username || '').toLowerCase() === raw.toLowerCase());
     const linkedUserId = Number(link?.user_id);
     if (Number.isInteger(linkedUserId) && linkedUserId > 0) {
-        openSafeNewTab('/profile?id=' + encodeURIComponent(String(linkedUserId)));
+        openCrmPage('/profile?id=' + encodeURIComponent(String(linkedUserId)));
         return;
     }
     if (typeof showNotification === 'function') {
@@ -1512,6 +1528,8 @@ function openStaffProfile(identifier) {
 }
 
 window.openSafeNewTab = openSafeNewTab;
+window.canOpenCrmPage = canOpenCrmPage;
+window.openCrmPage = openCrmPage;
 window.isTouchDownloadDevice = isTouchDownloadDevice;
 window.openTouchDownloadWindow = openTouchDownloadWindow;
 window.closeTouchDownloadWindow = closeTouchDownloadWindow;

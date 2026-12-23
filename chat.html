@@ -160,7 +160,6 @@
                             <button type="button" class="chat-header-action-btn chat-header-secondary" id="chatWallpaperBtn" title="Фон чату">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
                             </button>
-                            <!-- Summary (AI) is hidden until it is ready; its server route stays. -->
                             <button type="button" class="chat-header-action-btn" id="chatInfoBtn" data-kind-only="channel" title="Учасники каналу" aria-label="Учасники каналу">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
                             </button>
@@ -173,6 +172,7 @@
                                     <button type="button" role="menuitem" data-chat-more-action="wallpaper">Фон чату</button>
                                     <button type="button" role="menuitem" data-chat-more-action="scheduled">Заплановані</button>
                                     <button type="button" role="menuitem" data-chat-more-action="saved">Збережені</button>
+                                    <button type="button" role="menuitem" data-chat-more-action="summary" id="chatMoreSummary" hidden>Резюме за 24 години</button>
                                 </div>
                             </div>
                         </div>

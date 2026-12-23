@@ -3537,10 +3537,11 @@ body.dark-mode {
     display: flex;
     gap: 6px;
     padding: 12px 4px 0;
+    flex-wrap: wrap;
 }
 
 .chat-profile-action-btn {
-    flex: 1;
+    flex: 1 0 auto;
     padding: 8px 12px;
     border: 1.5px solid var(--gray-200);
     background: var(--chat-surface);
@@ -3555,6 +3556,10 @@ body.dark-mode {
     align-items: center;
     justify-content: center;
     gap: 4px;
+}
+
+.chat-profile-action-btn[hidden] {
+    display: none;
 }
 
 .chat-profile-action-btn:hover {
@@ -3829,6 +3834,20 @@ body.dark-mode {
     margin-left: 0;
     max-width: 100%;
     color: var(--chat-text-muted);
+}
+
+.chat-shift-mark {
+    font-size: 12px;
+    color: var(--chat-text-muted);
+}
+
+.chat-shift-mark.on-shift {
+    color: #047857;
+    font-weight: 600;
+}
+
+body.dark-mode .chat-shift-mark.on-shift {
+    color: #34D399;
 }
 
 .chat-peer-status.chat-info-member-status:empty {

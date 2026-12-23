@@ -1036,3 +1036,29 @@ test('a failed connection list shows the server reason instead of an empty state
     await h.app.loadOmniAccounts();
     assert.match(h.window.document.getElementById('omniAccountsGrid').textContent, /Не вдалося завантажити стан каналів.*База тимчасово недоступна/);
 });
+
+test('a slow channel check neither blanks nor delays the conversation list', async t => {
+    const h = harness(t, [conversation(1)]);
+    const accounts = deferred();
+    const list = deferred();
+    h.app.setRecords([]);
+    h.app.setApi(requestPath => {
+        if (requestPath === '/accounts') return accounts.promise;
+        if (requestPath.startsWith('/conversations?')) return list.promise;
+        return h.defaultApi(requestPath);
+    });
+    const pending = h.app.reloadOmniForBusinessContext();
+    const convList = h.document.getElementById('omniConvList');
+    assert.match(convList.textContent, /Завантажуємо розмови/);
+    list.resolve({ success: true, data: { conversations: [conversation(1)], total: 1 } });
+    await h.flush();
+    assert.equal(convList.querySelectorAll('.omni-conv-name').length, 1);
+    accounts.resolve({ success: true, accounts: [] });
+    await pending;
+});
+
+test('an empty conversation list is not reported as loading after the reply', async t => {
+    const h = harness(t, []);
+    await h.app.loadConversations();
+    assert.doesNotMatch(h.document.getElementById('omniConvList').textContent, /Завантажуємо/);
+});

@@ -2327,7 +2327,7 @@
                     <section class="omni-template-composer" id="omniWhatsappTemplateArea" hidden aria-labelledby="omniWhatsappTemplateTitle">
                         <div class="omni-template-head">
                             <div>
-                                <strong id="omniWhatsappTemplateTitle">WhatsApp template</strong>
+                                <strong id="omniWhatsappTemplateTitle">Шаблон WhatsApp</strong>
                                 <p>24-годинне вікно закрите. Звичайна відповідь стане доступною після нового повідомлення клієнта.</p>
                             </div>
                             <button type="button" class="omni-secondary-action" id="omniWhatsappTemplateRefresh">Оновити</button>
@@ -2625,8 +2625,7 @@
             if (quickRepliesEl) quickRepliesEl.style.display = 'none';
             if (caseContextEl) caseContextEl.hidden = true;
             updateSendControls(null);
-            await loadOmniAccounts();
-            await Promise.all([loadConversations(), loadStats()]);
+            await Promise.all([loadOmniAccounts(), loadConversations(), loadStats()]);
         }
 
         function initOmniBusinessContext() {
@@ -2974,6 +2973,7 @@
             if (activeViewFilter === 'mine') params.set('mine', 'true');
             if (searchQuery) params.set('search', searchQuery);
             $('omniBusinessLabel').textContent = 'Бізнес: ' + ({ event_genix: 'Парк', dar: 'Дар', maysternya_doli: 'Майстерня долі', crm: 'CRM продажі' }[context] || context);
+            if (!conversations.length) renderConversations();
             const res = await api('/conversations?' + params);
             if (requestSeq !== conversationsRequestSeq || epoch !== workspaceEpoch || context !== getOmniBusinessContext()) return;
             conversationsLoading = false;
@@ -3475,7 +3475,7 @@
             const focusedAction = accountsAlarm.contains(document.activeElement)
                 ? document.activeElement.tagName.toLowerCase() : null;
             const { ready, limited, disconnected } = accountCounts();
-            const tone = !omniAccounts.length ? 'danger' : limited ? 'warning' : 'healthy';
+            const tone = !omniAccounts.length ? (omniAccountsError ? 'danger' : 'warning') : limited ? 'warning' : 'healthy';
             accountsAlarm.classList.toggle('is-warning', tone === 'warning');
             accountsAlarm.classList.toggle('is-danger', tone === 'danger');
             const detailRows = omniAccounts
@@ -3484,7 +3484,7 @@
                 .join('');
             const actionMode = omniMode === 'inbox' ? 'channels' : 'inbox';
             const actionLabel = omniMode === 'inbox' ? 'Керувати' : '← До розмов';
-            const label = !omniAccounts.length ? 'Стан невідомий' : limited ? 'Увага: ' + limited : 'Канали ОК';
+            const label = !omniAccounts.length ? (omniAccountsError ? 'Стан невідомий' : 'Перевіряємо канали…') : limited ? 'Увага: ' + limited : 'Канали ОК';
             accountsAlarm.classList.remove('hidden');
             accountsAlarm.innerHTML =
                 '<details class="omni-channel-status-details"><summary aria-label="Стан каналів: ' + label + '"><span class="omni-channel-status-dot ' + tone + '" aria-hidden="true"></span>' + label + '</summary>' +
@@ -3865,7 +3865,8 @@
             const rows = visibleConversations();
             const previousScrollTop = convList ? convList.scrollTop : 0;
             if (!rows.length) {
-                convList.innerHTML = errorHtml || omniEmptyHtml();
+                convList.innerHTML = errorHtml || (conversationsLoading && !conversations.length
+                    ? '<div class="omni-list-feedback" role="status">Завантажуємо розмови…</div>' : omniEmptyHtml());
                 return;
             }
             convList.innerHTML = rows.map(c => {
@@ -4066,7 +4067,7 @@
             const state = whatsappTemplateState(conv);
             whatsappTemplateRefresh.disabled = state.loading || state.sending;
             if (state.loading) {
-                whatsappTemplateContent.innerHTML = '<div class="omni-template-state">Завантажуємо approved templates…</div>';
+                whatsappTemplateContent.innerHTML = '<div class="omni-template-state">Завантажуємо схвалені шаблони…</div>';
                 return;
             }
             if (state.error) {
@@ -4076,8 +4077,8 @@
             const available = state.templates.filter(template => template.supported);
             if (!state.loaded || !available.length) {
                 const detail = state.loaded && state.templates.length
-                    ? 'Approved templates є, але їхні компоненти поки не підтримуються в Omni.'
-                    : 'Approved templates не знайдено. Створення й approval виконуються в Meta.';
+                    ? 'Схвалені шаблони є, але їхній формат CRM поки не підтримує.'
+                    : 'Схвалених шаблонів немає. Їх створюють і подають на схвалення в кабінеті Meta.';
                 whatsappTemplateContent.innerHTML = '<div class="omni-template-state">' + esc(detail) + '</div>';
                 return;
             }
@@ -4120,7 +4121,7 @@
             state.loading = false;
             state.loaded = res.success;
             state.templates = res.success && Array.isArray(res.data) ? res.data : [];
-            state.error = res.success ? '' : (res.error || 'Не вдалося завантажити WhatsApp templates.');
+            state.error = res.success ? '' : (res.error || 'Не вдалося завантажити шаблони WhatsApp.');
             if (res.conversation) applyConversationResponse(res.conversation);
             renderWhatsappTemplateComposer(currentConversation());
         }
@@ -4275,7 +4276,7 @@
             renderWhatsappTemplateComposer(conv);
             renderQuickReplies();
             if (replyExpectedEl) replyExpectedEl.disabled = !canSend || isSending;
-            input.placeholder = canSend ? 'Написати повідомлення...' : (windowState && !windowState.open ? 'Використайте approved template' : 'Канал доступний лише для перегляду');
+            input.placeholder = canSend ? 'Написати повідомлення...' : (windowState && !windowState.open ? 'Минуло 24 години: оберіть схвалений шаблон' : 'Канал доступний лише для перегляду');
             if (!canSend && replyExpectedEl) replyExpectedEl.checked = false;
             if (!canSendConversation(conv) && conv) {
                 setSendFeedback({
@@ -5897,7 +5898,7 @@
             const epoch = workspaceEpoch;
             state.sending = true;
             renderWhatsappTemplateComposer(conv);
-            setSendFeedback({ status: 'saved', channel: 'whatsapp', message: 'Надсилаємо approved WhatsApp template…' });
+            setSendFeedback({ status: 'saved', channel: 'whatsapp', message: 'Надсилаємо схвалений шаблон WhatsApp…' });
             const res = await api('/conversations/' + convId + '/whatsapp-template', {
                 method: 'POST',
                 body: JSON.stringify({
@@ -5918,7 +5919,7 @@
             } else {
                 setSendFeedback(res.sendTruth || {
                     status: 'provider_failed_immediate', channel: 'whatsapp',
-                    message: res.error || 'Не вдалося надіслати WhatsApp template.'
+                    message: res.error || 'Не вдалося надіслати шаблон WhatsApp.'
                 });
             }
             renderWhatsappTemplateComposer(currentConversation());
@@ -6536,11 +6537,11 @@
             setMobileInboxView('list');
             renderOmniFilterControls();
             syncOmniViewportSize();
-            await loadOmniAccounts();
             if (openAccountPanel || accountPanelChannel) setOmniMode('channels');
             else if (new URLSearchParams(window.location.search).get('panel') === 'health') setOmniMode('health');
             else if (new URLSearchParams(window.location.search).has('telView')) setOmniMode('telephony');
-            await Promise.all([loadConversations(), loadQuickReplies(), loadStats()]);
+            // Channel status is a separate, slower request: it must not hold back the inbox.
+            await Promise.all([loadOmniAccounts(), loadConversations(), loadQuickReplies(), loadStats()]);
             setupWS();
             // Keep the open conversation current even if live transport is unavailable.
             setInterval(refreshOmniWorkspace, 15000);

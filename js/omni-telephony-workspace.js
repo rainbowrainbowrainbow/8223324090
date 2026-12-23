@@ -85,6 +85,13 @@
     else window.history.replaceState({ telephony: true }, '', next);
   }
 
+  // Leaving the tab must not leave its filters in the address: a reload would reopen telephony.
+  function clearLocation() {
+    const url = new URL(window.location.href);
+    ['telView', 'telStatus', 'telCursor', ...FILTERS.map(item => item[3])].forEach(param => url.searchParams.delete(param));
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  }
+
   function readForm() {
     const form = root.querySelector('[data-telephony-filters]');
     if (!form) return { ...state.filters };
@@ -296,7 +303,12 @@
     root.append(el('p', { className: 'omni-telephony-summary-note', text: 'Черги дзвінків видно лише в кабінеті Binotel: через API він їх не віддає.' }));
   }
 
-  function enter() { state.active = true; restoreLocation(); render(); load({ cursor: state.page.cursor }); }
+  function enter() {
+    const returning = state.entered && !new URLSearchParams(window.location.search).has('telView');
+    state.active = true; state.entered = true;
+    if (returning) writeLocation(); else restoreLocation();
+    render(); load({ cursor: state.page.cursor });
+  }
   function resetForContext() {
     abortRequest(); state.context = null; state.result = null; state.summary = null; state.summaryError = null;
     state.error = null; state.capability = null; state.loading = false; state.page = { cursor: null, previous: [], next: null };
@@ -305,7 +317,7 @@
   window.addEventListener('omni:mode', event => {
     const active = event.detail?.mode === 'telephony'; panel.hidden = !active;
     if (active && !state.active) enter();
-    if (!active && state.active) { state.active = false; abortRequest(); state.loading = false; }
+    if (!active && state.active) { state.active = false; abortRequest(); state.loading = false; clearLocation(); }
   });
   window.addEventListener('omni:business-context-change', () => { resetForContext(); if (state.active) { restoreLocation(); render(); load(); } });
   window.addEventListener('popstate', () => { if (state.active) { restoreLocation(); render(); load({ cursor: state.page.cursor }); } });

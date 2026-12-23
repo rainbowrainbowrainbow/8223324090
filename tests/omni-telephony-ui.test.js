@@ -128,3 +128,17 @@ test('live tab reads current calls and an unknown caller opens the customer sear
   assert.equal(window.document.querySelector('[data-call-recording]'), null);
   assert.equal(window.document.querySelector('[data-telephony-view="queues"]'), null);
 });
+
+test('leaving telephony removes only its own address parameters and coming back keeps the filters', async t => {
+  const window = harness(t, async () => response({ success: true, data: [], page: {} }),
+    'https://fixture.local/omni?businessContext=event_genix&search=inbox&telView=missed&telStartDate=2026-12-01&telEndDate=2026-12-02');
+  await flush(); await flush();
+  const mode = value => window.dispatchEvent(new window.CustomEvent('omni:mode', { detail: { mode: value } }));
+  mode('inbox');
+  assert.equal(window.location.search, '?businessContext=event_genix&search=inbox');
+  mode('telephony');
+  const params = new URLSearchParams(window.location.search);
+  assert.equal(params.get('telView'), 'missed');
+  assert.equal(params.get('telStartDate'), '2026-12-01');
+  await flush(); await flush();
+});

@@ -11,7 +11,7 @@ const { createLogger } = require('../utils/logger');
 const { exportLimiter } = require('../middleware/rateLimit');
 const { authenticateToken, canUseAction, requireAction, requirePageCapability } = require('../middleware/auth');
 const { getCustomerCommunicationContext, getCustomerOmniSummaries } = require('../services/customerCommunicationHub');
-const { buildCustomerSearchQuery, customerPhoneSearchSql } = require('../services/customerSearchQuery');
+const { buildCustomerSearchQuery, customerTextSearchSql } = require('../services/customerSearchQuery');
 const { normalizePhone } = require('../services/phone');
 const { escapeCsvCell } = require('../services/csvCell');
 const validateCustomerChannels = require('../services/customerChannelValidation');
@@ -901,16 +901,6 @@ function customerChildrenReviewCsv(items = []) {
     return [headers, ...rows].map(row => row.map(csvCell).join(',')).join('\n') + '\n';
 }
 
-function customerChildrenSearchSql(patternRef, alias = 'c') {
-    return `EXISTS (
-        SELECT 1
-        FROM customer_children cc_search
-        WHERE cc_search.customer_id = ${alias}.id
-          AND cc_search.business_context = COALESCE(${alias}.business_context, '${DEFAULT_BUSINESS_CONTEXT}')
-          AND regexp_replace(cc_search.name, '[[:space:]]+', ' ', 'g') ILIKE ${patternRef}
-    )`;
-}
-
 async function queryUpcomingBirthdayRows(businessContext, days) {
     // C-20: filter in SQL (bounded integer, inlined) instead of loading every birthday.
     const windowDays = Math.min(366, Math.max(0, Number.parseInt(days, 10) || 0));
@@ -1026,10 +1016,28 @@ router.get('/children-review', requireAction('customers.children.review'), requi
             return res.send(customerChildrenReviewCsv(items));
         }
 
+        let total = items.length;
+        if (result.rows.length === limit) {
+            const totalResult = await pool.query(
+                `SELECT COUNT(DISTINCT c.id)::int AS total
+                 FROM customer_children cc
+                 JOIN customers c
+                   ON c.id = cc.customer_id
+                  AND COALESCE(c.business_context, $1) = cc.business_context
+                  AND c.archived_at IS NULL
+                 WHERE cc.business_context = $1
+                   AND ${customerChildReviewActiveSql('cc')}
+                   AND ${customerChildReviewCandidateSql('cc')}`,
+                [businessContext]
+            );
+            total = totalResult.rows[0].total;
+        }
+
         res.json({
             success: true,
             businessContext,
             count: items.length,
+            total,
             sourceRows: result.rows.length,
             items
         });
@@ -2402,13 +2410,9 @@ router.get('/', async (req, res) => {
         conditions.push(archiveViewSql(archiveView, 'c'));
 
         if (search) {
-            params.push(`%${search}%`);
-            const socialIdentitySearch = await canSearchCustomerSocialIdentities()
-                ? ` OR c.social_identities::text ILIKE $${params.length}`
-                : '';
-            const patternRef = `$${params.length}`;
-            const phoneSearch = customerPhoneSearchSql(search, params, 'c');
-            conditions.push(`(regexp_replace(c.name, '[[:space:]]+', ' ', 'g') ILIKE ${patternRef} OR c.phone ILIKE ${patternRef} OR c.instagram ILIKE ${patternRef} OR regexp_replace(c.child_name, '[[:space:]]+', ' ', 'g') ILIKE ${patternRef} OR ${customerChildrenSearchSql(patternRef, 'c')}${socialIdentitySearch}${phoneSearch})`);
+            conditions.push(customerTextSearchSql(search, params, 'c', {
+                includeSocialIdentities: await canSearchCustomerSocialIdentities()
+            }));
         }
         if (source) {
             const normalizedSource = normalizeCustomerSource(source, { unknownAsNull: false });

@@ -237,3 +237,19 @@ test('П7-05 resolving one review keeps children confirmed earlier', async t => 
     assert.equal(updates.length, 1);
     assert.deepEqual([...updates[0].params[0]], [2]);
 });
+
+test('a child with a birthday shows the current age, not the old saved one (П7-11)', t => {
+    const { context } = page(t);
+    const year = new Date().getFullYear() - 9;
+    assert.equal(vm.runInContext(`customerChildAgeDisplay({ birthday: '${year}-01-01', ageSnapshot: 5 })`, context), '9 р.');
+    assert.equal(vm.runInContext('customerChildAgeDisplay({ ageSnapshot: 5 })', context), '5 р.');
+});
+
+test('a failed phone check says so instead of looking like "no duplicates" (Т7-55)', async t => {
+    const { context } = page(t);
+    context.fetch = async () => { throw new TypeError('offline'); };
+    await vm.runInContext("checkCustomerPhoneDuplicate('0500000001')", context);
+    const hint = vm.runInContext("document.getElementById('editPhoneDuplicateHint')", context);
+    assert.equal(hint.hidden, false);
+    assert.match(hint.textContent, /Не вдалося перевірити/);
+});

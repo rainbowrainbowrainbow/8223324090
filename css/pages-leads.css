@@ -1634,6 +1634,8 @@ body.dark-mode .lead-loss-report-table th, body.dark-mode .lead-loss-report-tabl
 }
 
 /* Table */
+.leads-select-toggle { display: none; }
+
 .leads-table .lead-col-select {
     width: 44px;
     text-align: center;
@@ -2144,8 +2146,22 @@ body.dark-mode .lead-stage-dot--lost, body.dark-mode .lead-stage-edge--lost { --
         box-sizing: border-box;
     }
 
-    .leads-bulk-bar {
-        display: none !important;
+    .leads-select-toggle {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        margin-bottom: 8px;
+    }
+
+    #tableView:not(.is-selecting) .leads-bulk-bar {
+        display: none;
+    }
+
+    .leads-bulk-bar .btn-secondary,
+    .leads-bulk-bar select,
+    .leads-bulk-bar input[type="date"] {
+        min-height: 44px;
+        font-size: 16px;
     }
 
     .leads-table-wrap {
@@ -2187,6 +2203,28 @@ body.dark-mode .lead-stage-dot--lost, body.dark-mode .lead-stage-edge--lost { --
         border: 0;
     }
 
+    #tableView.is-selecting .leads-table tbody tr[data-lead-id] {
+        grid-template-columns: 44px minmax(0, 1fr) auto;
+        grid-template-areas:
+            "select client phone"
+            "select stage stage"
+            "select created event"
+            "select actions actions";
+    }
+
+    #tableView.is-selecting .leads-table tbody tr[data-lead-id] > td.lead-col-select {
+        display: grid;
+        grid-area: select;
+        width: 44px;
+        align-items: start;
+    }
+
+    #tableView.is-selecting .leads-table .lead-col-select input {
+        width: 24px;
+        height: 24px;
+        margin: 10px;
+    }
+
     .leads-table tbody tr[data-lead-id] > td.lead-col-client { display: block; grid-area: client; min-width: 0; }
     .leads-table tbody tr[data-lead-id] > td.lead-col-phone { display: block; grid-area: phone; justify-self: end; }
     .leads-table tbody tr[data-lead-id] > td.lead-col-stage {
@@ -2219,7 +2257,9 @@ body.dark-mode .lead-stage-dot--lost, body.dark-mode .lead-stage-edge--lost { --
         justify-content: flex-start;
     }
 
-    .leads-table td.lead-actions > :not(.btn-type, .btn-restore, .lead-archived-chip) { display: none; }
+    .leads-table td.lead-actions > :not(.btn-type, .btn-restore, .lead-archived-chip, .lead-row-more) { display: none; }
+    .leads-table td.lead-actions .btn-more { min-width: 44px; min-height: 44px; }
+    .leads-table td.lead-actions .lead-row-more-list { left: 0; right: auto; }
     .leads-table td.lead-actions > button { min-height: 44px; min-width: 76px; margin: 0; }
 
     .leads-table tbody tr[data-lead-id] > td.lead-col-event::before {
@@ -2368,6 +2408,29 @@ body.dark-mode .leads-sort-btn { color: inherit; }
 
     body.dark-mode .lead-phone-icon { background: rgba(16,185,129,0.16); }
 }
+
+.workspace-type-note {
+    color: #475569;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+body.dark-mode .workspace-type-note { color: #CBD5E1; }
+
+.lead-program-name { overflow-wrap: anywhere; }
+
+.lead-loss-report-link {
+    min-height: 44px;
+    padding: 0 8px;
+    border: 0;
+    background: none;
+    color: #1D4ED8;
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+body.dark-mode .lead-loss-report-link { color: #93C5FD; }
 
 /* X-11: archive sits in the row "⋯" menu; archived rows offer restore. */
 .lead-row-more {

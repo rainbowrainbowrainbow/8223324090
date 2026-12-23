@@ -2754,6 +2754,10 @@ html[data-theme="dark"] .children-review-editor-hint {
         display: none;
     }
 
+    .children-review-table-wrap .children-review-table {
+        min-width: 0;
+    }
+
     .children-review-table,
     .children-review-table tbody,
     .children-review-table tr,
@@ -2767,6 +2771,8 @@ html[data-theme="dark"] .children-review-editor-hint {
         padding: 8px 0;
     }
 }
+
+.duplicate-pair.is-dismissed .dup-card { opacity: 0.55; }
 
 /* Birthday greetings (C-16). */
 .greetings-controls {

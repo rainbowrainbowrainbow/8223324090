@@ -158,7 +158,10 @@ async function preserveInbound(message, normalized, businessContext) {
       if (prior) { stored.push(metadata(prior)); continue; }
       const file = normalized.channel === 'telegram'
         ? await require('./omni-inbox').getTelegramAttachment(message.id, businessContext)
-        : await downloadRemote(urls[index]);
+        : normalized.channel === 'whatsapp' && !/^https:/i.test(urls[index])
+          ? { ...await require('./omni-whatsapp').downloadWhatsAppMedia(urls[index], { businessContext, maxBytes: MAX_BYTES }),
+            originalname: normalized.rawEvent?.message?.document?.filename }
+          : await downloadRemote(urls[index]);
       stored.push(await storeFile(message.conversationId, businessContext,
         { ...file, originalname: file.originalname || file.filename }, message.id, index));
     } catch { errors.push(index + 1); }

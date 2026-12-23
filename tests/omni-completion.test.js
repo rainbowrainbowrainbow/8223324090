@@ -101,6 +101,7 @@ test('WhatsApp recheck response and following status read retain accepted inboun
   const accounts = fresh('../services/omni-accounts');
   fakeHttps(t, options => {
     assert.equal(options.method, 'GET');
+    if (options.path.endsWith('/fixture-waba/subscribed_apps')) return { data: [{ whatsapp_business_api_data: { id: 'fixture-app' } }] };
     assert.match(options.path, /fixture-phone\?fields=/);
     return { id: 'fixture-phone' };
   });
@@ -278,11 +279,11 @@ test('Omni UI separates Viber Bot API from Viber Personal Bridge onboarding', ()
   const accountsService = fs.readFileSync(path.join(root, 'services', 'omni-accounts.js'), 'utf8');
   assert.match(accountsService, /label: 'Viber Bot API'/);
   assert.match(omniHtml, /Viber Personal Bridge/);
-  assert.match(omniHtml, /Transport heartbeat/);
-  assert.match(omniHtml, /Receive health/);
-  assert.match(omniHtml, /Send capability/);
+  assert.match(omniHtml, /Звʼязок із мостом/);
+  assert.match(omniHtml, /'Приймання', bridgeStateLabel/);
+  assert.match(omniHtml, /'Відправка', bridgeStateLabel/);
   assert.match(omniHtml, /Останній успішний цикл/);
-  assert.match(omniHtml, /Останній ACK/);
+  assert.match(omniHtml, /Останнє підтвердження від CRM/);
   assert.match(omniHtml, /data-account-action="bridge-bind-chat"/);
   assert.doesNotMatch(omniHtml, /data-account-action="bridge-bind-chat"[^>]*disabled/);
   assert.match(omniHtml, /Перевірити Viber Desktop/);
@@ -292,7 +293,7 @@ test('Omni UI separates Viber Bot API from Viber Personal Bridge onboarding', ()
   assert.match(omniHtml, /WAITING_FOR_ENROLLMENT_MARKERS/);
   assert.match(omniHtml, /if \(acc\?\.channel === 'viber_personal'\)/);
   assert.match(omniHtml, /connectionSubmit\.hidden = acc\.channel === 'viber_personal'/);
-  assert.match(omniHtml, /У цій формі немає bot token і webhook/);
+  assert.match(omniHtml, /Ключів вводити не треба/);
   assert.doesNotMatch(
     omniHtml.slice(omniHtml.indexOf("function renderViberPersonalOnboarding"), omniHtml.indexOf("function accountActionsHtml")),
     /Bridge ID|Account ID|webhookSecret/i

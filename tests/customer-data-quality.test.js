@@ -113,7 +113,7 @@ test('customer exports use the guard and the menu offers Excel', () => {
     assert.match(routeSource, /sheet\.getColumn\('phone'\)\.numFmt = '@'/);
     assert.match(routeSource, /function csvCell\(value\) \{[\s\S]{0,200}\/\^\[=\+\\-@\\t\\r\]\/\.test\(raw\)/);
     const html = fs.readFileSync(path.join(ROOT, 'customers.html'), 'utf8');
-    assert.match(html, /id="exportCsvBtn"[^>]*>Експорт Excel</);
+    assert.match(html, /id="exportCsvBtn"[^>]*>Експорт Excel: усі активні клієнти</);
     const ui = fs.readFileSync(path.join(ROOT, 'js/customers-page.js'), 'utf8');
     assert.match(ui, /customerApiUrl\('\/api\/customers\/export-xlsx'\)/);
     assert.match(ui, /document\.getElementById\('importVcfBtn'\)\.style\.display = 'none';/);

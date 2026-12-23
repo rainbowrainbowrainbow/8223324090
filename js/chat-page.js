@@ -3144,8 +3144,8 @@
 
     async function _showUserProfile(userId) {
         if (!_infoPanel) return;
+        var epoch = _panelEpoch;
         try {
-            var epoch = _panelEpoch;
             var profile = await _api('GET', '/users/' + userId + '/profile');
             if (!profile || epoch !== _panelEpoch) return;
             _closeAllChatPanels();
@@ -3229,6 +3229,7 @@
             _activateChatPanel('profile');
         } catch (err) {
             console.error('[Chat] Profile error:', err);
+            if (epoch === _panelEpoch) showNotification('Не вдалося відкрити профіль. Спробуйте ще раз.', 'error');
         }
     }
 
@@ -5167,7 +5168,9 @@
     if (_messagesEl) {
         _messagesEl.addEventListener('scroll', function () {
             // Infinite scroll up
-            if (this.scrollTop < 100 && !_loadingMore && _currentChannel && _oldestSeq > 1) {
+            // After a failure only the button in the feed asks again, or every scroll would repeat it.
+            if (this.scrollTop < 100 && !_loadingMore && _currentChannel && _oldestSeq > 1
+                && !document.getElementById('chatOlderState')) {
                 _loadOlderMessages();
             }
             // Show/hide scroll-to-bottom button
@@ -5243,6 +5246,7 @@
                 setChannels: function (list) { _channels = list; },
                 channels: function () { return _channels; },
                 setUsers: function (list) { _chatUsers = list; },
+                setAdmin: function (value) { _isAdmin = value; },
                 currentChannel: function () { return _currentChannel; },
                 selectChannel: _selectChannel,
                 handleChatEvent: _handleChatEvent,
@@ -6261,23 +6265,31 @@
                     username: btn.dataset.username || null,
                     actionToken: btn.dataset.actionToken || null
                 };
+                var label = btn.textContent;
                 btn.disabled = true;
                 btn.textContent = '⏳...';
                 fetch('/api/guardian/action', {
                     method: 'POST',
                     headers: Object.assign({ 'Content-Type': 'application/json' }, _headers()),
                     body: JSON.stringify(payload)
-                }).then(function (r) { return r.json(); })
-                .then(function (data) {
-                    btn.textContent = data.success ? '✅' : '❌';
+                }).then(function (r) {
+                    return r.json().catch(function () { return {}; }).then(function (data) {
+                        if (r.ok && data.success) return data;
+                        var refusal = new Error('refused');
+                        refusal.reason = data.error || data.message;
+                        throw refusal;
+                    });
+                }).then(function (data) {
+                    btn.textContent = '✅';
                     // Replace all action buttons with response text
                     var container = btn.closest('.guardian-action-buttons');
                     if (container && data.message) {
                         container.innerHTML = '<div class="guardian-action-result">' + _esc(data.message) + '</div>';
                     }
-                }).catch(function () {
-                    btn.textContent = '❌';
+                }).catch(function (err) {
+                    btn.textContent = label;
                     btn.disabled = false;
+                    showNotification(err.reason || 'Не вдалося виконати дію. Перевірте зв’язок і спробуйте ще раз.', 'error');
                 });
             });
         });
@@ -8230,12 +8242,15 @@
     // SLASH COMMAND TEMPLATES
     // ==========================================
     var _templates = [];
+    var _templatesState = ''; // '' | 'loading' | 'ready' | 'failed'
     var _slashPopup = null;
 
     async function _loadTemplates() {
+        _templatesState = 'loading';
         try {
             _templates = await _api('GET', '/templates') || [];
-        } catch (e) { _templates = []; }
+            _templatesState = 'ready';
+        } catch (e) { _templatesState = 'failed'; }
     }
     _loadTemplates();
 
@@ -8244,6 +8259,12 @@
         if (!val.startsWith('/') || val.includes(' ')) {
             _closeSlashPopup();
             return;
+        }
+        // The first load may have failed: typing «/» asks again, once per command.
+        if (val === '/' && _templatesState === 'failed') {
+            _loadTemplates().then(function () {
+                if (input.value.startsWith('/')) _handleTemplatesLoaded(input);
+            });
         }
         var query = val.slice(1).toLowerCase();
         var matches = _templates.filter(function (t) {
@@ -8292,6 +8313,11 @@
         _keepPopupInView(_slashPopup, { shrink: true });
     }
 
+    function _handleTemplatesLoaded(input) {
+        if (_templatesState === 'failed') showNotification('Шаблони не завантажилися. Перевірте зв’язок і введіть «/» ще раз.', 'error');
+        else _handleSlashCommand(input);
+    }
+
     function _closeSlashPopup() {
         if (_slashPopup) _slashPopup.style.display = 'none';
     }
@@ -8304,7 +8330,10 @@
         if (!result) return;
         _api('POST', '/templates', { shortcut: result.shortcut, content: result.content }).then(function () {
             _loadTemplates();
-        }).catch(function (err) { console.error('Template save error:', err); });
+        }).catch(function (err) {
+            console.error('Template save error:', err);
+            showNotification('Шаблон не збережено. Спробуйте ще раз.', 'error');
+        });
     }
 
     function _handleMentionInput(input) {
@@ -8955,16 +8984,45 @@
     // INFINITE SCROLL
     // ==========================================
 
+    /** The row above the oldest message on screen: 'loading', 'failed' or '' to remove it. */
+    function _paintOlderState(state) {
+        var container = document.getElementById('chatMessages');
+        var row = document.getElementById('chatOlderState');
+        if (!container || (!row && !state)) return;
+        var distFromEnd = container.scrollHeight - container.scrollTop;
+        if (row) row.remove();
+        if (state) {
+            row = document.createElement('div');
+            row.id = 'chatOlderState';
+            row.className = 'chat-older-state';
+            row.setAttribute('role', state === 'failed' ? 'alert' : 'status');
+            row.textContent = state === 'failed' ? 'Старіші повідомлення не завантажилися.' : 'Завантажуємо старіші…';
+            if (state === 'failed') {
+                var retry = document.createElement('button');
+                retry.type = 'button';
+                retry.textContent = 'Спробувати ще раз';
+                retry.addEventListener('click', _loadOlderMessages);
+                row.appendChild(retry);
+            }
+            container.insertBefore(row, container.firstChild);
+        }
+        // The message being read stays where it was.
+        container.scrollTop = container.scrollHeight - distFromEnd;
+    }
+
     async function _loadOlderMessages() {
         if (!_currentChannel || _loadingMore || _oldestSeq <= 1) return;
         _loadingMore = true;
+        _paintOlderState('loading');
         var sameChat = _sameChat();
         var askedBefore = _oldestSeq;
 
         try {
             var messages = await _api('GET', '/channels/' + _currentChannel.id + '/messages?before=' + askedBefore + '&limit=30');
             // Another chat is open, or the top of this one moved meanwhile: this page no longer fits.
-            if (!sameChat() || _oldestSeq !== askedBefore) return;
+            if (!sameChat()) return;
+            _paintOlderState('');
+            if (_oldestSeq !== askedBefore) return;
             if (!messages || messages.length === 0) {
                 _oldestSeq = 0;
                 return;
@@ -9003,6 +9061,7 @@
             container.scrollTop = prevTop + (container.scrollHeight - prevHeight);
         } catch (err) {
             console.error('[Chat] Load older error:', err);
+            if (sameChat()) _paintOlderState('failed');
         } finally {
             if (sameChat()) _loadingMore = false;
         }

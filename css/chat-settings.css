@@ -208,6 +208,12 @@
     font-weight: 800;
 }
 
+#chatSettingsRetryBtn {
+    display: block;
+    min-height: 44px;
+    margin-top: 10px;
+}
+
 .chat-settings-alert--success {
     border-color: rgba(16, 185, 129, 0.24);
     background: rgba(16, 185, 129, 0.12);

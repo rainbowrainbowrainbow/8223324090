@@ -8,7 +8,8 @@
         modelOptions: null,
         defaultModels: null,
         providerDiagnostics: null,
-        canManageSettings: false
+        canManageSettings: false,
+        loaded: false
     };
 
     var FALLBACK_MODEL_OPTIONS = {
@@ -93,9 +94,16 @@
     }
 
     function _guardManageSettings() {
-        if (_canManageSettings() === true) return true;
-        _showSettingsAccessDenied();
-        return false;
+        if (_canManageSettings() !== true) {
+            _showSettingsAccessDenied();
+            return false;
+        }
+        // Until the saved values are on the page, the form holds defaults that must not overwrite them.
+        if (!_state.loaded) {
+            _notify('Налаштування ще не завантажені, зберігати нічого', 'warning');
+            return false;
+        }
+        return true;
     }
 
     function _handleAuthRequired() {
@@ -136,6 +144,27 @@
             alert._hideTimer = setTimeout(function () { alert.hidden = true; }, 4500);
         }
         if (typeof showNotification === 'function') showNotification(message, type || 'info');
+    }
+
+    /** Unlike _notify, stays on the page until the next attempt: the form is locked and needs a way out. */
+    function _showLoadFailed() {
+        var alert = $('chatSettingsAlert');
+        if (!alert) return;
+        clearTimeout(alert._hideTimer);
+        alert.hidden = false;
+        alert.className = 'chat-settings-alert chat-settings-alert--error';
+        alert.setAttribute('role', 'alert');
+        alert.textContent = 'Не вдалося завантажити налаштування чату. Змінювати їх поки не можна. ';
+        var retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'chat-settings-secondary';
+        retry.id = 'chatSettingsRetryBtn';
+        retry.textContent = 'Спробувати знову';
+        retry.addEventListener('click', function () {
+            retry.disabled = true;
+            _load();
+        });
+        alert.appendChild(retry);
     }
 
     function _setStatus(el, config) {
@@ -337,19 +366,23 @@
             _showSettingsAccessDenied();
             return;
         }
+        _state.loaded = false;
+        _setControlsDisabled(true);
         try {
             var data = await _request('GET', '/api/settings/chat');
             _state.canManageSettings = true;
-            _setControlsDisabled(false);
             _render(data);
+            _state.loaded = true;
+            _setControlsDisabled(false);
+            if ($('chatSettingsRetryBtn')) $('chatSettingsAlert').hidden = true;
             _revealShell();
             await _loadMentionLadder();
         } catch (err) {
             if (_handleRequestAccessError(err)) return;
             console.error('[ChatSettings] load failed', err);
-            _setLoadFailedStatus('Не вдалося завантажити');
+            _setLoadFailedStatus('Не завантажено');
             _revealShell();
-            _notify('Не вдалось завантажити налаштування чату', 'error');
+            _showLoadFailed();
         }
     }
 

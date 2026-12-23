@@ -5008,7 +5008,7 @@ async function runTabletMonthFlow(browser, base) {
 async function runSidebarIdentityWrapFlow(browser, base, viewport, label, darkMode) {
     const { context, page } = await openStaffPage(browser, base, viewport, { darkMode });
     try {
-        const identityName = page.locator('#sidebarCommandDeck .sidebar-identity-name');
+        const identityName = page.locator('#sidebarIdentityName');
         await identityName.waitFor({ state: 'visible' });
         await identityName.evaluate(name => new Promise(resolve => {
             const deck = name.closest('#sidebarCommandDeck');
@@ -5032,11 +5032,9 @@ async function runSidebarIdentityWrapFlow(browser, base, viewport, label, darkMo
         }));
         await settleScheduleDom(page);
         const metrics = await page.evaluate(() => {
-            const name = document.querySelector('#sidebarCommandDeck .sidebar-identity-name');
-            const summary = document.querySelector('#sidebarIdentitySummary');
-            if (!name || !summary) return null;
+            const name = document.querySelector('#sidebarIdentityName');
+            if (!name) return null;
             name.textContent = 'codex_verifier';
-            summary.textContent = '\u0404 6 \u043a\u0440\u0438\u0442\u0438\u0447\u043d\u0438\u0445 \u0430\u043b\u0435\u0440\u0442\u0456\u0432';
             const tokenLineCount = (element, token) => {
                 const node = element.firstChild;
                 const start = String(node?.data || '').indexOf(token);
@@ -5053,29 +5051,19 @@ async function runSidebarIdentityWrapFlow(browser, base, viewport, label, darkMo
             };
             return {
                 nameLines: tokenLineCount(name, 'codex_verifier'),
-                criticalLines: tokenLineCount(summary, '\u043a\u0440\u0438\u0442\u0438\u0447\u043d\u0438\u0445'),
-                nameOverflowWrap: getComputedStyle(name).overflowWrap,
-                nameWordBreak: getComputedStyle(name).wordBreak,
-                summaryOverflowWrap: getComputedStyle(summary).overflowWrap,
-                summaryWordBreak: getComputedStyle(summary).wordBreak
+                nameFits: name.scrollWidth <= name.clientWidth + 1
             };
         });
         assert.ok(metrics, `${label}: sidebar identity metrics are available`);
         assert.equal(metrics.nameLines, 1, `${label}: codex_verifier does not split mid-word`);
-        assert.equal(metrics.criticalLines, 1, `${label}: critical alert copy does not split mid-word`);
-        assert.equal(metrics.nameOverflowWrap, 'break-word', `${label}: profile name uses safe emergency wrapping`);
-        assert.equal(metrics.nameWordBreak, 'normal', `${label}: profile name keeps normal word boundaries`);
-        assert.equal(metrics.summaryOverflowWrap, 'break-word', `${label}: alert summary uses safe emergency wrapping`);
-        assert.equal(metrics.summaryWordBreak, 'normal', `${label}: alert summary keeps normal word boundaries`);
+        assert.equal(metrics.nameFits, true, `${label}: codex_verifier is not cut off`);
         await captureStableScheduleScreenshot(
             page,
             `${label}-sidebar-identity.png`,
             '#sidebarCommandDeck',
             async currentPage => currentPage.evaluate(() => {
-                const name = document.querySelector('#sidebarCommandDeck .sidebar-identity-name');
-                const summary = document.querySelector('#sidebarIdentitySummary');
+                const name = document.querySelector('#sidebarIdentityName');
                 if (name) name.textContent = 'codex_verifier';
-                if (summary) summary.textContent = '\u0404 6 \u043a\u0440\u0438\u0442\u0438\u0447\u043d\u0438\u0445 \u0430\u043b\u0435\u0440\u0442\u0456\u0432';
             })
         );
     } finally {

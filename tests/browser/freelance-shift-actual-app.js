@@ -268,7 +268,7 @@ async function run() {
         const menuFinanceSelector = `${salesMenu} a[href="/finance"]`;
         const menuFinance = page.locator(menuFinanceSelector);
         const revealFinanceMenu = async () => {
-            const salesToggle = page.locator(`${salesMenu} .sidebar-group-header`);
+            const salesToggle = page.locator(`${salesMenu} .sbn-group-head`);
             await salesToggle.waitFor();
             if (await salesToggle.getAttribute('aria-expanded') !== 'true') await salesToggle.click();
             await page.locator(`${menuFinanceSelector}[aria-current="page"]`).waitFor({ state: 'visible' });
@@ -1755,7 +1755,17 @@ async function run() {
                     const box = document.getElementById(id)?.getBoundingClientRect();
                     return box && box.left >= -0.01 && box.right <= width + 0.01 && box.height >= 43.99;
                 });
-            }, width);
+            }, width).catch(async error => {
+                const state = await page.evaluate(() => ({
+                    menuHidden: document.getElementById('scheduleMoreMenu')?.hidden,
+                    boxes: ['staffFreelanceFinanceLink', 'scheduleMoreBtn', 'copyWeekBtn', 'printBtn'].map(id => {
+                        const node = document.getElementById(id);
+                        const { left, right, height } = node?.getBoundingClientRect() || {};
+                        return { id, hidden: node?.hidden, left, right, height };
+                    })
+                }));
+                throw new Error(`Schedule actions must fit ${width}px: ${JSON.stringify(state)}`, { cause: error });
+            });
             await page.locator('.staff-schedule-command-bar').screenshot({
                 path: path.join(out, `schedule-actions-${width}.png`), animations: 'disabled'
             });
@@ -1814,10 +1824,6 @@ async function run() {
         await setWidth(900);
         assert.equal(await menuFinance.getAttribute('aria-current'), 'page');
         assert.ok((await menuFinance.boundingBox()).width > 0);
-        // The current shell disables the collapse control. Check the retained rail's accessible markup.
-        const railFinance = page.locator('#sidebarMiniRail a[href="/finance"]');
-        assert.equal(await railFinance.getAttribute('aria-label'), 'Фінанси та аналітика');
-        assert.equal(await railFinance.getAttribute('aria-current'), 'page');
         await setWidth(1440);
         const content = page.locator('#freelancePayrollContent');
         await content.getByRole('heading', { name: 'Виходи за вибрану дату' }).waitFor();
@@ -2341,7 +2347,8 @@ async function run() {
         assert.equal(regularPlan.status, 200, await regularPlan.text());
         await db.query(`INSERT INTO hr_time_records (staff_id, record_date, status, business_context)
             VALUES ($1, $2, 'manual_review', 'event_genix')`, [trampolineReserve.id, reviewDate]);
-        const todayTab = page.locator('#hrNav [data-tab="today"]');
+        // The schedule is its own page, so the way back to «Сьогодні» is a page load.
+        const openToday = () => page.goto(new URL('/hr', base).href, { waitUntil: 'domcontentloaded' });
         await page.goto(new URL('/staff', base).href, { waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
         await readRange(reviewDate, reviewDate);
@@ -2413,7 +2420,7 @@ async function run() {
         await clickScheduleDept(page, 'animators');
         await setScheduleWorkMode(page, 'regular');
         await fillScheduleSearch(page, staffName);
-        await todayTab.click();
+        await openToday();
         await prepareToday();
         await historicalLink.press('Enter');
         await page.waitForFunction(() => document.activeElement?.dataset.freelanceStaff
@@ -2422,7 +2429,8 @@ async function run() {
         assert.equal(await firstBlock.getAttribute('data-freelance-date'), reviewDate);
         assert.equal(await page.locator('[data-schedule-group-toggle="trampoline"]').getAttribute('aria-expanded'), 'true');
         assert.equal(await firstBlock.isVisible(), true);
-        assert.equal(await page.locator('#scheduleWorkModeFilter').inputValue(), 'freelance');
+        // A page load drops the «За графіком» filter, so the linked freelance shift is never hidden by it.
+        assert.equal(await page.locator('#scheduleWorkModeFilter').inputValue(), 'all');
         await assertFits();
         await page.screenshot({ path: path.join(out, 'freelance-today-focus-360.png'), animations: 'disabled' });
         await page.goto(new URL(href, base).href, { waitUntil: 'domcontentloaded' });
@@ -2439,7 +2447,7 @@ async function run() {
         await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
 
         stage = 'Today navigation to a removed shift and to a regular employee';
-        await page.locator('#hrNav [data-tab="today"]').click();
+        await openToday();
         await prepareToday();
         const removed = await request(auth, '/api/staff/schedule', { method: 'PUT', body: {
             staffId: trampolineReserve.id, date: reviewDate, status: 'dayoff', reserveFreelance: true,
@@ -2450,7 +2458,7 @@ async function run() {
         await page.getByText('Фріланс-вихід на цю дату більше недоступний або його видалено.').waitFor();
         await fillScheduleSearch(page, '');
         await setScheduleWorkMode(page, 'all');
-        await page.locator('#hrNav [data-tab="today"]').click();
+        await openToday();
         await page.waitForFunction(() => Boolean(document.getElementById('todayDayToday')?.onclick));
         if (await page.locator('#todayDayToday').isVisible()) await page.locator('#todayDayToday').click();
         await page.waitForFunction(() => document.getElementById('todayDayToday')?.hidden === true);

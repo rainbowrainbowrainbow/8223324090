@@ -1,5 +1,6 @@
 'use strict';
 // Actual-app read-only layout/a11y checks. Business writes are blocked before login.
+const { setTheme: setSidebarTheme } = require('../helpers/sidebar-shell');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -274,7 +275,7 @@ async function trap(selector, name) {
             && window.EducationScheduleWorkspace?.state.activeView === 'today'
             && document.querySelectorAll('[data-education-booking-id]').length === 4 && !window.EducationScheduleWorkspace.state.loading, m.anchorDate, { timeout: 45000 });
         const theme = profile.theme;
-        if (await page.evaluate(() => document.documentElement.dataset.theme) !== theme) await page.locator('#headerThemeToggle').click();
+        await setSidebarTheme(page, theme);
         await page.waitForFunction(theme => document.documentElement.dataset.theme === theme && document.body.classList.contains('dark-mode') === (theme === 'dark'), theme);
         const label = screen => profile.name + '-' + theme + '-' + screen;
         const activate = locator => profile.touch ? locator.tap() : locator.click();

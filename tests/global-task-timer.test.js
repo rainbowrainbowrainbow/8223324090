@@ -205,7 +205,7 @@ test('sidebar shell exposes a stable remount signal for the global timer', () =>
     assert.match(sidebar, /function _notifyGlobalTaskTimerShellChanged\(\)/);
     assert.match(sidebar, /GlobalTaskTimer\.mount/);
     assert.match(sidebar, /crm:sidebar-shell-changed/);
-    assert.match(sidebar, /_setSidebarCollapsed[\s\S]*_notifyGlobalTaskTimerShellChanged\(\)/);
+    assert.match(sidebar, /_setSidebarRail[\s\S]*_notifyGlobalTaskTimerShellChanged\(\)/);
 });
 
 

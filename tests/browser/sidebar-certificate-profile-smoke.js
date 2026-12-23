@@ -23,12 +23,7 @@ const HTML = `<!doctype html><html lang="uk"><head><meta charset="utf-8">
 <link rel="stylesheet" href="/css/sidebar-aurora.css"><link rel="stylesheet" href="/css/dark-mode.css">
 </head><body class="shell-ready" data-page-group="crm">
 <aside id="sidebarNav" class="sidebar-nav">
-  <div class="sidebar-header"><div class="sidebar-brand"><span>CRM</span></div></div>
-  <div id="sidebarUserCard" class="sidebar-user-card">
-    <span id="sidebarUserAvatar" class="sidebar-user-avatar">?</span>
-    <div class="sidebar-user-info"><button id="sidebarUserName" class="sidebar-user-name"></button>
-    <span id="sidebarUserRole" class="sidebar-user-role"></span></div>
-  </div>
+  <div class="sidebar-header" id="sidebarHeader"><div class="sidebar-brand"><span>CRM</span></div></div>
   <nav id="sidebarLinks" class="sidebar-links"></nav>
 </aside><main id="main-content">Fixture</main>
 <script>
@@ -71,34 +66,42 @@ async function main() {
         page.on('pageerror', error => errors.push(error.message));
         for (const route of ['/certificates', '/certificates/check?code=TEST', '/certificates/new', '/certificates/batch', '/hr', '/dashboard']) {
             await page.goto(fixture.base + route);
-            await page.locator('#sidebarNav.has-command-identity').waitFor();
+            await page.locator('#sidebarIdentityName').filter({ hasText: 'Тестовий працівник' }).waitFor();
             const visible = await page.evaluate(() => ({
-                legacy: getComputedStyle(document.querySelector('.sidebar-user-card')).display !== 'none',
+                profiles: document.querySelectorAll('#sidebarIdentityCard, .sidebar-user-card, #sidebarCompactProfile').length,
                 deck: getComputedStyle(document.querySelector('#sidebarIdentityCard')).display !== 'none',
-                name: document.querySelector('#sidebarIdentityName')?.textContent,
-                compact: Boolean(document.querySelector('#sidebarCompactProfile'))
+                name: document.querySelector('#sidebarIdentityName')?.textContent
             }));
-            assert.equal(visible.legacy, false, `${route}: no duplicate profile`);
+            assert.equal(visible.profiles, 1, `${route}: no duplicate profile`);
             assert.equal(visible.deck, true, `${route}: shared profile remains visible`);
             assert.equal(visible.name, 'Тестовий працівник');
-            assert.equal(visible.compact, true, `${route}: compact profile exists`);
             if (route.startsWith('/certificates')) {
-                const link = page.locator('[data-group-key="product"] a.nav-link[data-page-access="/certificates"]');
+                const link = page.locator('[data-group-key="product"] a.sbn-row[data-page-access="/certificates"]');
                 assert.equal(await link.count(), 1, `${route}: one Product entry`);
                 assert.equal(await link.getAttribute('aria-current'), 'page');
             }
         }
 
         await page.goto(fixture.base + '/certificates/check?checkOnly=1');
-        const entry = page.locator('[data-group-key="product"] a.nav-link[data-page-access="/certificates"]');
+        const entry = page.locator('[data-group-key="product"] a.sbn-row[data-page-access="/certificates"]');
         assert.equal(await entry.getAttribute('href'), '/certificates/check', 'check-only user gets an allowed destination');
         await page.locator('#sidebarIdentityCard').focus();
         assert.equal(await page.evaluate(() => document.activeElement?.id), 'sidebarIdentityCard');
+        await page.keyboard.press('Enter');
+        await page.locator('#sidebarProfileMenu').waitFor({ state: 'visible' });
+        await page.keyboard.press('Escape');
+        await page.locator('#sidebarProfileMenu').waitFor({ state: 'hidden' });
+        assert.equal(await page.evaluate(() => document.activeElement?.id), 'sidebarIdentityCard', 'Escape returns the focus');
+        await page.locator('#sidebarFoldButton').click();
+        assert.equal(await page.locator('html').getAttribute('data-crm-sidebar'), 'rail');
+        assert.equal(await page.locator('#sidebarIdentityAvatar').isVisible(), true, 'the folded column keeps the profile');
+        assert.equal(await page.locator('#sidebarIdentityName').isVisible(), false);
+        await page.locator('#sidebarFoldButton').click();
+        assert.equal(await page.locator('#sidebarIdentityName').isVisible(), true);
         await page.setViewportSize({ width: 390, height: 844 });
         await page.evaluate(() => document.body.classList.add('dark-mode'));
-        assert.equal(await page.locator('.sidebar-user-card').evaluate(element => getComputedStyle(element).display), 'none');
-        await page.evaluate(() => document.getElementById('sidebarNav').classList.add('collapsed'));
-        assert.equal(await page.locator('#sidebarCompactProfile').evaluate(element => getComputedStyle(element).display), 'flex');
+        await page.locator('#crmTabbarMenu').click();
+        assert.equal(await page.locator('#sidebarIdentityCard').isVisible(), true, 'the phone menu shows the same profile');
         assert.deepEqual(errors, [], 'browser runtime errors');
         assert.deepEqual(fixture.mutations, [], 'fixture is read only');
         console.log('Sidebar certificate/profile browser smoke passed.');

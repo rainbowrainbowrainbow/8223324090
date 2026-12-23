@@ -12,7 +12,7 @@ const chatPage = read('js/chat-page.js');
 const chatCss = read('css/chat.css');
 const wsSource = read('js/ws.js');
 const sidebar = read('js/components/sidebar.js');
-const sidebarCss = read('css/sidebar-aurora-profile.css');
+const sidebarCss = read('css/sidebar-column.css');
 const chatRoute = read('routes/chat.js');
 const chatService = read('services/chatService.js');
 
@@ -77,8 +77,8 @@ describe('unread badges', () => {
         assert.match(sidebar, /data-badge-type="unread_direct"/);
         assert.match(sidebar, /data-badge-type="unread_groups"/);
         assert.match(sidebar, /addEventListener\('chat:unread-changed'/);
-        assert.match(sidebarCss, /\.chat-badge--direct/);
-        assert.match(sidebarCss, /\.chat-badge--groups/);
+        assert.match(sidebar, /sbn-badge is-red" data-badge-type="unread_direct"/, 'direct messages use the red badge');
+        assert.match(sidebarCss, /\.sbn-badge\.is-red\s*\{/);
     });
 });
 

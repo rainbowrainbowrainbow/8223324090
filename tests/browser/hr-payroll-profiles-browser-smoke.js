@@ -185,9 +185,9 @@ async function assertNavigation(page) {
     assert.equal(tabs[3].ariaLabel, 'Профілі, Beta');
     assert.equal(tabs[3].active, true);
 
-    const sidebarActive = await page.$eval('#sidebarLinks .nav-link.active[aria-current="page"]', link => ({
+    const sidebarActive = await page.$eval('#sidebarLinks .sbn-row.is-active[aria-current="page"]', link => ({
         href: link.getAttribute('href'),
-        label: link.querySelector('.nav-text')?.textContent.trim()
+        label: link.querySelector('.sbn-row-label')?.textContent.trim()
     }));
     assert.equal(sidebarActive.href, '/hr#payroll');
     assert.equal(sidebarActive.label, 'ЗП та KPI');

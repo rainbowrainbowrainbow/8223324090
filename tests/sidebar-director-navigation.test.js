@@ -66,9 +66,9 @@ function renderSidebar(t, role, options = {}) {
     vm.runInContext("Sidebar.render('#sidebarLinks', { refreshOperational: false })", dom.getInternalVMContext());
     const links = selector => [...window.document.querySelectorAll(selector)].map(link => link.getAttribute('href')).sort();
     return {
-        all: links('#sidebarLinks a.nav-link'),
-        system: links('[data-group-key="system"] a.nav-link'),
-        hr: links('[data-group-key="team"] a.nav-link'),
+        all: links('#sidebarLinks a.sbn-row'),
+        system: links('[data-group-key="system"] a.sbn-row'),
+        hr: links('[data-group-key="team"] a.sbn-row'),
         groups: [...window.document.querySelectorAll('#sidebarLinks [data-group-key]')].map(group => group.dataset.groupKey).sort(),
         user, profile, document: window.document, window
     };
@@ -112,39 +112,66 @@ test('mobile menu changes once per button activation and never on pointer releas
     assert.equal(document.body.classList.contains('sidebar-mobile-open'), false);
 });
 
+test('alerts opened from the phone menu close the menu first, so the panel is not left under it', t => {
+    const { window, document } = renderSidebar(t, 'creator', { withShell: true, mobile: true });
+    window.eval('Sidebar.initToggle();');
+    let menuOpenWhenPanelOpened = null;
+    window.toggleAlertsPanel = () => { menuOpenWhenPanelOpened = document.body.classList.contains('sidebar-mobile-open'); };
+    document.getElementById('sidebarToggle').click();
+    assert.equal(document.body.classList.contains('sidebar-mobile-open'), true);
+    document.getElementById('focusChipAlerts').click();
+    assert.equal(menuOpenWhenPanelOpened, false);
+    assert.equal(document.getElementById('sidebarNav').classList.contains('open'), false);
+});
+
+test('team money reports sit right under finance with their own name', t => {
+    const { document } = renderSidebar(t, 'creator');
+    const rows = [...document.querySelectorAll('[data-group-key="sales"] a.sbn-row')];
+    const finance = rows.findIndex(row => row.getAttribute('href') === '/finance');
+    assert.ok(finance >= 0);
+    assert.equal(rows[finance + 1].getAttribute('href'), '/reports');
+    assert.match(rows[finance + 1].textContent, /Фінзвіти команди/);
+});
+
 test('HR Today attendance can be saved as a favorite and follows the existing tab access', t => {
     const href = '/hr#today';
-    const checkboxSelector = `[data-sidebar-extra-page][value="${href}"]`;
+    const addSelector = `#sidebarAddFavorite [data-sidebar-add-href="${href}"]`;
     const favoriteSelector = `#sidebarDesignExtras a[href="${href}"]`;
     const options = { withShell: true, url: 'https://sidebar.test/hr#today' };
     const { document, window, hr } = renderSidebar(t, 'creator', options);
 
     assert.ok(!hr.includes(href));
     assert.equal(document.querySelector(favoriteSelector), null);
-    document.querySelector('[data-sidebar-extra-toggle-editor]').click();
-    const checkbox = document.querySelector(checkboxSelector);
-    assert.match(checkbox.closest('label').textContent, /Відмічалка на сьогодні/);
-    checkbox.click();
-    document.querySelector('[data-sidebar-extra-save]').click();
+    document.querySelector('[data-sidebar-favorites-edit="start"]').click();
+    document.querySelector('[data-sidebar-favorites-add]').click();
+    const add = document.querySelector(addSelector);
+    assert.match(add.textContent, /Відмічалка на сьогодні/);
+    add.click();
+    assert.equal(document.querySelector(addSelector), null, 'an added page leaves the list of pages to add');
+    document.querySelector('[data-sidebar-favorites-edit="done"]').click();
+    assert.ok(document.querySelector(favoriteSelector));
 
-    const savedExtras = JSON.parse(window.localStorage.getItem('eg_sidebar_extra_menu_items_v3'));
-    assert.ok(savedExtras.some(item => item.href === href));
+    const saved = JSON.parse(window.localStorage.getItem('eg_sidebar_favorites_v4:101:event_genix'));
+    assert.ok(saved.hrefs.includes(href));
+    assert.equal(saved.pending, true, 'the edit waits for the server');
+    const savedExtras = saved.hrefs.map(savedHref => ({ href: savedHref }));
     const reopened = renderSidebar(t, 'creator', { ...options, savedExtras });
-    assert.ok(reopened.document.querySelector(favoriteSelector).classList.contains('active'));
+    assert.ok(reopened.document.querySelector(favoriteSelector).classList.contains('is-active'));
     const denied = renderSidebar(t, 'creator', {
         ...options, savedExtras,
         resolveCapability: () => ({ allowed: false })
     });
     assert.equal(denied.document.querySelector(favoriteSelector), null);
-    denied.document.querySelector('[data-sidebar-extra-toggle-editor]').click();
-    assert.equal(denied.document.querySelector(checkboxSelector), null);
+    denied.document.querySelector('[data-sidebar-favorites-edit="start"]').click();
+    denied.document.querySelector('[data-sidebar-favorites-add]').click();
+    assert.equal(denied.document.querySelector(addSelector), null);
 });
 
 test('education entry stays visible in default and saved menus only for an allowed education business', t => {
     for (const savedExtras of [null, [{ href: '/chat', label: 'Чат' }]]) {
         const options = { context: 'dar', education: true, withShell: true, savedExtras };
         const rendered = renderSidebar(t, 'creator', options);
-        const educationLinks = [...rendered.document.querySelectorAll('#sidebarDesignExtras a.sidebar-design-extra-link')]
+        const educationLinks = [...rendered.document.querySelectorAll('#sidebarDesignExtras a.sbn-row')]
             .filter(link => link.textContent.includes('Заняття'));
         assert.equal(educationLinks.length, 1);
         assert.equal(educationLinks[0].getAttribute('href'), '/?businessContext=dar&educationSchedule=today');
@@ -154,7 +181,6 @@ test('education entry stays visible in default and saved menus only for an allow
         } else {
             assert.equal(favorites, null);
         }
-        assert.ok(rendered.document.querySelector('#sidebarMiniRail [aria-label="Заняття"]'));
         assert.ok(rendered.all.includes('/training'), 'HR Training stays in its own menu');
     }
     for (const options of [
@@ -174,7 +200,7 @@ test('education entry is active for all five tabs, including direct links withou
             url: `https://sidebar.test/?businessContext=dar&educationSchedule=${tab}`
         });
         const link = rendered.document.querySelector('#sidebarDesignExtras a[href*="educationSchedule"]');
-        assert.equal(link?.classList.contains('active'), true, tab);
+        assert.equal(link?.classList.contains('is-active'), true, tab);
     }
 });
 
@@ -273,7 +299,7 @@ test('missing business selection or unavailable access cannot restore director m
 test('one Product certificate entry stays active on every certificate route', t => {
     for (const route of ['/certificates', '/certificates/check?code=TEST', '/certificates/new', '/certificates/batch']) {
         const rendered = renderSidebar(t, 'creator', { url: `https://sidebar.test${route}` });
-        const links = [...rendered.document.querySelectorAll('[data-group-key="product"] a.nav-link')]
+        const links = [...rendered.document.querySelectorAll('[data-group-key="product"] a.sbn-row')]
             .filter(link => link.dataset.pageAccess === '/certificates');
         assert.equal(links.length, 1, `${route}: one certificate entry`);
         assert.equal(links[0].getAttribute('href'), '/certificates');
@@ -286,18 +312,17 @@ test('certificate entry uses the allowed check route when the registry is denied
         url: 'https://sidebar.test/certificates/check?code=TEST',
         canAccessPage: page => page === '/certificates/check'
     });
-    const entry = checkOnly.document.querySelector('[data-group-key="product"] a.nav-link[data-page-access="/certificates"]');
+    const entry = checkOnly.document.querySelector('[data-group-key="product"] a.sbn-row[data-page-access="/certificates"]');
     assert.equal(entry?.getAttribute('href'), '/certificates/check');
     assert.equal(entry?.getAttribute('aria-current'), 'page');
 
     const denied = renderSidebar(t, 'creator', { canAccessPage: () => false });
-    assert.equal(denied.document.querySelector('a.nav-link[data-page-access="/certificates"]'), null);
+    assert.equal(denied.document.querySelector('a.sbn-row[data-page-access="/certificates"]'), null);
 });
 
-test('shared profile deck hides the legacy user card only while its identity is ready', t => {
+test('the profile row is a button that opens the account menu', t => {
     const dom = new JSDOM(`<!doctype html><aside id="sidebarNav" class="sidebar-nav">
-        <div id="sidebarUserCard" class="sidebar-user-card"><span id="sidebarUserAvatar"></span><button id="sidebarUserName"></button><span id="sidebarUserRole"></span></div>
-        <div id="sidebarIdentityCard"><span id="sidebarIdentityAvatar"></span><span id="sidebarIdentityName"></span><span id="sidebarIdentityRole"></span></div>
+        <button type="button" id="sidebarIdentityCard" aria-haspopup="menu" aria-expanded="false"><span id="sidebarIdentityAvatar"></span><span id="sidebarIdentityName"></span><span id="sidebarIdentityRole"></span></button>
     </aside>`, { url: 'https://sidebar.test/dashboard', runScripts: 'outside-only' });
     t.after(() => dom.window.close());
     dom.window.AppState = { currentUser: { id: 1, name: 'Тест', username: 'test', role: 'creator' } };
@@ -305,18 +330,9 @@ test('shared profile deck hides the legacy user card only while its identity is 
     vm.runInContext(SIDEBAR, context, { filename: 'js/components/sidebar.js' });
     vm.runInContext('Sidebar.initUserCard()', context);
     const sidebar = dom.window.document.getElementById('sidebarNav');
-    const identity = dom.window.document.getElementById('sidebarIdentityCard');
     assert.equal(sidebar.classList.contains('has-command-identity'), true);
-    assert.equal(identity.getAttribute('tabindex'), '0', 'profile remains keyboard reachable');
-    assert.equal(identity.getAttribute('role'), 'link');
     assert.equal(dom.window.document.getElementById('sidebarIdentityName').textContent, 'Тест');
-
-    identity.remove();
-    vm.runInContext('Sidebar.initUserCard()', context);
-    assert.equal(sidebar.classList.contains('has-command-identity'), false, 'legacy card is the fallback');
-    assert.equal(dom.window.document.getElementById('sidebarUserName').textContent, 'Тест');
-    const css = fs.readFileSync(path.join(__dirname, '../css/sidebar-aurora-cockpit.css'), 'utf8');
-    assert.match(css, /\.sidebar-nav\.has-command-identity:not\(\.collapsed\) \.sidebar-user-card\s*\{\s*display:\s*none;/);
+    assert.match(SIDEBAR, /<button[^>]*id="sidebarIdentityCard"[^>]*aria-haspopup="menu"/, 'the row is a native button');
 });
 
 test('the admin role may open the Sound links; roles without the page still may not', t => {

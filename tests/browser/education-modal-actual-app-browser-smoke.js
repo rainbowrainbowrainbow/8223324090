@@ -1,5 +1,6 @@
 'use strict';
 
+const { setTheme: setSidebarTheme } = require('../helpers/sidebar-shell');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -209,8 +210,7 @@ async function expectModalKeyboard(page, opener) {
         for (const width of [1440, 390]) {
             await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
             for (const dark of [false, true]) {
-                const themeToggle = page.locator('#headerThemeToggle');
-                if ((await themeToggle.getAttribute('aria-pressed') === 'true') !== dark) await themeToggle.click();
+                await setSidebarTheme(page, dark ? 'dark' : 'light');
                 await page.waitForFunction(enabled => document.body.classList.contains('dark-mode') === enabled
                     && document.documentElement.dataset.theme === (enabled ? 'dark' : 'light')
                     && document.documentElement.style.colorScheme === (enabled ? 'dark' : 'light'), dark);
@@ -253,8 +253,7 @@ async function expectModalKeyboard(page, opener) {
             }
         }
         await page.setViewportSize({ width: 1440, height: 900 });
-        const finalThemeToggle = page.locator('#headerThemeToggle');
-        if (await finalThemeToggle.getAttribute('aria-pressed') === 'true') await finalThemeToggle.click();
+        await setSidebarTheme(page, 'light');
 
         await waitRuntimeReads(page);
         assert.deepEqual(errors, [], 'no uncaught browser errors');

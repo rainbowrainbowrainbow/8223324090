@@ -58,7 +58,7 @@ module.exports = {
         'tests/acceptance/sys-mb-local-preload.cjs',
         // Child processes and source fixtures passed by path in the regression suites.
         'tests/fixtures/{crm-creative-kie-resume,dependency-process-regression,menu-paid-kill-worker}.cjs',
-        'tests/browser/{products-demo.spec,sidebar-timeline-launcher-smoke}.js',
+        'tests/browser/products-demo.spec.js',
         // Browser test fixtures loaded through script tags or evaluated as text.
         'js/my-day-{classification,contribution,dependencies,habits,time-tracking}.js',
         'js/task-ai-draft.js',

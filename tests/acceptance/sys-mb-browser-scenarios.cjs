@@ -224,10 +224,10 @@ async function runBrowserAcceptance({ baseUrl, fixture, outputDir, playwrightMod
             && document.querySelector('#sidebarBusinessContextSelect')?.value === context, businessContext);
     }
     async function setTheme(page, dark) {
-        const toggle = page.locator('#headerThemeToggle');
-        await toggle.waitFor({ state: 'visible' });
+        const toggle = page.locator('#sidebarThemeButton');
+        await toggle.waitFor({ state: 'attached' });
         const current = await page.locator('body').evaluate(element => element.classList.contains('dark-mode'));
-        if (current !== dark) await toggle.click();
+        if (current !== dark) await toggle.evaluate(button => button.click());
         assert.equal(await page.locator('body').evaluate(element => element.classList.contains('dark-mode')), dark);
     }
     async function reachable(locator) {

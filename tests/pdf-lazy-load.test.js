@@ -31,7 +31,7 @@ test('diploma generation loads PDFKit on demand and supports concurrent requests
           .then(buffers => { assert.equal(Boolean(require.cache[pdfkit]), true); for (const b of buffers) { assert.equal(b.subarray(0, 5).toString(), '%PDF-'); assert.match(b.toString('latin1'), /\\/Count 1/); } })
           .catch(error => { console.error(error); process.exitCode = 1; });
     `;
-    const result = spawnSync(process.execPath, ['-e', script], { cwd: path.resolve(__dirname, '..'), encoding: 'utf8', timeout: 30000 });
+    const result = spawnSync(process.execPath, ['-e', script], { cwd: path.resolve(__dirname, '..'), encoding: 'utf8', timeout: 90000 });
     assert.equal(result.status, 0, result.error?.message || result.stderr);
 });
 

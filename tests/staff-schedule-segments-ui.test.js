@@ -6,7 +6,6 @@ const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '..');
 const page = fs.readFileSync(path.join(root, 'js', 'staff-page.js'), 'utf8');
-const hrPage = require('./helpers/hr-page-source').hrPageRuntimeSource();
 const shell = fs.readFileSync(path.join(root, 'js', 'staff-schedule-shell.js'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'css', 'pages-hr-staff.css'), 'utf8');
 const liveWriteSmoke = require('../scripts/live-staff-schedule-write-smoke');
@@ -82,8 +81,6 @@ test('client validation blocks invalid and overlapping paid plans before save', 
     assert.match(page, /Перерва не буде розподілена автоматично/);
     assert.match(page, /Для нічних блоків виправте перетин вручну/);
     assert.match(page, /понад два блоки/);
-    assert.match(hrPage, /HR_SHIFT_SEGMENT_BREAK_EXCEEDS_DURATION/);
-    assert.match(hrPage, /HR_SHIFT_PLAN_AMBIGUOUS_POST_MIDNIGHT_SEGMENT/);
 });
 
 test('day plan accepts 24-hour times and compact mobile input without accepting AM/PM', () => {
@@ -139,26 +136,6 @@ test('day plan saves send the normalized segment contract', () => {
     assert.match(page, /payload\.primaryProfessionKey = dayPlan\.primaryProfessionKey/);
     assert.match(page, /segments:\s*validation\.segments\.map/);
     assert.match(page, /primaryProfessionKey:\s*professionKey/);
-});
-
-test('legacy HR shift modal cannot flatten a multi-segment plan and links to the canonical editor', () => {
-    assert.match(hrPage, /legacyHrShiftHasMultipleSegments/);
-    assert.match(hrPage, /compatibility envelope/);
-    assert.match(hrPage, /Редагування тут вимкнено, щоб не втратити блоки/);
-    assert.match(hrPage, /openCanonicalShiftDayPlan/);
-    assert.match(hrPage, /StaffSchedulePage\?\.openDayPlan/);
-    assert.match(hrPage, /Multi-segment план можна редагувати лише у «Графіку команди»/);
-    assert.match(page, /openDayPlan: openScheduleDayPlan/);
-});
-
-test('legacy HR shift editor displays an agreement conflict without marking the plan stale', () => {
-    const start = hrPage.indexOf('function legacyHrShiftMutationErrorMessage(');
-    const end = hrPage.indexOf('\nasync function openCanonicalShiftDayPlan', start);
-    const context = vm.createContext({ hrScheduleableStaffErrorMessage: (_, fallback) => fallback });
-    const formatError = vm.runInContext(hrPage.slice(start, end) + '\nlegacyHrShiftMutationErrorMessage', context);
-    const message = 'Зміна має погоджену підміну. Перегляньте її в журналі «Підміни».';
-    assert.equal(formatError({ status: 409, code: 'SUBSTITUTION_SOURCE_FROZEN', error: message }), message);
-    assert.match(formatError({ status: 409, code: 'HR_SHIFT_PLAN_STALE' }), /План дня вже змінив інший менеджер/);
 });
 
 test('single save keeps an optimistic plan version and handles stale conflicts without closing the modal', () => {

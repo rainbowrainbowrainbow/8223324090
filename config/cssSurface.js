@@ -330,7 +330,7 @@ const CSS_SURFACE = [
         owner: 'staff-schedule',
         category: 'page-scoped',
         status: 'active',
-        reason: 'Staff schedule toolbar, period and filter popovers, department chips, days strip and phone day list for /hr#schedule and /staff.'
+        reason: 'Staff schedule toolbar, period and filter popovers, department chips, days strip and phone day list for /staff.'
     },
     {
         file: 'css/staff-account-form.css',

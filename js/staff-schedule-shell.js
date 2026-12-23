@@ -6,18 +6,12 @@
  * and interactions stay in js/staff-page.js.
  */
 (function () {
-    function scheduleWorkspaceTemplate(options = {}) {
-        const includePulseNav = options.includePulseNav !== false;
-        const nav = includePulseNav
-            ? `
+    function scheduleWorkspaceTemplate() {
+        return `
+            <section id="staffTeamSchedule" aria-label="Графік команди">
             <nav class="staff-pulse-nav" aria-label="Навігація пульсу компанії">
                 <div class="staff-pulse-nav-items" id="staffPulseNavItems" data-pulse-switcher="staff"></div>
-            </nav>`
-            : '';
-
-        return `
-            ${includePulseNav ? `<section id="staffTeamSchedule" aria-label="Графік команди">` : ''}
-            ${nav}
+            </nav>
             <h2 class="staff-schedule-table-caption">Графік роботи</h2>
 
             <div class="workspace-command-bar staff-schedule-command-bar" aria-label="Керування періодом і діями графіка">
@@ -353,12 +347,11 @@
                 </section>
             </details>
             </dialog>
-            ${includePulseNav ? '</section>' : ''}
-            ${includePulseNav ? `
+            </section>
             <section id="staffPersonalSchedule" class="staff-personal-schedule" aria-labelledby="staffPersonalScheduleTitle" hidden>
                 <h2 id="staffPersonalScheduleTitle">Моя зміна</h2>
                 <div id="staffPersonalScheduleContent" aria-live="polite"></div>
-            </section>` : ''}`;
+            </section>`;
     }
 
     function scheduleModalTemplate() {
@@ -467,7 +460,6 @@
     function resolveHost(options = {}) {
         if (options.host instanceof Element) return options.host;
         if (typeof options.host === 'string') return document.querySelector(options.host);
-        if (options.mode === 'hr') return document.getElementById('hrStaffScheduleShell');
         return document.querySelector('[data-staff-schedule-shell]');
     }
 
@@ -475,11 +467,8 @@
         const host = resolveHost(options);
         if (!host) return null;
         if (host.dataset.staffScheduleReady !== 'true') {
-            host.innerHTML = scheduleWorkspaceTemplate({
-                includePulseNav: options.includePulseNav !== false
-            });
+            host.innerHTML = scheduleWorkspaceTemplate();
             host.dataset.staffScheduleReady = 'true';
-            host.dataset.staffScheduleMode = options.mode || host.dataset.staffScheduleShell || 'standalone';
         }
         ensureScheduleModals();
         return host;

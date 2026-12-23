@@ -33,6 +33,7 @@ function harness(t, page = 'staff') {
     win.__allowed = new Set(['hr.schedule.view', 'hr.schedule.manage', 'hr.staff.view', 'hr.staff.manage', 'hr.schedule.export']);
     win.canAccess = action => win.__allowed.has(action);
     win.showNotification = () => {};
+    win.matchMedia = () => ({ matches: false, addEventListener() {} });
     const requests = [];
     // Schedule reads always carry the server's scheduleAccess (access audit AC-07).
     const scheduleAccess = { scope: 'business', editableStaffIds: null, canExport: true, canCopyAll: true };
@@ -175,7 +176,7 @@ test('initial schedule access denial never proceeds to range reads or leaves wri
     h.api.resetInitialization();
     h.win.StaffScheduleShell = { ensure: () => h.win.document.body };
     h.setTransport(async () => response(403, { success: false, error: 'Synthetic denied' }));
-    await h.win.StaffSchedulePage.init({ mode: 'hr', user: h.win.AppState.currentUser });
+    await h.win.StaffSchedulePage.init({ user: h.win.AppState.currentUser });
     assert.equal(h.win.StaffSchedulePage.isInitialized(), false);
     assert.equal(h.api.state.canManageSchedule, false);
     assert.equal(h.requests.some(request => String(request.url).startsWith('/api/staff/schedule')), false);
@@ -186,7 +187,9 @@ test('business changes during initial range loading cannot leave an old initiali
     h.api.resetInitialization();
     h.win.eval(code('js/staff-schedule-shell.js'));
     const host = h.win.document.createElement('div');
-    host.id = 'hrStaffScheduleShell';
+    host.id = 'staffScheduleShell';
+    host.dataset.staffScheduleShell = 'standalone';
+    h.win.AppState.currentUser.permissions = {};
     h.win.document.body.appendChild(host);
     const pending = deferred();
     h.setTransport(async url => {
@@ -194,7 +197,7 @@ test('business changes during initial range loading cannot leave an old initiali
         return response(200, { success: true, data: String(url).startsWith('/api/staff?') ? [{ id: 97002, name: 'Old Park row' }] : [], departments: {},
             scheduleAccess: { scope: 'business', editableStaffIds: null, canExport: true, canCopyAll: true } });
     });
-    const initial = h.win.StaffSchedulePage.init({ mode: 'hr', user: h.win.AppState.currentUser });
+    const initial = h.win.StaffSchedulePage.init({ user: h.win.AppState.currentUser });
     for (let tick = 0; tick < 20 && !h.requests.some(request => String(request.url).startsWith('/api/staff/schedule?')); tick++) {
         await new Promise(resolve => setImmediate(resolve));
     }
@@ -239,7 +242,7 @@ test('cached initialization rechecks canonical permissions without binding a sec
     h.api.markInitialized();
     assert.equal(h.api.state.canManageSchedule, false);
     h.win.__allowed.add('hr.schedule.manage');
-    await h.win.StaffSchedulePage.init({ mode: 'hr', user: h.win.AppState.currentUser });
+    await h.win.StaffSchedulePage.init({ user: h.win.AppState.currentUser });
     await h.api.flush();
     assert.equal(h.api.state.canManageSchedule, true);
     assert.equal(h.requests.filter(request => String(request.url).startsWith('/api/staff?')).length, 1, 'cached init schedules only one roster refresh');

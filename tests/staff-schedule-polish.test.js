@@ -159,19 +159,18 @@ function rosterInit({ mode, rosterResults }) {
         addEventListener(_type, listener) { this.click = listener; }
     };
     const env = {
-        calls, rosterResults, mode,
+        calls, rosterResults,
         window: { location: { search: '' } },
         document: { getElementById: id => (id === 'scheduleRangeRetryBtn' ? button : null) },
         setScheduleRangeLoadState: (state, options) => calls.states.push([state, options?.error])
     };
     const init = new Function(...Object.keys(env), `
-        let staffScheduleInitPromise = null, staffScheduleInitialized = false, staffScheduleHostMode;
+        let staffScheduleInitPromise = null, staffScheduleInitialized = false;
         const noop = () => {};
-        const applyStaffScheduleHostMode = noop, hydrateScheduleExpandedGroups = noop, bindStaffMobileSchedule = noop,
+        const hydrateScheduleExpandedGroups = noop, bindStaffMobileSchedule = noop,
             syncStaffScheduleCapabilities = noop, addPasswordQaAccountLauncher = noop, loadStaffPersonalSchedule = noop,
             renderStaffPulseSwitcher = noop, parseScheduleDateInput = noop, normalizeScheduleFocusStaffId = noop,
             scheduleFocusStaffIdFromLocation = noop;
-        const staffScheduleMode = () => mode;
         const ensureStaffScheduleShell = () => ({});
         const staffScheduleRequestContext = () => 'same';
         const hydrateActionPermissions = async () => ({});
@@ -187,7 +186,6 @@ function rosterInit({ mode, rosterResults }) {
 
 test('a failed roster load shows an error with a working retry instead of an empty team', async () => {
     const { calls, button, init } = rosterInit({
-        mode: 'standalone',
         rosterResults: [{ success: false, status: 500 }, { success: false, status: 403 }]
     });
     await init();
@@ -199,15 +197,6 @@ test('a failed roster load shows an error with a working retry instead of an emp
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(calls.roster, 2, 'retry asks the server again');
     assert.equal(calls.denied, 1, 'the second answer is handled as usual');
-});
-
-test('inside the HR page a failed roster load reaches the HR error message and can be repeated', async () => {
-    const failure = { success: false, status: 500 };
-    const { calls, init } = rosterInit({ mode: 'hr', rosterResults: [failure, failure] });
-    await assert.rejects(init(), /roster is not available/);
-    await assert.rejects(init(), /roster is not available/);
-    assert.equal(calls.roster, 2);
-    assert.equal(calls.filters, 0);
 });
 
 test('a lost answer while clearing a replacement is reported and unlocks the window', async () => {

@@ -308,7 +308,6 @@ async function run() {
         const openSchedule = async (workDate = date, route = '/staff') => {
             await page.goto(new URL(route, base).href, { waitUntil: 'domcontentloaded' });
             await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
-            if (route === '/hr#schedule') await page.locator('#tab-schedule').waitFor({ state: 'visible' });
             await openStandaloneScheduleControls(page);
             await showScheduleTable(page);
             await setScheduleWorkMode(page, 'all');
@@ -595,7 +594,7 @@ async function run() {
             assert.equal(initial.status, 200);
             const ids = (await initial.json()).data.segments.map(segment => String(segment.id));
             await setWidth(320);
-            await (await openSchedule(workDate, '/hr#schedule')).press('Enter');
+            await (await openSchedule(workDate, '/staff')).press('Enter');
             // The animators row opens its own regular shift only; the trampoline freelance stays listed as other work.
             const ownShift = page.locator('#scheduleFreelanceStaffDialog[open]');
             await ownShift.waitFor();
@@ -718,7 +717,7 @@ async function run() {
                 staffId: staff.id, date: future, segmentId: freelance.id, rateUnit: 'hour', rate: '120', reason: 'Synthetic QA'
             } });
             assert.equal(terms.status, 201, await terms.clone().text());
-            for (const [route, width] of [['/staff', 1440], ['/hr#schedule', 320]]) {
+            for (const [route, width] of [['/staff', 1440], ['/staff', 320]]) {
                 await setWidth(width);
                 await (await openSchedule(future, route)).press('Enter');
                 await continueToFullDayPlan(page);
@@ -741,7 +740,7 @@ async function run() {
                 VALUES ($1, $2, ($2::date + time '09:00') AT TIME ZONE 'Europe/Kyiv', 'present', 'event_genix')`,
             [staff.id, future]);
             const current = await getPlan();
-            await (await openSchedule(future, '/hr#schedule')).press('Enter');
+            await (await openSchedule(future, '/staff')).press('Enter');
             await continueToFullDayPlan(page);
             const cancelAction = await freelanceCancelButton(page.locator(`#schSegmentsList [data-segment-id="${freelance.id}"]`));
             await cancelAction.scrollIntoViewIfNeeded();
@@ -794,7 +793,7 @@ async function run() {
             assert.equal(onlyFreelance.status, 200, await onlyFreelance.clone().text());
             const { data: onlyFreelancePlan } = await onlyFreelance.json();
             const ids = onlyFreelancePlan.segments.map(segment => String(segment.id));
-            await (await openSchedule(onlyFreelanceDate, '/hr#schedule')).press('Enter');
+            await (await openSchedule(onlyFreelanceDate, '/staff')).press('Enter');
             const status = page.locator('#schStatus');
             const originalStatus = await status.inputValue();
             const allCancelledMemo = await rejectCancellationInEditor(page, ids,
@@ -809,7 +808,7 @@ async function run() {
             assert.equal(savedAll.request().postDataJSON().note, allCancelledMemo);
             assert.deepEqual((await savedAll.json()).data.segments.map(segment => String(segment.id)), ids);
             await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
-            await (await openSchedule(onlyFreelanceDate, '/hr#schedule')).press('Enter');
+            await (await openSchedule(onlyFreelanceDate, '/staff')).press('Enter');
             await (await freelanceCancelButton(page.locator(`#schSegmentsList [data-segment-id="${ids[0]}"]`))).press('Enter');
             const confirmUncertain = page.locator('.confirm-overlay[data-confirm-kind="confirm"]')
                 .getByRole('button', { name: 'Скасувати зміну', exact: true });
@@ -905,7 +904,7 @@ async function run() {
         };
         if (process.env.FREELANCE_FIRST_DATE_ONLY === '1') {
             stage = 'first-date validation from an empty department';
-            await openSchedule(date, '/hr#schedule');
+            await openSchedule(date, '/staff');
             await fillScheduleSearch(page, 'Unmatched synthetic search');
             await setWidth(320);
             await assertFits();
@@ -1010,7 +1009,7 @@ async function run() {
         assert.equal(await row.locator('[data-freelance-segment][data-freelance-staff="' + control.id + '"]').count(), 0, 'own-department freelance is not repeated in the freelance row');
         stage = 'freelance reserve picker and server validation';
         const pickerOnly = process.env.FREELANCE_RESERVE_PICKER_ONLY === '1';
-        await openSchedule(date, '/hr#schedule');
+        await openSchedule(date, '/staff');
         const addFreelance = addFreelanceButton;
         const reserveOption = 'reserve:' + reserve.id + ':animator';
         const reserveResponse = await request(auth, '/api/staff?pool=reserve');
@@ -1141,8 +1140,9 @@ async function run() {
             try {
                 await initializeBrowserSession(managerContext, manager);
                 const managerPage = await managerContext.newPage();
-                await managerPage.goto(new URL('/hr#schedule', base).href);
+                await managerPage.goto(new URL('/staff', base).href);
                 await managerPage.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
+                await openStandaloneScheduleControls(managerPage);
                 const searchRoster = managerPage.locator('#scheduleStaffSearch');
                 const searchToggle = managerPage.locator('#scheduleSearchToggle');
                 if (await searchToggle.isVisible() && !await searchRoster.isVisible()) await searchToggle.dispatchEvent('click');
@@ -1210,7 +1210,7 @@ async function run() {
             return;
         }
         await setWidth(1440);
-        await openSchedule(date, '/hr#schedule');
+        await openSchedule(date, '/staff');
         await reserveRecord.click();
         await openFreelanceDayPlan();
         await selectScheduleStatus(page, 'dayoff');
@@ -1236,7 +1236,7 @@ async function run() {
             await page.locator('#scheduleDataRegion[data-schedule-state="ready"], #scheduleDataRegion[data-schedule-state="empty"]').waitFor();
             return (await response.json()).data;
         };
-        await page.goto(new URL('/hr#schedule', base).href, { waitUntil: 'domcontentloaded' });
+        await page.goto(new URL('/staff', base).href, { waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
         // Toolbar (C1): store «Таблиця» so the later 320px step keeps the department table instead of the day list.
         await showScheduleTable(page);
@@ -1392,7 +1392,7 @@ async function run() {
                 : route.fulfill({ status: 200, json: {
                     success: true, data: { available: true, conditions: { rate: 120, rateUnit: 'hour' } }
                 } }));
-        for (const [route, width] of [['/staff', 1440], ['/hr#schedule', 390]]) {
+        for (const [route, width] of [['/staff', 1440], ['/staff', 390]]) {
             await setWidth(width);
             await openSchedule(paidDate, route);
             await page.locator(`.sch-cell[data-staff="${dual.id}"][data-date="${paidDate}"]`).first().press('Enter');
@@ -1491,7 +1491,7 @@ async function run() {
             if (await toggle.count() && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
             await dualTrampolineRef.waitFor();
         };
-        for (const [route, width] of [['/staff', 1440], ['/staff', 320], ['/hr#schedule', 1440], ['/hr#schedule', 320]]) {
+        for (const [route, width] of [['/staff', 1440], ['/staff', 320]]) {
             await setWidth(width);
             await openSchedule(future, route);
             assert.equal(await page.locator('#scheduleBody .schedule-freelance-from-staff').count(), 0);
@@ -2093,19 +2093,20 @@ async function run() {
             await readerContext.close();
         }
 
-        stage = 'embedded schedule';
-        await page.goto(new URL('/hr#schedule', base).href, { waitUntil: 'domcontentloaded' });
+        stage = 'old schedule address';
+        await page.goto(new URL('/hr#leaves', base).href, { waitUntil: 'domcontentloaded' });
+        await page.waitForURL(url => url.pathname === '/staff');
         await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
         await page.locator('#scheduleMoreBtn').click();
-        await page.locator('#hrStaffScheduleShell').getByRole('link', { name: 'Фріланс-розрахунки' }).waitFor();
+        await page.locator('#staffScheduleShell').getByRole('link', { name: 'Фріланс-розрахунки' }).waitFor();
         await assertFits();
         await page.locator('#printBtn').waitFor();
         await page.locator('#scheduleMoreBtn').click();
         await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
         await fillScheduleSearch(page, staffName);
         // The isolated app can show a reconnect toast over the command bar.
-        await page.locator('#hrStaffScheduleShell .staff-schedule-command-bar').screenshot({
-            path: path.join(out, 'schedule-hr-320.png'), animations: 'disabled',
+        await page.locator('#staffScheduleShell .staff-schedule-command-bar').screenshot({
+            path: path.join(out, 'schedule-320.png'), animations: 'disabled',
             style: '#toastContainer { visibility: hidden }'
         });
         stage = 'mobile night schedule';
@@ -2341,7 +2342,7 @@ async function run() {
         await db.query(`INSERT INTO hr_time_records (staff_id, record_date, status, business_context)
             VALUES ($1, $2, 'manual_review', 'event_genix')`, [trampolineReserve.id, reviewDate]);
         const todayTab = page.locator('#hrNav [data-tab="today"]');
-        await page.goto(new URL('/hr#schedule', base).href, { waitUntil: 'domcontentloaded' });
+        await page.goto(new URL('/staff', base).href, { waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
         await readRange(reviewDate, reviewDate);
         await showScheduleTable(page);

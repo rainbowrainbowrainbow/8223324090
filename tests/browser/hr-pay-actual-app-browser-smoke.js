@@ -397,11 +397,12 @@ async function run() {
         await page.screenshot({path:path.join(output,'monthly-topup-mobile.png')});
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
         await closeCell(page);
-        for (const [entry, width] of [['/staff', 390], ['/hr#schedule', 1440], ['/hr#schedule', 390]]) {
+        for (const [entry, width] of [['/staff', 390], ['/hr#schedule', 1440]]) {
             await page.setViewportSize({ width, height: 844 });
             await page.goto(base + entry, { waitUntil: 'domcontentloaded' });
+            await page.waitForURL(url => url.pathname === '/staff');
             await page.waitForFunction(() => document.querySelector('#scheduleDataRegion')?.dataset.scheduleState === 'ready');
-            if (entry === '/staff' && width === 390) await openMobileScheduleControls(page);
+            if (width === 390) await openMobileScheduleControls(page);
             await showScheduleTable(page);
             await clickScheduleToday(page);
             await page.waitForFunction(() => document.querySelector('#scheduleDataRegion')?.dataset.scheduleState === 'ready');
@@ -418,11 +419,11 @@ async function run() {
             const request = response.request().postDataJSON();
             assert.equal(request.fromMonday, previewRequest.fromMonday);
             assert.deepEqual(request.staffIds, [staffId]);
-            assert.ok((await response.json()).conflicts > 0, 'the canonical target conflict is shown in either schedule entry');
+            assert.ok((await response.json()).conflicts > 0, 'the canonical target conflict is shown from either address');
             const copyDialog = page.locator('#scheduleCopyWeekDialog');
             await page.waitForFunction(() => /вже є записів/.test(document.querySelector('#scheduleCopyWeekDialog [data-copy-week-summary]')?.textContent || ''));
             assert.equal(await copyDialog.locator('[data-copy-week-confirm]').isDisabled(), true, 'a target with entries cannot be confirmed');
-            await page.screenshot({ path: path.join(output, `copy-week-${entry === '/staff' ? 'staff' : 'hr'}-${width}.png`) });
+            await page.screenshot({ path: path.join(output, `copy-week-${width}.png`) });
             await copyDialog.locator('[data-copy-week-cancel]').click();
             await copyDialog.waitFor({ state: 'hidden' });
         }

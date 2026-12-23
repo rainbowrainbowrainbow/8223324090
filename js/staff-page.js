@@ -36,28 +36,12 @@ let staffRosterRequestSeq = 0;
 let staffScheduleAccessGeneration = 0;
 let staffScheduleAccessFingerprint = '';
 let staffScheduleAccessBlocked = false;
-let staffScheduleHostMode = 'standalone';
 let staffScheduleLayoutMediaQuery = null;
-
-function staffScheduleMode(options = {}) {
-    return options.mode === 'hr' ? 'hr' : 'standalone';
-}
-
-function applyStaffScheduleHostMode(mode) {
-    const hrMode = mode === 'hr';
-    document.documentElement.classList.toggle('staff-schedule-hr-mode', hrMode);
-    document.body?.classList.toggle('staff-schedule-hr-mode', hrMode);
-}
 
 function ensureStaffScheduleShell(options = {}) {
     const shell = typeof window !== 'undefined' ? window.StaffScheduleShell : null;
     if (!shell || typeof shell.ensure !== 'function') return null;
-    const mode = staffScheduleMode(options);
-    return shell.ensure({
-        host: options.host,
-        mode,
-        includePulseNav: mode !== 'hr'
-    });
+    return shell.ensure({ host: options.host });
 }
 
 function shouldAutoInitStaffSchedulePage() {
@@ -2008,12 +1992,10 @@ const STAFF_SCHEDULE_LONG_RANGE_DAYS = 16;
 let staffScheduleMonthDensity = 'compact';
 // One set of breakpoints for the schedule; css/staff-schedule-toolbar.css uses the same two values.
 const STAFF_SCHEDULE_BREAKPOINTS = Object.freeze({ phone: 768, narrow: 480 });
-// /staff treats a phone as a phone in both orientations; the schedule embedded in HR keeps the width rule.
+// A phone stays a phone in both orientations.
 const STAFF_SCHEDULE_PHONE_QUERY = [
     `(max-width: ${STAFF_SCHEDULE_BREAKPOINTS.phone}px)`,
-    ...(shouldAutoInitStaffSchedulePage()
-        ? ['(pointer: coarse) and (max-height: 500px)']
-        : [])
+    '(pointer: coarse) and (max-height: 500px)'
 ].join(', ');
 
 function isScheduleScreenPhone() {
@@ -3873,7 +3855,7 @@ let scheduleCompactScrollBound = false;
 let scheduleCompactScrollY = 0;
 
 function syncScheduleCompactShell() {
-    const compact = shouldAutoInitStaffSchedulePage() && isScheduleScreenPhone();
+    const compact = isScheduleScreenPhone();
     if (document.body.classList.contains('staff-schedule-compact') === compact) return;
     const row = document.querySelector('.schedule-toolbar-row');
     const toggle = document.getElementById('sidebarToggle');
@@ -12525,10 +12507,7 @@ async function initStaffSchedulePage(options = {}) {
         return;
     }
     staffScheduleInitPromise = (async () => {
-        const mode = staffScheduleMode(options);
-        staffScheduleHostMode = mode;
         const initialFocusStaffId = normalizeScheduleFocusStaffId(options.focusStaffId) || scheduleFocusStaffIdFromLocation();
-        applyStaffScheduleHostMode(mode);
         hydrateScheduleExpandedGroups();
         const host = ensureStaffScheduleShell(options);
         if (!host) throw new Error('Staff schedule shell is not available');
@@ -12549,16 +12528,15 @@ async function initStaffSchedulePage(options = {}) {
                 staffScheduleInitPromise = null;
                 return;
             }
-            if (mode !== 'hr') window.location.href = '/';
-            else throw new Error('Staff schedule user is not available');
+            window.location.href = '/';
             return;
         }
 
         let permissions = user.permissions || null;
-        if (mode !== 'hr' && typeof hydrateActionPermissions === 'function') {
+        if (typeof hydrateActionPermissions === 'function') {
             permissions = await hydrateActionPermissions(user);
         }
-        if (mode !== 'hr' && !permissions) {
+        if (!permissions) {
             staffScheduleInitPromise = null;
             if (typeof showAuthenticatedPageShell === 'function') showAuthenticatedPageShell();
             if (typeof renderPermissionBootstrapError === 'function') {
@@ -12567,14 +12545,12 @@ async function initStaffSchedulePage(options = {}) {
             return;
         }
         if (typeof AppState !== 'undefined') AppState.currentUser = user;
-        if (mode !== 'hr') renderStaffPulseSwitcher();
-        if (mode !== 'hr') {
-            const _userEl = document.getElementById('currentUser');
-            if (_userEl) _userEl.textContent = user.name;
-            if (typeof showAuthenticatedPageShell === 'function') showAuthenticatedPageShell();
-            else if (typeof Sidebar !== 'undefined' && Sidebar.initUserCard) Sidebar.initUserCard();
-            if (typeof bindLogoutButton === 'function') bindLogoutButton();
-        }
+        renderStaffPulseSwitcher();
+        const _userEl = document.getElementById('currentUser');
+        if (_userEl) _userEl.textContent = user.name;
+        if (typeof showAuthenticatedPageShell === 'function') showAuthenticatedPageShell();
+        else if (typeof Sidebar !== 'undefined' && Sidebar.initUserCard) Sidebar.initUserCard();
+        if (typeof bindLogoutButton === 'function') bindLogoutButton();
 
         syncStaffScheduleCapabilities();
         void addPasswordQaAccountLauncher(user, host);
@@ -12593,8 +12569,6 @@ async function initStaffSchedulePage(options = {}) {
             return;
         }
         if (!staffResult?.success) {
-            // The HR page shows its own message with a retry button when init fails.
-            if (mode === 'hr') throw new Error('Staff schedule roster is not available');
             staffScheduleInitPromise = null;
             showScheduleRosterLoadError(() => initStaffSchedulePage(options));
             return;
@@ -12778,6 +12752,6 @@ for (const eventName of ['app:user-changed', 'crmBusinessContextChanged', 'crmBu
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-    if (shouldAutoInitStaffSchedulePage()) initStaffSchedulePage({ mode: 'standalone' });
+    if (shouldAutoInitStaffSchedulePage()) initStaffSchedulePage();
 });
 })();

@@ -1682,7 +1682,6 @@ checkPage('staff.html', (doc, html) => {
     const staffPulseTabRule = cssRuleText(staffPagesCss, '.staff-pulse-tab');
     const staffPulseTabIconRule = cssRuleText(staffPagesCss, '.staff-pulse-tab-icon');
     const staffPulseTabLineRule = cssRuleText(staffPagesCss, '.staff-pulse-tab-line');
-    const staffScheduleHrShellRule = cssRuleText(staffPagesCss, 'body.staff-schedule-hr-mode #hrStaffScheduleShell');
     const staffScheduleCommandMetricsRule = cssRuleText(staffPagesCss, '.staff-schedule-command-metrics');
     const staffScheduleMetricChipRule = cssRuleText(staffPagesCss, '.staff-schedule-metric-chip');
     const staffScheduleMetricChipLabelRule = cssRuleText(staffPagesCss, '.staff-schedule-metric-chip span');
@@ -1908,7 +1907,6 @@ checkPage('staff.html', (doc, html) => {
         && staffCode.includes('function ensureStaffScheduleShell')
         && staffCode.includes('function shouldAutoInitStaffSchedulePage')
         && staffCode.includes('window.StaffSchedulePage')
-        && staffCode.includes("includePulseNav: mode !== 'hr'")
         && !staffCode.includes('function isStaffScheduleEmbedMode')
         && !staffCode.includes('function applyStaffScheduleEmbedMode')
         && !staffCode.includes("params.get('embed')")
@@ -1957,11 +1955,8 @@ checkPage('staff.html', (doc, html) => {
         && !staffPagesCss.includes('.staff-schedule-command-metrics')
         && !staffPagesCss.includes('.staff-schedule-metric-chip')
         && staffPagesCss.includes('body.dark-mode .staff-pulse-nav')
-        && staffPagesCss.includes('body.staff-schedule-hr-mode #hrStaffScheduleShell')
         && !staffPagesCss.includes('body.staff-schedule-embed-mode')
         && /margin-bottom:\s*12px;/.test(staffPulseNavRule)
-        && /width:\s*100%;/.test(staffScheduleHrShellRule)
-        && /min-width:\s*0;/.test(staffScheduleHrShellRule)
         && !/\.staff-schedule-command\s*\{/.test(staffPagesCss)
         && staffPagesCss.includes('@media (max-width: 480px)')
         && staffPagesCss.includes('@media (prefers-reduced-motion: reduce)'));
@@ -6555,17 +6550,12 @@ check('HR grouped IA keeps Pulse clean and vacancy workspace owns hiring surface
     && hrPulseSwitcherCode.includes("id: 'reports'")
     && hrPulseSwitcherCode.includes("href: '/staff'")
     && !hrPulseSwitcherCode.includes("hrHref: '/staff'")
-    && htmlContains('hr.html', 'id="hrStaffScheduleShell"')
-    && htmlContains('hr.html', 'data-staff-schedule-shell="hr"')
-    && !htmlContains('hr.html', 'js/staff-schedule-shell.js?v=0.86.35')
-    && htmlContains('js/staff-schedule-loader.js', 'js/staff-schedule-shell.js')
-    && htmlContains('hr.html', 'js/staff-schedule-loader.js?v=0.86.35')
+    && !htmlContains('hr.html', 'staff-schedule')
     && !htmlContains('hr.html', 'js/staff-page.js?v=0.86.35')
     && !htmlContains('hr.html', 'id="hrScheduleEmbedFrame"')
     && !htmlContains('hr.html', 'data-src="/staff?embed=1"')
     && hrCode.includes('function loadHrScheduleModule')
-    && hrCode.includes("schedule: loadHrScheduleModule")
-    && hrCode.includes('window.StaffSchedulePage.init')
+    && !hrCode.includes('StaffSchedulePage')
     && !hrCode.includes('function loadHrScheduleEmbed')
     && hrPageCss.includes('.hr-nav {')
     && hrPageCss.includes('flex-direction: column')
@@ -6588,7 +6578,6 @@ const hrPulseNavItemsRule = cssRuleText(hrPageCss, '.hr-nav--pulse .hr-nav-items
 const hrPulseCardRule = cssRuleText(hrPageCss, '.hr-nav--pulse .hr-tab.hr-pulse-card');
 const hrPulseCardIconRule = cssRuleText(hrPageCss, '.hr-pulse-card-icon');
 const hrPulseCardLineRule = cssRuleText(hrPageCss, '.hr-pulse-card-line');
-const hrScheduleModuleShellRule = cssRuleText(hrPageCss, '.hr-schedule-module-shell');
 const hrPulseTabletBlock = cssAtRuleBlock(hrPageCss, '@media (max-width: 1120px)');
 const hrPulseTabletNavRule = cssRuleText(hrPulseTabletBlock, '.hr-nav--pulse');
 const hrPulseTabletItemsRule = cssRuleText(hrPulseTabletBlock, '.hr-nav--pulse .hr-nav-items');
@@ -6670,7 +6659,6 @@ check('HR Pulse premium switcher keeps icon cards, routing, and accessible decor
     && /--hr-pulse-content-gap:\s*12px;/.test(hrPulseNavSurfaceRule)
     && /margin-bottom:\s*var\(--hr-pulse-content-gap\);/.test(hrPulseNavSurfaceRule)
     && hrPageCss.includes('.hr-nav--pulse ~ .hr-tab-content.active')
-    && /margin:\s*0 0 12px;/.test(hrScheduleModuleShellRule)
     && /content:\s*none;/.test(hrPulseNavEmptyTailRule)
     && /display:\s*none;/.test(hrPulseNavEmptyTailRule)
     && /display:\s*grid;/.test(hrPulseNavItemsRule)
@@ -6772,7 +6760,7 @@ check('HR Pulse Today has simplified CSS header metric chips, search, department
     && htmlContains('hr.html', '<h3 id="todayTitle">Сьогодні</h3>')
     && !htmlContains('hr.html', 'Команда сьогодні')
     && !htmlContains('hr.html', 'Пульс зміни')
-    && !(() => { const html = fs.readFileSync(path.join(ROOT, 'hr.html'), 'utf8'); const start = html.indexOf('id="tab-today"'); return html.slice(start, html.indexOf('id="tab-schedule"', start)); })().includes('Готовність')
+    && !(() => { const html = fs.readFileSync(path.join(ROOT, 'hr.html'), 'utf8'); const start = html.indexOf('id="tab-today"'); return html.slice(start, html.indexOf('id="tab-team"', start)); })().includes('Готовність')
     && htmlContains('hr.html', 'id="todayDate"')
     && htmlContains('hr.html', 'id="todaySearch"')
     && htmlContains('hr.html', 'id="todayDepartmentSegments"')
@@ -6954,8 +6942,7 @@ check('HR Today row menu opens target profile and focused schedule',
     && hrCode.includes('function todayRowMenuItems')
     && hrCode.includes('function openTodayStaffSchedule')
     && hrCode.includes('openStaffProfile(userId)')
-    && hrCode.includes('await window.StaffSchedulePage?.focusStaff?.(id)')
-    && hrCode.includes('window.StaffSchedulePage?.focusFreelance(id, freelanceDate)')
+    && hrCode.includes('window.location.href = todayStaffScheduleHref(id, freelanceDate)')
     && hrCode.includes('class="hr-today-more"')
     && hrCode.includes('aria-haspopup="menu"')
     && !hrCode.includes('/staff?highlight=')
@@ -6978,15 +6965,10 @@ check('HR Today row menu opens target profile and focused schedule',
     && dashboardPageCode.includes('openStaffProfile(${profileArg})')
     && !dashboardPageCode.includes("openStaffProfile('${profileArg}')")
     && !dashboardPageCode.includes('>👤</span>'));
-check('HR schedule UI filters scheduleable staff, replacements, and stale lifecycle rows',
+check('HR attendance actions respect scheduleable staff and stale lifecycle rows',
     hrCode.includes('function isHrScheduleableStaffForDate')
     && hrCode.includes('function hrScheduleableStaffErrorMessage')
     && hrCode.includes('async function refreshHrOperationalViews')
-    && hrCode.includes('scheduleStaff = hrScheduleableStaffForUi(staffData.data || [])')
-    && hrCode.includes('const scheduleableIds = new Set(scheduleStaff.map(staff => Number(staff.id)).filter(Number.isFinite))')
-    && hrCode.includes('const visibleStaff = hrScheduleableStaffForUi(scheduleStaff);')
-    && hrCode.includes('!staff || !isHrScheduleableStaffForDate(staff, date)')
-    && hrCode.includes('isHrScheduleableStaffForDate(s, editingShift.existing.shift_date || editingShift.date)')
     && hrCode.includes("action === 'in' && !canStartToday")
     && hrCode.includes("todayItem.shift?.segments?.some(segment => (segment.workMode ?? segment.work_mode) === 'freelance')")
     && hrCode.includes('isHrScheduleableStaffForDate(todayItem, todayData.date || hrTodayKyivDate())')
@@ -7299,7 +7281,7 @@ check('HR staff profile hides the manual pool status selector', !htmlContains('h
 check('HR staff profile hides blacklist reason from the profile form', !htmlContains('hr.html', 'id="editBlacklistReason"') && !hrCode.includes("blacklist_reason: document.getElementById('editBlacklistReason')") && !hrCode.includes('function setPoolStatus') && hrRouteCode.includes("queueStaffUpdate('blacklist_reason'"));
 // Stream A (TEAM-017): the guarded delete flow stays; its list-menu entry left (stream B places it in the card).
 check('HR Team permanent staff delete is guarded for duplicate cleanup', !hrCode.includes('hr-team-delete') && !hrCode.includes('hr-team-menu-section--danger') && hrCode.includes('function deleteStaffProfile') && hrCode.includes("hrFetch(`/staff/${staffId}/delete-readiness`)") && hrCode.includes('Введіть ТАК для підтвердження') && hrCode.includes("confirmation: 'ТАК'") && hrCode.includes('window.deleteStaffProfile = deleteStaffProfile') && hrRouteCode.includes("router.get('/staff/:id/delete-readiness'") && hrRouteCode.includes("router.delete('/staff/:id'") && hrRouteCode.includes("const STAFF_DELETE_CONFIRMATION = 'ТАК'") && hrRouteCode.includes('STAFF_DELETE_BLOCKER_CHECKS') && hrRouteCode.includes('UPDATE hr_audit_log SET staff_id = NULL') && hrRouteCode.includes('staff_delete_permanent'));
-check('HR schedule mounts shared staff schedule module without leave request controls below it', htmlContains('hr.html', 'id="hrStaffScheduleShell"') && htmlContains('hr.html', 'data-staff-schedule-shell="hr"') && !htmlContains('hr.html', 'js/staff-schedule-shell.js?v=0.86.35') && htmlContains('js/staff-schedule-loader.js', 'js/staff-schedule-shell.js') && htmlContains('hr.html', 'js/staff-schedule-loader.js?v=0.86.35') && !htmlContains('hr.html', 'js/staff-page.js?v=0.86.35') && !htmlContains('hr.html', 'id="hrScheduleEmbedFrame"') && !htmlContains('hr.html', 'data-src="/staff?embed=1"') && !htmlContains('hr.html', 'Заявки на відпустки та вихідні') && !htmlContains('hr.html', 'id="leaveStatusFilter"') && !htmlContains('hr.html', 'id="leavesList"') && !htmlContains('hr.html', 'id="btnNewLeave"') && !htmlContains('hr.html', 'id="tab-leaves"') && hrCode.includes('function loadHrScheduleModule') && hrCode.includes('window.StaffSchedulePage.init') && !htmlContains('hr.html', 'id="schedHead"') && !htmlContains('hr.html', 'id="schedBody"'));
+check('HR page has no second schedule and no leave request controls', !htmlContains('hr.html', 'staff-schedule') && !htmlContains('hr.html', 'id="tab-schedule"') && !htmlContains('hr.html', 'id="shiftModal"') && !htmlContains('hr.html', 'js/staff-page.js?v=0.86.35') && !htmlContains('hr.html', 'id="hrScheduleEmbedFrame"') && !htmlContains('hr.html', 'data-src="/staff?embed=1"') && !htmlContains('hr.html', 'Заявки на відпустки та вихідні') && !htmlContains('hr.html', 'id="leaveStatusFilter"') && !htmlContains('hr.html', 'id="leavesList"') && !htmlContains('hr.html', 'id="btnNewLeave"') && !htmlContains('hr.html', 'id="tab-leaves"') && hrCode.includes('function loadHrScheduleModule') && !htmlContains('hr.html', 'id="schedHead"') && !htmlContains('hr.html', 'id="schedBody"'));
 check('HR salary exposes calendar period filter without letting custom ranges commit payroll', htmlContains('hr.html', 'id="salaryDateFrom"') && htmlContains('hr.html', 'id="salaryDateTo"') && htmlContains('hr.html', 'type="date"') && htmlContains('hr.html', 'id="btnApplySalaryPeriod"') && htmlContains('hr.html', 'id="btnResetSalaryPeriod"') && pagesCss.includes('v0.73.78: HR salary calendar period picker') && pagesCss.includes('body.dark-mode .hr-salary-date-input') && hrCode.includes('function payrollMonthBounds') && hrCode.includes('function currentSalaryPeriod') && hrCode.includes('function salaryPeriodQueryString') && hrCode.includes('hrFetch(`/salary?${query}`)') && hrCode.includes("period.mode === 'range'") && hrCode.includes('Нарахування зарплати доступне тільки для повного місяця') && hrPayrollPeriodServiceCode.includes('function payrollPeriodRange') && hrRouteCode.includes('$2::date AS date_from') && hrRouteCode.includes("sa.month >= p.month_from AND sa.month <= p.month_to"));
 check('HR Salary and KPI expose accessible local employee filters without changing summary snapshots', htmlContains('hr.html', 'id="salarySearch"') && htmlContains('hr.html', 'id="salaryFilterInfo"') && htmlContains('hr.html', 'id="salaryFilterReset"') && htmlContains('hr.html', 'id="salaryDepartmentFilters"') && htmlContains('hr.html', 'id="kpiSearch"') && htmlContains('hr.html', 'id="kpiFilterInfo"') && htmlContains('hr.html', 'id="kpiFilterReset"') && htmlContains('hr.html', 'id="kpiDepartmentFilters"') && htmlContains('hr.html', 'aria-live="polite"') && hrCode.includes('const payrollViewState =') && hrCode.includes('function payrollFilteredRows') && hrCode.includes('normalizeSearchText(parts.filter(Boolean).join') && hrCode.includes('data-payroll-department=') && hrCode.includes('aria-pressed=') && hrCode.includes('renderKpiSources({ rows: allRows, sources })') && hrCode.includes('const totals = allRows.reduce') && hrPageCss.includes('#tab-salary .hr-payroll-filters') && hrPageCss.includes('[data-theme="dark"] #tab-kpi .hr-payroll-filters') && hrPageCss.includes('#tab-salary .hr-payroll-empty-state') && hrPageCss.includes('@media (max-width: 480px)'));
 check('HR Salary and KPI group visible rows with persistent native-button toggles', hrCode.includes("storageKey: 'pzp_hr_payroll_salary_expanded_groups'") && hrCode.includes("storageKey: 'pzp_hr_payroll_kpi_expanded_groups'") && hrCode.includes("hydratePayrollExpandedGroups('salary')") && hrCode.includes("hydratePayrollExpandedGroups('kpi')") && hrCode.includes('function payrollGroupedRows') && hrCode.includes('function persistPayrollExpandedGroups') && hrCode.includes('function payrollSearchAutoExpandsGroups') && hrCode.includes('type="button" class="hr-payroll-group-toggle"') && hrCode.includes('data-payroll-group-toggle=') && hrCode.includes('aria-expanded=') && hrCode.includes("renderPayrollGroupedList('salary'") && hrCode.includes("renderPayrollGroupedList('kpi'") && hrPageCss.includes('#tab-salary .hr-payroll-group-header') && hrPageCss.includes('#tab-kpi .hr-payroll-group-toggle:focus-visible') && hrPageCss.includes('[data-theme="dark"] #tab-kpi .hr-payroll-group-header'));

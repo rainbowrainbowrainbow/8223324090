@@ -297,7 +297,7 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
                 await schedule.route('**/*', route => new URL(route.request().url()).origin === new URL(target).origin
                     ? route.continue() : route.abort());
                 try {
-                    await schedule.goto(new URL(actor.label === 'desktop' ? '/staff' : '/hr#schedule', target).href);
+                    await schedule.goto(new URL('/staff', target).href);
                     for (const fixture of placements) {
                         const groupLabel = fixture.displayGroup === 'cafe' ? 'Кафе' : 'Без групи';
                         const placement = [groupLabel, fixture.subgroup].filter(Boolean).join(' → ');

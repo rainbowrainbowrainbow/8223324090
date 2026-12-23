@@ -30,8 +30,12 @@ const {
     createReconciliationRevision,
     createServiceIn,
     createServiceOutRequest,
+    createXReport,
     ensureOpenShiftForSale,
-    getOperationalReport
+    getOperationalReport,
+    getXReportText,
+    getZReportText,
+    reconcileDueXReports
 } = require('../../services/payments/cashierOperationsService');
 const {
     createActionPinHash,
@@ -430,6 +434,8 @@ async function listenMockCheckbox() {
         shiftId: 'mock-shift-1',
         calls: [],
         receipts: new Map(),
+        reports: new Map(),
+        loseNextReportResponse: false,
         modes: new Map(),
         unavailablePaths: new Set(),
         permissions: { sales: true, cash_payment: true, card_payment: true },
@@ -455,6 +461,18 @@ async function listenMockCheckbox() {
                 if (res.destroyed || res.writableEnded) return;
                 res.writeHead(status, { 'content-type': 'application/json' });
                 res.end(JSON.stringify(payload));
+            };
+            const addReport = ({ isZReport }) => {
+                const report = {
+                    id: crypto.randomUUID(),
+                    shift_id: state.shiftId,
+                    fiscal_code: `${isZReport ? 'Z' : 'X'}-${state.reports.size + 1}`,
+                    serial: state.reports.size + 1,
+                    is_z_report: isZReport,
+                    created_at: new Date().toISOString()
+                };
+                state.reports.set(report.id, report);
+                return report;
             };
 
             try {
@@ -533,11 +551,42 @@ async function listenMockCheckbox() {
                         cash_register: { id: state.registerId, fiscal_number: '4000000000' },
                         cashier: { id: state.cashierId }
                     };
+                    const zReport = [...state.reports.values()]
+                        .find(report => report.is_z_report && report.shift_id === state.shiftId);
+                    if (status === 'CLOSED' && zReport) payload.z_report = zReport;
                     if (status === 'CLOSING') {
                         state.shiftStatus = 'CLOSED';
                         state.shiftOpened = false;
+                        addReport({ isZReport: true });
                     }
                     return send(200, payload);
+                }
+                if (req.url === '/api/v1/reports' && req.method === 'POST') {
+                    if (!state.shiftOpened || state.shiftStatus !== 'OPENED') {
+                        return send(409, { error: 'shift_not_opened' });
+                    }
+                    const report = addReport({ isZReport: false });
+                    if (state.loseNextReportResponse) {
+                        state.loseNextReportResponse = false;
+                        return res.destroy();
+                    }
+                    return send(201, report);
+                }
+                if (req.url.startsWith('/api/v1/reports/search') && req.method === 'GET') {
+                    const query = new URL(req.url, 'http://mock.local').searchParams;
+                    const results = [...state.reports.values()]
+                        .filter(report => query.getAll('shift_id[]').includes(report.shift_id))
+                        .filter(report => String(report.is_z_report) === query.get('is_z_report'))
+                        .reverse()
+                        .slice(0, Number(query.get('limit') || 25));
+                    return send(200, { meta: { limit: 25, offset: 0 }, results });
+                }
+                const reportText = req.url.match(/^\/api\/v1\/reports\/([^/?]+)\/text(?:\?|$)/);
+                if (reportText && req.method === 'GET') {
+                    const report = state.reports.get(decodeURIComponent(reportText[1]));
+                    if (!report) return send(404, { error: 'not found' });
+                    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+                    return res.end(`${report.is_z_report ? 'Z-ЗВІТ' : 'X-ЗВІТ'} ${report.fiscal_code}`);
                 }
                 if (req.url === '/api/v1/shifts' && req.method === 'POST') {
                     state.shiftOpened = true;
@@ -652,6 +701,150 @@ function createOfficialHostMockFetch(mock) {
         const rewritten = input instanceof Request ? new Request(url, input) : url;
         return nativeFetch(rewritten, init);
     };
+}
+
+function reportPosts(mock) {
+    return mock.state.calls.filter(call => call.method === 'POST' && call.path === '/api/v1/reports').length;
+}
+
+async function loadXReportRow(idempotencyKey) {
+    const result = await pool.query(
+        'SELECT * FROM fiscal_x_report_requests WHERE idempotency_key = $1',
+        [idempotencyKey]
+    );
+    assert.equal(result.rowCount, 1);
+    return result.rows[0];
+}
+
+// Backdates one request so the background pass sees it as due without waiting.
+async function backdateXReport(id, { minutes, submitted = true }) {
+    await pool.query(
+        `UPDATE fiscal_x_report_requests
+            SET attempted_at = NOW() - ($2::int * INTERVAL '1 minute'),
+                submitted_at = CASE WHEN $3::boolean THEN NOW() - ($2::int * INTERVAL '1 minute') END,
+                next_reconcile_at = NOW() - INTERVAL '1 second'
+          WHERE id = $1`,
+        [id, minutes, submitted]
+    );
+}
+
+async function assertXReportQueueRecovers({ mock, user, shiftId }) {
+    const providerFactory = () => createHttpProvider(mock);
+    const submit = key => createXReport({ user, shiftId, idempotencyKey: key, providerFactory });
+    const reconcile = (env = process.env) => reconcileDueXReports({ env, limit: 10, providerFactory });
+    const key = name => `x-queue-${name}-${process.pid}`;
+    const makeDue = id => pool.query(
+        "UPDATE fiscal_x_report_requests SET next_reconcile_at = NOW() - INTERVAL '1 second' WHERE id = $1",
+        [id]
+    );
+
+    // Checkbox created the report, but the answer never reached the CRM.
+    let postsBefore = reportPosts(mock);
+    mock.state.loseNextReportResponse = true;
+    const lost = await submit(key('lost'));
+    assert.equal(lost.xReport.status, 'unknown', JSON.stringify(lost));
+    assert.equal(reportPosts(mock), postsBefore + 1);
+    const replay = await submit(key('lost'));
+    assert.equal(replay.replayed, true);
+    assert.equal(reportPosts(mock), postsBefore + 1, 'A repeated click must not create a second X-report');
+
+    await makeDue(lost.xReport.requestId);
+    const callsBeforeDisabled = mock.state.calls.length;
+    assert.deepEqual(
+        await reconcile({ ...process.env, CHECKBOX_INTEGRATION_ENABLED: 'false' }),
+        { checked: 0, confirmed: 0, waiting: 0, returned: 0 }
+    );
+    assert.equal(mock.state.calls.length, callsBeforeDisabled, 'Disabled integration must stay silent');
+
+    assert.deepEqual(await reconcile(), { checked: 1, confirmed: 1, waiting: 0, returned: 0 });
+    const confirmed = await loadXReportRow(key('lost'));
+    const createdXReports = [...mock.state.reports.values()].filter(report => !report.is_z_report);
+    assert.equal(confirmed.status, 'succeeded');
+    assert.equal(confirmed.provider_report_id, createdXReports.at(-1).id);
+    assert.equal(reportPosts(mock), postsBefore + 1, 'Background recovery must only look the report up');
+    assert.equal((await reconcile()).checked, 0, 'A finished request must leave the queue');
+    const opened = await withOfficialHostMockFetch(mock, () => getXReportText({ user, shiftId }));
+    assert.equal(opened.reportId, confirmed.provider_report_id);
+    assert.match(opened.body, /X-ЗВІТ/);
+
+    // Two parallel requests with one key: only one of them may reach Checkbox.
+    postsBefore = reportPosts(mock);
+    await Promise.all([submit(key('parallel')), submit(key('parallel'))]);
+    assert.equal(reportPosts(mock), postsBefore + 1);
+    assert.equal((await loadXReportRow(key('parallel'))).status, 'succeeded');
+
+    // The process stopped before the POST: the request goes back and the same key sends it once.
+    postsBefore = reportPosts(mock);
+    mock.state.unavailablePaths.add('/api/v1/cashier/me');
+    try {
+        await submit(key('unsent'));
+    } finally {
+        mock.state.unavailablePaths.delete('/api/v1/cashier/me');
+    }
+    const unsent = await loadXReportRow(key('unsent'));
+    assert.equal(unsent.submitted_at, null);
+    assert.equal(reportPosts(mock), postsBefore);
+    await pool.query("UPDATE fiscal_x_report_requests SET status = 'submitting' WHERE id = $1", [unsent.id]);
+    await backdateXReport(unsent.id, { minutes: 30, submitted: false });
+    assert.deepEqual(await reconcile(), { checked: 1, confirmed: 0, waiting: 0, returned: 1 });
+    assert.equal(reportPosts(mock), postsBefore, 'The background pass must never send an X-report itself');
+    assert.equal((await submit(key('unsent'))).xReport.status, 'succeeded');
+    assert.equal(reportPosts(mock), postsBefore + 1);
+
+    // Sent, but Checkbox knows no unowned report from that time: wait, then stop after a day.
+    mock.state.loseNextReportResponse = true;
+    const missing = await submit(key('missing'));
+    mock.state.reports.delete([...mock.state.reports.keys()].at(-1));
+    postsBefore = reportPosts(mock);
+    await makeDue(missing.xReport.requestId);
+    assert.deepEqual(await reconcile(), { checked: 1, confirmed: 0, waiting: 1, returned: 0 });
+    let waiting = await loadXReportRow(key('missing'));
+    assert.equal(waiting.status, 'unknown');
+    assert.equal(waiting.external_stage, 'report_search_no_match');
+    assert.ok(waiting.next_reconcile_at > new Date());
+    await backdateXReport(waiting.id, { minutes: 25 * 60 });
+    assert.equal((await reconcile()).waiting, 1);
+    waiting = await loadXReportRow(key('missing'));
+    assert.equal(waiting.status, 'unknown', 'An unproven X-report must never be shown as done');
+    assert.equal(waiting.external_stage, 'report_search_exhausted');
+    assert.equal(waiting.next_reconcile_at, null);
+    assert.equal((await reconcile()).checked, 0);
+    assert.equal(reportPosts(mock), postsBefore);
+}
+
+async function withOfficialHostMockFetch(mock, callback) {
+    const previousFetch = globalThis.fetch;
+    globalThis.fetch = createOfficialHostMockFetch(mock);
+    try {
+        return await callback();
+    } finally {
+        globalThis.fetch = previousFetch;
+    }
+}
+
+async function assertZReportReadable({ mock, user, shiftId, providerShiftId }) {
+    const zReports = [...mock.state.reports.values()]
+        .filter(report => report.is_z_report && report.shift_id === providerShiftId);
+    assert.equal(zReports.length, 1, 'One shift close must produce exactly one Z-report');
+    const [zReport] = zReports;
+    const closePosts = () => mock.state.calls
+        .filter(call => call.method === 'POST' && call.path === '/api/v1/shifts/close').length;
+    const closePostsBefore = closePosts();
+    await withOfficialHostMockFetch(mock, async () => {
+        const report = await getOperationalReport({ user, shiftId });
+        assert.equal(report.officialZReport?.id, zReport.id);
+        const textPath = `/api/v1/reports/${zReport.id}/text?width=42`;
+        mock.state.unavailablePaths.add(textPath);
+        try {
+            await assert.rejects(getZReportText({ user, shiftId }));
+        } finally {
+            mock.state.unavailablePaths.delete(textPath);
+        }
+        const opened = await getZReportText({ user, shiftId });
+        assert.equal(opened.reportId, zReport.id);
+        assert.match(opened.body, new RegExp(zReport.fiscal_code));
+    });
+    assert.equal(closePosts(), closePostsBefore, 'Reading the Z-report must never close a shift again');
 }
 
 async function runWorkerUntilIdle(provider = null, maxRounds = 80) {
@@ -2604,6 +2797,16 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
                 error => error?.code === 'phase1_close_owner_denied'
             );
             assert.equal(mock.state.calls.length, callsBeforeWrongOwner, 'Non-owner close must fail before provider HTTP');
+            const reportViewer = {
+                ...cashier,
+                action_allowlist: [...CONFIG_ACTOR_ACTIONS, 'fiscal.audit.view'],
+                actionAllowlist: [...CONFIG_ACTOR_ACTIONS, 'fiscal.audit.view']
+            };
+            await assertXReportQueueRecovers({ mock, user: reportViewer, shiftId: shift.fiscal_shift_id });
+            await expectErrorCode(
+                getZReportText({ user: reportViewer, shiftId: shift.fiscal_shift_id }),
+                'z_report_document_unavailable'
+            );
             const closeRequest = await requestPhase1ShiftClose({
                 dbPool: pool,
                 user: cashier,
@@ -2683,6 +2886,12 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
                 status: 'closed',
                 lifecycle_stage: 'CLOSED',
                 provider_shift_id: durableUuid
+            });
+            await assertZReportReadable({
+                mock,
+                user: reportViewer,
+                shiftId: shift.fiscal_shift_id,
+                providerShiftId: durableUuid
             });
         } finally {
             if (previousAcceptance === undefined) delete process.env.CHECKBOX_ACCEPT_PAYMENTS_ENABLED;

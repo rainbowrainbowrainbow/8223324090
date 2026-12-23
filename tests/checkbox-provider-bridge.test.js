@@ -113,6 +113,7 @@ test('delayed cash receipt retains exact tender, received amount and change chec
 });
 const { loadCheckboxRuntimeConfig } = require('../services/checkbox/config');
 const { classifyWorkerError, processPaymentOutboxJobs, runShiftJob } = require('../services/payments/paymentOutboxWorker');
+const { matchXReportForRequest } = require('../services/payments/cashierOperationsService');
 
 test('runtime shift classifier accepts exactly the pinned official ShiftStatus enum', () => {
     assert.deepEqual(CHECKBOX_OPENAPI_CONTRACT.enums.ShiftStatus, ['CREATED', 'OPENING', 'OPENED', 'CLOSING', 'CLOSED']);
@@ -167,6 +168,30 @@ test('report normalization validates X/Z type and shift identity', () => {
         () => normalizeReportResponse(checkboxReport('bad-type', { is_z_report: true }), { expectedShiftId: PROVIDER_SHIFT_ID }, { expectedIsZReport: false }),
         /report type/
     );
+});
+
+test('a lost X-report is matched only by its shift, type, POST time and free report id', () => {
+    const submittedAt = '2026-09-12T10:15:00.000Z';
+    const row = { submitted_at: submittedAt, provider_shift_id: PROVIDER_SHIFT_ID };
+    const report = (id, overrides = {}) => normalizeReportResponse(checkboxReport(id, overrides));
+    const created = time => ({ created_at: time });
+    const match = (reports, options) => matchXReportForRequest(row, reports, options)?.id || null;
+
+    const own = report('own', created('2026-09-12T10:15:04.000Z'));
+    const impostors = {
+        'made before our POST': report('older', created('2026-09-12T10:12:59.000Z')),
+        'made long after our POST': report('later', created('2026-09-12T10:25:01.000Z')),
+        'a Z-report': report('z', { is_z_report: true, ...created('2026-09-12T10:15:03.000Z') }),
+        'from another shift': report('other-shift', { shift_id: SECOND_PROVIDER_SHIFT_ID, ...created('2026-09-12T10:15:03.000Z') }),
+        'without a creation time': report('undated', created(null))
+    };
+    for (const [reason, impostor] of Object.entries(impostors)) {
+        assert.equal(match([impostor]), null, reason);
+        assert.equal(match([impostor, own]), 'own', reason);
+    }
+    assert.equal(match([own], { knownReportIds: ['own'] }), null, 'already owned by another request');
+    assert.equal(match([report('second', created('2026-09-12T10:17:00.000Z')), own]), 'own', 'the earliest one is ours');
+    assert.equal(matchXReportForRequest({ provider_shift_id: PROVIDER_SHIFT_ID }, [own]), null, 'nothing was sent');
 });
 
 test('createXReport verifies exact opened shift before one provider report POST', async () => {

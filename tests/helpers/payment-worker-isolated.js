@@ -41,6 +41,8 @@ function loadIsolatedWorker(clock = { now: Date.now() }, { providerFactory } = {
             isCashierProEnabled: () => false,
             isParkDarTestServiceOutEnabled: () => false
         },
+        '../../utils/logger': { createLogger: () => ({ warn() {} }) },
+        './cashierOperationsService': { reconcileDueXReports: async () => ({ checked: 0 }) },
         './paymentPendingWait': policy,
         './paymentOutboxWakeup': { requestPaymentOutboxWakeup: value => wakeups.push(value) },
         './closedShiftSaleGuard': {

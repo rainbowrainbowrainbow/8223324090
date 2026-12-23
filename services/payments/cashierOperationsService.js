@@ -2475,6 +2475,14 @@ async function closeShift({ user, shiftId, body = {}, idempotencyKey }) {
     return result;
 }
 
+const X_REPORT_RECONCILE_BATCH = 2;
+// Longer than every provider call of one X-report attempt; also the lease of a claimed row.
+const X_REPORT_STALE_SUBMIT_MS = 5 * 60 * 1000;
+const X_REPORT_CLOCK_TOLERANCE_MS = 2 * 60 * 1000;
+const X_REPORT_MATCH_WINDOW_MS = 10 * 60 * 1000;
+// After a day the shift is over: stop asking, keep the honest "unknown" and allow a manual check.
+const X_REPORT_LOOKUP_LIMIT_MS = 24 * 60 * 60 * 1000;
+
 function sanitizeProviderError(error) {
     const code = String(error?.code || error?.name || 'checkbox_provider_error').slice(0, 120);
     const message = String(error?.message || code)
@@ -2565,7 +2573,7 @@ function officialZReportFromShift(shift = {}) {
     };
 }
 
-async function loadLatestXReportRequest(client, { user, shiftId, forUpdate = false } = {}) {
+async function loadLatestXReportRequest(client, { user, shiftId } = {}) {
     const shift = await loadShiftForUserAction(client, { user, shiftId, action: 'fiscal.audit.view' });
     const result = await client.query(
         `SELECT *
@@ -2573,87 +2581,201 @@ async function loadLatestXReportRequest(client, { user, shiftId, forUpdate = fal
           WHERE fiscal_profile_id = $1
             AND fiscal_shift_id = $2
           ORDER BY id DESC
-          LIMIT 1
-          ${forUpdate ? 'FOR UPDATE' : ''}`,
+          LIMIT 1`,
         [shift.fiscal_profile_id, shift.id]
     );
     return { shift, row: result.rows[0] || null };
 }
 
-async function reconcileXReportRow(client, { row, env = process.env } = {}) {
-    if (!row || !['submitting', 'unknown'].includes(String(row.status || '').trim())) return row;
-    let updated = row;
-    try {
-        const provider = createXReportProvider(row, env);
-        let report = null;
-        if (row.provider_report_id) {
-            const lookup = await provider.lookupReport({
-                ...xReportProviderInput(row),
-                reportId: row.provider_report_id,
-                expectedIsZReport: false
-            });
-            report = lookup.found ? lookup.report : null;
-        } else {
-            const search = await provider.searchReports({
-                ...xReportProviderInput(row),
-                expectedIsZReport: false,
-                query: {
-                    'shift_id[]': [row.provider_shift_id],
-                    is_z_report: false,
-                    desc: true,
-                    limit: 20
-                }
-            });
-            report = search.reports.find(item => item.shiftId === row.provider_shift_id && item.isZReport === false) || null;
-        }
-        if (report?.id) {
-            const result = await client.query(
-                `UPDATE fiscal_x_report_requests
-                    SET status = 'succeeded',
-                        provider_report_id = $2,
-                        provider_snapshot = $3::jsonb,
-                        last_error_code = NULL,
-                        last_error_message = NULL,
-                        external_stage = 'report_confirmed',
-                        submitted_at = COALESCE(submitted_at, NOW()),
-                        completed_at = COALESCE(completed_at, NOW()),
-                        next_reconcile_at = NULL
-                  WHERE id = $1
-                  RETURNING *`,
-                [row.id, report.id, JSON.stringify({ report })]
-            );
-            updated = result.rows[0] || updated;
-        } else {
-            const result = await client.query(
-                `UPDATE fiscal_x_report_requests
-                    SET status = 'unknown',
-                        external_stage = 'report_search_no_match',
-                        next_reconcile_at = NOW() + INTERVAL '2 minutes'
-                  WHERE id = $1
-                  RETURNING *`,
-                [row.id]
-            );
-            updated = result.rows[0] || updated;
-        }
-    } catch (error) {
-        const info = sanitizeProviderError(error);
-        const result = await client.query(
-            `UPDATE fiscal_x_report_requests
-                SET status = 'unknown',
-                    last_error_code = $2,
-                    last_error_message = $3,
-                    external_stage = 'report_reconcile_failed',
-                    next_reconcile_at = NOW() + INTERVAL '5 minutes'
-              WHERE id = $1
-              RETURNING *`,
-            [row.id, info.code, info.message]
-        );
-        updated = result.rows[0] || updated;
-    }
-    return updated;
+function isUnresolvedXReport(row = {}) {
+    return ['submitting', 'unknown'].includes(String(row?.status || '').trim());
 }
 
-async function createXReport({ user, shiftId, idempotencyKey, env = process.env } = {}) {
+function timestampMs(value) {
+    if (!value) return null;
+    const ms = value instanceof Date ? value.getTime() : Date.parse(value);
+    return Number.isFinite(ms) ? ms : null;
+}
+
+// Checkbox gives no request reference on a report, so the match has to be proven by the
+// shift, the report type, the time of our POST and the reports other requests already own.
+function matchXReportForRequest(row, reports = [], { knownReportIds = [] } = {}) {
+    const submittedAt = timestampMs(row.submitted_at);
+    if (submittedAt == null) return null;
+    const known = new Set(knownReportIds.map(String));
+    const candidates = reports
+        .filter(report => report?.id
+            && report.shiftId === row.provider_shift_id
+            && report.isZReport === false
+            && !known.has(String(report.id)))
+        .map(report => ({ report, createdAt: timestampMs(report.createdAt) }))
+        .filter(({ createdAt }) => createdAt != null
+            && createdAt >= submittedAt - X_REPORT_CLOCK_TOLERANCE_MS
+            && createdAt <= submittedAt + X_REPORT_MATCH_WINDOW_MS)
+        .sort((left, right) => left.createdAt - right.createdAt);
+    return candidates[0]?.report || null;
+}
+
+function xReportRetryDelayMs(row, { now = Date.now(), failed = false } = {}) {
+    const age = now - (timestampMs(row.submitted_at) ?? now);
+    if (age >= 2 * 60 * 60 * 1000) return 60 * 60 * 1000;
+    if (age >= 15 * 60 * 1000) return 10 * 60 * 1000;
+    return (failed ? 5 : 2) * 60 * 1000;
+}
+
+async function findXReportAtProvider(row, { env, providerFactory }) {
+    const provider = providerFactory(row, env);
+    if (row.provider_report_id) {
+        const lookup = await provider.lookupReport({
+            ...xReportProviderInput(row),
+            reportId: row.provider_report_id,
+            expectedIsZReport: false
+        });
+        return lookup.found ? lookup.report : null;
+    }
+    const known = await withTransaction(client => client.query(
+        `SELECT provider_report_id
+           FROM fiscal_x_report_requests
+          WHERE provider = 'checkbox'
+            AND provider_shift_id = $1
+            AND id <> $2
+            AND provider_report_id IS NOT NULL`,
+        [row.provider_shift_id, row.id]
+    ));
+    const search = await provider.searchReports({
+        ...xReportProviderInput(row),
+        expectedIsZReport: false,
+        query: {
+            'shift_id[]': [row.provider_shift_id],
+            is_z_report: false,
+            desc: true,
+            limit: 20
+        }
+    });
+    return matchXReportForRequest(row, search.reports, {
+        knownReportIds: known.rows.map(item => item.provider_report_id)
+    });
+}
+
+async function updateUnresolvedXReport(row, assignments, params = []) {
+    return withTransaction(async client => {
+        const result = await client.query(
+            `UPDATE fiscal_x_report_requests
+                SET ${assignments}
+              WHERE id = $1
+                AND status IN ('submitting', 'unknown')
+              RETURNING *`,
+            [row.id, ...params]
+        );
+        if (result.rows[0]) return result.rows[0];
+        const current = await client.query('SELECT * FROM fiscal_x_report_requests WHERE id = $1', [row.id]);
+        return current.rows[0] || row;
+    });
+}
+
+// Lookup only: this path never sends a new X-report to Checkbox.
+async function reconcileXReportRow({ row, env = process.env, now = Date.now(), providerFactory = createXReportProvider } = {}) {
+    if (!isUnresolvedXReport(row)) return row;
+    if (!row.submitted_at) {
+        // submitted_at is committed before the provider POST, so nothing reached Checkbox.
+        // Hand the request back: the cashier's next click with the same key sends it once.
+        const attemptedAt = timestampMs(row.attempted_at);
+        if (row.status === 'submitting' && attemptedAt != null && now - attemptedAt < X_REPORT_STALE_SUBMIT_MS) return row;
+        return updateUnresolvedXReport(row, `status = 'pending',
+                    external_stage = 'created',
+                    attempted_at = NULL,
+                    next_reconcile_at = NULL`);
+    }
+    try {
+        const report = await findXReportAtProvider(row, { env, providerFactory });
+        if (report?.id) {
+            return await updateUnresolvedXReport(row, `status = 'succeeded',
+                    provider_report_id = $2,
+                    provider_snapshot = $3::jsonb,
+                    last_error_code = NULL,
+                    last_error_message = NULL,
+                    external_stage = 'report_confirmed',
+                    completed_at = COALESCE(completed_at, NOW()),
+                    next_reconcile_at = NULL`, [report.id, JSON.stringify({ report })]);
+        }
+        const exhausted = now - timestampMs(row.submitted_at) >= X_REPORT_LOOKUP_LIMIT_MS;
+        return await updateUnresolvedXReport(row, `status = 'unknown',
+                    external_stage = $2,
+                    next_reconcile_at = $3`, [
+            exhausted ? 'report_search_exhausted' : 'report_search_no_match',
+            exhausted ? null : new Date(now + xReportRetryDelayMs(row, { now }))
+        ]);
+    } catch (error) {
+        const info = sanitizeProviderError(error);
+        const exhausted = now - timestampMs(row.submitted_at) >= X_REPORT_LOOKUP_LIMIT_MS;
+        return updateUnresolvedXReport(row, `status = 'unknown',
+                    last_error_code = $2,
+                    last_error_message = $3,
+                    external_stage = $4,
+                    next_reconcile_at = $5`, [
+            info.code,
+            info.message,
+            exhausted ? 'report_search_exhausted' : 'report_reconcile_failed',
+            exhausted ? null : new Date(now + xReportRetryDelayMs(row, { now, failed: true }))
+        ]);
+    }
+}
+
+async function claimDueXReportRequests({ limit = X_REPORT_RECONCILE_BATCH } = {}) {
+    return withTransaction(async client => {
+        const result = await client.query(
+            `WITH due AS (
+                 SELECT request.id
+                   FROM fiscal_x_report_requests request
+                   JOIN fiscal_registers register
+                     ON register.id = request.fiscal_register_id
+                    AND register.fiscal_profile_id = request.fiscal_profile_id
+                  WHERE request.provider = 'checkbox'
+                    AND register.status = 'active'
+                    AND register.feature_enabled = TRUE
+                    AND request.status IN ('submitting', 'unknown')
+                    AND (
+                        request.next_reconcile_at <= NOW()
+                        OR (
+                            request.status = 'submitting'
+                            AND request.next_reconcile_at IS NULL
+                            AND request.updated_at <= NOW() - ($2::int * INTERVAL '1 millisecond')
+                        )
+                    )
+                  ORDER BY COALESCE(request.submitted_at, request.created_at), request.id
+                  LIMIT $1
+                  FOR UPDATE OF request SKIP LOCKED
+             )
+             UPDATE fiscal_x_report_requests request
+                SET next_reconcile_at = NOW() + ($2::int * INTERVAL '1 millisecond')
+               FROM due
+              WHERE request.id = due.id
+              RETURNING request.*`,
+            [limit, X_REPORT_STALE_SUBMIT_MS]
+        );
+        return result.rows;
+    });
+}
+
+async function reconcileDueXReports({
+    env = process.env,
+    limit = X_REPORT_RECONCILE_BATCH,
+    providerFactory = createXReportProvider
+} = {}) {
+    const summary = { checked: 0, confirmed: 0, waiting: 0, returned: 0 };
+    if (!isCheckboxIntegrationEnabled(env)) return summary;
+    const rows = await claimDueXReportRequests({ limit });
+    for (const row of rows) {
+        const updated = await reconcileXReportRow({ row, env, providerFactory });
+        summary.checked += 1;
+        if (updated.status === 'succeeded') summary.confirmed += 1;
+        else if (updated.status === 'pending') summary.returned += 1;
+        else summary.waiting += 1;
+    }
+    return summary;
+}
+
+async function createXReport({ user, shiftId, idempotencyKey, env = process.env, providerFactory = createXReportProvider } = {}) {
     const key = String(idempotencyKey || '').trim();
     if (!key) throw new CashierOperationsError('idempotency_key_required', 'Idempotency-Key is required');
 
@@ -2761,20 +2883,29 @@ async function createXReport({ user, shiftId, idempotencyKey, env = process.env 
     });
 
     let finalRow = submitting;
+    let report = null;
+    let postClaimed = false;
     try {
-        const provider = createXReportProvider(submitting, env);
-        const report = await provider.createXReport({
+        const provider = providerFactory(submitting, env);
+        report = await provider.createXReport({
             ...xReportProviderInput(submitting),
             beforeExternalMutation: async () => {
-                await withTransaction(async client => {
-                    await client.query(
-                        `UPDATE fiscal_x_report_requests
-                            SET external_stage = 'provider_post_started',
-                                submitted_at = COALESCE(submitted_at, NOW())
-                          WHERE id = $1`,
-                        [submitting.id]
-                    );
-                });
+                // The provider repeats this hook after a 401 on the same attempt.
+                if (postClaimed) return;
+                const claimed = await withTransaction(client => client.query(
+                    `UPDATE fiscal_x_report_requests
+                        SET external_stage = 'provider_post_started',
+                            submitted_at = NOW()
+                      WHERE id = $1
+                        AND status = 'submitting'
+                        AND submitted_at IS NULL
+                      RETURNING id`,
+                    [submitting.id]
+                ));
+                if (!claimed.rows[0]) {
+                    throw new CashierOperationsError('x_report_submit_superseded', 'X-report is already being submitted by another request', { status: 409 });
+                }
+                postClaimed = true;
             }
         });
         finalRow = await withTransaction(async client => {
@@ -2798,7 +2929,12 @@ async function createXReport({ user, shiftId, idempotencyKey, env = process.env 
     } catch (error) {
         const info = sanitizeProviderError(error);
         finalRow = await withTransaction(async client => {
-            const status = info.unknown || info.retryable ? 'unknown' : 'failed';
+            if (info.code === 'x_report_submit_superseded') {
+                const current = await client.query('SELECT * FROM fiscal_x_report_requests WHERE id = $1', [submitting.id]);
+                return current.rows[0] || submitting;
+            }
+            // A received report that could not be saved exists in Checkbox: look it up, never call it failed.
+            const status = report || info.unknown || info.retryable ? 'unknown' : 'failed';
             const result = await client.query(
                 `UPDATE fiscal_x_report_requests
                     SET status = $2,
@@ -2825,21 +2961,19 @@ async function createXReport({ user, shiftId, idempotencyKey, env = process.env 
 
 async function getXReportStatus({ user, shiftId, refresh = false, env = process.env } = {}) {
     const { row } = await withTransaction(async client => {
-        return loadLatestXReportRequest(client, { user, shiftId, forUpdate: refresh });
+        return loadLatestXReportRequest(client, { user, shiftId });
     });
     if (!row) return { xReport: null };
     if (!refresh || !['submitting', 'unknown'].includes(String(row.status || '').trim())) {
         return { xReport: projectXReportRequest(row) };
     }
-    const reconciled = await withTransaction(async client => {
-        return reconcileXReportRow(client, { row, env });
-    });
+    const reconciled = await reconcileXReportRow({ row, env });
     return { xReport: projectXReportRequest(reconciled) };
 }
 
 async function getXReportText({ user, shiftId, env = process.env } = {}) {
     const { row } = await withTransaction(async client => {
-        return loadLatestXReportRequest(client, { user, shiftId, forUpdate: false });
+        return loadLatestXReportRequest(client, { user, shiftId });
     });
     if (!row || !row.provider_report_id || row.status !== 'succeeded') {
         throw new CashierOperationsError('x_report_document_unavailable', 'X-report document is not available yet', { status: 409 });
@@ -3315,6 +3449,8 @@ module.exports = {
     createReconciliationRevision,
     closeShift,
     createXReport,
+    matchXReportForRequest,
+    reconcileDueXReports,
     getXReportStatus,
     getXReportText,
     getZReportText,

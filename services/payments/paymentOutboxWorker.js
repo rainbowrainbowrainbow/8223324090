@@ -6,12 +6,14 @@ const { publishInTransaction } = require('../eventBus');
 const { CheckboxClientError } = require('../checkbox/errors');
 const { createCheckboxProviderFactory } = require('../checkbox/provider');
 const { isCashierProEnabled, isParkDarTestServiceOutEnabled } = require('../checkbox/config');
+const { createLogger } = require('../../utils/logger');
 const { PENDING_WAIT_KEY, PENDING_WAIT_MAX_DELAY_MS, nextPendingWait, pendingWaitStopCode } = require('./paymentPendingWait');
 const {
     CLOSED_SHIFT_PRE_SUBMIT_ERROR_CODE,
     guardPaidPreSubmitSalesForClosedShift
 } = require('./closedShiftSaleGuard');
 
+const log = createLogger('PaymentOutboxWorker');
 const WORKER_NAME = 'payment-outbox-worker';
 const DEFAULT_BATCH_SIZE = 1;
 const DEFAULT_LOCK_EXPIRY_MS = 5 * 60 * 1000;
@@ -2697,7 +2699,33 @@ async function processOnePaymentOutboxJob({ dbPool, provider, job, lockExpiryMs 
     }
 }
 
-async function processPaymentOutboxJobs({
+// Finishes X-reports whose answer was lost. It only looks reports up, so receipts never
+// wait for it and its failure never marks the receipt queue as degraded.
+async function runXReportReconciliation(reconcile) {
+    try {
+        const run = reconcile || require('./cashierOperationsService').reconcileDueXReports;
+        return await run();
+    } catch (error) {
+        const { code } = sanitizeError(error);
+        log.warn('X-report reconciliation failed', { code });
+        return { checked: 0, error: code };
+    }
+}
+
+async function processPaymentOutboxJobs({ reconcileXReports = null, ...options } = {}) {
+    const usesRuntimeProvider = options.provider == null;
+    let summary;
+    try {
+        summary = await drainPaymentOutboxJobs(options);
+    } catch (error) {
+        if (usesRuntimeProvider && error?.code === 'payment_outbox_degraded') await runXReportReconciliation(reconcileXReports);
+        throw error;
+    }
+    if (!usesRuntimeProvider || summary.reason === 'checkbox_integration_disabled') return summary;
+    return { ...summary, xReports: await runXReportReconciliation(reconcileXReports) };
+}
+
+async function drainPaymentOutboxJobs({
     dbPool = pool,
     provider = null,
     batchSize = DEFAULT_BATCH_SIZE,

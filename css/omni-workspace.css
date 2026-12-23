@@ -366,3 +366,15 @@ body[data-page-group="system"] #mainContent { display: flex; min-height: 0; over
 .omni-channel-mark--instagram-fill { border-radius: 5px; }
 .omni-channel-mark--whatsapp-fill { border-radius: 50%; }
 .omni-channel-badge-icon .omni-channel-logo { width: 12px; height: 12px; }
+
+.omni-account-problems { margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(245,158,11,0.34); background: rgba(245,158,11,0.10); color: var(--text-primary, #111827); font-size: 13px; line-height: 1.4; }
+.omni-account-problems.ok { border-color: rgba(16,185,129,0.28); background: rgba(16,185,129,0.08); }
+.omni-account-problems ul { margin: 6px 0 0; padding-left: 18px; }
+.omni-account-problems li + li { margin-top: 4px; }
+.omni-account-problems code { padding: 1px 5px; border-radius: 6px; background: rgba(15,23,42,0.08); font-size: 11px; overflow-wrap: anywhere; }
+.omni-account-next { margin-top: 10px; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.omni-bridge-facts { display: grid; gap: 0; margin: 10px 0; font-size: 12px; }
+.omni-bridge-facts > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid rgba(148,163,184,0.2); }
+.omni-bridge-facts dt { flex: 0 0 45%; color: var(--text-secondary, #64748b); }
+.omni-bridge-facts dd { margin: 0; min-width: 0; text-align: right; font-weight: 700; overflow-wrap: anywhere; }
+.dark-mode .omni-account-problems code { background: rgba(255,255,255,0.12); }

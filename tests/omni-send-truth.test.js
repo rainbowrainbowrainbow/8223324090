@@ -1559,7 +1559,8 @@ describe('Communication Send Truth v1', () => {
         assert.match(omniHtml, /data-provider-selector="sms"/);
         assert.match(omniHtml, /providerOptionsForAccount/);
         assert.match(omniHtml, /providerLabel/);
-        assert.match(omniHtml, /Telegram inbox/);
+        assert.match(omniHtml, /Чого бракує/);
+        assert.doesNotMatch(omniHtml, /<h1>OmniClaw/);
         assert.match(omniHtml, /Бот звітів/);
         assert.match(omniHtml, /accountPurposeNote/);
         assert.match(omniHtml, /data-account-action="test"/);

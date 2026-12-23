@@ -751,11 +751,11 @@ async function testTelephony(page, artifacts) {
   await page.locator('.omni-telephony-tabs').scrollIntoViewIfNeeded();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'telephony creates horizontal page overflow on mobile');
   await page.screenshot({ path: path.join(artifacts, 'binotel-telephony-mobile-light.png'), animations: 'disabled' });
-  await page.getByRole('tab', { name: 'Inbox', exact: true }).click();
+  await page.getByRole('tab', { name: 'Розмови', exact: true }).click();
   await page.locator('.omni-conv-item[data-id="9001"]').click();
   await page.locator('#omniInput').fill('Чернетка перед телефонією');
   await page.getByRole('tab', { name: 'Телефонія', exact: true }).click();
-  await page.getByRole('tab', { name: 'Inbox', exact: true }).click();
+  await page.getByRole('tab', { name: 'Розмови', exact: true }).click();
   assert.equal(await page.locator('#omniInput').inputValue(), 'Чернетка перед телефонією');
   return { fixtureData: true, filters: true, pagination: true, urlBackForward: true, keyboardTabs: true, customerDeepLink: true, recordingSafeUnavailable: true, liveAndQueuesDisabled: true, inboxDraftPreserved: true };
 }

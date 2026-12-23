@@ -1643,7 +1643,7 @@ async function verifyTelegram(runtime, context = {}) {
   if (!runtime.botToken && telegramBridgeRuntimeConfigured(runtime)) {
     return {
       status: 'success',
-      message: 'Telegram bot bridge configured. CRM will receive inbox events from the bot and send replies back through the bot bridge.',
+      message: 'Telegram підключено через міст бота: CRM приймає його події й відповідає через той самий міст.',
       displayName: runtime.botUsername || 'Telegram bot bridge',
       details: { bridgeSendUrl: runtime.bridgeSendUrl },
     };
@@ -1681,7 +1681,7 @@ async function verifyTelegram(runtime, context = {}) {
         return {
           status: 'webhook_missing',
           message: `Токен дійсний. Бот: ${username}. Але webhook веде не в Omni inbox (${webhookUrl}). Report Bot webhook не замінює /api/omni/webhook/telegram.`,
-          warning: 'Telegram webhook points outside Omni inbox',
+          warning: 'Telegram передає повідомлення не в CRM',
           displayName: username,
           details: { webhookUrl, expectedPath },
         };

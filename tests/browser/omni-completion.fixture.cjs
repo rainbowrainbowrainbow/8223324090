@@ -525,7 +525,7 @@ function playwright() {
     await page.waitForFunction(()=>document.querySelector('#omniChannelActionFeedback').textContent.includes('Тестова помилка перевірки'));
     const feedback=page.locator('#omniChannelActionFeedback');
     assert.ok(await feedback.isVisible());assert.ok((await feedback.textContent()).includes('Тестова помилка перевірки'));
-    await page.getByRole('tab',{name:'Inbox',exact:true}).click();
+    await page.getByRole('tab',{name:'Розмови',exact:true}).click();
     await select(9002);
     const second = await context.newPage();
     await second.goto(base+'/omni?businessContext=event_genix',{waitUntil:'domcontentloaded'});

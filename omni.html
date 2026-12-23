@@ -8,8 +8,8 @@
 
     <script type="text/javascript">(function(d){var m=function(e){if(e&&!e.hasAttribute("data-clarity-mask"))e.setAttribute("data-clarity-mask","True")};m(d.documentElement);if(d.body)m(d.body);else d.addEventListener("DOMContentLoaded",function(){m(d.body)})})(document);(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","w841e2emn0");</script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>Event Genix | OmniClaw</title>
-    <meta name="description" content="Event Genix — OmniClaw омніканальний inbox">
+    <title>Event Genix | Комунікації</title>
+    <meta name="description" content="Event Genix — розмови з клієнтами, телефонія та канали звʼязку">
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
@@ -2178,11 +2178,11 @@
             <div class="omni-workspace-shell">
                 <div class="omni-workspace-topbar">
                     <div class="omni-workspace-title">
-                        <h1>OmniClaw</h1>
+                        <h1>Комунікації</h1>
                         <button type="button" class="omni-secondary-action" id="omniModeBack" data-omni-mode="inbox" hidden>← До розмов</button>
                     </div>
-                    <div class="omni-workspace-modes" role="tablist" aria-label="Режими OmniClaw">
-                        <button type="button" class="omni-mode-btn active" data-omni-mode="inbox" role="tab" aria-selected="true">Inbox</button>
+                    <div class="omni-workspace-modes" role="tablist" aria-label="Режими комунікацій">
+                        <button type="button" class="omni-mode-btn active" data-omni-mode="inbox" role="tab" aria-selected="true">Розмови</button>
                         <button type="button" class="omni-mode-btn" data-omni-mode="telephony" role="tab" aria-selected="false">Телефонія</button>
                         <button type="button" class="omni-mode-btn" data-omni-mode="channels" role="tab" aria-selected="false">Канали</button>
                         <button type="button" class="omni-mode-btn" data-omni-mode="health" role="tab" aria-selected="false">Стан</button>
@@ -2271,14 +2271,14 @@
                         <div class="omni-mode-panel-head">
                             <div>
                                 <h2 id="omniChannelsTitle">Канали</h2>
-                                <p>Тут налаштовуються Telegram, Viber, SMS, соцмережі та телефонія. Inbox не змішується з технічною діагностикою.</p>
+                                <p>Telegram, Viber, SMS, соцмережі й телефонія: що підключено, чого бракує і що зробити далі.</p>
                             </div>
-                            <button type="button" class="omni-accounts-refresh" id="omniAccountsRefresh">Перевірити</button>
+                            <button type="button" class="omni-accounts-refresh" id="omniAccountsRefresh">Оновити список</button>
                         </div>
                         <div class="omni-accounts-panel" id="omniAccountsPanel">
                             <div class="omni-accounts-panel-head">
                                 <h3>Підключення каналів</h3>
-                                <span class="omni-panel-note">Картки показують стан, наслідки і доступні дії.</span>
+                                <span class="omni-panel-note">Кнопка «Перевірити» на картці звертається до провайдера й оновлює стан.</span>
                             </div>
                             <div class="omni-account-summary" id="omniAccountSummary" aria-live="polite"></div>
                             <div class="omni-accounts-grid" id="omniAccountsGrid"></div>
@@ -2287,8 +2287,8 @@
                     <section class="omni-mode-panel omni-health-workspace" id="omniHealthWorkspace" aria-labelledby="omniHealthTitle">
                         <div class="omni-mode-panel-head">
                             <div>
-                                <h2 id="omniHealthTitle">Стан OmniClaw</h2>
-                                <p>Операційний зріз: що працює, що обмежено і які канали потребують уваги.</p>
+                                <h2 id="omniHealthTitle">Стан каналів</h2>
+                                <p>Що працює, що обмежено і які канали потребують уваги.</p>
                             </div>
                             <button type="button" class="omni-accounts-refresh" data-omni-refresh="accounts">Оновити</button>
                         </div>
@@ -2381,7 +2381,7 @@
         <div class="omni-ai-head">
             <div>
                 <h2 class="omni-ai-title" id="omniLeadAssistantTitle">Чернетка ліда з діалогу</h2>
-                <div class="omni-ai-subtitle" id="omniLeadAssistantSubtitle">OmniClaw</div>
+                <div class="omni-ai-subtitle" id="omniLeadAssistantSubtitle">Комунікації</div>
             </div>
             <button type="button" class="omni-ai-close" id="omniLeadAssistantClose" aria-label="Закрити панель ліда">×</button>
         </div>
@@ -2469,6 +2469,7 @@
         let assistantReturnFocus = null;
         const readThrough = new Map();
         let omniAccounts = [];
+        let omniAccountsError = '';
         let accountPanelChannel = null;
         let openAccountPanel = false;
         let omniMode = 'inbox';
@@ -3110,7 +3111,8 @@
             const epoch = workspaceEpoch;
             const res = await api('/accounts');
             if (requestSeq !== accountsRequestSeq || epoch !== workspaceEpoch) return;
-            if (!res || !res.success) {
+            omniAccountsError = !res || !res.success ? (res?.error || 'Сервер не відповів.') : '';
+            if (omniAccountsError) {
                 omniAccounts = [];
                 renderOmniAccounts();
                 return;
@@ -3129,91 +3131,119 @@
 
         function omniAccountTone(acc) {
             if (!acc) return 'warning';
-            if (acc.connected && !accountNeedsAttention(acc)) return 'healthy';
+            if (acc.connected && !accountNeedsAttention(acc) && !accountNeverChecked(acc)) return 'healthy';
             if (acc.connected) return 'warning';
             return 'danger';
         }
 
-        function omniAccountStatusLabel(acc) {
-            if (!acc) return 'Статус невідомий';
-            if (acc.connected && accountNeedsAttention(acc)) return 'Потребує перевірки';
-            return acc.statusLabel || (acc.connected && acc.sendCapable ? 'Підключено' : (acc.connected ? 'Обмежено' : 'Не підключено'));
+        function accountNeverChecked(acc) {
+            return acc.connected && acc.lastCheckedAt === null && !acc.diagnostics?.lastInboundAt;
         }
 
-        function normalizeAccountMessage(text, acc) {
-            const raw = String(text || '').trim();
-            const lower = raw.toLowerCase();
-            const label = acc?.label || CHANNEL_NAMES[acc?.channel] || 'Канал';
-            if (!raw) return 'Стан каналу контрольований CRM.';
-            if (lower.includes('provider token') || lower.includes('token is not configured') || lower.includes('token missing')) {
-                return label + ': не завершено налаштування токена. Після підключення CRM зможе приймати й надсилати повідомлення.';
+        function omniAccountStatusLabel(acc) {
+            if (!acc) return 'Статус невідомий';
+            if (!acc.connected) return acc.statusLabel || 'Не підключено';
+            const required = accountRequiredDirections(acc);
+            if (['webhook_missing', 'provider_unreachable'].includes(acc.status)) return acc.statusLabel;
+            if (required.send && acc.sendCapable === false) return 'Відправка не працює';
+            if (acc.diagnostics?.activeProcessingError) return 'Помилка прийому';
+            if (required.receive && acc.receiveCapable === false) return 'Прийом не підтверджено';
+            if (accountNeverChecked(acc)) return 'Ще не перевірено';
+            if (acc.diagnostics?.stale) return 'Перевірка застаріла';
+            return 'Підключено';
+        }
+
+        // Every reason a channel is not fully working, in words the owner can act on.
+        function accountProblems(acc) {
+            const missing = Array.isArray(acc.missingFields) ? acc.missingFields : [];
+            const problems = missing.map(field => ({
+                text: field.label + (field.blocks === 'receive' ? ' — без цього не працює прийом' : ''),
+                env: field.env || ''
+            }));
+            if (acc.disabledByUser) problems.unshift({ text: 'Канал відключено в CRM. Поки його не підключити тут знову, ключі з Railway не діють.' });
+            if (acc.status === 'needs_rebind') problems.unshift({ text: 'Канал треба підключити заново: старий запис вів на іншого бота.' });
+            if (!acc.connected) {
+                if (!problems.length && acc.warning) problems.push({ text: acc.warning });
+                return problems;
             }
-            if (lower.includes('account') && lower.includes('not connected')) {
-                return label + ': акаунт ще не підключений. Завершіть авторизацію або повторно привʼяжіть канал.';
+            const required = accountRequiredDirections(acc);
+            const diagnostics = acc.diagnostics || {};
+            const directionProblem = (required.send && acc.sendCapable === false) || (required.receive && acc.receiveCapable === false);
+            if (directionProblem && acc.warning && acc.channel !== 'viber_personal') problems.push({ text: acc.warning });
+            if (required.send && acc.sendCapable === false) problems.push({ text: 'Відправка з CRM заблокована.' });
+            if (required.receive && acc.receiveCapable === false) {
+                const inbound = formatAccountTime(diagnostics.lastInboundAt);
+                problems.push({ text: inbound
+                    ? 'Нових вхідних після останніх змін немає (останнє — ' + inbound + '). Напишіть у канал з іншого акаунта, щоб підтвердити прийом.'
+                    : 'Жодного вхідного повідомлення ще не було. Напишіть у канал з іншого акаунта, щоб підтвердити прийом.' });
             }
-            if (lower.includes('send') && lower.includes('blocked')) {
-                return label + ': відправка тимчасово заблокована, доки канал не буде налаштований.';
-            }
-            return raw;
+            if (diagnostics.activeProcessingError) problems.push({ text: 'Остання вхідна подія не оброблена: ' + accountEventErrorLabel(diagnostics.lastErrorCode) + '.' });
+            if (accountNeverChecked(acc)) problems.push({ text: 'Ключі є, але їх ще не перевіряли у провайдера. Натисніть «Перевірити».' });
+            else if (diagnostics.stale) problems.push({ text: 'Остання перевірка застаріла. Натисніть «Перевірити».' });
+            return problems;
+        }
+
+        function accountProblemsHtml(acc) {
+            const problems = accountProblems(acc);
+            if (!problems.length) return '<div class="omni-account-problems ok">Усе потрібне є.</div>';
+            return '<div class="omni-account-problems"><strong>Чого бракує</strong><ul>' + problems.map(problem =>
+                '<li>' + esc(problem.text) + (problem.env ? ' <code>' + esc(problem.env) + '</code>' : '') + '</li>').join('') + '</ul></div>';
         }
 
         function accountImpactText(acc) {
-            return normalizeAccountMessage(acc?.businessImpact || acc?.warning, acc);
+            return acc?.businessImpact || '';
         }
 
         function accountNextActionText(acc) {
             if (!acc) return 'Оновіть стан каналу або зверніться до адміністратора.';
-            if (acc.diagnostics?.activeProcessingError) return 'Перевірте причину помилки webhook. Повторні події не потрібно надсилати вручну.';
-            if (acc.connected && acc.diagnostics?.stale) return 'Оновіть перевірку: дані про справність каналу застарілі.';
-            if (!acc.connected) return acc.nextActionHint || 'Підключіть акаунт і збережіть дані провайдера.';
-            if (acc.sendCapable === false) return acc.nextActionHint || 'Запустіть перевірку каналу і виправте причину блокування.';
-            return acc.nextActionHint || 'Канал готовий до роботи.';
+            if (acc.channel === 'viber_personal') return bridgeNextActionText(bridgeDiagnostics(acc));
+            if (acc.diagnostics?.activeProcessingError) return 'Відкрийте розмови каналу й перевірте, чи не загубилось повідомлення. Наступна успішна подія зніме помилку.';
+            if (acc.connected && !accountNeedsAttention(acc)) {
+                return accountNeverChecked(acc) ? 'Натисніть «Перевірити».' : 'Канал готовий до роботи.';
+            }
+            return acc.nextActionHint || (acc.connected ? 'Натисніть «Перевірити».' : 'Підключіть акаунт і збережіть дані провайдера.');
         }
 
         function renderOmniAccountSummary() {
             if (!accountSummaryEl) return;
-            const connected = omniAccounts.filter(a => a.connected && !accountNeedsAttention(a)).length;
-            const warnings = omniAccounts.filter(a => a.connected && accountNeedsAttention(a)).length;
-            const broken = omniAccounts.filter(a => !a.connected).length;
+            const { ready: connected, limited: warnings, disconnected: broken } = accountCounts();
             accountSummaryEl.innerHTML =
-                '<div class="omni-account-summary-item"><strong>' + connected + '</strong><span>готові</span></div>' +
-                '<div class="omni-account-summary-item"><strong>' + warnings + '</strong><span>частково</span></div>' +
+                '<div class="omni-account-summary-item"><strong>' + connected + '</strong><span>працюють</span></div>' +
+                '<div class="omni-account-summary-item"><strong>' + warnings + '</strong><span>потребують уваги</span></div>' +
                 '<div class="omni-account-summary-item"><strong>' + broken + '</strong><span>не підключені</span></div>';
         }
 
         function accountDisplayLabel(acc) {
             const label = acc?.label || acc?.channel || 'Канал';
-            if (acc?.channel === 'telegram') return 'Telegram inbox';
+            if (acc?.channel === 'telegram') return 'Telegram';
             if (acc?.channel === 'report_bot') return 'Бот звітів';
             if (acc?.channel === 'sms' && acc.providerLabel) return label + ' • ' + acc.providerLabel;
             return label;
         }
 
         function accountPurposeNote(acc) {
-            if (!acc) return '';
-            if (acc.channel === 'telegram') {
-                if (acc.status === 'needs_rebind') {
-                    return 'Legacy-привʼязку Telegram відокремлено від inbox. Підключіть правильний Telegram inbox-бот; бот звітів лишається окремим контуром.';
-                }
-                return 'Inbox Telegram відповідає за робочі діалоги OmniClaw. Підключений бот звітів не означає, що inbox готовий.';
-            }
-            if (acc.channel === 'report_bot') {
-                return 'Бот звітів — окремий Telegram-контур для фінансових/службових звітів. Відвʼязка Telegram inbox не чіпає цей бот.';
-            }
-            if (acc.channel === 'viber') {
-                return 'Це Viber Bot API для public/bot-акаунта з webhook. Він не підключає звичайний особистий Viber-акаунт.';
-            }
-            if (acc.channel === 'viber_personal') {
-                return 'Це окремий Personal Bridge для звичайного Viber Desktop. Bot token і webhook тут не використовуються.';
-            }
-            return acc.purposeLabel ? ('Контур: ' + acc.purposeLabel) : '';
+            const notes = {
+                telegram: 'Бот для розмов із клієнтами. Бот звітів — окремий, він тут не допоможе.',
+                report_bot: 'Окремий Telegram-бот для фінансових і службових звітів. З розмовами клієнтів не повʼязаний.',
+                viber: 'Офіційний бот Viber для бізнесу. Звичайний особистий Viber через нього не підключається.',
+                viber_personal: 'Звичайний Viber на компʼютері з Windows. CRM звʼязується з ним через програму-міст.'
+            };
+            return notes[acc?.channel] || '';
+        }
+
+        function accountRequiredDirections(acc) {
+            return acc.requiredDirections || { send: true, receive: acc.channel !== 'sms' };
         }
 
         function accountCapabilityHtml(acc) {
+            const required = accountRequiredDirections(acc);
+            const cap = (needed, works, on, off, unused) => needed
+                ? '<span class="omni-account-cap ' + (works ? 'on' : 'off') + '">' + (works ? on : off) + '</span>'
+                : '<span class="omni-account-cap">' + unused + '</span>';
+            const calls = acc.channel === 'binotel';
             return '<div class="omni-account-caps">' +
-                '<span class="omni-account-cap ' + (acc.sendCapable ? 'on' : 'off') + '">' + (acc.sendCapable ? 'Відправка увімкнена' : 'Відправка заблокована') + '</span>' +
-                '<span class="omni-account-cap ' + (acc.receiveCapable ? 'on' : 'off') + '">' + (acc.receiveCapable ? 'Прийом/історія є' : 'Прийом не підтверджено') + '</span>' +
-                '<span class="omni-account-cap">' + esc(acc.providerLabel || acc.providerKind || 'provider') + '</span>' +
+                cap(required.send, acc.connected && acc.sendCapable, 'Відправка увімкнена', 'Відправка заблокована', calls ? 'Дзвінки з CRM не підтримуються' : 'Без відправки') +
+                cap(required.receive, acc.connected && acc.receiveCapable, calls ? 'Журнал дзвінків є' : 'Прийом працює', calls ? 'Журналу дзвінків немає' : 'Прийом не підтверджено', 'Без вхідних') +
             '</div>';
         }
 
@@ -3237,15 +3267,15 @@
 
         function bridgeBlockReasonLabel(reason) {
             const labels = {
-                BRIDGE_OFFLINE: 'Windows-міст offline',
-                BRIDGE_SERVICE_STOPPED: 'Служба моста не запущена',
-                VIBER_DESKTOP_NOT_VERIFIED: 'Viber Desktop ще не перевірено',
-                CAPTURE_NOT_CONFIGURED: 'Capture adapter не налаштований',
-                WAITING_FOR_ENROLLMENT_MARKERS: 'Очікуємо PHONE/DESKTOP markers для тестового чату',
-                CAPTURE_GAP: 'Є розрив capture або scan застарів',
-                SEND_NOT_CONFIGURED: 'Sender вимкнений або ще не пройшов gate'
+                BRIDGE_OFFLINE: 'Компʼютер із мостом не на звʼязку',
+                BRIDGE_SERVICE_STOPPED: 'Програма-міст не запущена',
+                VIBER_DESKTOP_NOT_VERIFIED: 'Viber на компʼютері ще не перевірено',
+                CAPTURE_NOT_CONFIGURED: 'Читання повідомлень із Viber не налаштовано',
+                WAITING_FOR_ENROLLMENT_MARKERS: 'Чекаємо контрольні повідомлення з телефона і з компʼютера',
+                CAPTURE_GAP: 'Міст пропустив частину повідомлень або давно не читав Viber',
+                SEND_NOT_CONFIGURED: 'Відправку вимкнено або ще не перевірено'
             };
-            return labels[reason] || reason || 'немає активного blocker';
+            return labels[reason] || reason || 'немає';
         }
 
         function bridgeNextActionText(state) {
@@ -3254,13 +3284,13 @@
             const bindingReady = state.bindingReady === true || state.receiveHealth === true || state.receiveCapability === true;
             const receiveReady = state.receiveHealth === true || state.receiveCapability === true;
             const sendReady = state.sendCapability === true;
-            if (!transportReady) return 'Запустіть локальний Viber Personal Bridge на Windows-машині й натисніть «Перевірити Viber Desktop».';
-            if (!desktopReady) return 'Відкрийте Viber Desktop на машині моста та натисніть «Перевірити Viber Desktop».';
-            if (state.waitingForEnrollment || state.blockReason === 'WAITING_FOR_ENROLLMENT_MARKERS') return 'Надішліть PHONE marker з телефона і DESKTOP marker з Viber Desktop у той самий чат, потім натисніть «Перевірити приймання».';
-            if (!bindingReady) return 'Натисніть «Привʼязати тестовий чат» і виконайте локальну інструкцію з markers. CRM перевірить результат окремо.';
-            if (!receiveReady) return 'Надішліть нове тестове повідомлення у привʼязаний чат і натисніть «Перевірити приймання».';
-            if (!sendReady) return 'Приймання готове. Відправку можна вмикати тільки після sender gate; поки composer лишається заблокованим.';
-            return 'Paired-only bridge готовий у заявленому scope: перевірений чат може приймати й відправляти текст.';
+            if (!transportReady) return 'Запустіть програму-міст на компʼютері з Viber і натисніть «Перевірити Viber Desktop».';
+            if (!desktopReady) return 'Відкрийте Viber на компʼютері з мостом і натисніть «Перевірити Viber Desktop».';
+            if (state.waitingForEnrollment || state.blockReason === 'WAITING_FOR_ENROLLMENT_MARKERS') return 'Надішліть у тестовий чат контрольне повідомлення з телефона і ще одне з компʼютера, потім натисніть «Перевірити приймання».';
+            if (!bindingReady) return 'Натисніть «Привʼязати тестовий чат» і виконайте інструкцію, яку покаже міст.';
+            if (!receiveReady) return 'Надішліть нове повідомлення у привʼязаний чат і натисніть «Перевірити приймання».';
+            if (!sendReady) return 'Приймання працює. Відправку міст увімкне після окремої перевірки.';
+            return 'Привʼязаний чат приймає й надсилає текст.';
         }
 
         function bridgeStageClass(done, waiting = false) {
@@ -3277,11 +3307,11 @@
             const sendReady = state.sendCapability === true || acc.sendCapable === true;
             const waitingForMarkers = state.waitingForEnrollment === true || state.blockReason === 'WAITING_FOR_ENROLLMENT_MARKERS';
             const stages = [
-                ['runtime', 'Runtime', transportReady, !transportReady, transportReady ? 'Heartbeat від Windows-служби є.' : 'Немає свіжого heartbeat від служби.'],
-                ['desktop', 'Viber Desktop', desktopReady, transportReady && !desktopReady, desktopReady ? 'Є свіжий scan або Desktop підтверджено.' : 'Потрібен scan локальним адаптером.'],
-                ['binding', 'Binding чату', bindingReady, waitingForMarkers || (desktopReady && !bindingReady), bindingReady ? 'Чат привʼязано до opaque identity.' : 'Потрібні PHONE/DESKTOP markers у тестовому чаті.'],
-                ['receive', 'Receive', receiveReady, bindingReady && !receiveReady, receiveReady ? 'Приймання підтверджено діагностикою.' : 'Ще немає доказу приймання у CRM.'],
-                ['send', 'Send', sendReady, receiveReady && !sendReady, sendReady ? 'Sender gate пройдений.' : 'Відправка заблокована до окремого gate.']
+                ['runtime', 'Програма-міст', transportReady, !transportReady, transportReady ? 'Працює і на звʼязку з CRM.' : 'Не виходить на звʼязок.'],
+                ['desktop', 'Viber Desktop', desktopReady, transportReady && !desktopReady, desktopReady ? 'Viber на компʼютері читається.' : 'Міст ще не прочитав Viber.'],
+                ['binding', 'Привʼязка чату', bindingReady, waitingForMarkers || (desktopReady && !bindingReady), bindingReady ? 'Чат привʼязано.' : 'Потрібні контрольні повідомлення з телефона і компʼютера.'],
+                ['receive', 'Приймання', receiveReady, bindingReady && !receiveReady, receiveReady ? 'Підтверджено.' : 'У CRM ще нічого не надійшло.'],
+                ['send', 'Відправка', sendReady, receiveReady && !sendReady, sendReady ? 'Працює.' : 'Заблокована до окремої перевірки.']
             ];
             return '<div class="omni-bridge-stages">' + stages.map(([key, title, done, waiting, hint]) =>
                 '<div class="omni-bridge-stage ' + bridgeStageClass(done, waiting) + '" data-bridge-stage="' + esc(key) + '">' +
@@ -3294,48 +3324,44 @@
         function renderBridgeStatusGrid(acc) {
             const state = bridgeDiagnostics(acc);
             const rows = [
-                ['Transport heartbeat', bridgeStateLabel(state.transportHeartbeat ?? state.serviceRunning ?? state.online, 'Є', 'Немає')],
-                ['Viber Desktop', bridgeStateLabel(state.desktopVerified ?? state.desktopAuthorized, 'Scan/авторизацію підтверджено', 'Не підтверджено', 'Потрібна перевірка')],
-                ['Останній scan', formatAccountTime(state.lastScanAt) || 'ще не підтверджено'],
+                ['Звʼязок із мостом', bridgeStateLabel(state.transportHeartbeat ?? state.serviceRunning ?? state.online, 'Є', 'Немає')],
+                ['Viber Desktop', bridgeStateLabel(state.desktopVerified ?? state.desktopAuthorized, 'Підтверджено', 'Не підтверджено', 'Потрібна перевірка')],
+                ['Останнє читання Viber', formatAccountTime(state.lastScanAt) || 'ще не підтверджено'],
                 ['Останній успішний цикл', formatAccountTime(state.lastSuccessAt || state.lastCycleSuccessAt) || 'ще немає'],
-                ['Останній ACK', formatAccountTime(state.lastAckAt) || 'ще немає'],
-                ['Binding', bridgeStateLabel(state.bindingReady, 'Чат привʼязано', (state.waitingForEnrollment ? 'Очікуємо markers' : 'Не готовий'))],
-                ['Receive health', bridgeStateLabel(state.receiveHealth ?? acc.receiveCapable, 'Здорове', 'Немає підтвердженого приймання')],
-                ['Send capability', bridgeStateLabel(state.sendCapability ?? acc.sendCapable, 'Доступне', 'Заблоковано')],
-                ['Версія Desktop', state.viberDesktopVersion || 'не передано мостом'],
+                ['Останнє підтвердження від CRM', formatAccountTime(state.lastAckAt) || 'ще немає'],
+                ['Привʼязка чату', bridgeStateLabel(state.bindingReady, 'Чат привʼязано', (state.waitingForEnrollment ? 'Чекаємо контрольні повідомлення' : 'Не готова'))],
+                ['Приймання', bridgeStateLabel(state.receiveHealth ?? acc.receiveCapable, 'Працює', 'Не підтверджено')],
+                ['Відправка', bridgeStateLabel(state.sendCapability ?? acc.sendCapable, 'Працює', 'Заблокована')],
+                ['Версія Viber', state.viberDesktopVersion || 'міст не передав'],
                 ['Причина блокування', bridgeBlockReasonLabel(state.blockReason || (acc.connected ? '' : 'CAPTURE_NOT_CONFIGURED'))]
             ];
-            return '<div class="omni-account-summary">' +
-                rows.map(([label, value]) => '<div class="omni-account-summary-item"><strong>' + esc(value) + '</strong><span>' + esc(label) + '</span></div>').join('') +
-            '</div>';
+            return '<dl class="omni-bridge-facts">' +
+                rows.map(([label, value]) => '<div><dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd></div>').join('') +
+            '</dl>';
         }
 
         function renderViberPersonalOnboarding(acc) {
             return '<div>' +
-                '<div class="omni-account-impact">Viber Personal Bridge — це окреме підключення звичайного Viber-акаунта на Windows-машині. Тут немає bot token і webhook: міст сам відкриває захищене вихідне HTTPS-зʼєднання до CRM.</div>' +
+                '<div class="omni-account-impact">Звичайний Viber підключається через програму-міст на компʼютері з Windows. Ключ бота тут не потрібен: міст сам відкриває захищене зʼєднання з CRM.</div>' +
                 renderBridgeStages(acc) +
                 '<div class="omni-connection-steps"><strong>Порядок підключення без ручних ID</strong><ol>' +
-                    '<li>Запустіть Windows-службу моста на машині з авторизованим Viber Desktop.</li>' +
-                    '<li>Натисніть «Перевірити Viber Desktop», щоб CRM прочитала heartbeat, scan і безпечну діагностику.</li>' +
-                    '<li>Натисніть «Привʼязати тестовий чат»: CRM покаже локальну інструкцію, але не проситиме технічні ідентифікатори або token.</li>' +
-                    '<li>Після markers окремо натисніть «Перевірити приймання»; відправку вмикаємо тільки після sender gate.</li>' +
+                    '<li>Запустіть програму-міст на компʼютері, де відкрито ваш Viber.</li>' +
+                    '<li>Натисніть «Перевірити Viber Desktop», щоб CRM побачила міст і Viber.</li>' +
+                    '<li>Натисніть «Привʼязати тестовий чат»: CRM покаже інструкцію; вводити технічні номери чи ключі не треба.</li>' +
+                    '<li>Після контрольних повідомлень натисніть «Перевірити приймання». Відправка вмикається після окремої перевірки.</li>' +
                 '</ol></div>' +
                 renderBridgeStatusGrid(acc) +
             '</div>';
         }
 
         function accountActionsHtml(acc, actionLabel) {
-            if (acc?.channel === 'binotel') {
-                return '<button type="button" class="omni-account-btn" data-account-action="connect" data-channel="binotel">' +
-                    (acc.connected ? 'Налаштування Binotel' : 'Налаштувати Binotel') + '</button>';
-            }
             if (acc?.channel !== 'viber_personal') {
                 return '<button type="button" class="omni-account-btn" data-account-action="connect" data-channel="' + esc(acc.channel) + '">' + actionLabel + '</button>' +
                     '<button type="button" class="omni-account-btn secondary" data-account-action="recheck" data-channel="' + esc(acc.channel) + '">Перевірити</button>' +
-                    '<button type="button" class="omni-account-btn secondary" data-account-action="test" data-channel="' + esc(acc.channel) + '">Тест</button>' +
-                    (acc.supportedActions && acc.supportedActions.includes('disconnect') ? '<button type="button" class="omni-account-btn secondary" data-account-action="disconnect" data-channel="' + esc(acc.channel) + '">Відключити</button>' : '');
+                    (acc.channel === 'telegram' && acc.connected ? '<button type="button" class="omni-account-btn secondary" data-account-action="test" data-channel="telegram" title="Надішле тестове повідомлення в чат, вказаний у налаштуваннях">Надіслати тест</button>' : '') +
+                    (acc.connected && acc.supportedActions && acc.supportedActions.includes('disconnect') ? '<button type="button" class="omni-account-btn secondary" data-account-action="disconnect" data-channel="' + esc(acc.channel) + '">Відключити</button>' : '');
             }
-            return '<button type="button" class="omni-account-btn" data-account-action="connect" data-channel="' + esc(acc.channel) + '">Onboarding</button>' +
+            return '<button type="button" class="omni-account-btn" data-account-action="connect" data-channel="' + esc(acc.channel) + '">Налаштувати міст</button>' +
                 '<button type="button" class="omni-account-btn secondary" data-account-action="recheck" data-channel="' + esc(acc.channel) + '">Перевірити Viber Desktop</button>' +
                 '<button type="button" class="omni-account-btn secondary" data-account-action="bridge-bind-chat" data-channel="' + esc(acc.channel) + '">Привʼязати тестовий чат</button>' +
                 '<button type="button" class="omni-account-btn secondary" data-account-action="bridge-receive-check" data-channel="' + esc(acc.channel) + '">Перевірити приймання</button>' +
@@ -3347,14 +3373,14 @@
             const preflight = acc?.activationPreflight;
             const checks = Array.isArray(preflight?.checks) ? preflight.checks : [];
             if (!checks.length) return '';
-            return '<div class="omni-account-preflight" aria-label="WhatsApp activation preflight">' +
-                '<div class="omni-account-preflight-title">' + esc(preflight.ready ? 'WhatsApp preflight готовий' : 'WhatsApp activation pending') + '</div>' +
+            return '<div class="omni-account-preflight" aria-label="Що є для WhatsApp">' +
+                '<div class="omni-account-preflight-title">' + esc(preflight.ready ? 'Для WhatsApp усе задано' : 'Для WhatsApp ще не все задано') + '</div>' +
                 '<div class="omni-account-preflight-grid">' +
                     checks.map(check => {
                         const present = check.status === 'present';
-                        const statusText = present ? 'present' : 'missing';
+                        const statusText = present ? 'є' : 'бракує';
                         return '<span class="omni-account-preflight-item ' + (present ? 'present' : 'missing') + '">' +
-                            esc(check.label || check.key || 'config') + ': ' + statusText +
+                            esc(check.label || check.key || 'налаштування') + ': ' + statusText +
                         '</span>';
                     }).join('') +
                 '</div>' +
@@ -3371,7 +3397,7 @@
             if (!accountsGrid) return;
             renderOmniAccountSummary();
             if (!omniAccounts.length) {
-                accountsGrid.innerHTML = '<div class="omni-account-card warning"><strong>Канали ще не завантажені</strong><div class="omni-account-hint">Натисніть «Перевірити» або перезавантажте сторінку. Без backend-статусу CRM не буде вважати канал готовим.</div></div>';
+                accountsGrid.innerHTML = '<div class="omni-account-card warning"><strong>' + (omniAccountsError ? 'Не вдалося завантажити стан каналів' : 'Завантажуємо стан каналів…') + '</strong>' + (omniAccountsError ? '<div class="omni-account-hint">' + esc(omniAccountsError) + ' Натисніть «Оновити список».</div>' : '') + '</div>';
                 renderOmniAccountsAlarm();
                 renderOmniHealthWorkspace();
                 return;
@@ -3380,15 +3406,13 @@
             accountsGrid.innerHTML = omniAccounts.map(acc => {
                 const tone = omniAccountTone(acc);
                 const actionLabel = acc.channel === 'telegram'
-                    ? (acc.connected ? 'Перепривʼязати inbox' : 'Підключити inbox')
-                    : (acc.connected ? 'Керувати' : 'Підключити');
+                    ? (acc.connected ? 'Змінити бота' : 'Підключити')
+                    : (acc.connected ? 'Налаштувати' : 'Підключити');
                 const highlighted = accountPanelChannel && accountPanelChannel === acc.channel ? ' is-highlighted' : '';
                 const changed = formatAccountTime(acc.lastChangedAt);
-                const checked = formatAccountTime(acc.lastCheckedAt);
                 const tested = formatAccountTime(acc.lastTestAt);
                 const purposeNote = accountPurposeNote(acc);
                 const audit = [
-                    checked ? 'перевірено ' + checked : null,
                     changed ? 'змінено ' + changed : null,
                     acc.changedBy ? 'ким: ' + acc.changedBy : null,
                     tested ? 'тест ' + tested : null
@@ -3398,13 +3422,14 @@
                         '<strong class="omni-account-card-title">' + renderChannelMark(acc.channel, acc.provider) + '<span>' + esc(accountDisplayLabel(acc)) + '</span></strong>' +
                         '<span class="omni-account-status ' + tone + '">' + esc(omniAccountStatusLabel(acc)) + '</span>' +
                     '</div>' +
-                    '<div class="omni-account-meta">' + esc(acc.accountName || acc.maskedIdentifier || 'Акаунт не підключений') + (acc.maskedIdentifier ? ' · ' + esc(acc.maskedIdentifier) : '') + '</div>' +
+                    '<div class="omni-account-meta">' + esc(acc.accountName || acc.maskedIdentifier || 'Акаунт не підключений') + (acc.maskedIdentifier && acc.accountName && acc.accountName !== acc.maskedIdentifier ? ' · ' + esc(acc.maskedIdentifier) : '') + '</div>' +
                     accountCapabilityHtml(acc) +
+                    accountProblemsHtml(acc) +
+                    '<div class="omni-account-next"><strong>Що зробити</strong> ' + esc(accountNextActionText(acc)) + '</div>' +
                     (acc.channel === 'viber_personal' ? renderBridgeStatusGrid(acc) : '') +
                     accountActivationPreflightHtml(acc) +
                     (purposeNote ? '<div class="omni-account-purpose' + (acc.channel === 'telegram' && !acc.connected ? ' warning' : '') + '">' + esc(purposeNote) + '</div>' : '') +
-                    '<div class="omni-account-impact">' + esc(accountImpactText(acc)) + '</div>' +
-                    '<div class="omni-account-hint">' + esc(accountNextActionText(acc)) + '</div>' +
+                    (accountImpactText(acc) ? '<div class="omni-account-impact">' + esc(accountImpactText(acc)) + '</div>' : '') +
                     (audit ? '<div class="omni-account-hint">' + esc(audit) + '</div>' : '') +
                     '<div class="omni-account-hint">' + esc(accountDiagnosticsText(acc)) + '</div>' +
                     '<div class="omni-account-actions">' +
@@ -3418,9 +3443,19 @@
         }
 
         function accountNeedsAttention(account) {
-            const required = account.requiredDirections || { send: true, receive: account.channel !== 'sms' };
+            const required = accountRequiredDirections(account);
             return (required.send && account.sendCapable === false) || (required.receive && account.receiveCapable === false)
                 || account.diagnostics?.stale === true || account.diagnostics?.activeProcessingError === true;
+        }
+
+        function accountCounts() {
+            const working = omniAccounts.filter(a => omniAccountTone(a) === 'healthy').length;
+            const disconnected = omniAccounts.filter(a => !a.connected).length;
+            return { ready: working, limited: omniAccounts.length - working - disconnected, disconnected };
+        }
+
+        function accountEventErrorLabel(code) {
+            return { processing_failed: 'помилка обробки в CRM', invalid_signature: 'підпис події не збігся з ключем', unsupported_event: 'непідтримуваний тип події' }[code] || 'причину не записано';
         }
 
         function accountDiagnosticsText(account) {
@@ -3428,11 +3463,10 @@
             if (!d) return '';
             return 'Перевірено: ' + (account.lastCheckedAt ? formatAccountTime(account.lastCheckedAt) : 'ще не перевірено') +
                 (d.stale ? ' · дані застарілі' : '') +
-                ' · Останній прийом: ' + (d.lastInboundAt ? formatAccountTime(d.lastInboundAt) : 'ще немає') +
+                ' · Останнє вхідне: ' + (d.lastInboundAt ? formatAccountTime(d.lastInboundAt) : 'ще немає') +
                 (d.pendingUpdates != null ? ' · У черзі: ' + Number(d.pendingUpdates) : '') +
                 (d.providerError && d.lastProviderErrorAt ? ' · Остання помилка провайдера: ' + d.providerError + ' · ' + formatAccountTime(d.lastProviderErrorAt) : '') +
-                ' · Помилок подій: ' + Number(d.failedEvents || 0) +
-                (d.activeProcessingError ? ' · Помилка: ' + ({ processing_failed: 'обробка webhook', invalid_signature: 'підпис webhook', unsupported_event: 'непідтримувана подія' }[d.lastErrorCode] || 'перевірте канал') : '');
+                (Number(d.failedEvents || 0) ? ' · Помилок подій: ' + Number(d.failedEvents) + (d.lastErrorCode ? ' (остання — ' + accountEventErrorLabel(d.lastErrorCode) + ')' : '') : '');
         }
 
         function renderOmniAccountsAlarm() {
@@ -3440,15 +3474,13 @@
             const detailsOpen = accountsAlarm.querySelector('.omni-channel-status-details')?.open === true;
             const focusedAction = accountsAlarm.contains(document.activeElement)
                 ? document.activeElement.tagName.toLowerCase() : null;
-            const ready = omniAccounts.filter(a => a.connected && !accountNeedsAttention(a)).length;
-            const limited = omniAccounts.filter(a => a.connected && accountNeedsAttention(a)).length;
-            const disconnected = omniAccounts.filter(a => !a.connected).length;
+            const { ready, limited, disconnected } = accountCounts();
             const tone = !omniAccounts.length ? 'danger' : limited ? 'warning' : 'healthy';
             accountsAlarm.classList.toggle('is-warning', tone === 'warning');
             accountsAlarm.classList.toggle('is-danger', tone === 'danger');
             const detailRows = omniAccounts
-                .filter(a => !a.connected || accountNeedsAttention(a))
-                .map(a => '<li>' + renderChannelMark(a.channel, a.provider) + '<strong>' + esc(accountDisplayLabel(a)) + '</strong>: ' + esc(accountImpactText(a) || omniAccountStatusLabel(a)) + '</li>')
+                .filter(a => omniAccountTone(a) !== 'healthy')
+                .map(a => '<li>' + renderChannelMark(a.channel, a.provider) + '<strong>' + esc(accountDisplayLabel(a)) + '</strong>: ' + esc(omniAccountStatusLabel(a)) + '</li>')
                 .join('');
             const actionMode = omniMode === 'inbox' ? 'channels' : 'inbox';
             const actionLabel = omniMode === 'inbox' ? 'Керувати' : '← До розмов';
@@ -3456,7 +3488,7 @@
             accountsAlarm.classList.remove('hidden');
             accountsAlarm.innerHTML =
                 '<details class="omni-channel-status-details"><summary aria-label="Стан каналів: ' + label + '"><span class="omni-channel-status-dot ' + tone + '" aria-hidden="true"></span>' + label + '</summary>' +
-                '<div class="omni-channel-popover"><strong>' + (!omniAccounts.length ? 'Стан каналів не завантажено' : ready + ' готові · ' + limited + ' потребують уваги · ' + disconnected + ' не підключені') + '</strong>' +
+                '<div class="omni-channel-popover"><strong>' + (!omniAccounts.length ? 'Стан каналів не завантажено' + (omniAccountsError ? ': ' + esc(omniAccountsError) : '') : ready + ' працюють · ' + limited + ' потребують уваги · ' + disconnected + ' не підключені') + '</strong>' +
                 (detailRows ? '<ul>' + detailRows + '</ul>' : '') +
                 '<button type="button" data-omni-mode="' + actionMode + '">' + actionLabel + '</button></div></details>';
             const details = accountsAlarm.querySelector('.omni-channel-status-details');
@@ -3467,18 +3499,16 @@
         function renderOmniHealthWorkspace() {
             if (!healthContent) return;
             if (!omniAccounts.length) {
-                healthContent.innerHTML = '<div class="omni-state-card"><strong>Стан ще не завантажений</strong><span>Натисніть «Оновити», щоб отримати актуальний зріз каналів.</span></div>';
+                healthContent.innerHTML = '<div class="omni-state-card"><strong>' + (omniAccountsError ? 'Не вдалося завантажити стан' : 'Стан ще не завантажений') + '</strong><span>' + esc(omniAccountsError) + ' Натисніть «Оновити».</span></div>';
                 return;
             }
-            const ready = omniAccounts.filter(a => a.connected && !accountNeedsAttention(a)).length;
-            const limited = omniAccounts.filter(a => a.connected && accountNeedsAttention(a)).length;
-            const broken = omniAccounts.filter(a => !a.connected).length;
+            const { ready, limited, disconnected: broken } = accountCounts();
             const rows = omniAccounts.map(acc => {
                 const tone = omniAccountTone(acc);
                 const label = omniAccountStatusLabel(acc);
-                const message = accountNextActionText(acc) || accountImpactText(acc);
-                const action = acc.channel === 'binotel' ? 'connect' : (acc.connected ? 'recheck' : 'connect');
-                const actionLabel = acc.channel === 'binotel' ? 'Налаштувати' : (acc.connected ? 'Перевірити' : 'Підключити');
+                const message = accountNextActionText(acc);
+                const action = acc.connected ? 'recheck' : 'connect';
+                const actionLabel = acc.connected ? 'Перевірити' : 'Підключити';
                 return '<div class="omni-health-row">' +
                     '<div class="omni-health-channel">' + renderChannelMark(acc.channel, acc.provider) + '<span>' + esc(accountDisplayLabel(acc)) + '</span></div>' +
                     '<span class="omni-account-status ' + tone + '">' + esc(label) + '</span>' +
@@ -3488,9 +3518,9 @@
             }).join('');
             healthContent.innerHTML =
                 '<div class="omni-health-hero">' +
-                    '<div class="omni-health-kpi success"><strong>' + ready + '</strong><span>готові</span></div>' +
-                    '<div class="omni-health-kpi warning"><strong>' + limited + '</strong><span>обмежені</span></div>' +
-                    '<div class="omni-health-kpi danger"><strong>' + broken + '</strong><span>потребують підключення</span></div>' +
+                    '<div class="omni-health-kpi success"><strong>' + ready + '</strong><span>працюють</span></div>' +
+                    '<div class="omni-health-kpi warning"><strong>' + limited + '</strong><span>потребують уваги</span></div>' +
+                    '<div class="omni-health-kpi danger"><strong>' + broken + '</strong><span>не підключені</span></div>' +
                 '</div>' +
                 '<div class="omni-health-list">' + rows + '</div>';
         }
@@ -3499,7 +3529,7 @@
             const acc = omniAccountForChannel(channel);
             const label = acc?.label || CHANNEL_NAMES[channel] || channel || 'Канал';
             if (!acc) return label + ' недоступний для відправки з CRM. Відкрийте режим «Канали» і перевірте підключення.';
-            if (!acc.connected) return label + ' не підключений. Відкрийте режим «Канали» і завершіть setup. ' + (acc.nextActionHint || '');
+            if (!acc.connected) return label + ' не підключений. Відкрийте режим «Канали» і завершіть налаштування. ' + (acc.nextActionHint || '');
             if (acc.sendCapable === false) return label + ' не може відправляти з CRM зараз. ' + (acc.nextActionHint || 'Перевірте канал у режимі «Канали».');
             return label + ' тимчасово недоступний для відправки з CRM.';
         }
@@ -3558,11 +3588,11 @@
             const options = providerOptionsForAccount(acc);
             if (acc?.channel !== 'sms' || !options.length) return '';
             return '<div class="omni-provider-selector omni-connection-field">' +
-                '<label for="conn_sms_provider">SMS provider<span>обовʼязково</span></label>' +
+                '<label for="conn_sms_provider">SMS-сервіс<span>обовʼязково</span></label>' +
                 '<select id="conn_sms_provider" name="provider" data-provider-selector="sms">' +
                     options.map(option => '<option value="' + esc(option.value) + '"' + (option.value === selectedProvider ? ' selected' : '') + '>' + esc(option.label) + '</option>').join('') +
                 '</select>' +
-                '<small>Оберіть SMS-шлюз. Поля, підказки і перевірка нижче змінюються під обраного провайдера.</small>' +
+                '<small>Оберіть сервіс, з яким у вас договір. Поля нижче зміняться під нього.</small>' +
             '</div>';
         }
 
@@ -3624,17 +3654,17 @@
             const title = acc.channel === 'viber_personal'
                 ? 'Viber Personal Bridge'
                 : acc.channel === 'telegram'
-                ? (acc.connected ? 'Перепривʼязати Telegram inbox' : 'Підключити Telegram inbox')
-                : ((acc.connected ? 'Керувати ' : 'Підключити ') + (acc.label || acc.channel));
+                ? (acc.connected ? 'Змінити бота Telegram' : 'Підключити Telegram')
+                : ((acc.connected ? 'Налаштувати ' : 'Підключити ') + (acc.label || acc.channel));
             setConnectionTitle(acc.channel, title, provider);
             connectionSubtitle.textContent = acc.channel === 'viber_personal'
-                ? 'Звичайний Viber-акаунт підключається через локальний Windows-міст. У цій формі немає bot token і webhook.'
+                ? 'Звичайний Viber підключається через програму-міст на компʼютері з Windows. Ключів вводити не треба.'
                 : acc.channel === 'telegram'
-                ? 'Це окремий inbox binding для робочих діалогів OmniClaw. Бот звітів тут не використовується і не блокує повторне підключення.'
+                ? 'Бот для розмов із клієнтами. Бот звітів налаштовується окремо.'
                 : acc.channel === 'binotel'
-                ? 'Збереження перевіряє поля та зберігає конфігурацію. Доступ до журналу дзвінків буде перевірено після окремого підключення офіційного Binotel API.'
+                ? 'CRM збереже ключі й одразу перевірить їх у Binotel. Дзвінків ця перевірка не робить.'
                 : (acc.businessImpact || 'Заповніть дані провайдера і запустіть перевірку.');
-            connectionSubmit.textContent = acc.channel === 'binotel' ? 'Зберегти налаштування' : 'Зберегти і перевірити';
+            connectionSubmit.textContent = 'Зберегти і перевірити';
             connectionSubmit.className = 'primary';
             connectionSubmit.hidden = acc.channel === 'viber_personal';
             renderConnectModalBody(acc, provider);
@@ -3650,18 +3680,18 @@
             if (!acc || !connectionModal) return;
             connectionModalState = { mode: 'disconnect', channel: acc.channel };
             const title = acc.channel === 'telegram'
-                ? 'Відвʼязати Telegram inbox'
+                ? 'Відключити Telegram'
                 : 'Відключити ' + (acc.label || acc.channel);
             setConnectionTitle(acc.channel, title, acc.provider);
             connectionSubtitle.textContent = acc.channel === 'telegram'
-                ? 'Відвʼязка скине тільки inbox Telegram. Бот звітів / alerts залишиться окремо підключеним, якщо він налаштований.'
+                ? 'Відключиться тільки бот для клієнтів. Бот звітів працюватиме далі.'
                 : 'Потрібне підтвердження, бо це впливає на роботу менеджерів.';
             connectionSubmit.textContent = 'Відключити канал';
             connectionSubmit.className = 'danger';
             connectionSubmit.hidden = false;
             const disconnectCopy = acc.channel === 'telegram'
-                ? 'Telegram inbox: відправка і прийом робочих діалогів у OmniClaw буде зупинена. Report Bot не видаляється і не скидається. Після відвʼязки кнопка «Підключити inbox» буде доступна одразу.'
-                : (acc.label || acc.channel) + ': відправка з CRM буде зупинена. Якщо канал приймає webhook, нові події можуть перестати коректно оброблятись. Після відключення кнопка «Підключити» залишиться доступною на цій картці.';
+                ? 'Telegram: CRM перестане приймати й надсилати повідомлення клієнтам. Ключі з Railway теж не діятимуть, доки не натиснути «Підключити» на цій картці.'
+                : (acc.label || acc.channel) + ': CRM перестане приймати й надсилати повідомлення. Ключі з Railway теж не діятимуть, доки не натиснути «Підключити» на цій картці.';
             connectionBody.innerHTML =
                 '<div class="omni-connection-warning"><strong>Наслідки відключення</strong><br>' +
                 esc(disconnectCopy) +
@@ -3715,14 +3745,16 @@
                 setConnectionResult(res.error || 'Не вдалося виконати дію. Перевірте поля і спробуйте ще раз.', false);
                 return;
             }
-            setConnectionResult(res.message || 'Готово. Стан каналу оновлено.', true);
+            const settled = mode === 'disconnect' || !res.account || omniAccountTone(res.account) === 'healthy';
+            setConnectionResult([res.message || 'Готово. Стан каналу оновлено.', settled ? '' : 'Збережено, але канал ще не готовий: ' + omniAccountStatusLabel(res.account).toLowerCase() + '. ' + accountNextActionText(res.account)].filter(Boolean).join(' '), settled);
             if (res.account) {
                 omniAccounts = omniAccounts.map(acc => acc.channel === res.account.channel ? res.account : acc);
                 renderOmniAccounts();
                 updateSendControls(currentConversation());
             }
             if (typeof loadAlertBell === 'function') loadAlertBell();
-            setTimeout(() => { if (actionState === connectionModalState) closeConnectionModal(); }, 900);
+            // An unfinished channel keeps the window open so the reason stays readable.
+            if (settled) setTimeout(() => { if (actionState === connectionModalState) closeConnectionModal(); }, 900);
         }
 
         async function runAccountAction(channel, action, button) {
@@ -3736,8 +3768,8 @@
                 return;
             }
             const bridgeCheckLabels = {
-                'bridge-receive-check': 'Перевіряємо приймання Viber Personal Bridge…',
-                'bridge-send-check': 'Перевіряємо відправку Viber Personal Bridge…'
+                'bridge-receive-check': 'Перевіряємо приймання Viber…',
+                'bridge-send-check': 'Перевіряємо відправку Viber…'
             };
             if (!['recheck', 'test', 'bridge-receive-check', 'bridge-send-check'].includes(action)) return;
             const epoch = workspaceEpoch;
@@ -5075,7 +5107,7 @@
             if (leadAssistantDrawer) leadAssistantDrawer.hidden = false;
             if (leadAssistantBackdrop) leadAssistantBackdrop.hidden = false;
             const conv = currentConversation();
-            if (leadAssistantSubtitle) leadAssistantSubtitle.textContent = conv ? conversationDisplayName(conv) : 'OmniClaw';
+            if (leadAssistantSubtitle) leadAssistantSubtitle.textContent = conv ? conversationDisplayName(conv) : 'Комунікації';
             renderLeadAssistant();
             const firstDraftInput = $('omniLeadDraftClientName');
             (firstDraftInput || leadAssistantDrawer?.querySelector('button'))?.focus();

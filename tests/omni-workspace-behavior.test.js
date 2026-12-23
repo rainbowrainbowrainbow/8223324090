@@ -1006,3 +1006,33 @@ test('a real manual name stays literal and profile text is escaped in the list',
   assert.equal(h.document.querySelector('.omni-conv-name img'), null);
   assert.equal(h.document.getElementById('omniChatName').textContent, name);
 });
+
+test('the connection window names the real state and what each channel lacks', async t => {
+    const h = harness(t);
+    const base = { sendCapable: true, receiveCapable: true, missingFields: [], lastCheckedAt: new Date().toISOString(), requiredDirections: { send: true, receive: true } };
+    h.app.setApi(async path => path === '/accounts' ? { success: true, accounts: [
+        { ...base, channel: 'telegram', label: 'Telegram', connected: true, status: 'connected', statusLabel: 'Підключено' },
+        { ...base, channel: 'facebook', label: 'Facebook', connected: true, receiveCapable: false, status: 'webhook_missing', statusLabel: 'Прийом не налаштовано', warning: 'Сторінку не підписано на застосунок.' },
+        { ...base, channel: 'viber', label: 'Viber Bot API', connected: false, status: 'disconnected', statusLabel: 'Не підключено', disabledByUser: true,
+            missingFields: [{ name: 'token', label: 'Токен бота', env: 'VIBER_TOKEN', blocks: 'channel' }] },
+        { ...base, channel: 'binotel', label: 'Binotel', connected: true, sendCapable: false, status: 'history_only', statusLabel: 'Журнал дзвінків', requiredDirections: { send: false, receive: true } }
+    ] } : { success: true });
+    await h.app.loadOmniAccounts();
+    const grid = h.window.document.getElementById('omniAccountsGrid');
+    const card = channel => grid.querySelector('[data-account-action][data-channel="' + channel + '"]').closest('.omni-account-card');
+    assert.match(card('telegram').querySelector('.omni-account-status').textContent, /^Підключено$/);
+    assert.match(card('binotel').querySelector('.omni-account-status').textContent, /^Підключено$/);
+    assert.match(card('facebook').querySelector('.omni-account-status').textContent, /Прийом не налаштовано/);
+    assert.match(card('facebook').textContent, /Сторінку не підписано на застосунок/);
+    assert.match(card('viber').querySelector('.omni-account-status').textContent, /Не підключено/);
+    assert.equal(card('viber').querySelector('.omni-account-problems code').textContent, 'VIBER_TOKEN');
+    assert.match(card('viber').textContent, /ключі з Railway не діють/);
+    assert.equal(grid.querySelectorAll('[data-account-action="test"]').length, 1);
+});
+
+test('a failed connection list shows the server reason instead of an empty state', async t => {
+    const h = harness(t);
+    h.app.setApi(async path => path === '/accounts' ? { success: false, error: 'База тимчасово недоступна.' } : { success: true });
+    await h.app.loadOmniAccounts();
+    assert.match(h.window.document.getElementById('omniAccountsGrid').textContent, /Не вдалося завантажити стан каналів.*База тимчасово недоступна/);
+});

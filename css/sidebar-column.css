@@ -1208,7 +1208,8 @@ body.dark-mode .sidebar-nav .sbn-pop {
 
 @media (max-width: 768px) {
     /* Keyboard focus and in-page links must not land under the bottom panel. */
-    html:has(body.has-crm-tabbar) {
+    /* The schedule centres your own row on open; extra padding pushes it past the point where its tabs fold away. */
+    html:has(body.has-crm-tabbar:not(.staff-schedule-compact)) {
         scroll-padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
     }
 

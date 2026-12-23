@@ -101,7 +101,10 @@ const { isParkScheduleTask, loadParkScheduleTaskProgress, assertParkScheduleTask
 const { completionEventKey, listControlCompletions, markControlCompletionsRead } = require('../services/taskControlCompletionInbox');
 const { TASK_SUBSTITUTION_SELECT } = require('../services/taskSubstitutionReadModel');
 const { buildTaskOverview } = require('../services/taskOverviewProjection');
-const { buildTaskTeamControlProjection } = require('../services/taskTeamControlProjection');
+const {
+    buildTaskTeamControlProjection,
+    compactTaskTeamControlProjection
+} = require('../services/taskTeamControlProjection');
 const { loadTaskOwnerCapacity, normalizeTaskPlanningRange } = require('../services/taskTeamCapacityReadModel');
 const { savedViewsPatchFromBody, taskSavedViewsFromPreferences } = require('../services/taskSavedViews');
 const {
@@ -1931,7 +1934,7 @@ router.get('/team-control', async (req, res) => {
         });
         res.json({
             success: true,
-            ...projection,
+            ...compactTaskTeamControlProjection(projection),
             meta: {
                 ...projection.meta,
                 paginationIndependent: true,

@@ -2766,7 +2766,7 @@ function renderOperationsCenter(data) {
             <div class="center-ops-head-actions">
                 <a href="/staff" class="center-ops-link">Графік</a>
                 <a href="${window.CrmTaskEntry?.href?.('/tasks?source=center-ops') || '/tasks?source=center-ops'}" class="center-ops-link">Інцидент</a>
-                <a href="/reports" class="center-ops-link">Звіти</a>
+                <a href="/reports" class="center-ops-link">Фінзвіти команди</a>
                 <button type="button" class="center-ops-link center-ops-link--button" onclick="loadOperationsCenter({ force: true })">Оновити</button>
             </div>
         </div>

@@ -64,6 +64,7 @@ const authHarnessSource = [
     extractFunction(AUTH_CODE, 'isAuthBootstrapSessionCurrent'),
     extractFunction(AUTH_CODE, 'authBootstrapSessionChangedError'),
     extractFunction(AUTH_CODE, 'clearAuthSessionBootstrapError'),
+    'function recordRedirectDiagnostic() {}',
     extractFunction(AUTH_CODE, 'checkSession'),
     extractFunction(AUTH_CODE, 'checkSessionAttempt'),
     extractFunction(AUTH_CODE, 'clearPrivateClientCaches')
@@ -106,6 +107,7 @@ function htmlHarness() {
             return window.__testOnline ? { id: 17, username: 'qa.operator' } : null;
         }
         async function hydrateBusinessOperatingProfile() {}
+        function applyAuthReturnRouteAfterLogin() { return false; }
         async function hydrateActionPermissions() {
             return { capabilityCatalog: { pageRoles: {}, actionRoles: {} }, capabilities: {} };
         }
@@ -331,7 +333,13 @@ async function run() {
             const registration = await navigator.serviceWorker.getRegistration();
             await registration.update();
             const changed = await controllerChanged;
-            const cacheNames = await caches.keys();
+            // controllerchange fires when activation starts; old caches are deleted during it.
+            let cacheNames = await caches.keys();
+            const cleanupDeadline = Date.now() + 5000;
+            while (cacheNames.includes(oldRuntimeCache) && Date.now() < cleanupDeadline) {
+                await new Promise(resolve => setTimeout(resolve, 50));
+                cacheNames = await caches.keys();
+            }
             return {
                 beforeController,
                 afterController: navigator.serviceWorker.controller?.scriptURL || null,

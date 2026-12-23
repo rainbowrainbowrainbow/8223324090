@@ -49,7 +49,7 @@
 
     function switchGroup(group) { return group === 'chat' ? 'chat' : 'other'; }
     function canOpenChatSettings() {
-        if (global.CrmChatApp && global.CrmChatApp.active) return false;
+        if (global.CrmChatApp && global.CrmChatApp.active && !global.CrmChatApp.crmMode) return false;
         try { return typeof global.canAccessPage === 'function' && !!global.canAccessPage('/chat-settings'); } catch (err) { return false; }
     }
 

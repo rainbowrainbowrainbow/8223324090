@@ -254,30 +254,6 @@
   white-space: var(--eg-sidebar-brand-sub-wrap, nowrap) !important;
 }
 
-@media (min-width: 769px) {
-  body[data-timeline-context="event_genix"] .sidebar-nav:not(.collapsed) .sidebar-brand {
-    --eg-sidebar-brand-control-width: auto;
-  }
-}
-
-body[data-timeline-context="event_genix"] .sidebar-nav:not(.collapsed) .sidebar-brand .em-logo-title {
-  --eg-sidebar-brand-title-size: 0.875rem;
-  --eg-sidebar-brand-title-line: 1.15;
-  --eg-sidebar-brand-title-wrap: normal;
-  overflow-wrap: anywhere;
-  text-wrap: balance;
-}
-
-body[data-timeline-context="event_genix"] .sidebar-nav:not(.collapsed) .sidebar-brand .em-logo-sub {
-  --eg-sidebar-brand-sub-color: var(--sb-enterprise-muted);
-  --eg-sidebar-brand-sub-size: 0.75rem;
-  --eg-sidebar-brand-sub-weight: 600;
-  --eg-sidebar-brand-sub-line: 1.25;
-  --eg-sidebar-brand-sub-spacing: normal;
-  --eg-sidebar-brand-sub-case: none;
-  --eg-sidebar-brand-sub-wrap: normal;
-}
-
 .sidebar-nav:not(.collapsed) .sidebar-collapse-btn {
   width: 34px !important;
   height: 34px !important;

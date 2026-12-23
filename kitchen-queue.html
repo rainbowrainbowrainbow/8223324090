@@ -7,17 +7,23 @@
     <script>
         (function(){try{var s=localStorage.getItem('pzp_dark_mode');var d=s!=='false';document.documentElement.setAttribute('data-theme',d?'dark':'light');document.documentElement.style.colorScheme=d?'dark':'light';}catch(e){}})();
     </script>
-    <link rel="stylesheet" href="/css/base.css?v=0.86.35">
-    <link rel="stylesheet" href="/css/dark-mode.css?v=0.86.35">
-    <link rel="stylesheet" href="/css/responsive.css?v=0.86.35">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/base.css?v=0.86.37">
+    <link rel="stylesheet" href="/css/layout.css?v=0.86.37">
+    <link rel="stylesheet" href="/css/sidebar-aurora.css?v=0.86.37">
+    <link rel="stylesheet" href="/css/pages-shell.css?v=0.86.37">
+    <link rel="stylesheet" href="/css/modals.css?v=0.86.37">
+    <link rel="stylesheet" href="/css/dark-mode.css?v=0.86.37">
+    <link rel="stylesheet" href="/css/responsive.css?v=0.86.37">
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
     <style>
-        .queue-shell { width: min(100% - 32px, 740px); margin: 28px auto; }
+        .queue-shell { width: min(100% - 32px, 740px); margin: 0 auto; }
         .queue-header { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-block: 20px; }
         .queue-header h1 { margin: 0; }
-        .queue-back { color: var(--primary); }
         .queue-controls, .queue-edit { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
         .queue-controls label, .queue-edit label { display: grid; gap: 4px; }
         .queue-shell input, .queue-shell button {
@@ -34,25 +40,62 @@
         .queue-items { grid-column: 2; padding-inline-start: 18px; margin-block: 0; }
         .queue-edit { grid-column: 2; }
     </style>
-    <script src="/js/config.js?v=0.86.35" defer></script>
-    <script src="/js/api.js?v=0.86.35" defer></script>
-    <script src="/js/auth.js?v=0.86.35" defer></script>
-    <script src="/js/push-client.js?v=0.86.35" defer></script>
-    <script src="/js/kitchen-queue.js?v=0.86.35" defer></script>
     <link rel="manifest" href="/manifest.json">
 </head>
-<body>
-    <main id="main-content" class="queue-shell">
-        <a class="queue-back" href="/dashboard">← Головна</a>
-        <header class="queue-header">
-            <h1>Черга видачі</h1>
-            <div class="queue-controls">
-                <label>Дата <input id="queueDate" type="date" required></label>
-                <button id="queueRefresh" type="button">Оновити</button>
+<body data-page-group="mgmt">
+    <div id="mainApp" class="main-app hidden">
+        <aside class="sidebar-nav" id="sidebarNav">
+            <div class="sidebar-header" id="sidebarHeader">
+                <div class="sidebar-brand">
+                    <img src="/images/brand/event-genix-mark.svg" alt="" class="logo-img-small" width="36" height="36">
+                    <div class="em-logo">
+                        <span class="em-logo-title">Event Genix</span>
+                        <span class="em-logo-sub">AI First CRM</span>
+                    </div>
+                </div>
+            </div>
+            <nav class="sidebar-links" id="sidebarLinks" aria-label="Головне меню"></nav>
+        </aside>
+        <div class="sidebar-overlay hidden" id="sidebarOverlay"></div>
+
+        <header class="header">
+            <div class="header-content">
+                <button type="button" class="sidebar-toggle" id="sidebarToggle" title="Меню" aria-label="Відкрити/закрити меню">☰</button>
+                <div class="user-panel">
+                    <span id="currentUser" class="user-name"></span>
+                    <button type="button" id="logoutBtn" class="btn-logout">Вийти</button>
+                </div>
             </div>
         </header>
-        <p id="queueStatus" role="status">Завантаження черги…</p>
-        <ul id="queueList" class="queue-list" aria-label="Заплановані видачі"></ul>
-    </main>
+
+        <div class="page-container">
+            <main id="main-content" class="queue-shell">
+                <header class="queue-header">
+                    <h1>Черга видачі</h1>
+                    <div class="queue-controls">
+                        <label>Дата <input id="queueDate" type="date" required></label>
+                        <button id="queueRefresh" type="button">Оновити</button>
+                    </div>
+                </header>
+                <p id="queueStatus" role="status">Завантаження черги…</p>
+                <ul id="queueList" class="queue-list" aria-label="Заплановані видачі"></ul>
+            </main>
+        </div>
+    </div>
+
+    <div id="notification" class="notification hidden">
+        <span id="notificationText"></span>
+    </div>
+
+    <script src="/js/ui.js?v=0.86.37"></script>
+    <script src="/js/config.js?v=0.86.37"></script>
+    <script src="/js/notification.js?v=0.86.37"></script>
+    <script src="/js/api.js?v=0.86.37"></script>
+    <script src="/js/auth.js?v=0.86.37"></script>
+    <script src="/js/push-client.js?v=0.86.37" defer></script>
+    <script src="/js/components/sidebar.js?v=0.86.37"></script>
+    <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
+    <script src="/js/kitchen-queue.js?v=0.86.37"></script>
+    <script src="/js/alerts.js?v=0.86.37"></script>
 </body>
 </html>

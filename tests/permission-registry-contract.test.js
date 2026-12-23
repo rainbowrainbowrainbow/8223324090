@@ -163,11 +163,11 @@ test('sidebar links are fully represented by page permission entries', () => {
     assert.ok(start >= 0 && end > start, 'unable to locate NAV_ITEMS block');
     const navBlock = source.slice(start, end);
     const navHrefs = Array.from(navBlock.matchAll(/href:\s*'([^']+)'/g), match => match[1]);
-    assert.equal(navHrefs.length, 50, 'sidebar link count drift');
+    assert.equal(navHrefs.length, 48, 'sidebar link count drift');
     assert.equal(navHrefs.filter(href => href === '/chat').length, 1, 'team chat must have exactly one sidebar entry');
     assert.deepEqual(registry.PAGE_PERMISSION_BY_KEY['/chat'].sidebarLinks, ['/chat']);
     assert.equal(navHrefs.includes('/copilot'), false);
-    assert.equal(navHrefs[navHrefs.indexOf('/omni') + 1], '/omni?telView=all', 'Telephony must remain next to Communications');
+    assert.equal(navHrefs.includes('/omni?telView=all'), false, 'Telephony lives inside Communications, not in the sidebar');
     assert.equal(navHrefs.includes('/designer'), false, 'Style Guide must stay out of the default sidebar navigation');
     assert.ok(registry.PAGE_PERMISSION_BY_KEY['/designer'], 'Style Guide route must keep a page permission entry');
     assert.equal(registry.PAGE_PERMISSION_BY_KEY['/designer'].canonicalPath, '/designer');
@@ -181,8 +181,13 @@ test('sidebar links are fully represented by page permission entries', () => {
         assert.ok(entry.sidebarLinks.includes(href), `sidebar href ${href}: missing from ${pageKey}.sidebarLinks`);
     }
 
+    // Pages the owner took out of the menu; their addresses and permissions stay in the registry.
+    const retiredMenuLinks = new Set(['/omni?telView=all', '/programs#animation']);
+    retiredMenuLinks.forEach(href => assert.equal(navHrefs.includes(href), false, `${href} must stay out of the menu`));
+
     for (const entry of registry.PAGE_PERMISSIONS) {
         entry.sidebarLinks.forEach(href => {
+            if (retiredMenuLinks.has(href)) return;
             assert.ok(navHrefs.includes(href), `${entry.key}: declared sidebar link ${href} is not in NAV_ITEMS`);
         });
     }

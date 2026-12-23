@@ -1,5 +1,7 @@
 # Binotel telephony local handoff
 
+> Superseded on 2026-12-23: see the first section of `STATUS.md`. The "Not implemented" list below is historical.
+
 ## 2026-09-21 page-delivery update
 
 The local candidate now contains the owner-facing CRM page delivery: Sales navigation opens `/omni?telView=all` immediately after Communications, and the pre-activation state routes to the existing Binotel settings form. A saved configuration is intentionally shown as API-unverified, not connected. The unreferenced duplicate telephony controller was removed.

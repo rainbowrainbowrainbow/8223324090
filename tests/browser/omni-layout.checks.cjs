@@ -724,9 +724,20 @@ async function testTelephony(page, artifacts) {
   await page.getByText('Тестовий клієнт', { exact: true }).waitFor();
   assert.equal(await page.locator('#omniContainer').getAttribute('data-omni-mode'), 'telephony');
   assert.equal(await page.locator('.omni-telephony-customer-link').getAttribute('href'), '/customers?open=42&businessContext=event_genix');
-  assert.ok(await page.locator('button[title*="server-side recording"]').isDisabled());
-  assert.ok(await page.getByRole('tab', { name: 'Просто зараз', exact: true }).isDisabled());
-  assert.ok(await page.getByRole('tab', { name: 'Моніторинг черг', exact: true }).isDisabled());
+  const recordingButton = page.getByRole('button', { name: 'Отримати запис', exact: true });
+  await recordingButton.click();
+  await page.getByText('Тестова помилка запису', { exact: true }).waitFor();
+  assert.ok(await recordingButton.isEnabled(), 'a failed recording request cannot be repeated');
+  await recordingButton.click();
+  const recordingLink = page.getByRole('link', { name: 'Відкрити запис', exact: true });
+  await recordingLink.waitFor();
+  assert.equal(await recordingLink.getAttribute('href'), 'https://recordings.example/fixture-record-1.mp3');
+  assert.match(await recordingLink.getAttribute('rel'), /noopener/);
+  await page.getByRole('tab', { name: 'Просто зараз', exact: true }).click();
+  await page.getByText('Зараз ніхто не розмовляє.', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Наступна', exact: true }).count(), 0, 'live calls must not be paginated');
+  assert.equal(await page.getByRole('tab', { name: 'Моніторинг черг', exact: true }).count(), 0, 'the queues stub came back');
+  await page.getByText('Черги дзвінків видно лише в кабінеті Binotel: через API він їх не віддає.', { exact: true }).waitFor();
   await page.getByRole('tab', { name: 'Вхідні', exact: true }).click();
   await page.waitForFunction(() => new URL(location.href).searchParams.get('telView') === 'incoming');
   const customerNumber = page.getByLabel('Номер клієнта');
@@ -749,15 +760,16 @@ async function testTelephony(page, artifacts) {
   await page.setViewportSize({ width: 390, height: 844 });
   await setTheme(page, 'light');
   await page.locator('.omni-telephony-tabs').scrollIntoViewIfNeeded();
+  assert.equal(await page.getByLabel('Номер клієнта').evaluate(node => getComputedStyle(node).borderTopStyle), 'solid', 'telephony fields are invisible in the light theme');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'telephony creates horizontal page overflow on mobile');
   await page.screenshot({ path: path.join(artifacts, 'binotel-telephony-mobile-light.png'), animations: 'disabled' });
-  await page.getByRole('tab', { name: 'Inbox', exact: true }).click();
+  await page.getByRole('tab', { name: 'Розмови', exact: true }).click();
   await page.locator('.omni-conv-item[data-id="9001"]').click();
   await page.locator('#omniInput').fill('Чернетка перед телефонією');
   await page.getByRole('tab', { name: 'Телефонія', exact: true }).click();
-  await page.getByRole('tab', { name: 'Inbox', exact: true }).click();
+  await page.getByRole('tab', { name: 'Розмови', exact: true }).click();
   assert.equal(await page.locator('#omniInput').inputValue(), 'Чернетка перед телефонією');
-  return { fixtureData: true, filters: true, pagination: true, urlBackForward: true, keyboardTabs: true, customerDeepLink: true, recordingSafeUnavailable: true, liveAndQueuesDisabled: true, inboxDraftPreserved: true };
+  return { fixtureData: true, filters: true, pagination: true, urlBackForward: true, keyboardTabs: true, customerDeepLink: true, recordingOnDemand: true, liveView: true, queuesExplained: true, inboxDraftPreserved: true };
 }
 
 module.exports = async function checkLayout(page, artifacts) {

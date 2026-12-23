@@ -231,19 +231,38 @@ html.chat-app:not(.chat-with-menu) body .page-container {
     max-width: 100% !important;
 }
 
-/* Ways into the full CRM that shared markup offers; the modules stay in the CRM app. */
+/* Ways into the full CRM that shared markup offers; the modules stay in the CRM app
+   and in CRM mode (the «CRM» button). The bar itself has no room for more buttons in
+   either mode: in CRM mode these pages are in the ☰ menu. */
 html.chat-app:not(.chat-with-menu) #sidebarNav,
 html.chat-app #headerSettingsBtn,
 html.chat-app #globalHeaderSearchBtn,
-html.chat-app .telegram-crm-offer,
+html.chat-app:not(.chat-with-menu) .telegram-crm-offer,
 html.chat-app #currentUser,
 html.chat-app .crm-dashboard-shortcut,
-html.chat-app .chat-profile-avatar-edit,
-html.chat-app .chat-profile-action-btn[data-tasks-user],
-html.chat-app .profile-task-kpi-link,
-html.chat-app .cabinet-postponement-history-link,
-html.chat-app .park-schedule-progress-actions a[href="/staff"] {
+html.chat-app:not(.chat-with-menu) .chat-profile-avatar-edit,
+html.chat-app:not(.chat-with-menu) .chat-profile-action-btn[data-tasks-user],
+html.chat-app:not(.chat-with-menu) .profile-task-kpi-link,
+html.chat-app:not(.chat-with-menu) .cabinet-postponement-history-link,
+html.chat-app:not(.chat-with-menu) .park-schedule-progress-actions a[href="/staff"] {
     display: none !important;
+}
+
+/* CRM mode on a phone: the profile sections are one row that scrolls sideways. */
+@media (max-width: 48rem) {
+    html.chat-app.chat-with-menu .profile-park-nav .profile-secondary-tabs {
+        display: flex;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scrollbar-width: none;
+    }
+    html.chat-app.chat-with-menu .profile-park-nav .profile-secondary-tabs::-webkit-scrollbar { display: none; }
+    html.chat-app.chat-with-menu .profile-park-nav .profile-primary-tab {
+        flex: 0 0 auto;
+        padding-inline: .8rem;
+        white-space: nowrap;
+    }
 }
 
 .chat-app-nav {

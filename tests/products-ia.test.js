@@ -52,7 +52,7 @@ test('products compatibility page keeps business-aware products IA with restored
     assert.match(html, /id="productDocUrlError"/);
     assert.match(html, /product-doc-check-card/);
     assert.match(sidebar, /href: '\/programs'/);
-    assert.match(sidebar, /href: '\/programs#animation'/);
+    assert.doesNotMatch(sidebar, /href: '\/programs#animation'/);
     assert.match(sidebar, /href: '\/programs#kitchen-cakes'/);
     assert.match(sidebar, /href: '\/programs#kitchen-menu'/);
     assert.match(sidebar, /href: '\/programs#catalogs'/);

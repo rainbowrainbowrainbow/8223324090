@@ -68,7 +68,7 @@ async function loadChat(messages = [message(1, 1), message(2, 2)], current = DM)
     const hooks = window.__chatRenderSafetyHooks;
     await hooks.reliableSend.setSession(ME, null, { pilot: true, features: { offlineHistory: true } });
     hooks.receive.setChannels([DM, GROUP]);
-    hooks.receive.setUsers(USERS);
+    hooks.receive.setUsers(USERS.map((user) => ({ ...user }))); // the page changes them in place
     await hooks.receive.selectChannel(current);
     await wait();
     const $ = (selector) => doc.querySelector(selector);
@@ -245,8 +245,33 @@ describe('status', () => {
         assert.equal(saved.body.status, 'Перерва');
         assert.equal(chat.$('#chatMyStatus').textContent, 'Перерва');
         assert.match(button.getAttribute('aria-label'), /Перерва/);
+        assert.equal(saved.body.until, null);
         assert.equal(chat.$('#chatStatusPicker [aria-checked="true"]').textContent, 'Перерва');
         assert.equal(chat.doc.activeElement, button);
+    });
+
+    it('can be set for a time, and every opening of the menu starts without a limit', async () => {
+        const chat = await loadChat();
+        await chat.click('#chatStatusBtn');
+        await chat.click('[data-status-for="60"]');
+        assert.notEqual(chat.$('#chatStatusPicker').style.display, 'none', 'the menu waits for the status itself');
+        assert.equal(chat.$('[data-status-for="60"]').getAttribute('aria-checked'), 'true');
+        const before = Date.now();
+        await chat.window._setUserStatus('☕', 'Перерва');
+        const saved = chat.requests.find((r) => r.method === 'PATCH' && /\/users\/me\/status$/.test(r.url));
+        const minutes = (new Date(saved.body.until) - before) / 60000;
+        assert.ok(minutes >= 60 && minutes < 61, String(minutes));
+        assert.match(chat.$('#chatMyStatus').textContent, /^Перерва · до /);
+        await chat.click('#chatStatusBtn');
+        assert.equal(chat.$('[data-status-for][aria-checked="true"]').dataset.statusFor, 'always');
+    });
+
+    it('that has an end leaves the page by itself', async () => {
+        const chat = await loadChat();
+        chat.event('user:status', { userId: OTHER, status: 'На дзвінку', until: new Date(Date.now() + 80).toISOString() });
+        assert.match(chat.$('#chatHeaderStatus').textContent, /^На дзвінку · до /);
+        await wait(250);
+        assert.equal(chat.$('#chatHeaderStatus').textContent, '');
     });
 
     it('of the other person stands beside the name, apart from presence', async () => {

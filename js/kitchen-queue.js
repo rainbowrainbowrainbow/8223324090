@@ -87,7 +87,7 @@
         try {
             const user = await apiVerifyToken();
             if (!user) {
-                if (handleTransientAuthSessionBootstrap({ showShell: false, containerId: 'main-content' })) return;
+                if (handleTransientAuthSessionBootstrap({ containerId: 'main-content' })) return;
                 rememberAuthReturnRoute('kitchen-queue-login');
                 window.location.assign('/');
                 return;
@@ -95,11 +95,14 @@
             AppState.currentUser = user;
             await hydrateBusinessOperatingProfile(user);
             if (!(await hydrateActionPermissions(user))) {
+                showAuthenticatedPageShell({ markRuntimeReady: false });
                 renderPermissionBootstrapError({ containerId: 'main-content', retry: () => window.location.reload() });
                 return;
             }
             if (!enforceCurrentPageAccess(user)) return;
+            showAuthenticatedPageShell();
         } catch {
+            showAuthenticatedPageShell({ markRuntimeReady: false });
             status.textContent = 'Не вдалося відкрити чергу. Оновіть сторінку.';
             return;
         }

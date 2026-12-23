@@ -14,7 +14,7 @@ const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
 const MODE = read('js/chat-app-mode.js');
 
 /** The real page markup without its scripts; the mode script runs in <head> during parsing, as in the browser. */
-function openPage(t, file, url, { standalone = true, worker = null } = {}) {
+function openPage(t, file, url, { standalone = true, worker = null, before = () => {} } = {}) {
     const html = read(file)
         .replace(/<script\b[^>]*src="js\/chat-app-mode\.js[^>]*><\/script>/, '<script>window.__mode()</script>')
         .replace(/<script\b(?!>window\.__mode)[^>]*>[\s\S]*?<\/script>/g, '')
@@ -25,6 +25,7 @@ function openPage(t, file, url, { standalone = true, worker = null } = {}) {
         beforeParse(window) {
             window.matchMedia = () => ({ matches: standalone });
             if (worker) Object.defineProperty(window.navigator, 'serviceWorker', { value: worker, configurable: true });
+            before(window);
             window.__mode = () => window.eval(MODE);
         }
     });
@@ -148,15 +149,196 @@ test('the alert bell polls in the CRM and stays silent in the chat app', (t) => 
     }
 });
 
-test('the profile shows only My Day in the chat app, whatever the link asks for', () => {
+test('the alert bell follows CRM mode of the chat app', (t) => {
+    const runtime = sidebarRuntime(t, true);
+    const { window } = runtime;
+    window.CrmChatApp = { active: true, crmMode: false };
+    const setMode = (crmMode) => {
+        window.CrmChatApp.crmMode = crmMode;
+        window.dispatchEvent(new window.CustomEvent('crm:chat-app-mode', { detail: { crmMode } }));
+    };
+    const loads = () => runtime.requests.filter((url) => url === '/api/dashboard/alerts').length;
+    runtime.run('js/alerts.js');
+    runtime.eval('startAlertRuntime()');
+    assert.equal(loads(), 0);
+    setMode(true);
+    assert.equal(loads(), 1, 'the bell loads as soon as CRM mode is on');
+    assert.equal(runtime.intervals.length, 1);
+    runtime.eval('_openAlertsPanel()');
+    setMode(false);
+    assert.equal(window.document.getElementById('alertsPanel').classList.contains('open'), false);
+    const before = loads();
+    window.dispatchEvent(new window.Event('online'));
+    window.dispatchEvent(new window.CustomEvent('ws:alert', { detail: {} }));
+    assert.equal(loads(), before, 'no requests for a hidden bell');
+    setMode(true);
+    assert.equal(runtime.intervals.length, 1, 'switching back does not add a second timer');
+});
+
+test('"Налаштування чату" follows CRM mode and keeps the page access rule', (t) => {
+    for (const [app, allowed, shown] of [
+        [undefined, true, true], [undefined, false, false],
+        [{ active: true, crmMode: false }, true, false],
+        [{ active: true, crmMode: true }, true, true], [{ active: true, crmMode: true }, false, false]
+    ]) {
+        const runtime = sidebarRuntime(t, false);
+        const { window } = runtime;
+        window.CrmChatApp = app;
+        window.canAccessPage = (page) => page === '/chat-settings' && allowed;
+        window.SoundEngine = { getPrefs: () => ({ groups: {}, volumes: {}, kinds: {} }) };
+        runtime.run('js/sound-settings-ui.js');
+        const host = window.document.body.appendChild(window.document.createElement('div'));
+        window.SoundSettingsUI.mount(host);
+        assert.ok(host.children.length, 'the settings are drawn');
+        assert.equal(Boolean(host.querySelector('a[href="/chat-settings"]')), shown, JSON.stringify([app, allowed]));
+    }
+});
+
+/** Stand-in for js/mobile-navigation.js: the button appears only after the server allows CRM mode. */
+function addCrmButton(window) {
+    const button = window.document.createElement('button');
+    button.className = 'mobile-launch';
+    button.addEventListener('click', () => window.CrmChatApp.setMenuEnabled(!window.CrmChatApp.menuEnabled));
+    window.document.getElementById('chatAppNav').append(button);
+    return button;
+}
+
+const settled = () => new Promise(setImmediate);
+
+test('CRM mode is remembered from the button and returns after a reload once the server allows it', async (t) => {
+    const first = openPage(t, 'profile.html', '/profile?source=chat-app');
+    await ready(first);
+    const changes = [];
+    first.addEventListener('crm:chat-app-mode', (event) => changes.push(event.detail.crmMode));
+    const button = addCrmButton(first);
+    await settled();
+    assert.equal(first.CrmChatApp.crmMode, false, 'nobody asked for CRM mode yet');
+    button.click();
+    assert.equal(first.CrmChatApp.crmMode, true);
+    assert.equal(first.sessionStorage.getItem('crm:chat-app-menu'), '1');
+    assert.equal(first.localStorage.getItem('crm:chat-app-menu'), null, 'outside iOS localStorage is shared with the CRM app');
+
+    // An access re-check closes the menu and draws the button again.
+    button.remove();
+    first.CrmChatApp.setMenuEnabled(false);
+    assert.equal(first.CrmChatApp.crmMode, true, 'a re-check is not the person leaving CRM mode');
+    const redrawn = addCrmButton(first);
+    await settled();
+    assert.equal(first.CrmChatApp.menuEnabled, true);
+    assert.deepEqual(changes, [true], 'the page is not redrawn by a re-check');
+
+    const second = openPage(t, 'profile.html', '/profile?tab=salary', {
+        before: (window) => { window.sessionStorage.setItem('crm:chat-app', '1'); window.sessionStorage.setItem('crm:chat-app-menu', '1'); }
+    });
+    await ready(second);
+    await settled();
+    assert.equal(second.CrmChatApp.crmMode, false, 'no button from the server, no CRM mode');
+    assert.equal(second.CrmChatApp.crmModePending, true);
+    addCrmButton(second);
+    await settled();
+    assert.equal(second.CrmChatApp.crmMode, true);
+    assert.equal(second.CrmChatApp.crmModePending, false);
+
+    redrawn.click();
+    assert.equal(first.CrmChatApp.crmMode, false);
+    assert.equal(first.sessionStorage.getItem('crm:chat-app-menu'), null);
+    assert.deepEqual(changes, [true, false]);
+});
+
+test('on iOS CRM mode also survives a cold start of the app', async (t) => {
+    const ios = (window) => Object.defineProperty(window.navigator, 'standalone', { value: true });
+    const first = openPage(t, 'profile.html', '/profile?source=chat-app', { before: ios });
+    await ready(first);
+    const button = addCrmButton(first);
+    button.click();
+    assert.equal(first.localStorage.getItem('crm:chat-app-menu'), '1');
+    button.click();
+    assert.equal(first.localStorage.getItem('crm:chat-app-menu'), null);
+
+    const cold = openPage(t, 'profile.html', '/profile', {
+        before: (window) => { ios(window); window.localStorage.setItem('crm:chat-app', '1'); window.localStorage.setItem('crm:chat-app-menu', '1'); }
+    });
+    await ready(cold);
+    addCrmButton(cold);
+    await settled();
+    assert.equal(cold.CrmChatApp.crmMode, true);
+});
+
+test('the simplified app shows only My Day; its CRM mode shows the same sections as the full CRM', () => {
     const source = read('js/profile-page.js');
     const cut = (name) => source.match(new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`))[0];
-    const visible = (active, tab) => vm.runInNewContext(
+    const visible = (active, crmMode, tab, staffProfile = { id: 1 }) => vm.runInNewContext(
         `${cut('isChatAppWindow')}\n${cut('profileVisibleOwnTab')}\nprofileVisibleOwnTab(tab)`,
-        { CrmChatApp: { active }, profileData: { staffProfile: { id: 1 } }, PROFILE_EMPLOYEE_TABS: { results: 1, salary: 1 }, tab }
+        { CrmChatApp: { active, crmMode }, profileData: { staffProfile }, PROFILE_EMPLOYEE_TABS: { results: 1, salary: 1 }, tab }
     );
-    for (const tab of ['settings', 'results', 'salary', 'control']) {
-        assert.equal(visible(true, tab), 'myday', tab);
-        assert.equal(visible(false, tab), tab, `full CRM keeps ${tab}`);
+    for (const tab of ['myday', 'control', 'results', 'salary', 'workbase', 'settings']) {
+        assert.equal(visible(true, false, tab), 'myday', tab);
+        assert.equal(visible(true, true, tab), tab, `CRM mode shows ${tab}`);
+        assert.equal(visible(false, undefined, tab), tab, `full CRM keeps ${tab}`);
     }
+    for (const tab of ['results', 'salary']) {
+        assert.equal(visible(true, true, tab, null), 'myday', `CRM mode gives no ${tab} without an employee record`);
+        assert.equal(visible(false, undefined, tab, null), 'myday');
+    }
+});
+
+test('My Day without the profile summary keeps the sections in the CRM and a way to try again', () => {
+    const source = read('js/profile-page.js');
+    const cut = (name) => source.match(new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`))[0];
+    const draw = (active, crmMode) => {
+        const main = { innerHTML: '' };
+        vm.runInNewContext(`${cut('isChatAppWindow')}\n${cut('renderProfile')}\nrenderProfile()`, {
+            CrmChatApp: { active, crmMode }, AppState: { currentUser: { id: 1 } }, currentUserId: 1,
+            isOwnProfile: true, activeTab: 'myday', profileData: null, document: { getElementById: () => main },
+            renderTabContent: () => 'MYDAY', renderProfileSecondaryTabs: () => 'SECTIONS', attachProfileListeners() {}
+        });
+        return main.innerHTML;
+    };
+    for (const html of [draw(false, undefined), draw(true, true)]) {
+        assert.match(html, /Профіль не завантажився[\s\S]*Спробувати знову[\s\S]*SECTIONS[\s\S]*MYDAY/);
+        assert.doesNotMatch(html, /profile-chat-app-sounds/);
+    }
+    assert.doesNotMatch(draw(true, false), /SECTIONS|не завантажився/, 'the simplified app stays as it was');
+});
+
+test('chat settings that did not load are never saved over the real ones', async (t) => {
+    const dom = new JSDOM(read('chat-settings.html').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').replace(/<link\b[^>]*>/g, ''), {
+        url: 'https://eventgenix.test/chat-settings', runScripts: 'outside-only'
+    });
+    t.after(() => dom.window.close());
+    const { window } = dom;
+    const doc = window.document;
+    const sent = [];
+    let healthy = false;
+    window.console.error = () => {};
+    window.AppState = { currentUser: { id: 1 } };
+    window.resolveCapability = () => ({ allowed: true });
+    window.localStorage.setItem('pzp_token', 'test');
+    window.fetch = async (url, init = {}) => {
+        sent.push(`${init.method || 'GET'} ${url}`);
+        const ok = healthy;
+        return { ok, status: ok ? 200 : 500, json: async () => ({}), text: async () => '{}' };
+    };
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+    window.eval(read('js/chat-settings-page.js'));
+    await settle();
+    const controls = () => [...doc.querySelectorAll('.chat-settings-grid input, .chat-settings-grid select, .chat-settings-grid button')];
+    assert.ok(controls().length > 3);
+    assert.ok(controls().every((control) => control.disabled));
+    assert.match(doc.getElementById('chatSettingsAlert').textContent, /Не вдалося завантажити/);
+
+    // Even an event that reaches a locked control saves nothing.
+    controls().forEach((control) => {
+        control.disabled = false;
+        control.dispatchEvent(new window.Event('change', { bubbles: true }));
+        control.click();
+    });
+    doc.querySelectorAll('form').forEach((form) => form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })));
+    await settle();
+    assert.deepEqual(sent.filter((line) => !line.startsWith('GET')), []);
+
+    healthy = true;
+    doc.getElementById('chatSettingsAlert').querySelector('button')?.click();
+    await settle();
+    assert.ok(controls().some((control) => !control.disabled), 'a good answer unlocks the form');
 });

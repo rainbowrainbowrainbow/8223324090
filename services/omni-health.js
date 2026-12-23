@@ -82,7 +82,18 @@ async function recordWebhook(channel, businessContext, { inbound = false, proces
   );
 }
 
-function whatsappHealth(account, health) {
+// Meta channels have no API answer that proves delivery to the CRM, so a customer message
+// received after the last configuration change is the only accepted proof.
+const INBOUND_PROOF_LABELS = { whatsapp: 'WhatsApp', facebook: 'Facebook', instagram: 'Instagram' };
+
+// An unsupported event (reaction, read receipt, story mention) still arrived and passed the
+// signature check, so it is history, not a fault.
+function isWebhookFault(errorCode) {
+  return Boolean(errorCode) && errorCode !== 'unsupported_event';
+}
+
+function inboundProofHealth(account, health) {
+  const label = INBOUND_PROOF_LABELS[account.channel];
   const timestamp = value => value ? Date.parse(value) : NaN;
   const changedAt = timestamp(account.lastChangedAt);
   const checkedAt = timestamp(health?.checked_at);
@@ -92,7 +103,7 @@ function whatsappHealth(account, health) {
   // Environment-only bindings have no configuration generation, so old inbound is not proof.
   const currentCheck = Number.isFinite(changedAt) && checkedAt >= changedAt;
   const verifiedInbound = account.source === 'database' && Number.isFinite(changedAt) && inboundAt > changedAt;
-  const activeError = Boolean(health?.last_error_code && errorAt >= changedAt
+  const activeError = Boolean(isWebhookFault(health?.last_error_code) && errorAt >= changedAt
     && (!verifiedInbound || errorAt >= inboundAt));
   const providerStatus = currentCheck || account.source === 'environment' ? health?.check_result?.status : null;
   const failures = { failed_auth: 'token_expired', missing_config: 'misconfigured',
@@ -106,23 +117,24 @@ function whatsappHealth(account, health) {
   }
   if (providerFailure) {
     const labels = { token_expired: 'Токен недійсний', misconfigured: 'Перевірте налаштування',
-      provider_unreachable: 'Провайдер недоступний', webhook_missing: 'Потрібен webhook' };
+      provider_unreachable: 'Провайдер недоступний', webhook_missing: 'Прийом не налаштовано' };
     return { ...account, status: providerFailure, statusLabel: labels[providerFailure], limited: true,
       connected: !['token_expired', 'misconfigured'].includes(providerFailure),
       sendCapable: providerFailure === 'webhook_missing' && account.sendCapable,
-      receiveCapable: false, warning: `WhatsApp: ${labels[providerFailure]}.`,
-      nextActionHint: 'Перевірте діагностику каналу; попередній прийом не скасовує нову помилку провайдера.' };
+      receiveCapable: false, warning: account.warning || `${label}: ${labels[providerFailure]}.`,
+      nextActionHint: account.status === providerFailure ? account.nextActionHint
+        : 'Перевірте діагностику каналу; попередній прийом не скасовує нову помилку провайдера.' };
   }
   const receiveCapable = Boolean(account.connected && verifiedInbound && !activeError
     && ['success', 'partial'].includes(providerStatus));
   return { ...account, receiveCapable, status: receiveCapable ? 'connected' : 'limited',
-    statusLabel: receiveCapable ? 'Підключено' : 'Обмежено', limited: !receiveCapable,
+    statusLabel: receiveCapable ? 'Підключено' : 'Працює частково', limited: !receiveCapable,
     warning: receiveCapable ? null : activeError
-      ? 'WhatsApp: нова помилка обробки webhook; прийом потребує перевірки.'
-      : 'WhatsApp: прийом для поточного підключення ще не підтверджено.',
+      ? `${label}: нова помилка обробки webhook; прийом потребує перевірки.`
+      : `${label}: прийом для поточного підключення ще не підтверджено.`,
     nextActionHint: receiveCapable
       ? 'Прийом підтверджено вхідним повідомленням після зміни підключення. Відсутність нових повідомлень не є помилкою.'
-      : 'Перевірте діагностику та очікуване вхідне повідомлення; не перепідключайте номер лише через цей індикатор.' };
+      : `Напишіть у ${label} тестове повідомлення з іншого акаунта: після нього канал стане «Підключено». Перепідключати його не потрібно.` };
 }
 
 async function attachHealth(accounts, businessContext, now = new Date()) {
@@ -134,13 +146,13 @@ async function attachHealth(accounts, businessContext, now = new Date()) {
     const checkedSend = health?.check_result?.sendCapable;
     const checkedReceive = health?.check_result?.receiveCapable;
     const hasVerifiedDirections = typeof checkedSend === 'boolean' || typeof checkedReceive === 'boolean';
-    if (account.channel === 'whatsapp') {
-      account = whatsappHealth(account, health);
+    if (INBOUND_PROOF_LABELS[account.channel]) {
+      account = inboundProofHealth(account, health);
     } else if ((account.source === 'environment' || hasVerifiedDirections) && health?.checked_at) {
       const statuses = { success: 'connected', partial: 'limited', webhook_missing: 'webhook_missing', failed_auth: 'token_expired', missing_config: 'misconfigured', provider_unreachable: 'provider_unreachable' };
       const status = account.status === 'history_only' && health.check_result?.status === 'success' ? 'history_only' : statuses[health.check_result?.status] || 'limited';
       const configured = account.configured;
-      const labels = { connected: 'Підключено', limited: 'Обмежено', webhook_missing: 'Потрібен webhook', token_expired: 'Токен недійсний', misconfigured: 'Перевірте налаштування', provider_unreachable: 'Провайдер недоступний', history_only: 'Лише історія' };
+      const labels = { connected: 'Підключено', limited: 'Працює частково', webhook_missing: 'Прийом не налаштовано', token_expired: 'Токен недійсний', misconfigured: 'Перевірте налаштування', provider_unreachable: 'Провайдер недоступний', history_only: 'Журнал дзвінків' };
       account = { ...account, status, statusLabel: labels[status], warning: status === 'connected' ? null : account.warning,
         nextActionHint: status === 'connected' ? 'Канал перевірено. Нові події відображатимуться в діагностиці.' : account.nextActionHint,
         connected: configured && !['token_expired', 'misconfigured'].includes(status),
@@ -156,7 +168,7 @@ async function attachHealth(accounts, businessContext, now = new Date()) {
         lastInboundAt: health?.last_inbound_at || null,
         lastErrorAt: health?.last_error_at || null,
         lastErrorCode: health?.last_error_code || null,
-        activeProcessingError: Boolean(health?.last_error_code && health?.last_error_at && (!health.last_inbound_at || new Date(health.last_error_at) > new Date(health.last_inbound_at))),
+        activeProcessingError: Boolean(isWebhookFault(health?.last_error_code) && health?.last_error_at && (!health.last_inbound_at || new Date(health.last_error_at) > new Date(health.last_inbound_at))),
         failedEvents: Number(health?.failed_events) || 0,
         ...(health?.check_result || {}),
       } };

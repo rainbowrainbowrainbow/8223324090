@@ -179,6 +179,13 @@ const CSS_SURFACE = [
         reason: 'Channel notes tab and channel archive panel styles, linked directly by chat.html.'
     },
     {
+        file: 'css/chat-polls.css',
+        owner: 'chat',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Poll card and new-poll window styles, linked directly by chat.html.'
+    },
+    {
         file: 'css/chat-settings.css',
         owner: 'chat',
         category: 'page-scoped',

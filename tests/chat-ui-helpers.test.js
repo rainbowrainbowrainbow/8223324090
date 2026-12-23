@@ -7,6 +7,24 @@ const path = require('node:path');
 
 const H = require('../js/chat-ui-helpers.js');
 
+describe('ChatUiHelpers: temporary status', () => {
+    const now = new Date('2026-12-23T12:00:00Z');
+
+    it('counts the end from minutes or to midnight in Kyiv', () => {
+        assert.equal(H.statusUntil('', now), null);
+        assert.equal(H.statusUntil('30', now).toISOString(), '2026-12-23T12:30:00.000Z');
+        assert.equal(H.statusUntil('day', now).toISOString(), '2026-12-23T22:00:00.000Z');
+    });
+
+    it('shows the end in Kyiv time and nothing once it is over', () => {
+        assert.equal(H.statusLabel('Перерва', null, now), 'Перерва');
+        assert.equal(H.statusLabel('Перерва', '2026-12-23T12:30:00Z', now), 'Перерва · до 14:30');
+        assert.equal(H.statusLabel('Перерва', H.statusUntil('day', now), now), 'Перерва · до кінця дня');
+        assert.equal(H.statusLabel('Перерва', '2026-12-23T12:00:00Z', now), '');
+        assert.equal(H.statusLabel('', null, now), '');
+    });
+});
+
 describe('ChatUiHelpers: Kyiv time for "Свій час"', () => {
     it('reads typed wall time as Europe/Kyiv winter time (UTC+2)', () => {
         assert.equal(H.kyivWallToDate('2026-12-17T09:30').toISOString(), '2026-12-17T07:30:00.000Z');

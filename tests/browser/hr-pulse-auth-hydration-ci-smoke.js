@@ -31,7 +31,7 @@ function contentType(file) {
 }
 
 function resolveStaticFile(pathname) {
-    const aliases = { '/': 'index.html', '/hr': 'hr.html', '/hr/': 'hr.html' };
+    const aliases = { '/': 'index.html', '/hr': 'hr.html', '/hr/': 'hr.html', '/staff': 'staff.html' };
     const relative = aliases[pathname] || pathname.replace(/^\/+/, '');
     const file = path.resolve(ROOT, relative);
     return file.startsWith(ROOT) && fs.existsSync(file) && fs.statSync(file).isFile() ? file : null;
@@ -131,7 +131,7 @@ async function run() {
         assert.equal(state.requests.includes('GET /api/auth/verify'), true, 'refreshed access token is verified');
         assert.equal(state.requests.includes('GET /api/auth/permissions'), true, 'permissions are hydrated from the endpoint');
 
-        for (const item of ['today', 'schedule', 'reports']) {
+        for (const item of ['today', 'reports']) {
             const button = page.locator(`.hr-pulse-card[data-nav-id="${item}"]`);
             await button.waitFor();
             await button.click();
@@ -139,6 +139,11 @@ async function run() {
         }
         assert.equal(await page.locator('.hr-pulse-card').count(), 3, 'all three Pulse controls remain visible after real permission hydration');
         assert.equal(state.requests.some(item => /^POST \/api\/(?!auth\/refresh)/.test(item)), false, 'smoke performs no HR or attendance mutation');
+        await page.locator('.hr-pulse-card[data-nav-id="schedule"]').click();
+        await page.waitForURL(url => url.pathname === '/staff');
+        await page.goto(`${baseUrl}/hr?scheduleStaff=7&scheduleDate=2026-12-24&other=x#schedule`, { waitUntil: 'domcontentloaded' });
+        await page.waitForURL(url => url.pathname === '/staff' && url.search === '?scheduleStaff=7&scheduleDate=2026-12-24');
+        await page.locator('#scheduleBody').waitFor({ state: 'attached' });
         console.log('HR Pulse refresh-only permission hydration browser smoke passed');
     } catch (error) {
         const diagnostics = await page.evaluate(() => ({

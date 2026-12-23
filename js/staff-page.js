@@ -36,28 +36,12 @@ let staffRosterRequestSeq = 0;
 let staffScheduleAccessGeneration = 0;
 let staffScheduleAccessFingerprint = '';
 let staffScheduleAccessBlocked = false;
-let staffScheduleHostMode = 'standalone';
 let staffScheduleLayoutMediaQuery = null;
-
-function staffScheduleMode(options = {}) {
-    return options.mode === 'hr' ? 'hr' : 'standalone';
-}
-
-function applyStaffScheduleHostMode(mode) {
-    const hrMode = mode === 'hr';
-    document.documentElement.classList.toggle('staff-schedule-hr-mode', hrMode);
-    document.body?.classList.toggle('staff-schedule-hr-mode', hrMode);
-}
 
 function ensureStaffScheduleShell(options = {}) {
     const shell = typeof window !== 'undefined' ? window.StaffScheduleShell : null;
     if (!shell || typeof shell.ensure !== 'function') return null;
-    const mode = staffScheduleMode(options);
-    return shell.ensure({
-        host: options.host,
-        mode,
-        includePulseNav: mode !== 'hr'
-    });
+    return shell.ensure({ host: options.host });
 }
 
 function shouldAutoInitStaffSchedulePage() {
@@ -87,12 +71,6 @@ const StaffState = {
     attendance: {},      // { staffId_date: payroll-ready hr_time_records/staff_checkins row }
     attendanceSummary: null,
     attendanceUnavailable: false,
-    staffingForecast: null,
-    staffingForecastBookings: {}, // { date: booking[] } from /api/bookings/:date
-    staffingForecastAvailable: false,
-    managerAccountability: null,
-    accountabilityDeptFilter: 'all',
-    accountabilityManagerFilter: 'all',
     scheduleHistory: {}, // { staffId_date: audit entries }
     scheduleHistoryLoadSeq: 0,
     shiftPreferences: {}, // { staffId: preference[] }
@@ -108,11 +86,7 @@ const StaffState = {
     workModeFilter: 'all',
     includeFreelance: false,
     editingCell: null,  // { staffId, date }
-    hoursData: null,    // { staffId: { totalHours, workingDays, ... } }
-    showHours: false,
-    showLoadView: false,
-    showLinkView: false,    // v39.1: account linking overlay
-    viewMode: 'schedule',
+    showLinkView: false,    // account linking overlay; nothing turns it on until the owner approves account linking here
     canViewSchedule: false,
     canManageSchedule: false,
     scheduleScope: null,
@@ -197,12 +171,6 @@ const STATUS_ICONS = {
 const SCHEDULE_HEALTH_FILTERS = ['all', 'critical', 'warning', 'ok'];
 const SCHEDULE_HEALTH_SEVERITY_RANK = { ok: 0, info: 1, warning: 2, critical: 3 };
 const SCHEDULE_HEALTH_SCORE_PENALTY = { critical: 18, warning: 6, info: 2 };
-const SCHEDULE_HEALTH_LABELS = {
-    critical: 'Critical',
-    warning: 'Warnings',
-    info: 'Info',
-    ok: 'OK'
-};
 const SCHEDULE_HEALTH_LONG_SHIFT_MINUTES = 12 * 60;
 const SCHEDULE_HEALTH_LONG_DAY_MINUTES = 14 * 60;
 const SCHEDULE_HEALTH_DEPARTMENT_MIN_WORKING = {
@@ -214,15 +182,6 @@ const SCHEDULE_HEALTH_DEPARTMENT_MIN_WORKING = {
     cleaning: 1
 };
 const SCHEDULE_HEALTH_MANAGER_ROLES = new Set(['manager', 'senior_manager', 'admin', 'vice_director', 'art_director']);
-const MANAGER_ACCOUNTABILITY_ROLES = new Set(['manager', 'senior_manager', 'admin', 'vice_director', 'art_director']);
-const MANAGER_ACCOUNTABILITY_UNAVAILABLE_METRICS = {
-    lateReports: 'late_reports_source_missing',
-    payrollDiscrepancies: 'payroll_reconciliation_source_missing',
-    unapprovedShifts: 'shift_approval_source_missing',
-    weeklyTrend: 'historical_accountability_snapshot_missing',
-    lastActionDate: 'manager_action_log_source_missing'
-};
-const MANAGER_ACCOUNTABILITY_MAPPING_SOURCE = 'inferred_from_hr_role_type_same_department';
 
 const SCHEDULE_ATTENDANCE_STATUSES = new Set(['planned', 'checked_in', 'late', 'absent', 'left_early', 'completed', 'manual_review', 'excused', 'open_past', 'on_break']);
 const SCHEDULE_ATTENDANCE_LABELS = {
@@ -247,29 +206,6 @@ const SCHEDULE_ATTENDANCE_LATE_GRACE_MINUTES = 5;
 const SCHEDULE_ATTENDANCE_UNDO_SECONDS = 8;
 const SCHEDULE_ATTENDANCE_CHANGED_EVENT = 'hr-attendance:changed';
 
-const STAFFING_FORECAST_DEPARTMENTS = ['animators', 'trampoline', 'reception', 'managers', 'tech', 'cafe', 'cleaning'];
-const STAFFING_FORECAST_LABELS = {
-    animators: 'Аніматори',
-    trampoline: 'Батутисти',
-    reception: 'Рецепшен',
-    managers: 'Менеджери',
-    tech: 'Тех/охорона',
-    cafe: 'Кафе',
-    cleaning: 'Клінінг'
-};
-const STAFFING_FORECAST_RULES = {
-    emptyDay: '0 staff unless active bookings exist',
-    animators: '1 per active event, +1 per 12 expected children, respect booking.hosts/secondAnimator',
-    trampoline: '1 when booking category/room/program mentions trampoline/batut, +1 per 18 expected children',
-    reception: '1 for any active day, +1 when day has 5+ bookings or 3+ peak-time bookings',
-    managers: '1 for any active day, +1 when 6+ bookings or 60+ expected guests',
-    tech: '1 for any active day, +1 for weekend/evening/high-volume days',
-    cafe: '1 when banquet/menu/kitchen/cafe demand exists, +1 for 30+ expected guests',
-    cleaning: '1 for any active day, +1 for 5+ bookings or 40+ expected guests'
-};
-const STAFFING_FORECAST_PEAK_START_MINUTES = 15 * 60;
-const STAFFING_FORECAST_PEAK_END_MINUTES = 20 * 60;
-const STAFFING_FORECAST_TECH_EVENING_MINUTES = 18 * 60;
 
 // Defensive presentation fallback. The backend schedule category contract overrides it.
 const DEPT_SUB_GROUPS = {
@@ -616,13 +552,6 @@ function schedulePlanDefaultDate(scope, options = {}) {
     const explicitDate = staffUiDate(options.date || options.shiftDate || options.shift_date || options.scheduleDate || options.schedule_date);
     if (explicitDate) return explicitDate;
     if (scope === 'schedule') return staffUiDate(StaffState.editingCell?.date);
-    if (scope === 'fill') {
-        const selectedDays = new Set(Array.from(document.querySelectorAll('#fillDaysRow input[type=checkbox]:checked'))
-            .map(checkbox => Number(checkbox.value))
-            .filter(Number.isInteger));
-        const date = getScheduleDates().find(item => !selectedDays.size || selectedDays.has(item.getDay()));
-        return date ? formatDateStr(date) : '';
-    }
     return '';
 }
 
@@ -630,12 +559,6 @@ function schedulePlanDefaultPreferences(scope) {
     if (scope === 'schedule') {
         const staffId = Number(StaffState.editingCell?.staffId);
         const preferences = StaffState.shiftPreferences[staffId];
-        return Array.isArray(preferences) ? preferences : [];
-    }
-    if (scope === 'fill') {
-        const selected = document.getElementById('fillStaffSelect')?.value || '';
-        const staffId = selected === 'all' ? null : normalizeScheduleStaffId(selected);
-        const preferences = staffId ? StaffState.shiftPreferences[staffId] : null;
         return Array.isArray(preferences) ? preferences : [];
     }
     return [];
@@ -1123,17 +1046,6 @@ function scheduleHealthSegmentRoles(segment = {}) {
     ].map(normalizeProfessionKey).filter(Boolean))];
 }
 
-function scheduleHealthBookingFitsSegments(booking = {}, segments = [], professionKey = 'animator') {
-    const start = staffingForecastBookingTimeMinutes(booking);
-    if (start === null) return false;
-    const end = start + Math.max(0, Number(booking.duration || 0));
-    return (segments || []).some(segment => {
-        if (!scheduleHealthSegmentRoles(segment).includes(professionKey)) return false;
-        const range = scheduleHealthSegmentRange(segment);
-        return range && start >= range.start && end <= range.end;
-    });
-}
-
 function scheduleHealthShiftDepartment(staff = {}, entry = {}) {
     return scheduleProfessionDisplayGroupKey(scheduleHealthShiftProfessionKey(staff, entry));
 }
@@ -1300,18 +1212,6 @@ function buildScheduleHealth(dates = getScheduleDates(), visibleStaff = schedule
             if (segmentOverlap) {
                 addIssue(scheduleHealthIssue({ code: 'overlapping_segments', severity: 'critical', scope: 'cell', title: 'Блоки накладаються', detail: 'Оплачувані часові блоки одного дня перетинаються.', staff, date, department: issueDepartment }));
             }
-            const animatorSegments = segments.filter(segment => scheduleHealthSegmentRoles(segment).includes('animator'));
-            if (animatorSegments.length) {
-                const outsideBookings = (StaffState.staffingForecastBookings[date] || []).filter(booking => {
-                    const lineId = booking.lineId || booking.line_id || booking.resourceId || booking.resource_id;
-                    return String(lineId || '') === String(staff.id)
-                        && staffingForecastIsActiveBooking(booking)
-                        && !scheduleHealthBookingFitsSegments(booking, animatorSegments, 'animator');
-                });
-                if (outsideBookings.length) {
-                    addIssue(scheduleHealthIssue({ code: 'booking_outside_availability', severity: 'critical', scope: 'cell', title: 'Бронювання поза доступністю', detail: `${outsideBookings.length} існуючих бронювань потрапили у прогалину; їх не видалено, потрібна ручна перевірка.`, staff, date, department: issueDepartment }));
-                }
-            }
         }
     }
 
@@ -1450,14 +1350,6 @@ function scheduleHealthFilteredStaff(staffList = [], health = null) {
     });
 }
 
-function scheduleHealthIssuesForActiveFilter(health = null) {
-    if (!health) return [];
-    const filter = SCHEDULE_HEALTH_FILTERS.includes(StaffState.healthFilter) ? StaffState.healthFilter : 'all';
-    if (filter === 'all') return health.issues;
-    if (filter === 'ok') return [];
-    return health.issues.filter(issue => issue.severity === filter);
-}
-
 function renderScheduleHealthBadges(issues = [], scope = 'cell') {
     if (!issues?.length) return '';
     const sorted = [...issues].sort((a, b) => (
@@ -1484,90 +1376,6 @@ function renderScheduleHealthBadges(issues = [], scope = 'cell') {
     </span>`;
 }
 
-function renderScheduleHealthIssueList(health = null) {
-    if (!health) return '';
-    if (!health.hasScheduleData) {
-        return '<div class="schedule-health-empty">Немає заповнених змін у видимому періоді. Health показує тільки HR-card ризики працівників.</div>';
-    }
-    const issues = scheduleHealthIssuesForActiveFilter(health)
-        .sort((a, b) => SCHEDULE_HEALTH_SEVERITY_RANK[b.severity] - SCHEDULE_HEALTH_SEVERITY_RANK[a.severity])
-        .slice(0, 6);
-    if (!issues.length) {
-        return '<div class="schedule-health-empty">Для цього health-фільтра немає активних issues.</div>';
-    }
-    return `<div class="schedule-health-issues">
-        ${issues.map(issue => {
-            const detail = scheduleHealthIssueDetail(issue);
-            const meta = [issue.staffName, issue.date, issue.department && issue.department !== 'all' ? scheduleDisplayDepartmentLabel(issue.department) : '']
-                .filter(Boolean)
-                .join(' · ');
-            return `<button type="button" class="schedule-health-issue is-${issue.severity}" data-health-detail="${escapeHtml(detail)}">
-                <span class="schedule-health-issue-level">${escapeHtml(SCHEDULE_HEALTH_LABELS[issue.severity] || issue.severity)}</span>
-                <span class="schedule-health-issue-title">${escapeHtml(issue.title || issue.code)}</span>
-                ${meta ? `<span class="schedule-health-issue-meta">${escapeHtml(meta)}</span>` : ''}
-            </button>`;
-        }).join('')}
-    </div>`;
-}
-
-function renderScheduleHealthPanel(health = null) {
-    const container = document.getElementById('scheduleHealthPanel');
-    if (!container || !health) return;
-    const counts = health.counts || { critical: 0, warning: 0, info: 0 };
-    const filterCounts = {
-        all: health.visibleStaffCount,
-        critical: counts.critical || 0,
-        warning: counts.warning || 0,
-        ok: health.okStaffCount || 0
-    };
-    const filterLabels = { all: 'All', critical: 'Critical', warning: 'Warnings', ok: 'OK' };
-    const dayHtml = health.dayScores.map(day => `
-        <span class="schedule-health-pill is-${day.severity}" title="${day.count} issues">
-            ${escapeHtml(day.date.slice(5))}<b>${day.score}</b>
-        </span>
-    `).join('');
-    const departmentHtml = health.departmentScores.map(dept => `
-        <span class="schedule-health-pill is-${dept.severity}" title="${dept.count} issues">
-            ${escapeHtml(dept.label)}<b>${dept.score}</b>
-        </span>
-    `).join('');
-
-    container.innerHTML = `
-        <div class="schedule-health-head">
-            <div class="schedule-health-score is-${health.severity}">
-                <span>Health</span>
-                <b>${health.score}</b>
-            </div>
-            <div class="schedule-health-counts">
-                <span class="is-critical">${counts.critical || 0} critical</span>
-                <span class="is-warning">${counts.warning || 0} warnings</span>
-                <span class="is-info">${counts.info || 0} info</span>
-            </div>
-            <div class="schedule-health-filter-bar" role="group" aria-label="Фільтр стану графіка">
-                ${SCHEDULE_HEALTH_FILTERS.map(key => `
-                    <button type="button" class="schedule-health-filter ${StaffState.healthFilter === key ? 'active' : ''}" data-health-filter="${key}">
-                        ${filterLabels[key]} <b>${filterCounts[key] || 0}</b>
-                    </button>
-                `).join('')}
-            </div>
-        </div>
-        <div class="schedule-health-metrics">
-            <div class="schedule-health-strip" aria-label="Health by day">${dayHtml}</div>
-            ${departmentHtml ? `<div class="schedule-health-strip" aria-label="Health by department">${departmentHtml}</div>` : ''}
-        </div>
-        ${renderScheduleHealthIssueList(health)}
-    `;
-    container.querySelectorAll('[data-health-filter]').forEach(button => {
-        button.addEventListener('click', () => {
-            const next = button.dataset.healthFilter;
-            if (!SCHEDULE_HEALTH_FILTERS.includes(next)) return;
-            StaffState.healthFilter = next;
-            renderSchedule();
-        });
-    });
-    bindScheduleHealthDetailButtons(container);
-}
-
 function bindScheduleHealthDetailButtons(root = document) {
     root.querySelectorAll('[data-health-detail]').forEach(button => {
         button.addEventListener('click', (event) => {
@@ -1577,656 +1385,6 @@ function bindScheduleHealthDetailButtons(root = document) {
             if (detail && typeof showNotification === 'function') {
                 showNotification(detail, 'warning');
             }
-        });
-    });
-}
-
-function staffingForecastLabel(key) {
-    return STAFFING_FORECAST_LABELS[key] || scheduleDisplayDepartmentLabel(key) || key;
-}
-
-function staffingForecastObject(value) {
-    if (!value) return {};
-    if (typeof value === 'object') return value;
-    if (typeof value !== 'string') return {};
-    try {
-        const parsed = JSON.parse(value);
-        return parsed && typeof parsed === 'object' ? parsed : {};
-    } catch (_) {
-        return {};
-    }
-}
-
-function staffingForecastNumber(value) {
-    const number = Number(value);
-    return Number.isFinite(number) && number > 0 ? number : 0;
-}
-
-function staffingForecastBool(value) {
-    if (value === true || value === 1) return true;
-    const text = String(value || '').trim().toLowerCase();
-    return ['1', 'true', 'yes', 'y', 'так'].includes(text);
-}
-
-function staffingForecastBookingText(booking = {}) {
-    return [
-        booking.category,
-        booking.programName,
-        booking.program_name,
-        booking.programCode,
-        booking.program_code,
-        booking.label,
-        booking.room,
-        booking.status
-    ].filter(Boolean).join(' ').toLowerCase();
-}
-
-function staffingForecastExpectedGuests(booking = {}) {
-    const extra = staffingForecastObject(booking.extraData || booking.extra_data);
-    const bookingPackage = staffingForecastObject(booking.bookingPackage || booking.booking_package || extra.bookingPackage || extra.package);
-    const counts = staffingForecastObject(bookingPackage.counts || extra.counts);
-    const banquetTotal = staffingForecastNumber(booking.banquetGuests || booking.banquet_guests)
-        + staffingForecastNumber(booking.banquetAdults || booking.banquet_adults);
-    const packageTotal = staffingForecastNumber(counts.children || counts.kids)
-        + staffingForecastNumber(counts.adults);
-    const candidates = [
-        booking.expectedGuestCount,
-        booking.expected_guest_count,
-        booking.guestCount,
-        booking.guest_count,
-        booking.guests,
-        booking.kidsCount,
-        booking.kids_count,
-        booking.childrenCount,
-        booking.children_count,
-        booking.banquetGuests,
-        booking.banquet_guests,
-        booking.banquetAdults,
-        booking.banquet_adults,
-        extra.expectedGuestCount,
-        extra.guestCount,
-        extra.guests,
-        extra.kidsCount,
-        extra.children,
-        extra.adults,
-        counts.guests,
-        counts.total,
-        banquetTotal,
-        packageTotal
-    ].map(staffingForecastNumber).filter(Boolean);
-    return Math.max(8, ...candidates, 0);
-}
-
-function staffingForecastHostCount(booking = {}) {
-    const hosts = booking.hosts;
-    if (Array.isArray(hosts)) return Math.max(1, hosts.length);
-    const numeric = staffingForecastNumber(hosts);
-    if (numeric) return Math.max(1, Math.round(numeric));
-    if (typeof hosts === 'string' && hosts.trim()) {
-        return Math.max(1, hosts.split(',').map(item => item.trim()).filter(Boolean).length);
-    }
-    return 1;
-}
-
-function staffingForecastBookingTimeMinutes(booking = {}) {
-    return scheduleTimeToMinutes(booking.time || booking.startTime || booking.start_time || booking.startsAt || booking.starts_at);
-}
-
-function staffingForecastIsActiveBooking(booking = {}) {
-    const status = String(booking.status || '').trim().toLowerCase();
-    return !['cancelled', 'canceled', 'declined', 'deleted', 'archived', 'rejected', 'void'].includes(status);
-}
-
-function staffingForecastIsTrampolineBooking(booking = {}) {
-    return /trampoline|batut|батут/.test(staffingForecastBookingText(booking));
-}
-
-function staffingForecastIsCafeBooking(booking = {}) {
-    const text = staffingForecastBookingText(booking);
-    return /cafe|kitchen|banquet|menu|pizza|food|кафе|кух|банкет|меню|піц/.test(text)
-        || staffingForecastNumber(booking.banquetGuests || booking.banquet_guests) > 0
-        || staffingForecastNumber(booking.banquetAdults || booking.banquet_adults) > 0;
-}
-
-function staffingForecastDayRecommendation(date, bookings = []) {
-    const activeBookings = (bookings || []).filter(staffingForecastIsActiveBooking);
-    const recommended = STAFFING_FORECAST_DEPARTMENTS.reduce((acc, key) => ({ ...acc, [key]: 0 }), {});
-    if (!activeBookings.length) {
-        return { date, recommended, bookingCount: 0, expectedGuests: 0, peakBookings: 0, source: 'empty_day' };
-    }
-
-    const day = new Date(`${date}T00:00:00`).getDay();
-    const isWeekend = day === 0 || day === 6;
-    let expectedGuests = 0;
-    let peakBookings = 0;
-    let eveningBookings = 0;
-    let cafeGuests = 0;
-
-    for (const booking of activeBookings) {
-        const guests = staffingForecastExpectedGuests(booking);
-        const minutes = staffingForecastBookingTimeMinutes(booking);
-        expectedGuests += guests;
-        if (minutes !== null && minutes >= STAFFING_FORECAST_PEAK_START_MINUTES && minutes < STAFFING_FORECAST_PEAK_END_MINUTES) {
-            peakBookings += 1;
-        }
-        if (minutes !== null && minutes >= STAFFING_FORECAST_TECH_EVENING_MINUTES) {
-            eveningBookings += 1;
-        }
-        const hostDemand = Math.max(staffingForecastHostCount(booking), Math.ceil(guests / 12));
-        recommended.animators += Math.max(staffingForecastBool(booking.secondAnimator || booking.second_animator) ? 2 : 1, hostDemand);
-        if (staffingForecastIsTrampolineBooking(booking)) {
-            recommended.trampoline += Math.max(1, Math.ceil(guests / 18));
-        }
-        if (staffingForecastIsCafeBooking(booking)) {
-            cafeGuests += guests;
-        }
-    }
-
-    recommended.reception = 1 + (activeBookings.length >= 5 || peakBookings >= 3 ? 1 : 0);
-    recommended.managers = 1 + (activeBookings.length >= 6 || expectedGuests >= 60 ? 1 : 0);
-    recommended.tech = 1 + (isWeekend || eveningBookings >= 2 || expectedGuests >= 70 ? 1 : 0);
-    recommended.cafe = cafeGuests ? 1 + (cafeGuests >= 30 ? 1 : 0) : 0;
-    recommended.cleaning = 1 + (activeBookings.length >= 5 || expectedGuests >= 40 ? 1 : 0);
-
-    return {
-        date,
-        recommended,
-        bookingCount: activeBookings.length,
-        expectedGuests,
-        peakBookings,
-        source: 'bookings_timeline_heuristics_v1'
-    };
-}
-
-function staffingForecastDepartmentForProfession(professionKey, staff = {}) {
-    const normalized = normalizeProfessionKey(professionKey);
-    if (['manager', 'senior_manager'].includes(normalized)) return 'managers';
-    const displayGroup = scheduleProfessionDisplayGroupKey(normalized);
-    if (displayGroup === 'admin') return 'managers';
-    if (STAFFING_FORECAST_DEPARTMENTS.includes(displayGroup)) return displayGroup;
-    const department = scheduleDisplayDepartmentKey(staff);
-    return STAFFING_FORECAST_DEPARTMENTS.includes(department) ? department : '';
-}
-
-function staffingForecastVisibleDepartments() {
-    if (StaffState.activeDept === 'reception') return ['reception', 'managers'];
-    if (StaffState.activeDept === 'tech') return ['tech'];
-    if (STAFFING_FORECAST_DEPARTMENTS.includes(StaffState.activeDept)) return [StaffState.activeDept];
-    return STAFFING_FORECAST_DEPARTMENTS;
-}
-
-function staffingForecastScheduledCounts(date, staffList = [], atMinutes = null) {
-    const counts = STAFFING_FORECAST_DEPARTMENTS.reduce((acc, key) => ({ ...acc, [key]: 0 }), {});
-    const staffByDepartment = STAFFING_FORECAST_DEPARTMENTS.reduce((acc, key) => ({ ...acc, [key]: new Set() }), {});
-    for (const staff of staffList || []) {
-        const entry = StaffState.schedule[`${staff.id}_${date}`];
-        if (!entry || !scheduleHealthIsWorkStatus(entry.status)) continue;
-        const segments = scheduleEntrySegmentsForUi(entry, staff.role_type);
-        for (const segment of segments) {
-            const range = scheduleHealthSegmentRange(segment);
-            if (!range) continue;
-            if (Number.isFinite(atMinutes) && !(atMinutes >= range.start && atMinutes < range.end)) continue;
-            for (const role of scheduleHealthSegmentRoles(segment)) {
-                const department = staffingForecastDepartmentForProfession(role, staff);
-                if (department && staffByDepartment[department]) staffByDepartment[department].add(Number(staff.id));
-            }
-        }
-    }
-    for (const department of STAFFING_FORECAST_DEPARTMENTS) counts[department] = staffByDepartment[department].size;
-    return counts;
-}
-
-function staffingForecastCoverageMinutes(bookings = []) {
-    const minutes = new Set();
-    for (const booking of (bookings || []).filter(staffingForecastIsActiveBooking)) {
-        const start = staffingForecastBookingTimeMinutes(booking);
-        if (start === null) continue;
-        const end = start + Math.max(30, Number(booking.duration || 0));
-        minutes.add(start);
-        for (let cursor = Math.ceil(start / 30) * 30; cursor < end; cursor += 30) minutes.add(cursor);
-    }
-    return [...minutes].sort((left, right) => left - right);
-}
-
-function staffingForecastBookingActiveAt(booking = {}, minute) {
-    const start = staffingForecastBookingTimeMinutes(booking);
-    if (start === null) return false;
-    const end = start + Math.max(30, Number(booking.duration || 0));
-    return minute >= start && minute < end;
-}
-
-function staffingForecastGap(recommended = {}, scheduled = {}, departmentKeys = STAFFING_FORECAST_DEPARTMENTS) {
-    return departmentKeys.reduce((acc, key) => {
-        const need = Number(recommended[key] || 0);
-        const planned = Number(scheduled[key] || 0);
-        acc[key] = {
-            recommended: need,
-            scheduled: planned,
-            missing: Math.max(0, need - planned),
-            overstaffed: Math.max(0, planned - need)
-        };
-        return acc;
-    }, {});
-}
-
-function buildStaffingDemandForecast(dates = getScheduleDates(), visibleStaff = scheduleVisibleStaff()) {
-    const departmentKeys = staffingForecastVisibleDepartments();
-    const days = (dates || []).map(dateObj => {
-        const date = typeof dateObj === 'string' ? dateObj : formatDateStr(dateObj);
-        const bookings = (StaffState.staffingForecastBookings[date] || []).filter(staffingForecastIsActiveBooking);
-        const recommendation = staffingForecastDayRecommendation(date, bookings);
-        const coverageSlots = staffingForecastCoverageMinutes(bookings).map(minute => {
-            const activeBookings = bookings.filter(booking => staffingForecastBookingActiveAt(booking, minute));
-            const slotRecommendation = staffingForecastDayRecommendation(date, activeBookings);
-            const scheduled = staffingForecastScheduledCounts(date, visibleStaff, minute);
-            return {
-                minute,
-                time: `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`,
-                bookingCount: activeBookings.length,
-                recommended: slotRecommendation.recommended,
-                scheduled,
-                gaps: staffingForecastGap(slotRecommendation.recommended, scheduled, departmentKeys)
-            };
-        });
-        const fallbackScheduled = staffingForecastScheduledCounts(date, visibleStaff);
-        const gaps = departmentKeys.reduce((acc, key) => {
-            if (!coverageSlots.length) {
-                acc[key] = staffingForecastGap(recommendation.recommended, fallbackScheduled, [key])[key];
-                return acc;
-            }
-            acc[key] = coverageSlots
-                .map(slot => slot.gaps[key])
-                .sort((left, right) => right.missing - left.missing || right.recommended - left.recommended || left.scheduled - right.scheduled)[0];
-            return acc;
-        }, {});
-        const scheduled = departmentKeys.reduce((acc, key) => ({ ...acc, [key]: gaps[key]?.scheduled || 0 }), {});
-        const missing = Object.values(gaps).reduce((sum, gap) => sum + gap.missing, 0);
-        const overstaffed = Object.values(gaps).reduce((sum, gap) => sum + gap.overstaffed, 0);
-        return {
-            date,
-            ...recommendation,
-            scheduled,
-            gaps,
-            coverageSlots,
-            missing,
-            overstaffed,
-            severity: missing > 0 ? 'critical' : (overstaffed > 0 ? 'warning' : 'ok')
-        };
-    });
-    const totals = departmentKeys.reduce((acc, key) => {
-        acc[key] = days.reduce((sum, day) => {
-            const gap = day.gaps[key] || {};
-            return {
-                recommended: sum.recommended + (gap.recommended || 0),
-                scheduled: sum.scheduled + (gap.scheduled || 0),
-                missing: sum.missing + (gap.missing || 0),
-                overstaffed: sum.overstaffed + (gap.overstaffed || 0)
-            };
-        }, { recommended: 0, scheduled: 0, missing: 0, overstaffed: 0 });
-        return acc;
-    }, {});
-    return {
-        source: 'bookings_timeline_windows_v2',
-        rules: STAFFING_FORECAST_RULES,
-        departmentKeys,
-        days,
-        totals,
-        bookingCount: days.reduce((sum, day) => sum + day.bookingCount, 0),
-        expectedGuests: days.reduce((sum, day) => sum + day.expectedGuests, 0),
-        totalMissing: Object.values(totals).reduce((sum, gap) => sum + gap.missing, 0),
-        totalOverstaffed: Object.values(totals).reduce((sum, gap) => sum + gap.overstaffed, 0),
-        hasSourceData: StaffState.staffingForecastAvailable
-    };
-}
-
-function renderStaffingForecastGapChip(key, gap = {}) {
-    const state = gap.missing ? 'is-missing' : (gap.overstaffed ? 'is-overstaffed' : 'is-ok');
-    const delta = gap.missing ? `-${gap.missing}` : (gap.overstaffed ? `+${gap.overstaffed}` : 'ok');
-    return `<span class="forecast-gap-chip ${state}" title="${escapeHtml(staffingForecastLabel(key))}: scheduled ${gap.scheduled || 0}, recommended ${gap.recommended || 0}">
-        <span>${escapeHtml(staffingForecastLabel(key))}</span>
-        <b>${gap.scheduled || 0}/${gap.recommended || 0}</b>
-        <small>${escapeHtml(delta)}</small>
-    </span>`;
-}
-
-function renderStaffingForecastPanel(forecast = null) {
-    const container = document.getElementById('scheduleForecastPanel');
-    if (!container) return;
-    if (!forecast) {
-        container.innerHTML = '';
-        return;
-    }
-    if (!forecast.hasSourceData) {
-        container.innerHTML = '<div class="forecast-empty">Staffing forecast unavailable: bookings/timeline data was not loaded. Schedule is unchanged.</div>';
-        return;
-    }
-    const totalsHtml = forecast.departmentKeys
-        .map(key => renderStaffingForecastGapChip(key, forecast.totals[key]))
-        .join('');
-    const daysHtml = forecast.days.map(day => {
-        const dayGaps = forecast.departmentKeys
-            .map(key => renderStaffingForecastGapChip(key, day.gaps[key]))
-            .join('');
-        const uncoveredSlots = (day.coverageSlots || []).filter(slot => (
-            Object.values(slot.gaps || {}).some(gap => Number(gap.missing || 0) > 0)
-        ));
-        return `<div class="forecast-day-card is-${day.severity}">
-            <div class="forecast-day-head">
-                <span>${escapeHtml(day.date.slice(5))}</span>
-                <b>${day.missing ? `${day.missing} missing` : 'covered'}</b>
-            </div>
-            <div class="forecast-day-meta">
-                <span>${day.bookingCount} bookings</span>
-                <span>${day.expectedGuests} guests</span>
-                <span>${day.coverageSlots?.length || 0} time windows</span>
-                ${day.overstaffed ? `<span>${day.overstaffed} over</span>` : ''}
-            </div>
-            ${uncoveredSlots.length ? `<div class="forecast-day-meta">Needs coverage: ${uncoveredSlots.slice(0, 4).map(slot => escapeHtml(slot.time)).join(', ')}</div>` : ''}
-            <div class="forecast-day-gaps">${dayGaps}</div>
-        </div>`;
-    }).join('');
-    const rulesHtml = Object.entries(forecast.rules || {})
-        .map(([key, rule]) => `<li><b>${escapeHtml(staffingForecastLabel(key))}</b>: ${escapeHtml(rule)}</li>`)
-        .join('');
-    container.innerHTML = `
-        <div class="forecast-head">
-            <div>
-                <span class="forecast-kicker">Demand forecast</span>
-                <b>${forecast.totalMissing ? `${forecast.totalMissing} missing shifts` : 'No staffing gap'}</b>
-            </div>
-            <div class="forecast-source">${escapeHtml(forecast.source)}</div>
-        </div>
-        <div class="forecast-total-row">${totalsHtml}</div>
-        <div class="forecast-days">${daysHtml}</div>
-        <details class="forecast-rules">
-            <summary>Rules</summary>
-            <ul>${rulesHtml}</ul>
-        </details>
-    `;
-}
-
-function managerAccountabilityStaffName(staff = {}) {
-    return String(staff.display_name || staff.name || '').trim() || 'Manager';
-}
-
-function isManagerAccountabilityStaff(staff = {}) {
-    const keys = [staff.role_type, ...staffSecondaryProfessions(staff)]
-        .map(normalizeProfessionKey)
-        .filter(Boolean);
-    return keys.some(key => MANAGER_ACCOUNTABILITY_ROLES.has(key));
-}
-
-function managerAccountabilityDepartmentKeys(staffList = []) {
-    const grouped = groupStaffByScheduleDepartment(staffList || [], { grouping: 'membership' });
-    return scheduleDepartmentRenderOrder(grouped);
-}
-
-function managerAccountabilityManagersForDepartment(department, managers = []) {
-    return managers.filter(manager => {
-        const rawDepartment = String(manager.department || '').trim();
-        return rawDepartment === department || scheduleDisplayDepartmentKey(manager) === department;
-    });
-}
-
-function managerAccountabilityLowReadiness(staffList = []) {
-    return (staffList || []).filter(staff => {
-        const readiness = staffCardTrainingReadiness(staff);
-        return readiness.hasData && readiness.total > 0 && readiness.percent < 45;
-    }).length;
-}
-
-function managerAccountabilityAttendanceCounts(dates = [], deptStaff = []) {
-    const counts = { noShows: 0, unresolvedAttendance: 0 };
-    for (const staff of deptStaff || []) {
-        for (const dateObj of dates || []) {
-            const date = typeof dateObj === 'string' ? dateObj : formatDateStr(dateObj);
-            const entry = StaffState.schedule[`${staff.id}_${date}`];
-            const record = scheduleAttendanceRecord(staff.id, date);
-            const status = scheduleAttendanceStatus(entry, record, date);
-            if (status === 'absent') counts.noShows += 1;
-            if (status === 'manual_review' || status === 'left_early') counts.unresolvedAttendance += 1;
-        }
-    }
-    return counts;
-}
-
-function managerAccountabilityDepartmentIssues(health = null, department = '') {
-    const issues = (health?.issues || []).filter(issue => issue.department === department);
-    return {
-        issues,
-        critical: issues.filter(issue => issue.severity === 'critical').length,
-        warning: issues.filter(issue => issue.severity === 'warning').length
-    };
-}
-
-function managerAccountabilityHealthScore(health = null, department = '') {
-    const score = (health?.departmentScores || []).find(item => item.department === department);
-    return score || {
-        department,
-        label: scheduleDisplayDepartmentLabel(department),
-        score: 100,
-        severity: 'ok',
-        count: 0
-    };
-}
-
-function managerAccountabilityMetric(value, source = 'available') {
-    return {
-        value,
-        available: source === 'available',
-        source
-    };
-}
-
-function buildManagerAccountability(dates = getScheduleDates(), staffList = StaffState.staff, health = null) {
-    const grouped = groupStaffByScheduleDepartment(staffList || [], { grouping: 'membership' });
-    const departmentKeys = managerAccountabilityDepartmentKeys(staffList);
-    const managers = (staffList || []).filter(isManagerAccountabilityStaff);
-    const departments = departmentKeys.map(department => {
-        const deptStaff = grouped[department] || [];
-        const assignedManagers = managerAccountabilityManagersForDepartment(department, managers);
-        const issues = managerAccountabilityDepartmentIssues(health, department);
-        const healthScore = managerAccountabilityHealthScore(health, department);
-        const attendance = managerAccountabilityAttendanceCounts(dates, deptStaff);
-        const lowReadiness = managerAccountabilityLowReadiness(deptStaff);
-        return {
-            department,
-            label: scheduleDisplayDepartmentLabel(department),
-            assignedManagers,
-            managerSource: assignedManagers.length ? MANAGER_ACCOUNTABILITY_MAPPING_SOURCE : 'explicit_department_manager_mapping_missing',
-            healthScore,
-            openCriticalIssues: managerAccountabilityMetric(issues.critical),
-            warningIssues: managerAccountabilityMetric(issues.warning),
-            lateReports: managerAccountabilityMetric(null, MANAGER_ACCOUNTABILITY_UNAVAILABLE_METRICS.lateReports),
-            payrollDiscrepancies: managerAccountabilityMetric(null, MANAGER_ACCOUNTABILITY_UNAVAILABLE_METRICS.payrollDiscrepancies),
-            noShows: managerAccountabilityMetric(attendance.noShows),
-            unresolvedAttendance: managerAccountabilityMetric(attendance.unresolvedAttendance),
-            unapprovedShifts: managerAccountabilityMetric(null, MANAGER_ACCOUNTABILITY_UNAVAILABLE_METRICS.unapprovedShifts),
-            lowReadiness: managerAccountabilityMetric(lowReadiness),
-            unresolvedIssues: issues.critical + issues.warning + attendance.noShows + attendance.unresolvedAttendance + lowReadiness
-        };
-    });
-
-    const managerRows = managers.map(manager => {
-        const responsibleDepartments = departments.filter(dept => (
-            dept.assignedManagers.some(item => Number(item.id) === Number(manager.id))
-        ));
-        const unresolvedIssues = responsibleDepartments.reduce((sum, dept) => sum + dept.unresolvedIssues, 0);
-        return {
-            id: Number(manager.id),
-            name: managerAccountabilityStaffName(manager),
-            role: professionLabel(manager.role_type) || manager.position || '',
-            departments: responsibleDepartments.map(dept => dept.department),
-            unresolvedIssues,
-            weeklyTrend: managerAccountabilityMetric(null, MANAGER_ACCOUNTABILITY_UNAVAILABLE_METRICS.weeklyTrend),
-            lastActionDate: managerAccountabilityMetric(null, MANAGER_ACCOUNTABILITY_UNAVAILABLE_METRICS.lastActionDate),
-            profileHref: `/hr?employee=${encodeURIComponent(manager.id)}`
-        };
-    });
-
-    return {
-        source: 'staff_schedule_health_attendance_hr_cards',
-        mappingSource: MANAGER_ACCOUNTABILITY_MAPPING_SOURCE,
-        departments,
-        managers: managerRows,
-        hasExplicitDepartmentManagerMapping: false,
-        missingSources: Object.values(MANAGER_ACCOUNTABILITY_UNAVAILABLE_METRICS),
-        dateRange: dates.map(dateObj => (typeof dateObj === 'string' ? dateObj : formatDateStr(dateObj)))
-    };
-}
-
-function renderManagerAccountabilityMetric(metric = {}, label = '') {
-    if (!metric.available) {
-        return `<span class="accountability-metric is-unavailable" title="${escapeHtml(metric.source || 'source unavailable')}">
-            <b>N/A</b><span>${escapeHtml(label)}</span>
-        </span>`;
-    }
-    const value = Number(metric.value || 0);
-    const state = value > 0 ? 'is-attention' : 'is-ok';
-    return `<span class="accountability-metric ${state}">
-        <b>${value}</b><span>${escapeHtml(label)}</span>
-    </span>`;
-}
-
-function managerAccountabilityFilteredDepartments(accountability = null) {
-    if (!accountability) return [];
-    const deptFilter = StaffState.accountabilityDeptFilter || 'all';
-    const managerFilter = StaffState.accountabilityManagerFilter || 'all';
-    return (accountability.departments || []).filter(row => {
-        if (deptFilter !== 'all' && row.department !== deptFilter) return false;
-        if (managerFilter === 'unassigned') return row.assignedManagers.length === 0;
-        if (managerFilter !== 'all') {
-            return row.assignedManagers.some(manager => String(manager.id) === managerFilter);
-        }
-        return true;
-    });
-}
-
-function renderManagerAccountabilityPanel(accountability = null) {
-    const container = document.getElementById('managerAccountabilityPanel');
-    if (!container) return;
-    if (!accountability) {
-        container.innerHTML = '';
-        return;
-    }
-    const rows = managerAccountabilityFilteredDepartments(accountability);
-    const deptOptions = (accountability.departments || []).map(row => (
-        `<option value="${escapeHtml(row.department)}" ${StaffState.accountabilityDeptFilter === row.department ? 'selected' : ''}>${escapeHtml(row.label)}</option>`
-    )).join('');
-    const managerOptions = (accountability.managers || []).map(manager => (
-        `<option value="${escapeHtml(manager.id)}" ${String(StaffState.accountabilityManagerFilter) === String(manager.id) ? 'selected' : ''}>${escapeHtml(manager.name)}</option>`
-    )).join('');
-    const bodyHtml = rows.length ? rows.map(row => {
-        const managerHtml = row.assignedManagers.length
-            ? row.assignedManagers.map(manager => `<a href="/hr?employee=${encodeURIComponent(manager.id)}">${escapeHtml(managerAccountabilityStaffName(manager))}</a>`).join(', ')
-            : '<span class="accountability-unassigned">Не призначено</span>';
-        return `<tr class="${row.openCriticalIssues.value > 0 ? 'has-critical' : ''}">
-            <td>
-                <button type="button" class="accountability-dept-link" data-accountability-dept="${escapeHtml(row.department)}">
-                    ${escapeHtml(row.label)}
-                </button>
-                <small>${escapeHtml(row.managerSource)}</small>
-            </td>
-            <td>${managerHtml}</td>
-            <td><span class="accountability-health is-${escapeHtml(row.healthScore.severity)}">${row.healthScore.score}</span></td>
-            <td>
-                ${renderManagerAccountabilityMetric(row.openCriticalIssues, 'critical')}
-                ${renderManagerAccountabilityMetric(row.warningIssues, 'warnings')}
-            </td>
-            <td>
-                ${renderManagerAccountabilityMetric(row.noShows, 'no-shows')}
-                ${renderManagerAccountabilityMetric(row.unresolvedAttendance, 'attendance')}
-            </td>
-            <td>
-                ${renderManagerAccountabilityMetric(row.lateReports, 'late reports')}
-                ${renderManagerAccountabilityMetric(row.payrollDiscrepancies, 'payroll')}
-            </td>
-            <td>
-                ${renderManagerAccountabilityMetric(row.unapprovedShifts, 'unapproved')}
-                ${renderManagerAccountabilityMetric(row.lowReadiness, 'low readiness')}
-            </td>
-            <td class="accountability-actions">
-                <button type="button" data-accountability-dept="${escapeHtml(row.department)}">Графік</button>
-                <a href="/reports.html">Reports</a>
-                <a href="/hr.html">HR</a>
-            </td>
-        </tr>`;
-    }).join('') : '<tr><td colspan="8" class="accountability-empty">Немає відділів для поточного accountability filter.</td></tr>';
-
-    const managerRows = (accountability.managers || []).map(manager => {
-        const deptLabels = manager.departments.length
-            ? manager.departments.map(dept => scheduleDisplayDepartmentLabel(dept)).join(', ')
-            : 'Немає inferred-відділів';
-        return `<div class="accountability-manager-row">
-            <a href="${escapeHtml(manager.profileHref)}">${escapeHtml(manager.name)}</a>
-            <span>${escapeHtml(deptLabels)}</span>
-            ${renderManagerAccountabilityMetric(managerAccountabilityMetric(manager.unresolvedIssues), 'unresolved')}
-            ${renderManagerAccountabilityMetric(manager.weeklyTrend, 'trend')}
-            ${renderManagerAccountabilityMetric(manager.lastActionDate, 'last action')}
-        </div>`;
-    }).join('');
-
-    container.innerHTML = `
-        <div class="accountability-head">
-            <div>
-                <span class="accountability-kicker">Manager accountability</span>
-                <b>${rows.reduce((sum, row) => sum + row.unresolvedIssues, 0)} unresolved issues</b>
-            </div>
-            <div class="accountability-filters">
-                <select data-accountability-filter="department" aria-label="Accountability department filter">
-                    <option value="all" ${StaffState.accountabilityDeptFilter === 'all' ? 'selected' : ''}>Всі відділи</option>
-                    ${deptOptions}
-                </select>
-                <select data-accountability-filter="manager" aria-label="Accountability manager filter">
-                    <option value="all" ${StaffState.accountabilityManagerFilter === 'all' ? 'selected' : ''}>Всі managers</option>
-                    <option value="unassigned" ${StaffState.accountabilityManagerFilter === 'unassigned' ? 'selected' : ''}>Без manager</option>
-                    ${managerOptions}
-                </select>
-            </div>
-        </div>
-        <div class="accountability-note">
-            Explicit manager→department mapping is missing. Assigned manager is inferred from HR role_type and same display department; unavailable metrics are not counted as zero.
-        </div>
-        <div class="accountability-table-wrap">
-            <table class="accountability-table">
-                <thead>
-                    <tr>
-                        <th>Відділ</th>
-                        <th>Manager</th>
-                        <th>Health</th>
-                        <th>Issues</th>
-                        <th>Attendance</th>
-                        <th>Reports/payroll</th>
-                        <th>Shifts/readiness</th>
-                        <th>Drill-down</th>
-                    </tr>
-                </thead>
-                <tbody>${bodyHtml}</tbody>
-            </table>
-        </div>
-        <div class="accountability-manager-list">
-            ${managerRows || '<div class="accountability-empty">Немає manager/senior_manager у поточному staff pool.</div>'}
-        </div>
-    `;
-
-    container.querySelectorAll('[data-accountability-filter]').forEach(select => {
-        select.addEventListener('change', () => {
-            if (select.dataset.accountabilityFilter === 'department') {
-                StaffState.accountabilityDeptFilter = select.value || 'all';
-            } else {
-                StaffState.accountabilityManagerFilter = select.value || 'all';
-            }
-            renderManagerAccountabilityPanel(StaffState.managerAccountability);
-        });
-    });
-    container.querySelectorAll('[data-accountability-dept]').forEach(button => {
-        button.addEventListener('click', () => {
-            const department = button.dataset.accountabilityDept || 'all';
-            StaffState.activeDept = department;
-            StaffState.accountabilityDeptFilter = department;
-            renderDeptFilter();
-            renderSchedule();
-            document.getElementById('scheduleWrapper')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         });
     });
 }
@@ -2831,22 +1989,25 @@ const STAFF_SCHEDULE_TODAY_OFFSET_DAYS = 1;
 const STAFF_SCHEDULE_MAX_RANGE_DAYS = 31;
 // A 31-day month has a 16-day second half; keep both half-month presets fitted.
 const STAFF_SCHEDULE_LONG_RANGE_DAYS = 16;
-const STAFF_SCHEDULE_BULK_CONFIRM_ENTRY_THRESHOLD = 40;
 let staffScheduleMonthDensity = 'compact';
 // One set of breakpoints for the schedule; css/staff-schedule-toolbar.css uses the same two values.
 const STAFF_SCHEDULE_BREAKPOINTS = Object.freeze({ phone: 768, narrow: 480 });
-// /staff treats a phone as a phone in both orientations; the schedule embedded in HR keeps the width rule.
+// A phone stays a phone in both orientations.
 const STAFF_SCHEDULE_PHONE_QUERY = [
     `(max-width: ${STAFF_SCHEDULE_BREAKPOINTS.phone}px)`,
-    ...(shouldAutoInitStaffSchedulePage()
-        ? ['(pointer: coarse) and (max-height: 500px)']
-        : [])
+    '(pointer: coarse) and (max-height: 500px)'
 ].join(', ');
 
 function isScheduleScreenPhone() {
     return typeof window !== 'undefined'
         && typeof window.matchMedia === 'function'
         && window.matchMedia(STAFF_SCHEDULE_PHONE_QUERY).matches;
+}
+
+// «Список» is a phone view. A wider screen always shows the table, even if the list was picked before rotating.
+function isScheduleDayListMode() {
+    return isScheduleScreenPhone()
+        && document.getElementById('scheduleDisplayMode')?.dataset.selected === 'day';
 }
 
 const STAFF_SCHEDULE_LAYOUT = {
@@ -2863,10 +2024,6 @@ const STAFF_SCHEDULE_LAYOUT = {
             desktop: { minWidth: 900, stickyColumn: 240, dayColumn: 152 },
             mobile: { minWidth: 900, stickyColumn: 192, dayColumn: 136 }
         }
-    },
-    load: {
-        desktop: { minWidth: 900, stickyColumn: 156, dayColumn: 82, trailingColumn: 92 },
-        mobile: { minWidth: 900, stickyColumn: 130, dayColumn: 72, trailingColumn: 84 }
     }
 };
 
@@ -2878,8 +2035,7 @@ function syncScheduleMonthDensityControls(dayCount) {
     const controls = document.getElementById('scheduleMonthDensity');
     if (!controls) return;
     // Density only changes the table; the day list has nothing to compact.
-    const dayList = document.getElementById('scheduleDisplayMode')?.dataset.selected === 'day';
-    controls.hidden = dayCount < 28 || StaffState.showLoadView || dayList;
+    controls.hidden = dayCount < 28 || isScheduleDayListMode();
     controls.querySelectorAll('[data-schedule-month-density]').forEach(button => {
         const active = button.dataset.scheduleMonthDensity === staffScheduleMonthDensity;
         button.setAttribute('aria-pressed', active ? 'true' : 'false');
@@ -2936,7 +2092,6 @@ function syncScheduleRangeLayout(wrapperId, dates = [], variant = 'schedule') {
 function syncScheduleLayoutsForCurrentViewport() {
     const dates = getScheduleDates();
     syncScheduleRangeLayout('scheduleWrapper', dates, 'schedule');
-    syncScheduleRangeLayout('loadViewWrapper', dates, 'load');
 }
 
 function bindScheduleLayoutViewportSync() {
@@ -3284,13 +2439,12 @@ function syncScheduleRangeActionAvailability() {
         button.setAttribute('aria-disabled', enabled ? 'false' : 'true');
     });
 
-    ['fillWeekBtn', 'copyWeekBtn'].forEach(id => {
-        const button = document.getElementById(id);
-        if (!button) return;
-        const enabled = ready && StaffState.canManageSchedule && !(id === 'copyWeekBtn' && staffCopyWeekPending);
-        button.disabled = !enabled;
-        button.setAttribute('aria-disabled', enabled ? 'false' : 'true');
-    });
+    const copyWeekButton = document.getElementById('copyWeekBtn');
+    if (copyWeekButton) {
+        const enabled = ready && StaffState.canManageSchedule && !staffCopyWeekPending;
+        copyWeekButton.disabled = !enabled;
+        copyWeekButton.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+    }
     syncScheduleMoreMenuItems();
 }
 
@@ -3308,7 +2462,7 @@ function setScheduleRangeLoadState(state, options = {}) {
         region.setAttribute('aria-busy', busy ? 'true' : 'false');
     }
 
-    ['scheduleWrapper', 'loadViewWrapper'].forEach(id => {
+    ['scheduleWrapper'].forEach(id => {
         const wrapper = document.getElementById(id);
         if (!wrapper) return;
         wrapper.setAttribute('aria-busy', busy ? 'true' : 'false');
@@ -3388,10 +2542,6 @@ async function retryScheduleRangeLoad() {
     return loaded;
 }
 
-function isScheduleCustomRangeMode() {
-    return Boolean(StaffState.rangeMode && StaffState.rangeMode !== 'rolling');
-}
-
 // Copy-week copies 7 days from one Monday to another. The dialog names both weeks, so it works
 // from any visible period: the source is one of the Monday-based weeks the period touches.
 function scheduleCopyWeekSourceOptions(range = scheduleCurrentRange()) {
@@ -3433,39 +2583,8 @@ function canCopyWeekInCurrentRange() {
     return scheduleCopyWeekSourceOptions().length > 0;
 }
 
-function selectedWeekdayLabels(weekdayNumbers = []) {
-    return weekdayNumbers
-        .map(day => STAFF_SCHEDULE_DAYS_UK[Number(day)])
-        .filter(Boolean)
-        .join(', ');
-}
-
-function updateFillWeekModalCopy() {
-    const rangeLabel = scheduleCurrentRangeLabel();
-    const customRange = isScheduleCustomRangeMode();
-    const title = customRange ? 'Заповнити період' : 'Заповнити тиждень';
-    const hint = customRange
-        ? `Буде заповнено тільки видимий період ${rangeLabel}. Дні тижня нижче працюють як фільтр усередині цього періоду.`
-        : `Буде заповнено поточний видимий період ${rangeLabel}. Дні тижня нижче працюють як фільтр.`;
-    const overlay = document.getElementById('fillWeekOverlay');
-    const titleEl = document.getElementById('fillWeekTitle');
-    const hintEl = document.getElementById('fillWeekPeriodHint');
-    if (overlay) overlay.setAttribute('aria-label', title);
-    if (titleEl) titleEl.textContent = title;
-    if (hintEl) hintEl.textContent = hint;
-}
-
 function syncScheduleBulkActionLabels() {
     const rangeLabel = scheduleCurrentRangeLabel();
-    const customRange = isScheduleCustomRangeMode();
-    const fillBtn = document.getElementById('fillWeekBtn');
-    if (fillBtn) {
-        fillBtn.textContent = customRange ? 'Заповнити період' : 'Заповнити тиждень';
-        fillBtn.title = customRange
-            ? `Масове заповнення видимого періоду ${rangeLabel}`
-            : `Масове заповнення поточного періоду ${rangeLabel}`;
-    }
-
     const copyBtn = document.getElementById('copyWeekBtn');
     if (copyBtn) {
         const source = scheduleCopyWeekDefaultSource();
@@ -3479,95 +2598,6 @@ function syncScheduleBulkActionLabels() {
             ? 'Відкриє вікно: звідки і куди копіювати 7 днів графіка'
             : `Копіювання недоступне для періоду ${rangeLabel}`;
     }
-}
-
-const STAFF_SCHEDULE_VIEW_MODES = new Set(['schedule', 'hours', 'load', 'accounts']);
-
-function normalizeScheduleViewMode(mode) {
-    return STAFF_SCHEDULE_VIEW_MODES.has(mode) ? mode : 'schedule';
-}
-
-function scheduleCurrentViewMode() {
-    if (StaffState.showLoadView) return 'load';
-    if (StaffState.showLinkView) return 'accounts';
-    if (StaffState.showHours) return 'hours';
-    return normalizeScheduleViewMode(StaffState.viewMode);
-}
-
-// The schedule has no hours/load/accounts switch in its markup any more; the view state is
-// kept for the account-link and load renderers that still read it.
-function syncScheduleViewSwitch() {}
-
-function removeLinkStatsBar() {
-    document.getElementById('linkStatsBar')?.remove();
-}
-
-function resetSchedulePrimaryViewMode() {
-    StaffState.viewMode = 'schedule';
-    StaffState.showHours = false;
-    StaffState.showLoadView = false;
-    StaffState.showLinkView = false;
-    StaffState.hoursData = null;
-    removeLinkStatsBar();
-    const loadWrapper = document.getElementById('loadViewWrapper');
-    const scheduleWrapper = document.getElementById('scheduleWrapper');
-    if (loadWrapper) loadWrapper.style.display = 'none';
-    if (scheduleWrapper) scheduleWrapper.style.display = '';
-    syncScheduleViewSwitch();
-}
-
-async function setScheduleViewMode(mode = 'schedule') {
-    const nextMode = normalizeScheduleViewMode(mode);
-    StaffState.viewMode = nextMode;
-    StaffState.showHours = nextMode === 'hours';
-    StaffState.showLoadView = nextMode === 'load';
-    StaffState.showLinkView = nextMode === 'accounts';
-
-    const loadWrapper = document.getElementById('loadViewWrapper');
-    const scheduleWrapper = document.getElementById('scheduleWrapper');
-    if (loadWrapper) loadWrapper.style.display = StaffState.showLoadView ? '' : 'none';
-    if (scheduleWrapper) scheduleWrapper.style.display = StaffState.showLoadView ? 'none' : '';
-
-    let rangeReloaded = false;
-    if (StaffState.showHours && (scheduleHasCommittedRange() || schedulePendingRange())) {
-        const target = scheduleNavigationRange();
-        rangeReloaded = await goToScheduleRange(target.start, target.end, scheduleNavigationMode());
-        if (!rangeReloaded) return;
-    } else if (!StaffState.showHours) {
-        StaffState.hoursData = null;
-    }
-
-    if (StaffState.showLinkView) {
-        await fetchLinkStatus();
-        renderLinkStatsBar();
-    } else {
-        removeLinkStatsBar();
-    }
-
-    if (!rangeReloaded) {
-        syncScheduleViewSwitch();
-        if (StaffState.showLoadView) {
-            renderLoadView();
-        } else {
-            renderSchedule();
-        }
-    }
-}
-
-// The toolbar has no view switch any more (A-16), but the retained hours, load and
-// accounts modes stay reachable for any [data-schedule-view] trigger on the page.
-function bindScheduleViewSwitchControls() {
-    const buttons = document.querySelectorAll('[data-schedule-view]');
-    if (!buttons.length) {
-        resetSchedulePrimaryViewMode();
-        return;
-    }
-    buttons.forEach(button => {
-        if (button.dataset.scheduleViewBound === 'true') return;
-        button.addEventListener('click', () => setScheduleViewMode(button.dataset.scheduleView));
-        button.dataset.scheduleViewBound = 'true';
-    });
-    syncScheduleViewSwitch();
 }
 
 const SCHEDULE_KYIV_CLOCK_FORMAT = typeof Intl !== 'undefined'
@@ -3689,8 +2719,6 @@ function scrollToMyScheduleRow(options) {
 
 async function goToMyScheduleRow() {
     if (!StaffState.self || !scheduleRangeDataReady()) return;
-    if (StaffState.showLoadView) await setScheduleViewMode('schedule');
-    if (!StaffState.self || !scheduleRangeDataReady()) return;
     const { staffId, department } = StaffState.self;
     const otherDepartmentSelected = StaffState.activeDept !== 'all' && StaffState.activeDept !== department;
     const staff = scheduleStaffById(staffId);
@@ -3753,7 +2781,7 @@ function applyScheduleReadAccess(data) {
     StaffState.canManageSchedule = false;
     StaffState.canManageStaff = false;
     StaffState.canExportSchedule = false;
-    ['copyWeekBtn', 'fillWeekBtn', 'exportExcelBtn'].forEach(id => {
+    ['copyWeekBtn', 'exportExcelBtn'].forEach(id => {
         const control = document.getElementById(id);
         if (!control) return;
         control.hidden = true;
@@ -4045,44 +3073,6 @@ async function fetchScheduleAttendance(from, to, options = {}) {
     }
 }
 
-function staffingForecastDateKeys(from, to) {
-    const fallback = getScheduleDates().map(formatDateStr);
-    if (!from || !to) return fallback;
-    const start = new Date(`${from}T00:00:00`);
-    const end = new Date(`${to}T00:00:00`);
-    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) return fallback;
-    const dates = [];
-    for (const current = new Date(start); current <= end && dates.length <= 31; current.setDate(current.getDate() + 1)) {
-        dates.push(formatDateStr(current));
-    }
-    return dates.length ? dates : fallback;
-}
-
-async function fetchStaffingForecastBookings(from, to) {
-    const dates = staffingForecastDateKeys(from, to);
-    const nextBookings = {};
-    let successCount = 0;
-    const token = localStorage.getItem('pzp_token');
-    await Promise.all(dates.map(async (date) => {
-        try {
-            const res = await fetch(`/api/bookings/${encodeURIComponent(date)}`, {
-                headers: { 'Authorization': `Bearer ${token}` }
-            });
-            if (!res.ok) throw new Error(`Bookings ${date} ${res.status}`);
-            const data = await res.json();
-            const rows = Array.isArray(data) ? data : (Array.isArray(data.data) ? data.data : []);
-            nextBookings[date] = rows;
-            successCount += 1;
-        } catch (err) {
-            console.warn('fetchStaffingForecastBookings error:', date, err);
-            nextBookings[date] = [];
-        }
-    }));
-    StaffState.staffingForecastBookings = nextBookings;
-    StaffState.staffingForecastAvailable = successCount > 0;
-    return { success: successCount > 0, dates, successCount };
-}
-
 async function saveScheduleEntry(staffId, date, shiftStart, shiftEnd, status, note, professionKey = null, dayPlan = null) {
     const payload = { staffId, date, shiftStart, shiftEnd, status, note, professionKey };
     if (dayPlan) {
@@ -4160,21 +3150,6 @@ async function copyWeekSchedule(fromMonday, toMonday, options = {}) {
         body: JSON.stringify(payload.body)
     });
     return await res.json();
-}
-
-async function fetchScheduleHours(from, to, options = {}) {
-    try {
-        const res = await staffApiFetch(`/api/staff/schedule/hours?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, {
-            signal: options.signal
-        });
-        const parsed = await parseScheduleReadResponse(res, 'Не вдалося завантажити години');
-        if (!parsed.success) return parsed;
-        return { success: true, data: parsed.data.data || null };
-    } catch (err) {
-        if (isScheduleAbortError(err)) return { success: false, aborted: true };
-        console.error('fetchScheduleHours error:', err);
-        return { success: false, error: 'Мережева помилка під час завантаження годин' };
-    }
 }
 
 function scheduleAttendanceRecord(staffId, date) {
@@ -4486,7 +3461,6 @@ function selectScheduleDepartment(department = 'all', options = {}) {
     if (StaffState.activeDept !== 'all') setScheduleGroupExpanded(StaffState.activeDept, true);
     renderDeptFilter();
     renderSchedule();
-    if (StaffState.showLoadView) renderLoadView();
     if (options.focus) document.querySelector(`#deptFilter .dept-chip[data-dept="${CSS.escape(StaffState.activeDept)}"]`)?.focus({ preventScroll: true });
 }
 
@@ -4571,7 +3545,6 @@ function resetScheduleFilters(options = {}) {
     if (workMode) workMode.value = 'all';
     renderDeptFilter();
     renderSchedule();
-    if (StaffState.showLoadView) renderLoadView();
     if (options.focus !== false) document.getElementById('scheduleStaffSearch')?.focus({ preventScroll: true });
 }
 
@@ -4607,7 +3580,6 @@ function bindScheduleStaffSearchControls() {
     search.addEventListener('input', () => {
         StaffState.searchQuery = search.value;
         renderSchedule();
-        if (StaffState.showLoadView) renderLoadView();
     });
     search.dataset.scheduleSearchBound = 'true';
 }
@@ -4883,7 +3855,7 @@ let scheduleCompactScrollBound = false;
 let scheduleCompactScrollY = 0;
 
 function syncScheduleCompactShell() {
-    const compact = shouldAutoInitStaffSchedulePage() && isScheduleScreenPhone();
+    const compact = isScheduleScreenPhone();
     if (document.body.classList.contains('staff-schedule-compact') === compact) return;
     const row = document.querySelector('.schedule-toolbar-row');
     const toggle = document.getElementById('sidebarToggle');
@@ -5167,8 +4139,6 @@ function renderSummary(staffList = null, dates = getScheduleDates()) {
 function renderEmpRow(emp, dates, today, health = null, options = {}) {
     const employeeName = scheduleStaffDisplayName(emp);
     const initials = employeeName.split(' ').map(w => w[0]).join('').slice(0, 2);
-    const hoursData = StaffState.hoursData?.[emp.id];
-    const hoursLabel = hoursData ? `${hoursData.totalHours}г / ${hoursData.workingDays}д` : '';
     const isFreelance = emp.is_freelance;
     const linkBadge = renderLinkBadge(emp);
     const cardBadges = renderStaffCardBadges(emp);
@@ -5207,7 +4177,6 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
                 <span class="emp-name"><span class="emp-name-text" title="${escapeHtml(employeeName)}">${escapeHtml(employeeName)}</span>${selfBadge}${hrLink}</span>
                 <span class="emp-position" title="${escapeHtml(roleSummary)}">${escapeHtml(roleSummary)} ${linkBadge}</span>
                 <span class="emp-readiness">${cardBadges}${rowHealthBadges}</span>
-                <span class="emp-hours">${hoursLabel}</span>
             </div>
         </div>
     </td>`;
@@ -7000,7 +5969,8 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
     const list = document.getElementById('scheduleDayList');
     const modes = document.getElementById('scheduleDisplayMode');
     if (!list || !modes) return;
-    const dayMode = (modes.dataset.selected || 'week') === 'day';
+    const dayMode = isScheduleDayListMode();
+    modes.hidden = !isScheduleScreenPhone();
     list.hidden = !dayMode;
     const mobile = Boolean(list.closest('[data-mobile-schedule]'));
     const scopeLimited = mobile && StaffState.canManageSchedule && !canManageBusinessSchedule();
@@ -7500,7 +6470,6 @@ function renderSchedule() {
     }
 
     tbody.innerHTML = bodyHtml;
-    tbody.classList.toggle('show-hours', Boolean(StaffState.showHours));
     renderSummary(filtered, dates);
     renderScheduleAttendanceSummary(dates, filtered);
 
@@ -7565,9 +6534,7 @@ function renderSchedule() {
 // ==========================================
 
 let _staffScheduleInitialState = '';
-let _staffFillInitialState = '';
 let _staffScheduleClosePromise = null;
-let _staffFillMutationPending = false;
 
 const STAFF_SCHEDULE_PLAN_SCOPES = Object.freeze({
     schedule: Object.freeze({
@@ -7581,18 +6548,6 @@ const STAFF_SCHEDULE_PLAN_SCOPES = Object.freeze({
         legacyProfessionId: 'schProfession',
         legacyStartId: 'schStart',
         legacyEndId: 'schEnd'
-    }),
-    fill: Object.freeze({
-        editorId: 'fillDayPlanEditor',
-        listId: 'fillSegmentsList',
-        addButtonId: 'fillAddSegmentBtn',
-        primaryId: 'fillPrimaryProfession',
-        summaryId: 'fillPlanSummary',
-        statusId: 'fillStatus',
-        saveButtonId: 'fillSaveBtn',
-        legacyProfessionId: 'fillProfession',
-        legacyStartId: 'fillStart',
-        legacyEndId: 'fillEnd'
     })
 });
 
@@ -7610,10 +6565,7 @@ function schedulePlanStaff(scope) {
         const staff = StaffState.editingCell?.reserveStaff || scheduleStaffById(staffId);
         return staff ? [staff] : [];
     }
-    const selected = document.getElementById('fillStaffSelect')?.value || 'all';
-    if (selected === 'all') return uniqueScheduleStaffById(scheduleableStaffForUi(scheduleVisibleStaff()));
-    const staffId = normalizeScheduleStaffId(selected);
-    return StaffState.staff.filter(item => normalizeScheduleStaffId(item.id) === staffId);
+    return [];
 }
 
 function schedulePlanProfessionOptions(scope, selectedKeys = []) {
@@ -7743,7 +6695,6 @@ function renderSchedulePayConditionsActions(scope, professionKey, rateInfo) {
     return (details ? '<details class="sch-pay-source"><summary>Джерело ставки та налаштування HR</summary>' : '')
         + '<div class="sch-paid-rate-error sch-pay-conditions-actions' + (error ? ' is-error' : '') + '">' + error + restricted
         + (href ? '<a data-schedule-pay-conditions href="' + escapeHtml(href) + '"'
-            + (scope === 'fill' ? ' target="_blank" rel="noopener"' : '')
             + '>Перевірити умови професії в HR-картці</a>' : '')
         + '<button type="button" data-schedule-rates-retry'
         + (StaffState.professionsLoadState === 'loading' ? ' disabled' : '') + '>'
@@ -9437,8 +8388,7 @@ function updateSchedulePlanSummary(scope, options) {
     if (saveButton) {
         if (scope === 'schedule') syncScheduleSaveVisibility();
         const pending = scope === 'schedule'
-            ? Boolean(StaffState.editingCell?.mutationPending || StaffState.editingCell?.shiftPreferencesLoading)
-            : _staffFillMutationPending;
+            && Boolean(StaffState.editingCell?.mutationPending || StaffState.editingCell?.shiftPreferencesLoading);
         const readOnly = scope === 'schedule' && !canManageStaffScheduleRecord();
         saveButton.disabled = pending || readOnly || !validation.valid;
     }
@@ -10012,40 +8962,6 @@ async function fetchScheduleShiftPreferences(staffId, options = {}) {
     }
 }
 
-async function ensureScheduleShiftPreferencesForStaff(staffList = [], options = {}) {
-    const failures = [];
-    await Promise.all((Array.isArray(staffList) ? staffList : []).map(async staff => {
-        const staffId = normalizeScheduleStaffId(staff?.id);
-        if (!staffId) return;
-        const result = await fetchScheduleShiftPreferences(staffId, { force: options.force });
-        if (result?.success) {
-            StaffState.shiftPreferences[staffId] = Array.isArray(result.data) ? result.data : [];
-            return;
-        }
-        failures.push(scheduleStaffDisplayName(staff) || `ID ${staffId}`);
-    }));
-    return {
-        success: failures.length === 0,
-        failures
-    };
-}
-
-function scheduleSegmentWithShiftPreference(segment = {}, preferences = [], date = '') {
-    const preference = scheduleShiftPreferenceForProfessionDate(preferences, segment.professionKey, date);
-    return {
-        ...segment,
-        shiftStart: preference.startTime || segment.shiftStart,
-        shiftEnd: preference.endTime || segment.shiftEnd,
-        additionalRoles: (segment.additionalRoles || []).map(role => ({ ...role })),
-        additionalProfessionKeys: [...(segment.additionalProfessionKeys || [])]
-    };
-}
-
-function scheduleSegmentsWithShiftPreferences(segments = [], preferences = [], date = '') {
-    return (Array.isArray(segments) ? segments : [])
-        .map(segment => scheduleSegmentWithShiftPreference(segment, preferences, date));
-}
-
 function applyScheduleShiftPreference(preference = {}) {
     const normalized = normalizeScheduleShiftPreference(preference);
     if (!normalized) return false;
@@ -10214,15 +9130,6 @@ function syncScheduleSaveVisibility() {
     const clean = getStaffScheduleState() === _staffScheduleInitialState;
     save.hidden = !canManageStaffScheduleRecord(session.staffId)
         || (Boolean(session.entry) && clean && !session.cancelFreelanceSegmentIds.size && !session.freelanceCancellationUnknown);
-}
-
-function getStaffFillState() {
-    const dayState = Array.from(document.querySelectorAll('#fillDaysRow input[type=checkbox]')).map(cb => cb.checked ? '1' : '0').join('');
-    const fields = ['fillStaffSelect', 'fillStatus', 'fillPrimaryProfession', 'fillNote'].map(id => {
-        const el = document.getElementById(id);
-        return el ? String(el.value || '') : '';
-    }).join('|');
-    return `${fields}|segments:${JSON.stringify(readSchedulePlanSegments('fill'))}|days:${dayState}`;
 }
 
 function scheduleEntryPlanUpdatedAt(entry = null) {
@@ -11257,19 +10164,15 @@ async function goToScheduleRange(startValue, endValue, mode = 'custom', options 
     syncScheduleRangeControls();
 
     const requestOptions = controller ? { signal: controller.signal } : {};
-    const includeHours = Boolean(StaffState.showHours);
     try {
-        const [scheduleResult, attendanceResult, hoursResult] = await Promise.all([
+        const [scheduleResult, attendanceResult] = await Promise.all([
             fetchSchedule(target.from, target.to, requestOptions),
-            fetchScheduleAttendance(target.from, target.to, requestOptions),
-            includeHours
-                ? fetchScheduleHours(target.from, target.to, requestOptions)
-                : Promise.resolve({ success: true, data: null })
+            fetchScheduleAttendance(target.from, target.to, requestOptions)
         ]);
 
         if (requestSeq !== staffScheduleRangeLoadSeq || controller?.signal.aborted || requestContext !== staffScheduleRequestContext()) return false;
 
-        const failedResult = [scheduleResult, attendanceResult, hoursResult].find(result => !result?.success);
+        const failedResult = [scheduleResult, attendanceResult].find(result => !result?.success);
         if (failedResult) {
             if (failedResult.aborted) return false;
             if ([401, 403].includes(failedResult.status)) {
@@ -11298,7 +10201,6 @@ async function goToScheduleRange(startValue, endValue, mode = 'custom', options 
         StaffState.attendance = attendanceResult.attendance;
         StaffState.attendanceSummary = attendanceResult.attendanceSummary;
         StaffState.attendanceUnavailable = Boolean(attendanceResult.unavailable);
-        StaffState.hoursData = includeHours ? hoursResult.data : null;
         setScheduleRangeState(target.start, target.end, target.mode);
         StaffState.scheduleLoadedRange = { from: target.from, to: target.to };
         StaffState.rangePending = null;
@@ -11306,8 +10208,6 @@ async function goToScheduleRange(startValue, endValue, mode = 'custom', options 
 
         renderWeekLabel();
         renderSchedule();
-        if (StaffState.showLoadView) renderLoadView();
-        syncScheduleViewSwitch();
         setScheduleRangeLoadState(
             StaffState.scheduleRawEntries.length || Object.keys(StaffState.freelanceReserveSchedule).length ? 'ready' : 'empty',
             { range: target }
@@ -11386,7 +10286,6 @@ async function focusScheduleFreelance(staffId, date, { rangeLoaded = false } = {
     StaffState.focusedStaffId = null;
     StaffState.focusScrollPending = false;
     setScheduleGroupExpanded(department, true);
-    if (StaffState.showLoadView) resetSchedulePrimaryViewMode();
     document.getElementById('scheduleDisplayMode').dataset.selected = 'week';
     renderSchedule();
 
@@ -11517,7 +10416,7 @@ function scheduleMarkerConfig(marker = '') {
 
 function scheduleMarkerAvailable() {
     return Boolean(StaffState.canManageSchedule && !StaffState.recoveryReadOnly && !staffScheduleAccessBlocked
-        && !StaffState.showLoadView && !StaffState.showLinkView);
+        && !StaffState.showLinkView);
 }
 
 function scheduleMarkerAttendanceFact(staffId, date) {
@@ -12151,198 +11050,6 @@ function syncScheduleMarkerMode() {
     renderScheduleMarkerStatus();
 }
 
-function openFillWeekModal() {
-    if (!scheduleRangeDataReady()) {
-        showNotification('Заповнення доступне після успішного завантаження періоду', 'error');
-        return;
-    }
-    const select = document.getElementById('fillStaffSelect');
-    const filtered = scheduleVisibleStaff();
-
-    select.innerHTML = '<option value="all">Всі видимі працівники</option>';
-    for (const emp of filtered) {
-        select.innerHTML += `<option value="${normalizeScheduleStaffId(emp.id)}">${escapeHtml(scheduleStaffDisplayName(emp))} — ${escapeHtml(emp.position)}</option>`;
-    }
-
-    document.getElementById('fillStatus').value = 'working';
-    document.getElementById('fillNote').value = '';
-    renderSchedulePlanEditor('fill', [createSchedulePlanSegment('fill')]);
-    toggleFillTimeFields();
-    updateFillWeekModalCopy();
-    const overlay = document.getElementById('fillWeekOverlay');
-    _staffFillInitialState = getStaffFillState();
-    overlay?.classList.add('visible');
-    if (window.ModalLayer) window.ModalLayer.ensureTopLayer(overlay);
-    if (window.UnsafeDismissGuard && overlay) window.UnsafeDismissGuard.remember(overlay);
-}
-
-async function closeFillWeekModal(force = false) {
-    const overlay = document.getElementById('fillWeekOverlay');
-    if (!overlay || !overlay.classList.contains('visible')) return true;
-
-    const closeNow = () => {
-        overlay?.classList.remove('visible');
-        _staffFillInitialState = getStaffFillState();
-    };
-    if (window.UnsafeDismissGuard && overlay) {
-        return window.UnsafeDismissGuard.attemptCloseEditableSurface(overlay, closeNow, {
-            force,
-            isDirty: () => getStaffFillState() !== _staffFillInitialState,
-            message: 'Є незбережені зміни заповнення тижня. Закрити без збереження?',
-            okText: 'Закрити без збереження',
-            cancelText: 'Повернутись'
-        });
-    }
-    closeNow();
-    return true;
-}
-
-function toggleFillTimeFields() {
-    const status = document.getElementById('fillStatus')?.value;
-    const visible = schedulePlanIsWorkingStatus(status);
-    const editor = document.getElementById('fillDayPlanEditor');
-    if (editor) editor.hidden = !visible;
-    const warning = document.getElementById('fillNonWorkingWarning');
-    if (warning) warning.hidden = visible;
-    if (visible && !readSchedulePlanSegments('fill').length) renderSchedulePlanEditor('fill', []);
-    updateSchedulePlanSummary('fill');
-}
-
-async function handleFillWeekSave() {
-    if (_staffFillMutationPending) return;
-    if (!scheduleRangeDataReady()) {
-        showNotification('Період графіка змінився. Відкрийте заповнення повторно.', 'error');
-        return;
-    }
-    const staffValue = document.getElementById('fillStaffSelect')?.value;
-    const status = document.getElementById('fillStatus')?.value;
-    const showTime = schedulePlanIsWorkingStatus(status);
-    const note = document.getElementById('fillNote')?.value.trim() || null;
-
-    // Get selected days (checkboxes)
-    const checkedDays = [];
-    document.querySelectorAll('#fillDaysRow input[type=checkbox]:checked').forEach(cb => {
-        checkedDays.push(parseInt(cb.value));
-    });
-    if (checkedDays.length === 0) {
-        showNotification('Оберіть хоча б один день', 'error');
-        return;
-    }
-
-    // Determine which staff to fill
-    let targetStaff;
-    if (staffValue === 'all') {
-        targetStaff = scheduleVisibleStaff();
-    } else {
-        const selectedStaffId = normalizeScheduleStaffId(staffValue);
-        targetStaff = StaffState.staff.filter(s => normalizeScheduleStaffId(s.id) === selectedStaffId);
-    }
-    targetStaff = uniqueScheduleStaffById(scheduleableStaffForUi(targetStaff));
-
-    const validation = validateSchedulePlan('fill', { staff: targetStaff });
-    if (!validation.valid) {
-        updateSchedulePlanSummary('fill');
-        showNotification(validation.errors[0] || 'Перевірте шаблон часових блоків', 'error');
-        return;
-    }
-    const professionKey = showTime ? validation.primaryProfessionKey : null;
-    const segmentTemplate = showTime ? validation.segments.map(segment => ({
-        professionKey: segment.professionKey,
-        workMode: segment.workMode,
-        shiftStart: segment.shiftStart,
-        shiftEnd: segment.shiftEnd,
-        startDayOffset: segment.startDayOffset,
-        endDayOffset: segment.endDayOffset,
-        breakMinutes: segment.breakMinutes,
-        note: segment.note || null,
-        additionalRoles: (segment.additionalRoles || []).map(role => ({ ...role })),
-        additionalProfessionKeys: [...segment.additionalProfessionKeys]
-    })) : [];
-
-    if (showTime) {
-        _staffFillMutationPending = true;
-        updateSchedulePlanSummary('fill');
-        const profileResult = await ensureScheduleShiftPreferencesForStaff(targetStaff);
-        _staffFillMutationPending = false;
-        updateSchedulePlanSummary('fill');
-        if (!profileResult.success) {
-            showNotification(`Не вдалося прочитати типові зміни з HR-картки: ${profileResult.failures.slice(0, 3).join(', ')}`, 'error');
-            return;
-        }
-    }
-
-    // Build entries for the visible period; selected weekdays stay as a filter inside that period.
-    const dates = getScheduleDates();
-    const entries = [];
-    for (const emp of targetStaff) {
-        const staffId = normalizeScheduleStaffId(emp.id);
-        const preferences = StaffState.shiftPreferences[staffId] || [];
-        for (const d of dates) {
-            const date = formatDateStr(d);
-            if (!checkedDays.includes(d.getDay())) continue;
-            if (!isScheduleableStaffForUi(emp, date)) continue;
-            const segments = showTime ? scheduleSegmentsWithShiftPreferences(segmentTemplate, preferences, date) : [];
-            const metrics = showTime ? schedulePlanMetrics(segments) : { envelopeStart: null, envelopeEnd: null };
-            entries.push({
-                staffId,
-                date,
-                shiftStart: showTime ? metrics.envelopeStart : null,
-                shiftEnd: showTime ? metrics.envelopeEnd : null,
-                status,
-                note,
-                professionKey,
-                primaryProfessionKey: professionKey,
-                segments: segments.map(segment => ({
-                    ...segment,
-                    additionalRoles: (segment.additionalRoles || []).map(role => ({ ...role })),
-                    additionalProfessionKeys: [...(segment.additionalProfessionKeys || [])]
-                }))
-            });
-        }
-    }
-
-    if (entries.length === 0) {
-        showNotification('Нічого заповнювати', 'error');
-        return;
-    }
-
-    const currentRange = scheduleCurrentRange();
-    const currentMode = StaffState.rangeMode || 'custom';
-    const rangeLabel = formatScheduleRangeLabel(dates[0], getScheduleRangeEnd(dates));
-    const needsConfirmation = dates.length > STAFF_SCHEDULE_WINDOW_DAYS
-        || entries.length >= STAFF_SCHEDULE_BULK_CONFIRM_ENTRY_THRESHOLD;
-    _staffFillMutationPending = true;
-    updateSchedulePlanSummary('fill');
-    try {
-        if (needsConfirmation) {
-            const confirmLines = [
-                `Заповнити ${entries.length} записів за період ${rangeLabel}?`,
-                '',
-                `Працівників: ${targetStaff.length}`,
-                `Днів у періоді: ${dates.length}`,
-                `Блоків у шаблоні: ${segmentTemplate.length}`,
-                `Вибрані дні тижня: ${selectedWeekdayLabels(checkedDays) || '-'}`,
-                'Час: з HR-карток staff_shift_preferences; fallback лише якщо в профілі немає типового часу.',
-                '',
-                'Існуючі записи для цих дат і працівників можуть бути оновлені.'
-            ];
-            if (!await confirmModal(confirmLines.join('\n'), { type: 'warning', okText: 'Заповнити' })) return;
-        }
-
-        const result = await bulkSaveSchedule(entries);
-        if (result.success) {
-            closeFillWeekModal(true);
-            showNotification(`Заповнено ${result.count} записів`);
-            await goToScheduleRange(currentRange.start, currentRange.end, currentMode);
-        } else {
-            showNotification(scheduleableStaffErrorMessage(result, 'Помилка збереження'), 'error');
-        }
-    } finally {
-        _staffFillMutationPending = false;
-        updateSchedulePlanSummary('fill');
-    }
-}
-
 // ==========================================
 // COPY WEEK
 // ==========================================
@@ -12503,113 +11210,6 @@ async function handleCopyWeek() {
             copyBtn.setAttribute('aria-disabled', copyBtn.disabled ? 'true' : 'false');
         }
     }
-}
-
-// ==========================================
-// LOAD VIEW (Excel-like daily workload)
-// ==========================================
-
-function renderLoadView() {
-    const dates = getScheduleDates();
-    const today = todayStr();
-    syncScheduleRangeLayout('loadViewWrapper', dates, 'load');
-    const filtered = scheduleVisibleStaff();
-    renderScheduleStaffFilterInfo(filtered);
-
-    // Header
-    const thead = document.getElementById('loadViewHead');
-    let headHtml = '<tr><th scope="col">Показник</th>';
-    for (const d of dates) {
-        const ds = formatDateStr(d);
-        const isToday = ds === today;
-        headHtml += `<th scope="col" class="${isToday ? 'today' : ''}">
-            <span class="th-date">${d.getDate()}</span>
-            <span class="th-day">${STAFF_SCHEDULE_DAYS_UK[d.getDay()]}</span>
-        </th>`;
-    }
-    headHtml += '<th scope="col">Разом</th></tr>';
-    thead.innerHTML = headHtml;
-
-    // Calculate stats per day
-    const statuses = ['working', 'remote', 'dayoff', 'vacation', 'sick', 'unset'];
-    const statusNames = { working: 'На роботі', remote: 'Віддалено', dayoff: 'Вихідні', vacation: 'Відпустка', sick: 'Лікарняний', unset: 'Не заповнено' };
-    const statusCss = { working: 'working', remote: 'remote', dayoff: 'dayoff', vacation: 'vacation', sick: 'sick', unset: 'unset' };
-
-    const dayStats = dates.map(d => {
-        const ds = formatDateStr(d);
-        const counts = { working: 0, remote: 0, dayoff: 0, vacation: 0, sick: 0, unset: 0, total: filtered.length };
-        for (const emp of filtered) {
-            const entry = StaffState.schedule[`${emp.id}_${ds}`];
-            const status = entry ? entry.status : 'unset';
-            if (counts[status] !== undefined) counts[status]++;
-            else counts.unset++;
-        }
-        return counts;
-    });
-
-    // Render rows per status
-    const tbody = document.getElementById('loadViewBody');
-    let bodyHtml = '';
-
-    for (const status of statuses) {
-        const weekTotal = dayStats.reduce((sum, d) => sum + d[status], 0);
-        bodyHtml += `<tr class="load-row-status">`;
-        bodyHtml += `<td>${statusNames[status]}</td>`;
-        for (const day of dayStats) {
-            const val = day[status];
-            bodyHtml += `<td class="${val > 0 ? 'load-cell-' + statusCss[status] : ''}">${val || '-'}</td>`;
-        }
-        bodyHtml += `<td class="load-cell-total">${weekTotal}</td>`;
-        bodyHtml += `</tr>`;
-    }
-
-    // Total active row
-    bodyHtml += `<tr class="load-total"><td>Всього працює</td>`;
-    for (const day of dayStats) {
-        const active = day.working + day.remote;
-        bodyHtml += `<td class="load-cell-working">${active}</td>`;
-    }
-    const totalActive = dayStats.reduce((sum, d) => sum + d.working + d.remote, 0);
-    bodyHtml += `<td class="load-cell-total">${totalActive}</td></tr>`;
-
-    // Department breakdown (if showing all departments)
-    if (StaffState.activeDept === 'all') {
-        const grouped = groupStaffByScheduleDepartment(filtered, { grouping: 'membership' });
-        bodyHtml += `<tr><td colspan="${dates.length + 2}" style="padding:8px 16px;font-weight:800;font-size:12px;color:var(--gray-500);background:var(--gray-50);border-top:2px solid var(--gray-200)">По відділах (на роботі + віддалено)</td></tr>`;
-
-        for (const dept of scheduleDepartmentRenderOrder(grouped)) {
-            const deptStaff = grouped[dept] || [];
-            if (deptStaff.length === 0) continue;
-            const icon = renderScheduleCrmIcon(DEPT_ICONS[dept], 'load-dept-icon schedule-crm-icon');
-            const label = scheduleDisplayDepartmentLabel(dept);
-            bodyHtml += `<tr class="load-row-status"><td><span class="load-dept-label">${icon}<span>${escapeHtml(label)}</span></span></td>`;
-            for (const d of dates) {
-                const ds = formatDateStr(d);
-                let active = 0;
-                for (const emp of deptStaff) {
-                    const entry = StaffState.schedule[`${emp.id}_${ds}`];
-                    const status = entry ? entry.status : 'unset';
-                    if (status === 'working' || status === 'remote') active++;
-                }
-                const ratio = active / deptStaff.length;
-                const cls = ratio >= 0.7 ? 'load-cell-working' : ratio >= 0.4 ? 'load-cell-remote' : 'load-cell-sick';
-                bodyHtml += `<td class="${cls}">${active}/${deptStaff.length}</td>`;
-            }
-            const weekActive = dates.reduce((sum, d) => {
-                const ds = formatDateStr(d);
-                let cnt = 0;
-                for (const emp of deptStaff) {
-                    const entry = StaffState.schedule[`${emp.id}_${ds}`];
-                    const status = entry ? normalizeScheduleStatus(entry.status) : 'unset';
-                    if (status === 'working' || status === 'remote') cnt++;
-                }
-                return sum + cnt;
-            }, 0);
-            bodyHtml += `<td class="load-cell-total">${weekActive}</td></tr>`;
-        }
-    }
-
-    tbody.innerHTML = bodyHtml;
 }
 
 // ==========================================
@@ -13628,7 +12228,6 @@ function syncStaffScheduleCapabilities() {
     }
     const controls = {
         copyWeekBtn: StaffState.canManageSchedule,
-        fillWeekBtn: StaffState.canManageSchedule,
         exportExcelBtn: StaffState.canExportSchedule
     };
     for (const [id, available] of Object.entries(controls)) {
@@ -13731,21 +12330,18 @@ function clearStaffScheduleAccessState() {
     editor?.classList.remove('visible');
     editor?.classList.add('hidden');
     void closeEditModal(true);
-    void closeFillWeekModal(true);
     closeScheduleAccountForm({ force: true });
     closeLinkModal();
     Object.assign(StaffState, {
         staff: [], professions: [], departments: {}, displayGroups: [], scheduleCategoryContract: null,
         schedule: {}, freelanceReserveSchedule: {}, scheduleRawEntries: [], shiftSubstitutionLabels: {}, typicalPlans: {}, shiftTemplates: {}, scheduleLoadedRange: null, attendance: {}, attendanceSummary: null,
-        attendanceUnavailable: true, hoursData: null, scheduleHistory: {}, shiftPreferences: {},
+        attendanceUnavailable: true, scheduleHistory: {}, shiftPreferences: {},
         linkData: [], linkStats: null, allUsers: [],
-        staffingForecast: null, staffingForecastBookings: {}, staffingForecastAvailable: false,
-        managerAccountability: null, rangePending: null, rangeRetry: null, self: null, initialSelfScrollPending: false
+        rangePending: null, rangeRetry: null, self: null, initialSelfScrollPending: false
     });
     syncStaffScheduleCapabilities();
     renderDeptFilter();
     renderSchedule();
-    if (StaffState.showLoadView) renderLoadView();
     setScheduleRangeLoadState('error', { error: 'Доступ або бізнес змінився. Оновіть дані графіка.' });
 }
 
@@ -13841,7 +12437,6 @@ async function performStaffScheduleRefresh(options = {}) {
     syncStaffScheduleCapabilities();
     renderDeptFilter();
     renderSchedule();
-    if (StaffState.showLoadView) renderLoadView();
     if (options.reloadRange && (professionsResult?.success || catalogRestricted) && staffResult?.success) {
         const range = scheduleCurrentRange();
         await goToScheduleRange(range.start, range.end, StaffState.rangeMode);
@@ -13912,10 +12507,7 @@ async function initStaffSchedulePage(options = {}) {
         return;
     }
     staffScheduleInitPromise = (async () => {
-        const mode = staffScheduleMode(options);
-        staffScheduleHostMode = mode;
         const initialFocusStaffId = normalizeScheduleFocusStaffId(options.focusStaffId) || scheduleFocusStaffIdFromLocation();
-        applyStaffScheduleHostMode(mode);
         hydrateScheduleExpandedGroups();
         const host = ensureStaffScheduleShell(options);
         if (!host) throw new Error('Staff schedule shell is not available');
@@ -13936,16 +12528,15 @@ async function initStaffSchedulePage(options = {}) {
                 staffScheduleInitPromise = null;
                 return;
             }
-            if (mode !== 'hr') window.location.href = '/';
-            else throw new Error('Staff schedule user is not available');
+            window.location.href = '/';
             return;
         }
 
         let permissions = user.permissions || null;
-        if (mode !== 'hr' && typeof hydrateActionPermissions === 'function') {
+        if (typeof hydrateActionPermissions === 'function') {
             permissions = await hydrateActionPermissions(user);
         }
-        if (mode !== 'hr' && !permissions) {
+        if (!permissions) {
             staffScheduleInitPromise = null;
             if (typeof showAuthenticatedPageShell === 'function') showAuthenticatedPageShell();
             if (typeof renderPermissionBootstrapError === 'function') {
@@ -13954,14 +12545,12 @@ async function initStaffSchedulePage(options = {}) {
             return;
         }
         if (typeof AppState !== 'undefined') AppState.currentUser = user;
-        if (mode !== 'hr') renderStaffPulseSwitcher();
-        if (mode !== 'hr') {
-            const _userEl = document.getElementById('currentUser');
-            if (_userEl) _userEl.textContent = user.name;
-            if (typeof showAuthenticatedPageShell === 'function') showAuthenticatedPageShell();
-            else if (typeof Sidebar !== 'undefined' && Sidebar.initUserCard) Sidebar.initUserCard();
-            if (typeof bindLogoutButton === 'function') bindLogoutButton();
-        }
+        renderStaffPulseSwitcher();
+        const _userEl = document.getElementById('currentUser');
+        if (_userEl) _userEl.textContent = user.name;
+        if (typeof showAuthenticatedPageShell === 'function') showAuthenticatedPageShell();
+        else if (typeof Sidebar !== 'undefined' && Sidebar.initUserCard) Sidebar.initUserCard();
+        if (typeof bindLogoutButton === 'function') bindLogoutButton();
 
         syncStaffScheduleCapabilities();
         void addPasswordQaAccountLauncher(user, host);
@@ -13980,8 +12569,6 @@ async function initStaffSchedulePage(options = {}) {
             return;
         }
         if (!staffResult?.success) {
-            // The HR page shows its own message with a retry button when init fails.
-            if (mode === 'hr') throw new Error('Staff schedule roster is not available');
             staffScheduleInitPromise = null;
             showScheduleRosterLoadError(() => initStaffSchedulePage(options));
             return;
@@ -13991,7 +12578,6 @@ async function initStaffSchedulePage(options = {}) {
         renderDeptFilter();
 
         // Init the rolling window: yesterday, today, and the upcoming days.
-        resetSchedulePrimaryViewMode();
         const linkedFreelanceStaffId = normalizeScheduleFocusStaffId(query.get('scheduleFreelanceStaff'));
         const draftToken = query.get('scheduleDraft');
         const hasFreelanceLink = linkedFreelanceStaffId && linkedDate;
@@ -14017,7 +12603,6 @@ async function initStaffSchedulePage(options = {}) {
         bindScheduleRangeControls();
         bindScheduleToolbar();
         bindScheduleLayoutViewportSync();
-        bindScheduleViewSwitchControls();
         document.getElementById('prevWeekBtn')?.addEventListener('click', prevWeek);
         document.getElementById('nextWeekBtn')?.addEventListener('click', nextWeek);
         document.getElementById('todayWeekBtn')?.addEventListener('click', goToday);
@@ -14056,20 +12641,6 @@ async function initStaffSchedulePage(options = {}) {
             if (e.target === e.currentTarget) closeEditModal(false);
         });
 
-        // Fill week modal
-        document.getElementById('fillWeekBtn')?.addEventListener('click', openFillWeekModal);
-        document.getElementById('fillSaveBtn')?.addEventListener('click', handleFillWeekSave);
-        document.getElementById('fillCancelBtn')?.addEventListener('click', () => closeFillWeekModal(false));
-        document.getElementById('fillStatus')?.addEventListener('change', toggleFillTimeFields);
-        document.getElementById('fillStaffSelect')?.addEventListener('change', () => {
-            const primaryProfessionKey = document.getElementById('fillPrimaryProfession')?.value || '';
-            renderSchedulePlanEditor('fill', readSchedulePlanSegments('fill'), { primaryProfessionKey });
-        });
-        bindSchedulePlanEditor('fill');
-        document.getElementById('fillWeekOverlay')?.addEventListener('click', (e) => {
-            if (e.target === e.currentTarget) closeFillWeekModal(false);
-        });
-
         // Copy week
         document.getElementById('copyWeekBtn')?.addEventListener('click', handleCopyWeek);
 
@@ -14091,8 +12662,7 @@ async function initStaffSchedulePage(options = {}) {
         // Bulk results modal
         document.addEventListener('keydown', (e) => {
             if (e.key !== 'Escape' || e.defaultPrevented) return;
-            if (document.getElementById('fillWeekOverlay')?.classList.contains('visible')) closeFillWeekModal(false);
-            else if (document.getElementById('linkModalOverlay')?.classList.contains('visible')) closeLinkModal();
+            if (document.getElementById('linkModalOverlay')?.classList.contains('visible')) closeLinkModal();
         });
 
         staffScheduleInitialized = true;
@@ -14182,6 +12752,6 @@ for (const eventName of ['app:user-changed', 'crmBusinessContextChanged', 'crmBu
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-    if (shouldAutoInitStaffSchedulePage()) initStaffSchedulePage({ mode: 'standalone' });
+    if (shouldAutoInitStaffSchedulePage()) initStaffSchedulePage();
 });
 })();

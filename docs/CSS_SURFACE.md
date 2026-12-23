@@ -66,7 +66,6 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/hermes-studio.css` | hermes-studio | `page-scoped` | active | Hermes Studio creative job queue, brief form, asset review, and decision controls. |
 | `css/staff-schedule-toolbar.css` | staff-schedule | `page-scoped` | active | Staff schedule toolbar, period/filter popovers, department chips, days strip and phone day list. |
 | `css/staff-account-form.css` | staff-account-form | `page-scoped` | active | Shared Park account form and receipt across HR and the staff schedule. |
-| `css/hr-substitution-actions.css` | hr | `page-scoped` | active | HR substitution action group and its menu on the Schedule tab. |
 | `css/hr-page.css` | hr | `page-scoped-large` | active-large | HR workspace styles extracted from `hr.html`; large-file consolidation candidate. |
 | `css/hr-team/base.css` | hr-team | `page-scoped` | active | Team section design foundation (direction A): tokens, buttons, fields, controls, focus ring. |
 | `css/hr-team/list.css` | hr-team | `page-scoped` | active | Team list cards, actions and overflow menu (stream A owner). |

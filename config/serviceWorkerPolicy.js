@@ -104,6 +104,7 @@ const APP_SHELL_POLICY = {
         '/css/responsive.css'
     ],
     offlineFallbackUrl: '/index.html',
+    offlineChatUrl: '/chat',
     navigationStrategy: 'network-first',
     staticRuntimeStrategy: 'explicit-public-allowlist',
     reason: 'Keep install small while caching only reviewed public assets; uploads and unknown runtime paths remain network-only.'

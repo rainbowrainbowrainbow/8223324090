@@ -2919,9 +2919,9 @@
     var _statusExpiryTimer = null;
     function _watchStatusExpiry() {
         clearTimeout(_statusExpiryTimer);
-        var now = Date.now();
+        // A time that has just passed still counts: its label may have been painted a moment before.
         var ends = (_chatUsers || []).map(function (u) { return u.chatStatusUntil ? new Date(u.chatStatusUntil).getTime() : 0; })
-            .filter(function (end) { return end > now; });
+            .filter(function (end) { return end > 0; });
         if (!ends.length) return;
         var next = Math.min.apply(null, ends);
         // A browser timer cannot be longer than about 24 days.
@@ -2933,7 +2933,7 @@
                 }
             });
             _watchStatusExpiry();
-        }, Math.min(next - now + 50, 86400000));
+        }, Math.min(Math.max(next - Date.now(), 0) + 50, 86400000));
     }
 
     function _renderMyStatus() {

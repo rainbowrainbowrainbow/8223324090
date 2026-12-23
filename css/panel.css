@@ -22,7 +22,8 @@
     height: 100dvh; /* v20.2.0: dynamic viewport height */
     background: var(--white);
     box-shadow: -4px 0 24px rgba(0,0,0,0.08);
-    z-index: var(--z-panel);
+    /* Above the sticky header and the sidebar, so the panel title and the close button stay reachable. */
+    z-index: calc(var(--z-sidebar-overlay) + 2);
     overflow: hidden;
     animation: panelSlideIn var(--speed-normal) var(--ease-smooth);
     border-left: 1px solid var(--gray-100);
@@ -34,11 +35,12 @@
     position: fixed;
     top: calc(var(--booking-panel-edge-close-top) + env(safe-area-inset-top, 0px));
     right: calc(min(var(--booking-panel-width), 100vw) + 10px);
-    z-index: calc(var(--z-panel) + 2);
+    z-index: calc(var(--z-sidebar-overlay) + 4);
     width: 38px;
     min-width: 38px;
     height: 38px;
-    display: inline-flex;
+    /* The panel header owns the only visible close action. */
+    display: none;
     align-items: center;
     justify-content: center;
     padding: 0;
@@ -77,6 +79,10 @@
 /* v5.35: Panel backdrop — hidden on desktop, visible on tablet/mobile via responsive.css */
 .panel-backdrop {
     display: none;
+}
+
+#panelBackdrop.panel-backdrop {
+    z-index: calc(var(--z-sidebar-overlay) + 1);
 }
 
 .panel-header {
@@ -5843,4 +5849,23 @@ html[data-theme="dark"] .booking-menu-position-kind--entertainment {
     margin-top: 4px;
     padding-top: 6px;
     border-top: 1px dashed var(--gray-200);
+}
+
+/* Touch screens: small booking actions reach 44 px. */
+@media (max-width: 768px), (pointer: coarse) {
+    .program-category-chips .program-category-chip,
+    #bookingModal .booking-banquet-unlink-btn {
+        min-height: 44px;
+    }
+
+    #bookingModal .customer-crm-link {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+    }
+
+    #bookingModal .detail-copy-btn {
+        min-width: 44px;
+        min-height: 44px;
+    }
 }

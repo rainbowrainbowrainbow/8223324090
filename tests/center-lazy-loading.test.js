@@ -16,7 +16,7 @@ const loaderNames = [
     'loadOverview', 'loadHotLeads', 'loadConversion', 'loadCharts', 'loadGoals', 'loadBriefing',
     'loadWorkers', 'loadWorkload', 'loadTasks', 'loadProgramPerformance', 'loadHeatmap',
     'loadCrossSell', 'loadLoyalty', 'loadDiscounts', 'loadProposals', 'loadPrices',
-    'loadCatalog', 'loadReconciliation', 'loadEventLog', 'loadReport'
+    'loadCatalog', 'loadReconciliation', 'loadEventLog', 'loadReport', 'loadMoney'
 ];
 
 function centerSectionMarkup(id, label) {

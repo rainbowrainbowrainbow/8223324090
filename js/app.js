@@ -125,34 +125,10 @@ function syncTimelineStatusFilterButtons() {
     syncTimelineViewPanelBadge();
 }
 
-function getTimelineDefaultZoomLevel() {
-    const fallback = typeof TIMELINE_DEFAULT_ZOOM_MINUTES !== 'undefined'
-        ? TIMELINE_DEFAULT_ZOOM_MINUTES
-        : 15;
-    return typeof normalizeTimelineZoomLevel === 'function'
-        ? normalizeTimelineZoomLevel(fallback, 15)
-        : (Number.parseInt(fallback, 10) || 15);
-}
-
-function getTimelineShelfPeriodMode() {
-    const timelineModeState = typeof window !== 'undefined' ? window.TimelineView?.state?.() : null;
-    const stateMode = String(timelineModeState?.viewMode || '').trim().toLowerCase();
-    if (stateMode === 'week') return 'week';
-    if (stateMode === 'day') return 'day';
-    return AppState.multiDayMode ? 'week' : 'day';
-}
-
 function getTimelineViewPanelActiveFilterCount() {
-    let count = 0;
+    // Only filters that hide bookings count: the period and the zoom hide nothing.
     const status = String(AppState.statusFilter || 'all').trim().toLowerCase();
-    if (status && status !== 'all') count += 1;
-    if (getTimelineShelfPeriodMode() !== 'day') count += 1;
-    const defaultZoom = getTimelineDefaultZoomLevel();
-    const currentZoom = typeof normalizeTimelineZoomLevel === 'function'
-        ? normalizeTimelineZoomLevel(AppState.zoomLevel || CONFIG.TIMELINE.CELL_MINUTES || defaultZoom, defaultZoom)
-        : (Number.parseInt(AppState.zoomLevel || CONFIG.TIMELINE.CELL_MINUTES, 10) || defaultZoom);
-    if (currentZoom !== defaultZoom) count += 1;
-    return count;
+    return status && status !== 'all' ? 1 : 0;
 }
 
 function syncTimelineViewPanelBadge() {

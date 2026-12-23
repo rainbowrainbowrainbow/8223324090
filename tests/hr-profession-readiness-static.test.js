@@ -283,7 +283,6 @@ describe('HR profession readiness, schedule gating, and profile history', () => 
     });
 
     it('renders profession-aware controls and training/history UI in HR and staff pages', () => {
-        assert.match(hrHtml, /id="shiftProfession"/);
         assert.match(hrHtml, /id="editStaffHistory"/);
         assert.match(hrHtml, /id="staffReadinessStrip"/);
         // Stream A (TEAM-027): no training widget in list rows; training opens from «Увага» and the card.
@@ -326,8 +325,6 @@ describe('HR profession readiness, schedule gating, and profile history', () => 
         assert.notEqual(professionWorkspaceSaveEnd, -1);
         assert.notEqual(professionWorkspaceBodyStart, -1);
         assert.doesNotMatch(professionWorkspaceBodyBlock, /\bchecklist\s*:/);
-        assert.match(hrPage, /staffProfessionOptions\(staff \|\| \{\}, selectedProfession\)/);
-        assert.match(hrPage, /staffHasProfession\(s, requiredProfession\)/);
 
         assert.match(staffScheduleShell, /id="schSegmentsList"/);
         assert.match(staffScheduleShell, /id="schPrimaryProfession"/);
@@ -492,7 +489,6 @@ describe('HR profession readiness, schedule gating, and profile history', () => 
         assert.match(hrPage, /saveStaffShiftPreferences\(staffId, \{ payload: pendingShiftPreferences, isCurrent \}\)/);
         assert.match(hrPage, /function initTeamDragAndDrop/);
         assert.match(hrPage, /moveStaffToBucket/);
-        assert.match(hrPage, /staffHasProfession\(staff \|\| \{\}, selectedProfession\)/);
         assert.match(hrPage, /function renderSalaryRateSummary/);
         assert.match(hrPage, /structureNodeId: document\.getElementById\('professionWorkspaceStructureNode'\)\?\.value \|\| null/);
         assert.match(hrPage, /let companyStructureUpdatedAt = null/);

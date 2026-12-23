@@ -106,11 +106,11 @@ describe('contextCache cleanup', () => {
 });
 
 describe('SQL safety validators', () => {
-    it('safeTableName used in backup.js', () => {
-        // Verify the import exists
-        const fs = require('fs');
-        const backupCode = fs.readFileSync(require('path').join(__dirname, '../routes/backup.js'), 'utf8');
-        assert.ok(backupCode.includes('safeTableName'), 'backup.js should use safeTableName');
-        assert.ok(backupCode.includes("require('../utils/sqlSafe')"), 'backup.js should import sqlSafe');
+    it('backup catalog quotes table identifiers and rejects unsafe ones', () => {
+        const { quoteIdentifier, quotePublicRelation } = require('../services/backupCatalog');
+        assert.equal(quoteIdentifier('bookings'), '"bookings"');
+        assert.equal(quotePublicRelation('bookings'), '"public"."bookings"');
+        assert.throws(() => quoteIdentifier('bookings; DROP TABLE users'), { code: 'BACKUP_UNSAFE_IDENTIFIER' });
+        assert.throws(() => quotePublicRelation("' OR 1=1 --"), { code: 'BACKUP_UNSAFE_IDENTIFIER' });
     });
 });

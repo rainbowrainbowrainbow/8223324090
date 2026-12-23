@@ -3254,6 +3254,98 @@ function bindCenterMoney() {
     }));
 }
 
+// ==========================================
+// FROM A LEAD TO A BOOKING (last 30 days)
+// ==========================================
+
+function centerLeadMinutes(minutes) {
+    if (minutes < 1) return 'до 1 хв';
+    if (minutes < 60) return `${Math.round(minutes)} хв`;
+    if (minutes < 1440) {
+        const hours = Math.floor(minutes / 60);
+        const rest = Math.round(minutes % 60);
+        return rest ? `${hours} год ${rest} хв` : `${hours} год`;
+    }
+    return `${(minutes / 1440).toLocaleString('uk-UA', { maximumFractionDigits: 1 })} дн.`;
+}
+
+function centerLeadRateDelta(current, previous) {
+    if (current === null || previous === null) return { tone: 'flat', text: 'немає з чим порівняти' };
+    const difference = current - previous;
+    if (!difference) return { tone: 'flat', text: `без змін (було ${previous} %)` };
+    return { tone: difference > 0 ? 'up' : 'down', text: `${difference > 0 ? '+' : '−'}${Math.abs(difference)} в. п. (було ${previous} %)` };
+}
+
+function centerLeadResponseDelta(current, previous) {
+    if (current === null || previous === null) return { tone: 'flat', text: 'немає з чим порівняти' };
+    const difference = current - previous;
+    if (!difference) return { tone: 'flat', text: `без змін (було ${centerLeadMinutes(previous)})` };
+    return {
+        tone: difference < 0 ? 'up' : 'down',
+        text: `на ${centerLeadMinutes(Math.abs(difference))} ${difference < 0 ? 'швидше' : 'довше'} (було ${centerLeadMinutes(previous)})`
+    };
+}
+
+function centerLeadBars(title, note, rows) {
+    const max = Math.max(...rows.map(row => row.value), 1);
+    return `<div class="chart-card center-lead-chart">
+        <h3>${escapeHtml(title)}</h3>
+        <p class="center-block-note">${escapeHtml(note)}</p>
+        <dl class="center-lead-bars">${rows.map(row => `<div>
+            <dt>${escapeHtml(row.label)}</dt>
+            <dd><span class="center-lead-track" aria-hidden="true"><i style="width:${(row.value / max * 100).toFixed(1)}%"></i></span><b>${row.value}</b><small>${escapeHtml(row.share)}</small></dd>
+        </div>`).join('')}</dl>
+    </div>`;
+}
+
+function renderLeadPath(data) {
+    const { current, previous, waiting, days } = data;
+    const share = (value, total) => (total ? `${Math.round(value / total * 100)} %` : '');
+    const subtitle = [
+        centerMoneyBusinessLabel(data.businessScope),
+        'уся команда',
+        `ліди, створені за останні ${days} днів, порівняно з попередніми ${days} днями`
+    ].filter(Boolean).join(' · ');
+    const steps = [['Створено', current.created], ['Відповіли', current.answered],
+        ['Надіслали пропозицію', current.offered], ['Забронювали', current.booked]];
+    const speeds = [['до 15 хв', 'upTo15m'], ['15–60 хв', 'upTo1h'], ['1–4 год', 'upTo4h'], ['4–24 год', 'upTo24h'], ['понад добу', 'over24h']];
+    const waitingCard = centerMoneyCard('Ще без відповіді', String(waiting.total),
+        { tone: waiting.overDay ? 'down' : 'flat', text: waiting.overDay ? `${waiting.overDay} з них довше доби` : 'довше доби ніхто не чекає' },
+        'Усі ліди на етапі «Новий», за весь час');
+    return `<p class="center-block-note">${escapeHtml(subtitle)}</p>
+        <div class="center-money-cards">
+            ${centerMoneyCard('Лідів стало бронями', current.rate === null ? '—' : `${current.rate} %`, centerLeadRateDelta(current.rate, previous.rate), `${current.booked} з ${current.created}`)}
+            ${centerMoneyCard('Перша відповідь', current.medianMinutes === null ? '—' : centerLeadMinutes(current.medianMinutes), centerLeadResponseDelta(current.medianMinutes, previous.medianMinutes), current.timed ? 'Половина лідів чекала менше' : 'Немає записаних відповідей')}
+            <a class="center-lead-link" href="/sales-funnel?pipeline_stage=new">${waitingCard}<span>Відкрити список</span></a>
+        </div>
+        <div class="center-lead-charts">
+            ${centerLeadBars('Де губляться ліди', 'Скільки лідів дійшло до кожного кроку', steps.map(([label, value]) => ({ label, value, share: share(value, current.created) })))}
+            ${centerLeadBars('Як швидко відповідаємо', `Лідів із записаним часом відповіді: ${current.timed} з ${current.created}`, speeds.map(([label, key]) => ({ label, value: current.buckets[key], share: share(current.buckets[key], current.timed) })))}
+        </div>
+        <p class="center-block-note">Бронь видно, лише якщо її прив’язали до ліда. Час відповіді — це перший записаний дзвінок, повідомлення з CRM або перехід на етап після «Нового». Попередній період показано таким, яким він був ${days} днів тому.</p>`;
+}
+
+async function loadLeadPath() {
+    const container = document.getElementById('leadPathContent');
+    if (!container) return;
+    setContainerLoading('leadPathContent', 'Рахуємо ліди...');
+    try {
+        const response = await fetch(centerScopedApiUrl('/api/leads/path-stats'), { headers: getAuthHeaders(false) });
+        if (response.status === 403) {
+            container.innerHTML = centerStateHtml('Ліди вам не відкриті', 'Цей блок бачать ті, хто має доступ до сторінки «Ліди».');
+            return;
+        }
+        const data = await response.json();
+        if (!response.ok || !data.success || !data.current || !data.previous || !data.waiting) throw new Error(`HTTP ${response.status}`);
+        container.innerHTML = data.current.created || data.previous.created || data.waiting.total
+            ? renderLeadPath(data)
+            : centerStateHtml('Лідів поки немає', 'За останні 60 днів не створили жодного ліда.');
+    } catch (err) {
+        console.error('Center lead path load failed', err);
+        setContainerState('leadPathContent', 'Статистика лідів не завантажилась', 'Перевірте зв’язок і натисніть «Повторити».', 'error');
+    }
+}
+
 async function loadCharts() {
     renderCharts(await apiChartsData());
 }
@@ -4100,6 +4192,7 @@ function centerSectionLoader(sectionId) {
     const loaders = {
         kpiSection: loadOverview,
         moneySection: loadMoney,
+        leadPathSection: loadLeadPath,
         hotLeadsSection: loadHotLeads,
         conversionSection: loadConversion,
         chartsSection: loadCharts,

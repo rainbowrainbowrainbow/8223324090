@@ -40,12 +40,12 @@ function channel(id, extra = {}) {
     return { id, name: 'Канал ' + id, type: 'public', unreadCount: 0, lastReadSeq: 0, ...extra };
 }
 
-/** Requests go to `routes` (the latest match wins); unmatched requests answer 200 {}. */
-function loadChat({ url = 'https://event-genix.test/chat.html', me = ME } = {}) {
+/** Requests go to `routes` (the latest match wins); unmatched requests answer 200 {}. Pass `early` for what the page asks while loading. */
+function loadChat({ url = 'https://event-genix.test/chat.html', me = ME, early = [] } = {}) {
     const dom = new JSDOM(read('chat.html'), { url, runScripts: 'outside-only', pretendToBeVisual: true });
     const { window } = dom;
     const requests = [];
-    const routes = [];
+    const routes = [...early];
     const notices = [];
     const timers = [];
 

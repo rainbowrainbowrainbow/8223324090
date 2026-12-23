@@ -164,6 +164,7 @@
     }
 
     const WORKER_WAIT_MS = 10000;
+    const CHAT_BUSINESS_CONTEXT = 'event_genix';
 
     async function registration() {
         if (!('serviceWorker' in navigator)) return null;
@@ -239,8 +240,15 @@
         }
     }
 
+    /** Chat works only in the main business; the server refuses its push key anywhere else. */
+    function otherBusinessIsOpen() {
+        const active = global.CrmBusinessContext?.scope?.()?.activeContext;
+        return Boolean(active) && active !== CHAT_BUSINESS_CONTEXT;
+    }
+
     function syncIfGranted() {
         if (!isSupported() || Notification.permission !== 'granted') return Promise.resolve(false);
+        if (otherBusinessIsOpen()) return Promise.resolve(false);
         return subscribe({ fromUserAction: false }).catch(() => false);
     }
 

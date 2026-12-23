@@ -1000,7 +1000,7 @@ body.dark-mode .kitchen-menu-readonly-dialog { --menu-dialog-bg: #1b1b2f; }
 .product-category-add > div { display: flex; gap: 8px; }
 .product-category-add input { flex: 1; }
 .product-category-add button { min-height: 44px; }
-.product-categories-status { min-height: 20px; margin: 10px 0 0; font-size: 14px; }
+.product-categories-status { min-height: 20px; margin-top: 8px; font-size: 14px; }
 .product-categories-status.is-error { color: #b91c1c; }
 body.dark-mode .product-categories-status.is-error { color: #fca5a5; }
 body.dark-mode .product-category-meta, body.dark-mode .product-search-count, body.dark-mode .product-catalog-empty { color: #cbd5e1; }
@@ -1059,7 +1059,13 @@ body.dark-mode #programIconSettingsModal textarea { background: #111827; color: 
     #kitchenGrid details.product-details > summary { display: inline-flex; align-items: center; min-height: 44px; }
 }
 .product-categories-list, .product-category-add, .product-categories-status, .program-icon-settings-grid, .program-icon-settings-status { margin-left: 22px; margin-right: 22px; }
-.product-categories-status { margin-bottom: 18px; }
+.product-categories-status { margin-bottom: 0; }
+.product-categories-list { margin-bottom: 18px; }
 @media (max-width: 720px) {
     .product-categories-list, .product-category-add, .product-categories-status, .program-icon-settings-grid, .program-icon-settings-status { margin-left: 16px; margin-right: 16px; }
 }
+.product-categories-modal .product-doc-modal-head h3, #programIconSettingsModal .product-doc-modal-head h3 { padding: 0; border: 0; background: none; }
+#programIconSettingsModal .program-icon-provider-grid input { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--gray-300); border-radius: 12px; background: var(--white, #fff); color: inherit; font: inherit; font-size: 16px; }
+body.dark-mode #programIconSettingsModal .program-icon-provider-grid input { background: #111827; border-color: rgba(255, 255, 255, .18); color: #f8fafc; }
+.product-search-empty { grid-column: 1 / -1; }
+.product-category-add { margin-top: 14px; }

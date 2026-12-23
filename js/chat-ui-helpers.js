@@ -226,8 +226,32 @@
         return given + ' ' + family.charAt(0).toLocaleUpperCase('uk-UA') + '.';
     }
 
+    /** The end of a temporary status. `choice` is minutes, 'day' (until midnight in Kyiv) or '' for no end. */
+    function statusUntil(choice, now) {
+        if (!choice) return null;
+        if (choice === 'day') return kyivTomorrowAt(0, now);
+        return new Date(now.getTime() + Number(choice) * 60000);
+    }
+
+    /** False once the time of a temporary status is over. */
+    function isStatusLive(until, now) {
+        return !until || new Date(until).getTime() > now.getTime();
+    }
+
+    /** «Перерва · до 14:30». */
+    function statusLabel(text, until, now) {
+        if (!text || !isStatusLive(until, now)) return '';
+        if (!until) return text;
+        var midnight = kyivTomorrowAt(0, now);
+        if (new Date(until).getTime() === midnight.getTime()) return text + ' · до кінця дня';
+        return text + ' · до ' + new Date(until).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit', timeZone: KYIV_TZ });
+    }
+
     return {
         KYIV_TZ: KYIV_TZ,
+        statusUntil: statusUntil,
+        isStatusLive: isStatusLive,
+        statusLabel: statusLabel,
         shortPersonName: shortPersonName,
         nameMentions: nameMentions,
         mentionedLogins: mentionedLogins,

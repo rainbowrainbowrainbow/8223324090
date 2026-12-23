@@ -27,6 +27,12 @@ test('a foreign message or poll id opens nothing, and server-made metadata canno
         assert.equal(pollMessage.poll.options[1].voters[0].id, a.id);
         assert.deepEqual(pollMessage.poll.myVotes, []);
         const at = new Date(Date.now() + 3600000).toISOString();
+        assert.equal((await api(a, 'PATCH', prefix + '/users/me/status', { status: 'Synthetic', until: at })).status, 200);
+        const listed = async () => (await api(root, 'GET', prefix + '/users')).data.find(user => user.id === a.id);
+        assert.deepEqual([(await listed()).chatStatus, (await listed()).chatStatusUntil], ['Synthetic', at]);
+        assert.equal((await api(a, 'PATCH', prefix + '/users/me/status', { status: 'Late', until: '2020-01-01T00:00:00Z' })).status, 400);
+        assert.equal((await api(a, 'PATCH', prefix + '/users/me/status', { status: null })).status, 200);
+        assert.deepEqual([(await listed()).chatStatus, (await listed()).chatStatusUntil], [null, null]);
         const foreign = [
             ['GET', `/channels/${privateChannel}/pinned`], ['GET', `/channels/${privateChannel}/members`],
             ['GET', `/channels/${privateChannel}/changes?afterSeq=0`], ['GET', `/channels/${privateChannel}/messages/after/0`],

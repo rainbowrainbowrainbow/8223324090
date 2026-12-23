@@ -2865,19 +2865,23 @@ router.patch('/users/me/status', async (req, res) => {
         const pool = require('../db').pool;
         const { status, emoji, until } = req.body;
         const userId = req.user.id || req.user.userId;
-        const untilVal = until && new Date(until) > new Date() ? until : null;
+        const untilVal = until ? new Date(until) : null;
+        // Dropping a past end would turn a temporary status into a permanent one.
+        if (untilVal && !(untilVal > new Date())) {
+            return res.status(400).json({ success: false, error: 'Час закінчення статусу вже минув' });
+        }
         if ((status && (typeof status !== 'string' || [...status].length > 100)) || (emoji && !isShortEmoji(emoji))) {
             return res.status(400).json({ success: false, error: 'Статус надто довгий або має недопустимі символи' });
         }
 
         await pool.query(
-            `UPDATE users SET chat_status = $1, chat_status_emoji = $2, chat_status_until = $3 WHERE id = $4`,
-            [status || null, emoji || null, untilVal, userId]
+            `UPDATE users SET chat_status = $1, chat_status_emoji = $2, chat_status_until = $3::timestamptz WHERE id = $4`,
+            [status || null, emoji || null, untilVal && untilVal.toISOString(), userId]
         );
 
         try {
             const { broadcast } = require('../services/websocket');
-            broadcast('user:status', { userId: String(userId), status: status || null, emoji: emoji || null });
+            broadcast('user:status', { userId: String(userId), status: status || null, emoji: emoji || null, until: untilVal });
         } catch (e) { /* silent */ }
 
         res.json({ success: true });

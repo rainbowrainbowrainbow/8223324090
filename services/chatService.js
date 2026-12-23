@@ -862,7 +862,9 @@ async function getChatUsers() {
                 CASE WHEN chat_status_until IS NOT NULL AND chat_status_until < NOW()
                      THEN NULL ELSE chat_status END AS chat_status,
                 CASE WHEN chat_status_until IS NOT NULL AND chat_status_until < NOW()
-                     THEN NULL ELSE chat_status_emoji END AS chat_status_emoji
+                     THEN NULL ELSE chat_status_emoji END AS chat_status_emoji,
+                CASE WHEN chat_status IS NOT NULL AND chat_status_until > NOW()
+                     THEN chat_status_until::timestamptz END AS chat_status_until
          FROM users u LEFT JOIN user_profiles_ext p ON p.username = u.username
          ${staffCardJoin('u', 'card')}
          WHERE u.is_active = true ORDER BY u.username`
@@ -876,7 +878,8 @@ async function getChatUsers() {
         role: r.role,
         avatarUrl: r.avatar_url || null,
         chatStatus: r.chat_status || null,
-        chatStatusEmoji: r.chat_status_emoji || null
+        chatStatusEmoji: r.chat_status_emoji || null,
+        chatStatusUntil: r.chat_status_until || null
     }));
 }
 

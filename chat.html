@@ -111,6 +111,13 @@
                                     <button type="button" class="chat-status-option" role="menuitemradio" aria-checked="false" tabindex="-1" onclick="_setUserStatus('🎨','Готую декорації')">Готую декорації</button>
                                     <button type="button" class="chat-status-option" role="menuitemradio" aria-checked="false" tabindex="-1" onclick="_setUserStatus('📞','На дзвінку')">На дзвінку</button>
                                     <button type="button" class="chat-status-option" role="menuitemradio" aria-checked="false" tabindex="-1" onclick="_setUserStatus('🚫','Не турбувати')">Не турбувати</button>
+                                    <div class="chat-status-for" role="group" aria-label="На який час">
+                                        <span aria-hidden="true">На який час</span>
+                                        <button type="button" class="chat-status-option" role="menuitemradio" aria-checked="true" tabindex="-1" data-status-for="always">Без обмеження</button>
+                                        <button type="button" class="chat-status-option" role="menuitemradio" aria-checked="false" tabindex="-1" data-status-for="30">30 хв</button>
+                                        <button type="button" class="chat-status-option" role="menuitemradio" aria-checked="false" tabindex="-1" data-status-for="60">1 година</button>
+                                        <button type="button" class="chat-status-option" role="menuitemradio" aria-checked="false" tabindex="-1" data-status-for="day">До кінця дня</button>
+                                    </div>
                                     <button type="button" class="chat-status-option chat-status-option--clear" role="menuitem" tabindex="-1" onclick="_setUserStatus('',null)">Очистити статус</button>
                                 </div>
                             </div>

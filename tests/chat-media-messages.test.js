@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { resolveClientMessageContentType } = require('../services/chatMessageContentType');
+const { loadChat, message, channel } = require('./helpers/chat-page-harness');
 
 const ROOT = path.join(__dirname, '..');
 const chatPageSource = fs.readFileSync(path.join(ROOT, 'js/chat-page.js'), 'utf8');
@@ -50,8 +51,14 @@ describe('chat page media behaviour', () => {
         assert.match(chatPageSource, /_settleOutboxEntry\(entry, sent\)/);
     });
 
-    it('keeps message appends idempotent by id', () => {
-        assert.match(chatPageSource, /Idempotent: a message can arrive from both the API response and the socket/);
+    it('keeps message appends idempotent by id', async () => {
+        const chat = loadChat();
+        await chat.ready;
+        const ch = channel(1);
+        await chat.open(ch, [message(10, 10)]);
+        chat.send.appendMessage(message(11, 11));
+        chat.send.appendMessage(message(11, 11));
+        assert.equal(chat.doc.querySelectorAll('.chat-message[data-message-id="11"]').length, 1);
     });
 
     it('keeps only one composer picker open at a time', () => {

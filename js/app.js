@@ -27,7 +27,7 @@ window.addEventListener('unhandledrejection', function(e) {
         const banner = document.createElement('div');
         banner.id = 'offlineBanner';
         banner.className = 'offline-banner hidden';
-        banner.innerHTML = '<span>⚡ Ви офлайн — зміни зберігатимуться локально</span>';
+        banner.innerHTML = '<span>⚡ Ви офлайн. Зміни в CRM не збережуться, доки немає зв’язку</span>';
         document.body.prepend(banner);
     }
     function createErrorBanner() {

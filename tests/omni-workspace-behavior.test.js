@@ -227,6 +227,64 @@ test('a direct conversation link opens its exact record despite the active list 
     assert.ok(h.app.state().conversations.some(item => item.id === 77));
 });
 
+function linkHarness(t, answer) {
+    const h = harness(t, [conversation(1)]);
+    h.app.setQueryConversation(77);
+    h.app.setApi(requestPath => requestPath === '/conversations/77/context' ? answer() : h.defaultApi(requestPath));
+    return h;
+}
+
+test('a direct link that fails to load says so and opens after a retry', async t => {
+    let answer = { success: false, error: 'Помилка мережі' };
+    const h = linkHarness(t, async () => answer);
+    await h.app.loadConversations();
+
+    const list = h.document.getElementById('omniConvList');
+    assert.match(list.textContent, /Не вдалося відкрити розмову за посиланням: Помилка мережі/);
+    assert.doesNotMatch(list.textContent, /не знайдено/);
+    assert.ok(list.querySelector('.omni-conv-item[data-id="1"]'), 'the list stays usable');
+
+    list.querySelector('[data-omni-conversation-link-retry]').click();
+    assert.equal(list.querySelector('[data-omni-conversation-link-retry]').disabled, true);
+    await h.flush();
+    assert.equal(list.querySelector('[data-omni-conversation-link-retry]').disabled, false, 'a second failure can be retried again');
+
+    answer = { success: true, data: { conversation: conversation(77) } };
+    list.querySelector('[data-omni-conversation-link-retry]').click();
+    await h.flush();
+    assert.equal(h.app.state().currentConvId, 77);
+    assert.equal(list.querySelector('[data-omni-conversation-link-retry]'), null);
+});
+
+test('a failed direct link recovers on the next refresh but never replaces a manual choice', async t => {
+    let answer = { success: false, error: 'Помилка сервера: 500', httpStatus: 500 };
+    const h = linkHarness(t, async () => answer);
+    await h.app.loadConversations();
+    answer = { success: true, data: { conversation: conversation(77) } };
+    await h.app.loadConversations();
+    assert.equal(h.app.state().currentConvId, 77);
+
+    const pending = deferred();
+    const other = linkHarness(t, () => pending.promise);
+    const loading = other.app.loadConversations(); await other.flush();
+    other.app.selectConversation(1);
+    pending.resolve(answer); await loading;
+    assert.equal(other.app.state().currentConvId, 1);
+});
+
+test('a direct link to a missing conversation says it is missing and offers no retry', async t => {
+    let requests = 0;
+    const h = linkHarness(t, async () => { requests += 1; return { success: false, error: 'Розмову не знайдено', httpStatus: 404 }; });
+    await h.app.loadConversations(); await h.app.loadConversations();
+    const list = h.document.getElementById('omniConvList');
+    assert.match(list.textContent, /Розмову за посиланням не знайдено/);
+    assert.equal(list.querySelector('[data-omni-conversation-link-retry]'), null);
+    assert.equal(requests, 1);
+    h.app.selectConversation(1);
+    await h.app.loadConversations();
+    assert.doesNotMatch(list.textContent, /не знайдено/);
+});
+
 test('Omni exposes every confirmed lead as an explicit selectable CRM context', async t => {
     const h = harness(t);
     h.app.selectConversation(1);
@@ -1005,4 +1063,88 @@ test('a real manual name stays literal and profile text is escaped in the list',
   assert.equal(h.document.querySelector('.omni-conv-name').textContent, name);
   assert.equal(h.document.querySelector('.omni-conv-name img'), null);
   assert.equal(h.document.getElementById('omniChatName').textContent, name);
+});
+
+test('the connection window names the real state and what each channel lacks', async t => {
+    const h = harness(t);
+    const base = { sendCapable: true, receiveCapable: true, missingFields: [], lastCheckedAt: new Date().toISOString(), requiredDirections: { send: true, receive: true } };
+    h.app.setApi(async path => path === '/accounts' ? { success: true, accounts: [
+        { ...base, channel: 'telegram', label: 'Telegram', connected: true, status: 'connected', statusLabel: 'Підключено' },
+        { ...base, channel: 'facebook', label: 'Facebook', connected: true, receiveCapable: false, status: 'webhook_missing', statusLabel: 'Прийом не налаштовано', warning: 'Сторінку не підписано на застосунок.' },
+        { ...base, channel: 'viber', label: 'Viber Bot API', connected: false, status: 'disconnected', statusLabel: 'Не підключено', disabledByUser: true,
+            missingFields: [{ name: 'token', label: 'Токен бота', env: 'VIBER_TOKEN', blocks: 'channel' }] },
+        { ...base, channel: 'binotel', label: 'Binotel', connected: true, sendCapable: false, status: 'history_only', statusLabel: 'Журнал дзвінків', requiredDirections: { send: false, receive: true } }
+    ] } : { success: true });
+    await h.app.loadOmniAccounts();
+    const grid = h.window.document.getElementById('omniAccountsGrid');
+    const card = channel => grid.querySelector('[data-account-action][data-channel="' + channel + '"]').closest('.omni-account-card');
+    assert.match(card('telegram').querySelector('.omni-account-status').textContent, /^Підключено$/);
+    assert.match(card('binotel').querySelector('.omni-account-status').textContent, /^Підключено$/);
+    assert.match(card('facebook').querySelector('.omni-account-status').textContent, /Прийом не налаштовано/);
+    assert.match(card('facebook').textContent, /Сторінку не підписано на застосунок/);
+    assert.match(card('viber').querySelector('.omni-account-status').textContent, /Не підключено/);
+    assert.equal(card('viber').querySelector('.omni-account-problems code').textContent, 'VIBER_TOKEN');
+    assert.match(card('viber').textContent, /ключі з Railway не діють/);
+    assert.equal(grid.querySelectorAll('[data-account-action="test"]').length, 1);
+});
+
+test('Viber receiving is switched on from the card and then rechecked', async t => {
+    const h = harness(t);
+    const viber = { channel: 'viber', label: 'Viber Bot API', connected: true, sendCapable: true, receiveCapable: false, missingFields: [],
+        status: 'webhook_missing', statusLabel: 'Прийом не налаштовано', requiredDirections: { send: true, receive: true } };
+    const calls = [];
+    let setupResult = { success: false, error: 'Invalid URL' };
+    h.app.setApi(async (path, options = {}) => {
+        if (path === '/accounts') return { success: true, accounts: [viber] };
+        if (options.method === 'POST') calls.push(path);
+        if (path === '/setup/viber') return setupResult;
+        if (path === '/accounts/viber/recheck') return { success: true, account: { ...viber, status: 'connected', receiveCapable: true } };
+        return { success: true };
+    });
+    await h.app.loadOmniAccounts();
+    const grid = h.document.getElementById('omniAccountsGrid');
+    const button = () => grid.querySelector('[data-account-action="enable-receive"]');
+    button().click();
+    await h.flush(); await h.flush();
+    assert.deepEqual(calls, ['/setup/viber'], 'a refused address is not rechecked');
+    assert.match(h.document.body.textContent, /Viber не прийняв адресу CRM: Invalid URL/);
+    assert.equal(button().disabled, false);
+    setupResult = { success: true };
+    button().click();
+    await h.flush(); await h.flush(); await h.flush();
+    assert.deepEqual(calls, ['/setup/viber', '/setup/viber', '/accounts/viber/recheck']);
+    assert.equal(button(), null);
+});
+
+test('a failed connection list shows the server reason instead of an empty state', async t => {
+    const h = harness(t);
+    h.app.setApi(async path => path === '/accounts' ? { success: false, error: 'База тимчасово недоступна.' } : { success: true });
+    await h.app.loadOmniAccounts();
+    assert.match(h.window.document.getElementById('omniAccountsGrid').textContent, /Не вдалося завантажити стан каналів.*База тимчасово недоступна/);
+});
+
+test('a slow channel check neither blanks nor delays the conversation list', async t => {
+    const h = harness(t, [conversation(1)]);
+    const accounts = deferred();
+    const list = deferred();
+    h.app.setRecords([]);
+    h.app.setApi(requestPath => {
+        if (requestPath === '/accounts') return accounts.promise;
+        if (requestPath.startsWith('/conversations?')) return list.promise;
+        return h.defaultApi(requestPath);
+    });
+    const pending = h.app.reloadOmniForBusinessContext();
+    const convList = h.document.getElementById('omniConvList');
+    assert.match(convList.textContent, /Завантажуємо розмови/);
+    list.resolve({ success: true, data: { conversations: [conversation(1)], total: 1 } });
+    await h.flush();
+    assert.equal(convList.querySelectorAll('.omni-conv-name').length, 1);
+    accounts.resolve({ success: true, accounts: [] });
+    await pending;
+});
+
+test('an empty conversation list is not reported as loading after the reply', async t => {
+    const h = harness(t, []);
+    await h.app.loadConversations();
+    assert.doesNotMatch(h.document.getElementById('omniConvList').textContent, /Завантажуємо/);
 });

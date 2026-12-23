@@ -288,7 +288,7 @@ function _renderGroup(title, alerts, read) {
 function _renderAlertItem(a, isRead) {
     const id = _esc(a.id || '');
     const link = _esc(a.link || '');
-    const levelClass = a.level || 'info';
+    const levelClass = _esc(a.level || 'info');
 
     if (a.type === 'control_completion') {
         const kpiCredit = {
@@ -344,7 +344,7 @@ function _renderAlertItem(a, isRead) {
             <button class="ap-act ap-act-primary" onclick="event.stopPropagation();_goAlert('${link}','${id}')">💰 Відкрити касу</button>
         </div>`;
     } else if (_isOmniAccountAlert(a)) {
-        const primaryLabel = _esc(a.action?.label || 'Підключити канал');
+        const primaryLabel = escapeHtml(a.action?.label || 'Підключити канал');
         actionsHtml = `<div class="ap-actions">
             <button class="ap-act ap-act-primary" onclick="event.stopPropagation();_goAlert('${link}','${id}')">${primaryLabel}</button>
             <button class="ap-act ap-act-secondary" onclick="event.stopPropagation();_goAlert('${link}','${id}')">Відкрити вкладку</button>
@@ -352,17 +352,17 @@ function _renderAlertItem(a, isRead) {
         </div>`;
     } else if (a.action) {
         actionsHtml = `<div class="ap-actions">
-            <button class="ap-act ap-act-primary" onclick="event.stopPropagation();_alertCreateTask('${id}')">${a.action.label}</button>
+            <button class="ap-act ap-act-primary" onclick="event.stopPropagation();_alertCreateTask('${id}')">${escapeHtml(a.action.label || '')}</button>
             <button class="ap-act ap-act-ghost" onclick="event.stopPropagation();_dismissAlert('${id}')">Сховати</button>
         </div>`;
     }
 
     return `<div class="ap-item ${levelClass}${isRead ? ' read' : ''}" data-alert-id="${id}">
         <div class="ap-item-main" onclick="_goAlert('${link}','${id}')">
-            <span class="ap-icon">${a.icon || '⚠️'}</span>
+            <span class="ap-icon">${escapeHtml(a.icon || '⚠️')}</span>
             <div class="ap-content">
-                <div class="ap-item-title">${a.title || ''}</div>
-                ${a.message ? `<div class="ap-item-desc">${a.type === 'hr_deadline' ? escapeHtml(`${a.message} · ${a.dueDate}`) : a.message}</div>` : ''}
+                <div class="ap-item-title">${escapeHtml(a.title || '')}</div>
+                ${a.message ? `<div class="ap-item-desc">${escapeHtml(a.type === 'hr_deadline' ? `${a.message} · ${a.dueDate}` : a.message)}</div>` : ''}
             </div>
             <button class="ap-dismiss" onclick="event.stopPropagation();_dismissAlert('${id}')" title="Сховати">✕</button>
         </div>
@@ -371,7 +371,11 @@ function _renderAlertItem(a, isRead) {
     </div>`;
 }
 
-function _esc(s) { return String(s).replace(/'/g, "\\'").replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
+// For a value that sits both in an attribute and in a quoted string of an inline handler.
+function _esc(s) {
+    return String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/&/g, '&amp;')
+        .replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
 
 function _alertDateTimeLocalValue(date = new Date()) {
     const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
@@ -570,17 +574,21 @@ document.addEventListener('keydown', event => {
     if (event.key === 'Escape') _closeAlertsPanel();
 });
 
+// Genix Чат has no alert bell outside CRM mode, so it must not poll for one.
+function _isAlertBellAbsent() {
+    return window.CrmChatApp?.active === true && window.CrmChatApp.crmMode !== true;
+}
+
 function startAlertRuntime() {
     if (_alertRuntimeStarted) return false;
-    // Genix Чат has no alert bell, so it must not poll for one.
-    if (window.CrmChatApp?.active) return false;
+    if (_isAlertBellAbsent()) return false;
     if (typeof window.isAuthenticatedRuntimeReady !== 'function' || !window.isAuthenticatedRuntimeReady()) return false;
 
     _alertRuntimeStarted = true;
     _ensureAlertElements();
     void loadAlertBell({ initial: true });
     const refreshVisibleAlerts = () => {
-        if (document.hidden) return;
+        if (document.hidden || _isAlertBellAbsent()) return;
         if (document.getElementById('alertsPanel')?.classList.contains('open')) void _renderPanel();
         else void loadAlertBell();
     };
@@ -593,7 +601,7 @@ function startAlertRuntime() {
         window.removeEventListener('online', refreshVisibleAlerts);
     });
     window.addEventListener('ws:alert', (e) => {
-        if (document.hidden) return;
+        if (document.hidden || _isAlertBellAbsent()) return;
         const { payload } = e.detail || {};
         // Empty broadcasts carry no business data; refresh through the scoped HTTP API.
         if (payload?.alerts?.length) {
@@ -620,6 +628,10 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 window.addEventListener('crm:authenticated-runtime-ready', startAlertRuntime);
+window.addEventListener('crm:chat-app-mode', () => {
+    if (_isAlertBellAbsent()) _closeAlertsPanel();
+    else if (!startAlertRuntime() && _alertRuntimeStarted) void loadAlertBell();
+});
 window.addEventListener('crmBusinessScopeChanged', () => {
     _alertScopeVersion++;
     _controlCompletionUnread = 0;

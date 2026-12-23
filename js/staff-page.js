@@ -11211,6 +11211,9 @@ async function handleClearReplacement() {
         } else {
             showNotification(result.error || 'Помилка скасування підміни', 'error');
         }
+    } catch (err) {
+        console.error('Clear replacement error:', err);
+        showNotification('Немає відповіді від сервера. Оновіть графік і перевірте, чи скасовано підміну.', 'error');
     } finally {
         finishScheduleModalMutation(editingSession);
     }
@@ -13852,9 +13855,22 @@ function refreshStaffSchedulePage(options = {}) {
     return refreshTask;
 }
 
+// Without the roster the grid would look like a team with nobody in it, so say what failed instead.
+function showScheduleRosterLoadError(retry) {
+    setScheduleRangeLoadState('error', { error: 'Список працівників не отримано.' });
+    const button = document.getElementById('scheduleRangeRetryBtn');
+    if (!button) return;
+    button.hidden = false;
+    button.addEventListener('click', () => {
+        button.hidden = true;
+        void retry();
+    }, { once: true });
+}
+
 // The phone shows only the team schedule; wider screens keep «Моя зміна» under the table.
 function bindStaffMobileSchedule(host) {
-    if (!host.querySelector('#staffPersonalSchedule')) return;
+    if (!host.querySelector('#staffPersonalSchedule') || host.dataset.mobileScheduleBound) return;
+    host.dataset.mobileScheduleBound = 'true';
     const media = window.matchMedia(STAFF_SCHEDULE_PHONE_QUERY);
     const syncLayout = () => {
         host.toggleAttribute('data-mobile-schedule', media.matches);
@@ -13948,6 +13964,13 @@ async function initStaffSchedulePage(options = {}) {
             || professionsResult?.status === 401 || [401, 403].includes(staffResult?.status)) {
             clearStaffScheduleAccessState();
             staffScheduleInitPromise = null;
+            return;
+        }
+        if (!staffResult?.success) {
+            // The HR page shows its own message with a retry button when init fails.
+            if (mode === 'hr') throw new Error('Staff schedule roster is not available');
+            staffScheduleInitPromise = null;
+            showScheduleRosterLoadError(() => initStaffSchedulePage(options));
             return;
         }
         syncStaffScheduleCapabilities();

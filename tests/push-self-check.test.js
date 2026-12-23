@@ -243,7 +243,7 @@ function loadPushClient({ deviceKey, serverKey, workerReady = true, refuse = () 
     };
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../js/push-client.js'), 'utf8'), context);
     signedIn = true;
-    return { client: window.CrmPush, calls, log };
+    return { client: window.CrmPush, calls, log, window };
 }
 
 describe('client re-subscribe', () => {
@@ -276,6 +276,15 @@ describe('client re-subscribe', () => {
         assert.equal(calls.at(-1).body.endpoint, 'https://push.test/new');
         await client.syncIfGranted();
         assert.equal(log.unsubscribed, 1, 'and then settles');
+    });
+
+    it('leaves the key alone while another business is open', async () => {
+        const { client, calls, window } = loadPushClient({ deviceKey: [4, 5, 6], serverKey: [4, 5, 6] });
+        window.CrmBusinessContext = { scope: () => ({ activeContext: 'other_business' }) };
+        assert.equal(await client.syncIfGranted(), false);
+        assert.equal(calls.length, 0);
+        window.CrmBusinessContext = { scope: () => ({ activeContext: 'event_genix' }) };
+        assert.equal(await client.syncIfGranted(), true);
     });
 
     it('does not re-subscribe on every page when no address is taken, nor on a server fault', async () => {

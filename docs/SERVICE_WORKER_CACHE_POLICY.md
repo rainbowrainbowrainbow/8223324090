@@ -48,6 +48,13 @@ offline login shell. `/index.html` is the sole canonical document key: `/` is
 not precached, and a successful root navigation is written under the same
 `/index.html` cache key.
 
+Shell files are always requested with `cache: 'reload'`. The server allows browsers
+to keep `.css` for a week, and the shell URLs carry no `?v=`, so a plain request
+could copy the previous release's styles into the new release's cache.
+
+Cache Storage errors never replace a network answer: a failed read counts as a
+miss and a failed write is only logged.
+
 Navigations stay `network-first`. When offline, they fall back to the cached
 `/index.html` shell. Only `/` and `/index.html` network responses may refresh
 that canonical document key; authenticated page navigations are never retained.

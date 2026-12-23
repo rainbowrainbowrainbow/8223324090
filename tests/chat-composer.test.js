@@ -406,7 +406,7 @@ describe('composer layout: one row and a «+» menu', () => {
 
     it('keeps emoji, attach, voice and send in the row; stickers, GIF and delay move into the menu', () => {
         const menu = chatHtml.match(/<div class="chat-plus-menu"[\s\S]*?<\/div>\s*<\/div>/)[0];
-        for (const id of ['chatStickerBtn', 'chatGifBtn', 'chatScheduleBtn']) {
+        for (const id of ['chatStickerBtn', 'chatGifBtn', 'chatScheduleBtn', 'chatPollBtn']) {
             assert.ok(menu.includes(`id="${id}"`), `${id} is inside the «+» menu`);
         }
         const row = chatHtml.slice(chatHtml.indexOf('<div class="chat-input-row">'));

@@ -478,7 +478,8 @@ router.post('/webhook/whatsapp', async (req, res) => {
 });
 
 // Binotel webhook (phone calls)
-router.post('/webhook/binotel', async (req, res) => {
+// Binotel posts form-encoded events and repeats them until it reads status=success.
+router.post('/webhook/binotel', express.urlencoded({ extended: true, limit: '256kb' }), async (req, res) => {
     try {
         const businessContext = webhookBusinessContext(req);
         if (!await verifyWebhookSecret(req, 'BINOTEL_WEBHOOK_SECRET', 'binotel')) {
@@ -489,7 +490,7 @@ router.post('/webhook/binotel', async (req, res) => {
         if (normalized) {
             await getHub().processInboundMessage(normalized, { businessContext });
         }
-        res.json({ ok: true });
+        res.json({ ok: true, status: 'success' });
     } catch (err) {
         log.error('Binotel webhook error:', err.message);
         res.status(503).json({ ok: false, error: 'processing_failed' });
@@ -1175,6 +1176,16 @@ router.get('/stats', auth, async (req, res) => {
     }
 });
 
+const BINOTEL_JOURNAL_ERRORS = {
+    BINOTEL_NOT_CONFIGURED: 'Телефонія не налаштована: немає ключа або секрету API Binotel.',
+    BINOTEL_PROVIDER_REJECTED: 'Binotel відхилив запит. Перевірте ключ і секрет API у «Каналах».',
+    BINOTEL_PROVIDER_UNREACHABLE: 'Сервер Binotel не відповідає. Спробуйте за хвилину.',
+    BINOTEL_PROVIDER_RESPONSE_MALFORMED: 'Binotel прислав незрозумілу відповідь.',
+    BINOTEL_RATE_LIMITED: 'Binotel просить зачекати: забагато запитів. Спробуйте за хвилину.',
+    BINOTEL_RECORDING_NOT_FOUND: 'У Binotel немає запису цієї розмови.',
+    BINOTEL_QUEUE_CAPABILITY_UNAVAILABLE: 'Черги дзвінків видно лише в кабінеті Binotel: через API він їх не віддає.',
+};
+
 function sendBinotelJournalError(res, err) {
     const status = Number.isInteger(err?.statusCode) ? err.statusCode : 500;
     const code = err?.code || 'BINOTEL_JOURNAL_UNAVAILABLE';
@@ -1183,7 +1194,7 @@ function sendBinotelJournalError(res, err) {
     return res.status(status).json({
         success: false,
         code,
-        error: status === 400 ? err.message : 'Журнал телефонії тимчасово недоступний.',
+        error: BINOTEL_JOURNAL_ERRORS[code] || (status === 400 ? err.message : 'Журнал телефонії тимчасово недоступний.'),
         ...(capability ? { capabilities: { historical: capability } } : {}),
     });
 }
@@ -1209,6 +1220,15 @@ router.get('/telephony/live', auth, async (req, res) => {
         const businessContext = requestBusinessContext(req, res);
         if (!businessContext) return;
         res.json({ success: true, ...(await binotelJournal.live({ businessContext })) });
+    } catch (err) { return sendBinotelJournalError(res, err); }
+});
+
+router.get('/telephony/calls/:callId/recording', auth, async (req, res) => {
+    try {
+        const businessContext = requestBusinessContext(req, res);
+        if (!businessContext) return;
+        res.set('Cache-Control', 'no-store');
+        res.json({ success: true, ...(await binotelJournal.recording({ businessContext }, req.params.callId)) });
     } catch (err) { return sendBinotelJournalError(res, err); }
 });
 

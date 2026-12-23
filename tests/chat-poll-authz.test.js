@@ -79,6 +79,7 @@ function resetState() {
         votes: [],
         tx: [],
         releases: 0,
+        seqCollisions: 0,
         failPollInsert: false,
         failPollOptionsUpdate: false,
         polls: new Map([
@@ -161,14 +162,21 @@ function fakePool() {
                 return { rows: poll ? [poll] : [], rowCount: poll ? 1 : 0 };
             }
 
-            if (/INSERT INTO chat_messages \(channel_id, user_id, content, type\)/i.test(text)) {
+            if (/^SELECT next_chat_seq\(\$1\) AS seq$/i.test(text)) return { rows: [{ seq: 7 }], rowCount: 1 };
+            if (/^UPDATE chat_channel_members SET last_read_seq/i.test(text)) return { rows: [], rowCount: 1 };
+
+            if (/INSERT INTO chat_messages \(channel_id, user_id, seq, content, content_type\)/i.test(text)) {
+                if (state.seqCollisions > 0) {
+                    state.seqCollisions -= 1;
+                    throw Object.assign(new Error('duplicate seq'), { code: '23505', constraint: 'chat_messages_channel_id_seq_key' });
+                }
                 const row = {
                     id: state.nextMessageId++,
                     channel_id: Number(params[0]),
                     user_id: Number(params[1]),
-                    content: params[2],
-                    type: 'poll',
-                    seq: 7,
+                    seq: Number(params[2]),
+                    content: params[3],
+                    content_type: 'poll',
                     created_at: '2026-05-11T12:00:00.000Z',
                     username: `user-${params[1]}`,
                     display_name: `User ${params[1]}`
@@ -246,9 +254,10 @@ function fakePool() {
             }
 
             if (/FROM chat_poll_votes v JOIN users u/i.test(text)) {
-                const rows = state.votes
-                    .filter(v => v.pollId === Number(params[0]))
-                    .map(v => ({ option_index: v.optionIndex, name: `User ${v.userId}`, user_id: v.userId }));
+                const pollIds = [].concat(params[0]).map(Number);
+                const rows = (txState?.votes || state.votes)
+                    .filter(v => pollIds.includes(v.pollId))
+                    .map(v => ({ ...(/v\.poll_id,/.test(text) ? { poll_id: v.pollId } : {}), option_index: v.optionIndex, name: `User ${v.userId}`, user_id: v.userId }));
                 return { rows, rowCount: rows.length };
             }
 
@@ -276,7 +285,7 @@ function fakePool() {
 }
 
 function fakeChatService() {
-    return {
+    const service = {
         isMember: async (channelId, userId) => state.memberships.has(`${channelId}:${userId}`),
         ensureDefaultMemberships: async () => {},
         updateActivityStats: async () => {},
@@ -292,6 +301,8 @@ function fakeChatService() {
             displayName: row.display_name || row.username
         })
     };
+    service.loadFullMessage = async (_db, id) => service.mapMessageRow(state.messages.find(row => row.id === id));
+    return service;
 }
 
 describe('chat poll authorization and broadcasts', () => {
@@ -367,6 +378,44 @@ describe('chat poll authorization and broadcasts', () => {
         assert.equal(state.polls.has(200), false);
         assert.deepEqual(state.broadcasts, []);
         assert.equal(state.releases, 1);
+    });
+
+    it('stores the poll as a chat message of its own kind and answers with what the client draws', async () => {
+        const res = await request('POST', '/api/chat/channels/1/poll', {
+            question: 'Choose?', options: ['A', 'B'], isAnonymous: true, pollType: 'quiz'
+        });
+
+        assert.equal(res.data.message.contentType, 'poll');
+        assert.equal(res.data.message.seq, 7);
+        assert.deepEqual(res.data.message.poll, res.data.poll);
+        assert.equal(res.data.poll.pollType, 'single');
+        assert.equal(res.data.poll.isAnonymous, true);
+        assert.deepEqual(res.data.poll.options, [{ text: 'A', votes: 0 }, { text: 'B', votes: 0 }]);
+        assert.deepEqual(res.data.poll.myVotes, []);
+    });
+
+    it('takes the next number when another message grabbed the same one', async () => {
+        state.seqCollisions = 1;
+        const res = await request('POST', '/api/chat/channels/1/poll', { question: 'Again?', options: ['A', 'B'] });
+
+        assert.equal(res.status, 200);
+        assert.deepEqual(state.tx, ['BEGIN', 'ROLLBACK', 'BEGIN', 'COMMIT']);
+        assert.equal(state.messages.length, 1);
+    });
+
+    it('names the voters of an open poll and hides them in an anonymous one', async () => {
+        const open = await request('POST', '/api/chat/polls/8/vote', { optionIndex: 1 });
+        assert.deepEqual(open.data.poll.options[1].voters, [{ id: 1, name: 'User 1' }]);
+        assert.deepEqual(open.data.poll.myVotes, [1]);
+
+        resetState();
+        state.polls.get(8).is_anonymous = true;
+        const secret = await request('POST', '/api/chat/polls/8/vote', { optionIndex: 1 });
+        const [, , payload] = state.broadcasts[0];
+        assert.deepEqual(secret.data.poll.myVotes, [1]);
+        assert.deepEqual(payload.options, [{ text: 'A', votes: 0 }, { text: 'B', votes: 1 }]);
+        assert.equal(JSON.stringify(payload).includes('User 1'), false);
+        assert.equal('myVotes' in payload, false);
     });
 
     it('denies non-members before creating poll rows or broadcasts', async () => {

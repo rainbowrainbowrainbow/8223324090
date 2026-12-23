@@ -1,10 +1,10 @@
 'use strict';
 
 const { BinotelCapabilityError, createBinotelClient } = require('./binotel-client');
+const { kyivMidnightUtc, nextCalendarDay } = require('./binotel-calendar');
 
 const VIEWS = new Set(['all', 'incoming', 'outgoing', 'missed', 'agent', 'number']);
 const STATUSES = new Set(['ringing', 'answered', 'missed', 'completed', 'unknown']);
-const KYIV_TIME_ZONE = 'Europe/Kyiv';
 const MAX_RANGE_DAYS = 31;
 const MAX_LIMIT = 100;
 
@@ -26,34 +26,6 @@ function dateParts(value, name) {
     throw new BinotelJournalValidationError(`${name} is not a valid calendar date`);
   }
   return { year, month, day };
-}
-
-function kyivOffsetMilliseconds(instant) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: KYIV_TIME_ZONE,
-    timeZoneName: 'longOffset',
-  }).formatToParts(new Date(instant));
-  const offset = parts.find(part => part.type === 'timeZoneName')?.value || '';
-  const match = offset.match(/^GMT([+-])(\d{2}):(\d{2})$/);
-  if (!match) throw new BinotelJournalValidationError('Europe/Kyiv offset is unavailable');
-  const sign = match[1] === '+' ? 1 : -1;
-  return sign * ((Number(match[2]) * 60 + Number(match[3])) * 60 * 1000);
-}
-
-function kyivMidnightUtc(parts) {
-  const localUtc = Date.UTC(parts.year, parts.month - 1, parts.day);
-  let instant = localUtc;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const next = localUtc - kyivOffsetMilliseconds(instant);
-    if (next === instant) return new Date(next).toISOString();
-    instant = next;
-  }
-  return new Date(instant).toISOString();
-}
-
-function nextCalendarDay(parts) {
-  const date = new Date(Date.UTC(parts.year, parts.month - 1, parts.day + 1));
-  return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() };
 }
 
 function optionalFilter(value, name, maxLength = 80) {
@@ -119,18 +91,23 @@ function summarize(calls) {
 }
 
 function createBinotelJournal(options = {}) {
-  const clientFactory = options.clientFactory || (() => createBinotelClient());
+  // One client per journal: it owns the provider rate limit and the per-day cache.
+  let sharedClient = null;
+  const clientFactory = options.clientFactory || (() => {
+    if (!sharedClient) sharedClient = createBinotelClient();
+    return sharedClient;
+  });
 
-  async function calls(scope, rawQuery) {
+  async function calls(scope, rawQuery, { aggregate = false } = {}) {
     const businessContext = String(scope?.businessContext || '').trim();
     if (!businessContext) throw new BinotelCapabilityError('BINOTEL_BUSINESS_CONTEXT_REQUIRED', 'Binotel journal requires an explicit business context');
     const query = normalizeJournalQuery(rawQuery);
     const client = clientFactory();
     let result;
-    if (query.view === 'missed') result = await client.listLostCalls({ businessContext, query });
-    else if (query.view === 'agent' && query.agent) result = await client.listCallsByAgent({ businessContext, query });
-    else if (query.view === 'number' && (query.companyNumber || query.customerNumber)) result = await client.listCallsByNumber({ businessContext, query });
-    else result = await client.listCalls({ businessContext, query });
+    if (query.view === 'missed') result = await client.listLostCalls({ businessContext, query, aggregate });
+    else if (query.view === 'agent' && query.agent) result = await client.listCallsByAgent({ businessContext, query, aggregate });
+    else if (query.view === 'number' && (query.companyNumber || query.customerNumber)) result = await client.listCallsByNumber({ businessContext, query, aggregate });
+    else result = await client.listCalls({ businessContext, query, aggregate });
     const normalized = assertJournalResult(result);
     return {
       businessContext,
@@ -143,7 +120,7 @@ function createBinotelJournal(options = {}) {
   }
 
   async function summary(scope, rawQuery) {
-    const result = await calls(scope, { ...rawQuery, limit: MAX_LIMIT, cursor: null });
+    const result = await calls(scope, { ...rawQuery, limit: MAX_LIMIT, cursor: null }, { aggregate: true });
     return {
       businessContext: result.businessContext,
       data: result.page.complete ? summarize(result.data) : null,
@@ -160,17 +137,25 @@ function createBinotelJournal(options = {}) {
     return { businessContext, data: result.calls, freshness: result.freshness || 'provider', capabilities: result.capabilities || { live: 'confirmed' } };
   }
 
+  async function recording(scope, rawCallId) {
+    const businessContext = String(scope?.businessContext || '').trim();
+    if (!businessContext) throw new BinotelCapabilityError('BINOTEL_BUSINESS_CONTEXT_REQUIRED', 'Binotel journal requires an explicit business context');
+    const callId = String(rawCallId || '').trim();
+    if (!/^\d{1,32}$/.test(callId)) throw new BinotelJournalValidationError('callId is invalid');
+    return { businessContext, data: await clientFactory().getRecording({ businessContext, callId }) };
+  }
+
   async function queues(scope) {
     const businessContext = String(scope?.businessContext || '').trim();
     if (!businessContext) throw new BinotelCapabilityError('BINOTEL_BUSINESS_CONTEXT_REQUIRED', 'Binotel journal requires an explicit business context');
     throw new BinotelCapabilityError(
       'BINOTEL_QUEUE_CAPABILITY_UNAVAILABLE',
-      'Binotel queue monitoring is unavailable until an account-specific provider contract is confirmed',
+      'Binotel API 4.0 has no known queue monitoring method',
       { businessContext, capability: 'unsupported_capability' }
     );
   }
 
-  return Object.freeze({ calls, summary, live, queues });
+  return Object.freeze({ calls, summary, live, recording, queues });
 }
 
 module.exports = { BinotelJournalValidationError, createBinotelJournal, normalizeJournalQuery };

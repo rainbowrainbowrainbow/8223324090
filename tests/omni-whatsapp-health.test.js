@@ -85,3 +85,19 @@ test('WhatsApp receipt alone does not clear an inbound processing failure', asyn
   await health.recordWebhook('whatsapp', 'event_genix', { inbound: true });
   assert.equal(calls[1].values[4], true);
 });
+
+test('Facebook and Instagram become connected after a real inbound message', async () => {
+  for (const [channel, label] of [['facebook', /^Facebook:/], ['instagram', /^Instagram:/]]) {
+    const { health } = fixture({ channel });
+    assert.equal((await state(health, { channel })).status, 'connected');
+    const waiting = await state(health, { channel, lastChangedAt: checked });
+    assert.equal(waiting.status, 'limited');
+    assert.match(waiting.warning, label);
+  }
+});
+test('an unsupported event is history, not a fault', async () => {
+  const { health } = fixture({ last_error_at: checked, last_error_code: 'unsupported_event' });
+  const result = await state(health);
+  assert.equal(result.status, 'connected');
+  assert.equal(result.diagnostics.activeProcessingError, false);
+});

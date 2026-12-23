@@ -10,6 +10,7 @@ const {
     storeChatUploadBlob
 } = require('./chatUploadStorage');
 const { isListedChatChannel } = require('./chatListing');
+const { attachPolls } = require('./chatPolls');
 const { mentionedLogins, shortPersonName } = require('../js/chat-ui-helpers');
 
 const log = createLogger('Chat');
@@ -234,10 +235,10 @@ async function getChannelMessages(channelId, userId, { before, limit = 50, feedO
         }
     }
 
-    const messages = result.rows.map(row => ({
+    const messages = await attachPolls(pool, result.rows.map(row => ({
         ...mapMessageRow(row),
         reactions: reactionsMap[row.id] || []
-    }));
+    })), userId);
 
     return messages.reverse(); // Return oldest-first for display
 }
@@ -276,7 +277,7 @@ const MESSAGE_SELECT = `
  * Returns { messages, changed, threads, cursor, hasMore }; pass `cursor` back as `since`.
  * Replies in threads are included: `threads` carries the reply counters they changed.
  */
-async function getChannelChanges(channelId, { afterSeq = 0, since = null, limit = 200 } = {}) {
+async function getChannelChanges(channelId, { afterSeq = 0, since = null, limit = 200, userId = null } = {}) {
     const safeAfter = Math.max(0, Number.parseInt(afterSeq, 10) || 0);
     const safeLimit = Math.min(Math.max(Number.parseInt(limit, 10) || 200, 1), 200);
     const cursorResult = await pool.query('SELECT LOCALTIMESTAMP::text AS cursor');
@@ -287,7 +288,7 @@ async function getChannelChanges(channelId, { afterSeq = 0, since = null, limit 
         ORDER BY cm.seq ASC
         LIMIT $3`, [channelId, safeAfter, safeLimit + 1]);
     const hasMore = fresh.rows.length > safeLimit;
-    const messages = fresh.rows.slice(0, safeLimit).map(mapChangedRow);
+    const messages = await attachPolls(pool, fresh.rows.slice(0, safeLimit).map(mapChangedRow), userId);
     const threadRoots = fresh.rows.slice(0, safeLimit).map(row => row.thread_root_id);
 
     let changed = [];
@@ -861,7 +862,9 @@ async function getChatUsers() {
                 CASE WHEN chat_status_until IS NOT NULL AND chat_status_until < NOW()
                      THEN NULL ELSE chat_status END AS chat_status,
                 CASE WHEN chat_status_until IS NOT NULL AND chat_status_until < NOW()
-                     THEN NULL ELSE chat_status_emoji END AS chat_status_emoji
+                     THEN NULL ELSE chat_status_emoji END AS chat_status_emoji,
+                CASE WHEN chat_status IS NOT NULL AND chat_status_until > NOW()
+                     THEN chat_status_until::timestamptz END AS chat_status_until
          FROM users u LEFT JOIN user_profiles_ext p ON p.username = u.username
          ${staffCardJoin('u', 'card')}
          WHERE u.is_active = true ORDER BY u.username`
@@ -875,7 +878,8 @@ async function getChatUsers() {
         role: r.role,
         avatarUrl: r.avatar_url || null,
         chatStatus: r.chat_status || null,
-        chatStatusEmoji: r.chat_status_emoji || null
+        chatStatusEmoji: r.chat_status_emoji || null,
+        chatStatusUntil: r.chat_status_until || null
     }));
 }
 
@@ -1072,7 +1076,7 @@ async function editMessage(messageId, userId, newContent) {
     const result = await pool.query(`
         UPDATE chat_messages SET content = $1, edited_at = NOW()
         WHERE id = $2 AND user_id = $3 AND deleted_at IS NULL
-          AND COALESCE(content_type, 'text') NOT IN ('gif', 'sticker')
+          AND COALESCE(content_type, 'text') NOT IN ('gif', 'sticker', 'poll')
         RETURNING *
     `, [newContent, messageId, userId]);
     if (result.rows.length === 0) return null;

@@ -16,6 +16,7 @@ const {
   DEFAULT_BUSINESS_CONTEXT,
   normalizeBusinessContext,
 } = require('./businessContext');
+const { createBinotelClient } = require('./binotel-client');
 const {
   listSmsProviderDefinitions,
   getSmsProviderDefinition,
@@ -50,8 +51,8 @@ const STATUS_COPY = {
   limited: 'Працює частково',
   token_expired: 'Токен не приймається',
   misconfigured: 'Потрібне налаштування',
-  webhook_missing: 'Webhook не налаштовано',
-  history_only: 'Тільки історія',
+  webhook_missing: 'Прийом не налаштовано',
+  history_only: 'Журнал дзвінків',
   provider_unreachable: 'Провайдер не відповів',
   needs_rebind: 'Потрібна перепривʼязка',
 };
@@ -59,7 +60,7 @@ const STATUS_COPY = {
 const CHANNELS = [
   {
     channel: 'telegram',
-    label: 'Telegram inbox',
+    label: 'Telegram',
     provider: 'telegram',
     purpose: 'inbox',
     purposeLabel: 'Inbox Telegram',
@@ -77,17 +78,17 @@ const CHANNELS = [
       webhookSecret: 'OMNI_TELEGRAM_WEBHOOK_SECRET',
     },
     fields: [
-      { name: 'botToken', label: 'Inbox bot token', type: 'secret', required: true, placeholder: '123456:ABC-DEF...', hint: 'Токен саме Telegram inbox-бота з BotFather. Не вставляйте сюди report/alerts bot token.' },
-      { name: 'webhookSecret', label: 'Webhook secret', type: 'secret', required: false, placeholder: 'секрет Telegram webhook', hint: 'Секрет має збігатися з secret_token під час налаштування Telegram webhook.' },
-      { name: 'botUsername', label: 'Username inbox-бота', type: 'text', required: false, placeholder: '@eventgenix_inbox_bot', hint: 'Не обовʼязково: CRM спробує отримати username через безпечну перевірку getMe.' },
-      { name: 'defaultChatId', label: 'Тестовий chat ID', type: 'text', required: false, placeholder: '-1001234567890', hint: 'Опційно для тестової відправки inbox-ботом. Це не report bot і не замінює webhook.' },
+      { name: 'botToken', label: 'Токен бота для переписки', type: 'secret', required: true, placeholder: '123456:ABC-DEF...', hint: 'Токен бота з @BotFather, якому пишуть клієнти. Токен бота звітів сюди не вставляйте.' },
+      { name: 'webhookSecret', label: 'Секрет webhook', type: 'secret', required: false, receiveRequired: true, placeholder: 'секрет Telegram webhook', hint: 'Має збігатися з secret_token, який ви вказали, коли реєстрували webhook у Telegram. Без нього CRM не прийме повідомлення.' },
+      { name: 'botUsername', label: 'Імʼя бота (username)', type: 'text', required: false, placeholder: '@eventgenix_inbox_bot', hint: 'Не обовʼязково: CRM сама дізнається імʼя бота під час перевірки.' },
+      { name: 'defaultChatId', label: 'ID чату для тесту', type: 'text', required: false, placeholder: '-1001234567890', hint: 'Не обовʼязково. Якщо вказати, кнопка «Тест» надішле в цей чат одне тестове повідомлення.' },
     ],
     webhookPath: '/api/omni/webhook/telegram',
-    webhookNote: 'Для OmniClaw inbox webhook має вести саме на /api/omni/webhook/telegram. /api/report-bot/webhook — це окремий бот звітів і не робить inbox готовим.',
-    businessImpact: 'Telegram inbox приймає і відправляє робочі діалоги OmniClaw. Бот звітів підключається окремо і не замінює цей канал.',
+    webhookNote: 'Webhook бота для переписки має вести саме на /api/omni/webhook/telegram. Адреса /api/report-bot/webhook належить боту звітів.',
+    businessImpact: 'Переписка з клієнтами в Telegram. Бот звітів підключається окремою карткою і цей канал не замінює.',
     localValidation: validateTelegram,
     verifier: verifyTelegram,
-    envWarning: 'Telegram inbox bot token is not configured',
+    envWarning: 'Telegram не підключено: немає токена бота.',
   },
   {
     channel: 'viber',
@@ -105,15 +106,15 @@ const CHANNELS = [
       senderName: 'VIBER_SENDER_NAME',
     },
     fields: [
-      { name: 'token', label: 'Viber bot token', type: 'secret', required: true, placeholder: 'Viber auth token', hint: 'Токен паблік-акаунта Viber.' },
+      { name: 'token', label: 'Токен Viber-бота', type: 'secret', required: true, placeholder: 'токен з Viber Admin Panel', hint: 'Токен бота з partners.viber.com.' },
       { name: 'senderName', label: 'Назва відправника', type: 'text', required: false, placeholder: 'EventGenix', hint: 'Показується як імʼя відправника у Viber.' },
-      { name: 'senderAvatar', label: 'Avatar URL', type: 'url', required: false, placeholder: 'https://...', hint: 'Опційно: HTTPS-посилання на аватар відправника.' },
+      { name: 'senderAvatar', label: 'Аватар (посилання)', type: 'url', required: false, placeholder: 'https://...', hint: 'Не обовʼязково: HTTPS-посилання на картинку відправника.' },
     ],
     webhookPath: '/api/omni/webhook/viber',
-    businessImpact: 'Це підключення Viber Bot API для public/bot-акаунта. Для звичайного особистого Viber-акаунта використовуйте окрему картку Viber Personal Bridge.',
+    businessImpact: 'Офіційний Viber-бот. Для звичайного особистого Viber є окрема картка Viber Personal Bridge.',
     localValidation: validateViber,
     verifier: verifyViber,
-    envWarning: 'Viber provider token is not configured',
+    envWarning: 'Viber-бот не підключено: немає токена.',
   },
   {
     channel: 'viber_personal',
@@ -162,7 +163,7 @@ const CHANNELS = [
     businessImpact: 'Без SMS CRM не зможе надсилати SMS-нагадування або відповіді через SMS-шлюз.',
     localValidation: validateSms,
     verifier: verifySms,
-    envWarning: 'SMS gateway is not configured',
+    envWarning: 'СМС не підключено: немає ключа провайдера.',
   },
   {
     channel: 'facebook',
@@ -183,17 +184,17 @@ const CHANNELS = [
       verifyToken: 'META_VERIFY_TOKEN',
     },
     fields: [
-      { name: 'pageToken', label: 'Page access token', type: 'secret', required: true, placeholder: 'EAAB...', hint: 'Токен сторінки Facebook з дозволами для Messenger.' },
+      { name: 'pageToken', label: 'Токен сторінки Facebook', type: 'secret', required: true, placeholder: 'EAAB...', hint: 'Токен сторінки Facebook з дозволами для Messenger.' },
       { name: 'pageId', label: 'Page ID', type: 'text', required: true, placeholder: '1234567890', hint: 'ID сторінки привʼязує вхідні події до правильного бізнесу.' },
       { name: 'pageName', label: 'Назва сторінки', type: 'text', required: false, placeholder: 'Event Genix', hint: 'Людська назва для адмінів.' },
-      { name: 'appSecret', label: 'Meta app secret', type: 'secret', required: false, placeholder: 'app secret', hint: 'Потрібно для перевірки підпису Meta webhook.' },
-      { name: 'verifyToken', label: 'Webhook verify token', type: 'secret', required: false, placeholder: 'verify token', hint: 'Токен, який Meta перевіряє під час підписки webhook.' },
+      { name: 'appSecret', label: 'Секрет застосунку Meta (App Secret)', type: 'secret', required: false, receiveRequired: true, placeholder: 'app secret', hint: 'Без нього CRM не може перевірити підпис Meta і не приймає повідомлення.' },
+      { name: 'verifyToken', label: 'Токен перевірки webhook (Verify Token)', type: 'secret', required: false, receiveRequired: true, placeholder: 'verify token', hint: 'Придумайте довгий рядок і вкажіть той самий у кабінеті Meta під час підписки webhook.' },
     ],
     webhookPath: '/api/omni/webhook/meta',
     businessImpact: 'Без Facebook CRM не зможе відповідати у Messenger; без webhook можуть не приходити нові повідомлення.',
     localValidation: validateMeta,
     verifier: verifyMeta('facebook'),
-    envWarning: 'Facebook page token is not configured',
+    envWarning: 'Facebook не підключено: немає токена сторінки.',
   },
   {
     channel: 'instagram',
@@ -215,18 +216,18 @@ const CHANNELS = [
       verifyToken: 'META_VERIFY_TOKEN',
     },
     fields: [
-      { name: 'pageToken', label: 'Facebook Page access token', type: 'secret', required: true, placeholder: 'EAAB...', hint: 'Токен Facebook Page, повʼязаної з професійним Instagram-акаунтом.' },
+      { name: 'pageToken', label: 'Токен сторінки Facebook', type: 'secret', required: true, placeholder: 'EAAB...', hint: 'Токен Facebook Page, повʼязаної з професійним Instagram-акаунтом.' },
       { name: 'pageId', label: 'Facebook Page ID', type: 'text', required: true, placeholder: '1234567890', hint: 'ID повʼязаної сторінки Facebook.' },
       { name: 'instagramAccountId', label: 'Instagram account ID', type: 'text', required: true, placeholder: '1784...', hint: 'Окремий ID Instagram Business/Creator акаунта; використовується для перевірки власника вхідних подій.' },
       { name: 'accountName', label: 'Назва акаунта', type: 'text', required: false, placeholder: '@eventgenix', hint: 'Показується у CRM після підключення.' },
-      { name: 'appSecret', label: 'Meta app secret', type: 'secret', required: false, placeholder: 'app secret', hint: 'Потрібно для перевірки підпису Meta webhook.' },
-      { name: 'verifyToken', label: 'Webhook verify token', type: 'secret', required: false, placeholder: 'verify token', hint: 'Потрібно для прийому нових Instagram подій.' },
+      { name: 'appSecret', label: 'Секрет застосунку Meta (App Secret)', type: 'secret', required: false, receiveRequired: true, placeholder: 'app secret', hint: 'Без нього CRM не може перевірити підпис Meta і не приймає повідомлення.' },
+      { name: 'verifyToken', label: 'Токен перевірки webhook (Verify Token)', type: 'secret', required: false, receiveRequired: true, placeholder: 'verify token', hint: 'Придумайте довгий рядок і вкажіть той самий у кабінеті Meta під час підписки webhook.' },
     ],
     webhookPath: '/api/omni/webhook/meta',
     businessImpact: 'Без Instagram CRM не зможе відповідати у Direct; без webhook нові діалоги можуть не потрапити в Omni.',
     localValidation: validateMeta,
     verifier: verifyMeta('instagram'),
-    envWarning: 'Instagram account token is not configured',
+    envWarning: 'Instagram не підключено: немає токена сторінки.',
   },
   {
     channel: 'whatsapp',
@@ -253,8 +254,8 @@ const CHANNELS = [
       { name: 'accessToken', label: 'WhatsApp access token', type: 'secret', required: true, placeholder: 'EAAG...', hint: 'Permanent або system user token для WhatsApp Cloud API.' },
       { name: 'phoneNumberId', label: 'Phone Number ID', type: 'text', required: true, placeholder: '1234567890', hint: 'ID номера з WhatsApp Business Platform; webhook прийматиме тільки події цього номера.' },
       { name: 'wabaId', label: 'WhatsApp Business Account ID', type: 'text', required: true, placeholder: '1234567890', hint: 'WABA ID потрібен, щоб відсікти події чужого акаунта до запису в CRM.' },
-      { name: 'appSecret', label: 'Meta app secret', type: 'secret', required: true, placeholder: 'app secret', hint: 'Потрібен для перевірки X-Hub-Signature-256 на webhook.' },
-      { name: 'verifyToken', label: 'Webhook verify token', type: 'secret', required: true, placeholder: 'verify token', hint: 'Токен, який Meta перевіряє під час підписки webhook.' },
+      { name: 'appSecret', label: 'Секрет застосунку Meta (App Secret)', type: 'secret', required: true, placeholder: 'app secret', hint: 'Потрібен для перевірки X-Hub-Signature-256 на webhook.' },
+      { name: 'verifyToken', label: 'Токен перевірки webhook (Verify Token)', type: 'secret', required: true, placeholder: 'verify token', hint: 'Токен, який Meta перевіряє під час підписки webhook.' },
       { name: 'displayPhoneNumber', label: 'Display phone number', type: 'text', required: false, placeholder: '+380...', hint: 'Людський номер для адмінів; CRM не використовує його як секрет.' },
       { name: 'accountName', label: 'Назва акаунта', type: 'text', required: false, placeholder: 'Event Genix WhatsApp', hint: 'Показується в картці підключення.' },
       { name: 'apiVersion', label: 'Graph API version', type: 'text', required: false, placeholder: 'v21.0', hint: 'Опційно. За замовчуванням CRM використовує v21.0.' },
@@ -264,14 +265,14 @@ const CHANNELS = [
     businessImpact: 'WhatsApp у CRM працює через офіційну WhatsApp Business Platform / Cloud API. Довільна відповідь можлива лише у 24-годинному customer service window; після його завершення Omni може надіслати схвалений у Meta шаблон.',
     localValidation: validateWhatsApp,
     verifier: verifyWhatsApp,
-    envWarning: 'WhatsApp Cloud API is not configured',
+    envWarning: 'WhatsApp не підключено: немає даних WhatsApp Cloud API.',
   },
   {
     channel: 'binotel',
     label: 'Binotel',
     provider: 'binotel',
     purpose: 'history',
-    purposeLabel: 'Binotel history',
+    purposeLabel: 'Журнал дзвінків',
     providerKind: 'telephony',
     envKeys: ['BINOTEL_WEBHOOK_SECRET', 'BINOTEL_API_KEY', 'BINOTEL_KEY'],
     accountEnvKeys: ['BINOTEL_ACCOUNT_NAME'],
@@ -285,17 +286,17 @@ const CHANNELS = [
       accountName: 'BINOTEL_ACCOUNT_NAME',
     },
     fields: [
-      { name: 'webhookSecret', label: 'Webhook secret', type: 'secret', required: true, placeholder: 'секрет webhook', hint: 'CRM перевіряє цей секрет у вхідних подіях Binotel.' },
-      { name: 'apiKey', label: 'API key', type: 'secret', required: false, placeholder: 'api key', hint: 'Опційно для майбутніх перевірок API.' },
-      { name: 'apiSecret', label: 'API secret/key', type: 'secret', required: false, placeholder: 'api secret', hint: 'Опційно для API-інтеграції.' },
+      { name: 'apiKey', label: 'Ключ API (key)', type: 'secret', required: true, placeholder: 'key від Binotel', hint: 'Видає підтримка Binotel на запит «доступ до API».' },
+      { name: 'apiSecret', label: 'Секрет API (secret)', type: 'secret', required: true, placeholder: 'secret від Binotel', hint: 'Видають разом із ключем. З цією парою працюють журнал, поточні дзвінки й записи.' },
+      { name: 'webhookSecret', label: 'Секрет webhook', type: 'secret', required: false, placeholder: 'секрет webhook', hint: 'Не обовʼязково. Потрібен лише для миттєвих подій; журнал дзвінків працює без нього.' },
       { name: 'accountName', label: 'Назва телефонії', type: 'text', required: false, placeholder: 'Binotel EventGenix', hint: 'Людська назва для адмінів.' },
     ],
     webhookPath: '/api/omni/webhook/binotel',
-    businessImpact: 'Binotel у CRM є history-only каналом: дзвінки та історія доступні, але відправка повідомлень з CRM не підтримується.',
+    businessImpact: 'Журнал дзвінків, пропущені, поточні розмови й записи з Binotel. Писати клієнтам через цей канал не можна.',
     localValidation: validateBinotel,
     verifier: verifyBinotel,
-    envWarning: 'Binotel is not configured for call history webhooks',
-    limitedWarning: 'Binotel працює як history-only канал без відправки з CRM',
+    envWarning: 'Binotel не підключено: немає ключа і секрета API.',
+    limitedWarning: 'Binotel показує дзвінки. Повідомлення через нього не надсилаються.',
   },
   {
     channel: 'report_bot',
@@ -315,17 +316,17 @@ const CHANNELS = [
       apiKey: 'REPORT_BOT_API_KEY',
     },
     fields: [
-      { name: 'botToken', label: 'Report bot token', type: 'secret', required: true, placeholder: '123456:ABC-DEF...', hint: 'Окремий Telegram bot token для фінансових звітів.' },
+      { name: 'botToken', label: 'Токен бота звітів', type: 'secret', required: true, placeholder: '123456:ABC-DEF...', hint: 'Окремий Telegram-бот для фінансових звітів.' },
       { name: 'botUsername', label: 'Username бота', type: 'text', required: false, placeholder: '@eventgenix_report_bot', hint: 'Не обовʼязково: CRM спробує отримати username через getMe.' },
-      { name: 'webhookSecret', label: 'Webhook secret', type: 'secret', required: true, placeholder: 'секрет Telegram webhook', hint: 'Секретний заголовок для webhook Report Bot.' },
-      { name: 'apiKey', label: 'Bot API key', type: 'secret', required: true, placeholder: 'довгий API key', hint: 'Ключ для bot-to-CRM endpoints: submit, summary, accounts.' },
+      { name: 'webhookSecret', label: 'Секрет webhook', type: 'secret', required: true, placeholder: 'секрет Telegram webhook', hint: 'Має збігатися з secret_token, з яким зареєстровано webhook бота звітів.' },
+      { name: 'apiKey', label: 'Ключ API для бота', type: 'secret', required: true, placeholder: 'довгий випадковий рядок', hint: 'З цим ключем бот звітів звертається до CRM.' },
     ],
     webhookPath: '/api/report-bot/webhook',
-    webhookNote: 'Це окремий Telegram report/alerts bot. Його webhook не приймає клієнтські inbox-діалоги OmniClaw.',
-    businessImpact: 'Бот звітів приймає фінансові й службові звіти. Він не означає, що Telegram inbox підключений.',
+    webhookNote: 'Це окремий бот. Повідомлення клієнтів він не приймає.',
+    businessImpact: 'Бот звітів приймає фінансові й службові звіти. Переписку з клієнтами він не вмикає.',
     localValidation: validateReportBot,
     verifier: verifyReportBot,
-    envWarning: 'Report Bot token is not configured',
+    envWarning: 'Бот звітів не підключено: немає токена.',
   },
 ];
 
@@ -333,10 +334,10 @@ const CHANNEL_MAP = new Map(CHANNELS.map(def => [def.channel, def]));
 const SECRET_FIELD_TYPES = new Set(['secret', 'password', 'token']);
 const WHATSAPP_ACTIVATION_PREFLIGHT = [
   { key: 'wabaId', label: 'WABA ID', source: 'WhatsApp Business Account', secret: false },
-  { key: 'phoneNumberId', label: 'Phone Number ID', source: 'WhatsApp Business Platform number', secret: false },
-  { key: 'accessToken', label: 'Access token', source: 'Meta system user or permanent token', secret: true },
-  { key: 'appSecret', label: 'Meta app secret', source: 'Meta app settings', secret: true },
-  { key: 'verifyToken', label: 'Webhook verify token', source: 'Operator-defined webhook token', secret: true },
+  { key: 'phoneNumberId', label: 'Phone Number ID', source: 'номер у WhatsApp Business Platform', secret: false },
+  { key: 'accessToken', label: 'Постійний токен доступу', source: 'системний користувач Meta', secret: true },
+  { key: 'appSecret', label: 'Секрет застосунку Meta (App Secret)', source: 'налаштування застосунку Meta', secret: true },
+  { key: 'verifyToken', label: 'Токен перевірки webhook (Verify Token)', source: 'рядок, який ви придумали самі', secret: true },
 ];
 
 function normalizeChannel(channel) {
@@ -550,6 +551,23 @@ function setupFieldsForClient(def, row, options = {}) {
   });
 }
 
+// Names only: this list tells the operator what to add, never what is stored.
+function missingFieldsForClient(def, runtime = {}) {
+  const bridged = def.channel === 'telegram' && telegramBridgeRuntimeConfigured(runtime);
+  return (def.fields || [])
+    .filter(field => (field.required || field.receiveRequired) && !runtime[field.name])
+    .filter(field => !(bridged && field.name === 'botToken'))
+    .map(field => {
+      const envKey = def.credentialMap?.[field.name];
+      return {
+        name: field.name,
+        label: field.label,
+        env: (Array.isArray(envKey) ? envKey[0] : envKey) || null,
+        blocks: field.required ? 'channel' : 'receive',
+      };
+    });
+}
+
 function telegramBridgeRuntimeConfigured(runtime = {}) {
   return Boolean(runtime.bridgeSendUrl && runtime.bridgeSendToken && runtime.webhookSecret);
 }
@@ -569,7 +587,7 @@ function publicConnectionSummary(def, row, runtime = {}, options = {}) {
     || runtime.sender
     || (telegramBridgeRuntimeConfigured(runtime) ? 'Telegram bot bridge' : null)
     || firstEnv(def.accountEnvKeys, options, def)
-    || (connected ? `${def.label} configured` : null);
+    || (connected ? `${def.label}: налаштовано` : null);
   return {
     connected,
     accountName,
@@ -616,6 +634,7 @@ function statusFromRowOrEnv(def, row, now = new Date(), options = {}) {
   const configured = activationPreflight ? activationPreflight.ready : Boolean(summary.connected);
   let sendCapable = Boolean(connected && def.sendSupported && status !== 'history_only' && status !== 'provider_unreachable');
   let receiveCapable = Boolean(connected && def.receiveSupported && !['webhook_missing', 'limited', 'provider_unreachable'].includes(status));
+  if (def.channel === 'binotel' && !(runtime.apiKey && runtime.apiSecret)) receiveCapable = false;
   if (def.channel === 'viber_personal' && connected) {
     status = status === 'connected' ? 'limited' : status;
     sendCapable = false;
@@ -664,6 +683,8 @@ function statusFromRowOrEnv(def, row, now = new Date(), options = {}) {
     webhookUrl: publicWebhookUrl(def, scopedOptions),
     connectAvailable: true,
     activationPreflight,
+    disabledByUser: row?.status === 'disconnected',
+    missingFields: missingFieldsForClient(def, runtime),
     source: row ? 'database' : (summary.connected ? 'environment' : 'none'),
   };
 }
@@ -687,30 +708,30 @@ function applyVerifiedDirections(account, check) {
 }
 
 function warningForStatus(def, status, connected, sendCapable, receiveCapable) {
-  if (status === 'needs_rebind') return `${def.label}: legacy/помилкова привʼязка не може вважатися робочим inbox. Відвʼяжіть її або підключіть правильний канал заново.`;
+  if (status === 'needs_rebind') return `${def.label}: збережена привʼязка застаріла або помилкова. Підключіть канал заново.`;
   if (!connected) return def.envWarning || `${def.label} не налаштований`;
   if (status === 'token_expired') return `${def.label}: токен не приймається провайдером. Оновіть токен і перевірте знову.`;
   if (status === 'misconfigured') return `${def.label}: бракує обовʼязкових полів або налаштування неповне.`;
-  if (status === 'webhook_missing') return `${def.label}: відправка можлива, але webhook/прийом подій потребує налаштування.`;
-  if (status === 'provider_unreachable') return `${def.label}: CRM зберегла конфігурацію, але провайдер не відповів під час перевірки.`;
-  if (def.channel === 'binotel' && !receiveCapable) return `${def.label}: налаштування збережено, але доступ до API журналу дзвінків ще не перевірено.`;
-  if (def.channel === 'viber_personal' && (!sendCapable || !receiveCapable)) return `${def.label}: очікуємо фактичний доказ runtime, scan, binding, receive і send adapter.`;
+  if (status === 'webhook_missing') return `${def.label}: відправляти можна, але повідомлення від клієнтів не приходять: webhook не налаштовано.`;
+  if (status === 'provider_unreachable') return `${def.label}: налаштування збережено, але провайдер не відповів під час перевірки.`;
+  if (def.channel === 'binotel' && !receiveCapable) return `${def.label}: журнал дзвінків не працює. Потрібні ключ і секрет API, які приймає Binotel.`;
+  if (def.channel === 'viber_personal' && (!sendCapable || !receiveCapable)) return `${def.label}: канал запрацює після перевірки моста, Viber Desktop, привʼязаного чату, приймання і відправлення.`;
   if (!sendCapable && def.inboundOnly) return def.limitedWarning || `${def.label} працює тільки на прийом/історію.`;
   if (!sendCapable && def.sendSupported) return `${def.label}: відправка з CRM зараз недоступна.`;
-  if (!receiveCapable && def.receiveSupported) return `${def.label}: прийом повідомлень потребує перевірки webhook.`;
+  if (!receiveCapable && def.receiveSupported) return `${def.label}: прийом повідомлень ще не підтверджено.`;
   return null;
 }
 
 function nextActionForStatus(def, status, connected, sendCapable, receiveCapable) {
-  if (status === 'needs_rebind') return `Натисніть «Підключити» для чистої перепривʼязки ${def.label}. Якщо це був бот звітів, він показується окремою карткою і не блокує inbox.`;
+  if (status === 'needs_rebind') return `Натисніть «Підключити» і введіть дані ${def.label} ще раз.`;
   if (!connected || status === 'misconfigured') return `Натисніть «Підключити» і заповніть обовʼязкові поля для ${def.label}.`;
   if (status === 'token_expired') return 'Відкрийте налаштування, вставте новий токен і запустіть перевірку.';
-  if (status === 'webhook_missing') return 'Скопіюйте webhook URL у кабінет провайдера і натисніть «Перевірити».';
-  if (status === 'provider_unreachable') return 'Перевірте інтернет/кабінет провайдера і повторіть «Тест».';
-  if (def.channel === 'binotel' && !receiveCapable) return 'Налаштування збережено. Дочекайтеся окремого підключення Binotel API перед перевіркою журналу дзвінків.';
-  if (def.channel === 'viber_personal' && (!sendCapable || !receiveCapable)) return 'Відкрийте Onboarding: перевірте Windows-міст, Viber Desktop, binding, приймання і sender gate.';
-  if (!sendCapable && def.inboundOnly) return 'Цей канал не відправляє з CRM. Використовуйте його для історії та вхідних подій.';
-  if (!receiveCapable && def.receiveSupported) return 'Перевірте webhook, щоб нові події автоматично приходили в CRM.';
+  if (status === 'webhook_missing') return 'Вкажіть адресу webhook у кабінеті провайдера і натисніть «Перевірити».';
+  if (status === 'provider_unreachable') return 'Зачекайте кілька хвилин і натисніть «Перевірити» ще раз.';
+  if (def.channel === 'binotel' && !receiveCapable) return 'Відкрийте налаштування Binotel, вставте ключ і секрет API та натисніть «Перевірити».';
+  if (def.channel === 'viber_personal' && (!sendCapable || !receiveCapable)) return 'Відкрийте «Налаштувати міст» і пройдіть перевірки по черзі.';
+  if (!sendCapable && def.inboundOnly) return 'Дзвінки видно на вкладці «Телефонія».';
+  if (!receiveCapable && def.receiveSupported) return 'Напишіть у цей канал тестове повідомлення і перевірте, чи зʼявилося воно в CRM.';
   return 'Можна працювати. Для контролю натисніть «Тест» або «Перевірити».';
 }
 
@@ -770,25 +791,25 @@ function setupSteps(def, options = {}) {
   if (def.channel === 'viber_personal') {
     return [
       'Запустіть встановлений Viber Personal Bridge на Windows-машині з авторизованим Viber Desktop.',
-      'Натисніть «Перевірити Viber Desktop», щоб CRM побачила свіжий heartbeat і версію Desktop.',
-      'Привʼяжіть один тестовий чат контрольними PHONE/DESKTOP markers у програмі моста.',
+      'Натисніть «Перевірити Viber Desktop», щоб CRM побачила міст на звʼязку і версію Viber.',
+      'Привʼяжіть один тестовий чат контрольними повідомленнями з телефона і з компʼютера у програмі моста.',
       'Натисніть «Перевірити приймання» після тестового повідомлення з привʼязаного чату.',
-      'Відправлення з CRM вмикається тільки після окремої перевірки send adapter; публічний Viber Bot webhook тут не потрібен.',
+      'Відправлення з CRM вмикається тільки після окремої перевірки відправлення. Webhook Viber-бота тут не потрібен.',
     ];
   }
   const steps = [
     `Вставте обовʼязкові дані для ${def.label}.`,
     'Збережіть підключення. CRM не покаже секрети назад у браузері.',
-    'Після збереження натисніть «Тест» або «Перевірити», щоб побачити реальний стан.',
+    'Після збереження CRM сама перевірить дані. Повторити можна кнопкою «Перевірити».',
   ];
   if (def.webhookPath) {
-    steps.push(`Якщо провайдер приймає webhook, вкажіть URL: ${publicWebhookUrl(def, options)}.`);
+    steps.push(`Адреса webhook для кабінету провайдера: ${publicWebhookUrl(def, options)}`);
   }
   if (def.webhookNote) {
     steps.push(def.webhookNote);
   }
   if (def.inboundOnly) {
-    steps.push('Цей канал не підтримує відправку з CRM, тому статус відправки буде history-only.');
+    steps.push('Канал тільки показує дзвінки, писати через нього не можна.');
   }
   return steps;
 }
@@ -926,7 +947,7 @@ async function repairTelegramLegacyBindings(rows, options = {}) {
               masked_identifier = NULL,
               send_enabled = false,
               receive_enabled = false,
-              warning = 'Legacy Telegram row looked like a report/alerts bot. It was separated from Telegram inbox; reconnect the real inbox bot.',
+              warning = 'У старому записі був бот звітів, а не бот для клієнтів. Запис відокремлено: підключіть бота, якому пишуть клієнти.',
               last_changed_at = NOW(),
               disconnected_at = NOW(),
               updated_at = NOW()
@@ -1236,7 +1257,7 @@ async function upsertOmniConnection(channel, payload = {}, user = {}, options = 
     throw err;
   }
 
-  const check = await verifyProvider(def, normalized.runtime, { mode: 'connect', businessContext, expectedWebhookUrl: publicWebhookUrl(def, scopedOptions) });
+  const check = await verifyProvider(def, normalized.runtime, { mode: 'connect', businessContext, expectedWebhookUrl: publicWebhookUrl(def, scopedOptions), ...providerTransports(options) });
   const status = statusFromVerification(def, check);
   const display = displayNameFromRuntime(def, normalized.runtime, check);
   const masked = maskedIdentifierFromRuntime(def, normalized.runtime);
@@ -1313,7 +1334,7 @@ async function recheckOmniConnection(channel, user = {}, options = {}) {
   const row = await loadConnectionRow(baseDef.channel, scopedOptions);
   const def = activeDefinitionForRow(baseDef, row);
   const runtime = mergeRuntimeConfig(def, row, scopedOptions);
-  const check = await verifyProvider(def, runtime, { mode: options.mode || 'recheck', businessContext, expectedWebhookUrl: publicWebhookUrl(def, scopedOptions) });
+  const check = await verifyProvider(def, runtime, { mode: options.mode || 'recheck', businessContext, expectedWebhookUrl: publicWebhookUrl(def, scopedOptions), ...providerTransports(options) });
   const status = statusFromVerification(def, check);
   const display = displayNameFromRuntime(def, runtime, check);
   const masked = maskedIdentifierFromRuntime(def, runtime);
@@ -1459,6 +1480,11 @@ function messageForVerification(def, check, prefix) {
   return `${prefix} ${label}: ${check.message}`;
 }
 
+// Tests substitute the provider here; production always uses the default transports.
+function providerTransports({ binotelTransport, smsTransport } = {}) {
+  return { binotelTransport, smsTransport };
+}
+
 async function verifyProvider(def, runtime, context = {}) {
   const missing = [];
   for (const field of def.fields || []) {
@@ -1509,13 +1535,13 @@ function validateTelegram(runtime) {
   const errors = [];
   const hasBridgeConfig = telegramBridgeRuntimeConfigured(runtime);
   if (!runtime.botToken && !hasBridgeConfig) {
-    errors.push('Telegram inbox requires a bot token or a complete bot bridge: send URL, send token, and webhook secret.');
+    errors.push('Вкажіть токен бота або повні дані моста: адресу відправки, токен відправки і секрет webhook.');
   }
   if (runtime.botToken && !/^\d{5,}:[A-Za-z0-9_-]{20,}$/.test(runtime.botToken)) {
-    errors.push('Telegram token має формат bot token з BotFather.');
+    errors.push('Токен Telegram не схожий на токен з @BotFather.');
   }
   if (runtime.bridgeSendUrl && !/^https:\/\//i.test(String(runtime.bridgeSendUrl))) {
-    errors.push('Bot bridge send URL must be an HTTPS URL.');
+    errors.push('Адреса відправки моста має починатися з https://.');
   }
   return errors;
 }
@@ -1555,14 +1581,18 @@ function validateWhatsApp(runtime) {
   if (!runtime.accessToken || String(runtime.accessToken).length < 20) errors.push('WhatsApp access token має бути довшим і схожим на Meta token.');
   if (!/^\d{6,}$/.test(String(runtime.phoneNumberId || ''))) errors.push('WhatsApp Phone Number ID має бути числовим ID з Meta.');
   if (!/^\d{6,}$/.test(String(runtime.wabaId || ''))) errors.push('WhatsApp Business Account ID має бути числовим ID з Meta.');
-  if (!runtime.appSecret || String(runtime.appSecret).length < 8) errors.push('Meta app secret обовʼязковий для WhatsApp webhook.');
-  if (!runtime.verifyToken || String(runtime.verifyToken).length < 8) errors.push('Webhook verify token обовʼязковий для WhatsApp webhook.');
+  if (!runtime.appSecret || String(runtime.appSecret).length < 8) errors.push('Вкажіть App Secret застосунку Meta.');
+  if (!runtime.verifyToken || String(runtime.verifyToken).length < 8) errors.push('Вкажіть Verify Token для webhook.');
   if (runtime.apiVersion && !/^v\d+\.\d+$/.test(String(runtime.apiVersion))) errors.push('Graph API version має формат v21.0.');
   return errors;
 }
 
 function validateBinotel(runtime) {
-  return runtime.webhookSecret && String(runtime.webhookSecret).length >= 8 ? [] : ['Webhook secret Binotel обовʼязковий.'];
+  const errors = [];
+  if (!runtime.apiKey) errors.push('Вкажіть ключ API Binotel.');
+  if (!runtime.apiSecret) errors.push('Вкажіть секрет API Binotel.');
+  if (runtime.webhookSecret && String(runtime.webhookSecret).length < 8) errors.push('Секрет webhook Binotel має бути не коротшим за 8 символів.');
+  return errors;
 }
 
 async function httpsJson(options, body = null) {
@@ -1642,7 +1672,7 @@ async function verifyTelegram(runtime, context = {}) {
         return {
           status: 'webhook_missing',
           message: `Токен дійсний. Бот: ${username}. Але Telegram webhook для inbox ще не встановлений.`,
-          warning: 'Telegram inbox webhook missing',
+          warning: 'Telegram: webhook не вказано, повідомлення від клієнтів не приходять.',
           displayName: username,
           details: { webhookUrl: null, expectedPath },
         };
@@ -1683,7 +1713,7 @@ async function verifyTelegram(runtime, context = {}) {
             method: 'POST',
           }, {
             chat_id: runtime.defaultChatId,
-            text: 'OmniClaw inbox test: Telegram binding готовий.',
+            text: 'Event Genix: тестове повідомлення. Telegram підключено.',
             disable_notification: true,
           });
           outboundOk = sendResult?.ok === true;
@@ -1700,7 +1730,7 @@ async function verifyTelegram(runtime, context = {}) {
         return {
           status: 'partial',
           message: `Webhook inbox готовий. ${outboundNote}`,
-          warning: 'Telegram inbox outbound test failed',
+          warning: 'Telegram: тестове повідомлення не відправилося.',
           displayName: username,
           details: { webhookUrl, expectedPath, outboundOk },
         };
@@ -1794,8 +1824,28 @@ async function verifyViberPersonal(runtime, context = {}) {
   }
 }
 
-async function verifySms(runtime) {
-  return verifySmsRuntime(runtime);
+async function verifySms(runtime, context = {}) {
+  return verifySmsRuntime(runtime, { smsTransport: context.smsTransport });
+}
+
+// Meta delivers nothing until the page or WABA is subscribed to the app, even when the
+// token and the webhook URL are valid. An unreadable list stays unknown, never a failure.
+async function metaSubscriptionMissing(version, objectId, token, requiredField) {
+  if (!objectId) return false;
+  try {
+    const result = await httpsJson({
+      hostname: 'graph.facebook.com',
+      path: `/${version}/${encodeURIComponent(objectId)}/subscribed_apps`,
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!Array.isArray(result.data)) return false;
+    if (!result.data.length) return true;
+    return Boolean(requiredField && result.data.every(app => Array.isArray(app.subscribed_fields)
+      && !app.subscribed_fields.includes(requiredField)));
+  } catch {
+    return false;
+  }
 }
 
 function verifyMeta(kind) {
@@ -1813,19 +1863,28 @@ function verifyMeta(kind) {
         return { status: 'missing_config', message: 'До Facebook Page не привʼязаний указаний Instagram Business/Creator акаунт.', warning: 'Перевірте звʼязок Facebook Page та Instagram.' };
       }
       const hasWebhookSetup = Boolean(runtime.verifyToken && runtime.appSecret);
+      if (hasWebhookSetup && await metaSubscriptionMissing('v21.0', result.id, token, kind === 'facebook' ? 'messages' : null)) {
+        return {
+          status: 'webhook_missing',
+          message: 'Токен дійсний, але сторінку не підписано на повідомлення застосунку Meta.',
+          warning: 'У кабінеті Meta підпишіть сторінку на подію messages, інакше повідомлення не приходять.',
+          displayName: result.name || runtime.pageName || runtime.accountName || kind,
+          details: { id: result.id || runtime.pageId || null },
+        };
+      }
       const status = hasWebhookSetup ? 'partial' : 'webhook_missing';
       const message = hasWebhookSetup
-        ? `Meta token дійсний. Підписки webhook, дозволи messaging та доставка ще потребують перевірки в кабінеті Meta.`
-        : `Meta token дійсний, але webhook verify token не вказаний. Відправка можлива, прийом подій потребує webhook.`;
+        ? 'Токен дійсний. Прийом підтвердиться, коли прийде перше повідомлення від клієнта.'
+        : 'Токен дійсний, але для прийому бракує App Secret або Verify Token.';
       return {
         status,
         message,
-        warning: status === 'webhook_missing' ? 'Потрібні webhook verify token та App Secret.' : 'Доступ до профілю підтверджено; прийом і доставка DM ще не підтверджені.',
+        warning: status === 'webhook_missing' ? 'Додайте App Secret і Verify Token: без них повідомлення від клієнтів не приходять.' : 'Токен дійсний, прийом ще не підтверджено вхідним повідомленням.',
         displayName: result.name || runtime.pageName || runtime.accountName || kind,
         details: { id: result.id || runtime.pageId || null },
       };
     } catch (err) {
-      return verificationErrorToStatus('Meta', err);
+      return verificationErrorToStatus(kind === 'instagram' ? 'Instagram' : 'Facebook', err);
     }
   };
 }
@@ -1843,12 +1902,21 @@ async function verifyWhatsApp(runtime) {
       return { status: 'missing_config', message: 'WhatsApp Phone Number ID не відповідає токену.', warning: 'Звірте Phone Number ID у WhatsApp Business Platform.' };
     }
     const hasWebhookSetup = Boolean(runtime.verifyToken && runtime.appSecret && runtime.wabaId);
+    if (hasWebhookSetup && await metaSubscriptionMissing(version, runtime.wabaId, runtime.accessToken)) {
+      return {
+        status: 'webhook_missing',
+        message: 'Токен дійсний, але акаунт WhatsApp Business не підписано на застосунок Meta.',
+        warning: 'У кабінеті Meta підпишіть WhatsApp Business на webhook застосунку, інакше повідомлення не приходять.',
+        displayName: runtime.accountName || result.verified_name || result.display_phone_number || 'WhatsApp',
+        details: { id: result.id || runtime.phoneNumberId || null, displayPhoneNumber: result.display_phone_number || runtime.displayPhoneNumber || null },
+      };
+    }
     return {
       status: hasWebhookSetup ? 'partial' : 'webhook_missing',
       message: hasWebhookSetup
-        ? 'WhatsApp token і Phone Number ID підтверджені. Підписку webhook у Meta потрібно перевірити живою подією.'
-        : 'WhatsApp token дійсний, але webhook verify token, App Secret або WABA ID не вказані.',
-      warning: hasWebhookSetup ? 'Live webhook delivery ще потребує перевірки у Meta.' : 'Потрібні WABA ID, webhook verify token та App Secret.',
+        ? 'Токен і номер підтверджені. Прийом підтвердиться, коли прийде перше повідомлення від клієнта.'
+        : 'Токен дійсний, але для прийому бракує Verify Token, App Secret або WABA ID.',
+      warning: hasWebhookSetup ? 'Токен дійсний, прийом ще не підтверджено вхідним повідомленням.' : 'Додайте WABA ID, Verify Token і App Secret.',
       displayName: runtime.accountName || result.verified_name || result.display_phone_number || 'WhatsApp',
       details: { id: result.id || runtime.phoneNumberId || null, displayPhoneNumber: result.display_phone_number || runtime.displayPhoneNumber || null },
     };
@@ -1857,25 +1925,41 @@ async function verifyWhatsApp(runtime) {
   }
 }
 
-async function verifyBinotel(runtime) {
-  return {
-    status: 'partial',
-    message: 'Налаштування Binotel збережено. Доступ до API журналу дзвінків ще не перевірено.',
-    warning: 'Binotel не відправляє повідомлення з CRM, а API журналу дзвінків буде перевірено після окремого підключення transport.',
-    displayName: runtime.accountName || 'Binotel',
-    details: { receiveCapable: false },
-  };
+const BINOTEL_CHECK_FAILURES = {
+  BINOTEL_NOT_CONFIGURED: ['missing_config', 'Вкажіть ключ і секрет API Binotel.'],
+  BINOTEL_PROVIDER_REJECTED: ['failed_auth', 'Binotel не прийняв ключ або секрет API. Перевірте їх або уточніть у підтримки Binotel, чи ввімкнено доступ до API.'],
+  BINOTEL_RATE_LIMITED: ['provider_unreachable', 'Binotel обмежив кількість запитів. Повторіть перевірку за хвилину.'],
+};
+
+async function verifyBinotel(runtime, context = {}) {
+  const displayName = runtime.accountName || 'Binotel';
+  try {
+    // Reads the list of current calls: it starts no call and changes nothing in Binotel.
+    await createBinotelClient({ runtimeResolver: async () => runtime, transport: context.binotelTransport })
+      .verifyCredentials({ businessContext: context.businessContext || DEFAULT_BUSINESS_CONTEXT });
+    return {
+      status: 'success',
+      message: 'Binotel прийняв ключ. Журнал дзвінків, поточні розмови й записи доступні на вкладці «Телефонія».',
+      warning: null,
+      displayName,
+      details: { sendCapable: false, receiveCapable: true },
+    };
+  } catch (error) {
+    const [status, message] = BINOTEL_CHECK_FAILURES[error?.code]
+      || ['provider_unreachable', 'Binotel зараз не відповідає. Повторіть перевірку за кілька хвилин.'];
+    return { status, message, warning: message, displayName, details: { sendCapable: false, receiveCapable: false } };
+  }
 }
 
 function verificationErrorToStatus(label, err) {
-  const message = err.message || `${label} verification failed`;
+  const message = err.message || 'невідома помилка';
   if (err.statusCode === 401 || err.statusCode === 403 || /unauthorized|invalid|forbidden|token/i.test(message)) {
-    return { status: 'failed_auth', message: `${label} не прийняв токен: ${message}`, warning: `${label}: token invalid` };
+    return { status: 'failed_auth', message: `${label} не прийняв токен: ${message}`, warning: `${label}: токен не приймається. Оновіть його в налаштуваннях.` };
   }
   return {
     status: 'provider_unreachable',
-    message: `${label} не відповів на безпечну перевірку: ${message}. CRM не робила тестову відправку.`,
-    warning: `${label}: provider unreachable during verification`,
+    message: `${label} не відповів на перевірку: ${message}. Нічого не надсилалося.`,
+    warning: `${label}: провайдер не відповів під час перевірки.`,
   };
 }
 

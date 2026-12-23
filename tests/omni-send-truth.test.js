@@ -576,7 +576,7 @@ describe('Communication Send Truth v1', () => {
             assert.equal(sms.providerLabel, 'FlySMS');
             assert.deepEqual(sms.providerOptions.map(option => option.value), ['turbosms', 'flysms']);
             assert.ok(sms.setupFields.some(field => field.name === 'apiKey' && /FlySMS/.test(field.label)));
-            assert.ok(!sms.setupFields.some(field => field.label === 'TurboSMS token'));
+            assert.ok(!sms.setupFields.some(field => field.label === 'Токен TurboSMS'));
 
             clearModules();
             process.env.TURBOSMS_TOKEN = 'legacy-turbosms-token';
@@ -585,7 +585,7 @@ describe('Communication Send Truth v1', () => {
                 .find(acc => acc.channel === 'sms');
             assert.equal(sms.provider, 'turbosms');
             assert.equal(sms.providerLabel, 'TurboSMS');
-            assert.ok(sms.setupFields.some(field => field.name === 'token' && field.label === 'TurboSMS token'));
+            assert.ok(sms.setupFields.some(field => field.name === 'token' && field.label === 'Токен TurboSMS'));
         } finally {
             Object.entries(previous).forEach(([key, value]) => {
                 if (value === undefined) delete process.env[key];

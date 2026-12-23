@@ -259,7 +259,7 @@
         const sourceStates = payload?.meta?.sourceStates || {};
         const entries = Object.entries(sourceStates)
             .map(([source, state]) => [source, notMigrated.has(source) ? 'not_in_business' : state]);
-        const failed = entries.filter(([, state]) => !['ready', 'ok', 'not_in_business'].includes(state));
+        const failed = entries.filter(([, state]) => !['ready', 'ok', 'not_in_business', 'not_applicable'].includes(state));
         const notInBusiness = entries.filter(([, state]) => state === 'not_in_business');
         const availability = String(payload?.meta?.availability || '');
         const wholeNotInBusiness = availability === 'not_in_business'
@@ -284,7 +284,7 @@
             container.innerHTML = stateMarkup(type, 'unavailable', stateOptions);
             return;
         }
-        if (sources.failed.length && !knownPartialEvent && !['funnel', 'finance_today', 'director_pnl'].includes(type)) {
+        if (sources.failed.length && !knownPartialEvent && !['funnel', 'finance_today', 'director_pnl', 'alerts'].includes(type)) {
             container.innerHTML = stateMarkup(type, 'error', {
                 ...stateOptions,
                 message: 'Частина джерел недоступна. Показники не можна підтвердити — повторіть оновлення.',

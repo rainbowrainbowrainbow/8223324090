@@ -38,7 +38,7 @@
                 ${ui.stat({ value: `${compactAmount(data.income)} ₴`, label: 'Доходи', tone: 'ok', title: `${formatCurrency(data.income || 0)} ₴` })}
                 ${ui.stat({ value: `${compactAmount(data.expense)} ₴`, label: 'Витрати', title: `${formatCurrency(data.expense || 0)} ₴` })}
                 ${ui.stat({ value: Number(data.newCount || 0), label: 'Нових звітів' })}
-            </div>${ui.footer({ href: '/reports', label: 'Відкрити звіти →' })}`;
+            </div>${ui.footer({ href: '/reports', label: 'Фінзвіти команди →' })}`;
     }
 
     function renderDirectorPnl(container, data) {

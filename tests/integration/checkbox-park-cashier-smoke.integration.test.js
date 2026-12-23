@@ -812,6 +812,24 @@ async function assertXReportQueueRecovers({ mock, user, shiftId }) {
     assert.equal(reportPosts(mock), postsBefore);
 }
 
+async function withReportViewBinding({ userId, registerId }, callback) {
+    const where = 'user_id = $1 AND fiscal_register_id = $2';
+    const { rows: [binding] } = await pool.query(
+        `SELECT id, capability_scope FROM fiscal_cashier_bindings WHERE ${where}`,
+        [userId, registerId]
+    );
+    const setScope = scope => pool.query(
+        'UPDATE fiscal_cashier_bindings SET capability_scope = $2::text[] WHERE id = $1',
+        [binding.id, scope]
+    );
+    await setScope([...new Set([...binding.capability_scope, 'fiscal.audit.view'])]);
+    try {
+        return await callback();
+    } finally {
+        await setScope(binding.capability_scope);
+    }
+}
+
 async function withOfficialHostMockFetch(mock, callback) {
     const previousFetch = globalThis.fetch;
     globalThis.fetch = createOfficialHostMockFetch(mock);
@@ -832,7 +850,8 @@ async function assertZReportReadable({ mock, user, shiftId, providerShiftId }) {
     const closePostsBefore = closePosts();
     await withOfficialHostMockFetch(mock, async () => {
         const report = await getOperationalReport({ user, shiftId });
-        assert.equal(report.officialZReport?.id, zReport.id);
+        assert.equal(report.officialZReport, true);
+        assert.equal(report.zReport?.id, zReport.id);
         const textPath = `/api/v1/reports/${zReport.id}/text?width=42`;
         mock.state.unavailablePaths.add(textPath);
         try {
@@ -2802,11 +2821,14 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
                 action_allowlist: [...CONFIG_ACTOR_ACTIONS, 'fiscal.audit.view'],
                 actionAllowlist: [...CONFIG_ACTOR_ACTIONS, 'fiscal.audit.view']
             };
-            await assertXReportQueueRecovers({ mock, user: reportViewer, shiftId: shift.fiscal_shift_id });
-            await expectErrorCode(
-                getZReportText({ user: reportViewer, shiftId: shift.fiscal_shift_id }),
-                'z_report_document_unavailable'
-            );
+            const reportViewBinding = { userId: cashier.id, registerId: scope.fiscalRegisterId };
+            await withReportViewBinding(reportViewBinding, async () => {
+                await assertXReportQueueRecovers({ mock, user: reportViewer, shiftId: shift.fiscal_shift_id });
+                await expectErrorCode(
+                    getZReportText({ user: reportViewer, shiftId: shift.fiscal_shift_id }),
+                    'z_report_document_unavailable'
+                );
+            });
             const closeRequest = await requestPhase1ShiftClose({
                 dbPool: pool,
                 user: cashier,
@@ -2887,12 +2909,12 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
                 lifecycle_stage: 'CLOSED',
                 provider_shift_id: durableUuid
             });
-            await assertZReportReadable({
+            await withReportViewBinding(reportViewBinding, () => assertZReportReadable({
                 mock,
                 user: reportViewer,
                 shiftId: shift.fiscal_shift_id,
                 providerShiftId: durableUuid
-            });
+            }));
         } finally {
             if (previousAcceptance === undefined) delete process.env.CHECKBOX_ACCEPT_PAYMENTS_ENABLED;
             else process.env.CHECKBOX_ACCEPT_PAYMENTS_ENABLED = previousAcceptance;

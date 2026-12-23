@@ -2937,11 +2937,11 @@ async function createXReport({ user, shiftId, idempotencyKey, env = process.env,
             const status = report || info.unknown || info.retryable ? 'unknown' : 'failed';
             const result = await client.query(
                 `UPDATE fiscal_x_report_requests
-                    SET status = $2,
+                    SET status = $2::text,
                         last_error_code = $3,
                         last_error_message = $4,
                         external_stage = $5,
-                        next_reconcile_at = CASE WHEN $2 = 'unknown' THEN NOW() + INTERVAL '2 minutes' ELSE NULL END
+                        next_reconcile_at = CASE WHEN $2::text = 'unknown' THEN NOW() + INTERVAL '2 minutes' ELSE NULL END
                   WHERE id = $1
                   RETURNING *`,
                 [

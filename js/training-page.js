@@ -391,13 +391,22 @@
 
             const markReadBtn = modal.querySelector('.btn-mark-read');
             if (markReadBtn) markReadBtn.addEventListener('click', async function() {
+                this.disabled = true;
                 try {
-                    await trainingRequest(API + '/api/training/knowledge-base/' + article.id + '/mark-read', { method: 'POST', headers });
+                    const saved = await trainingJson(API + '/api/training/knowledge-base/' + article.id + '/mark-read', { method: 'POST' });
+                    if (!saved) {
+                        this.disabled = false;
+                        return;
+                    }
                     this.textContent = '✓ Готово!';
                     this.style.background = 'var(--success)';
                     loadOverviewStats();
                     loadArticles();
-                } catch (e) { console.error(e); }
+                } catch (e) {
+                    console.error(e);
+                    this.disabled = false;
+                    if (typeof showNotification === 'function') showNotification('Не вдалося позначити матеріал. Спробуйте ще раз', 'error');
+                }
             });
 
             const testBtn = modal.querySelector('.btn-take-test');
@@ -531,13 +540,18 @@
         const overlay = document.getElementById('quizModalOverlay');
         const modal = document.getElementById('quizModal');
         const timeSpent = Math.round((Date.now() - startTime) / 1000);
+        const sendButton = modal.querySelector('#quizNext');
+        if (sendButton) {
+            sendButton.disabled = true;
+            sendButton.textContent = 'Перевіряємо…';
+        }
 
         try {
-            const res = await trainingRequest(API + '/api/training/tests/' + testId + '/submit', {
-                method: 'POST', headers,
+            const result = await trainingJson(API + '/api/training/tests/' + testId + '/submit', {
+                method: 'POST',
                 body: JSON.stringify({ answers, timeSpent })
             });
-            const result = await res.json();
+            if (!result) return;
 
             const icon = result.passed ? '🎉' : '😔';
             const label = result.passed ? 'Вітаємо! Тест пройдено!' : 'Спробуйте ще раз';
@@ -565,6 +579,15 @@
             if (result.passed) fireConfetti();
         } catch (e) {
             console.error('Submit quiz error', e);
+            modal.innerHTML = `
+                <div class="quiz-result" role="alert">
+                    <div class="result-icon">⚠️</div>
+                    <div class="result-label">Не вдалося перевірити тест</div>
+                    <div class="result-details">Ваші відповіді збережені на цьому екрані. Перевірте інтернет і надішліть ще раз.</div>
+                    <button type="button" class="quiz-btn-next" id="quizNext">Надіслати ще раз</button>
+                </div>
+            `;
+            modal.querySelector('#quizNext').addEventListener('click', () => submitQuiz(testId, answers, startTime));
         }
     }
 

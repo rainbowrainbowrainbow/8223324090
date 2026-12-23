@@ -23,6 +23,7 @@ function loadPolicy(options = {}) {
     const deletedCaches = [];
     const deletedDatabases = [];
     const appShellAdds = [];
+    const shellCacheModes = [];
     const cachePuts = [];
     const openedCaches = [];
     let skipWaitingCalls = 0;
@@ -37,13 +38,18 @@ function loadPolicy(options = {}) {
             async keys() { return options.cacheKeys || []; },
             async open(name) {
                 openedCaches.push(name);
+                if (options.cacheOpenError) throw options.cacheOpenError;
                 return {
                     async addAll(urls) {
-                        appShellAdds.push([...urls]);
+                        appShellAdds.push([...urls].map((item) => (typeof item === 'string' ? item : new URL(item.url).pathname)));
+                        shellCacheModes.push(...urls.map((item) => item.cache));
                         if (options.addAllError) throw options.addAllError;
                     },
                     async add() {},
-                    async put(request) { cachePuts.push(request); },
+                    async put(request) {
+                        if (options.cachePutError) throw options.cachePutError;
+                        cachePuts.push(request);
+                    },
                     async delete() {},
                     async match(key) { return options.namedMatch?.(name, key) ?? null; }
                 };
@@ -92,6 +98,7 @@ function loadPolicy(options = {}) {
             clearPrivateCaches,
             cacheFirstWithNetwork,
             networkFirstPage,
+            networkFirstWithCache,
             APP_SHELL,
             OFFLINE_FALLBACK_URL,
             OFFLINE_DB_NAME,
@@ -104,6 +111,7 @@ function loadPolicy(options = {}) {
     context.self.__policy.__deletedDatabases = deletedDatabases;
     context.self.__policy.__listeners = listeners;
     context.self.__policy.__appShellAdds = appShellAdds;
+    context.self.__policy.__shellCacheModes = shellCacheModes;
     context.self.__policy.__cachePuts = cachePuts;
     context.self.__policy.__openedCaches = openedCaches;
     context.self.__policy.__skipWaitingCalls = () => skipWaitingCalls;
@@ -235,6 +243,54 @@ describe('Service Worker cache safety policy', () => {
         assert.equal(runtimePolicy.APP_SHELL.some(url => url.startsWith('/images/')), false);
         assert.equal(runtimePolicy.OFFLINE_FALLBACK_URL, APP_SHELL_POLICY.offlineFallbackUrl);
         assert.equal(runtimePolicy.__skipWaitingCalls(), 1);
+    });
+
+    it('takes the shell from the server, not from the week-long browser cache', async () => {
+        const runtimePolicy = loadPolicy();
+        await waitForWorkerEvent(runtimePolicy.__listeners.install);
+        await runtimePolicy.clearPrivateCaches();
+
+        assert.equal(runtimePolicy.__shellCacheModes.length, APP_SHELL_POLICY.installAssets.length * 2);
+        assert.ok(runtimePolicy.__shellCacheModes.every((mode) => mode === 'reload'));
+    });
+
+    it('a broken cache storage never replaces a good network answer', async () => {
+        const broken = new Error('storage is blocked');
+        const unhandled = [];
+        const onUnhandled = (err) => unhandled.push(err);
+        process.on('unhandledRejection', onUnhandled);
+        try {
+            for (const options of [
+                { cacheOpenError: broken, cacheMatch: async () => { throw broken; } },
+                { cachePutError: broken }
+            ]) {
+                const runtimePolicy = loadPolicy({ ...options, fetch: async () => new Response('fresh', { status: 200 }) });
+                for (const [strategy, url] of [
+                    ['cacheFirstWithNetwork', '/css/base.css?v=1'],
+                    ['cacheFirstWithNetwork', '/js/api.js?v=1'],
+                    ['networkFirstPage', '/'],
+                    ['networkFirstWithCache', '/api/version']
+                ]) {
+                    const response = await runtimePolicy[strategy](get(url));
+                    assert.equal(response.status, 200, strategy + ' ' + url);
+                    assert.equal(await response.text(), 'fresh');
+                }
+            }
+            await new Promise((resolve) => setImmediate(resolve));
+            assert.deepEqual(unhandled, []);
+        } finally {
+            process.off('unhandledRejection', onUnhandled);
+        }
+    });
+
+    it('answers "offline" instead of failing when both the network and the cache storage are unavailable', async () => {
+        const runtimePolicy = loadPolicy({
+            cacheMatch: async () => { throw new Error('storage is blocked'); },
+            fetch: async () => { throw new TypeError('Failed to fetch'); }
+        });
+        assert.equal((await runtimePolicy.cacheFirstWithNetwork(get('/js/api.js?v=1'))).status, 503);
+        assert.equal((await runtimePolicy.networkFirstWithCache(get('/api/version'))).status, 503);
+        assert.equal((await runtimePolicy.networkFirstPage(get('/'))).status, 503);
     });
 
     it('cleans obsolete caches during an update and claims clients', async () => {

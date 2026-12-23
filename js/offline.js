@@ -65,6 +65,14 @@ const OfflineQueue = (function () {
                     _db = null;
                 };
 
+                // The service worker deletes this database; an open connection would block it
+                // and every later open.
+                const db = _db;
+                db.onversionchange = function () {
+                    db.close();
+                    if (_db === db) _db = null;
+                };
+
                 resolve(_db);
             };
 

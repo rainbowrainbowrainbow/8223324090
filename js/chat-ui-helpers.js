@@ -141,7 +141,7 @@
         return [
             ['copy', true],
             ['reply', true],
-            ['edit', own && !message.isForwarded && !chat.writeBlocked],
+            ['edit', own && message.kind !== 'poll' && !message.isForwarded && !chat.writeBlocked],
             ['pin', canPinMessage(own, chat)],
             ['react', true],
             ['profile', !own],

@@ -17,10 +17,15 @@ test('a foreign message or poll id opens nothing, and server-made metadata canno
         const privateChannel = created.data.id;
         const privateMessage = await insertMessage(privateChannel, root.id, 'SYNTHETIC_PRIVATE_MESSAGE');
         assert.equal((await api(root, 'POST', `${prefix}/channels/${privateChannel}/members`, { userId: a.id })).status, 200);
-        // Seeded directly: creating a poll over the API fails on the current schema (chat_messages has no "type").
-        const { rows: [storedPoll] } = await db.query(`INSERT INTO chat_polls (channel_id, message_id, question, options, created_by)
-            VALUES ($1, $2, 'Synthetic poll', $3, $4) RETURNING id`,
-        [privateChannel, privateMessage, JSON.stringify([{ text: 'One', votes: 0 }, { text: 'Two', votes: 0 }]), root.id]);
+        const pollReply = await api(root, 'POST', `${prefix}/channels/${privateChannel}/poll`, { question: 'Synthetic poll', options: ['One', 'Two'] });
+        assert.equal(pollReply.status, 200, JSON.stringify(pollReply.data));
+        const storedPoll = pollReply.data.poll;
+        const voted = await api(a, 'POST', `${prefix}/polls/${storedPoll.id}/vote`, { optionIndex: 1 });
+        assert.deepEqual([voted.status, voted.data.poll.myVotes], [200, [1]], JSON.stringify(voted.data));
+        const history = await api(root, 'GET', `${prefix}/channels/${privateChannel}/messages`);
+        const pollMessage = (history.data.messages || history.data).find(message => message.contentType === 'poll');
+        assert.equal(pollMessage.poll.options[1].voters[0].id, a.id);
+        assert.deepEqual(pollMessage.poll.myVotes, []);
         const at = new Date(Date.now() + 3600000).toISOString();
         const foreign = [
             ['GET', `/channels/${privateChannel}/pinned`], ['GET', `/channels/${privateChannel}/members`],

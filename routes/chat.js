@@ -16,6 +16,7 @@ const {
 } = require('../services/chatUploadStorage');
 const { fanOutChatMessage } = require('../services/chatMessageFanout');
 const { getChatFeatures } = require('../config/chatPilot');
+const chatPolls = require('../services/chatPolls');
 const { buildStickerPackList } = require('../services/chatStickerPacks');
 const { resolveClientMessageContentType } = require('../services/chatMessageContentType');
 const { resolveCatalogMessage } = require('../services/chatMediaCatalog');
@@ -2443,7 +2444,7 @@ router.get('/channels/:id/changes', async (req, res) => {
         if (!await canReadParkChatChannel(require('../db').pool, req.user, channelId)) {
             return res.status(403).json({ error: 'Not a member' });
         }
-        res.json(await chat.getChannelChanges(channelId, { afterSeq, since: req.query.since }));
+        res.json(await chat.getChannelChanges(channelId, { afterSeq, since: req.query.since, userId: getCurrentUserId(req) }));
     } catch (err) {
         log.error('Error fetching channel changes', err);
         res.status(500).json({ error: 'Internal server error' });
@@ -2473,8 +2474,8 @@ router.get('/channels/:id/messages/after/:seq', async (req, res) => {
             LIMIT 200
         `, [channelId, afterSeq]);
 
-        const messages = result.rows.map(row => chat.mapMessageRow(row));
-        res.json(messages);
+        const db = require('../db').pool;
+        res.json(await chatPolls.attachPolls(db, result.rows.map(row => chat.mapMessageRow(row)), userId));
     } catch (err) {
         log.error('Error fetching gap-fill messages', err);
         res.status(500).json({ error: 'Internal server error' });
@@ -2635,40 +2636,21 @@ router.post('/channels/:id/poll', requireChannelMember, async (req, res) => {
         if (await respondIfChatBlocked(channelId, userId, res)) return;
         if (respondIfTooManyMessages(userId, channelId, res)) return;
 
-        const pollOptions = optionTexts.map(text => ({ text, votes: 0 }));
-        const expiresAt = expiresInMinutes ? new Date(Date.now() + expiresInMinutes * 60000) : null;
-
         const pool = require('../db').pool;
-        const client = await pool.connect();
-        let message;
-        let poll;
-        try {
-            await client.query('BEGIN');
-            const msgResult = await client.query(
-                `INSERT INTO chat_messages (channel_id, user_id, content, type)
-                 VALUES ($1, $2, $3, 'poll') RETURNING *`,
-                [channelId, userId, question]
-            );
-            message = msgResult.rows[0];
-
-            const pollResult = await client.query(
-                `INSERT INTO chat_polls (channel_id, message_id, question, options, poll_type, is_anonymous, expires_at, created_by)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-                [channelId, message.id, question, JSON.stringify(pollOptions),
-                 pollType || 'single', isAnonymous || false, expiresAt, userId]
-            );
-            poll = pollResult.rows[0];
-            await client.query('COMMIT');
-        } catch (err) {
-            await client.query('ROLLBACK');
-            throw err;
-        } finally {
-            client.release();
-        }
-
-        fanOut({
-            via: 'poll', channelId, message: { ...chat.mapMessageRow(message), poll }, senderId: userId, actor: req.user
+        const created = await chatPolls.createPoll(pool, {
+            channelId,
+            userId,
+            question,
+            options: optionTexts.map(text => ({ text, votes: 0 })),
+            pollType: pollType === 'multiple' ? 'multiple' : 'single',
+            isAnonymous: isAnonymous === true,
+            expiresAt: expiresInMinutes ? new Date(Date.now() + expiresInMinutes * 60000) : null
         });
+        const poll = await chatPolls.loadPollView(pool, created.poll, userId);
+        const message = { ...await chat.loadFullMessage(pool, created.messageId), poll };
+        if (typeof chat.invalidateChannelsCache === 'function') chat.invalidateChannelsCache();
+
+        fanOut({ via: 'poll', channelId, message, senderId: userId, actor: req.user });
 
         res.json({ success: true, poll, message });
     } catch (err) {
@@ -2695,6 +2677,7 @@ router.post('/polls/:pollId/vote', async (req, res) => {
         const client = await pool.connect();
         let updatedOptions;
         let channelId;
+        let view;
         try {
             await client.query('BEGIN');
             const pollResult = await client.query('SELECT * FROM chat_polls WHERE id = $1 FOR UPDATE', [pollId]);
@@ -2741,6 +2724,7 @@ router.post('/polls/:pollId/vote', async (req, res) => {
                 return { ...opt, votes: vc ? parseInt(vc.cnt, 10) : 0 };
             });
             await client.query('UPDATE chat_polls SET options = $1 WHERE id = $2', [JSON.stringify(updatedOptions), pollId]);
+            view = await chatPolls.loadPollView(client, poll, userId);
             await client.query('COMMIT');
         } catch (err) {
             await client.query('ROLLBACK');
@@ -2754,11 +2738,13 @@ router.post('/polls/:pollId/vote', async (req, res) => {
             broadcastToChannel(channelId, 'chat:poll-update', {
                 channelId,
                 pollId,
-                options: updatedOptions
+                // Counts for everyone; the voter's own choice stays out of an anonymous poll.
+                options: view.options,
+                totalVoters: view.totalVoters
             });
         } catch (e) { /* ws not ready */ }
 
-        res.json({ success: true, options: updatedOptions });
+        res.json({ success: true, options: updatedOptions, poll: view });
     } catch (err) {
         log.error('Poll vote error', err);
         res.status(500).json({ error: 'Internal server error' });
@@ -2807,7 +2793,7 @@ router.get('/polls/:pollId/results', async (req, res) => {
         );
         const total = parseInt(totalVotes.rows[0].total);
 
-        const options = poll.options.map(opt => ({
+        const options = getPollOptions(poll).map(opt => ({
             ...opt,
             percentage: total > 0 ? Math.round((opt.votes / total) * 100) : 0
         }));
@@ -2823,7 +2809,7 @@ router.get('/polls/:pollId/results', async (req, res) => {
             voters = voterResult.rows;
         }
 
-        res.json({ poll: { ...poll, options }, totalVoters: total, voters });
+        res.json({ poll: { ...poll, options }, totalVoters: total, voters, view: await chatPolls.loadPollView(pool, poll, userId) });
     } catch (err) {
         log.error('Poll results error', err);
         res.status(500).json({ error: 'Internal server error' });

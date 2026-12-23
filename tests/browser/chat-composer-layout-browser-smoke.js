@@ -238,7 +238,7 @@ async function runViewport(chromium, fixture, device) {
         await page.waitForSelector('#chatPlusMenu:not([hidden])');
         assert.equal(await page.getAttribute('#chatPlusBtn', 'aria-expanded'), 'true', `${label}: menu reports expanded`);
         const items = await page.$$eval('#chatPlusMenu [role="menuitem"]', els => els.map(el => el.id));
-        assert.deepEqual(items, ['chatStickerBtn', 'chatGifBtn', 'chatScheduleBtn'], `${label}: three actions live in the menu`);
+        assert.deepEqual(items, ['chatStickerBtn', 'chatGifBtn', 'chatScheduleBtn', 'chatPollBtn'], `${label}: four actions live in the menu`);
         const menuBox = await page.$eval('#chatPlusMenu', el => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top }; });
         assert.ok(menuBox.left >= 0 && menuBox.right <= device.viewport.width && menuBox.top >= 0, `${label}: the menu fits in the window`);
         await shot(page, `${label}-2-menu`);

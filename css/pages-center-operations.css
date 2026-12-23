@@ -535,3 +535,52 @@
 .dark-mode .ticket-tariff-dialog select,
 .dark-mode .ticket-tariff-dialog input,
 .dark-mode .ticket-tariff-dialog textarea { background-color: #0f172a; color: #e2e8f0; color-scheme: dark; }
+/* Money block: the Center surface is dark in both themes, so one set of inks serves both. */
+.center-money-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+#moneySection {
+    --money-surface: #131c30;
+    --money-ink: #f1f5f9;
+    --money-muted: #b6c2d2;
+    --money-current: #3987e5;
+    --money-previous: #94a3b8;
+    --money-grid: #2c384e;
+}
+#moneySection .kpi-card,
+#moneySection .chart-card { min-height: 0; background: var(--money-surface); color: var(--money-ink); }
+#moneySection .kpi-card-label,
+#moneySection .kpi-card-meta,
+#moneySection .center-money-chart .center-block-note { color: var(--money-muted); }
+#moneySection .kpi-card-label { font-size: 13px; }
+#moneySection .kpi-card-meta { font-size: 12px; font-weight: 500; }
+#moneySection .kpi-card-value { font-size: 28px; color: var(--money-ink); }
+#moneySection [data-money-period] { min-height: 44px; padding: 0 18px; }
+#moneySummary .center-block-note { color: var(--money-ink); }
+.center-money-delta { margin-top: 4px; font-size: 14px; font-weight: 700; color: var(--money-muted); }
+.center-money-delta.is-up { color: #4ade80; }
+.center-money-delta.is-down { color: #fca5a5; }
+.center-money-chart h3 { margin: 0 0 2px; font-size: 15px; }
+.center-money-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-bottom: 10px; font-size: 13px; }
+.center-money-legend i { display: inline-block; width: 14px; height: 3px; margin-right: 7px; border-radius: 2px; vertical-align: middle; }
+.center-money-legend .is-current { background: var(--money-current); }
+.center-money-legend .is-previous { background: var(--money-previous); }
+.center-money-plot { position: relative; min-height: 226px; touch-action: pan-y; }
+.center-money-plot:focus-visible { outline: 2px solid var(--money-current); outline-offset: 4px; border-radius: 8px; }
+.center-money-canvas { position: absolute; inset: 0; overflow: hidden; }
+.center-money-canvas svg { display: block; }
+.center-money-grid line { stroke: var(--money-grid); stroke-width: 1; }
+.center-money-grid text { fill: var(--money-muted); font-size: 12px; }
+.center-money-line { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.center-money-line.is-current { stroke: var(--money-current); }
+.center-money-line.is-previous { stroke: var(--money-previous); }
+.center-money-dot { stroke: var(--money-surface); stroke-width: 2; }
+.center-money-dot.is-current { fill: var(--money-current); }
+.center-money-dot.is-previous { fill: var(--money-previous); }
+.center-money-cursor { stroke: var(--money-muted); stroke-width: 1; }
+.center-money-tip { position: absolute; top: 4px; padding: 8px 10px; border: 1px solid var(--money-grid); border-radius: 8px; background: var(--money-surface); color: var(--money-ink); font-size: 12px; line-height: 1.5; white-space: nowrap; pointer-events: none; }
+.center-money-table summary { line-height: 44px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.center-money-table > div { max-height: 260px; overflow: auto; }
+.center-money-table table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.center-money-table th,
+.center-money-table td { padding: 6px 8px; border-bottom: 1px solid var(--money-grid); text-align: right; }
+.center-money-table th:first-child { text-align: left; }
+@media (max-width: 700px) { .center-money-cards { grid-template-columns: 1fr; } }

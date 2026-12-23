@@ -27,7 +27,7 @@ let canEditAdmissionTicketTariffs = false;
 let canViewCenterRevenue = false;
 let canManageCenterSettings = false;
 const CENTER_FINANCIAL_ONLY_SECTIONS = new Set([
-    'chartsSection', 'conversionSection', 'goalsSection', 'pricesSection',
+    'moneySection', 'chartsSection', 'conversionSection', 'goalsSection', 'pricesSection',
     'discountsSection', 'proposalsSection', 'reconciliationSection'
 ]);
 
@@ -2954,6 +2954,306 @@ async function loadReport() {
     renderReport(data.report);
 }
 
+// ==========================================
+// MONEY: confirmed bookings against the same days of the previous period
+// ==========================================
+
+const CENTER_WEEKDAYS = ['нд', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+const CENTER_MONTHS = ['січень', 'лютий', 'березень', 'квітень', 'травень', 'червень',
+    'липень', 'серпень', 'вересень', 'жовтень', 'листопад', 'грудень'];
+const CENTER_MONTHS_GENITIVE = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня',
+    'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
+let centerMoneyPeriod = 'week';
+let centerMoneyData = null;
+
+function centerMoneyDate(value) {
+    return new Date(`${value}T12:00:00Z`);
+}
+
+function centerMoneyIso(year, month, day) {
+    return new Date(Date.UTC(year, month, day, 12)).toISOString().slice(0, 10);
+}
+
+// All ranges end no later than today; the previous range has the same number of days.
+function centerMoneyRanges(now = new Date()) {
+    const today = now.toLocaleDateString('en-CA', { timeZone: 'Europe/Kyiv' });
+    const date = centerMoneyDate(today);
+    const [year, month, day] = [date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()];
+    const sinceMonday = (date.getUTCDay() + 6) % 7;
+    const previousMonthEnd = centerMoneyIso(year, month, 0);
+    const previousMonthDays = Number(previousMonthEnd.slice(8));
+    const previousMonthStart = centerMoneyIso(year, month - 1, 1);
+    return {
+        today,
+        week: {
+            current: { from: centerMoneyIso(year, month, day - sinceMonday), to: today },
+            previous: { from: centerMoneyIso(year, month, day - sinceMonday - 7), to: centerMoneyIso(year, month, day - 7) }
+        },
+        month: {
+            current: { from: centerMoneyIso(year, month, 1), to: today },
+            previous: { from: previousMonthStart, to: centerMoneyIso(year, month - 1, Math.min(day, previousMonthDays)) }
+        },
+        previousMonth: { from: previousMonthStart, to: previousMonthEnd }
+    };
+}
+
+function centerMoneySum(daily, { from, to }) {
+    const sum = { value: 0, count: 0 };
+    for (const row of daily) {
+        const date = String(row.date || '').slice(0, 10);
+        if (date < from || date > to) continue;
+        sum.value += Number(row.confirmedRevenue) || 0;
+        sum.count += Number(row.confirmedCount) || 0;
+    }
+    sum.average = sum.count ? Math.round(sum.value / sum.count) : null;
+    return sum;
+}
+
+// Running total for every day of the range, index 0 = first day.
+function centerMoneyCumulative(daily, { from, to }) {
+    const byDate = new Map(daily.map(row => [String(row.date || '').slice(0, 10), Number(row.confirmedRevenue) || 0]));
+    const totals = [];
+    let total = 0;
+    for (const day = centerMoneyDate(from); day.toISOString().slice(0, 10) <= to; day.setUTCDate(day.getUTCDate() + 1)) {
+        total += byDate.get(day.toISOString().slice(0, 10)) || 0;
+        totals.push(total);
+    }
+    return totals;
+}
+
+function centerMoneyDays({ from, to }) {
+    const [start, end] = [centerMoneyDate(from), centerMoneyDate(to)];
+    const last = `${end.getUTCDate()} ${CENTER_MONTHS_GENITIVE[end.getUTCMonth()]}`;
+    if (from === to) return last;
+    if (start.getUTCMonth() === end.getUTCMonth()) return `${start.getUTCDate()}–${last}`;
+    return `${start.getUTCDate()} ${CENTER_MONTHS_GENITIVE[start.getUTCMonth()]} – ${last}`;
+}
+
+function centerMoneyWeekdays({ from, to }) {
+    const [start, end] = [from, to].map(value => CENTER_WEEKDAYS[centerMoneyDate(value).getUTCDay()]);
+    return start === end ? start : `${start}–${end}`;
+}
+
+function centerMoneyBusinessLabel(scope) {
+    if (scope?.mode === 'all') return 'Усі бізнеси';
+    const keys = scope?.selectedContexts?.length ? scope.selectedContexts : [scope?.activeContext];
+    return keys.filter(Boolean)
+        .map(key => (typeof CRM_BUSINESS_CONTEXTS !== 'undefined' && CRM_BUSINESS_CONTEXTS[key]?.label) || key)
+        .join(', ');
+}
+
+function centerMoneySubtitle(data, period) {
+    const { current, previous } = data.ranges[period];
+    const parts = [centerMoneyBusinessLabel(data.businessScope), data.visibility === 'own' ? 'лише мої броні' : 'уся команда'];
+    parts.push(period === 'week'
+        ? `${centerMoneyWeekdays(current)}, ${centerMoneyDays(current)}, порівняно з ${centerMoneyDays(previous)}`
+        : `${centerMoneyDays(current)}, порівняно з ${centerMoneyDays(previous)}`);
+    return parts.filter(Boolean).join(' · ');
+}
+
+// No percentage when there is nothing to divide by.
+function centerMoneyDelta(current, previous, { percent = true, format = formatPrice } = {}) {
+    if (current === null) return { tone: 'flat', text: previous === null ? 'не було і раніше' : `було ${format(previous)}` };
+    if (previous === null) return { tone: 'flat', text: 'раніше не було з чим порівняти' };
+    const difference = current - previous;
+    if (!difference) return { tone: 'flat', text: `без змін (було ${format(previous)})` };
+    const tone = difference > 0 ? 'up' : 'down';
+    const sign = difference > 0 ? '+' : '−';
+    if (percent && !previous) return { tone, text: `було ${format(previous)}` };
+    const share = Math.round(Math.abs(difference) / Math.abs(previous || 1) * 100);
+    if (percent && share < 1) return { tone, text: `майже без змін (було ${format(previous)})` };
+    const change = percent ? `${share} %` : String(Math.abs(difference));
+    return { tone, text: `${sign}${change} (було ${format(previous)})` };
+}
+
+function centerMoneyCard(label, value, delta, note) {
+    return `<div class="kpi-card center-money-card">
+        <div class="kpi-card-label">${escapeHtml(label)}</div>
+        <div class="kpi-card-value">${escapeHtml(value)}</div>
+        <div class="center-money-delta is-${delta.tone}">${escapeHtml(delta.text)}</div>
+        <div class="kpi-card-meta">${escapeHtml(note)}</div>
+    </div>`;
+}
+
+function centerMoneyScale(max) {
+    if (!(max > 0)) return { top: 1, ticks: [0] };
+    const rough = max / 4;
+    const base = 10 ** Math.floor(Math.log10(rough));
+    const step = [1, 2, 2.5, 5, 10].map(factor => factor * base).find(value => value >= rough);
+    const count = Math.ceil(max / step);
+    return { top: count * step, ticks: Array.from({ length: count + 1 }, (_, index) => index * step) };
+}
+
+function centerMoneyShort(value) {
+    if (value >= 1000000) return `${(value / 1000000).toLocaleString('uk-UA', { maximumFractionDigits: 2 })} млн`;
+    if (value >= 1000) return `${(value / 1000).toLocaleString('uk-UA', { maximumFractionDigits: 1 })} тис.`;
+    return Math.round(value).toLocaleString('uk-UA');
+}
+
+function centerMoneyChartModel(data, width) {
+    const current = centerMoneyCumulative(data.daily, data.ranges.month.current);
+    const previous = centerMoneyCumulative(data.daily, data.ranges.previousMonth);
+    const box = { left: 62, right: Math.max(width - 14, 120), top: 16, bottom: 198, width, height: 226 };
+    const days = Math.max(31, current.length, previous.length);
+    const scale = centerMoneyScale(Math.max(current.at(-1) || 0, previous.at(-1) || 0));
+    const x = day => box.left + (day - 1) * (box.right - box.left) / (days - 1);
+    const y = value => box.bottom - value / scale.top * (box.bottom - box.top);
+    return { current, previous, box, scale, days, x, y };
+}
+
+function centerMoneyChartSvg(data, width) {
+    const { current, previous, box, scale, x, y } = centerMoneyChartModel(data, width);
+    const path = values => values.map((value, index) => `${index ? 'L' : 'M'}${x(index + 1).toFixed(1)} ${y(value).toFixed(1)}`).join('');
+    const dot = (values, name) => `<circle class="center-money-dot is-${name}" cx="${x(values.length).toFixed(1)}" cy="${y(values.at(-1)).toFixed(1)}" r="5"/>`;
+    const grid = scale.ticks.map(value => `<line x1="${box.left}" x2="${box.right}" y1="${y(value)}" y2="${y(value)}"/>
+        <text x="${box.left - 8}" y="${y(value) + 4}" text-anchor="end">${centerMoneyShort(value)}</text>`).join('');
+    const days = [1, 8, 15, 22, 29].map(day => `<text x="${x(day)}" y="${box.bottom + 20}" text-anchor="middle">${day}</text>`).join('');
+    return `<svg viewBox="0 0 ${box.width} ${box.height}" width="${box.width}" height="${box.height}" aria-hidden="true">
+        <g class="center-money-grid">${grid}${days}</g>
+        <path class="center-money-line is-previous" d="${path(previous)}"/>
+        <path class="center-money-line is-current" d="${path(current)}"/>
+        ${dot(previous, 'previous')}${dot(current, 'current')}
+        <line class="center-money-cursor" y1="${box.top}" y2="${box.bottom}" visibility="hidden"/>
+    </svg>`;
+}
+
+function centerMoneyChartHtml(data) {
+    const { month, previousMonth } = data.ranges;
+    const current = centerMoneyCumulative(data.daily, month.current);
+    const previous = centerMoneyCumulative(data.daily, previousMonth);
+    const name = CENTER_MONTHS[centerMoneyDate(month.current.from).getUTCMonth()];
+    const previousName = CENTER_MONTHS[centerMoneyDate(previousMonth.from).getUTCMonth()];
+    const rows = Array.from({ length: Math.max(current.length, previous.length) }, (_, index) => `<tr><th scope="row">${index + 1}</th>
+        <td>${index in current ? formatPrice(current[index]) : '—'}</td><td>${index in previous ? formatPrice(previous[index]) : '—'}</td></tr>`).join('');
+    return `<div class="chart-card center-money-chart">
+        <h3>Місяць проти минулого місяця</h3>
+        <p class="center-block-note">Вартість підтверджених броней наростаючим підсумком, за днем місяця, ₴</p>
+        <div class="center-money-legend">
+            <span><i class="is-current"></i>${name}, ${current.length}-й день: <b>${formatPrice(current.at(-1))}</b></span>
+            <span><i class="is-previous"></i>${previousName}, весь місяць: <b>${formatPrice(previous.at(-1))}</b></span>
+        </div>
+        <div class="center-money-plot" tabindex="0" role="group" aria-label="Графік за днями місяця. Стрілки ліворуч і праворуч показують суму на день.">
+            <div class="center-money-canvas"></div>
+            <div class="center-money-tip" role="status" hidden></div>
+        </div>
+        <details class="center-money-table"><summary>Показати числа таблицею</summary>
+            <div><table><thead><tr><th scope="col">День</th><th scope="col">${name}</th><th scope="col">${previousName}</th></tr></thead><tbody>${rows}</tbody></table></div>
+        </details>
+    </div>`;
+}
+
+function mountCenterMoneyChart(container, data) {
+    const plot = container.querySelector('.center-money-plot');
+    const canvas = plot?.querySelector('.center-money-canvas');
+    const tip = plot?.querySelector('.center-money-tip');
+    if (!plot || !canvas || !tip) return;
+    const names = [data.ranges.month.current, data.ranges.previousMonth].map(range => CENTER_MONTHS[centerMoneyDate(range.from).getUTCMonth()]);
+    let model = null;
+    let activeDay = null;
+
+    const hide = () => {
+        activeDay = null;
+        tip.hidden = true;
+        canvas.querySelector('.center-money-cursor')?.setAttribute('visibility', 'hidden');
+    };
+    const show = day => {
+        activeDay = Math.min(Math.max(day, 1), Math.max(model.current.length, model.previous.length));
+        const x = model.x(activeDay);
+        const cursor = canvas.querySelector('.center-money-cursor');
+        cursor.setAttribute('x1', x);
+        cursor.setAttribute('x2', x);
+        cursor.setAttribute('visibility', 'visible');
+        const line = (values, name) => values.length >= activeDay ? `<div>${name}: <b>${formatPrice(values[activeDay - 1])}</b></div>` : '';
+        tip.innerHTML = `<div>${activeDay}-й день</div>${line(model.current, names[0])}${line(model.previous, names[1])}`;
+        tip.hidden = false;
+        tip.style.left = `${Math.min(Math.max(x - tip.offsetWidth / 2, 0), Math.max(model.box.width - tip.offsetWidth, 0))}px`;
+    };
+    const draw = () => {
+        const width = Math.floor(plot.clientWidth);
+        if (!width || model?.box.width === width) return;
+        model = centerMoneyChartModel(data, width);
+        canvas.innerHTML = centerMoneyChartSvg(data, width);
+        hide();
+    };
+    draw();
+    // The section can be collapsed (zero width) or resized after the data arrives.
+    if (typeof ResizeObserver === 'function') new ResizeObserver(draw).observe(plot);
+    const onPointer = event => {
+        if (!model) return;
+        const { box, days } = model;
+        const offset = event.clientX - plot.getBoundingClientRect().left;
+        show(Math.round((offset - box.left) / (box.right - box.left) * (days - 1)) + 1);
+    };
+    plot.addEventListener('pointermove', onPointer);
+    plot.addEventListener('pointerdown', onPointer);
+    plot.addEventListener('pointerleave', hide);
+    plot.addEventListener('blur', hide);
+    plot.addEventListener('keydown', event => {
+        if (!model) return;
+        if (event.key === 'Escape') return hide();
+        const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+        if (!step) return;
+        event.preventDefault();
+        show(activeDay === null ? model.current.length : activeDay + step);
+    });
+}
+
+function renderMoneySummary() {
+    const container = document.getElementById('moneySummary');
+    if (!container || !centerMoneyData) return;
+    const data = centerMoneyData;
+    const { current, previous } = data.ranges[centerMoneyPeriod];
+    const now = centerMoneySum(data.daily, current);
+    const before = centerMoneySum(data.daily, previous);
+    const price = value => value === null ? '—' : formatPrice(value);
+    container.innerHTML = `<p class="center-block-note">${escapeHtml(centerMoneySubtitle(data, centerMoneyPeriod))}</p>
+        <div class="center-money-cards">
+            ${centerMoneyCard('Вартість підтверджених броней', price(now.value), centerMoneyDelta(now.value, before.value), 'Сума цін, це ще не гроші в касі')}
+            ${centerMoneyCard('Підтверджених броней', String(now.count), centerMoneyDelta(now.count, before.count, { percent: false, format: String }), 'За датою свята')}
+            ${centerMoneyCard('Середня бронь', price(now.average), centerMoneyDelta(now.average, before.average), 'Вартість ÷ кількість')}
+        </div>`;
+}
+
+function renderMoney() {
+    const container = document.getElementById('moneyContent');
+    if (!container || !centerMoneyData) return;
+    const data = centerMoneyData;
+    container.innerHTML = `<div id="moneySummary" aria-live="polite"></div>
+        ${data.daily.some(row => Number(row.confirmedCount) > 0) ? centerMoneyChartHtml(data) : centerStateHtml('Порівнювати ще нічого', 'Цього й минулого місяця немає підтверджених броней.')}`;
+    renderMoneySummary();
+    mountCenterMoneyChart(container, data);
+}
+
+async function loadMoney() {
+    centerMoneyData = null;
+    setContainerLoading('moneyContent', 'Рахуємо гроші...');
+    const ranges = centerMoneyRanges();
+    try {
+        const response = await fetch(`${API_BASE}/stats/revenue?from=${ranges.previousMonth.from}&to=${ranges.today}`, { headers: getAuthHeaders(false) });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const { daily, businessScope, visibility } = await response.json();
+        if (!Array.isArray(daily)) throw new Error('Unexpected revenue response');
+        centerMoneyData = { ranges, daily, businessScope, visibility };
+    } catch (err) {
+        console.error('Center money load failed', err);
+        setContainerState('moneyContent', 'Гроші не завантажились', 'Перевірте зв’язок і натисніть «Повторити».', 'error');
+        return;
+    }
+    renderMoney();
+}
+
+function bindCenterMoney() {
+    const tabs = [...document.querySelectorAll('[data-money-period]')];
+    tabs.forEach(tab => tab.addEventListener('click', () => {
+        centerMoneyPeriod = tab.dataset.moneyPeriod;
+        tabs.forEach(item => {
+            item.classList.toggle('active', item === tab);
+            item.setAttribute('aria-pressed', String(item === tab));
+        });
+        renderMoneySummary();
+    }));
+}
+
 async function loadCharts() {
     renderCharts(await apiChartsData());
 }
@@ -3711,15 +4011,16 @@ async function initCenterPage() {
     restoreCollapsedState();
 
     // KPI period tabs
-    document.querySelectorAll('.kpi-period-tab').forEach(tab => {
+    document.querySelectorAll('#kpiTabs .kpi-period-tab').forEach(tab => {
         tab.addEventListener('click', () => {
-            document.querySelectorAll('.kpi-period-tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('#kpiTabs .kpi-period-tab').forEach(t => t.classList.remove('active'));
             tab.classList.add('active');
             currentPeriod = tab.dataset.period;
             if (centerData) renderKPI(centerData.kpi, currentPeriod);
         });
     });
 
+    bindCenterMoney();
     bindCenterSectionLoading();
     await loadInitiallyVisibleCenterSections();
     initAddLeadBtn();
@@ -3758,9 +4059,9 @@ function toggleSection(titleEl) {
 
 function restoreCollapsedState() {
     const saved = JSON.parse(localStorage.getItem('center_collapsed') || '{}');
-    // Keep the first screen focused on KPI. Sections explicitly left open by a
+    // Keep the first screen focused on KPI and money. Sections explicitly left open by a
     // user are restored and loaded once during startup below.
-    const defaultOpen = ['kpiSection'];
+    const defaultOpen = ['kpiSection', 'moneySection'];
     document.querySelectorAll('.center-section').forEach(section => {
         const id = section.id;
         if (!id) return;
@@ -3798,6 +4099,7 @@ function centerSectionLoader(sectionId) {
     if (!canViewCenterRevenue && CENTER_FINANCIAL_ONLY_SECTIONS.has(sectionId)) return null;
     const loaders = {
         kpiSection: loadOverview,
+        moneySection: loadMoney,
         hotLeadsSection: loadHotLeads,
         conversionSection: loadConversion,
         chartsSection: loadCharts,

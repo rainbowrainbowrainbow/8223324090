@@ -276,6 +276,7 @@ router.get('/revenue', async (req, res) => {
             SELECT b.date,
                 COALESCE(SUM(b.price), 0)::int AS revenue,
                 COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.price ELSE 0 END), 0)::int AS confirmed_revenue,
+                COUNT(*) FILTER (WHERE b.status = 'confirmed')::int AS confirmed_count,
                 COUNT(*)::int AS count
             FROM bookings b
             WHERE ${businessBookingSql('b')} AND b.date >= $1 AND b.date <= $2
@@ -296,6 +297,7 @@ router.get('/revenue', async (req, res) => {
         const data = {
             period: { from, to },
             businessScope: businessScopeMeta(businessScope),
+            visibility: totalsScope.sql ? 'own' : 'team',
             totals: {
                 revenue: t.total_revenue,
                 confirmedRevenue: t.confirmed_revenue,
@@ -316,6 +318,7 @@ router.get('/revenue', async (req, res) => {
                 date: r.date,
                 revenue: r.revenue,
                 confirmedRevenue: r.confirmed_revenue,
+                confirmedCount: r.confirmed_count,
                 count: r.count
             }))
         };

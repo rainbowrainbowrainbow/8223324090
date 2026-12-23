@@ -1358,6 +1358,20 @@
                     </div>
                 </div>
 
+                <!-- Money: comparison with the same days of the previous period -->
+                <div class="center-section" id="moneySection">
+                    <div class="center-section-title" onclick="toggleSection(this)">
+                        <span class="collapse-arrow">▼</span> Гроші
+                    </div>
+                    <div class="section-body">
+                        <div class="kpi-period-tabs" role="group" aria-label="Період для грошей">
+                            <button type="button" class="kpi-period-tab active" data-money-period="week" aria-pressed="true">Тиждень</button>
+                            <button type="button" class="kpi-period-tab" data-money-period="month" aria-pressed="false">Місяць</button>
+                        </div>
+                        <div id="moneyContent"><div class="center-loading">Завантаження...</div></div>
+                    </div>
+                </div>
+
                 <!-- v32.1: Upcoming Birthdays (director/deputy_director/creator only) -->
                 <div class="center-section" id="birthdaysSection" style="display:none">
                     <div class="center-section-title" onclick="toggleSection(this)">

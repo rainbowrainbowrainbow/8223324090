@@ -392,3 +392,24 @@ test('the X-report pass runs next to the receipt queue and can never break it', 
     assert.deepEqual(failing.xReports, { checked: 0, error: 'x_report_boom' });
     assert.equal(failing.claimed, 0);
 });
+
+test('the missing Z-report search runs next to the receipt queue and can never break it', async () => {
+    const runtime = (overrides = {}) => loadIsolatedWorker({ now: Date.now() }, {
+        providerFactory: () => ({ isEnabled: () => true, getEligibleFiscalProfileIds: async () => [], ...overrides })
+    }).worker;
+    let passes = 0;
+    const reconcileZReports = async () => { passes += 1; return { checked: 1, found: 1, failed: 0 }; };
+
+    const idle = await runtime().processPaymentOutboxJobs({ reconcileZReports });
+    assert.deepEqual(idle.zReports, { checked: 1, found: 1, failed: 0 });
+
+    const disabled = await runtime({ isEnabled: () => false }).processPaymentOutboxJobs({ reconcileZReports });
+    assert.equal(disabled.zReports, undefined);
+    assert.equal(passes, 1, 'silent while the integration is off');
+
+    const failing = await runtime().processPaymentOutboxJobs({
+        throwOnDegraded: true,
+        reconcileZReports: async () => { throw Object.assign(new Error('boom'), { code: 'z_report_boom' }); }
+    });
+    assert.deepEqual(failing.zReports, { checked: 0, error: 'z_report_boom' });
+});

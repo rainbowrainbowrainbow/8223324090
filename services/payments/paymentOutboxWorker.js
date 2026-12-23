@@ -2729,6 +2729,18 @@ async function runXReportReconciliation(reconcile) {
     }
 }
 
+// Finds Z-reports Checkbox did not return with the closed shift. Search only, never a new close.
+async function runMissingZReportSearch(reconcile) {
+    try {
+        const run = reconcile || require('./zReportRecovery').reconcileMissingZReports;
+        return await run();
+    } catch (error) {
+        const { code } = sanitizeError(error);
+        log.warn('Missing Z-report search failed', { code });
+        return { checked: 0, error: code };
+    }
+}
+
 // Shows paid sales whose receipt nothing will pick up. Like the X-report pass, it never
 // stops the receipt queue.
 async function runStuckReceiptWatchdog(report) {
@@ -2742,10 +2754,16 @@ async function runStuckReceiptWatchdog(report) {
     }
 }
 
-async function processPaymentOutboxJobs({ reconcileXReports = null, reportStuckReceipts = null, ...options } = {}) {
+async function processPaymentOutboxJobs({
+    reconcileXReports = null,
+    reconcileZReports = null,
+    reportStuckReceipts = null,
+    ...options
+} = {}) {
     const usesRuntimeProvider = options.provider == null;
     const runFollowUps = async () => ({
         xReports: await runXReportReconciliation(reconcileXReports),
+        zReports: await runMissingZReportSearch(reconcileZReports),
         stuckReceipts: await runStuckReceiptWatchdog(reportStuckReceipts)
     });
     let summary;

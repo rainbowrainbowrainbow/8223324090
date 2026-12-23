@@ -50,6 +50,7 @@ const {
     processPaymentOutboxJobs
 } = require('../../services/payments/paymentOutboxWorker');
 const { reportStuckReceipts } = require('../../services/payments/stuckReceiptWatchdog');
+const { reconcileMissingZReports } = require('../../services/payments/zReportRecovery');
 const { verifyCheckboxWebhookSignature } = require('../../services/checkbox/webhookAuth');
 const { countFiscalShiftCloseBlockers } = require('../../services/payments/shiftCloseBlockers');
 const { loadStoppedShiftClose } = require('../../services/payments/shiftCloseRetry');
@@ -842,6 +843,34 @@ async function withOfficialHostMockFetch(mock, callback) {
     }
 }
 
+async function giveOpenShiftToCashier(scope, userId) {
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        await client.query('SET LOCAL session_replication_role = replica');
+        const updated = await client.query(
+            `UPDATE fiscal_operations operation
+                SET cashier_credential_ref = binding.provider_cashier_login_ref,
+                    provider_cashier_id = binding.provider_cashier_id,
+                    request_snapshot = operation.request_snapshot || jsonb_build_object('cashier_binding_id', binding.id)
+               FROM fiscal_shifts shift, fiscal_cashier_bindings binding
+              WHERE shift.open_operation_id = operation.id
+                AND shift.status = 'open'
+                AND operation.fiscal_profile_id = $1
+                AND operation.fiscal_register_id = $2
+                AND binding.fiscal_profile_id = $1
+                AND binding.fiscal_register_id = $2
+                AND binding.user_id = $3`,
+            [scope.fiscalProfileId, scope.fiscalRegisterId, userId]
+        );
+        assert.equal(updated.rowCount, 1);
+        await client.query('COMMIT');
+    } finally {
+        await client.query('ROLLBACK').catch(() => {});
+        client.release();
+    }
+}
+
 async function assertZReportReadable({ mock, user, shiftId, providerShiftId }) {
     const zReports = [...mock.state.reports.values()]
         .filter(report => report.is_z_report && report.shift_id === providerShiftId);
@@ -864,6 +893,26 @@ async function assertZReportReadable({ mock, user, shiftId, providerShiftId }) {
         const opened = await getZReportText({ user, shiftId });
         assert.equal(opened.reportId, zReport.id);
         assert.match(opened.body, new RegExp(zReport.fiscal_code));
+
+        // Checkbox closed the shift, but its answer had no Z-report.
+        await pool.query(
+            "UPDATE fiscal_shifts SET provider_snapshot = provider_snapshot #- '{close_result,zReport}' WHERE id = $1",
+            [shiftId]
+        );
+        assert.equal((await getOperationalReport({ user, shiftId })).officialZReport, false);
+        const search = () => reconcileMissingZReports({ dbPool: pool });
+        const hidden = mock.state.reports.get(zReport.id);
+        mock.state.reports.delete(zReport.id);
+        assert.deepEqual(await search(), { checked: 1, found: 0, failed: 0 });
+        mock.state.reports.set(zReport.id, hidden);
+        assert.equal((await search()).checked, 0, 'The next search must wait for its turn');
+        await pool.query(
+            "UPDATE fiscal_shifts SET provider_snapshot = provider_snapshot - 'z_report_search' WHERE id = $1",
+            [shiftId]
+        );
+        assert.deepEqual(await search(), { checked: 1, found: 1, failed: 0 });
+        assert.equal((await search()).checked, 0, 'A found report must end the search');
+        assert.equal((await getOperationalReport({ user, shiftId })).zReport?.id, zReport.id);
     });
     assert.equal(closePosts(), closePostsBefore, 'Reading the Z-report must never close a shift again');
 }
@@ -5200,29 +5249,12 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
             );
             await rewriteClient.query('ROLLBACK');
 
-            // The rest of the scenario needs the shift to belong to the refunding cashier.
-            await rewriteClient.query('BEGIN');
-            await rewriteClient.query('SET LOCAL session_replication_role = replica');
-            await rewriteClient.query(
-            `UPDATE fiscal_operations operation
-                SET cashier_credential_ref = binding.provider_cashier_login_ref,
-                    provider_cashier_id = binding.provider_cashier_id,
-                    request_snapshot = operation.request_snapshot || jsonb_build_object('cashier_binding_id', binding.id)
-               FROM fiscal_shifts shift, fiscal_cashier_bindings binding
-              WHERE shift.open_operation_id = operation.id
-                AND shift.status = 'open'
-                AND operation.fiscal_profile_id = $1
-                AND operation.fiscal_register_id = $2
-                AND binding.fiscal_profile_id = $1
-                AND binding.fiscal_register_id = $2
-                AND binding.user_id = $3`,
-                [scope.fiscalProfileId, scope.fiscalRegisterId, approver.id]
-            );
-            await rewriteClient.query('COMMIT');
         } finally {
             await rewriteClient.query('ROLLBACK').catch(() => {});
             rewriteClient.release();
         }
+        // The rest of the scenario needs the shift to belong to the refunding cashier.
+        await giveOpenShiftToCashier(scope, approver.id);
         const refund = await createFullRefund(refundRequest);
         const refundReplay = await createFullRefund(refundRequest);
         assert.equal(refundReplay.replayed, true);
@@ -5727,6 +5759,7 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
             [scope.fiscalProfileId, scope.fiscalRegisterId]
         );
         assert.equal(openedShift.rowCount, 1, 'the preceding sale scenarios must leave one exact provider OPENED shift');
+        await giveOpenShiftToCashier(scope, cashier.id);
 
         const paidOrder = await createOrder({
             user: cashier,

@@ -28,6 +28,11 @@
     --eg-sidebar-bg: var(--sbn-bg);
 }
 
+/* On a laptop the page keeps the width it had before: work toolbars there fill one row exactly. */
+@media (min-width: 769px) and (max-width: 1500px) {
+    :root { --eg-claude-sidebar-w: 240px; }
+}
+
 body.dark-mode {
     --sbn-bg: #0b1220;
     --sbn-fill: #182439;
@@ -1259,7 +1264,9 @@ body.dark-mode .sidebar-nav .sbn-pop {
 
     .crm-tabbar:not([hidden]) {
         position: fixed;
-        z-index: calc(var(--z-sidebar-overlay, 950) + 3);
+        /* Below page sheets and dialogs (the schedule toolbar that holds its sheets is on layer 40);
+           above them only while the menu is open. */
+        z-index: 35;
         right: 0;
         bottom: 0;
         left: 0;
@@ -1358,6 +1365,10 @@ body.dark-mode .sidebar-nav .sbn-pop {
 
     body.has-crm-tabbar #scheduleBrushBtn.schedule-brush-toggle {
         margin-bottom: 64px;
+    }
+
+    .crm-tabbar:has(#crmTabbarMenu[aria-expanded="true"]) {
+        z-index: calc(var(--z-sidebar-overlay, 950) + 3);
     }
 
     .crm-tabbar:has(#crmTabbarMenu[aria-expanded="true"]) .crm-tabbar-item.is-active {

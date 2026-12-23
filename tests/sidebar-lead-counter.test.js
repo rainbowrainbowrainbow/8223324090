@@ -1,7 +1,7 @@
 'use strict';
 
 // L-12: the sidebar new-leads chip reads /api/business/live-counters,
-// shows «—» when the counters are unavailable and uses Ukrainian plurals.
+// shows «–» when the counters are unavailable and uses Ukrainian plurals.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -24,7 +24,7 @@ function loadFunnelWidget(liveCounters) {
             }
         };
     };
-    ['focusChipFunnel', 'focusChipFunnelValue', 'focusChipFunnelMeta', 'focusChipFunnelLabel']
+    ['focusChipFunnel', 'focusChipFunnelValue', 'focusChipFunnelLabel']
         .forEach(id => { nodes[id] = makeNode(id); });
     const descriptions = [];
     const polls = [];
@@ -50,10 +50,13 @@ function loadFunnelWidget(liveCounters) {
         _commandState: { hotLeads: 0, newLeads: 0 },
         Math, Number, String
     });
-    const start = source.indexOf('    function _sidebarLeadNoun(');
+    const start = source.indexOf('    function _renderFunnelWidgetUnavailable(');
     const end = source.indexOf('    function _getCurrentSidebarUser(', start);
     assert.ok(start >= 0 && end > start, 'funnel widget block is present');
-    vm.runInContext(source.slice(start, end), context);
+    const pluralStart = source.indexOf('    function _pluralUk(');
+    const pluralEnd = source.indexOf('\n    }\n', pluralStart) + 7;
+    assert.ok(pluralStart >= 0 && pluralEnd > pluralStart, 'plural helper is present');
+    vm.runInContext(source.slice(pluralStart, pluralEnd) + source.slice(start, end), context);
     return { context, nodes, descriptions, polls, fetchCalls };
 }
 
@@ -65,8 +68,7 @@ test('L-12: lead noun follows Ukrainian plural rules', () => {
     const { context } = loadFunnelWidget(counters(0));
     const cases = [[0, 'лідів'], [1, 'лід'], [2, 'ліди'], [4, 'ліди'], [5, 'лідів'], [11, 'лідів'],
         [12, 'лідів'], [14, 'лідів'], [21, 'лід'], [22, 'ліди'], [101, 'лід'], [111, 'лідів']];
-    for (const [count, noun] of cases) assert.equal(context._sidebarLeadNoun(count), noun, String(count));
-    assert.equal(context._sidebarLeadNoun(3, true), 'Ліди');
+    for (const [count, noun] of cases) assert.equal(context._pluralUk(count, 'лід', 'ліди', 'лідів'), noun, String(count));
 });
 
 test('L-12: chip shows the new-lead count from live counters with a plural label', async () => {
@@ -74,8 +76,8 @@ test('L-12: chip shows the new-lead count from live counters with a plural label
     await harness.context._refreshFunnelWidget();
     assert.deepEqual(harness.fetchCalls, ['/api/business/live-counters']);
     assert.equal(harness.nodes.focusChipFunnelValue.textContent, '3');
-    assert.equal(harness.nodes.focusChipFunnelLabel.textContent, 'Ліди');
-    assert.equal(harness.nodes.focusChipFunnelMeta.textContent, 'нові');
+    assert.equal(harness.nodes.focusChipFunnelLabel.textContent, 'ліди');
+    assert.match(harness.descriptions.at(-1), /нових лідів — 3/);
     assert.equal(harness.context._commandState.newLeads, 3);
     assert.equal(harness.polls.length, 1);
 });
@@ -84,19 +86,17 @@ test('L-12: zero and one use the right noun', async () => {
     const zero = loadFunnelWidget(counters(0));
     await zero.context._refreshFunnelWidget();
     assert.equal(zero.nodes.focusChipFunnelValue.textContent, '0');
-    assert.equal(zero.nodes.focusChipFunnelLabel.textContent, 'Лідів');
+    assert.equal(zero.nodes.focusChipFunnelLabel.textContent, 'лідів');
     const one = loadFunnelWidget(counters(1));
     await one.context._refreshFunnelWidget();
-    assert.equal(one.nodes.focusChipFunnelLabel.textContent, 'Лід');
+    assert.equal(one.nodes.focusChipFunnelLabel.textContent, 'лід');
 });
 
 test('L-12: failed live-counters request shows a dash, not zero', async () => {
     const harness = loadFunnelWidget(null);
     harness.context._commandState.newLeads = 7;
     await harness.context._refreshFunnelWidget();
-    assert.equal(harness.nodes.focusChipFunnelValue.textContent, '—');
-    assert.equal(harness.nodes.focusChipFunnelLabel.textContent, 'Ліди');
-    assert.notEqual(harness.nodes.focusChipFunnelMeta.textContent, 'без нових');
+    assert.equal(harness.nodes.focusChipFunnelValue.textContent, '–');
     assert.equal(harness.context._commandState.newLeads, 7, 'stale state is not overwritten with 0');
     assert.match(harness.descriptions.at(-1), /не вдалося/);
     assert.equal(harness.polls.length, 1, 'keeps polling after an error');

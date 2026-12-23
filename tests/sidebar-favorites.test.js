@@ -100,6 +100,7 @@ function browser(pool, { legacy = null, online = true, access = SELECTABLE } = {
         FAVORITES_STORAGE_PREFIX: 'eg_sidebar_favorites_v4', FAVORITES_PUSH_DELAY_MS: 400, FAVORITES_SYNC_INTERVAL_MS: 60000,
         _getCurrentSidebarUser: () => ({ id: 7 }), _getSidebarActiveRole: () => 'manager', _sidebarAuthHeaders: () => ({}),
         _useRoleQuickAccessDefaults: () => page.preview,
+        _isAuthenticatedSidebarRuntimeReady: () => true,
         _getSelectableExtraMenuItems: () => access.map(href => ({ href })),
         _getSelectedExtraMenuHrefs: () => (legacy || ['/tasks', '/chat']).filter(href => access.includes(href)),
         _hasSavedExtraMenuSelection: () => legacy !== null, _getSavedExtraMenuHrefs: () => legacy || [],

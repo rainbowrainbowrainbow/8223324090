@@ -884,7 +884,7 @@ const Sidebar = (() => {
     }
 
     async function _syncFavorites() {
-        if (!_canEditFavorites() || _state.favoritesSyncing || !localStorage.getItem('pzp_token')) return;
+        if (!_isAuthenticatedSidebarRuntimeReady() || !_canEditFavorites() || _state.favoritesSyncing || !localStorage.getItem('pzp_token')) return;
         const key = _favoritesKey();
         const known = _readFavoritesRecord();
         if (known?.pending) { await _pushFavorites(); return; }
@@ -1039,11 +1039,16 @@ const Sidebar = (() => {
             row.classList.add('is-dragging');
             const move = moveEvent => {
                 const others = [...list.children].filter(item => item !== row);
-                const next = others.find(item => {
+                const below = others.findIndex(item => {
                     const box = item.getBoundingClientRect();
                     return moveEvent.clientY < box.top + box.height / 2;
-                }) || null;
-                if (next !== row.nextElementSibling) list.insertBefore(row, next);
+                });
+                const split = below < 0 ? others.length : below;
+                // The other rows move around the dragged one: taking it out of the page
+                // would drop the pointer capture and end the drag after one step.
+                const isAfter = item => Boolean(row.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING);
+                others.slice(0, split).filter(isAfter).forEach(item => row.before(item));
+                others.slice(split).filter(item => !isAfter(item)).reverse().forEach(item => row.after(item));
             };
             const stop = () => {
                 grip.removeEventListener('pointermove', move);
@@ -1450,13 +1455,15 @@ const Sidebar = (() => {
         const favorites = new Set(extraMenu.items.map(item => item.href));
         const scope = { savedUser, role, businessContext, favorites };
 
+        const listed = new Set(); // a page shared by two groups is listed in the first one only
         const html = NAV_ITEMS.filter(item => item.type === 'group').map(group => {
             // "Today" holds the everyday pages that are not in the favorites right now.
-            const items = group.key === 'today'
+            const items = (group.key === 'today'
                 ? PRODUCTIVITY_QUICK_ITEMS.filter(item => item.href === MY_DAY_FAVORITE_HREF)
                     .concat(_visibleGroupItems('today', scope))
                     .filter(item => !favorites.has(_normalizeExtraHref(item.href)))
-                : _visibleGroupItems(group.key, scope);
+                : _visibleGroupItems(group.key, scope)
+            ).filter(item => !listed.has(item.href) && listed.add(item.href));
             if (!items.length) return '';
             const hasActive = items.some(item => {
                 if (item.noActive || item.isHashLink) return false;
@@ -2922,7 +2929,7 @@ const Sidebar = (() => {
 <button type="button" class="sbn-profile" id="sidebarIdentityCard" aria-haspopup="menu" aria-expanded="false" aria-controls="sidebarProfileMenu"><span class="sbn-avatar" id="sidebarIdentityAvatar">?</span><span class="sbn-profile-copy"><span class="sbn-profile-name" id="sidebarIdentityName"></span><span class="sbn-profile-role" id="sidebarIdentityRole"></span></span>${_glyph('chevron', 'sbn-icon sbn-chevron')}</button>
 <div class="sbn-counters" id="sidebarFocusDeck" role="group" aria-label="Лічильники">
   <a class="sbn-counter" id="focusChipTasks" href="${_escAttr(_taskEntryHref('/tasks?view=my'))}" data-metric-kind="tasks"><span class="sbn-counter-value" id="focusChipTasksValue">–</span><span class="sbn-counter-label">задачі</span></a>
-  <a class="sbn-counter" id="focusChipOverdue" href="/tasks?view=my&amp;overdue_work=1" data-metric-kind="overdue"><span class="sbn-counter-value" id="focusChipOverdueValue">–</span><span class="sbn-counter-label">прострочені</span></a>
+  <a class="sbn-counter" id="focusChipOverdue" href="${_escAttr(_taskEntryHref('/tasks?view=my&overdue_work=1'))}" data-metric-kind="overdue"><span class="sbn-counter-value" id="focusChipOverdueValue">–</span><span class="sbn-counter-label">прострочені</span></a>
   <button type="button" class="sbn-counter" id="focusChipAlerts" data-metric-kind="alerts"><span class="sbn-counter-value" id="focusChipAlertsValue">–</span><span class="sbn-counter-label">алерти</span></button>
   <a class="sbn-counter" id="focusChipFunnel" href="/sales-funnel" data-metric-kind="leads" hidden><span class="sbn-counter-value" id="focusChipFunnelValue">–</span><span class="sbn-counter-label" id="focusChipFunnelLabel">ліди</span></a>
 </div>`;

@@ -321,7 +321,7 @@ function playwright() {
         if (p === '/telephony/summary') return json({ success: true, completeness: 'complete', data: { total: telephonyCalls.length, incoming: 1, outgoing: 1, missed: 0, averageWaitingSeconds: 2, averageTalkSeconds: 91.5 } });
         if(p==='/accounts') return json({success:true,accounts});
         if(p==='/stats') return json({success:true,data:{total:105,byStatus:{open:105}}});
-        if(p==='/quick-replies') return json({success:true,data:[]});
+        if(p==='/quick-replies') return json({success:true,data:[{id:1,title:'Адреса парку',content:'Надсилаю адресу парку'},{id:2,title:'Графік роботи',content:'Працюємо щодня'}]});
         const templateMatch=p.match(/^\/conversations\/(\d+)\/whatsapp-templates$/);
         if(templateMatch) {
           const id=Number(templateMatch[1]),conversation=conversations.find(c=>c.id===id);

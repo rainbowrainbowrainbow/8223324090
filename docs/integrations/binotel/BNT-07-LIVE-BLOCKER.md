@@ -1,5 +1,7 @@
 # BNT-07 live calls and queue monitoring blocker
 
+> Partly superseded on 2026-12-23: live calls are implemented, queues are not offered by the API. See the first section of `STATUS.md`.
+
 `taskStatus`: `PARTIAL_CAPABILITY_GAP`
 
 The UI has explicit **Просто зараз** and **Моніторинг черг** modes and the authenticated API returns a typed unavailable capability instead of zero calls. No polling starts, so there is no invented interval, provider load, stale value, queue count or operator status.

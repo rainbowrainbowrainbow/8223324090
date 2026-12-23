@@ -26,6 +26,7 @@ function loadPolicy(options = {}) {
     const shellCacheModes = [];
     const cachePuts = [];
     const cacheDeletes = [];
+    const cacheAdds = [];
     const openedCaches = [];
     let skipWaitingCalls = 0;
     let claimCalls = 0;
@@ -34,6 +35,8 @@ function loadPolicy(options = {}) {
         URL,
         Request,
         Response,
+        setTimeout,
+        clearTimeout,
         fetch: options.fetch || (async () => new Response('{}', { status: 200 })),
         caches: {
             async keys() { return options.cacheKeys || []; },
@@ -46,7 +49,10 @@ function loadPolicy(options = {}) {
                         shellCacheModes.push(...urls.map((item) => item.cache));
                         if (options.addAllError) throw options.addAllError;
                     },
-                    async add() {},
+                    async add(url) {
+                        if (options.addError) throw options.addError;
+                        cacheAdds.push(url);
+                    },
                     async put(request) {
                         if (options.cachePutError) throw options.cachePutError;
                         cachePuts.push(request);
@@ -82,7 +88,7 @@ function loadPolicy(options = {}) {
             registration: { showNotification: options.showNotification || (async () => {}) },
             clients: {
                 claim: async () => { claimCalls += 1; },
-                matchAll: async () => [],
+                matchAll: async () => (options.windows || []).map((url) => ({ url: `https://event-genix.test${url}` })),
                 openWindow: async () => {}
             }
         }
@@ -119,6 +125,7 @@ function loadPolicy(options = {}) {
     context.self.__policy.__shellCacheModes = shellCacheModes;
     context.self.__policy.__cachePuts = cachePuts;
     context.self.__policy.__cacheDeletes = cacheDeletes;
+    context.self.__policy.__cacheAdds = cacheAdds;
     context.self.__policy.__openedCaches = openedCaches;
     context.self.__policy.__skipWaitingCalls = () => skipWaitingCalls;
     context.self.__policy.__claimCalls = () => claimCalls;
@@ -376,6 +383,66 @@ describe('Service Worker cache safety policy', () => {
         assert.equal(await response.text(), '<main>Offline shell</main>');
     });
 
+    it('keeps one offline copy of the chat page and never a chat address with ids', async () => {
+        const runtimePolicy = loadPolicy();
+        await runtimePolicy.networkFirstPage(get('/chat?channelId=15&source=chat-app'));
+        await runtimePolicy.networkFirstPage(get('/chat.html'));
+        assert.deepEqual(runtimePolicy.__cachePuts, ['/chat', '/chat']);
+
+        const failed = loadPolicy({ fetch: async () => new Response('error', { status: 502 }) });
+        await failed.networkFirstPage(get('/chat'));
+        assert.deepEqual(failed.__cachePuts, []);
+    });
+
+    it('opens the stored chat page offline for any chat address, and only for the chat', async () => {
+        const runtimePolicy = loadPolicy({
+            fetch: async () => { throw new Error('offline'); },
+            namedMatch: (name, key) => (name.startsWith('event-genix-v') && key === '/chat' ? new Response('<main>Chat</main>') : null)
+        });
+        assert.equal(await (await runtimePolicy.networkFirstPage(get('/chat?channelId=15'))).text(), '<main>Chat</main>');
+        assert.equal((await runtimePolicy.networkFirstPage(get('/chat-settings'))).status, 503);
+        assert.equal((await runtimePolicy.networkFirstPage(get('/customers'))).status, 503);
+    });
+
+    describe('a new release and the offline chat', () => {
+        const page = `<link rel="stylesheet" href="css/chat.css?v=1"><link rel="manifest" href="/chat-manifest.json">
+            <link rel="stylesheet" href="https://fonts.example.test/font.css"><link rel="preload" href="/uploads/x.js">
+            <script src="js/chat-page.js?v=1" defer></script><script>inline()</script>`;
+        const chatPage = async () => new Response(page, { status: 200 });
+        const chatAssets = ['https://event-genix.test/css/chat.css?v=1', 'https://event-genix.test/js/chat-page.js?v=1'];
+
+        it('stores the page and its own public files when the chat is used on this device', async () => {
+            for (const usage of [
+                { windows: ['/chat?source=chat-app'] },
+                { cacheMatch: (key) => (key === '/chat' ? new Response('old') : null) }
+            ]) {
+                const runtimePolicy = loadPolicy({ fetch: chatPage, ...usage });
+                await waitForWorkerEvent(runtimePolicy.__listeners.install);
+                assert.deepEqual(runtimePolicy.__cacheAdds, chatAssets);
+                assert.deepEqual(runtimePolicy.__cachePuts, ['/chat']);
+            }
+        });
+
+        it('downloads nothing extra where nobody opens the chat', async () => {
+            const runtimePolicy = loadPolicy({ fetch: chatPage, windows: ['/customers'] });
+            await waitForWorkerEvent(runtimePolicy.__listeners.install);
+            assert.deepEqual([runtimePolicy.__cacheAdds, runtimePolicy.__cachePuts], [[], []]);
+        });
+
+        it('installs even when the chat page or one of its files cannot be loaded', async () => {
+            for (const failure of [
+                { fetch: async () => { throw new Error('offline'); } },
+                { fetch: async () => new Response('', { status: 502 }) },
+                { fetch: chatPage, addError: new Error('missing file') }
+            ]) {
+                const runtimePolicy = loadPolicy({ windows: ['/chat'], ...failure });
+                await waitForWorkerEvent(runtimePolicy.__listeners.install);
+                assert.deepEqual(runtimePolicy.__cachePuts, [], 'a page without its files is not stored');
+                assert.equal(runtimePolicy.__skipWaitingCalls(), 1);
+            }
+        });
+    });
+
     it('returns neutral offline navigation for module routes without an exact cached page', async () => {
         const runtimePolicy = loadPolicy({
             fetch: async () => { throw new Error('offline'); },
@@ -392,6 +459,8 @@ describe('Service Worker cache safety policy', () => {
         assert.equal(response.status, 503);
         assert.match(body, /data-offline-navigation="true"/);
         assert.match(body, /data-requested-route="\/reports\.html"/);
+        assert.doesNotMatch(body.slice(body.indexOf('<main'), body.indexOf('</main>')), /reports/, 'no technical address in the text');
+        assert.match(body, /<a href="\/" id="offlineHomeLink">На головну<\/a>/);
         assert.doesNotMatch(body, /timeline-dashboard-page/);
         assert.equal(response.headers.get('Cache-Control'), 'no-store');
     });

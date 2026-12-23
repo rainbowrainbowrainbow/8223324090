@@ -795,34 +795,16 @@ test('education tabs survive direct URL, reload and browser back without a date 
 
 test('sidebar timeline launcher derives zero, one, or two modes from the hydrated business profile', async () => {
     const sidebarCode = fs.readFileSync(path.join(ROOT, 'js', 'components', 'sidebar.js'), 'utf8');
-    const sidebarRhythmCss = fs.readFileSync(path.join(ROOT, 'css', 'sidebar-aurora-rhythm.css'), 'utf8');
-    const miniLinkStart = sidebarCode.indexOf('function _renderSidebarMiniLink(');
-    const miniLinkEnd = sidebarCode.indexOf('function _renderSidebarRailSection(', miniLinkStart);
-    assert.notEqual(miniLinkStart, -1);
-    assert.notEqual(miniLinkEnd, -1);
-    const miniLinkBlock = sidebarCode.slice(miniLinkStart, miniLinkEnd);
-    assert.match(miniLinkBlock, /_sidebarNavigationHrefForBusinessItem\(item\)/);
-    assert.doesNotMatch(miniLinkBlock, /data-sidebar-timeline-mode/);
     assert.match(sidebarCode, /sidebar\.addEventListener\('click', _handleSidebarTimelineModeClick\)/);
     assert.match(sidebarCode, /sidebar\.addEventListener\('keydown', _handleSidebarTimelineModeKeydown\)/);
-    assert.match(sidebarCode, /\[data-sidebar-rail-item\], \[data-sidebar-timeline-mode\]/);
     assert.match(sidebarCode, /const link = e\.target\.closest\([\s\S]*?\[data-sidebar-timeline-mode\][\s\S]*?if \(!link\) return;[\s\S]*?if \(isMobileSidebar\(\)\) setMobileSidebarOpen\(false\);/);
-    assert.match(sidebarRhythmCss, /--eg-timeline-launcher-duration:\s*170ms/);
-    assert.match(sidebarRhythmCss, /\.sidebar-design-timeline-segment\s*\{[\s\S]*?min-height:\s*40px/);
-    assert.match(sidebarRhythmCss, /data-sidebar-timeline-active-mode="rooms"[\s\S]*?\.sidebar-design-timeline-inset::before[\s\S]*?translateX\(calc\(100% \+ 2px\)\)/);
-    assert.match(sidebarRhythmCss, /@media \(prefers-reduced-motion:\s*reduce\)/);
-    assert.match(sidebarRhythmCss, /\.sidebar-design-timeline-inset::before/);
-    assert.match(sidebarRhythmCss, /font-variant-numeric:\s*tabular-nums/);
-    assert.match(sidebarRhythmCss, /--eg-sidebar-mobile-w:\s*min\(92vw,\s*336px\)/);
-    assert.match(sidebarRhythmCss, /\.sidebar-nav\.collapsed \.sidebar-design-timeline-launcher[\s\S]*?display:\s*none/);
-
     const injectionPoint = /(\r?\n    return \{\r?\n        init,)/;
     assert.match(sidebarCode, injectionPoint);
     const instrumentedCode = sidebarCode.replace(injectionPoint, `
     window.__sidebarTimelineTestApi = {
         availableModes: _getAvailableTimelineModes,
         cardModel: _sidebarTimelineCardModel,
-        renderExtraLink: _renderExtraMenuLink,
+        renderRow: (item, currentPath, currentHash) => _renderMenuRow(item, { currentPath, currentHash }),
         handleModeClick: _handleSidebarTimelineModeClick,
         handleModeKeydown: _handleSidebarTimelineModeKeydown,
         syncLauncherState: _syncSidebarTimelineLauncherState,
@@ -960,15 +942,11 @@ test('sidebar timeline launcher derives zero, one, or two modes from the hydrate
     ]);
     assert.equal(api.cardModel(rootItem).variant, 'launcher');
     assert.equal(api.cardModel(rootItem).href, '/');
-    const launcherHtml = api.renderExtraLink(rootItem, '/', '');
-    assert.match(launcherHtml, /^<div class="sidebar-design-timeline-launcher active"/);
-    assert.match(launcherHtml, /class="sidebar-design-timeline-main active" href="\/"/);
+    const launcherHtml = api.renderRow(rootItem, '/', '');
+    assert.match(launcherHtml, /class="sbn-row is-active" href="\/" data-sidebar-favorite="\/" aria-current="page"/);
     assert.match(launcherHtml, /data-sidebar-timeline-active-mode="rooms"/);
     assert.match(launcherHtml, /href="\/\?timelineView=animators&amp;date=2026-07-22" data-sidebar-timeline-mode="animators" aria-pressed="false"/);
-    assert.match(launcherHtml, /class="sidebar-design-timeline-segment active" href="\/\?timelineView=rooms&amp;date=2026-07-22" data-sidebar-timeline-mode="rooms" aria-pressed="true" aria-current="page"/);
-    assert.equal((launcherHtml.match(/sidebar-design-timeline-segment-check/g) || []).length, 0);
-    assert.equal((launcherHtml.match(/sidebar-design-timeline-segment-label/g) || []).length, 2);
-    assert.equal((launcherHtml.match(/sidebar-design-timeline-segment-count/g) || []).length, 2);
+    assert.match(launcherHtml, /href="\/\?timelineView=rooms&amp;date=2026-07-22" data-sidebar-timeline-mode="rooms" aria-pressed="true" aria-current="page"/);
     assert.doesNotMatch(launcherHtml, /data-sidebar-timeline-summary/);
     assert.doesNotMatch(launcherHtml, /<button\b/i);
     assert.equal((launcherHtml.match(/<a\b/g) || []).length, 3);
@@ -983,13 +961,13 @@ test('sidebar timeline launcher derives zero, one, or two modes from the hydrate
 
     const launcherDoc = new JSDOM(`<main>${launcherHtml}</main>`).window.document;
     const launcherElement = launcherDoc.querySelector('[data-sidebar-timeline-launcher]');
-    const directMainLinks = Array.from(launcherElement.children).filter(child => child.matches('a[href]'));
-    const inset = launcherElement.querySelector(':scope > .sidebar-design-timeline-inset');
-    const insetModeLinks = Array.from(inset.children).filter(child => child.matches('a[data-sidebar-timeline-mode][href]'));
-    assert.equal(directMainLinks.length, 1, 'launcher has one main link as a direct child');
-    assert.equal(inset.getAttribute('role'), 'group');
-    assert.equal(insetModeLinks.length, 2, 'mode links are siblings inside the inset selector');
-    assert.equal(insetModeLinks.every(link => link.parentElement === inset), true);
+    const mainLinks = launcherDoc.querySelectorAll('a.sbn-row[href]');
+    const modeLinks = Array.from(launcherElement.children).filter(child => child.matches('a[data-sidebar-timeline-mode][href]'));
+    assert.equal(mainLinks.length, 1, 'the timeline row is one link');
+    assert.equal(launcherElement.contains(mainLinks[0]), false, 'the row and the mode switch are siblings');
+    assert.equal(launcherElement.getAttribute('role'), 'group');
+    assert.equal(launcherElement.getAttribute('aria-label'), 'Режим таймлайна');
+    assert.equal(modeLinks.length, 2, 'mode links are siblings inside the switch');
     assert.equal(launcherElement.querySelectorAll('a a, a button, button a, button button').length, 0);
     assert.equal(launcherElement.querySelector('[data-sidebar-timeline-summary]'), null, 'timeline launcher does not render the old visible summary');
     const countElements = launcherElement.querySelectorAll('[data-sidebar-timeline-count-mode]');
@@ -1005,14 +983,13 @@ test('sidebar timeline launcher derives zero, one, or two modes from the hydrate
     location.pathname = '/dashboard';
     location.search = '';
     storageValues.set('pzp_timeline_view', 'rooms');
-    const offTimelineStoredHtml = api.renderExtraLink(rootItem, '/dashboard', '');
-    assert.match(offTimelineStoredHtml, /^<div class="sidebar-design-timeline-launcher"/);
-    assert.match(offTimelineStoredHtml, /data-sidebar-timeline-active-mode="rooms"/);
-    assert.match(offTimelineStoredHtml, /href="\/\?timelineView=animators" data-sidebar-timeline-mode="animators" aria-pressed="false"/);
-    assert.match(offTimelineStoredHtml, /class="sidebar-design-timeline-segment active" href="\/\?timelineView=rooms" data-sidebar-timeline-mode="rooms" aria-pressed="true" aria-current="page"/);
+    assert.equal(api.currentView('', api.availableModes(rootItem)), 'rooms', 'the saved mode is used away from the timeline');
+    const offTimelineHtml = api.renderRow(rootItem, '/dashboard', '');
+    assert.match(offTimelineHtml, /class="sbn-row" href="\/"/);
+    assert.doesNotMatch(offTimelineHtml, /data-sidebar-timeline-mode/, 'the mode switch is shown on the timeline page only');
     storageValues.set('pzp_timeline_view', 'invalid');
     state.profiles.event_genix.timeline.defaultTimelineView = 'rooms';
-    assert.match(api.renderExtraLink(rootItem, '/tasks', ''), /data-sidebar-timeline-active-mode="rooms"/);
+    assert.equal(api.currentView('', api.availableModes(rootItem)), 'rooms', 'the business default replaces an invalid saved mode');
     assert.equal(api.currentView('rooms', ['animators']), 'animators', 'unavailable Rooms mode falls back to the visible segment');
     delete state.profiles.event_genix.timeline.defaultTimelineView;
     storageValues.clear();
@@ -1212,7 +1189,7 @@ test('sidebar timeline launcher derives zero, one, or two modes from the hydrate
     ]);
     assert.equal(api.cardModel(rootItem).variant, 'single');
     assert.equal(api.cardModel(rootItem).href, '/?timelineView=animators&date=2026-07-22');
-    const singleModeHtml = api.renderExtraLink(rootItem, '/', '');
+    const singleModeHtml = api.renderRow(rootItem, '/', '');
     assert.doesNotMatch(singleModeHtml, /timeline-launcher|timeline-mode-count|data-sidebar-timeline-mode/);
     assert.equal((singleModeHtml.match(/<a\b/g) || []).length, 1);
 
@@ -1260,7 +1237,7 @@ test('sidebar timeline launcher derives zero, one, or two modes from the hydrate
     state.moduleEnabled = false;
     assert.deepEqual(compact(api.availableModes(maysternyaItem)), []);
     assert.equal(api.cardModel(maysternyaItem).variant, 'hidden');
-    assert.equal(api.renderExtraLink(maysternyaItem, '/maysternya-doli', ''), '');
+    assert.equal(api.renderRow(maysternyaItem, '/maysternya-doli', ''), '');
 
     state.context = 'event_genix';
     state.profiles.event_genix.timeline = { mode: 'disabled', timelineEnabled: false };

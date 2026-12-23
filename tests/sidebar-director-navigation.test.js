@@ -294,10 +294,9 @@ test('certificate entry uses the allowed check route when the registry is denied
     assert.equal(denied.document.querySelector('a.nav-link[data-page-access="/certificates"]'), null);
 });
 
-test('shared profile deck hides the legacy user card only while its identity is ready', t => {
+test('the profile row is a button that opens the account menu', t => {
     const dom = new JSDOM(`<!doctype html><aside id="sidebarNav" class="sidebar-nav">
-        <div id="sidebarUserCard" class="sidebar-user-card"><span id="sidebarUserAvatar"></span><button id="sidebarUserName"></button><span id="sidebarUserRole"></span></div>
-        <div id="sidebarIdentityCard"><span id="sidebarIdentityAvatar"></span><span id="sidebarIdentityName"></span><span id="sidebarIdentityRole"></span></div>
+        <button type="button" id="sidebarIdentityCard" aria-haspopup="menu" aria-expanded="false"><span id="sidebarIdentityAvatar"></span><span id="sidebarIdentityName"></span><span id="sidebarIdentityRole"></span></button>
     </aside>`, { url: 'https://sidebar.test/dashboard', runScripts: 'outside-only' });
     t.after(() => dom.window.close());
     dom.window.AppState = { currentUser: { id: 1, name: 'Тест', username: 'test', role: 'creator' } };
@@ -305,18 +304,9 @@ test('shared profile deck hides the legacy user card only while its identity is 
     vm.runInContext(SIDEBAR, context, { filename: 'js/components/sidebar.js' });
     vm.runInContext('Sidebar.initUserCard()', context);
     const sidebar = dom.window.document.getElementById('sidebarNav');
-    const identity = dom.window.document.getElementById('sidebarIdentityCard');
     assert.equal(sidebar.classList.contains('has-command-identity'), true);
-    assert.equal(identity.getAttribute('tabindex'), '0', 'profile remains keyboard reachable');
-    assert.equal(identity.getAttribute('role'), 'link');
     assert.equal(dom.window.document.getElementById('sidebarIdentityName').textContent, 'Тест');
-
-    identity.remove();
-    vm.runInContext('Sidebar.initUserCard()', context);
-    assert.equal(sidebar.classList.contains('has-command-identity'), false, 'legacy card is the fallback');
-    assert.equal(dom.window.document.getElementById('sidebarUserName').textContent, 'Тест');
-    const css = fs.readFileSync(path.join(__dirname, '../css/sidebar-aurora-cockpit.css'), 'utf8');
-    assert.match(css, /\.sidebar-nav\.has-command-identity:not\(\.collapsed\) \.sidebar-user-card\s*\{\s*display:\s*none;/);
+    assert.match(SIDEBAR, /<button[^>]*id="sidebarIdentityCard"[^>]*aria-haspopup="menu"/, 'the row is a native button');
 });
 
 test('the admin role may open the Sound links; roles without the page still may not', t => {

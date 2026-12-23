@@ -2729,17 +2729,34 @@ async function runXReportReconciliation(reconcile) {
     }
 }
 
-async function processPaymentOutboxJobs({ reconcileXReports = null, ...options } = {}) {
+// Shows paid sales whose receipt nothing will pick up. Like the X-report pass, it never
+// stops the receipt queue.
+async function runStuckReceiptWatchdog(report) {
+    try {
+        const run = report || require('./stuckReceiptWatchdog').reportStuckReceipts;
+        return await run();
+    } catch (error) {
+        const { code } = sanitizeError(error);
+        log.warn('Stuck receipt watchdog failed', { code });
+        return { stuck: 0, error: code };
+    }
+}
+
+async function processPaymentOutboxJobs({ reconcileXReports = null, reportStuckReceipts = null, ...options } = {}) {
     const usesRuntimeProvider = options.provider == null;
+    const runFollowUps = async () => ({
+        xReports: await runXReportReconciliation(reconcileXReports),
+        stuckReceipts: await runStuckReceiptWatchdog(reportStuckReceipts)
+    });
     let summary;
     try {
         summary = await drainPaymentOutboxJobs(options);
     } catch (error) {
-        if (usesRuntimeProvider && error?.code === 'payment_outbox_degraded') await runXReportReconciliation(reconcileXReports);
+        if (usesRuntimeProvider && error?.code === 'payment_outbox_degraded') await runFollowUps();
         throw error;
     }
     if (!usesRuntimeProvider || summary.reason === 'checkbox_integration_disabled') return summary;
-    return { ...summary, xReports: await runXReportReconciliation(reconcileXReports) };
+    return { ...summary, ...(await runFollowUps()) };
 }
 
 async function drainPaymentOutboxJobs({

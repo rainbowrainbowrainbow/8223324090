@@ -43,6 +43,7 @@ function loadIsolatedWorker(clock = { now: Date.now() }, { providerFactory } = {
         },
         '../../utils/logger': { createLogger: () => ({ warn() {} }) },
         './cashierOperationsService': { reconcileDueXReports: async () => ({ checked: 0 }) },
+        './stuckReceiptWatchdog': { reportStuckReceipts: async () => ({ stuck: 0, resolved: 0 }) },
         './paymentPendingWait': policy,
         './paymentOutboxWakeup': { requestPaymentOutboxWakeup: value => wakeups.push(value) },
         './closedShiftSaleGuard': {

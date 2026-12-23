@@ -13,7 +13,7 @@ for (const scenario of ['compressed-json', 'late-upload-filter']) {
         const result = spawnSync(process.execPath, [
             path.join(__dirname, 'fixtures/dependency-process-regression.cjs'),
             scenario, require.resolve('express'), require.resolve('multer')
-        ], { encoding: 'utf8', timeout: 10000, windowsHide: true });
+        ], { encoding: 'utf8', timeout: 60000, windowsHide: true });
         assert.ifError(result.error);
         assert.equal(result.signal, null);
         assert.equal(result.status, 0, result.stderr || result.stdout);

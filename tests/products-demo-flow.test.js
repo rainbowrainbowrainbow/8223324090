@@ -196,12 +196,14 @@ test('details preserve full escaped text, identity, zero price and neutral absen
                 category: type, description, price: 0, servingUnit: 'порція' };
             const host = h.w.document.createElement('div');
             host.innerHTML = h.w.renderProductDetails(product);
-            assert.ok(host.querySelector('details summary'));
+            assert.ok(host.querySelector(type === 'menu' ? '[data-menu-details-open]' : 'details summary'));
+            assert.equal(host.querySelector('.product-details').dataset.productId, product.id);
+            // Content is rendered lazily, only when the panel or dialog is opened.
+            host.querySelector('[data-product-panel-content]').innerHTML = h.w.renderProductDetailsContent(product);
             assert.equal(host.querySelector('script'), null);
             assert.ok(host.textContent.includes(description));
             assert.match(host.textContent, /0 ₴/);
-            assert.match(host.textContent, /Зображення відсутнє/);
-            assert.equal(host.querySelector('details').dataset.productId, product.id);
+            assert.match(host.textContent, type === 'menu' ? /Фото не задане/ : /Зображення відсутнє/);
         }
     } finally { h.close(); }
 });
@@ -213,7 +215,7 @@ test('missing price is not zero; zero retains kitchen unit and missing image fai
         assert.match(h.w.renderKitchenPrice({ price: 0, servingUnit: '100 г' }), /0 ₴\/100 г/);
         assert.equal(h.w.renderKitchenPrice({ price: null, priceVariantNote: 'За розміром' }), 'Варіанти');
         const host = h.w.document.createElement('div');
-        host.innerHTML = h.w.renderProductDetails({ id: 'image', price: 50, iconUrl: '/missing.png' });
+        host.innerHTML = h.w.renderProductDetailsContent({ id: 'image', price: 50, iconUrl: '/missing.png' });
         const img = host.querySelector('img');
         h.w.productDetailImageError(img);
         assert.equal(host.querySelector('img'), null);

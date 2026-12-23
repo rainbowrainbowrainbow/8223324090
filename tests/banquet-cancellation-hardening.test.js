@@ -150,7 +150,7 @@ test('trusted QA markers require server token and manifest registration', () => 
     assert.match(bookings, /'banquet_membership'/);
     assert.match(bookings, /'booking_banquet_link'/);
     assert.match(bookings, /bookingCreateSideEffectsAllowed\(\)\s*\?\s*await syncManagerDepositForBooking/);
-    assert.match(bookings, /if \(bookingCreateSideEffectsAllowed\(\)\) \{\s*await syncBookingLeadHandoff/);
+    assert.match(bookings, /if \(leadQa \|\| bookingCreateSideEffectsAllowed\(\)\) \{\s*await syncBookingLeadHandoff/);
     assert.match(service, /QA_RUN_SIDE_EFFECT_BLOCKER/);
     assert.match(service, /QA_RUN_SIDE_EFFECT_VISIBILITY_BLOCKER/);
     assert.match(service, /processedHistoricalCount/);

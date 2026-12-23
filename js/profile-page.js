@@ -1066,13 +1066,16 @@ async function initProfilePage() {
             const nextTab = normalizeProfileTab(new URLSearchParams(window.location.search || '').get('tab')) || 'myday';
             const previousControlView = profileControlView;
             applyProfileControlViewFromUrl();
+            // On the same tab the dialog follows the address at once: closing a task must not wait for the board.
+            const sameTab = nextTab === activeTab;
+            if (sameTab) syncMyDayTaskDialog();
             if (nextTab === 'control' && activeTab === 'control' && previousControlView !== profileControlView) {
                 await switchTab('control', { skipUrl: true });
             }
             if (nextTab !== activeTab || ['myday', 'workbase'].includes(nextTab) || Object.hasOwn(PROFILE_EMPLOYEE_TABS, nextTab)) {
                 await switchTab(nextTab, { skipUrl: true });
             }
-            syncMyDayTaskDialog();
+            if (!sameTab) syncMyDayTaskDialog();
         });
         for (const event of ['crmBusinessContextChanged', 'crmBusinessScopeChanged', 'permissions:lifecycle']) {
             window.addEventListener(event, () => {

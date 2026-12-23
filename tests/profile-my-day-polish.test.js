@@ -159,3 +159,29 @@ test('choosing a new owner tells a failed load apart from an empty list', async 
     vm.runInContext('apiGet = async () => ({ users: [] });', ctx);
     await assert.rejects(ctx.reassignCabinetPostponementTask(1), /Немає доступних виконавців/);
 });
+
+test('closing a task by going back drops its linked date without waiting for the board', async () => {
+    const ctx = loadProfile();
+    const listeners = {};
+    ctx.addEventListener = (name, handler) => { listeners[name] = handler; };
+    ctx.location = { search: '?tab=myday', pathname: '/profile', hash: '', href: 'https://crm.test/profile?tab=myday', origin: 'https://crm.test' };
+    ctx.history = { state: {}, replaceState() {}, pushState() {} };
+    ctx.localStorage.setItem('pzp_dark_mode', 'false');
+    await vm.runInContext(`
+        apiVerifyToken = async () => ({ id: 1 });
+        syncProfileTabToUrl = applyProfileControlViewFromUrl = applyProfilePeriodFromUrl = () => {};
+        loadProfileData = async () => {};
+        renderProfile = loadProfileControlCount = () => {};
+        initProfilePage();
+    `, ctx);
+    assert.equal(typeof listeners.popstate, 'function');
+    vm.runInContext(`
+        activeTab = 'myday';
+        myDayLinkedDate = '2026-12-28';
+        switchTab = () => new Promise(() => {}); // the board is still on its way
+        syncMyDayTaskDialog = () => { myDayLinkedDate = null; };
+    `, ctx);
+    void listeners.popstate();
+    await flush();
+    assert.equal(vm.runInContext('myDayLinkedDate', ctx), null);
+});

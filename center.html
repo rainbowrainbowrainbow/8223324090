@@ -285,7 +285,11 @@
         .center-task-status.todo { background: var(--gray-400); }
         .center-task-status.in_progress { background: #1565C0; }
         .center-task-status.done { background: #2E7D32; }
-        .center-task-title { flex: 1; font-weight: 600; }
+        .center-task-title { flex: 1; min-width: 0; font-weight: 600; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+        .center-task-title:hover, .center-task-title:focus-visible { text-decoration: underline; }
+        .center-task-state { font-size: 11px; color: var(--gray-500); white-space: nowrap; }
+        .center-task-more { display: block; padding: 12px 4px; font-size: 13px; font-weight: 700; color: inherit; }
+        .center-block-note { margin: 0 0 10px; font-size: 12px; color: var(--gray-500); }
         .center-task-assignee {
             font-size: 11px; padding: 2px 8px; border-radius: 6px;
             background: var(--gray-100); color: var(--gray-500); font-weight: 700;
@@ -452,7 +456,9 @@
         .goal-values { display: flex; justify-content: space-between; margin-top: 4px; font-size: 11px; color: var(--gray-500); }
         .goal-values strong { color: var(--gray-800); font-weight: 800; }
         .goals-form { display: grid; grid-template-columns: repeat(2,1fr); gap: 8px; margin-top: 10px; }
+        .goals-form label { display: grid; gap: 4px; font-size: 12px; font-weight: 600; }
         .goals-form input {
+            width: 100%; box-sizing: border-box;
             padding: 8px 10px; border: 1.5px solid var(--gray-200); border-radius: 8px;
             font-family: inherit; font-size: 13px; background: rgba(255,255,255,0.6);
         }
@@ -1407,11 +1413,11 @@
                     <div class="section-body">
                         <div class="charts-grid">
                             <div class="chart-card">
-                                <div class="chart-card-title">Виручка за тиждень</div>
+                                <div class="chart-card-title">Підтверджена виручка, останні 7 днів</div>
                                 <canvas id="revenueChart"></canvas>
                             </div>
                             <div class="chart-card">
-                                <div class="chart-card-title">Бронювання за тиждень</div>
+                                <div class="chart-card-title">Бронювання, останні 7 днів</div>
                                 <canvas id="bookingsChart"></canvas>
                             </div>
                             <div class="chart-card">
@@ -1430,7 +1436,7 @@
                 <div class="center-section" id="goalsSection">
                     <div class="center-section-title" onclick="toggleSection(this)">
                         <span class="collapse-arrow">▼</span> Цілі
-                        <button type="button" class="btn-center-action" onclick="event.stopPropagation();showGoalsForm()">Налаштувати</button>
+                        <button type="button" class="btn-center-action hidden" id="goalsSetupBtn" onclick="event.stopPropagation();showGoalsForm()">Налаштувати</button>
                     </div>
                     <div class="section-body">
                         <div id="goalsContent"><div class="center-empty" style="text-align:center;padding:20px;color:var(--gray-400);font-size:13px">📊 Дані з'являться коли буде активність</div></div>
@@ -1522,7 +1528,7 @@
                 <!-- Block: Cross-sell Insights (v19.9) -->
                 <div class="center-section" id="crossSellSection">
                     <div class="center-section-title" onclick="toggleSection(this)">
-                        <span class="collapse-arrow">▼</span> Cross-sell аналітика
+                        <span class="collapse-arrow">▼</span> Що замовляють разом
                     </div>
                     <div class="section-body">
                         <div id="crossSellContent"><div class="center-empty" style="text-align:center;padding:20px;color:var(--gray-400);font-size:13px">📊 Дані з'являться коли буде активність</div></div>
@@ -1756,8 +1762,18 @@
                 && typeof canAccess === 'function'
                 && canAccess('view_revenue') === true;
         };
+        const daysText = days => {
+            const tens = days % 100;
+            const units = days % 10;
+            if (tens > 10 && tens < 20) return days + ' днів';
+            if (units === 1) return days + ' день';
+            return days + (units >= 2 && units <= 4 ? ' дні' : ' днів');
+        };
         const banner = document.getElementById('subscriptionBanner');
-        if (banner && subscriptionCanViewRevenue()) {
+        let subscriptionRequested = false;
+        const loadSubscriptionBanner = () => {
+            if (subscriptionRequested || !banner || !subscriptionCanViewRevenue()) return;
+            subscriptionRequested = true;
             fetch('/api/subscription/status', {
                 headers: { 'Authorization': 'Bearer ' + token }
             })
@@ -1770,16 +1786,19 @@
                 if (dismissed) return;
                 let bg, icon;
                 if (days < 0) { bg = '#FEE2E2'; icon = '❌ Підписка прострочена!'; }
-                else if (days <= 3) { bg = '#FEE2E2'; icon = '🚨 ТЕРМІНОВО: Оплата підписки через ' + days + ' дн.!'; }
-                else if (days <= 7) { bg = '#FFF7ED'; icon = '🔔 Через ' + days + ' днів оплата підписки'; }
-                else { bg = '#FFFBEB'; icon = '⚠️ Через ' + days + ' днів оплата підписки'; }
+                else if (days <= 3) { bg = '#FEE2E2'; icon = '🚨 ТЕРМІНОВО: Оплата підписки ' + (days === 0 ? 'сьогодні' : 'через ' + daysText(days)) + '!'; }
+                else if (days <= 7) { bg = '#FFF7ED'; icon = '🔔 Через ' + daysText(days) + ' оплата підписки'; }
+                else { bg = '#FFFBEB'; icon = '⚠️ Через ' + daysText(days) + ' оплата підписки'; }
                 banner.style.display = '';
                 banner.style.cssText = 'padding:12px 16px;border-radius:8px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;background:' + bg;
                 banner.innerHTML = '<span style="font-weight:600">' + icon + ': ' + (data.amount || 0) + ' грн</span>' +
                     '<button type="button" onclick="this.parentElement.style.display=\'none\';localStorage.setItem(\'subscription_dismissed_\'+new Date().toISOString().split(\'T\')[0],\'1\')" style="background:none;border:none;cursor:pointer;font-size:18px">✕</button>';
             })
-            .catch(() => {});
-        }
+            .catch(() => { subscriptionRequested = false; });
+        };
+        // Rights arrive after this script runs, so the banner waits for them.
+        window.addEventListener('permissions:lifecycle', loadSubscriptionBanner);
+        loadSubscriptionBanner();
     })();
     </script>
     <script src="js/alerts.js?v=0.86.36"></script>

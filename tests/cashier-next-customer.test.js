@@ -641,6 +641,10 @@ function historyReport({ page = 1, pageSize = 50, totalCount = 1, orders, status
             paymentTotalMinor: '10000',
             cashTotalMinor: '7000',
             cardTerminalTotalMinor: '3000',
+            refundTotalMinor: '2500',
+            netTotalMinor: '7500',
+            netCashMinor: '4500',
+            netCardTerminalMinor: '3000',
             statusCounts: statusCounts || { fiscalized: totalCount }
         },
         orders: orders || [{
@@ -1228,7 +1232,11 @@ test('history renders filter-wide totals, separate blocker groups, safe links an
             providerQrUrl: 'https://api.checkbox.in.ua/receipts/91/qr'
         }]
     }), f.page.receiptHistorySnapshot({ page: 2 }));
-    assert.equal(f.window.document.querySelectorAll('.cashier-history-totals > div').length, 7);
+    assert.equal(f.window.document.querySelectorAll('.cashier-history-totals > div').length, 9);
+    const totalsText = f.window.document.querySelector('.cashier-history-totals').textContent.replace(/\s+/g, ' ');
+    assert.match(totalsText, /Продано ?100,00/);
+    assert.match(totalsText, /Повернено ?25,00/);
+    assert.match(totalsText, /Разом ?75,00/);
     assert.match(f.el('checkboxSalesReportBody').textContent, /В обробці\s*3/);
     assert.match(f.el('checkboxSalesReportBody').textContent, /Невідомо\s*1/);
     assert.match(f.el('checkboxSalesReportBody').textContent, /Зупинено\s*2/);

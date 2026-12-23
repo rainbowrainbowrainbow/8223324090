@@ -682,6 +682,40 @@ async function assertOpenShift(client, { fiscalProfileId, fiscalRegisterId }) {
     return shift;
 }
 
+function assertOpenShiftCashierBinding(shift, binding) {
+    const openSnapshot = shift.open_operation_request_snapshot || {};
+    const openBindingId = Number(openSnapshot.cashier_binding_id);
+    const expectedCredentialRef = String(binding.provider_cashier_login_ref || '').trim();
+    const openCredentialRef = String(shift.open_cashier_credential_ref || '').trim();
+    const expectedProviderCashierId = String(binding.provider_cashier_id || '').trim();
+    const openProviderCashierId = String(shift.open_provider_cashier_id || '').trim();
+    const bindingIdMismatch = Number.isSafeInteger(openBindingId)
+        && openBindingId > 0
+        && openBindingId !== Number(binding.id);
+    const providerCashierMismatch = (expectedProviderCashierId || openProviderCashierId)
+        && expectedProviderCashierId !== openProviderCashierId;
+    if (!openCredentialRef
+        || openCredentialRef !== expectedCredentialRef
+        || providerCashierMismatch
+        || bindingIdMismatch) {
+        throw new CashierOperationsError(
+            'open_shift_cashier_binding_mismatch',
+            'Open fiscal shift belongs to a different cashier binding',
+            { status: 409 }
+        );
+    }
+}
+
+async function assertCashAvailableForServiceOut(client, shift, amount) {
+    const available = BigInt((await buildCloseChecklist(client, shift)).cashExpectedMinor);
+    if (BigInt(amount) > available) {
+        throw new CashierOperationsError('service_out_exceeds_cash_balance', 'Service-out amount exceeds the cash balance of the open shift', {
+            status: 409,
+            details: { availableMinor: (available > 0n ? available : 0n).toString(), requestedMinor: String(amount) }
+        });
+    }
+}
+
 async function insertAudit(client, {
     fiscalProfileId,
     actorUserId,
@@ -967,27 +1001,7 @@ async function ensureOpenShiftForSale(client, { order, user, fiscalConfig = null
                 { status: 409 }
             );
         }
-        const openSnapshot = existing.open_operation_request_snapshot || {};
-        const openBindingId = Number(openSnapshot.cashier_binding_id);
-        const expectedCredentialRef = String(binding.provider_cashier_login_ref || '').trim();
-        const openCredentialRef = String(existing.open_cashier_credential_ref || '').trim();
-        const expectedProviderCashierId = String(binding.provider_cashier_id || '').trim();
-        const openProviderCashierId = String(existing.open_provider_cashier_id || '').trim();
-        const bindingIdMismatch = Number.isSafeInteger(openBindingId)
-            && openBindingId > 0
-            && openBindingId !== Number(binding.id);
-        const providerCashierMismatch = (expectedProviderCashierId || openProviderCashierId)
-            && expectedProviderCashierId !== openProviderCashierId;
-        if (!openCredentialRef
-            || openCredentialRef !== expectedCredentialRef
-            || providerCashierMismatch
-            || bindingIdMismatch) {
-            throw new CashierOperationsError(
-                'open_shift_cashier_binding_mismatch',
-                'Open fiscal shift belongs to a different cashier binding',
-                { status: 409 }
-            );
-        }
+        assertOpenShiftCashierBinding(existing, binding);
         const lifecycleStage = String(existing.lifecycle_stage || '').trim().toUpperCase();
         const shiftStatus = String(existing.status || '').trim().toLowerCase();
         const openJobStatus = String(existing.open_job_status || '').trim().toLowerCase();
@@ -1453,6 +1467,7 @@ async function createServiceIn({ user, body = {}, idempotencyKey }) {
             crmProfileKey
         });
         const providerRequestUuid = crypto.randomUUID();
+        const reason = body.reason || null;
         const operation = await client.query(
             `INSERT INTO fiscal_operations (
                  fiscal_profile_id, fiscal_register_id, fiscal_shift_id, operation_type, status,
@@ -1474,7 +1489,7 @@ async function createServiceIn({ user, body = {}, idempotencyKey }) {
                 providerRequestUuid,
                 toPostgresBigint(minor, { allowZero: false }),
                 JSON.stringify({
-                    reason: body.reason || null,
+                    reason,
                     provider_request_uuid: providerRequestUuid,
                     external_stage: 'auth',
                     fiscal_configuration_hash: fiscalConfig.hash,
@@ -1493,7 +1508,27 @@ async function createServiceIn({ user, body = {}, idempotencyKey }) {
             ]
         );
         if (!operation.rows.length) {
-            return { replayed: true };
+            const previous = (await client.query(
+                `SELECT id, fiscal_profile_id, fiscal_register_id, fiscal_shift_id, amount_minor,
+                        provider_operation_id, request_snapshot, initiated_by_user_id
+                   FROM fiscal_operations
+                  WHERE idempotency_key = $1`,
+                [`fiscal_operation:service_in:${key}`]
+            )).rows[0];
+            if (!previous
+                || Number(previous.fiscal_profile_id) !== fiscalProfileId
+                || Number(previous.fiscal_register_id) !== fiscalRegisterId
+                || BigInt(previous.amount_minor) !== minor
+                || (safeJsonObject(previous.request_snapshot).reason || null) !== reason
+                || Number(previous.initiated_by_user_id) !== Number(user?.id)) {
+                throw new CashierOperationsError('service_in_idempotency_conflict', 'Same service-in idempotency key was used with different request data', { status: 409 });
+            }
+            return {
+                replayed: true,
+                operationId: Number(previous.id),
+                fiscalShiftId: previous.fiscal_shift_id == null ? null : Number(previous.fiscal_shift_id),
+                providerRequestUuid: previous.provider_operation_id || null
+            };
         }
         await insertOutboxJob(client, {
             fiscalProfileId,
@@ -1568,6 +1603,7 @@ async function createServiceOutRequest({
             };
         }
         const shift = await assertOpenShift(client, { fiscalProfileId, fiscalRegisterId });
+        await assertCashAvailableForServiceOut(client, shift, minor);
         const { fiscalConfig } = await loadImmutableProviderConfiguration(client, {
             user,
             fiscalProfileId,
@@ -1699,6 +1735,16 @@ async function approveServiceOut({
             forUpdate: true
         });
         assertBindingAllowsAction(binding, 'fiscal.service_out.approve');
+        const approvalShift = (await client.query(
+            // The register row locked above already serializes approvals; locking the
+            // shift here as well would invert the lock order used by new requests.
+            'SELECT * FROM fiscal_shifts WHERE id = $1 AND fiscal_profile_id = $2',
+            [operation.fiscal_shift_id, operation.fiscal_profile_id]
+        )).rows[0];
+        if (!approvalShift) {
+            throw new CashierOperationsError('shift_not_open', 'Fiscal shift must be open for this operation', { status: 409 });
+        }
+        await assertCashAvailableForServiceOut(client, approvalShift, operation.amount_minor);
         const approvalResult = await approveFiscalAction({
             actor: user,
             binding,
@@ -2142,9 +2188,22 @@ function computeDifference({ checklist, body }) {
     if (actualCash === null || actualTerminal === null) {
         throw new CashierOperationsError('close_actual_totals_required', 'Cash actual and terminal report totals are required');
     }
-    const expected = BigInt(checklist.cashExpectedMinor) + BigInt(checklist.terminalExpectedMinor);
-    const actual = actualCash + actualTerminal;
-    return { actualCash, actualTerminal, difference: actual - expected };
+    // Cash and terminal are compared separately: 300 missing in the drawer and
+    // 300 extra on the terminal are two differences, not a balanced shift.
+    const cashDifference = actualCash - BigInt(checklist.cashExpectedMinor);
+    const terminalDifference = actualTerminal - BigInt(checklist.terminalExpectedMinor);
+    const difference = cashDifference + terminalDifference;
+    return {
+        actualCash,
+        actualTerminal,
+        difference,
+        hasDifference: cashDifference !== 0n || terminalDifference !== 0n,
+        differenceSnapshot: {
+            difference_minor: difference.toString(),
+            cash_difference_minor: cashDifference.toString(),
+            terminal_difference_minor: terminalDifference.toString()
+        }
+    };
 }
 
 async function createReconciliationRevision({ user, shiftId, body = {}, idempotencyKey }) {
@@ -2155,11 +2214,11 @@ async function createReconciliationRevision({ user, shiftId, body = {}, idempote
         const shift = await loadShiftForUserAction(client, { user, shiftId, action: 'fiscal.reconcile' });
         await assertRegisterAccepting(client, shift.fiscal_profile_id, shift.fiscal_register_id);
         const checklist = await buildCloseChecklist(client, shift);
-        const { actualCash, actualTerminal, difference } = computeDifference({ checklist, body });
+        const { actualCash, actualTerminal, difference, hasDifference, differenceSnapshot } = computeDifference({ checklist, body });
         let approval = null;
         let approvalOperation = null;
-        const reason = difference !== 0n ? requireReason(body.reason, 'reconciliation_difference_reason_required') : (body.reason || null);
-        if (difference !== 0n) {
+        const reason = hasDifference ? requireReason(body.reason, 'reconciliation_difference_reason_required') : (body.reason || null);
+        if (hasDifference) {
             const binding = await loadFiscalCashierBinding(client, {
                 userId: user?.id,
                 fiscalProfileId: shift.fiscal_profile_id,
@@ -2182,7 +2241,7 @@ async function createReconciliationRevision({ user, shiftId, body = {}, idempote
                     shift.fiscal_register_id,
                     shift.id,
                     `fiscal_operation:reconciliation_difference:${shift.id}:${key}`,
-                    JSON.stringify({ difference_minor: difference.toString(), reason }),
+                    JSON.stringify({ ...differenceSnapshot, reason }),
                     user?.id || null
                 ]
             );
@@ -2196,7 +2255,7 @@ async function createReconciliationRevision({ user, shiftId, body = {}, idempote
                 operation: approvalOperation,
                 actionType: 'fiscal.reconcile',
                 providedPin: body.pin || body.actionPin || body.action_pin,
-                context: { fiscal_shift_id: Number(shift.id), idempotency_key: key, difference_minor: difference.toString() }
+                context: { fiscal_shift_id: Number(shift.id), idempotency_key: key, ...differenceSnapshot }
             });
             if (!approvalResult.ok) {
                 await client.query('ROLLBACK TO SAVEPOINT fiscal_reconciliation_before_approval');
@@ -2253,20 +2312,20 @@ async function createReconciliationRevision({ user, shiftId, body = {}, idempote
                 reason,
                 approval ? user?.id || null : null,
                 user?.id || null,
-                JSON.stringify({ checklist, approval_operation_id: approvalOperation ? Number(approvalOperation.id) : null, approval_id: approval ? Number(approval.id) : null })
+                JSON.stringify({ checklist, ...differenceSnapshot, approval_operation_id: approvalOperation ? Number(approvalOperation.id) : null, approval_id: approval ? Number(approval.id) : null })
             ]
         );
-        if (difference !== 0n) {
+        if (hasDifference) {
             await safePublishFiscalEvent(
                 client,
                 'reconciliation.difference',
-                { fiscalProfileId: Number(shift.fiscal_profile_id), fiscalShiftId: Number(shift.id), differenceMinor: difference.toString() },
+                { fiscalProfileId: Number(shift.fiscal_profile_id), fiscalShiftId: Number(shift.id), differenceMinor: difference.toString(), cashDifferenceMinor: differenceSnapshot.cash_difference_minor, terminalDifferenceMinor: differenceSnapshot.terminal_difference_minor },
                 'fiscal_shift',
                 String(shift.id),
                 `reconciliation.difference:${row.rows[0].id}`
             );
         }
-        return { revisionId: Number(row.rows[0].id), fiscalShiftId: Number(shift.id), differenceMinor: difference.toString(), checklist };
+        return { revisionId: Number(row.rows[0].id), fiscalShiftId: Number(shift.id), differenceMinor: difference.toString(), cashDifferenceMinor: differenceSnapshot.cash_difference_minor, terminalDifferenceMinor: differenceSnapshot.terminal_difference_minor, checklist };
     });
     if (transactionResult.pinFailureCode) {
         throw new FiscalApprovalError(transactionResult.pinFailureCode, transactionResult.pinFailureCode);
@@ -2328,10 +2387,10 @@ async function closeShift({ user, shiftId, body = {}, idempotencyKey }) {
             }
             return { blocked: true, checklist, blockerCount: registerBlockerCount };
         }
-        const { actualCash, actualTerminal, difference } = computeDifference({ checklist, body });
-        const reason = difference !== 0n ? requireReason(body.reason, 'shift_close_difference_reason_required') : (body.reason || null);
+        const { actualCash, actualTerminal, difference, hasDifference, differenceSnapshot } = computeDifference({ checklist, body });
+        const reason = hasDifference ? requireReason(body.reason, 'shift_close_difference_reason_required') : (body.reason || null);
         let binding = null;
-        if (difference !== 0n) {
+        if (hasDifference) {
             binding = await loadFiscalCashierBinding(client, {
                 userId: user?.id,
                 fiscalProfileId: shift.fiscal_profile_id,
@@ -2348,7 +2407,7 @@ async function closeShift({ user, shiftId, body = {}, idempotencyKey }) {
             crmProfileKey: shift.crm_profile_key
         });
         const providerRequestUuid = crypto.randomUUID();
-        if (difference !== 0n) {
+        if (hasDifference) {
             await client.query('SAVEPOINT fiscal_shift_close_before_approval');
         }
         const operation = await client.query(
@@ -2368,16 +2427,16 @@ async function closeShift({ user, shiftId, body = {}, idempotencyKey }) {
                 shift.fiscal_profile_id,
                 shift.fiscal_register_id,
                 shift.id,
-                difference !== 0n ? 'blocked' : 'pending',
-                difference !== 0n,
-                difference !== 0n ? 'required' : 'not_required',
+                hasDifference ? 'blocked' : 'pending',
+                hasDifference,
+                hasDifference ? 'required' : 'not_required',
                 `fiscal_operation:shift_close:${shift.id}:${key}`,
                 providerRequestUuid,
                 JSON.stringify({
                     close_checklist: checklist,
                     cash_actual_minor: actualCash.toString(),
                     terminal_report_total_minor: actualTerminal.toString(),
-                    difference_minor: difference.toString(),
+                    ...differenceSnapshot,
                     reason,
                     provider_request_uuid: providerRequestUuid,
                     provider_shift_id: shift.provider_shift_id,
@@ -2402,14 +2461,14 @@ async function closeShift({ user, shiftId, body = {}, idempotencyKey }) {
             throw new CashierOperationsError('shift_close_already_requested', 'Shift close was already requested for this idempotency key', { status: 409 });
         }
         let approval = null;
-        if (difference !== 0n) {
+        if (hasDifference) {
             const approvalResult = await approveFiscalAction({
                 actor: user,
                 binding,
                 operation: closeOperation,
                 actionType: 'fiscal.shift.close',
                 providedPin: body.pin || body.actionPin || body.action_pin,
-                context: { fiscal_shift_id: Number(shift.id), idempotency_key: key, difference_minor: difference.toString() }
+                context: { fiscal_shift_id: Number(shift.id), idempotency_key: key, ...differenceSnapshot }
             });
             if (!approvalResult.ok) {
                 await client.query('ROLLBACK TO SAVEPOINT fiscal_shift_close_before_approval');
@@ -2451,7 +2510,7 @@ async function closeShift({ user, shiftId, body = {}, idempotencyKey }) {
                 shift.id,
                 user?.id || null,
                 closeOperation.id,
-                JSON.stringify({ close_checklist: checklist, cash_actual_minor: actualCash.toString(), terminal_report_total_minor: actualTerminal.toString(), difference_minor: difference.toString(), reason, approval_id: approval ? Number(approval.id) : null })
+                JSON.stringify({ close_checklist: checklist, cash_actual_minor: actualCash.toString(), terminal_report_total_minor: actualTerminal.toString(), ...differenceSnapshot, reason, approval_id: approval ? Number(approval.id) : null })
             ]
         );
         await insertOutboxJob(client, {
@@ -2461,7 +2520,7 @@ async function closeShift({ user, shiftId, body = {}, idempotencyKey }) {
             idempotencyKey: `payment_outbox:shift_close:${closeOperation.id}`,
             payload: { provider: 'checkbox', provider_request_uuid: providerRequestUuid, fiscal_shift_id: Number(shift.id), external_stage: 'auth' }
         });
-        return { fiscalShiftId: Number(shift.id), fiscalOperationId: Number(closeOperation.id), status: 'closing', providerRequestUuid, checklist, differenceMinor: difference.toString() };
+        return { fiscalShiftId: Number(shift.id), fiscalOperationId: Number(closeOperation.id), status: 'closing', providerRequestUuid, checklist, differenceMinor: difference.toString(), cashDifferenceMinor: differenceSnapshot.cash_difference_minor, terminalDifferenceMinor: differenceSnapshot.terminal_difference_minor };
     });
     if (result?.pinFailureCode) {
         throw new FiscalApprovalError(result.pinFailureCode, result.pinFailureCode);
@@ -2812,6 +2871,10 @@ async function createXReport({ user, shiftId, idempotencyKey, env = process.env,
         );
         if (existing.rows[0]) {
             const row = existing.rows[0];
+            if (Number(row.fiscal_shift_id) !== Number(shift.id)
+                || Number(row.requested_by_user_id) !== Number(user?.id)) {
+                throw new CashierOperationsError('x_report_idempotency_conflict', 'Same X-report idempotency key was used for a different shift or cashier', { status: 409 });
+            }
             return {
                 row,
                 replayed: true,
@@ -3081,6 +3144,7 @@ async function createFullRefund({ user, orderId, body = {}, idempotencyKey }) {
             forUpdate: true
         });
         assertBindingAllowsAction(refundBinding, 'fiscal.refund');
+        assertOpenShiftCashierBinding(shift, refundBinding);
         const { fiscalConfig } = await loadImmutableProviderConfiguration(client, {
             user,
             fiscalProfileId: order.fiscal_profile_id,
@@ -3132,7 +3196,28 @@ async function createFullRefund({ user, orderId, body = {}, idempotencyKey }) {
             ]
         );
         if (!refund.rows.length) {
-            return { replayed: true };
+            const previous = (await client.query(
+                `SELECT id, payment_order_id, refund_type, refund_method, reason, requested_by_user_id,
+                        fiscal_operation_id, money_refund_status, fiscal_refund_status, refund_snapshot
+                   FROM payment_refunds
+                  WHERE idempotency_key = $1`,
+                [`payment_refund:full:${key}`]
+            )).rows[0];
+            if (!previous
+                || Number(previous.payment_order_id) !== Number(order.id)
+                || previous.refund_method !== refundMethod
+                || previous.reason !== reason
+                || Number(previous.requested_by_user_id) !== Number(user?.id)) {
+                throw new CashierOperationsError('refund_idempotency_conflict', 'Same refund idempotency key was used with different request data', { status: 409 });
+            }
+            return {
+                replayed: true,
+                refundId: Number(previous.id),
+                fiscalOperationId: previous.fiscal_operation_id == null ? null : Number(previous.fiscal_operation_id),
+                moneyRefundStatus: previous.money_refund_status,
+                fiscalRefundStatus: previous.fiscal_refund_status,
+                providerRequestUuid: safeJsonObject(previous.refund_snapshot).provider_request_uuid || null
+            };
         }
         const operation = await client.query(
             `INSERT INTO fiscal_operations (

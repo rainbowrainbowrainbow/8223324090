@@ -49,6 +49,7 @@ const {
     processOnePaymentOutboxJob,
     processPaymentOutboxJobs
 } = require('../../services/payments/paymentOutboxWorker');
+const { reportStuckReceipts } = require('../../services/payments/stuckReceiptWatchdog');
 const { verifyCheckboxWebhookSignature } = require('../../services/checkbox/webhookAuth');
 const { countFiscalShiftCloseBlockers } = require('../../services/payments/shiftCloseBlockers');
 const { assertRecoveryActorAuthorized } = require('../../scripts/checkbox-outbox-recovery');
@@ -4375,6 +4376,32 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
             [dedupeJob.rows[0].id]
         );
 
+        // A paid order whose receipt job disappeared must raise one visible incident.
+        const stuckIncidents = () => pool.query(
+            `SELECT status, snapshot
+               FROM fiscal_operational_incidents
+              WHERE fiscal_profile_id = $1
+                AND idempotency_key = $2`,
+            [scope.fiscalProfileId, `fiscal.receipt_stuck:${second.order.id}`]
+        );
+        await reportStuckReceipts({ dbPool: pool, graceMinutes: 0 });
+        await reportStuckReceipts({ dbPool: pool, graceMinutes: 0 });
+        assert.equal((await stuckIncidents()).rowCount, 1, 'repeated runs keep one incident per order');
+        const queueWithReason = await listUnresolvedPaymentOrders({
+            dbPool: pool,
+            user: secondCashier,
+            crmProfileKey: CRM_PROFILE_KEY,
+            registerAlias: REGISTER_ALIAS
+        });
+        assert.equal(
+            queueWithReason.orders.find(order => order.id === second.order.id).incidentReason,
+            'receipt_stuck_job_missing'
+        );
+        await pool.query("UPDATE payment_orders SET fiscal_status = 'fiscalized' WHERE id = $1", [second.order.id]);
+        await reportStuckReceipts({ dbPool: pool, graceMinutes: 0 });
+        assert.equal((await stuckIncidents()).rows[0].status, 'resolved');
+        await pool.query("UPDATE payment_orders SET fiscal_status = 'pending' WHERE id = $1", [second.order.id]);
+
         const report = await loadCheckboxSalesReport({
             dbPool: pool,
             user: secondCashier,
@@ -4903,6 +4930,43 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
                 finalConfirmation: 'Готівку внесено — створити службове внесення'
             }
         });
+        const serviceInBody = {
+            fiscalProfileId: scope.fiscalProfileId,
+            fiscalLocationId: scope.fiscalLocationId,
+            fiscalRegisterId: scope.fiscalRegisterId,
+            crmProfileKey: CRM_PROFILE_KEY,
+            amountMinor: '100',
+            finalConfirmation: 'Готівку внесено — створити службове внесення'
+        };
+        const serviceInReplay = await createServiceIn({
+            user: requester,
+            idempotencyKey: `phase2-service-in-${process.pid}`,
+            body: serviceInBody
+        });
+        assert.equal(serviceInReplay.replayed, true);
+        assert.equal(serviceInReplay.operationId, Number(serviceIn.operationId));
+        await assert.rejects(
+            createServiceIn({
+                user: requester,
+                idempotencyKey: `phase2-service-in-${process.pid}`,
+                body: { ...serviceInBody, amountMinor: '999' }
+            }),
+            error => error?.code === 'service_in_idempotency_conflict' && error?.status === 409
+        );
+        await assert.rejects(
+            createServiceOutRequest({
+                user: requester,
+                idempotencyKey: `phase2-service-out-too-much-${process.pid}`,
+                body: {
+                    ...serviceInBody,
+                    businessContext: CRM_PROFILE_KEY,
+                    routeOptionId: 'park_test',
+                    amountMinor: '999999999',
+                    reason: 'More than the till holds'
+                }
+            }),
+            error => error?.code === 'service_out_exceeds_cash_balance' && /^\d+$/.test(error?.details?.availableMinor || '')
+        );
         const serviceOut = await createServiceOutRequest({
             user: requester,
             idempotencyKey: `phase2-service-out-${process.pid}`,
@@ -5054,7 +5118,7 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
             [scope.fiscalProfileId, scope.fiscalRegisterId, requester.id]
         );
         assert.equal(refundableOrder.rowCount, 1, 'a fiscalized sale by the original cashier is required');
-        const refund = await createFullRefund({
+        const refundRequest = {
             user: approver,
             orderId: Number(refundableOrder.rows[0].id),
             idempotencyKey: `phase2-refund-different-actor-${process.pid}`,
@@ -5062,7 +5126,36 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
                 reason: 'Different authorized actor binding regression',
                 pin: ephemeralPin
             }
-        });
+        };
+        await assert.rejects(
+            createFullRefund(refundRequest),
+            error => error?.code === 'open_shift_cashier_binding_mismatch' && error?.status === 409,
+            'Checkbox would look for the shift of another cashier, so no refund may be recorded'
+        );
+        // The rest of the scenario needs the shift to belong to the refunding cashier.
+        await pool.query(
+            `UPDATE fiscal_operations operation
+                SET cashier_credential_ref = binding.provider_cashier_login_ref,
+                    provider_cashier_id = binding.provider_cashier_id,
+                    request_snapshot = operation.request_snapshot || jsonb_build_object('cashier_binding_id', binding.id)
+               FROM fiscal_shifts shift, fiscal_cashier_bindings binding
+              WHERE shift.open_operation_id = operation.id
+                AND shift.status = 'open'
+                AND operation.fiscal_profile_id = $1
+                AND operation.fiscal_register_id = $2
+                AND binding.fiscal_profile_id = $1
+                AND binding.fiscal_register_id = $2
+                AND binding.user_id = $3`,
+            [scope.fiscalProfileId, scope.fiscalRegisterId, approver.id]
+        );
+        const refund = await createFullRefund(refundRequest);
+        const refundReplay = await createFullRefund(refundRequest);
+        assert.equal(refundReplay.replayed, true);
+        assert.equal(refundReplay.refundId, refund.refundId);
+        await assert.rejects(
+            createFullRefund({ ...refundRequest, body: { ...refundRequest.body, reason: 'Another reason' } }),
+            error => error?.code === 'refund_idempotency_conflict'
+        );
         const refundOperation = await pool.query(
             `SELECT initiated_by_user_id, register_credential_ref, cashier_credential_ref
                FROM fiscal_operations

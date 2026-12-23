@@ -65,6 +65,7 @@
     const KNOWN_PRE_PAYMENT_REJECTION_CODES = new Set([
         'cash_amount_invalid',
         'cash_received_too_low',
+        'payment_order_zero_price_line',
         'card_terminal_success_required',
         'payment_tender_required',
         'payment_tender_unsupported',
@@ -478,7 +479,15 @@
             provider_shift_closed_before_sale_submit: 'Зміну закрито до відправлення чека; потрібна ручна звірка.',
             paid_sale_closed_shift_reconciliation_required: 'Потрібна ручна звірка оплаченого чека.',
             receipt_validation_failed: 'Checkbox не прийняв дані чека; потрібна перевірка відповідального.',
-            identity_mismatch: 'Дані каси не збігаються; потрібна перевірка відповідального.'
+            identity_mismatch: 'Дані каси не збігаються; потрібна перевірка відповідального.',
+            receipt_stuck_job_missing: 'Оплату прийнято, але чек не став у чергу. Повторно оплату не беріть; покличте відповідального.',
+            receipt_stuck_register_disabled: 'Чек чекає: касу вимкнено. Повторно оплату не беріть; відповідальний має увімкнути касу.',
+            receipt_stuck_cashier_disabled: 'Чек чекає: касира цього продажу вимкнено або не підключено до Checkbox. Повторно оплату не беріть; покличте відповідального.',
+            receipt_stuck_connection_changed: 'Чек чекає: після продажу змінили підключення каси. Повторно оплату не беріть; покличте відповідального.',
+            receipt_stuck_attempts_exhausted: 'Спроби надіслати чек вичерпано. Повторно оплату не беріть; покличте відповідального.',
+            receipt_stuck_shift_not_open: 'Чек чекає: зміну в Checkbox не відкрито. Повторно оплату не беріть; перевірте зміну.',
+            receipt_stuck_connection_unavailable: 'Чек чекає: немає налаштованого доступу до Checkbox. Повторно оплату не беріть; покличте відповідального.',
+            receipt_stuck_not_picked_up: 'Чек стоїть у черзі довше, ніж мав. Повторно оплату не беріть; покличте відповідального.'
         };
         if (labels[code]) return labels[code];
         if (/(timeout|network|unavailable|provider_5\d\d)/.test(code)) {
@@ -3569,6 +3578,7 @@
             catalog_items_required: 'Додайте хоча б одну позицію каталогу.',
             catalog_items_unavailable: 'Для цього бізнесу немає доступних позицій каталогу.',
             catalog_item_unavailable: 'Позиція неактивна, має нульову або неоднозначну ціну.',
+            payment_order_zero_price_line: 'У чеку є позиція за 0 грн, Checkbox такий чек не прийме. Приберіть її з кошика й оформіть продаж ще раз. Оплату не проведено.',
             catalog_quantity_invalid: 'Перевірте кількість: для цієї позиції діє мінімум і крок продажу.',
             catalog_discount_invalid: 'Обране правило знижки недоступне.',
             fiscal_route_option_invalid: 'Оберіть доступну касу.',
@@ -4417,9 +4427,11 @@
         body.classList.remove('is-stale', 'is-error');
         body.innerHTML = `
             <dl class="cashier-history-totals" aria-label="Підсумки за всім фільтром">
-                <div><dt>Всього</dt><dd>${escapeHtml(formatMoneyMinor(totals.paymentTotalMinor || 0))}</dd></div>
-                <div><dt>Готівка</dt><dd>${escapeHtml(formatMoneyMinor(totals.cashTotalMinor || 0))}</dd></div>
-                <div><dt>Термінал</dt><dd>${escapeHtml(formatMoneyMinor(totals.cardTerminalTotalMinor || 0))}</dd></div>
+                <div><dt>Продано</dt><dd>${escapeHtml(formatMoneyMinor(totals.paymentTotalMinor || 0))}</dd></div>
+                <div><dt>Повернено</dt><dd>${escapeHtml(formatMoneyMinor(totals.refundTotalMinor || 0))}</dd></div>
+                <div><dt>Разом</dt><dd>${escapeHtml(formatMoneyMinor(totals.netTotalMinor ?? totals.paymentTotalMinor ?? 0))}</dd></div>
+                <div><dt>Готівка разом</dt><dd>${escapeHtml(formatMoneyMinor(totals.netCashMinor ?? totals.cashTotalMinor ?? 0))}</dd></div>
+                <div><dt>Термінал разом</dt><dd>${escapeHtml(formatMoneyMinor(totals.netCardTerminalMinor ?? totals.cardTerminalTotalMinor ?? 0))}</dd></div>
                 <div><dt>Чек створено</dt><dd>${Number(counts.fiscalized || 0)}</dd></div>
                 <div class="${processingCount ? 'has-warning' : ''}"><dt>В обробці</dt><dd>${processingCount}</dd></div>
                 <div class="${unknownCount ? 'has-danger' : ''}"><dt>Невідомо</dt><dd>${unknownCount}</dd></div>

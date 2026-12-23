@@ -2724,9 +2724,15 @@ async function listUnresolvedPaymentOrders({
                  candidate.attempts,
                  candidate.max_attempts,
                  candidate.last_error_code,
-                 candidate.next_run_at
+                 candidate.next_run_at,
+                 stuck.details->>'error_code' AS stuck_reason
                 FROM queue_meta meta
                 LEFT JOIN page_candidates candidate ON TRUE
+                LEFT JOIN fiscal_operational_incidents stuck
+                  ON stuck.payment_order_id = candidate.id
+                 AND stuck.fiscal_profile_id = $1
+                 AND stuck.incident_type = 'fiscal.receipt_stuck'
+                 AND stuck.status <> 'resolved'
                ORDER BY candidate.id DESC NULLS LAST`,
             [
                 scope.mapping.fiscal_profile_id,
@@ -2798,7 +2804,7 @@ async function listUnresolvedPaymentOrders({
                 maxAttempts: row.max_attempts == null ? null : Number(row.max_attempts),
                 lastErrorCode: row.last_error_code || null,
                 nextRunAt: row.next_run_at || null,
-                incidentReason: row.last_error_code || null
+                incidentReason: row.stuck_reason || row.last_error_code || null
             }))
         };
     });
@@ -3078,6 +3084,30 @@ async function loadCheckboxSalesReport({
             params
         );
         const totalsRow = totalsResult.rows[0] || {};
+        // Refunds count in the period and shift where the money went back, the same
+        // way the shift checklist counts them, so both screens show one number.
+        const refundsResult = await client.query(
+            `SELECT
+                 COALESCE(SUM(refund.amount_minor), 0)::text AS refund_total_minor,
+                 COALESCE(SUM(refund.amount_minor) FILTER (WHERE refund.refund_method = 'cash'), 0)::text AS cash_refund_minor,
+                 COALESCE(SUM(refund.amount_minor) FILTER (WHERE refund.refund_method = 'card_terminal'), 0)::text AS card_terminal_refund_minor
+               FROM payment_refunds refund
+               JOIN payment_orders po
+                 ON po.id = refund.payment_order_id
+                AND po.fiscal_profile_id = refund.fiscal_profile_id
+              WHERE refund.fiscal_profile_id = $1
+                AND refund.fiscal_register_id = $2
+                AND refund.money_refund_status IN ('pending', 'refunded', 'unknown')
+                AND ($3::date IS NULL OR (COALESCE(refund.approved_at, refund.requested_at) AT TIME ZONE 'Europe/Kyiv')::date >= $3::date)
+                AND ($4::date IS NULL OR (COALESCE(refund.approved_at, refund.requested_at) AT TIME ZONE 'Europe/Kyiv')::date <= $4::date)
+                AND ($5::bigint IS NULL OR refund.fiscal_shift_id = $5::bigint)
+                AND ($6::bigint IS NULL OR refund.requested_by_user_id = $6::bigint)
+                AND ($7::text IS NULL OR COALESCE(po.business_context, $8::text) = $7::text)`,
+            params.slice(0, 8)
+        );
+        const refundsRow = refundsResult.rows[0] || {};
+        const minor = value => BigInt(value || 0);
+        const net = (sold, refunded) => (minor(sold) - minor(refunded)).toString();
         return {
             fiscalProfileId: Number(scope.mapping.fiscal_profile_id),
             fiscalLocationId: Number(scope.mapping.fiscal_location_id),
@@ -3097,6 +3127,12 @@ async function loadCheckboxSalesReport({
                 paymentTotalMinor: String(totalsRow.payment_total_minor || '0'),
                 cashTotalMinor: String(totalsRow.cash_total_minor || '0'),
                 cardTerminalTotalMinor: String(totalsRow.card_terminal_total_minor || '0'),
+                refundTotalMinor: String(refundsRow.refund_total_minor || '0'),
+                cashRefundMinor: String(refundsRow.cash_refund_minor || '0'),
+                cardTerminalRefundMinor: String(refundsRow.card_terminal_refund_minor || '0'),
+                netTotalMinor: net(totalsRow.payment_total_minor, refundsRow.refund_total_minor),
+                netCashMinor: net(totalsRow.cash_total_minor, refundsRow.cash_refund_minor),
+                netCardTerminalMinor: net(totalsRow.card_terminal_total_minor, refundsRow.card_terminal_refund_minor),
                 statusCounts: totalsRow.status_counts || {}
             },
             orders: rows

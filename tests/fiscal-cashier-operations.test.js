@@ -106,9 +106,14 @@ test('auto-open shift is register-locked and linked to sale fiscal operations', 
     autoOpen.indexOf('loadFiscalCashierBinding(client') < autoOpen.indexOf('const existing = await loadOpenShift'),
     'the selected binding must be resolved before reusing an open shift'
   );
-  assert.match(autoOpen, /open_shift_cashier_binding_mismatch/);
-  assert.match(autoOpen, /open_cashier_credential_ref/);
-  assert.match(autoOpen, /open_provider_cashier_id/);
+  assert.match(autoOpen, /assertOpenShiftCashierBinding\(existing, binding\)/);
+  const cashierGuard = service.slice(
+    service.indexOf('function assertOpenShiftCashierBinding'),
+    service.indexOf('async function assertCashAvailableForServiceOut')
+  );
+  assert.match(cashierGuard, /open_shift_cashier_binding_mismatch/);
+  assert.match(cashierGuard, /open_cashier_credential_ref/);
+  assert.match(cashierGuard, /open_provider_cashier_id/);
   assert.match(autoOpen, /cashier_binding_id: Number\(binding\.id\)/);
   assert.ok(
     autoOpen.indexOf('assertCompleteFiscalCredentialRefs') < autoOpen.indexOf('INSERT INTO fiscal_shifts'),
@@ -123,7 +128,7 @@ test('manual shift close blocks pending or unknown operations before approval or
   const closeBody = service.slice(service.indexOf('async function closeShift'), service.indexOf('async function autoCloseShift'));
   assert.match(closeBody, /const registerBlockerCount = await countPhase1CloseBlockers/);
   assert.match(closeBody, /if \(registerBlockerCount > 0\)/);
-  assert.ok(closeBody.indexOf('return { blocked: true, checklist') < closeBody.indexOf("const { actualCash, actualTerminal, difference }"));
+  assert.ok(closeBody.indexOf('return { blocked: true, checklist') < closeBody.indexOf('computeDifference({ checklist, body })'));
   assert.ok(closeBody.indexOf('await safePublishFiscalEvent(') < closeBody.indexOf('return { blocked: true, checklist'));
   assert.ok(closeBody.indexOf("eventType: 'shift_close_blocked'") < closeBody.indexOf('return { blocked: true, checklist'));
   assert.ok(closeBody.indexOf('if (result?.blocked)') > closeBody.indexOf('const result = await withTransaction'));
@@ -321,8 +326,23 @@ test('reconciliation adds actual totals as bigint values before computing the di
   assert.deepEqual(result, {
     actualCash: 140n,
     actualTerminal: 80n,
-    difference: 20n
+    difference: 20n,
+    hasDifference: true,
+    differenceSnapshot: { difference_minor: '20', cash_difference_minor: '15', terminal_difference_minor: '5' }
   });
+
+  const swapped = computeDifference({
+    checklist: { cashExpectedMinor: '50000', terminalExpectedMinor: '50000' },
+    body: { cashActualMinor: '20000', terminalReportTotalMinor: '80000' }
+  });
+  assert.equal(swapped.difference, 0n);
+  assert.equal(swapped.hasDifference, true, 'cash missing and the same terminal surplus must not cancel out');
+
+  const equal = computeDifference({
+    checklist: { cashExpectedMinor: '50000', terminalExpectedMinor: '0' },
+    body: { cashActualMinor: '50000', terminalReportTotalMinor: '0' }
+  });
+  assert.equal(equal.hasDifference, false);
 });
 
 test('worker publishes structured fiscal events without rolling back status on EventBus or Hermes failure', async () => {

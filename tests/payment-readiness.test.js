@@ -1418,7 +1418,7 @@ test('worker treats failed payment jobs as incidents and allows only thin MVP sh
     assert.doesNotMatch(shiftJobBlock, /attempts\s*\|\|\s*0/, 'Shift recovery must not infer provider mutation from attempts count');
     assert.match(provider, /checkbox_shift_explicit_sync_required/);
     assert.match(provider, /expectedShiftId: expected\.expectedShiftId \|\| expected\.providerOperationId/);
-    assert.match(provider, /notFound: true/);
+    assert.doesNotMatch(provider, /notFound: true/, 'A shift Checkbox does not return must never be reported as a closed one');
     assert.match(provider, /beforeExternalMutation\?\.\(\{ operation: 'shift_close' \}\)/);
     assert.doesNotMatch(provider, /id: expected\.expectedShiftId \|\| null, status: CLOSED_SHIFT_STATUS/);
     assert.match(client, /async closeShift\(\)[\s\S]*body: \{\}/);
@@ -1736,7 +1736,9 @@ test('Checkbox sales report is filterable, paginated, and totals are not limited
     assert.equal((service.match(/\$9::boolean = TRUE AND COALESCE\(po\.created_by_user_id, po\.cashier_user_id\) = \$6::bigint/g) || []).length, 2);
     assert.equal((service.match(/\$9::boolean = FALSE AND po\.cashier_user_id = \$6::bigint/g) || []).length, 2);
     assert.match(service, /COALESCE\(po\.business_context, \$8::text\) = \$7::text/);
-    assert.equal((service.match(/COALESCE\(po\.business_context, \$8::text\) = \$7::text/g) || []).length, 2);
+    assert.equal((service.match(/COALESCE\(po\.business_context, \$8::text\) = \$7::text/g) || []).length, 3, 'rows, totals and refunds share the business filter');
+    assert.match(service, /refund\.money_refund_status IN \('pending', 'refunded', 'unknown'\)/);
+    assert.match(service, /netTotalMinor: net\(totalsRow\.payment_total_minor, refundsRow\.refund_total_minor\)/);
     assert.match(service, /WHEN outbox_status = 'failed'[\s\S]*WHEN max_attempts > 0 AND attempts >= max_attempts THEN 'failed_terminal'/);
     assert.match(service, /WHEN outbox_status = 'queued' AND fiscal_status = 'failed' THEN 'failed_retryable'/);
     assert.doesNotMatch(service, /outbox_status IN \('failed', 'claimed', 'running'\)/, 'In-flight jobs must remain pending rather than appear retryable-failed');

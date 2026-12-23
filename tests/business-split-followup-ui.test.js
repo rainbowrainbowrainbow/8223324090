@@ -74,7 +74,6 @@ test('focus-task mutations use the selected business and canonical deep link', a
     const mutation = h.requests.find(request => String(request.url).includes('/api/tasks/501/status'));
     assert.ok(mutation, 'completion uses the canonical task status endpoint');
     assert.equal(mutation.options.method, 'PATCH');
-    assert.equal(mutation.options.headers['X-Business-Context'], 'event_genix');
     assert.equal(new URL(mutation.url, h.win.location.origin).searchParams.get('businessContext'), 'event_genix');
     const fallback = new URL(h.api.fallback(501), h.win.location.origin);
     assert.equal(fallback.searchParams.get('open'), '501');

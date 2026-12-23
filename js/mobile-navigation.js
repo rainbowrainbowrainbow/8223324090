@@ -16,7 +16,12 @@
     let dialog;
     let trigger;
     let initialized = false;
-    window.CrmMobile = { get enabled() { return current?.enabled === true; } };
+    let installOffered = false;
+    window.CrmMobile = {
+        get enabled() { return current?.enabled === true; },
+        get available() { return Boolean(current) && !(standalone && !current.enabled); },
+        open
+    };
 
     function element(tag, text, className) {
         const node = document.createElement(tag);
@@ -288,6 +293,8 @@
         collapse();
         current = null;
         trigger?.remove();
+        // A session change closed the install window, not the person: offer it again.
+        if (dialog?.open) installOffered = false;
         dialog?.close();
         dialog?.remove();
     }
@@ -324,14 +331,9 @@
                 trigger.setAttribute('aria-expanded', 'false');
                 trigger.setAttribute('aria-pressed', 'false');
                 document.getElementById('chatAppNav')?.append(trigger);
-            } else {
-                const anchor = document.getElementById('sidebarLinks');
-                if (!anchor) return;
-                trigger = button('Мобільний застосунок', open);
-                trigger.className = 'mobile-launch';
-                trigger.setAttribute('aria-haspopup', 'dialog');
-                anchor.after(trigger);
-                if (query.get('install') === 'crm' && path === '/profile' && result.enabled) open();
+            } else if (!installOffered && query.get('install') === 'crm' && path === '/profile' && result.enabled) {
+                installOffered = true;
+                open();
             }
         } catch {
             if (run === generation) {
@@ -342,7 +344,7 @@
     }
     window.addEventListener('permissions:lifecycle', refresh);
     window.addEventListener('sidebar:user-ready', () => {
-        if (signedInWithoutLifecycle() && !trigger?.isConnected) refresh();
+        if (signedInWithoutLifecycle() && !current) refresh();
     });
     window.addEventListener('pageshow', event => { if (event.persisted) refresh(); });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });

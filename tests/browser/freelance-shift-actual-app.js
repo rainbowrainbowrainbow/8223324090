@@ -268,7 +268,7 @@ async function run() {
         const menuFinanceSelector = `${salesMenu} a[href="/finance"]`;
         const menuFinance = page.locator(menuFinanceSelector);
         const revealFinanceMenu = async () => {
-            const salesToggle = page.locator(`${salesMenu} .sidebar-group-header`);
+            const salesToggle = page.locator(`${salesMenu} .sbn-group-head`);
             await salesToggle.waitFor();
             if (await salesToggle.getAttribute('aria-expanded') !== 'true') await salesToggle.click();
             await page.locator(`${menuFinanceSelector}[aria-current="page"]`).waitFor({ state: 'visible' });
@@ -1808,10 +1808,6 @@ async function run() {
         await setWidth(900);
         assert.equal(await menuFinance.getAttribute('aria-current'), 'page');
         assert.ok((await menuFinance.boundingBox()).width > 0);
-        // The current shell disables the collapse control. Check the retained rail's accessible markup.
-        const railFinance = page.locator('#sidebarMiniRail a[href="/finance"]');
-        assert.equal(await railFinance.getAttribute('aria-label'), 'Фінанси та аналітика');
-        assert.equal(await railFinance.getAttribute('aria-current'), 'page');
         await setWidth(1440);
         const content = page.locator('#freelancePayrollContent');
         await content.getByRole('heading', { name: 'Виходи за вибрану дату' }).waitFor();

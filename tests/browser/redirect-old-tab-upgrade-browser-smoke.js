@@ -674,13 +674,13 @@ class CdpPage {
     async mouseClickSidebarHref(href) {
         const rect = await this.evaluate(`(async () => {
             const expectedPath = ${JSON.stringify(href)};
-            const findLink = () => Array.from(document.querySelectorAll('.sidebar-links .nav-link[href]')).find((candidate) => {
+            const findLink = () => Array.from(document.querySelectorAll('.sidebar-links .sbn-row[href]')).find((candidate) => {
                 try { return new URL(candidate.getAttribute('href'), location.href).pathname === expectedPath; }
                 catch { return false; }
             }) || null;
             const scrollCandidates = (link) => {
                 const candidates = [
-                    link.closest('.sidebar-group-items'),
+                    link.closest('.sbn-group-items'),
                     link.closest('.sidebar-links'),
                     link.closest('.sidebar-nav'),
                     document.getElementById('sidebarNav'),
@@ -717,10 +717,10 @@ class CdpPage {
             for (let attempt = 0; attempt < 8; attempt += 1) {
                 const link = findLink();
                 if (!link) return null;
-                const group = link.closest('.sidebar-group');
-                const header = group?.querySelector?.('.sidebar-group-header');
-                const items = group?.querySelector?.('.sidebar-group-items');
-                if (header && items && !items.classList.contains('open')) header.click();
+                const group = link.closest('.sbn-group');
+                const header = group?.querySelector?.('.sbn-group-head');
+                const items = group?.querySelector?.('.sbn-group-items');
+                if (header && items && !items.classList.contains('is-open')) header.click();
                 link.scrollIntoView({ block: 'center', inline: 'center' });
                 const box = link.getBoundingClientRect();
                 const deltaY = box.top + box.height / 2 - window.innerHeight / 2;
@@ -1399,7 +1399,7 @@ async function waitForModule(page, moduleName) {
 
 async function collectSidebarClickReadiness(page, href) {
     const initial = await page.evaluate(`(() => {
-        const link = Array.from(document.querySelectorAll('.sidebar-links .nav-link[href]')).find((candidate) => {
+        const link = Array.from(document.querySelectorAll('.sidebar-links .sbn-row[href]')).find((candidate) => {
             try { return new URL(candidate.getAttribute('href'), location.href).pathname === ${JSON.stringify(href)}; }
             catch { return false; }
         });
@@ -1458,7 +1458,7 @@ async function collectSidebarClickReadiness(page, href) {
 
 async function captureSidebarDebug(page, href, readiness) {
     return page.evaluate(`(() => {
-        const link = Array.from(document.querySelectorAll('.sidebar-links .nav-link[href]')).find((candidate) => {
+        const link = Array.from(document.querySelectorAll('.sidebar-links .sbn-row[href]')).find((candidate) => {
             try { return new URL(candidate.getAttribute('href'), location.href).pathname === ${JSON.stringify(href)}; }
             catch { return false; }
         });
@@ -1479,20 +1479,20 @@ async function captureSidebarDebug(page, href, readiness) {
             })(),
             bodyClass: document.body?.className || '',
             readiness: ${JSON.stringify(readiness)},
-            links: Array.from(document.querySelectorAll('.sidebar-links .nav-link[href]')).map(a => a.getAttribute('href')).slice(0, 30)
+            links: Array.from(document.querySelectorAll('.sidebar-links .sbn-row[href]')).map(a => a.getAttribute('href')).slice(0, 30)
         };
     })()`);
 }
 
 async function attemptSidebarClick(page, href, options = {}) {
     if (options.bringToFront !== false) await page.bringToFront();
-    await page.waitForFunction(`Array.from(document.querySelectorAll('.sidebar-links .nav-link[href]')).some(link => {
+    await page.waitForFunction(`Array.from(document.querySelectorAll('.sidebar-links .sbn-row[href]')).some(link => {
         try { return new URL(link.getAttribute('href'), location.href).pathname === ${JSON.stringify(href)}; }
         catch { return false; }
     })`, TIMEOUT_MS);
     const scrollResult = await page.evaluate(`(async () => {
         const expectedPath = ${JSON.stringify(href)};
-        const findLink = () => Array.from(document.querySelectorAll('.sidebar-links .nav-link[href]')).find((candidate) => {
+        const findLink = () => Array.from(document.querySelectorAll('.sidebar-links .sbn-row[href]')).find((candidate) => {
             try { return new URL(candidate.getAttribute('href'), location.href).pathname === expectedPath; }
             catch { return false; }
         }) || null;
@@ -1514,16 +1514,16 @@ async function attemptSidebarClick(page, href, options = {}) {
                 && (top === link || link.contains(top) || topPath === expectedPath);
         };
         const openGroup = (link) => {
-            const group = link?.closest?.('.sidebar-group');
-            const header = group?.querySelector?.('.sidebar-group-header');
-            const items = group?.querySelector?.('.sidebar-group-items');
-            if (header && items && !items.classList.contains('open')) header.click();
+            const group = link?.closest?.('.sbn-group');
+            const header = group?.querySelector?.('.sbn-group-head');
+            const items = group?.querySelector?.('.sbn-group-items');
+            if (header && items && !items.classList.contains('is-open')) header.click();
         };
         const nudgeContainers = (link) => {
             const box = link.getBoundingClientRect();
             const deltaY = box.top + box.height / 2 - window.innerHeight / 2;
             const containers = [
-                link.closest('.sidebar-group-items'),
+                link.closest('.sbn-group-items'),
                 link.closest('.sidebar-links'),
                 link.closest('.sidebar-nav'),
                 document.getElementById('sidebarNav'),

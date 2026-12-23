@@ -110,6 +110,29 @@ test('«Ще» opens away from the sidebar when the toolbar wraps', () => {
     assert.equal(alignedToStart({ menuLeft: 10, anchorLeft: 250, bar: { left: 24, right: 360 } }), false);
 });
 
+test('toolbar dropdowns move aside from the «Мій день» edge tab only when they overlap', () => {
+    const shift = (tab, { previous = '', position = 'absolute' } = {}) => {
+        const panel = {
+            style: { translate: previous },
+            getBoundingClientRect: () => ({ left: 1062, right: 1342, top: 180, bottom: 640 })
+        };
+        new Function('panel', 'document', 'getComputedStyle', `
+            ${extractFunction('keepScheduleDropdownOffDayTab')}
+            keepScheduleDropdownOffDayTab(panel);`)(
+            panel, { querySelector: () => tab && { getBoundingClientRect: () => tab } }, () => ({ position })
+        );
+        return panel.style.translate;
+    };
+    const tab = { left: 1322, width: 44, top: 328, bottom: 440 };
+    assert.equal(shift(tab), '-28px');
+    assert.equal(shift(tab, { position: 'fixed' }), '');
+    // The previous shift is dropped once the tab is out of the way, hidden or absent.
+    assert.equal(shift({ ...tab, top: 700, bottom: 812 }, { previous: '-28px' }), '');
+    assert.equal(shift({ left: 0, width: 0, top: 0, bottom: 0 }, { previous: '-28px' }), '');
+    assert.equal(shift(null, { previous: '-28px' }), '');
+    assert.match(extractFunction('setScheduleToolbarPopover'), /'schedule-popover-open'\)\);\n\s+keepScheduleDropdownOffDayTab\(panel\);/);
+});
+
 test('phone-only «Ще» items stay hidden while the toolbar shows the same buttons', () => {
     const css = fs.readFileSync(path.join(__dirname, '..', 'css', 'staff-schedule-toolbar.css'), 'utf8').replace(/\r\n/g, '\n');
     // Must be as specific as the rule that gives every item display: flex.

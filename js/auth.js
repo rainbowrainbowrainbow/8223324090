@@ -1249,7 +1249,7 @@ function userCanAccessSettingsPage(page) {
     return canAccessPage(page);
 }
 
-function resolveHeaderSettingsAction() {
+function findHeaderSettingsAction() {
     const currentPath = normalizeHeaderSettingsPath();
     const registered = _headerSettingsActionRegistry.get(currentPath);
     if (registered) return registered;
@@ -1266,7 +1266,16 @@ function resolveHeaderSettingsAction() {
         return () => { window.location.href = '/chat-settings'; };
     }
 
-    return () => showHeaderSettingsFeedback();
+    return null;
+}
+
+function resolveHeaderSettingsAction() {
+    return findHeaderSettingsAction() || (() => showHeaderSettingsFeedback());
+}
+
+// Settings, theme and sign-out live in the column's profile menu; only pages without the column keep them here.
+function headerActionsLiveInSidebar() {
+    return Boolean(document.getElementById('sidebarNav')) && !document.documentElement.classList.contains('chat-app');
 }
 
 function handleHeaderSettingsClick(event) {
@@ -1344,6 +1353,8 @@ function initSharedHeaderActions() {
         return panels.length;
     }
 
+    if (headerActionsLiveInSidebar()) return panels.length;
+
     let button = document.getElementById('headerSettingsBtn');
     if (!button) button = createHeaderSettingsButton();
 
@@ -1359,6 +1370,7 @@ function initSharedHeaderActions() {
 window.HeaderSettingsActions = {
     register: registerHeaderSettingsAction,
     open: () => resolveHeaderSettingsAction()(),
+    available: () => Boolean(findHeaderSettingsAction()),
     feedback: showHeaderSettingsFeedback,
     refresh: initSharedHeaderActions
 };
@@ -4994,6 +5006,11 @@ function initHeaderThemeToggle() {
 
     const oldSidebarTheme = document.querySelector('.sidebar-theme-btn');
     if (oldSidebarTheme) oldSidebarTheme.remove();
+
+    if (headerActionsLiveInSidebar()) {
+        initSharedHeaderActions();
+        return;
+    }
 
     let btn = document.getElementById('headerThemeToggle');
     if (!btn) {

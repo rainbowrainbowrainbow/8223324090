@@ -1,0 +1,179 @@
+/* Polls in the chat: the card inside a message and the window that creates one. */
+
+.chat-poll {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 340px;
+    max-width: 100%;
+    padding: 2px 0 4px;
+}
+
+.chat-poll-question {
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+}
+
+.chat-poll-meta {
+    font-size: 12px;
+    opacity: 0.75;
+}
+
+.chat-poll-options {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.chat-poll-option {
+    position: relative;
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 12px;
+    overflow: hidden;
+    border: 1px solid var(--chat-border);
+    border-radius: 10px;
+    background: var(--chat-surface);
+    color: var(--chat-text);
+    font: inherit;
+    font-size: 14px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.chat-poll-option:disabled {
+    cursor: default;
+    opacity: 1;
+}
+
+.chat-poll-option.is-mine {
+    border-color: var(--chat-accent);
+}
+
+.chat-poll-option:focus-visible,
+.chat-poll-close:focus-visible,
+.chat-poll-add:focus-visible {
+    outline: 2px solid var(--chat-accent);
+    outline-offset: 2px;
+}
+
+.chat-poll-bar {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: var(--chat-accent-soft);
+    transition: width 0.2s ease;
+}
+
+.chat-poll-option-row {
+    position: relative;
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.chat-poll-option-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.chat-poll-option.is-mine .chat-poll-option-text::before {
+    content: "✓ ";
+    font-weight: 700;
+}
+
+.chat-poll-percent {
+    flex-shrink: 0;
+    font-weight: 700;
+}
+
+.chat-poll-voters {
+    position: relative;
+    display: block;
+    margin-top: 2px;
+    color: var(--chat-text-muted);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.chat-poll-close,
+.chat-poll-add {
+    align-self: flex-start;
+    min-height: 44px;
+    padding: 0 4px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.chat-poll-form-options {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+#chatPollOverlay .chat-modal-field select {
+    width: 100%;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1.5px solid var(--chat-border);
+    border-radius: 10px;
+    background: var(--chat-surface);
+    color: var(--chat-text);
+    font: inherit;
+    font-size: 14px;
+}
+
+#chatPollOverlay .chat-modal-field input[type="text"] {
+    min-height: 44px;
+}
+
+#chatPollOverlay .chat-poll-anonymous {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    margin: 0;
+    color: var(--chat-text);
+    font-size: 14px;
+    cursor: pointer;
+}
+
+#chatPollOverlay .chat-poll-anonymous input {
+    flex: none;
+    width: 20px;
+    height: 20px;
+}
+
+.chat-poll-form-error {
+    min-height: 18px;
+    margin: 0;
+    color: #dc2626;
+    font-size: 13px;
+}
+
+#chatPollOverlay .chat-modal-btn {
+    min-height: 44px;
+}
+
+/* iOS zooms the page into a field whose text is smaller than 16px. */
+@media (max-width: 768px) {
+    #chatPollOverlay .chat-modal-field input[type="text"],
+    #chatPollOverlay .chat-modal-field select {
+        font-size: 16px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .chat-poll-bar {
+        transition: none;
+    }
+}

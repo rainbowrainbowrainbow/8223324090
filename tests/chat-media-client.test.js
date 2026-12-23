@@ -207,7 +207,7 @@ describe('chat html and server wiring', () => {
         const service = read('services/chatService.js');
         const start = service.indexOf('async function editMessage');
         const body = service.slice(start, service.indexOf('RETURNING *', start));
-        assert.match(body, /NOT IN \('gif', 'sticker'\)/);
+        assert.match(body, /NOT IN \('gif', 'sticker', 'poll'\)/);
     });
 });
 

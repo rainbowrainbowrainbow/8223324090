@@ -2898,23 +2898,59 @@
     function _chatUserStatus(userId) {
         var id = String(userId);
         var user = (_chatUsers || []).find(function (u) { return String(u.id) === id; });
-        return user ? _plainStatusText(user.chatStatus) : '';
+        return user && ChatUiHelpers.isStatusLive(user.chatStatusUntil, new Date()) ? _plainStatusText(user.chatStatus) : '';
+    }
+
+    // The same with its end: «Перерва · до 14:30».
+    function _chatUserStatusLabel(userId) {
+        var user = (_chatUsers || []).find(function (u) { return String(u.id) === String(userId); });
+        return user ? ChatUiHelpers.statusLabel(_plainStatusText(user.chatStatus), user.chatStatusUntil, new Date()) : '';
+    }
+
+    function _paintUserStatus(userId) {
+        var label = _chatUserStatusLabel(userId);
+        document.querySelectorAll('[data-user-id="' + userId + '"] .chat-peer-status, .chat-peer-status[data-user-id="' + userId + '"]').forEach(function (el) {
+            el.textContent = label;
+        });
+        if (String(userId) === String(_currentUserId)) _renderMyStatus();
+    }
+
+    // Temporary statuses leave the page by themselves when their time is over.
+    var _statusExpiryTimer = null;
+    function _watchStatusExpiry() {
+        clearTimeout(_statusExpiryTimer);
+        var now = Date.now();
+        var ends = (_chatUsers || []).map(function (u) { return u.chatStatusUntil ? new Date(u.chatStatusUntil).getTime() : 0; })
+            .filter(function (end) { return end > now; });
+        if (!ends.length) return;
+        var next = Math.min.apply(null, ends);
+        // A browser timer cannot be longer than about 24 days.
+        _statusExpiryTimer = setTimeout(function () {
+            (_chatUsers || []).forEach(function (u) {
+                if (u.chatStatusUntil && !ChatUiHelpers.isStatusLive(u.chatStatusUntil, new Date())) {
+                    u.chatStatus = u.chatStatusEmoji = u.chatStatusUntil = null;
+                    _paintUserStatus(u.id);
+                }
+            });
+            _watchStatusExpiry();
+        }, Math.min(next - now + 50, 86400000));
     }
 
     function _renderMyStatus() {
         var indicator = document.getElementById('chatMyStatus');
         if (!indicator || !_currentUserId) return;
         var status = _chatUserStatus(_currentUserId);
-        indicator.textContent = status || 'Статус не встановлено';
+        indicator.textContent = _chatUserStatusLabel(_currentUserId) || 'Статус не встановлено';
         var button = document.getElementById('chatStatusBtn');
         if (button) {
             var me = (_chatUsers || []).find(function (u) { return String(u.id) === String(_currentUserId); });
             button.innerHTML = renderPersonAvatar(me && me.avatarUrl, me && (me.displayName || me.username));
             button.setAttribute('aria-label', status ? 'Ваш статус: ' + status + '. Змінити' : 'Встановити свій статус');
         }
-        document.querySelectorAll('#chatStatusPicker [role="menuitemradio"]').forEach(function (option) {
+        document.querySelectorAll('#chatStatusPicker [role="menuitemradio"]:not([data-status-for])').forEach(function (option) {
             option.setAttribute('aria-checked', String(option.textContent.trim() === status));
         });
+        _watchStatusExpiry();
     }
 
     // How a person is shown where there is no room for the full name: «Сергій К.», the job title
@@ -3124,7 +3160,7 @@
             var colorClass = isProfileGuardian ? 'chat-avatar-guardian' : isProfileBot ? 'chat-avatar-bot' : (avatarStyle ? '' : 'chat-avatar-color-' + _colorIdx(profile.id));
             var roleLabel = isProfileGuardian ? 'Модерація' : isProfileBot ? 'Помічник' : _roleLabel(profile.role);
             var isOwnProfile = String(profile.id) === _currentUserId;
-            var profileStatus = _chatUserStatus(profile.id);
+            var profileStatus = _chatUserStatusLabel(profile.id);
 
             var fields = '';
             if (profile.department) {
@@ -3685,7 +3721,7 @@
         var isOwn = msgEl.classList.contains('own');
         var hasThread = !!msgEl.querySelector('.chat-thread-badge');
         var actions = ChatUiHelpers.messageMenuActions({
-            kind: msgEl.classList.contains('media-sticker') ? 'sticker' : msgEl.classList.contains('media-gif') ? 'gif' : '',
+            kind: msgEl.classList.contains('media-sticker') ? 'sticker' : msgEl.classList.contains('media-gif') ? 'gif' : msgEl.classList.contains('has-poll') ? 'poll' : '',
             isOwn: isOwn,
             isDeleted: msgEl.classList.contains('is-deleted'),
             isForwarded: msgEl.dataset.forwarded === '1',
@@ -4622,11 +4658,11 @@
     // only rewrote the text, so a deleted photo or sticker stayed on screen.
     function _showMessageDeleted(msgEl) {
         if (!msgEl) return;
-        msgEl.classList.remove('has-media', 'media-only', 'emoji-only', 'media-image', 'media-gif', 'media-sticker', 'media-voice', 'media-file', 'media-video');
+        msgEl.classList.remove('has-poll', 'has-media', 'media-only', 'emoji-only', 'media-image', 'media-gif', 'media-sticker', 'media-voice', 'media-file', 'media-video');
         msgEl.classList.add('is-deleted');
         var bubble = msgEl.querySelector('.chat-bubble');
         if (!bubble) return;
-        bubble.querySelectorAll('.chat-file-attachment, .chat-gif-message, .chat-sticker-message, .chat-voice-player, .chat-video-attachment, .chat-link-preview, .chat-booking-preview, .chat-reactions, .chat-msg-actions, .chat-forwarded-badge, .chat-reply-block').forEach(function (node) {
+        bubble.querySelectorAll('.chat-poll, .chat-file-attachment, .chat-gif-message, .chat-sticker-message, .chat-voice-player, .chat-video-attachment, .chat-link-preview, .chat-booking-preview, .chat-reactions, .chat-msg-actions, .chat-forwarded-badge, .chat-reply-block').forEach(function (node) {
             node.remove();
         });
         var contentEl = bubble.querySelector('.chat-bubble-content');
@@ -5013,7 +5049,7 @@
                 '<div style="flex:1">' +
                     '<div class="chat-info-member-name">' + _esc(u.displayName || u.username) + badgeHtml + '</div>' +
                     '<div class="chat-info-member-role">' + _esc(u.position || _roleLabel(u.role)) + '</div>' +
-                    '<div class="chat-peer-status chat-info-member-status">' + _esc(_chatUserStatus(u.id || u.userId)) + '</div>' +
+                    '<div class="chat-peer-status chat-info-member-status">' + _esc(_chatUserStatusLabel(u.id || u.userId)) + '</div>' +
                 '</div>' +
                 removeBtn +
             '</div>';
@@ -5274,6 +5310,15 @@
         return Array.prototype.slice.call(_statusPicker.querySelectorAll('.chat-status-option'));
     }
 
+    // For how long the next chosen status stays; every opening of the menu starts from «без обмеження».
+    var _statusFor = '';
+    function _pickStatusFor(choice) {
+        _statusFor = choice === 'always' ? '' : choice;
+        _statusPicker.querySelectorAll('[data-status-for]').forEach(function (item) {
+            item.setAttribute('aria-checked', String(item.dataset.statusFor === (_statusFor || 'always')));
+        });
+    }
+
     function _closeStatusPicker(returnFocus) {
         if (!_isElementVisible(_statusPicker)) return false;
         _setElementDisplay(_statusPicker, false);
@@ -5283,11 +5328,12 @@
     }
 
     function _openStatusPicker(last) {
+        _pickStatusFor('');
         _statusPicker.style.display = 'grid';
         _keepPopupInView(_statusPicker, { shrink: true });
         _statusBtn.setAttribute('aria-expanded', 'true');
         var list = _statusItems();
-        var current = list.find(function (item) { return item.getAttribute('aria-checked') === 'true'; });
+        var current = list.find(function (item) { return !item.dataset.statusFor && item.getAttribute('aria-checked') === 'true'; });
         (last ? list[list.length - 1] : current || list[0]).focus();
     }
 
@@ -5311,18 +5357,23 @@
             e.preventDefault();
             list[next % list.length].focus();
         });
+        _statusPicker.addEventListener('click', function (e) {
+            var item = e.target.closest('[data-status-for]');
+            if (item) _pickStatusFor(item.dataset.statusFor);
+        });
         document.addEventListener('click', function (e) {
             if (!_statusPicker.contains(e.target)) _closeStatusPicker(false);
         });
     }
     window._setUserStatus = async function(emoji, text) {
         try {
-            await _api('PATCH', '/users/me/status', { status: text || null, emoji: emoji || null, until: null });
+            var until = text ? ChatUiHelpers.statusUntil(_statusFor, new Date()) : null;
+            await _api('PATCH', '/users/me/status', { status: text || null, emoji: emoji || null, until: until ? until.toISOString() : null });
             var me = (_chatUsers || []).find(function (u) { return String(u.id) === String(_currentUserId); });
-            if (me) { me.chatStatus = text || null; me.chatStatusEmoji = emoji || null; }
+            if (me) { me.chatStatus = text || null; me.chatStatusEmoji = emoji || null; me.chatStatusUntil = until; }
             _renderMyStatus();
             _closeStatusPicker(true);
-            if (typeof showNotification === 'function') showNotification(text ? ('Статус: ' + text) : 'Статус очищено', 'success');
+            if (typeof showNotification === 'function') showNotification(text ? ('Статус: ' + ChatUiHelpers.statusLabel(text, until, new Date())) : 'Статус очищено', 'success');
         } catch (e) {
             if (typeof showNotification === 'function') showNotification('Помилка: ' + e.message, 'error');
         }
@@ -5351,6 +5402,25 @@
         copy: _copyChatText
     }) : null;
     window.addEventListener('ws:reconnected', function () { if (_notes) _notes.refreshIfOpen(); });
+
+    // Polls live in js/chat-polls.js: the card inside a message and the window that creates one.
+    var _pollOverlay = document.getElementById('chatPollOverlay');
+    var _polls = _pollOverlay && window.ChatPolls ? window.ChatPolls.create({
+        overlay: _pollOverlay,
+        getUserId: function () { return _currentUserId; },
+        api: _api,
+        notify: _notifyChat,
+        confirm: function (text) { return confirmModal(text, { type: 'danger', okText: 'Закрити' }); },
+        onCreated: function (msg) {
+            if (_currentChannel && String(_currentChannel.id) === String(msg.channelId)) _appendMessage(msg);
+            else _noteChannelLastMessage(msg);
+        },
+        onChange: function (poll) { _updateHistoryMessage(poll.messageId, { poll: poll }); },
+        focusBack: function () { _focusOpener(document.getElementById('chatPlusBtn')); }
+    }) : null;
+    document.getElementById('chatPollBtn')?.addEventListener('click', function () {
+        if (_polls && _currentChannel) _polls.openForm(_currentChannel.id);
+    });
 
     // «Архів»: the server lists archived channels and checks the right to restore them.
     var _archivingChannelId = null;
@@ -5528,6 +5598,7 @@
         var text = content;
         if (type === 'gif' || /^https:\/\/media\d*\.giphy\.com\//i.test(content)) text = 'GIF';
         else if (type === 'sticker' && (/^https?:/i.test(content) || /^Стікер «/.test(content))) text = 'Стікер';
+        else if (type === 'poll') text = '📊 ' + content;
         if (!text) {
             if (!ch.lastMessageAt) return ch.description || 'Ще немає повідомлень';
             text = 'Повідомлення';
@@ -5606,7 +5677,7 @@
             '<div class="chat-channel-info">' +
                 '<div class="chat-channel-name-row">' +
                     '<div class="chat-channel-name">' + _esc(ch.name) + '</div>' +
-                    (isDm && ch.dmOtherUserId ? '<span class="chat-peer-status" data-user-id="' + _esc(String(ch.dmOtherUserId)) + '">' + _esc(_chatUserStatus(ch.dmOtherUserId)) + '</span>' : '') +
+                    (isDm && ch.dmOtherUserId ? '<span class="chat-peer-status" data-user-id="' + _esc(String(ch.dmOtherUserId)) + '">' + _esc(_chatUserStatusLabel(ch.dmOtherUserId)) + '</span>' : '') +
                     (ch.muted ? '<span class="chat-channel-muted-icon" title="Сповіщення вимкнено" aria-label="Сповіщення вимкнено"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M13.73 21a2 2 0 0 1-3.46 0"/><path d="M18.63 13A17.9 17.9 0 0 1 18 8"/><path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14"/><path d="M18 8a6 6 0 0 0-9.33-5"/><line x1="1" y1="1" x2="23" y2="23"/></svg></span>' : '') +
                     (timeStr ? '<span class="chat-channel-time">' + timeStr + '</span>' : '') +
                 '</div>' +
@@ -5657,7 +5728,7 @@
         if (!el) return;
         var otherId = channel && channel.isDm && channel.dmOtherUserId != null ? String(channel.dmOtherUserId) : '';
         if (otherId) el.dataset.userId = otherId; else delete el.dataset.userId;
-        el.textContent = otherId ? _chatUserStatus(otherId) : '';
+        el.textContent = otherId ? _chatUserStatusLabel(otherId) : '';
     }
 
     function _setHeaderDescText(text, title) {
@@ -5972,7 +6043,9 @@
         var oldAssistantSession = _isOldAssistantSessionMessage(msg);
         var mediaKind = msg.deletedAt ? '' : _chatMediaKind(msg);
         var hideContent = !!mediaKind && _isAttachmentPlaceholderContent(msg, mediaKind);
-        var emojiOnly = !msg.deletedAt && !mediaKind && msg.content && _isOnlyEmoji(msg.content);
+        var hasPoll = Boolean(_polls && msg.poll && !msg.deletedAt);
+        if (hasPoll) hideContent = true;
+        var emojiOnly = !msg.deletedAt && !mediaKind && !hasPoll && msg.content && _isOnlyEmoji(msg.content);
 
         // Role-based class
         var roleClass = '';
@@ -5982,7 +6055,7 @@
 
         var el = document.createElement('div');
         el.className = 'chat-message' + (isOwn ? ' own' : '') + (isGrouped ? ' grouped' : '') + (emojiOnly ? ' emoji-only' : '') + (msg.deletedAt ? ' is-deleted' : '') +
-            (mediaKind ? ' has-media media-' + mediaKind : '') + (hideContent && mediaKind !== 'file' && mediaKind !== 'voice' ? ' media-only' : '') + (isBot ? ' bot' : '') + (isGuardian ? ' guardian' : '') + (oldAssistantSession ? ' assistant-old-session' : '') + roleClass;
+            (mediaKind ? ' has-media media-' + mediaKind : '') + (mediaKind && hideContent && mediaKind !== 'file' && mediaKind !== 'voice' ? ' media-only' : '') + (hasPoll ? ' has-poll' : '') + (isBot ? ' bot' : '') + (isGuardian ? ' guardian' : '') + (oldAssistantSession ? ' assistant-old-session' : '') + roleClass;
         if (!isOwn && !isBot && _currentChannel && !_currentChannel.isDm) {
             el.dataset.authorColor = _colorIdx(msg.userId);
         }
@@ -6085,6 +6158,7 @@
                 replyHtml +
                 _renderForwardedBadge(msg) +
                 _renderFileAttachment(msg) +
+                (hasPoll ? '<div class="chat-poll"></div>' : '') +
                 (hideContent ? '' : '<div class="chat-bubble-content">' + content + '</div>') +
                 bookingPreviewHtml +
                 taskReminderHtml +
@@ -6104,6 +6178,7 @@
             '</div>' +
             '<span class="chat-swipe-reply-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg></span>';
 
+        if (hasPoll) _polls.mount(el.querySelector('.chat-poll'), msg.poll);
         if (msg.metadata && msg.metadata.keepExpanded === true) el.dataset.keepExpanded = '1';
         _paintLongMessage(el, msg.deletedAt ? '' : String(msg.content || ''));
 
@@ -8339,6 +8414,12 @@
             case 'chat:note':
                 if (_notes) _notes.onNoteEvent(payload);
                 break;
+            case 'chat:poll-update':
+                if (_polls) _polls.onVotes(payload);
+                break;
+            case 'chat:poll-closed':
+                if (_polls) _polls.onClosed(payload);
+                break;
             case 'chat:channel-archived':
             case 'chat:channel-restored':
                 _onChannelArchiveChange(payload.channelId, type === 'chat:channel-archived');
@@ -8397,12 +8478,9 @@
                 break;
             case 'user:status': {
                 var statusUser = (_chatUsers || []).find(function (u) { return String(u.id) === String(payload.userId); });
-                if (statusUser) { statusUser.chatStatus = payload.status || null; statusUser.chatStatusEmoji = payload.emoji || null; }
-                var plainStatus = _plainStatusText(payload.status);
-                document.querySelectorAll('[data-user-id="' + payload.userId + '"] .chat-peer-status, .chat-peer-status[data-user-id="' + payload.userId + '"]').forEach(function(el) {
-                    el.textContent = plainStatus;
-                });
-                if (String(payload.userId) === String(_currentUserId)) _renderMyStatus();
+                if (statusUser) { statusUser.chatStatus = payload.status || null; statusUser.chatStatusEmoji = payload.emoji || null; statusUser.chatStatusUntil = payload.until || null; }
+                _paintUserStatus(payload.userId);
+                _watchStatusExpiry();
                 break;
             }
             case 'chat:important': {
@@ -9098,6 +9176,8 @@
             }
             if (!res.hasMore) {
                 if (cursor) _changesCursor = cursor;
+                // Votes are not among the changed messages.
+                if (_polls) await _polls.refreshShown();
                 return;
             }
             since = null; // edits and deletions came with the first page
@@ -10335,10 +10415,6 @@
         el.focus({ preventScroll: true });
     }
 
-    function _focusInput() {
-        document.getElementById('chatInput')?.focus();
-    }
-
     function _toOpener(id) {
         return function () { _focusOpener(document.getElementById(id)); };
     }
@@ -10422,6 +10498,11 @@
                 _overlayLayer('chatNewChannelOverlay', _toOpener('chatNewChannel')),
                 _overlayLayer('chatDmOverlay', _toOpener('chatNewDm')),
                 _overlayLayer('chatAddMemberOverlay', _toOpener('chatInfoBtn')),
+                {
+                    name: 'chatPollOverlay',
+                    isOpen: function () { return _isElementVisible(_pollOverlay); },
+                    close: function () { _polls.closeForm(); }
+                },
                 {
                     name: 'chatForwardOverlay',
                     isOpen: function () { return _isElementVisible(document.getElementById('chatForwardOverlay')); },

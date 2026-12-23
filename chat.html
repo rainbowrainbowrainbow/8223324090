@@ -22,6 +22,7 @@
     <link rel="stylesheet" href="css/chat-wallpapers.css?v=0.86.37">
     <link rel="stylesheet" href="css/chat-media.css?v=0.86.37">
     <link rel="stylesheet" href="css/chat-notes.css?v=0.86.37">
+    <link rel="stylesheet" href="css/chat-polls.css?v=0.86.37">
     <link rel="stylesheet" href="css/pwa-hints.css?v=0.86.37">
     <link rel="stylesheet" href="css/dark-mode.css?v=0.86.37">
     <link rel="stylesheet" href="css/responsive.css?v=0.86.37">
@@ -98,6 +99,13 @@
                                     <button type="button" class="chat-status-option" role="menuitemradio" aria-checked="false" tabindex="-1" onclick="_setUserStatus('🎨','Готую декорації')">Готую декорації</button>
                                     <button type="button" class="chat-status-option" role="menuitemradio" aria-checked="false" tabindex="-1" onclick="_setUserStatus('📞','На дзвінку')">На дзвінку</button>
                                     <button type="button" class="chat-status-option" role="menuitemradio" aria-checked="false" tabindex="-1" onclick="_setUserStatus('🚫','Не турбувати')">Не турбувати</button>
+                                    <div class="chat-status-for" role="group" aria-label="На який час">
+                                        <span aria-hidden="true">На який час</span>
+                                        <button type="button" class="chat-status-option" role="menuitemradio" aria-checked="true" tabindex="-1" data-status-for="always">Без обмеження</button>
+                                        <button type="button" class="chat-status-option" role="menuitemradio" aria-checked="false" tabindex="-1" data-status-for="30">30 хв</button>
+                                        <button type="button" class="chat-status-option" role="menuitemradio" aria-checked="false" tabindex="-1" data-status-for="60">1 година</button>
+                                        <button type="button" class="chat-status-option" role="menuitemradio" aria-checked="false" tabindex="-1" data-status-for="day">До кінця дня</button>
+                                    </div>
                                     <button type="button" class="chat-status-option chat-status-option--clear" role="menuitem" tabindex="-1" onclick="_setUserStatus('',null)">Очистити статус</button>
                                 </div>
                             </div>
@@ -246,13 +254,14 @@
                         </div>
                         <div class="chat-input-row">
                             <div class="chat-plus-wrap" id="chatPlusWrap">
-                                <button type="button" class="chat-input-icon-btn chat-plus-btn" id="chatPlusBtn" title="Ще: стікери, GIF, відкласти" aria-label="Ще: стікери, GIF, відкласти" aria-haspopup="menu" aria-expanded="false" aria-controls="chatPlusMenu">
+                                <button type="button" class="chat-input-icon-btn chat-plus-btn" id="chatPlusBtn" title="Ще: стікери, GIF, відкласти, опитування" aria-label="Ще: стікери, GIF, відкласти, опитування" aria-haspopup="menu" aria-expanded="false" aria-controls="chatPlusMenu">
                                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                                 </button>
                                 <div class="chat-plus-menu" id="chatPlusMenu" role="menu" aria-label="Ще для повідомлення" hidden>
                                     <button type="button" role="menuitem" tabindex="-1" class="chat-input-icon-btn" id="chatStickerBtn" title="Стікери" aria-label="Стікери"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" aria-hidden="true"><path d="M4 5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v9l-6 6H5a1 1 0 0 1-1-1z"/><path d="M20 14h-5a1 1 0 0 0-1 1v5"/><circle cx="9.5" cy="9" r="1.1" fill="currentColor" stroke="none"/><circle cx="14.5" cy="9" r="1.1" fill="currentColor" stroke="none"/><path d="M9 12.5c1.2 1.3 3 1.5 4.3.6"/></svg><span class="chat-plus-label">Стікери</span></button>
                                     <button type="button" role="menuitem" tabindex="-1" class="chat-input-icon-btn chat-input-gif-btn" id="chatGifBtn" title="GIF-анімація" aria-label="GIF-анімація"><span class="chat-gif-label" aria-hidden="true">GIF</span><span class="chat-plus-label">GIF-анімація</span></button>
                                     <button type="button" role="menuitem" tabindex="-1" class="chat-schedule-btn" id="chatScheduleBtn" title="Відкласти відправку"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg><span class="chat-plus-label">Відкласти відправку</span></button>
+                                    <button type="button" role="menuitem" tabindex="-1" class="chat-input-icon-btn" id="chatPollBtn" title="Опитування" aria-label="Опитування"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" aria-hidden="true"><path d="M5 20V10h3v10zM10.5 20V4h3v16zM16 20v-7h3v7z"/></svg><span class="chat-plus-label">Опитування</span></button>
                                 </div>
                             </div>
                             <button type="button" class="chat-input-icon-btn" id="chatFileBtn" title="Прикріпити файл" aria-label="Прикріпити файл">
@@ -440,6 +449,40 @@
             </div>
         </div>
 
+        <!-- New poll -->
+        <div class="chat-modal-overlay" id="chatPollOverlay" style="display:none">
+            <form class="chat-modal chat-modal--members" role="dialog" aria-modal="true" aria-labelledby="chatPollTitle" novalidate>
+                <h3 class="chat-modal-title" id="chatPollTitle">Опитування</h3>
+                <div class="chat-modal-field">
+                    <label for="chatPollQuestion">Питання</label>
+                    <input type="text" id="chatPollQuestion" name="question" maxlength="500" autocomplete="off">
+                </div>
+                <div class="chat-modal-field" role="group" aria-label="Варіанти відповіді">
+                    <div class="chat-poll-form-options" data-poll-form-options></div>
+                    <button type="button" class="chat-poll-add" data-poll-form-add>Додати варіант</button>
+                </div>
+                <div class="chat-modal-field">
+                    <label for="chatPollDeadline">Голосувати можна</label>
+                    <select id="chatPollDeadline" name="deadline">
+                        <option value="">без обмеження</option>
+                        <option value="60">1 годину</option>
+                        <option value="180">3 години</option>
+                        <option value="1440">1 день</option>
+                        <option value="4320">3 дні</option>
+                        <option value="10080">тиждень</option>
+                    </select>
+                </div>
+                <div class="chat-modal-field">
+                    <label class="chat-poll-anonymous"><input type="checkbox" name="anonymous"> Анонімне: ніхто не бачить, хто що обрав</label>
+                </div>
+                <p class="chat-poll-form-error" data-poll-form-error role="alert"></p>
+                <div class="chat-modal-actions">
+                    <button type="button" class="chat-modal-btn chat-modal-btn-cancel" data-poll-form-cancel>Скасувати</button>
+                    <button type="submit" class="chat-modal-btn chat-modal-btn-primary">Створити</button>
+                </div>
+            </form>
+        </div>
+
         <!-- Add member to channel modal -->
         <div class="chat-modal-overlay" id="chatAddMemberOverlay" style="display:none">
             <div class="chat-modal chat-modal--members">
@@ -497,6 +540,7 @@
     <script src="js/chat-lightbox.js?v=0.86.37" defer></script>
     <script src="js/chat-notes.js?v=0.86.37" defer></script>
     <script src="js/chat-archive.js?v=0.86.37" defer></script>
+    <script src="js/chat-polls.js?v=0.86.37" defer></script>
     <script src="js/chat-page.js?v=0.86.37" defer></script>
     <script src="js/ui.js?v=0.86.37"></script>
     <script src="js/alerts.js?v=0.86.37"></script>

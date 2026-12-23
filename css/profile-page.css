@@ -994,43 +994,6 @@
     color: var(--primary);
 }
 
-.profile-task-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    min-width: 0;
-    padding: 11px 12px;
-    border-radius: 12px;
-    background: var(--gray-50);
-    border: 1px solid transparent;
-}
-
-.profile-task-row.is-overdue {
-    border-color: rgba(239, 68, 68, 0.22);
-    background: rgba(239, 68, 68, 0.05);
-}
-
-.profile-task-row div {
-    min-width: 0;
-}
-
-.profile-task-row b {
-    display: block;
-    color: var(--gray-900);
-    font-size: 13px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.profile-task-row span,
-.profile-task-row small {
-    color: var(--gray-500);
-    font-size: 11px;
-    font-weight: 700;
-}
-
 .profile-empty-professional {
     padding: 18px;
     border-radius: 12px;
@@ -1435,7 +1398,6 @@ body.dark-mode .profile-identity-copy h1,
 body.dark-mode .profile-work-panel h2,
 body.dark-mode .profile-panel-head h2,
 body.dark-mode .profile-material-card b,
-body.dark-mode .profile-task-row b,
 body.dark-mode .cabinet-section-head h3,
 body.dark-mode .cabinet-task-title {
     color: var(--profile-dark-text);
@@ -1448,8 +1410,6 @@ body.dark-mode .cabinet-kicker {
 
 body.dark-mode .profile-material-card small,
 body.dark-mode .profile-material-card em,
-body.dark-mode .profile-task-row span,
-body.dark-mode .profile-task-row small,
 body.dark-mode .profile-security-metric span,
 body.dark-mode .profile-security-metric small,
 body.dark-mode .profile-security-card-head span,
@@ -1506,7 +1466,6 @@ body.dark-mode .profile-working-role-close {
 }
 
 body.dark-mode .profile-profession-check-item,
-body.dark-mode .profile-task-row,
 body.dark-mode .profile-security-metric,
 body.dark-mode .profile-security-card,
 body.dark-mode .profile-empty-professional,
@@ -1517,7 +1476,6 @@ body.dark-mode .cabinet-task-card {
     border-color: var(--profile-dark-border);
 }
 
-body.dark-mode .profile-task-row.is-overdue,
 body.dark-mode .profile-security-metric.danger {
     background: rgba(127, 29, 29, 0.34);
     border-color: rgba(248, 113, 113, 0.34);
@@ -2075,6 +2033,9 @@ html:has(.park-my-day.is-completing-task)::view-transition-new(*) {
 .profile-avatar-wrap {
     position: relative;
     display: inline-flex;
+    /* modals.css still sizes the old 56px ring wrapper; the badge must sit on the real avatar. */
+    width: auto;
+    height: auto;
     flex-shrink: 0;
 }
 

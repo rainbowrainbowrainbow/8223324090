@@ -260,7 +260,7 @@ body.dark-mode.profile-workspace-page:has(.park-my-day) {
     background: var(--park-card-surface);
     color: var(--park-ink);
 }
-/* Dark profile rows paint every border grey (profile-page.css, body.dark-mode .profile-task-row):
+/* Dark profile rows paint every border grey (profile-page.css, body.dark-mode .cabinet-task-card):
    the card keeps its own outline and priority rail. */
 .park-my-day .cabinet-task-card.park-task-card {
     border-color: var(--park-card-line);
@@ -835,7 +835,7 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
 }
 .profile-settings-shell .profile-avatar-upload-actions button { min-inline-size: 0; }
 @media (min-width: 64rem) {
-    .profile-settings-shell { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+    .profile-settings-shell { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 }
 .telegram-crm-info { overflow-wrap: anywhere; }
 .telegram-crm-connection-status { width: fit-content; padding: .3rem .55rem; border: 1px solid var(--gray-400); border-radius: .4rem; font-weight: 650; }
@@ -1278,17 +1278,15 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
 
 /* MD-01 / MD-02: counters that jump to each block while the board is one column. */
 .park-my-day-jump {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
     gap: .4rem;
     margin-block-end: .75rem;
-    padding-block-end: .15rem;
-    overflow-x: auto;
-    scrollbar-width: thin;
 }
 .park-my-day-jump button {
-    flex: none;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: .35rem;
     min-block-size: 44px;
     padding: .35rem .75rem;

@@ -26,9 +26,11 @@ let profileMaterialsState = {
 let myCabinetData = null;
 let myCabinetLoadError = '';
 let myCabinetLoadState = 'idle';
+let cabinetProjectionLatest = null;
 let profileControlTasks = null;
 let profileControlView = 'control';
 let profileControlTotal = null;
+let profileControlCountFailedScope = null;
 let profileControlSeenPending = false;
 let myTasksSegment = 'all';
 let cabinetProjectionRequestSequence = 0;
@@ -112,15 +114,6 @@ function applyCabinetTaskSoundPreferences(preferences = {}) {
     cabinetTaskSoundSettings = normalizeCabinetTaskSoundSettings(preferences);
     window.SoundEngine?.configureTask?.(cabinetTaskSoundSettings);
 }
-
-const CABINET_TASK_SEGMENTS = [
-    { id: 'all', label: 'Всі мої', hint: 'Усі активні задачі, де ви виконавець, автор або учасник' },
-    { id: 'personal', label: 'Особисті', hint: 'Ваші задачі в особистому режимі' },
-    { id: 'private', label: 'Приватні', hint: 'Задачі з приватною видимістю тільки для вас' },
-    { id: 'work', label: 'Робочі', hint: 'Командні та операційні задачі' },
-    { id: 'actionable', label: 'Виконати', hint: 'Активні задачі, які можна закривати через дію виконання' },
-    { id: 'idea', label: 'Ідеї', hint: 'Ідеї та записи для подальшого розбору' }
-];
 
 const CABINET_TASK_CATEGORIES = [
     ['admin', 'Адмін'],
@@ -859,13 +852,20 @@ async function loadMyCabinetProjection(options = {}) {
     const timeoutMs = options.timeoutMs || CABINET_PROJECTION_TIMEOUT_MS;
     myCabinetLoadState = myCabinetData ? 'refreshing' : 'loading';
     if (!myCabinetData) myCabinetLoadError = '';
+    // An answer for an outdated scope is dropped, but the caller still needs a result: follow the
+    // newer request, or load again for the business that is open now (it must not end as «0 задач»).
+    const supersededResult = () => {
+        if (requestSequence !== cabinetProjectionRequestSequence) return cabinetProjectionLatest || myCabinetData;
+        return loadMyCabinetProjection(options);
+    };
     const promise = (async () => {
         try {
             const data = await apiGetScopedJson(path, { timeoutMs });
-            if (!isCurrent()) return myCabinetData;
+            if (!isCurrent()) return supersededResult();
             if (data && typeof data === 'object') {
+                showFirstMyDayPage(data, { reminderScope, mutationsAtStart });
                 await loadCompleteMyDayPeriods(data, { timeoutMs, isCurrent });
-                if (!isCurrent()) return myCabinetData;
+                if (!isCurrent()) return supersededResult();
                 data.hrReminderScope = reminderScope;
             }
             const applied = setMyCabinetProjectionData(data, {
@@ -881,7 +881,7 @@ async function loadMyCabinetProjection(options = {}) {
             }
             return applied;
         } catch (error) {
-            if (!isCurrent()) return myCabinetData;
+            if (!isCurrent()) return supersededResult();
             return setMyCabinetProjectionData(null, {
                 keepExistingOnError: options.keepExistingOnError !== false,
                 message: error?.message || options.message
@@ -893,7 +893,21 @@ async function loadMyCabinetProjection(options = {}) {
         }
     })();
     cabinetProjectionInFlightByPath.set(cacheKey, promise);
+    cabinetProjectionLatest = promise;
     return promise;
+}
+
+// First open: long periods arrive page by page. Paint the first page at once from a copy, so the
+// remaining pages are still merged and checked against untouched data; partial counters show «N+».
+function showFirstMyDayPage(data, { reminderScope, mutationsAtStart }) {
+    if (myCabinetData || !MY_DAY_PERIODS.some(bucket => cabinetBucketMeta(bucket, data)?.hasMore)) return;
+    const firstPage = JSON.parse(JSON.stringify(data));
+    firstPage.isFirstPage = true;
+    firstPage.hrReminderScope = reminderScope;
+    setMyCabinetProjectionData(firstPage);
+    reapplyCabinetLocalCompletions(mutationsAtStart);
+    myCabinetLoadState = 'refreshing';
+    if (isOwnProfile) renderCabinetActiveTab();
 }
 
 async function apiPost(path, body) {
@@ -1224,7 +1238,7 @@ async function ensureProfileTabData(tab = activeTab) {
 
 function renderProfileSecondaryTabs() {
     if (!isOwnProfile) return '';
-    const controlCount = profileControlCount();
+    const controlBadge = profileControlBadge();
     const context = window.CrmBusinessContext?.scope?.()?.activeContext;
     const controlUrl = '/profile?tab=control' + (context ? '&businessContext=' + encodeURIComponent(context) : '');
     const tabs = [
@@ -1235,7 +1249,7 @@ function renderProfileSecondaryTabs() {
         <nav class="profile-secondary-work-menu profile-park-nav" aria-label="Розділи профілю">
             <div class="profile-secondary-tabs">
                 ${tabs.map(([id, label]) => id === 'control'
-                    ? `<a class="profile-primary-tab${activeTab === id ? ' active' : ''}" data-profile-tab="control" data-profile-control-link href="${escapeHtml(controlUrl)}"${activeTab === id ? ' aria-current="page"' : ''}>На контролі <span data-profile-control-count${controlCount == null ? ' hidden' : ''}>${escapeHtml(controlCount ?? '')}</span></a>`
+                    ? `<a class="profile-primary-tab${activeTab === id ? ' active' : ''}" data-profile-tab="control" data-profile-control-link href="${escapeHtml(controlUrl)}"${activeTab === id ? ' aria-current="page"' : ''}>На контролі <span data-profile-control-count${controlBadge ? '' : ' hidden'} title="${escapeHtml(controlBadge?.title || '')}">${escapeHtml(controlBadge?.text || '')}</span></a>`
                     : renderProfilePrimaryTab(id, label)).join('')}
             </div>
         </nav>`;
@@ -1769,7 +1783,7 @@ function renderProfileAvatarPanel(avatar, currentColor) {
                                 ${PROFILE_AVATAR_COLORS.map((color, index) => `<button type="button" class="${color.toLowerCase() === currentColor.toLowerCase() ? 'active' : ''}" style="background:${color}" data-color="${color}" title="${PROFILE_AVATAR_COLOR_NAMES[index] || color}" aria-label="Колір: ${(PROFILE_AVATAR_COLOR_NAMES[index] || color).toLowerCase()}" aria-pressed="${color.toLowerCase() === currentColor.toLowerCase()}" onclick="selectProfileAvatarColor('${color}')"></button>`).join('')}
                             </div>
                             <div class="profile-avatar-action-row">
-                                <button type="button" class="profile-settings-primary" onclick="saveProfileAvatar('initials')">Зберегти літеру</button>
+                                <button type="button" class="profile-settings-primary" onclick="saveProfileAvatar('initials', this)">Зберегти літеру</button>
                             </div>
                         </div>
                         <div class="profile-avatar-upload-card">
@@ -1954,6 +1968,8 @@ function sessionDeviceLabel(session) {
     if (/iPhone|iPad|Android/i.test(device)) return 'Мобільний браузер';
     if (/Windows/i.test(device)) return 'Windows браузер';
     if (/Mac OS|Macintosh/i.test(device)) return 'Mac браузер';
+    if (/Linux|X11/i.test(device)) return 'Linux браузер';
+    if (/^(?:node|undici|axios|curl|python|okhttp|PostmanRuntime)\b/i.test(device)) return 'Програмний вхід';
     return device.slice(0, 80);
 }
 
@@ -2338,36 +2354,27 @@ async function uploadProfileAvatarFile() {
     }
 }
 
-async function saveProfileAvatar(type) {
+async function saveProfileAvatar(type, button = null) {
+    if (button?.disabled) return;
     const payload = {
         avatarType: type,
         avatarEmoji: '',
         avatarColor: document.getElementById('profileAvatarColor')?.value || '#f59e0b',
         avatarUrl: type === 'image' ? String(profileAvatarPhotoUrl(profileData) || '').trim() : ''
     };
-    const result = await apiPatch('/auth/profile/avatar', payload);
-    applyProfileAvatarResult(result);
-}
-
-function renderProfileTaskRow(task, tag = '') {
-    const dueAt = task.scheduledStartAt || task.scheduled_start_at || task.schedule?.startAt || task.deadline;
-    const due = dueAt ? profileFormatTime(dueAt) : 'Без дедлайну';
-    const priority = normalizeCabinetPriority(task.priority || task.taskPriority || task.priority_level);
-    const priorityLabel = cabinetTaskPriorityLabel(priority);
-    const classes = [
-        'profile-task-row',
-        task.isOverdue || tag === 'Прострочено' ? 'is-overdue' : '',
-        `priority-${priority}`,
-        priority === 'urgent' ? 'is-urgent' : ''
-    ].filter(Boolean).join(' ');
-    return `
-        <div class="${classes}" data-task-priority="${escapeHtml(priority)}">
-            <div>
-                <b>${escapeHtml(task.title || 'Без назви')}</b>
-                <span>${escapeHtml(tag || task.status || 'todo')} · ${escapeHtml(due)}</span>
-            </div>
-            <small class="profile-task-priority profile-task-priority--${escapeHtml(priority)}">${escapeHtml(priorityLabel)}</small>
-        </div>`;
+    const originalText = button?.textContent;
+    if (button) {
+        button.disabled = true;
+        button.textContent = 'Зберігаємо...';
+    }
+    try {
+        applyProfileAvatarResult(await apiPatch('/auth/profile/avatar', payload));
+    } finally {
+        if (button) {
+            button.disabled = false;
+            button.textContent = originalText;
+        }
+    }
 }
 
 function cabinetList(name) {
@@ -3244,7 +3251,7 @@ function renderCabinetCompletionDetails() {
                 </button></div>`).join('')}` : ''}
             ${historyError ? `<div class="cabinet-completion-error" role="status">${escapeHtml(historyError)}</div>` : ''}
             ${historyLoading ? '<div class="cabinet-completion-loading" role="status">Завантажуємо історію…</div>' : ''}
-            ${showFooter ? `<button type="button" class="cabinet-completion-all" data-cabinet-completion-all="true" ${historyLoading ? 'disabled aria-busy="true"' : ''}>${escapeHtml(historyError ? 'Повторити' : footerLabel)}</button>` : ''}
+            ${showFooter ? `<button type="button" class="cabinet-completion-all" data-cabinet-completion-all="true" ${historyLoading ? 'disabled aria-busy="true"' : ''}>${escapeHtml(historyError ? 'Спробувати знову' : footerLabel)}</button>` : ''}
             ${activeTab !== 'history' && !showFooter ? renderCabinetBucketMore('completedToday') : ''}
         </div>
     </div>`;
@@ -3288,10 +3295,6 @@ function renderCabinetCompletionPulse() {
         </div>
         ${expanded ? `${renderCabinetCompletionTabs()}${renderCabinetCompletionDetails()}` : ''}
     </section>`;
-}
-
-function renderCabinetCompletedTodayDashboard() {
-    return renderCabinetCompletionPulse();
 }
 
 function rerenderCabinetCompletionPulse() {
@@ -3436,50 +3439,6 @@ function cabinetTaskCategory(task = {}) {
 
 function cabinetTaskStatus(task = {}) {
     return normalizedCabinetTaskToken(task.status);
-}
-
-function isCabinetWaitingTask(task = {}) {
-    return cabinetTaskWorkflow(task) === 'waiting'
-        || cabinetTaskKind(task) === 'waiting'
-        || cabinetTaskStatus(task) === 'waiting'
-        || task.waiting === true;
-}
-
-function isCabinetActionableTask(task = {}) {
-    return !isCabinetWaitingTask(task)
-        && !isCabinetIdeaTask(task)
-        && !['done', 'archived', 'cancelled'].includes(cabinetTaskStatus(task));
-}
-
-function isCabinetPrivateTask(task = {}) {
-    return cabinetTaskVisibility(task) === 'private' || cabinetTaskMode(task) === 'private';
-}
-
-function isCabinetIdeaTask(task = {}) {
-    const category = cabinetTaskCategory(task);
-    return cabinetTaskKind(task) === 'idea'
-        || category === 'idea'
-        || category === 'ideas'
-        || category === 'improvement'
-        || task.idea === true;
-}
-
-function cabinetTaskMatchesSegment(task = {}, segment = myTasksSegment) {
-    switch (segment) {
-        case 'personal':
-            return window.TaskModePolicy.isPersonalTask(task);
-        case 'private':
-            return isCabinetPrivateTask(task);
-        case 'work':
-            return !window.TaskModePolicy.isPersonalTask(task);
-        case 'actionable':
-            return isCabinetActionableTask(task);
-        case 'idea':
-            return isCabinetIdeaTask(task);
-        case 'all':
-        default:
-            return true;
-    }
 }
 
 function cabinetCreateDefaultsForSegment(segment = myTasksSegment) {
@@ -4347,43 +4306,6 @@ function renderCabinetTaskPriorityControl(task = {}, taskIdAttr = '', canEdit = 
     return `<select class="cabinet-task-priority-select cabinet-task-priority-select--${escapeHtml(selected)}" data-cabinet-task-priority-select data-task-id="${taskIdAttr}" aria-label="Пріоритет задачі" ${taskIdAttr && canEdit ? '' : 'disabled'}>
         ${CABINET_TASK_PRIORITIES.map(item => `<option value="${item.value}" ${item.value === selected ? 'selected' : ''}>${escapeHtml(item.label)}</option>`).join('')}
     </select>`;
-}
-
-function renderCabinetTaskSoundControls() {
-    const prefs = normalizeCabinetTaskSoundSettings(cabinetTaskSoundSettings);
-    return `
-        <div class="cabinet-task-sound-controls" data-cabinet-task-sound-controls aria-label="Звук задач">
-            <label class="cabinet-task-sound-toggle">
-                <input type="checkbox" data-cabinet-task-sound-toggle ${prefs.enabled ? 'checked' : ''}>
-                <span>Звук задач</span>
-            </label>
-            <label class="cabinet-task-sound-field">
-                <span>Гучність</span>
-                <input type="range" min="0" max="1" step="0.05" value="${prefs.volume}" data-cabinet-task-sound-volume>
-            </label>
-            <label class="cabinet-task-sound-field">
-                <span>Тема</span>
-                <select data-cabinet-task-sound-theme>
-                    ${CABINET_TASK_SOUND_THEMES.map(theme => `<option value="${theme.value}" ${theme.value === prefs.theme ? 'selected' : ''}>${escapeHtml(theme.label)}</option>`).join('')}
-                </select>
-            </label>
-            <button type="button" data-cabinet-task-sound-test>Тест</button>
-        </div>`;
-}
-
-function renderCabinetMyDaySoundSettingsAction() {
-    return `<button type="button"
-        class="cabinet-day-action cabinet-day-action--settings"
-        data-cabinet-my-day-sound-settings
-        aria-haspopup="dialog"
-        aria-label="Налаштувати звук задач"
-        title="Налаштувати звук задач">Звук</button>`;
-}
-
-function openCabinetMyDaySoundSettings(button) {
-    const content = `<div class="cabinet-sound-settings-menu">${renderCabinetTaskSoundControls()}</div>`;
-    const root = window.TaskUI?.openActionMenu?.(button, content, { title: 'Звук задач' });
-    if (root) bindCabinetTaskSoundControls(root);
 }
 
 function cabinetControlMeta(task = {}) {
@@ -5637,14 +5559,16 @@ function cabinetActiveMyDaySourceTasks() {
 
 function renderCabinetLoadNotice() {
     const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
-    if (!offline && myCabinetLoadState === 'loading' && !myCabinetData) {
+    if (!offline && !myCabinetData && !myCabinetLoadError) {
         return `<div class="cabinet-load-notice is-loading">
             <span>Завантажую Мій день…</span>
         </div>`;
     }
     if (!offline && myCabinetLoadState === 'refreshing' && myCabinetData) {
         return `<div class="cabinet-load-notice is-loading is-refreshing">
-            <span>Оновлюю задачі, поточні дані залишаються на екрані.</span>
+            <span>${myCabinetData.isFirstPage
+        ? 'Показую перші задачі, решта ще завантажується.'
+        : 'Оновлюю задачі, поточні дані залишаються на екрані.'}</span>
         </div>`;
     }
     if (!myCabinetLoadError && !offline) return '';
@@ -5652,7 +5576,7 @@ function renderCabinetLoadNotice() {
     return `
         <div class="cabinet-load-notice">
             <span>${escapeHtml(message)}</span>
-            <button type="button" data-cabinet-refresh>Повторити</button>
+            <button type="button" data-cabinet-refresh>Спробувати знову</button>
         </div>`;
 }
 
@@ -5720,22 +5644,41 @@ function profileControlCount() {
 async function loadProfileControlCount() {
     if (!isOwnProfile || profileControlCount() != null) return;
     const scope = cabinetHrReminderScope();
-    try {
-        const payload = await apiGetScopedJson('/tasks/my-cabinet?bucket=control&offset=0&limit=1');
-        const total = payload?.meta?.bucketPage?.total;
-        if (Number.isInteger(total) && scope === cabinetHrReminderScope() && profileControlCount() == null) {
+    const isCurrent = () => scope === cabinetHrReminderScope() && profileControlCount() == null;
+    for (let attempt = 0; attempt < 2 && isCurrent(); attempt += 1) {
+        try {
+            const payload = await apiGetScopedJson('/tasks/my-cabinet?bucket=control&offset=0&limit=1');
+            const total = payload?.meta?.bucketPage?.total;
+            if (!Number.isInteger(total)) throw new Error('Control total is missing');
+            if (!isCurrent()) return;
             profileControlTotal = { scope, value: total };
             syncProfileControlCount();
+            return;
+        } catch (error) {
+            console.warn('Profile control count failed', error);
         }
-    } catch {}
+    }
+    if (!isCurrent()) return;
+    profileControlCountFailedScope = scope;
+    syncProfileControlCount();
+}
+
+// An unknown count is «…», never a missing badge that reads as «nothing to control».
+function profileControlBadge() {
+    const count = profileControlCount();
+    if (count != null) return { text: String(count), title: '' };
+    return profileControlCountFailedScope === cabinetHrReminderScope()
+        ? { text: '…', title: 'Кількість не завантажилась' }
+        : null;
 }
 
 function syncProfileControlCount() {
     const badge = document.querySelector?.('[data-profile-control-count]');
     if (!badge) return;
-    const count = profileControlCount();
-    badge.hidden = count == null;
-    badge.textContent = count ?? '';
+    const state = profileControlBadge();
+    badge.hidden = !state;
+    badge.textContent = state?.text || '';
+    badge.title = state?.title || '';
 }
 
 // PRF-03: automatic task titles carry ISO dates (2026-12-01 – 2026-12-15); show them as dd.mm.
@@ -5766,7 +5709,7 @@ function renderProfileControlList(view) {
         ${!state || (state.loading && !tasks.length) ? '<p>Завантажуємо задачі…</p>' : ''}
         ${state?.error ? `<p role="alert">${escapeHtml(state.error)}</p>` : ''}
         ${meta && !tasks.length && !state.loading && !state.error ? `<p>${completed ? 'За 30 днів немає завершених задач на контролі.' : 'Зараз немає відкритих задач на контролі.'}</p>` : ''}
-        ${state?.error || meta?.nextCursor ? `<button type="button" class="cabinet-bucket-more" data-profile-control-offset="${state.error ? state.offset : Number(meta.nextCursor.offset)}"${state.loading ? ' disabled' : ''}>${state.error ? 'Повторити' : `Показати ще${remaining ? ` (${remaining})` : ''}`}</button>` : ''}`;
+        ${state?.error || meta?.nextCursor ? `<button type="button" class="cabinet-bucket-more" data-profile-control-offset="${state.error ? state.offset : Number(meta.nextCursor.offset)}"${state.loading ? ' disabled' : ''}>${state.error ? 'Спробувати знову' : `Показати ще${remaining ? ` (${remaining})` : ''}`}</button>` : ''}`;
 }
 
 function renderProfileControlTasks() {
@@ -5988,6 +5931,8 @@ function renderParkMyDayWorkspace() {
             : visible;
     };
     const totalFor = bucket => cabinetBucketMeta(bucket)?.total ?? listFor(bucket).length;
+    const countFor = (bucket, count) => formatCabinetExactCount(count)
+        + (myCabinetData?.isFirstPage && MY_DAY_PERIODS.includes(bucket) && cabinetBucketMeta(bucket)?.hasMore ? '+' : '');
     const group = (bucket, title, empty) => {
         const list = listFor(bucket);
         const metadata = bucket !== 'focusDate' || currentFocusProjection ? cabinetBucketMeta(bucket) : null;
@@ -5996,7 +5941,7 @@ function renderParkMyDayWorkspace() {
         const sectionOptions = {
             className: 'park-period-section',
             cardOptions: { surface: 'myday' },
-            countLabel: formatCabinetExactCount(total),
+            countLabel: countFor(bucket, total),
             footer: !isMainPeriod && metadata ? renderCabinetBucketMore(bucket) : '',
             sectionAttrs: `data-park-task-group="${bucket}" aria-label="${escapeHtml(title)}" tabindex="-1"`
         };
@@ -6010,7 +5955,7 @@ function renderParkMyDayWorkspace() {
         // five the cards are hidden until «Показати всі».
         const hiddenCards = new Set(collapsed ? list.slice(MY_DAY_COLLAPSED_LIMIT) : []);
         const toggle = collapsible ? `<button type="button" class="park-show-all" data-park-show-all="${bucket}" aria-expanded="${collapsed ? 'false' : 'true'}">${
-            collapsed ? `Показати всі · ${formatCabinetExactCount(list.length)}` : `Показати перші ${MY_DAY_COLLAPSED_LIMIT}`}</button>` : '';
+            collapsed ? `Показати всі · ${countFor(bucket, list.length)}` : `Показати перші ${MY_DAY_COLLAPSED_LIMIT}`}</button>` : '';
         const roleGroups = ['executor', 'participant', 'viewer'].map(role => ({
             role, tasks: list.filter(task => window.ProfileMyDay.taskRole(task) === role)
         })).filter(item => item.tasks.length);
@@ -6026,8 +5971,8 @@ function renderParkMyDayWorkspace() {
     let content;
     let jumpNav = '';
     let businessNote = '';
-    if (myCabinetLoadState === 'loading' && !myCabinetData) content = renderCabinetLoadingSkeleton();
-    else if (!myCabinetData && myCabinetLoadError) content = '';
+    // Without data there is nothing to count: an error (the notice explains it) or still loading.
+    if (!myCabinetData) content = myCabinetLoadError ? '' : renderCabinetLoadingSkeleton();
     else {
         const linkedPeriod = myDayLinkedDate && myDayLinkedDate !== today
             ? (myDayLinkedDate < today ? 'overdue' : 'future') : null;
@@ -6046,7 +5991,7 @@ function renderParkMyDayWorkspace() {
         const jumps = [['today', 'Сьогодні'], ['overdue', 'Прострочені'], ['future', 'Майбутні'], ['completed', 'Виконано сьогодні']];
         // On one-column screens the board is long: a row of counters jumps to each block (MD-01, MD-02).
         jumpNav = `<nav class="park-my-day-jump" aria-label="Перейти до блоку задач">${jumps.map(([key, label]) =>
-            `<button type="button" data-park-jump="${key}">${label} <b>${formatCabinetExactCount(jumpCount(key))}</b></button>`).join('')}</nav>`;
+            `<button type="button" data-park-jump="${key}">${label} <b>${countFor(key === linkedPeriod ? 'focusDate' : key, jumpCount(key))}</b></button>`).join('')}</nav>`;
         businessNote = renderMyDayOtherBusinessNotice(['today', 'overdue', 'future', 'noDate'].every(key => !totalFor(key)));
         content = periods.map(([key, sections]) => `<div class="park-period-column" data-park-period="${key}">${
             key === linkedPeriod ? group('focusDate', `Задачі на ${profileEmployeeDateText(myDayLinkedDate)}`, 'На цю дату немає активних задач.') : sections
@@ -6275,15 +6220,6 @@ function syncMyDayTaskDialog(opener = null, { initialize = false } = {}) {
     });
 }
 
-function setMyTasksSegment(segment) {
-    myTasksSegment = CABINET_TASK_SEGMENTS.some(item => item.id === segment) ? segment : 'all';
-    const tabContent = document.getElementById('tabContent');
-    if (tabContent) {
-        tabContent.innerHTML = renderTabContent();
-        attachProfileListeners();
-    }
-}
-
 function normalizeCabinetTaskId(value) {
     const id = Number.parseInt(value, 10);
     return Number.isInteger(id) && id > 0 ? id : null;
@@ -6301,16 +6237,6 @@ function normalizeCabinetRestoreStatus(value) {
 }
 
 function closeCabinetSnoozeMenus(exceptWrap = null) {
-    document.querySelectorAll('.cabinet-task-actions.is-snooze-open').forEach(actions => {
-        if (exceptWrap && actions.contains(exceptWrap)) return;
-        actions.classList.remove('is-snooze-open');
-        actions.querySelectorAll('[data-cabinet-task-action="snooze-menu"]').forEach(btn => {
-            btn.setAttribute('aria-expanded', 'false');
-        });
-        actions.querySelectorAll('.cabinet-snooze-menu').forEach(menu => {
-            menu.hidden = true;
-        });
-    });
     document.querySelectorAll('.cabinet-reschedule-wrap.is-open').forEach(wrap => {
         if (exceptWrap && wrap === exceptWrap) return;
         wrap.classList.remove('is-open');
@@ -6321,18 +6247,6 @@ function closeCabinetSnoozeMenus(exceptWrap = null) {
             menu.hidden = true;
         });
     });
-}
-
-function toggleCabinetSnoozeMenu(button) {
-    const actions = button.closest('.cabinet-task-actions');
-    const wrap = button.closest('.cabinet-snooze-wrap');
-    const menu = wrap?.querySelector('.cabinet-snooze-menu');
-    if (!actions || !menu) return;
-    const willOpen = menu.hidden;
-    closeCabinetSnoozeMenus(wrap);
-    actions.classList.toggle('is-snooze-open', willOpen);
-    menu.hidden = !willOpen;
-    button.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
 }
 
 function toggleCabinetRescheduleMenu(button) {
@@ -6518,22 +6432,6 @@ function playCabinetTaskCompletionFeedback() {
     } catch {}
 }
 
-async function saveCabinetTaskSoundPreferences(patch = {}) {
-    cabinetTaskSoundSettings = normalizeCabinetTaskSoundSettings({ ...cabinetTaskSoundSettings, ...patch });
-    window.SoundEngine?.configureTask?.(cabinetTaskSoundSettings);
-    const result = await apiPatch('/tasks/preferences', {
-        task_sound_enabled: cabinetTaskSoundSettings.enabled,
-        task_sound_volume: cabinetTaskSoundSettings.volume,
-        task_sound_theme: cabinetTaskSoundSettings.theme
-    });
-    if (result?.preferences) {
-        applyCabinetTaskSoundPreferences(result.preferences);
-        rerenderCabinetTaskTabs();
-    } else if (result && result.success === false && typeof showNotification === 'function') {
-        showNotification(result.error || 'Не вдалося зберегти звук задач', 'error');
-    }
-}
-
 async function patchCabinetTaskPriority(taskId, priority) {
     const result = await apiPatch(`/tasks/${taskId}/priority`, {
         priority,
@@ -6639,10 +6537,6 @@ async function handleCabinetTaskActionClick(event) {
         return;
     }
 
-    if (action === 'snooze-menu') {
-        toggleCabinetSnoozeMenu(button);
-        return;
-    }
 
     if (action === 'reschedule-overdue-menu') {
         toggleCabinetRescheduleMenu(button);
@@ -7077,26 +6971,6 @@ async function executeCabinetMoveTarget(taskId, target, options = {}) {
         await rescheduleCabinetTask(id, 'custom', { sourceSurface: 'profile_my_cabinet' });
         return;
     }
-    if (target === 'waiting') {
-        await updateCabinetTaskFields(id, {
-            workflow_state: 'waiting',
-            task_kind: 'waiting'
-        }, {
-            action: 'task_waiting',
-            message: 'Задачу перенесено в очікування'
-        });
-        return;
-    }
-    if (target === 'private') {
-        await updateCabinetTaskFields(id, {
-            task_mode: 'private',
-            visibility: 'private'
-        }, {
-            action: 'task_visibility',
-            message: 'Задачу зроблено приватною'
-        });
-        return;
-    }
     if (target === 'no_date') {
         await updateCabinetTaskFields(id, {
             date: null,
@@ -7364,40 +7238,6 @@ function setProfileWorkingRole(role) {
     refreshProfileWorkingRoleSurface();
 }
 
-function bindCabinetTaskSoundControls(root = document) {
-    root.querySelectorAll?.('[data-cabinet-task-sound-toggle]').forEach(input => {
-        if (input.dataset.cabinetTaskSoundBound === 'true') return;
-        input.dataset.cabinetTaskSoundBound = 'true';
-        input.addEventListener('change', () => saveCabinetTaskSoundPreferences({ enabled: input.checked }));
-    });
-
-    root.querySelectorAll?.('[data-cabinet-task-sound-volume]').forEach(input => {
-        if (input.dataset.cabinetTaskSoundBound === 'true') return;
-        input.dataset.cabinetTaskSoundBound = 'true';
-        input.addEventListener('input', () => {
-            cabinetTaskSoundSettings = normalizeCabinetTaskSoundSettings({ ...cabinetTaskSoundSettings, volume: input.value });
-            window.SoundEngine?.configureTask?.(cabinetTaskSoundSettings);
-        });
-        input.addEventListener('change', () => saveCabinetTaskSoundPreferences({ volume: input.value }));
-    });
-
-    root.querySelectorAll?.('[data-cabinet-task-sound-theme]').forEach(select => {
-        if (select.dataset.cabinetTaskSoundBound === 'true') return;
-        select.dataset.cabinetTaskSoundBound = 'true';
-        select.addEventListener('change', () => saveCabinetTaskSoundPreferences({ theme: select.value }));
-    });
-
-    root.querySelectorAll?.('[data-cabinet-task-sound-test]').forEach(button => {
-        if (button.dataset.cabinetTaskSoundBound === 'true') return;
-        button.dataset.cabinetTaskSoundBound = 'true';
-        button.addEventListener('click', event => {
-            event.preventDefault();
-            event.stopPropagation();
-            window.SoundEngine?.playTask?.('task-complete');
-        });
-    });
-}
-
 function bindCabinetRefreshButton(root = document) {
     root.querySelectorAll('[data-cabinet-refresh]').forEach(button => {
         if (button.dataset.cabinetRefreshBound === 'true') return;
@@ -7590,16 +7430,7 @@ function attachProfileListeners() {
         });
     });
 
-    bindCabinetTaskSoundControls(document);
 
-    document.querySelectorAll('[data-cabinet-my-day-sound-settings]').forEach(button => {
-        if (button.dataset.cabinetMyDaySoundBound === 'true') return;
-        button.dataset.cabinetMyDaySoundBound = 'true';
-        button.addEventListener('click', event => {
-            event.preventDefault();
-            openCabinetMyDaySoundSettings(button);
-        });
-    });
 
     bindCabinetRefreshButton();
     bindCabinetBucketButtons(document);

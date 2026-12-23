@@ -113,26 +113,6 @@ function monthEndDateKey(dateText) {
     return date.toISOString().slice(0, 10);
 }
 
-test('profile tasker segments match canonical task mode, visibility, workflow and kind fields', () => {
-    const ctx = loadProfileTaskerContext();
-    const tasks = [
-        { id: 1, taskMode: 'work', visibility: 'team', category: 'admin', taskKind: 'action', workflowState: 'todo' },
-        { id: 2, taskMode: 'work', visibility: 'me_only', category: 'admin', taskKind: 'action', workflowState: 'todo' },
-        { id: 3, taskMode: 'private', visibility: 'private', category: 'personal', taskKind: 'action', workflowState: 'todo' },
-        { id: 4, taskMode: 'work', visibility: 'team', category: 'admin', taskKind: 'waiting', workflowState: 'todo' },
-        { id: 5, taskMode: 'work', visibility: 'team', category: 'improvement', taskKind: 'action', workflowState: 'todo' },
-        { id: 6, task_mode: 'work', visibility: 'team', category: 'personal', task_kind: 'action', workflow_state: 'waiting' },
-        { id: 7, task_mode: null, visibility: 'me_only', category: 'personal', task_kind: 'action', workflow_state: 'todo' }
-    ];
-
-    assert.deepEqual(tasks.filter(task => ctx.cabinetTaskMatchesSegment(task, 'all')).map(task => task.id), [1, 2, 3, 4, 5, 6, 7]);
-    assert.deepEqual(tasks.filter(task => ctx.cabinetTaskMatchesSegment(task, 'work')).map(task => task.id), [1, 2, 4, 5, 6]);
-    assert.deepEqual(tasks.filter(task => ctx.cabinetTaskMatchesSegment(task, 'personal')).map(task => task.id), [3, 7]);
-    assert.deepEqual(tasks.filter(task => ctx.cabinetTaskMatchesSegment(task, 'private')).map(task => task.id), [3]);
-    assert.deepEqual(tasks.filter(task => ctx.cabinetTaskMatchesSegment(task, 'actionable')).map(task => task.id), [1, 2, 3, 7]);
-    assert.deepEqual(tasks.filter(task => ctx.cabinetTaskMatchesSegment(task, 'idea')).map(task => task.id), [5]);
-});
-
 test('profile my day orders tasks by recency regardless of historical checklist rows', () => {
     const ctx = loadProfileTaskerContext();
     const tasks = [
@@ -584,7 +564,7 @@ test('profile completion History tab paginates from the projection first page', 
     assert.match(failedState.error, /History API down/);
     html = ctx.renderCabinetCompletionPulse();
     assert.match(html, /History API down/);
-    assert.match(html, /Повторити/);
+    assert.match(html, /Спробувати знову/);
 });
 
 test('park overdue period uses the same actions and card as today', () => {
@@ -662,11 +642,6 @@ test('profile My Day hides sound shortcut after command bar cleanup while preser
     assert.doesNotMatch(html, /cabinet-day-command-bar/);
     assert.doesNotMatch(html, /cabinet-day-action--settings/);
     assert.doesNotMatch(html, /<h3>Звук<\/h3>[\s\S]*data-cabinet-task-sound-controls/);
-    assert.match(profileSource, /function renderCabinetMyDaySoundSettingsAction/);
-    assert.match(profileSource, /function openCabinetMyDaySoundSettings/);
-    assert.match(profileSource, /function bindCabinetTaskSoundControls/);
-    assert.match(profileSource, /bindCabinetTaskSoundControls\(root\)/);
-    assert.match(profileSource, /apiPatch\('\/tasks\/preferences'/);
 });
 
 test('profile My Day completion pulse exposes history as an expanded tab', () => {
@@ -1206,7 +1181,7 @@ test('profile My Day dedupes identical cabinet projection requests without inval
     assert.equal(state.loadState, 'loaded');
 });
 
-test('profile My Day loads all three periods before publishing their counts and keeps the last board on failure', async () => {
+test('profile My Day shows the first page at once, then complete counts, and keeps the last board on failure', async () => {
     const ctx = loadProfileTaskerContext();
     vm.runInContext(`
         myCabinetData = null;
@@ -1259,8 +1234,14 @@ test('profile My Day loads all three periods before publishing their counts and 
         } };
     };
 
+    const painted = [];
+    ctx.renderCabinetActiveTab = () => painted.push(ctx.renderMyDayTab());
     const projection = await ctx.loadMyCabinetProjection();
     assert.ok(projection);
+    assert.equal(painted.length, 1, 'the first page is painted before the rest arrives');
+    assert.match(painted[0], /Today first/);
+    assert.match(painted[0], /Сьогодні<\/h3><span>1\+<\/span>/, 'an incomplete count is marked as incomplete');
+    assert.match(painted[0], /решта ще завантажується/);
     assert.deepEqual(requested.sort(), ['future:0', 'overdue:1', 'overdue:2', 'today:1']);
     const html = ctx.renderMyDayTab();
     assert.match(html, /Сьогодні<\/h3><span>2<\/span>/);
@@ -2752,9 +2733,7 @@ test('task sounds use task scoped preferences and controls, not chat settings', 
     assert.match(soundSource, /playTask: function/);
     assert.match(soundSource, /_taskSoftChime/);
     assert.match(soundSource, /chat_sound_settings/);
-    assert.match(profileSource, /renderCabinetTaskSoundControls/);
     assert.match(profileSource, /playTask\?\.\('task-complete'\)/);
-    assert.match(profileSource, /data-cabinet-task-sound-theme/);
     assert.match(tasksPageSource, /renderTaskSoundControls/);
     assert.match(tasksPageSource, /SoundEngine\?\.playTask\?\.\('task-complete'\)/);
     assert.match(tasksRouteSource, /task_sound_enabled/);

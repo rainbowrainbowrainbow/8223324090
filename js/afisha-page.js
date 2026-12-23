@@ -488,7 +488,7 @@
                     <h3>${esc(material.title)}</h3>
                     ${material.description ? `<p>${esc(material.description)}</p>` : ''}
                     ${material.kind === 'link' && material.url ? `<a href="${esc(material.url)}" target="_blank" rel="noopener">Відкрити посилання</a>` : ''}
-                    ${material.kind === 'file' && material.downloadUrl ? `<a href="${esc(material.downloadUrl)}">Завантажити ${esc(material.originalName || 'файл')}</a>` : ''}
+                    ${material.kind === 'file' && material.downloadUrl ? `<button type="button" class="afisha-material-download" data-material-action="download" data-id="${esc(material.id)}">Завантажити ${esc(material.originalName || 'файл')}</button>` : ''}
                 </div>
                 <button type="button" data-material-action="delete" data-id="${esc(material.id)}">Видалити</button>
             </article>
@@ -625,8 +625,9 @@
         $('afishaCancelEditBtn').classList.remove('hidden');
         syncTypeUi();
         renderAll();
-        $('afishaPageTitle').focus();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        // The form sits at the bottom of the page: bring it into view, not the page top.
+        $('afishaPageTitle').focus({ preventScroll: true });
+        $('afishaPageForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 
     async function deleteEvent(id) {
@@ -704,18 +705,7 @@
         const touchWindow = typeof openTouchDownloadWindow === 'function'
             ? openTouchDownloadWindow('Afisha CSV')
             : null;
-        if (typeof finishBlobDownload === 'function') {
-            finishBlobDownload(blob, filename, { touchWindow, successMessage: 'CSV підготовлено' });
-        } else {
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = filename;
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-            URL.revokeObjectURL(url);
-        }
+        saveBlob(blob, filename, touchWindow, 'CSV підготовлено');
     }
 
     async function submitTemplate(event) {
@@ -818,11 +808,47 @@
         }
     }
 
+    function saveBlob(blob, filename, touchWindow, successMessage) {
+        if (typeof finishBlobDownload === 'function') {
+            finishBlobDownload(blob, filename, { touchWindow, successMessage });
+            return;
+        }
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+    }
+
+    // The download route requires the auth header, which a plain link cannot send.
+    async function downloadMaterial(materialId) {
+        const material = selectedMaterials().find(entry => String(entry.id) === String(materialId));
+        if (!material?.downloadUrl) return;
+        const touchWindow = typeof openTouchDownloadWindow === 'function'
+            ? openTouchDownloadWindow('Матеріал афіші')
+            : null;
+        try {
+            const response = await apiFetchWithAuthRetry(material.downloadUrl, { headers: getHeaders(false) });
+            if (!response?.ok) {
+                const data = await response?.json().catch(() => ({}));
+                throw new Error(data?.error || `HTTP ${response?.status}`);
+            }
+            saveBlob(await response.blob(), material.originalName || material.title || 'file', touchWindow, 'Файл підготовлено');
+        } catch (err) {
+            touchWindow?.close?.();
+            notify(`Не вдалося завантажити файл: ${err.message}`, 'error');
+        }
+    }
+
     async function handleMaterialClick(event) {
         const button = event.target.closest('[data-material-action]');
         if (!button) return;
         const item = selectedItem();
         if (!item) return;
+        if (button.dataset.materialAction === 'download') return downloadMaterial(button.dataset.id);
         if (button.dataset.materialAction !== 'delete') return;
         if (!(await confirmAfishaAction('Видалити матеріал з папки події?'))) return;
         try {

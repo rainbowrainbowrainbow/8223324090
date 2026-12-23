@@ -366,12 +366,24 @@
     margin-bottom: 14px;
 }
 
-.afisha-material-item a {
+.afisha-material-item a,
+.afisha-material-item .afisha-material-download {
     display: inline-flex;
     margin-top: 4px;
     color: #0f766e;
     font-weight: 900;
     text-decoration: none;
+}
+
+.afisha-material-item .afisha-material-download {
+    align-items: center;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    font-weight: 900;
+    text-align: left;
 }
 
 .afisha-tools-grid {
@@ -465,7 +477,9 @@ body.dark-mode .afisha-event-facts span {
     color: #e5e7eb;
 }
 
-body.dark-mode .afisha-material-item a {
+body.dark-mode .afisha-material-item a,
+body.dark-mode .afisha-material-item .afisha-material-download {
+    background: transparent;
     color: #5eead4;
 }
 

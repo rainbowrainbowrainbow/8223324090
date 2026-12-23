@@ -662,6 +662,13 @@ async function testBreakpointEdges(page) {
   assert.ok(chatAbove.actual >= 760, `chat above breakpoint measured ${chatAbove.actual}`);
   assert.equal(await page.locator('#omniChatMore > summary').isVisible(), false);
   assert.ok(await page.locator('#omniCloseConv').isVisible());
+  const headerActions = await page.locator('.omni-chat-header').evaluate(header => ({
+    right: header.getBoundingClientRect().right,
+    actionsRight: Math.max(...Array.from(header.querySelectorAll('select, button')).map(node => node.getBoundingClientRect().right)),
+    selects: ['omniConversationStatus', 'omniAssignee'].map(id => document.getElementById(id).getBoundingClientRect().width)
+  }));
+  assert.ok(headerActions.selects.every(width => width >= 100) && headerActions.actionsRight <= headerActions.right,
+    `status and assignee fields are unreadable in the wide chat header: ${JSON.stringify(headerActions)}`);
   return { workspaceBelow, workspaceAbove, chatBelow, chatAbove };
 }
 

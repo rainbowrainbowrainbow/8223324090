@@ -287,7 +287,7 @@ html:not(.dark-mode) body:not(.dark-mode) .omni-container .omni-telephony-worksp
     .omni-chat-more { display: contents; }
     .omni-chat-more > summary { display: none; }
     .omni-chat-more-menu, .omni-chat-more:not([open]) > .omni-chat-more-menu { position: static; display: flex; padding: 0; width: auto; border: 0; background: transparent; box-shadow: none; gap: 8px; }
-    .omni-chat-more-menu select { width: 0; min-width: 0; max-width: 220px; flex: 1 1 0; }
+    .omni-chat-more-menu select { width: auto; min-width: 110px; max-width: 220px; flex: 0 1 auto; }
     .omni-chat-more-menu button { width: auto; white-space: nowrap; }
 }
 @container conversation (max-width: 759px) {

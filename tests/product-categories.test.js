@@ -193,3 +193,44 @@ test('a tech card with the same warehouse item twice is refused with row numbers
     assert.equal(log.some(sql => /DELETE FROM product_stock_requirements|INSERT INTO product_stock/.test(sql)), false);
     assert.ok(log.includes('ROLLBACK'));
 });
+
+const PRODUCT_BODY = { code: 'X1', timelineCode: 'X1', label: 'Тест', name: 'Тест', category: 'animation', domain: 'program', duration: 60, price: 100, hosts: 1 };
+async function saveProduct(method, body) {
+    const stored = { id: 'x1', ...PRODUCT_BODY, business_context: CONTEXT, timeline_code: 'X1', is_custom: true, is_active: false };
+    let written;
+    pool.connect = async () => ({
+        release() {},
+        async query(sql, params) {
+            if (/^\s*(INSERT INTO|UPDATE) products\b/.test(sql)) {
+                const columns = sql.startsWith('INSERT') || /^\s*INSERT/.test(sql)
+                    ? sql.match(/\(([^)]+)\)/)[1].split(',').map((name, index) => [name.trim(), params[index]])
+                    : [...sql.matchAll(/(\w+)\s*=\s*\$(\d+)/g)].map(match => [match[1], params[match[2] - 1]]);
+                written = Object.fromEntries(columns);
+                return { rowCount: 1, rows: [stored] };
+            }
+            // The stored row answers reads by id; duplicate and conflict lookups find nothing.
+            const isLookupById = /FROM products/.test(sql) && params?.[0] === 'x1' && !/id\s*(<>|!=)/.test(sql);
+            return isLookupById || (method === 'post' && /WHERE p?\.?id = \$1/.test(sql)) ? { rowCount: 1, rows: [stored] } : { rowCount: 0, rows: [] };
+        }
+    });
+    const address = method === 'post' ? '/' : '/:id';
+    const reply = await send(route(method, address).at(-1), { params: { id: 'x1' }, body });
+    return { reply, written };
+}
+
+test('a product created as inactive is stored as inactive', async () => {
+    const off = await saveProduct('post', { ...PRODUCT_BODY, isActive: false });
+    assert.equal(off.reply.status, 201, JSON.stringify(off.reply.body));
+    assert.equal(off.written.is_active, false);
+    assert.equal((await saveProduct('post', PRODUCT_BODY)).written.is_active, true);
+});
+
+test('an edit without the custom and active flags keeps the stored ones', async () => {
+    const kept = await saveProduct('put', PRODUCT_BODY);
+    assert.equal(kept.reply.status, 200, JSON.stringify(kept.reply.body));
+    assert.equal(kept.written.is_custom, true);
+    assert.equal(kept.written.is_active, false);
+    const sent = await saveProduct('put', { ...PRODUCT_BODY, isCustom: false, isActive: true });
+    assert.equal(sent.written.is_custom, false);
+    assert.equal(sent.written.is_active, true);
+});

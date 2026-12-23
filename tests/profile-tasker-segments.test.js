@@ -2045,7 +2045,7 @@ test('profile overdue to today move persists through reschedule endpoint with to
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url, '/tasks/77/reschedule');
     assert.equal(calls[0].payload.sourceSurface, 'profile_my_cabinet_overdue_to_today_drop');
-    assert.match(calls[0].payload.deadline, /^20\d{2}-\d{2}-\d{2}T18:00:00$/);
+    assert.match(calls[0].payload.deadline, /^20\d{2}-\d{2}-\d{2}T18:00:00\+0[23]:00$/);
 });
 
 test('profile overdue to today move resolves the task due value before guarding reschedule', async () => {
@@ -2123,7 +2123,7 @@ test('profile typed planned task move persists through the same to-today resched
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url, '/tasks/88/reschedule');
     assert.equal(calls[0].payload.sourceSurface, 'profile_my_cabinet_move_to_today_drop');
-    assert.match(calls[0].payload.deadline, /^20\d{2}-\d{2}-\d{2}T18:00:00$/);
+    assert.match(calls[0].payload.deadline, /^20\d{2}-\d{2}-\d{2}T18:00:00\+0[23]:00$/);
 });
 
 test('task reschedule keeps scheduled tasks in the same today projection contract', () => {

@@ -195,7 +195,8 @@ async function runDevice(chromium, fixture, device, photo) {
         }
         await page.evaluate(() => window.scrollTo(0, 400));
         await camera.tap();
-        await page.waitForFunction(() => window.scrollY < 40);
+        // The avatar panel itself must reach the top; scrollY is also below 40 before the smooth scroll starts.
+        await page.waitForFunction(() => Math.abs(document.getElementById('profileAvatarSettings').getBoundingClientRect().top) < 40);
 
         // MOB-06: a large landscape photo named like an iOS HEIC, with a mismatching MIME type.
         await page.locator('#profileAvatarFile').setInputFiles({ name: 'IMG_1234.HEIC', mimeType: 'image/jpeg', buffer: photo });

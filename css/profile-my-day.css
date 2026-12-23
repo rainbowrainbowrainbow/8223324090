@@ -93,7 +93,6 @@ body.profile-workspace-page.shell-ready[data-page-group="system"] #main-content 
 .park-my-day .park-composer-options .cabinet-task-composer-main-advanced {
     grid-template-columns: repeat(3, minmax(0, 1fr));
 }
-.park-composer-options .cabinet-task-report-toggle { grid-column: 1 / -1; }
 .park-my-day .park-task-mode { min-inline-size: 0; }
 .park-my-day-views button,
 .park-task-secondary,
@@ -113,11 +112,7 @@ body.profile-workspace-page.shell-ready[data-page-group="system"] #main-content 
 
 .park-my-day .park-task-card {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: .15rem .75rem;
     align-items: center;
-    padding: .65rem .8rem;
-    border-radius: .75rem;
 }
 .park-my-day .park-task-title {
     grid-column: 1;
@@ -127,7 +122,6 @@ body.profile-workspace-page.shell-ready[data-page-group="system"] #main-content 
     border: 0;
     color: inherit;
     font: inherit;
-    font-weight: 650;
     padding: 0;
     cursor: pointer;
 }
@@ -450,7 +444,6 @@ body.dark-mode.profile-workspace-page:has(.park-my-day) {
     }
 }
 @media (max-width: 48rem) {
-    .profile-control-tasks li { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 23rem) {
     .profile-park-nav .profile-secondary-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }

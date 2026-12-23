@@ -83,37 +83,7 @@
     color: white;
 }
 
-.profile-info .profile-title {
-    font-size: 14px;
-    opacity: 0.85;
-    margin-bottom: 12px;
-}
-
-.profile-stat {
-    text-align: center;
-}
-
-.profile-stat-value {
-    font-size: 22px;
-    font-weight: 800;
-    display: block;
-}
-
-.profile-stat-label {
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    opacity: 0.7;
-}
-
 /* --- XP Progress Bar --- */
-
-.xp-bar {
-    height: 8px;
-    background: rgba(255,255,255,0.2);
-    border-radius: 4px;
-    overflow: hidden;
-}
 
 /* --- Profile navigation system --- */
 
@@ -153,20 +123,6 @@
 
 
 /* --- Section Containers --- */
-.profile-section {
-    display: none;
-}
-
-.profile-section.active {
-    display: block;
-}
-
-.section-title {
-    font-size: 18px;
-    font-weight: 800;
-    color: var(--gray-800);
-    margin-bottom: 16px;
-}
 
 /* --- Achievements Grid --- */
 
@@ -192,43 +148,6 @@
 }
 
 /* --- Inventory Grid --- */
-.inventory-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-    gap: 12px;
-}
-
-.inventory-item {
-    background: var(--white);
-    border: 1px solid var(--gray-200);
-    border-radius: var(--radius-md, 12px);
-    padding: 16px;
-    text-align: center;
-    cursor: pointer;
-    transition: all 0.15s;
-    position: relative;
-}
-
-.inventory-item:hover {
-    border-color: var(--primary);
-    transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(0,0,0,0.08);
-}
-
-.inventory-item.equipped {
-    border-color: #fbbf24;
-    background: #fffbeb;
-}
-
-.inventory-item.equipped::after {
-    content: '✓';
-    position: absolute;
-    top: 6px;
-    right: 8px;
-    font-size: 12px;
-    color: #d97706;
-    font-weight: 800;
-}
 
 /* --- Shop Grid --- */
 .shop-grid {
@@ -275,32 +194,6 @@
 .shop-card.owned {
     opacity: 0.5;
     pointer-events: none;
-}
-
-.shop-icon {
-    font-size: 42px;
-    margin-bottom: 12px;
-}
-
-.shop-name {
-    font-size: 15px;
-    font-weight: 700;
-    color: var(--gray-800);
-    margin-bottom: 4px;
-}
-
-.shop-desc {
-    font-size: 12px;
-    color: var(--gray-500);
-    margin-bottom: 12px;
-    line-height: 1.4;
-}
-
-.shop-price {
-    font-size: 18px;
-    font-weight: 800;
-    color: var(--primary);
-    margin-bottom: 4px;
 }
 
 .shop-buy-btn {
@@ -351,21 +244,6 @@
 /* --- Coin History --- */
 
 /* --- Profile Edit --- */
-
-.save-btn {
-    padding: 10px 24px;
-    background: var(--primary);
-    color: white;
-    border: none;
-    border-radius: var(--radius-sm, 8px);
-    font-weight: 700;
-    font-size: 14px;
-    cursor: pointer;
-    font-family: inherit;
-    transition: all 0.15s;
-}
-
-.save-btn:hover { filter: brightness(1.1); }
 
 /* --- Back Button --- */
 
@@ -1012,7 +890,6 @@
     max-width: min(1180px, 100%);
 }
 
-.profile-page.profile-work-mode .inventory-grid,
 .profile-page.profile-work-mode .shop-grid {
     gap: 16px;
 }
@@ -1100,14 +977,8 @@
 
 .profile-avatar-color-grid button.active {
     border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(16,185,129,0.14);
 }
 
-.profile-avatar-color-grid button {
-    width: 34px;
-    height: 34px;
-    min-height: 34px;
-}
 
 .profile-avatar-action-row,
 .profile-avatar-upload-actions {
@@ -1470,7 +1341,6 @@ body.dark-mode .profile-security-metric,
 body.dark-mode .profile-security-card,
 body.dark-mode .profile-empty-professional,
 body.dark-mode .cabinet-task-section,
-body.dark-mode .cabinet-list,
 body.dark-mode .cabinet-task-card {
     background: var(--profile-dark-surface-soft);
     border-color: var(--profile-dark-border);
@@ -1520,7 +1390,6 @@ body.dark-mode .cabinet-capture input::placeholder {
     color: var(--profile-dark-muted);
 }
 
-body.dark-mode .inventory-item,
 body.dark-mode .shop-card {
     background: rgba(255,255,255,0.05);
     border-color: rgba(255,255,255,0.1);
@@ -1592,18 +1461,6 @@ body.dark-mode .profile-avatar-upload-actions .profile-settings-primary {
 /* --- Season Quest Cards --- */
 
 /* --- Team Cards --- */
-
-.team-card {
-    background: var(--white);
-    border: 1px solid var(--gray-200);
-    border-radius: var(--radius-md, 12px);
-    padding: 16px;
-    transition: all 0.15s;
-}
-
-.team-card:hover { box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
-
-.team-name { font-weight: 700; font-size: 15px; color: var(--gray-800); flex: 1; }
 
 /* --- Challenge Cards --- */
 
@@ -1748,10 +1605,6 @@ body.dark-mode .profile-avatar-upload-actions .profile-settings-primary {
 .quest-toast-exit { opacity: 0; transform: translateX(-50%) translateY(20px); }
 
 /* --- Dark mode overrides for v3 components --- */
-body.dark-mode .team-card {
-    background: rgba(255,255,255,0.05);
-    border-color: rgba(255,255,255,0.1);
-}
 
 body.dark-mode .achievement-modal {
     background: #1e1e2e;
@@ -1890,9 +1743,6 @@ body.dark-mode .streak-day.active {
         grid-template-columns: 1fr;
     }
 
-    .inventory-grid {
-        grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
-    }
 }
 
 /* v0.68.49: profile snapped desktop layout follows the real content container, not raw viewport. */

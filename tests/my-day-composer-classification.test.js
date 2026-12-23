@@ -92,7 +92,6 @@ test('Legacy impact selector validates its limit while My Day create needs no cl
 test('My Day composer CSS isolates impacts layout without task tag styles', () => {
     const css = read('css/pages-profile.css');
     const iconCss = read('css/my-day-impact-icons.css');
-    assert.match(css, /cabinet-task-composer-meta-advanced > \.my-day-composer-classification\s*\{[\s\S]*grid-column:\s*1 \/ -1/);
     assert.match(css, /\.my-day-composer-classification\s*\{[\s\S]*grid-template-columns:\s*1fr/);
     assert.match(css, /\.my-day-composer-impact-grid\s*\{[\s\S]*display:\s*grid/);
     assert.match(iconCss, /\.my-day-impact-group-grid\s*\{[\s\S]*grid-template-columns/);

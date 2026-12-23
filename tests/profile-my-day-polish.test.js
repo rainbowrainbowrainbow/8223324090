@@ -147,6 +147,15 @@ test('moving a task that has only a date does not give it a time of day', async 
     await ctx.rescheduleCabinetTask(2, 'custom', { date: '2030-05-02', refresh: false });
     assert.equal(sent[0].dateOnly, '2030-05-02');
     assert.equal('deadline' in sent[0], false);
-    assert.equal(sent[1].deadline, '2030-05-02T18:00:00');
+    assert.equal(sent[1].deadline, '2030-05-02T18:00:00+03:00');
     assert.equal(shown[0], 'Задачу перенесено на 02.05.2030');
+});
+
+test('choosing a new owner tells a failed load apart from an empty list', async () => {
+    const ctx = loadProfile();
+    ctx.formModal = async () => { throw new Error('unexpected form'); };
+    vm.runInContext('apiGet = async () => null;', ctx);
+    await assert.rejects(ctx.reassignCabinetPostponementTask(1), /Не вдалося завантажити список виконавців/);
+    vm.runInContext('apiGet = async () => ({ users: [] });', ctx);
+    await assert.rejects(ctx.reassignCabinetPostponementTask(1), /Немає доступних виконавців/);
 });

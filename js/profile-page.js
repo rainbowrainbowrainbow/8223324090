@@ -189,7 +189,10 @@ function profileDateOffsetStr(days = 0) {
 }
 
 function profileDeadlineForDate(dateText) {
-    return dateText ? `${dateText}T18:00:00` : null;
+    if (!dateText) return null;
+    const kyivHour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: '2-digit', hourCycle: 'h23' })
+        .format(new Date(`${dateText}T12:00:00Z`)));
+    return `${dateText}T18:00:00+0${kyivHour - 12}:00`;
 }
 
 // A task without its own time keeps being «на дату»; only a timed one gets a new deadline.
@@ -1604,7 +1607,7 @@ function renderProfileEmployeeMonthBody(tab, state) {
     if (state.loading) return '<p role="status">Завантаження…</p>';
     if (!state.data) return `<div class="profile-month-message">
         <p role="alert">Не вдалося завантажити дані за цей місяць.</p>
-        <button type="button" class="profile-inline-switch" onclick="loadProfileEmployeeMonth('${tab}')">Спробувати ще раз</button>
+        <button type="button" class="profile-inline-switch" onclick="loadProfileEmployeeMonth('${tab}')">Спробувати знову</button>
     </div>`;
     if (state.data.state === 'unavailable') return '<p role="status">Дані працівника недоступні в цьому кабінеті.</p>';
     return tab === 'salary' ? profileEmployeeRenderers.renderSalary(state.data) : profileEmployeeRenderers.renderResults(state.data);
@@ -4793,8 +4796,9 @@ function setCabinetPostponementActionState(root, activeButton, options = {}) {
 async function reassignCabinetPostponementTask(taskId, task = {}) {
     if (typeof formModal !== 'function') throw new Error('Форма вибору виконавця тимчасово недоступна.');
     const ownersResult = await apiGet('/tasks/owners');
-    const owners = Array.isArray(ownersResult?.users) ? ownersResult.users : [];
-    if (!owners.length) throw new Error(ownersResult?.error || 'Немає доступних виконавців для цієї задачі.');
+    const owners = ownersResult?.users;
+    if (!Array.isArray(owners)) throw new Error(ownersResult?.error || 'Не вдалося завантажити список виконавців. Спробуйте ще раз.');
+    if (!owners.length) throw new Error('Немає доступних виконавців для цієї задачі.');
     const values = await formModal('Змінити виконавця', [
         {
             key: 'ownerUserId',

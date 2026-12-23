@@ -124,6 +124,15 @@ test('alerts opened from the phone menu close the menu first, so the panel is no
     assert.equal(document.getElementById('sidebarNav').classList.contains('open'), false);
 });
 
+test('team money reports sit right under finance with their own name', t => {
+    const { document } = renderSidebar(t, 'creator');
+    const rows = [...document.querySelectorAll('[data-group-key="sales"] a.sbn-row')];
+    const finance = rows.findIndex(row => row.getAttribute('href') === '/finance');
+    assert.ok(finance >= 0);
+    assert.equal(rows[finance + 1].getAttribute('href'), '/reports');
+    assert.match(rows[finance + 1].textContent, /Фінзвіти команди/);
+});
+
 test('HR Today attendance can be saved as a favorite and follows the existing tab access', t => {
     const href = '/hr#today';
     const addSelector = `#sidebarAddFavorite [data-sidebar-add-href="${href}"]`;

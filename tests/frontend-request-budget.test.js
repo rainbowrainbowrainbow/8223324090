@@ -113,6 +113,7 @@ function loadSidebarHarness() {
     </body>`, { url: 'http://localhost/dashboard', runScripts: 'outside-only' });
     const requests = [];
     const permissionRequests = [];
+    const favoriteRequests = [];
     let role = 'manager';
     let business = 'event_genix';
     const user = { id: 41, username: 'manager.one', role: 'manager' };
@@ -148,6 +149,11 @@ function loadSidebarHarness() {
             permissionRequests.push(value);
             return { ok: true, json: async () => ({ success: true, permissions: { taskVisibility: 'all', canAssignAnyone: true } }) };
         }
+        if (value.includes('/api/sidebar-favorites')) {
+            // Favorites are budgeted separately: once per opened or resumed page, never by a poll.
+            favoriteRequests.push(value);
+            return { ok: true, json: async () => ({ success: true, favorites: null }) };
+        }
         requests.push(value);
         if (value.includes('/api/dashboard/alerts')) {
             return { ok: true, json: async () => ({ success: true, count: 0, alerts: [] }) };
@@ -181,6 +187,7 @@ function loadSidebarHarness() {
         api: dom.window.__sidebarRequestBudget,
         requests,
         permissionRequests,
+        favoriteRequests,
         async advancePoll() {
             clock += 5 * 60 * 1000;
             const due = [...timers].filter(([, timer]) => timer.due <= clock);
@@ -340,12 +347,14 @@ test('sidebar defers overdue polls in a hidden tab and refreshes once when visib
         harness.setVisibility('hidden');
         for (let tick = 0; tick < 6; tick++) await harness.advancePoll();
         assert.equal(requests.length, 6, 'no scheduled GETs during 30 hidden minutes');
+        assert.equal(harness.favoriteRequests.length, 1, 'polls never read the favorites');
 
         harness.setBusiness('maysternya_doli');
         harness.setVisibility('visible');
         dom.window.dispatchEvent(new dom.window.Event('pageshow'));
         await new Promise(resolve => setImmediate(resolve));
         assert.equal(requests.length, 9, 'resume makes one coalesced refresh');
+        assert.equal(harness.favoriteRequests.length, 2, 'resume reads the favorites of the current business once');
         assert.ok(requests.slice(6).every(url => url.endsWith('businessContext=maysternya_doli')));
         await harness.advancePoll();
         assert.equal(requests.length, 12, 'normal polling resumes');

@@ -765,7 +765,7 @@ const Sidebar = (() => {
         return userId ? `${FAVORITES_STORAGE_PREFIX}:${userId}:${business}` : '';
     }
 
-function _readFavoritesRecord() {
+    function _readFavoritesRecord() {
         const key = _favoritesKey();
         if (!key) return null;
         try {
@@ -837,7 +837,7 @@ function _readFavoritesRecord() {
             : [...current, href]);
     }
 
-// The server keeps the list, so it is the same on the phone and the computer.
+    // The server keeps the list, so it is the same on the phone and the computer.
     // An edit is stored in the browser first (pending) and survives a lost connection:
     // the next opened page sends it again.
     function _queueFavoritesPush() {

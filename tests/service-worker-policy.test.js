@@ -266,8 +266,8 @@ describe('Service Worker cache safety policy', () => {
             ]) {
                 const runtimePolicy = loadPolicy({ ...options, fetch: async () => new Response('fresh', { status: 200 }) });
                 for (const [strategy, url] of [
-                    ['cacheFirstWithNetwork', '/css/base.css?v=1'],
-                    ['cacheFirstWithNetwork', '/js/api.js?v=1'],
+                    ['cacheFirstWithNetwork', '/css/base.css?v=old'],
+                    ['cacheFirstWithNetwork', '/js/api.js?v=old'],
                     ['networkFirstPage', '/'],
                     ['networkFirstWithCache', '/api/version']
                 ]) {
@@ -288,7 +288,7 @@ describe('Service Worker cache safety policy', () => {
             cacheMatch: async () => { throw new Error('storage is blocked'); },
             fetch: async () => { throw new TypeError('Failed to fetch'); }
         });
-        assert.equal((await runtimePolicy.cacheFirstWithNetwork(get('/js/api.js?v=1'))).status, 503);
+        assert.equal((await runtimePolicy.cacheFirstWithNetwork(get('/js/api.js?v=old'))).status, 503);
         assert.equal((await runtimePolicy.networkFirstWithCache(get('/api/version'))).status, 503);
         assert.equal((await runtimePolicy.networkFirstPage(get('/'))).status, 503);
     });

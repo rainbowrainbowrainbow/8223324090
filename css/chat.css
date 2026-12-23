@@ -2060,29 +2060,9 @@ body.dark-mode #chatMessages [data-author-color] .chat-bubble-time {
     overflow-wrap: anywhere;
 }
 
-.chat-forward-item .chat-forward-verb {
-    color: var(--gray-500, #6b7280);
-    font-size: 12px;
-}
-
 .chat-forward-item:focus-visible {
     outline: 2px solid var(--primary);
     outline-offset: 2px;
-}
-
-.chat-bookmark-toast {
-    position: absolute;
-    top: -30px;
-    right: 10px;
-    background: var(--primary);
-    color: white;
-    padding: 4px 10px;
-    border-radius: 12px;
-    font-size: 12px;
-    font-weight: 600;
-    animation: fadeInUp 0.3s ease,fadeOut 0.3s ease 1.7s forwards;
-    pointer-events: none;
-    z-index: 10;
 }
 
 .chat-schedule-popup,
@@ -3477,12 +3457,6 @@ body.dark-mode {
     font-weight: 700;
     color: var(--gray-800);
     margin-bottom: 2px;
-}
-
-.chat-profile-username {
-    font-size: 12px;
-    color: var(--gray-400);
-    margin-bottom: 8px;
 }
 
 .chat-profile-avatar-wrap {
@@ -5104,23 +5078,6 @@ body.dark-mode .guardian-system-msg .chat-system-text {
     font-size: 14px;
 }
 
-.chat-scroll-bottom-badge {
-    position: absolute;
-    top: -6px;
-    right: -6px;
-    background: var(--primary);
-    color: white;
-    font-size: 10px;
-    font-weight: 700;
-    min-width: 18px;
-    height: 18px;
-    border-radius: 9px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0 4px;
-}
-
 .chat-drag-overlay {
     position: absolute;
     inset: 0;
@@ -5929,7 +5886,6 @@ body.dark-mode .chat-mention-item-name {
 
 body.dark-mode .chat-channel-preview,
 body.dark-mode .chat-channel-time,
-body.dark-mode .chat-profile-username,
 body.dark-mode .chat-info-member-role,
 body.dark-mode .chat-mention-item-role {
     color: #94A3B8;
@@ -6019,16 +5975,6 @@ body.dark-mode .chat-link-preview {
     to {
         opacity: 1;
         transform: translateY(0);
-    }
-}
-
-@keyframes fadeOut {
-    from {
-        opacity: 1;
-    }
-
-    to {
-        opacity: 0;
     }
 }
 

@@ -14,14 +14,6 @@
     margin-bottom: 18px;
 }
 
-.chat-settings-eyebrow {
-    color: var(--gray-500);
-    font-size: 12px;
-    font-weight: 900;
-    text-transform: uppercase;
-    letter-spacing: 0;
-}
-
 .chat-settings-header h1 {
     margin: 4px 0 6px;
     font-size: 30px;

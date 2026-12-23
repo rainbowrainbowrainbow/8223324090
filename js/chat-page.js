@@ -10415,10 +10415,6 @@
         el.focus({ preventScroll: true });
     }
 
-    function _focusInput() {
-        document.getElementById('chatInput')?.focus();
-    }
-
     function _toOpener(id) {
         return function () { _focusOpener(document.getElementById(id)); };
     }

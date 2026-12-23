@@ -173,8 +173,9 @@ function playwright() {
         })));
       }
     }
+    let recordingRequests = 0;
     const telephonyCalls = [
-      { callId: 'fixture-call-1', direction: 'incoming', status: 'completed', customerPhone: '+380000000001', companyPhone: '100', agent: { name: 'Олена', group: 'Продажі' }, startedAt: '2099-01-01T10:00:00Z', waitingSeconds: 0, talkSeconds: 63, recording: { available: true }, customer: { id: '42', name: 'Тестовий клієнт' } },
+      { callId: 'fixture-call-1', direction: 'incoming', status: 'completed', customerPhone: '+380000000001', companyPhone: '100', agent: { name: 'Олена', group: 'Продажі' }, startedAt: '2099-01-01T10:00:00Z', waitingSeconds: 0, talkSeconds: 63, recording: { available: true, callRecordId: 'fixture-record-1' }, customer: { id: '42', name: 'Тестовий клієнт' } },
       { callId: 'fixture-call-2', direction: 'outgoing', status: 'answered', customerPhone: '+380000000002', companyPhone: '101', agent: { name: 'Ігор', group: 'Продажі' }, startedAt: '2099-01-01T10:05:00Z', waitingSeconds: 4, talkSeconds: 120, recording: { available: false }, customer: { id: null, name: null } },
     ];
     if (layoutMode) {
@@ -301,6 +302,13 @@ function playwright() {
           return json({success:false,error:'Тестова помилка закриття'},500);
         }
         if(p==='/operators') return json({success:true,data:[{username:fixtureOwner,label:'Тестовий менеджер'}]});
+        if (p === '/telephony/live') return json({ success: true, data: [] });
+        if (p === '/telephony/calls/fixture-record-1/recording') {
+          recordingRequests += 1;
+          return recordingRequests === 1
+            ? json({ success: false, error: 'Тестова помилка запису' }, 502)
+            : json({ success: true, data: { url: 'https://recordings.example/fixture-record-1.mp3' } });
+        }
         if (p === '/telephony/calls') {
           const cursor = url.searchParams.get('cursor');
           const customerNumber = url.searchParams.get('customerNumber');

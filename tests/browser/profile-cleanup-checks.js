@@ -32,7 +32,8 @@ async function verifySettings(page, origin, evidence) {
     await account.getByText('Активних пристроїв не знайдено.', { exact: true }).waitFor();
     await account.getByText('Подій безпеки акаунта ще немає.', { exact: true }).waitFor();
     assert.equal(await account.getByRole('button', { name: 'Вийти', exact: true }).count(), 0);
-    assert.equal(await page.locator('.header #logoutBtn').count(), 1);
+    assert.equal(await page.locator('.header #logoutBtn').count(), 0, 'sign out left the header');
+    assert.equal(await page.locator('#logoutBtn').count(), 1, 'one sign out, in the profile menu');
     assert.equal(await preview.locator('img').count(), 0);
     for (const avatar of [preview, headerAvatar]) {
         assert.equal(await avatar.evaluate(el => getComputedStyle(el).borderRadius), '50%');

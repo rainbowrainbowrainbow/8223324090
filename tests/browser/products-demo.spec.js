@@ -191,7 +191,7 @@ for (const theme of ['light', 'dark']) {
             await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2)).toBe(true);
             await page.screenshot({ path: path.join(EVIDENCE, `graduation-packages-${theme}-${width}.png`), fullPage: true });
         }
-        const productGroup = page.locator('.sidebar-group-header[aria-controls="sidebarGroupItems-product"]');
+        const productGroup = page.locator('.sbn-group-head[aria-controls="sidebarGroupItems-product"]');
         if (await productGroup.getAttribute('aria-expanded') !== 'true') await productGroup.click();
         await page.locator('#sidebarLinks a[href="/programs"]').click();
         await expect(page).toHaveURL(`${baseUrl}/programs`);
@@ -206,7 +206,7 @@ for (const theme of ['light', 'dark']) {
         await expect(page.locator('#gradInfoModal')).toBeHidden();
         for (const destination of ['/designs', '/center']) {
             const link = page.locator(`#sidebarLinks a[href="${destination}"]`).first();
-            const header = page.locator('.sidebar-group').filter({ has: page.locator(`a[href="${destination}"]`) }).locator('.sidebar-group-header');
+            const header = page.locator('.sbn-group').filter({ has: page.locator(`a[href="${destination}"]`) }).locator('.sbn-group-head');
             if (await header.count() && await header.getAttribute('aria-expanded') !== 'true') await header.click();
             await link.click();
             await expect(page).toHaveURL(`${baseUrl}${destination}`);

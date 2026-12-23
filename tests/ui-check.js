@@ -93,12 +93,11 @@ check('Aggregate CSS imports carry current asset versions',
 
 const pagesShellCss = fileText('css/pages-shell.css');
 const sidebarAuroraEntrypointCss = fileText('css/sidebar-aurora.css');
-const sidebarAuroraProfileCss = fileText('css/sidebar-aurora-profile.css');
 check('Primary page runtime CSS keeps page modules isolated',
     pagesShellCss.includes('pages-core.css')
     && pagesShellCss.includes('pages-shared-widgets.css')
     && !/pages-(tasks|profile|reports|hr-staff|hr-foundation)\.css/.test(pagesShellCss)
-    && sidebarAuroraEntrypointCss.includes('sidebar-aurora-profile.css')
+    && sidebarAuroraEntrypointCss.includes('sidebar-column.css')
     && htmlContains('tasks.html', 'css/pages-tasks.css')
     && htmlContains('reports.html', 'css/pages-reports.css')
     && htmlContains('profile.html', 'css/pages-profile.css')
@@ -847,9 +846,7 @@ checkPage('index.html', (doc, html) => {
         && timelineBrowserSmokeCode.includes("page.reload({ waitUntil: 'domcontentloaded' })")
         && timelineBrowserSmokeCode.includes('saved 15-minute zoom survives reload in CONFIG')
         && timelineBrowserSmokeCode.includes('saved 15-minute zoom remains in localStorage after reload')
-        && timelineBrowserSmokeCode.includes("'.header .timeline-header-actions #logoutBtn'")
         && timelineBrowserSmokeCode.includes('metrics.actionsRightGap >= 0')
-        && timelineBrowserSmokeCode.includes('metrics.logoutTop >= 0')
         && timelineBrowserSmokeCode.includes('metrics.searchVisible')
         && timelineBrowserSmokeCode.includes('metrics.digestVisible')
         && timelineBrowserSmokeCode.includes('metrics.compactToggleVisible')
@@ -884,9 +881,7 @@ checkPage('index.html', (doc, html) => {
         && timelineBrowserSmokeCode.includes('openMetrics.uncontrolledOverflowX <= TIMELINE_SHELL_OVERFLOW_TOLERANCE_PX')
         && timelineBrowserSmokeCode.includes('metrics.settingsAllowed')
         && timelineBrowserSmokeCode.includes('metrics.settingsVisible')
-        && timelineBrowserSmokeCode.includes("metrics.visibleTimelineControlIds, 'timelineConstructorBtn|headerThemeToggle|logoutBtn'")
-        && timelineBrowserSmokeCode.includes('metrics.settingsRight <= metrics.themeLeft')
-        && timelineBrowserSmokeCode.includes('metrics.themeRight <= metrics.logoutLeft')
+        && timelineBrowserSmokeCode.includes("metrics.visibleTimelineControlIds, 'timelineConstructorBtn'")
         && timelineBrowserSmokeCode.includes('metrics.settingsDividerVisible, false')
         && timelineBrowserSmokeCode.includes('metrics.actionsBorderLeftWidth >= 1')
         && timelineBrowserSmokeCode.includes('metrics.hiddenControls')
@@ -1904,8 +1899,8 @@ checkPage('staff.html', (doc, html) => {
     check('Staff schedule keeps premium HR Pulse switcher and unified panel rhythm',
         !!doc.getElementById('staffScheduleShell')
         && doc.getElementById('staffScheduleShell')?.dataset.staffScheduleShell === 'standalone'
-        && html.includes('js/staff-schedule-shell.js?v=0.86.37')
-        && html.includes('js/hr-pulse-switcher.js?v=0.86.37')
+        && html.includes('js/staff-schedule-shell.js?v=0.86.38')
+        && html.includes('js/hr-pulse-switcher.js?v=0.86.38')
         && staffScheduleShellCode.includes('function scheduleWorkspaceTemplate')
         && staffScheduleShellCode.includes('function scheduleModalTemplate')
         && staffScheduleShellCode.includes('window.StaffScheduleShell')
@@ -3010,7 +3005,8 @@ const pagesWithLogoutButton = htmlFiles
     .filter(page => /id=["']logoutBtn["']/.test(page.html));
 const nonAuthJsLogoutOwners = walkFiles(path.join(ROOT, 'js'), file => file.endsWith('.js') && path.basename(file) !== 'auth.js')
     // staff-schedule-shell.js only lists a «Ще» menu item that forwards the click to the shared button.
-    .filter(file => path.basename(file) !== 'staff-schedule-shell.js')
+    // components/sidebar.js moves the page's button into the profile menu; the handler stays in auth.js.
+    .filter(file => !['staff-schedule-shell.js', 'sidebar.js'].includes(path.basename(file)))
     .filter(file => fs.readFileSync(file, 'utf8').includes('logoutBtn'));
 const inlineLogoutOwners = pagesWithLogoutButton.filter(page => (
     getInlineScripts(page.html).some(code => code.includes('logoutBtn') && code.includes('addEventListener'))
@@ -3209,7 +3205,7 @@ runtimeTimelineHeaderReorderDom.window.eval(`${sharedHeaderActionsInitCode}\nini
 const runtimeTimelineHeaderReorderIds = [...runtimeTimelineHeaderReorderDom.window.document.querySelector('.header .user-panel').children].map(node => node.id).filter(Boolean);
 const runtimeStandardHeaderSettingsPages = standardHeaderShellPages.filter(page => {
     page.dom.window.eval(`${sharedHeaderActionsInitCode}\ninitSharedHeaderActions();\ninitSharedHeaderActions();`);
-    return page.doc.querySelectorAll('.header .user-panel.header-actions > #headerSettingsBtn, .header .user-panel.header-actions > #timelineConstructorBtn').length !== 1;
+    return page.doc.querySelectorAll('.header #headerSettingsBtn, .header #headerThemeToggle').length !== 0;
 });
 const programsEmbedHtml = fs.readFileSync(path.join(ROOT, 'programs.html'), 'utf8');
 const graduationEmbedHtml = fs.readFileSync(path.join(ROOT, 'graduation.html'), 'utf8');
@@ -3261,7 +3257,7 @@ check('Shared header settings adapters keep real actions scoped',
     && omniHeaderActionsDom.window.__omniSettingsAllowed === true
     && omniHeaderActionsDom.window.__omniSettingsActionSource.includes('/chat-settings')
     && chatHeaderActionsDom.window.document.getElementById('headerSettingsFallbackNotice')?.textContent === 'Налаштування цього розділу ще не доступні');
-check('All standard CRM shell pages get exactly one runtime settings gear',
+check('Standard CRM shell pages keep settings and theme in the sidebar, not in the header',
     runtimeStandardHeaderSettingsPages.length === 0);
 check('Shared header controls skip embedded CRM shells and documented public surfaces',
     embedHeaderActionsDom.window.__embedInitResult === 0
@@ -3291,7 +3287,7 @@ check('Special CRM shells keep local settings separate from the shared header ge
     && authCode.includes("currentPath === '/chat' || currentPath === '/omni'")
     && omniHeaderActionsDom.window.document.querySelectorAll('.header .user-panel.header-actions > #headerSettingsBtn').length === 1);
 check('Shared header settings fallback does not mutate capability policy or bypass privileged routes',
-    sharedHeaderActionsInitCode.includes('return () => showHeaderSettingsFeedback();')
+    sharedHeaderActionsInitCode.includes('return findHeaderSettingsAction() || (() => showHeaderSettingsFeedback());')
     && !sharedHeaderActionsInitCode.includes('PAGE_ACCESS')
     && !/PAGE_ACCESS\s*\[[^\]]+\]\s*=/.test(authCode)
     && permissionRegistryCode.includes("key: '/timeline-settings'")
@@ -3334,7 +3330,7 @@ const featuresCss = fs.readFileSync(path.join(ROOT, 'css/features.css'), 'utf8')
 const searchCode = fs.readFileSync(path.join(ROOT, 'js/search.js'), 'utf8');
 const searchRoutes = fs.readFileSync(path.join(ROOT, 'routes/search.js'), 'utf8');
 const featureRegistryCode = fs.readFileSync(path.join(ROOT, 'js/crm-feature-registry.js'), 'utf8');
-const sidebarAuroraCss = cssTextWithImports('css/sidebar-aurora.css');
+const sidebarColumnCss = fileText('css/sidebar-column.css');
 const warehouseCode = fs.readFileSync(path.join(ROOT, 'js/warehouse-page.js'), 'utf8');
 const responsiveCss = fs.readFileSync(path.join(ROOT, 'css/responsive.css'), 'utf8');
 const settingsCode = fs.readFileSync(path.join(ROOT, 'js/settings.js'), 'utf8');
@@ -3394,7 +3390,46 @@ const iphoneSafeDownloadFiles = [
 check('Shared toast engine supports longer interactive task notifications', notificationCode.includes('TOAST_DEFAULT_DURATION_MS = 6000') && notificationCode.includes('TOAST_DEFAULT_FADE_MS = 750') && notificationCode.includes('pauseOnInteract') && notificationCode.includes('toast-action-btn') && uiCode.includes('window.CrmToast?.show') && uiCode.includes('Auto-dismiss after 6s') && baseCss.includes('.toast-actions') && baseCss.includes('var(--toast-exit-ms, 0.75s)'));
 check('Legacy layout block controls have CRM styling, drag, reset, and Ctrl+Z ownership', uiCode.includes('window.CrmLayoutControls') && uiCode.includes("'Рухати', 'move'") && uiCode.includes('function beginMove') && uiCode.includes('function resetAll') && uiCode.includes('function handleKeydown') && uiCode.includes('Ctrl+Z поверне') && layoutCss.includes('v0.75.45: Legacy assistant/layout block controls') && layoutCss.includes('button.crm-layout-control-button') && layoutCss.includes('body.crm-layout-dragging') && layoutCss.includes('.crm-layout-block-managed.is-crm-layout-offset'));
 check('Legacy header RoleSwitcher does not render DOM controls', authCode.includes('Compatibility tombstone: legacy RoleSwitcher UI is retired') && !authCode.includes("switcher.id = 'roleSwitcher'") && !authCode.includes('roleSwitcherDropdown'));
-check('Sidebar role identity is passive and has no preview menu owner', sidebarCode.includes('<span class="sidebar-identity-role" id="sidebarIdentityRole">CRM</span>') && !sidebarCode.includes('sidebarRolePreviewMenu') && !sidebarCode.includes('_hydrateRolePreviewEntry'));
+const sidebarColumnHasInOrder = markers => {
+    const positions = markers.map(marker => sidebarCode.indexOf(marker));
+    return positions.every((position, index) => position >= 0 && (index === 0 || position > positions[index - 1]));
+};
+check('Sidebar column starts with business, search, profile and counters in the approved order',
+    sidebarColumnHasInOrder(['id="sidebarBusinessContextHost"', 'id="sidebarSearchButton"', 'id="sidebarIdentityCard"', 'id="sidebarFocusDeck"', 'id="focusChipTasks"', 'id="focusChipOverdue"', 'id="focusChipAlerts"', 'id="focusChipFunnel"']));
+check('Sidebar profile menu owns profile, theme, settings, mobile app and sign out',
+    sidebarColumnHasInOrder(['data-sidebar-menu="profile"', "item('theme',", "item('settings',", "item('app',", "logout.id = 'logoutBtn'"])
+    && sidebarCode.includes('bindLogoutButton()')
+    && !sidebarCode.includes('clearAuthStorage')
+    && sidebarCode.includes('window.HeaderSettingsActions?.open?.()')
+    && sidebarCode.includes('window.CrmMobile?.open?.()')
+    && authCode.includes('function headerActionsLiveInSidebar()'));
+check('Sidebar column carries no clock, date or currency',
+    !/sidebarIdentity(Time|Date|Currency|Aux)|eg_sidebar_currency|widgets\/currency/.test(sidebarCode)
+    && require('./helpers/dashboard-widget-scripts').dashboardPageSourceWithWidgets().includes("[...widgets, 'currency']"));
+check('Sidebar favorites are edited in place and stored on the server',
+    ['data-sidebar-favorites-edit', 'data-sidebar-favorites-add', 'data-sidebar-favorite-row', 'data-sidebar-favorite-remove', 'data-sidebar-favorite-star', 'Змінити', 'Готово'].every(marker => sidebarCode.includes(marker))
+    && sidebarCode.includes('/api/sidebar-favorites')
+    && fileText('server.js').includes('/api/sidebar-favorites'));
+check('Sidebar groups are one labelled button and closed items leave the keyboard order',
+    sidebarCode.includes('aria-controls="sidebarGroupItems-${group.key}"')
+    && sidebarCode.includes("items.toggleAttribute('inert', !expanded)")
+    && /prefers-reduced-motion: reduce\)[^@]*sbn-group-items[^@]*transition: none/.test(sidebarColumnCss));
+check('Sidebar collapsed column is one remembered 64px rail with named tooltips',
+    sidebarCode.includes("const RAIL_STORAGE_KEY = 'eg_sidebar_rail_v1'")
+    && /--eg-sidebar-rail-w:\s*64px/.test(sidebarColumnCss)
+    && sidebarCode.includes("'sbn-tip'")
+    && !sidebarCode.includes('data-sidebar-rail-flyout'));
+check('Phone bottom panel lists permitted pages and opens the menu',
+    sidebarCode.includes("'crmTabbar'")
+    && sidebarCode.includes('crmTabbarMenu')
+    && sidebarColumnCss.includes('.crm-tabbar'));
+check('Sidebar look has one stylesheet owner',
+    fileText('css/sidebar-aurora.css').trim().split('\n').filter(line => line.startsWith('@import')).length === 1
+    && fileText('css/sidebar-aurora.css').includes('sidebar-column.css')
+    && !fs.readdirSync(path.join(ROOT, 'css')).some(file => /^sidebar-aurora-/.test(file)));
+check('Sidebar role identity is passive and has no preview menu owner',
+    !sidebarCode.includes('sidebarRolePreviewMenu')
+    && !sidebarCode.includes('_hydrateRolePreviewEntry'));
 check('Sidebar has /designs', sidebarCode.includes("href: '/designs'"));
 check('Sidebar exposes product shortcuts for programs, cakes, menu, and catalogs', sidebarCode.includes("href: '/programs'") && !sidebarCode.includes("href: '/programs#animation'") && sidebarCode.includes("href: '/programs#kitchen-cakes'") && sidebarCode.includes("href: '/programs#kitchen-menu'") && sidebarCode.includes("href: '/programs#catalogs'"));
 const sidebarNavItemsBlock = sourceBlock(sidebarCode, 'const NAV_ITEMS = [', '// ═══ ACCESS MATRIX');
@@ -3413,12 +3448,38 @@ check('Timeline business navigation recognizes the ID-only handoff and legacy le
     && htmlContains('js/api.js', 'return hasLead;')
     && htmlContains('js/api.js', 'crmBusinessHasLeadBookingHandoff(current)')
     && htmlContains('js/api.js', 'target.pathname === current.pathname'));
-check('Sidebar business switcher has one canonical hydrated state and guarded transition UX', htmlContains('js/api.js', 'function resolveCrmBusinessContextState') && htmlContains('js/api.js', 'storageBusinessId') && htmlContains('js/api.js', 'crmBusinessContextHydrated') && htmlContains('js/api.js', 'clearCrmBusinessContextStorage') && sidebarCode.includes('businessSwitching') && sidebarCode.includes('data-sidebar-business-switcher="true"') && sidebarCode.includes('aria-busy') && sidebarCode.includes('showNotification') && sidebarCode.includes('crmBusinessContextHydrated') && sidebarAuroraCss.includes('.sidebar-business-select:focus-visible') && sidebarAuroraCss.includes('.sidebar-business-context[data-switching="true"]') && sidebarAuroraCss.includes('.sidebar-nav.collapsed .sidebar-business-select'));
+check('Sidebar business switcher has one canonical hydrated state and guarded transition UX',
+    htmlContains('js/api.js', 'function resolveCrmBusinessContextState')
+    && htmlContains('js/api.js', 'storageBusinessId')
+    && htmlContains('js/api.js', 'crmBusinessContextHydrated')
+    && htmlContains('js/api.js', 'clearCrmBusinessContextStorage')
+    && sidebarCode.includes('businessSwitching')
+    && sidebarCode.includes('aria-busy')
+    && sidebarCode.includes('showNotification')
+    && sidebarCode.includes('crmBusinessContextHydrated'));
 const legacySidebarHotLeadPath = ['/api/leads', 'hot'].join('/');
 const legacySidebarNewLeadPath = ['/api/leads', 'new-count'].join('/');
 check('Sidebar live counters use canonical business-scoped endpoint', sidebarCode.includes("'/api/business/live-counters'") && sidebarCode.includes('function _fetchBusinessLiveCounters') && sidebarCode.includes('function _businessLiveCounterBucket') && sidebarCode.includes('function _businessScopeCounterLabel') && sidebarCode.includes("_setBadge('leads_new'") && sidebarCode.includes('focusChipFunnel') && sidebarCode.includes('crmBusinessContextChanged') && sidebarCode.includes('crmBusinessContextHydrated') && sidebarCode.includes('_refreshSidebarOperationalWidgets();') && !sidebarCode.includes(legacySidebarHotLeadPath) && !sidebarCode.includes(legacySidebarNewLeadPath));
-check('Sidebar business switcher uses clean display labels without half-word wrapping', sidebarCode.includes('function _sidebarBusinessDisplayLabel') && sidebarCode.includes('const firstWord = _firstSidebarBusinessWord(fullLabel)') && sidebarCode.includes('data-full-label') && sidebarCode.includes('data-display-label') && sidebarCode.includes('Поточний бізнес CRM: ${businessFullLabelFor(currentContext)}') && sidebarAuroraCss.includes('.sidebar-business-select option') && sidebarAuroraCss.includes('white-space: nowrap') && sidebarAuroraCss.includes('line-height: 1'));
-check('Sidebar business switcher keeps multi/all overview behind a text disclosure', htmlContains('js/api.js', 'function resolveCrmBusinessScopeState') && htmlContains('js/api.js', 'allowsAggregate: crmBusinessPageAllowsAggregate') && htmlContains('js/api.js', 'hasPageBinding: crmBusinessPageHasBinding') && htmlContains('js/api.js', "const CRM_BUSINESS_AGGREGATE_PAGE_IDS = new Set(['dashboard', 'products', 'leads', 'customers', 'reports'])") && sidebarCode.includes('data-sidebar-business-settings-toggle') && sidebarCode.includes('sidebar-business-overview-toggle') && sidebarCode.includes('Огляд: ${_escAttr(scopeSummary)}') && !sidebarCode.includes('sidebar-business-settings-btn') && sidebarCode.includes('sidebarBusinessSettingsPanel') && sidebarCode.includes('businessSettingsOpen') && sidebarCode.includes('aria-hidden="${settingsOpen ?') && sidebarCode.includes("' inert'") && sidebarCode.includes('data-sidebar-business-scope="true"') && sidebarCode.includes("['single', 'multi', 'all']") && sidebarCode.includes('data-business-scope-mode="${mode}"') && sidebarCode.includes('sidebar-business-readonly-note') && sidebarCode.includes('sidebar-business-multi-option') && sidebarCode.includes('api.switchScope(nextScope') && sidebarAuroraCss.includes('.sidebar-business-overview-toggle') && sidebarAuroraCss.includes('.sidebar-business-settings-panel') && sidebarAuroraCss.includes('.sidebar-business-scope-btn') && sidebarAuroraCss.includes('.sidebar-business-multi-option') && sidebarAuroraCss.includes('.sidebar-nav.collapsed .sidebar-business-settings-panel') && !htmlContains('js/api.js', 'id="globalBusinessContextSelect"'));
+check('Sidebar business switcher uses clean display labels without half-word wrapping',
+    sidebarCode.includes('function _sidebarBusinessDisplayLabel')
+    && sidebarCode.includes('const firstWord = _firstSidebarBusinessWord(fullLabel)')
+    && sidebarCode.includes('data-full-label')
+    && sidebarCode.includes('Поточний бізнес CRM: ${businessFullLabelFor(currentContext)}'));
+check('Sidebar business switcher keeps the multi/all overview in one settings popover',
+    htmlContains('js/api.js', 'function resolveCrmBusinessScopeState')
+    && htmlContains('js/api.js', 'allowsAggregate: crmBusinessPageAllowsAggregate')
+    && htmlContains('js/api.js', 'hasPageBinding: crmBusinessPageHasBinding')
+    && htmlContains('js/api.js', "const CRM_BUSINESS_AGGREGATE_PAGE_IDS = new Set(['dashboard', 'products', 'leads', 'customers', 'reports'])")
+    && sidebarCode.includes('data-sidebar-business-settings-toggle')
+    && !sidebarCode.includes('sidebar-business-settings-btn')
+    && sidebarCode.includes('sidebarBusinessSettingsPanel')
+    && sidebarCode.includes('businessSettingsOpen')
+    && sidebarCode.includes("' inert'")
+    && sidebarCode.includes('data-sidebar-business-scope="true"')
+    && sidebarCode.includes("['single', 'multi', 'all']")
+    && sidebarCode.includes('data-business-scope-mode="${mode}"')
+    && sidebarCode.includes('api.switchScope(nextScope')
+    && !htmlContains('js/api.js', 'id="globalBusinessContextSelect"'));
 check('Aggregate business scope has explicit read-only UX guards on scoped CRM modules', htmlContains('js/api.js', 'function guardCrmBusinessWrite') && htmlContains('js/api.js', 'guardWrite: guardCrmBusinessWrite') && htmlContains('js/customers-page.js', 'function guardCustomerWrite') && htmlContains('js/customers-page.js', 'customerBusinessReadOnlyNotice') && htmlContains('js/leads-page.js', 'function guardLeadWrite') && htmlContains('js/leads-page.js', 'leadBusinessReadOnlyNotice') && htmlContains('js/programs-page.js', 'function guardProductWrite') && htmlContains('js/programs-page.js', 'productBusinessReadOnlyNotice') && reportsPageCode.includes('function guardReportsWrite') && reportsPageCode.includes('reportsBusinessReadOnlyNotice') && layoutCss.includes('.crm-business-readonly-banner'));
 check('Timeline has sidebar-owned business switch and visual element visibility constructor', htmlContains('index.html', 'js/timeline-visibility.js') && timelineVisibilityCode.includes('TIMELINE_VISIBILITY_ELEMENTS') && !timelineVisibilityCode.includes('timelineBusinessSelect') && timelineVisibilityCode.includes('removeBusinessSwitcher') && timelineVisibilityCode.includes('timelineConstructorBtn') && timelineVisibilityCode.includes('bindConstructorButton') && timelineVisibilityCode.includes("canUseAction('settings'") && timelineVisibilityCode.includes("const STORAGE_NAME = 'timeline_element_visibility'") && timelineVisibilityCode.includes('localStorage.getItem(storageKey())') && timelineVisibilityCode.includes("/settings/timeline-visibility") && timelineVisibilityCode.includes('timelineScale') && timelineVisibilityCode.includes('bookingClose') && timelineVisibilityCode.includes('timeline-hidden-by-config') && timelineConstructorCss.includes('.timeline-permission-hidden') && htmlContains('js/timeline-context.js', 'defaultHiddenElements') && authCode.includes('TimelineVisibility.refreshAccess') && fs.readFileSync(path.join(ROOT, 'js/config.js'), 'utf8').includes("app:user-changed") && timelineConstructorCss.includes('.timeline-constructor-panel') && timelineConstructorCss.includes('.timeline-constructor-btn') && timelineConstructorCss.includes('.timeline-visibility-chip'));
 check('Timeline visibility server settings wait for an authenticated AppState user',
@@ -4117,7 +4178,17 @@ check('Timeline booking blocks show selected costumes on the visual card',
 
 check('Sidebar navigation no longer delays on visible old DOM', !sidebarCode.includes('setTimeout(() => { window.location.href = href; }, 180)') && sidebarCode.includes('requestAnimationFrame(navigate)'));
 check('Sidebar init is idempotent for shared bindings', sidebarCode.includes('transitionsBound') && sidebarCode.includes('sidebarToggleBound') && sidebarCode.includes('sidebarOverlayBound') && sidebarCode.includes('sidebarLinkBound'));
-check('Sidebar mobile opener has one native activation owner and locks the phone canvas', appCode.includes('sharedSidebarOwnsMobileToggle') && appCode.includes('sidebarLegacyToggleBound') && sidebarCode.includes("toggle.dataset.sidebarToggleOwner = 'aurora'") && sidebarCode.includes("toggle.addEventListener('click'") && !sidebarCode.includes("toggle.addEventListener('pointerup'") && !sidebarCode.includes("overlay.addEventListener('pointerup'") && sidebarCode.includes('aria-expanded') && sidebarCode.includes('sidebar-mobile-open') && sidebarCode.includes('sidebarMobileStateBound') && sidebarAuroraCss.includes('v0.73.0: phone and tablet sidebar entry reliability') && sidebarAuroraCss.includes('touch-action: manipulation') && sidebarAuroraCss.includes('translate3d(-105%, 0, 0)') && responsiveCss.includes('v0.73.0: final phone/tablet sidebar geometry after legacy responsive rules'));
+check('Sidebar mobile opener has one native activation owner and locks the phone canvas',
+    appCode.includes('sharedSidebarOwnsMobileToggle')
+    && appCode.includes('sidebarLegacyToggleBound')
+    && sidebarCode.includes("toggle.dataset.sidebarToggleOwner = 'aurora'")
+    && sidebarCode.includes("toggle.addEventListener('click'")
+    && !sidebarCode.includes("toggle.addEventListener('pointerup'")
+    && !sidebarCode.includes("overlay.addEventListener('pointerup'")
+    && sidebarCode.includes('aria-expanded')
+    && sidebarCode.includes('sidebar-mobile-open')
+    && sidebarCode.includes('sidebarMobileStateBound')
+    && responsiveCss.includes('v0.73.0: final phone/tablet sidebar geometry after legacy responsive rules'));
 check('Sidebar uses AI command deck instead of legacy equal status cards', sidebarCode.includes('function _ensureCommandDeck') && sidebarCode.includes('sidebarCommandDeck') && sidebarCode.includes('focusChipTasks') && sidebarCode.includes('focusChipAlerts') && !sidebarCode.includes('function _ensurePillsRow'));
 check('Sidebar command task chip honors task page access',
     sidebarCode.includes('function _canSeeSidebarTaskSurface')
@@ -4127,7 +4198,20 @@ check('Sidebar command task chip honors task page access',
     && permissionRegistryCode.includes("key: '/tasks'")
     && accountAccessPolicyCode.includes('function resolveCapability')
     && sidebarCode.includes('window.canAccessPage(capability)'));
-check('Sidebar task widget splits completed-today and truthful open workload counts', sidebarCode.includes('/api/tasks/my-cabinet') && sidebarCode.includes('_isSidebarTaskCompletedToday') && sidebarCode.includes('_isSidebarTaskOpen') && sidebarCode.includes('sidebarOpenWorkload') && sidebarCode.includes('focusChipTasksDoneValue') && sidebarCode.includes('focus-chip-task-split') && sidebarAuroraCss.includes('.focus-chip-task-divider') && htmlContains('services/taskCabinetProjection.js', 'completed: completedUnitsToday') && htmlContains('services/taskCabinetProjection.js', 'completedParentTotal') && htmlContains('services/taskCabinetProjection.js', 'completedUnitsTotal') && htmlContains('services/taskCabinetProjection.js', 'completedHistoryContract') && htmlContains('services/taskCabinetProjection.js', 'openTaskCount') && htmlContains('services/taskCabinetProjection.js', 'open_count') && !htmlContains('services/taskCabinetProjection.js', 'const openTaskCount = rows.length') && !sidebarCode.includes("Number(tasks.assigned || 0) + Number(tasks.in_progress || 0)") && !sidebarCode.includes("activeCount = mine.filter(task => !['done', 'cancelled', 'archived'].includes(task.status) && _isSidebarTaskTodayOrUndated"));
+check('Sidebar task counter uses the truthful open workload',
+    sidebarCode.includes('/api/tasks/my-cabinet')
+    && sidebarCode.includes('_isSidebarTaskCompletedToday')
+    && sidebarCode.includes('_isSidebarTaskOpen')
+    && sidebarCode.includes('sidebarOpenWorkload')
+    && htmlContains('services/taskCabinetProjection.js', 'completed: completedUnitsToday')
+    && htmlContains('services/taskCabinetProjection.js', 'completedParentTotal')
+    && htmlContains('services/taskCabinetProjection.js', 'completedUnitsTotal')
+    && htmlContains('services/taskCabinetProjection.js', 'completedHistoryContract')
+    && htmlContains('services/taskCabinetProjection.js', 'openTaskCount')
+    && htmlContains('services/taskCabinetProjection.js', 'open_count')
+    && !htmlContains('services/taskCabinetProjection.js', 'const openTaskCount = rows.length')
+    && !sidebarCode.includes("Number(tasks.assigned || 0) + Number(tasks.in_progress || 0)")
+    && !sidebarCode.includes("activeCount = mine.filter(task => !['done', 'cancelled', 'archived'].includes(task.status) && _isSidebarTaskTodayOrUndated"));
 check('Profile My Day keeps non-sensitive load diagnostics for cabinet projection failures', profileCode.includes('let myCabinetLoadError') && profileCode.includes('function loadMyCabinetProjection') && profileCode.includes('function renderCabinetLoadNotice') && profileCode.includes('data-cabinet-refresh') && profileCode.includes('keepExistingOnError') && profilePagesCss.includes('.cabinet-load-notice') && profilePagesCss.includes('body.dark-mode .cabinet-load-notice'));
 check('Sidebar scenario IA is grouped around today, sales, team, product, and system', sidebarCode.includes("key: 'today'") && sidebarCode.includes("key: 'sales'") && sidebarCode.includes("key: 'team'") && sidebarCode.includes("key: 'product'") && sidebarCode.includes("key: 'system'") && sidebarCode.includes('getRolePreferredGroups'));
 const sidebarNavItemsCode = sidebarCode.split('const NAV_ITEMS = [')[1]?.split('const INTERNAL_SHORTCUT_ITEMS =')[0] || '';
@@ -4138,16 +4222,33 @@ const hrPayrollIndex = sidebarCode.indexOf("href: '/hr#payroll',   icon: '📊',
 const hrCheckinIndex = sidebarCode.indexOf("href: '/checkin',      icon: '📸', label: 'Check-in'");
 const hrOtherIndex = sidebarCode.indexOf("href: '/hr#other',     icon: '🧭', label: 'Вакансії'");
 const hrTrainingIndex = sidebarCode.indexOf("href: '/training',     icon: '🎓', label: 'Навчання'");
-check('Sidebar HR exposes a clean IA without duplicate HR or leaked subitems', hrPulseIndex > -1 && hrTeamIndex > hrPulseIndex && hrStructureIndex > hrTeamIndex && hrPayrollIndex > hrStructureIndex && hrCheckinIndex > hrPayrollIndex && hrOtherIndex > hrCheckinIndex && hrTrainingIndex > hrOtherIndex && sidebarCode.includes("activeHashes: ['today', 'schedule', 'reports']") && sidebarCode.includes("activeHashes: ['team', 'workers', 'interns', 'reserve', 'blacklist', 'dismissed']") && sidebarCode.includes("activeHashes: ['structure', 'professions', 'checklists', 'accounts']") && sidebarCode.includes("activeHashes: ['payroll', 'salary', 'zrs', 'kpi', 'profiles']") && sidebarCode.includes("activeHashes: ['other', 'vacancies']") && sidebarCode.includes("activeHashes: ['materials', 'tests', 'progress', 'leaderboard', 'onboarding']") && !sidebarCode.includes("activeHashes: ['other', 'onboarding', 'vacancies']") && !sidebarCode.includes("activeHashes: ['other', 'onboarding', 'vacancies', 'costumes']") && sidebarCode.includes('HR_TEAM_BUCKET_VISIBILITY') && sidebarCode.includes("admin: ['workers', 'interns', 'dismissed']") && sidebarCode.includes("HR_TEAM_BUCKET_VISIBILITY_MANAGERS = ['creator', 'director', 'vice_director']") && !sidebarCode.includes("href: '/hr#team',      icon: '🤝', label: 'HR'") && !sidebarCode.includes("navLegacy: true") && !sidebarCode.includes("href: '/hr#professions'") && !sidebarCode.includes("href: '/hr#checklists'") && !sidebarCode.includes("href: '/hr#accounts'") && !sidebarCode.includes("href: '/hr#salary'") && !sidebarCode.includes("href: '/hr#kpi'") && !sidebarCode.includes("href: '/hr#onboarding'") && !sidebarCode.includes("href: '/hr#vacancies'") && !sidebarCode.includes("navSubitem:") && !sidebarCode.includes('data-sidebar-subitem') && !sidebarCode.includes('nav-link--subitem') && !sidebarAuroraCss.includes('nav-link--subitem') && !sidebarNavItemsCode.includes("href: '/hr#today'") && !sidebarCode.includes("href: '/hr#schedule'") && !sidebarCode.includes("href: '/hr#reports'") && !sidebarCode.includes("href: '/hr#workers'") && !sidebarCode.includes("href: '/hr#interns'") && !sidebarCode.includes("href: '/hr#reserve'") && !sidebarCode.includes("href: '/hr#blacklist'") && !sidebarCode.includes("href: '/hr#dismissed'") && htmlContains('js/hr-page.js', "{ id: 'structure', label: 'Структура' }") && htmlContains('js/hr-page.js', "{ id: 'professions', label: 'Професії' }") && htmlContains('js/hr-page.js', "{ id: 'checklists', label: 'Чеклисти' }") && htmlContains('js/hr-page.js', "{ id: 'accounts', label: 'Акаунти', visible: () => canManageAccountSecurity() }"));
-check('Sidebar additional menu uses a simple CRM page checklist editor', sidebarCode.includes('EXTRA_MENU_STORAGE_KEY') && sidebarCode.includes('_getSelectableExtraMenuItems') && sidebarCode.includes('_saveExtraMenuSelection') && sidebarCode.includes('data-sidebar-extra-picker') && sidebarCode.includes('data-sidebar-extra-page') && sidebarCode.includes('data-sidebar-extra-save') && !sidebarCode.includes('data-sidebar-extra-reset') && !sidebarCode.includes('data-sidebar-extra-clear') && !sidebarCode.includes('data-sidebar-extra-select-all') && !sidebarCode.includes('data-sidebar-extra-form') && !sidebarCode.includes('data-sidebar-extra-edit=') && !sidebarCode.includes('data-sidebar-extra-delete') && !sidebarCode.includes('Notion · daily ops') && !sidebarCode.includes('calendar.google.com') && !sidebarCode.includes('web.monobank.ua'));
-check('Sidebar removes duplicated day menu and keeps Additional as the only quick CRM section with a universal favorites baseline', !sidebarCode.includes('TODAY_MENU_HREFS') && !sidebarCode.includes('sidebar-today-menu-grid') && sidebarCode.includes('_removeSidebarTodayDock') && sidebarCode.includes("const EXTRA_MENU_HREFS = ['/', '/staff', '/chat', '/certificates']") && sidebarCode.includes("href: '/certificates'") && sidebarCode.includes("href: '/staff'") && sidebarCode.includes('quickAccessOnly: true') && !sidebarCode.includes("href: '#certificates'"));
+check('Sidebar HR exposes a clean IA without duplicate HR or leaked subitems', hrPulseIndex > -1 && hrTeamIndex > hrPulseIndex && hrStructureIndex > hrTeamIndex && hrPayrollIndex > hrStructureIndex && hrCheckinIndex > hrPayrollIndex && hrOtherIndex > hrCheckinIndex && hrTrainingIndex > hrOtherIndex && sidebarCode.includes("activeHashes: ['today', 'schedule', 'reports']") && sidebarCode.includes("activeHashes: ['team', 'workers', 'interns', 'reserve', 'blacklist', 'dismissed']") && sidebarCode.includes("activeHashes: ['structure', 'professions', 'checklists', 'accounts']") && sidebarCode.includes("activeHashes: ['payroll', 'salary', 'zrs', 'kpi', 'profiles']") && sidebarCode.includes("activeHashes: ['other', 'vacancies']") && sidebarCode.includes("activeHashes: ['materials', 'tests', 'progress', 'leaderboard', 'onboarding']") && !sidebarCode.includes("activeHashes: ['other', 'onboarding', 'vacancies']") && !sidebarCode.includes("activeHashes: ['other', 'onboarding', 'vacancies', 'costumes']") && sidebarCode.includes('HR_TEAM_BUCKET_VISIBILITY') && sidebarCode.includes("admin: ['workers', 'interns', 'dismissed']") && sidebarCode.includes("HR_TEAM_BUCKET_VISIBILITY_MANAGERS = ['creator', 'director', 'vice_director']") && !sidebarCode.includes("href: '/hr#team',      icon: '🤝', label: 'HR'") && !sidebarCode.includes("navLegacy: true") && !sidebarCode.includes("href: '/hr#professions'") && !sidebarCode.includes("href: '/hr#checklists'") && !sidebarCode.includes("href: '/hr#accounts'") && !sidebarCode.includes("href: '/hr#salary'") && !sidebarCode.includes("href: '/hr#kpi'") && !sidebarCode.includes("href: '/hr#onboarding'") && !sidebarCode.includes("href: '/hr#vacancies'") && !sidebarCode.includes("navSubitem:") && !sidebarCode.includes('data-sidebar-subitem') && !sidebarCode.includes('nav-link--subitem') && !sidebarColumnCss.includes('nav-link--subitem') && !sidebarNavItemsCode.includes("href: '/hr#today'") && !sidebarCode.includes("href: '/hr#schedule'") && !sidebarCode.includes("href: '/hr#reports'") && !sidebarCode.includes("href: '/hr#workers'") && !sidebarCode.includes("href: '/hr#interns'") && !sidebarCode.includes("href: '/hr#reserve'") && !sidebarCode.includes("href: '/hr#blacklist'") && !sidebarCode.includes("href: '/hr#dismissed'") && htmlContains('js/hr-page.js', "{ id: 'structure', label: 'Структура' }") && htmlContains('js/hr-page.js', "{ id: 'professions', label: 'Професії' }") && htmlContains('js/hr-page.js', "{ id: 'checklists', label: 'Чеклисти' }") && htmlContains('js/hr-page.js', "{ id: 'accounts', label: 'Акаунти', visible: () => canManageAccountSecurity() }"));
+check('Sidebar favorites offer CRM pages only and carry no external shortcuts',
+    sidebarCode.includes('EXTRA_MENU_STORAGE_KEY')
+    && sidebarCode.includes('_getSelectableExtraMenuItems')
+    && !sidebarCode.includes('data-sidebar-extra-reset')
+    && !sidebarCode.includes('data-sidebar-extra-clear')
+    && !sidebarCode.includes('data-sidebar-extra-select-all')
+    && !sidebarCode.includes('data-sidebar-extra-form')
+    && !sidebarCode.includes('data-sidebar-extra-edit=')
+    && !sidebarCode.includes('data-sidebar-extra-delete')
+    && !sidebarCode.includes('Notion · daily ops')
+    && !sidebarCode.includes('calendar.google.com')
+    && !sidebarCode.includes('web.monobank.ua'));
+check('Sidebar keeps Favorites as the only quick section with a universal baseline',
+    !sidebarCode.includes('TODAY_MENU_HREFS')
+    && !sidebarCode.includes('sidebar-today-menu-grid')
+    && sidebarCode.includes("const EXTRA_MENU_HREFS = ['/', '/staff', '/chat', '/certificates']")
+    && sidebarCode.includes("href: '/certificates'")
+    && sidebarCode.includes("href: '/staff'")
+    && sidebarCode.includes('quickAccessOnly: true')
+    && !sidebarCode.includes("href: '#certificates'"));
 check('Role quick access uses one universal baseline for every role',
     authCode.includes("const ROLE_QUICK_ACCESS_BASE = ['/', '/staff', '/chat', '/certificates']")
     && authCode.includes('quickAccess: ROLE_QUICK_ACCESS_BASE')
     && permissionRegistryCode.includes("key: '/staff'")
     && permissionRegistryCode.includes('defaultRoles: ALL_STAFF')
     && sidebarCode.includes("const EXTRA_MENU_STORAGE_KEY = 'eg_sidebar_extra_menu_items_v3'")
-    && sidebarCode.includes('const UTILITY_RAIL_MAX_FAVORITES = 4')
     && sidebarCode.includes("href: '/staff'")
     && sidebarCode.includes('function _sidebarPageCapability')
     && sidebarCode.includes('_getSelectedExtraMenuHrefs(role, selectable)')
@@ -4238,121 +4339,32 @@ check('Shared modal close controls close nearest modal on click and touch', uiCo
 check('Shared formModal keeps actions on-screen on tall forms', uiCode.includes('form-modal-overlay') && uiCode.includes('form-modal-dialog') && globalModalsCss.includes('v0.60.37: shared formModal must keep submit actions on-screen') && globalModalsCss.includes('max-height: calc(100dvh - 32px)') && globalModalsCss.includes('.form-modal-dialog .form-modal-fields') && globalModalsCss.includes('overflow-y: auto') && globalModalsCss.includes('.form-modal-dialog .confirm-actions'));
 check('Timeline canvas exports have mobile Safari fallback instead of raw toDataURL downloads', uiCode.includes('openTouchImageExportWindow') && uiCode.includes('finishCanvasImageExport') && uiCode.includes('timeline_canvas_context_unavailable') && !uiCode.includes("link.href = canvas.toDataURL('image/png')"));
 check('Timeline image export uses room-aware line booking matching', uiCode.includes('function getTimelineExportLineBookings') && uiCode.includes('timelineBookingsForLine(bookings, line)') && uiCode.includes('normalizeTimelineExportBookings') && uiCode.includes('normalizeTimelineExportLines') && uiCode.includes('getTimelineExportLineBookings(dd.bookings, line)') && !uiCode.includes("String(b.lineId || '') === String(line.id || '')"));
-check('Sidebar visual contract defines command deck, focus chips, and quiet nav states', sidebarAuroraCss.includes('.sidebar-command-deck') && sidebarAuroraCss.includes('.focus-chip') && sidebarAuroraCss.includes('.nav-status') && sidebarAuroraCss.includes('.sidebar-group-signal') && sidebarAuroraCss.includes('display: none !important'));
-check('Sidebar status colors use semantic tones after late sidebar layers',
-    sidebarCode.includes('function _navStatusToneFor(item)')
-    && sidebarCode.includes('data-sidebar-status-tone')
+check('Sidebar status badges use semantic tones',
+    sidebarCode.includes('data-sidebar-status-tone')
     && sidebarCode.includes("case 'tasks':")
     && sidebarCode.includes("case 'leads':")
-    && sidebarCode.includes("case 'chat':")
-    && sidebarCode.includes("case 'omni':")
-    && sidebarCode.includes("_setFocusChipOperationalState(widget, displayCount, { kind: 'leads', hot: actionCount > 0 });")
-    && !sidebarCode.includes("hot: actionCount > 0 || newCount > 0")
-    && sidebarAuroraCss.includes('Task 9: final semantic sidebar status colors')
-    && sidebarAuroraCss.includes('--sb-semantic-critical')
-    && sidebarAuroraCss.includes('--sb-semantic-warning')
-    && sidebarAuroraCss.includes('--sb-semantic-success')
-    && sidebarAuroraCss.includes('--sb-semantic-neutral')
-    && sidebarAuroraCss.includes('[data-sidebar-status-tone="critical"]')
-    && sidebarAuroraCss.includes('[data-sidebar-status-tone="warning"]')
-    && sidebarAuroraCss.includes('[data-sidebar-status-tone="neutral"]')
-    && sidebarAuroraCss.includes('.nav-badge[data-badge-type="unread"]')
-    && sidebarAuroraCss.includes('.nav-badge[data-badge-type="leads_new"]')
-    && sidebarAuroraCss.includes('.nav-badge[data-badge-type="alerts"]')
-    && sidebarAuroraCss.includes('.sidebar-group-signal.is-hot')
-    && sidebarAuroraCss.includes('.sidebar-group-signal.is-critical')
-    && sidebarAuroraCss.includes('.focus-chip--tasks.has-overdue')
-    && sidebarAuroraCss.includes('.focus-chip--funnel.has-new:not(.has-action)')
-    && sidebarAuroraCss.includes('.focus-chip-task-part--done'));
-check('Sidebar v0.61.22 refresh covers light, dark, active, and collapsed rail states', sidebarAuroraCss.includes('v0.61.22: global sidebar theme refresh') && sidebarAuroraCss.includes('--sb-polish-active') && sidebarAuroraCss.includes('body:not(.dark-mode) .sidebar-nav') && sidebarAuroraCss.includes('body.dark-mode .sidebar-nav') && sidebarAuroraCss.includes('.sidebar-nav.collapsed .sidebar-mini-link.active') && sidebarAuroraCss.includes('box-shadow: inset 3px 0 0 var(--sb-enterprise-accent)'));
+    && !sidebarCode.includes("hot: actionCount > 0 || newCount > 0"));
 check('Timeline legacy menu cleanup self-hides empty contextual action menu', layoutCss.includes('v0.61.22: timeline action menu cleanup') && layoutCss.includes('.admin-dropdown.is-empty') && appCode.includes('function refreshTimelineActionMenuVisibility') && appCode.includes('sidebar owns navigation') && !appCode.includes("document.getElementById('afishaBtn')"));
 check('Timeline action menu lifecycle force-closes stale toolbar overlays after refresh', appCode.includes('function setTimelineActionMenuOpen') && appCode.includes('function closeTimelineActionMenu') && appCode.includes('function normalizeTimelineToolbarTransientState') && appCode.includes('content.hidden = !nextOpen') && appCode.includes("content.setAttribute('aria-hidden'") && appCode.includes('dataset.timelineActionMenuBound') && timelineCode.includes("normalizeTimelineToolbarTransientState('render-start')") && timelineCode.includes("refreshTimelineActionMenuVisibility({ forceClosed: true, reason: 'render-actions' })") && timelineCode.includes("normalizeTimelineToolbarTransientState('render-complete')") && layoutCss.includes('v0.73.1: closed Timeline action menu must leave no toolbar ghost block') && layoutCss.includes('.dropdown-content[hidden]') && layoutCss.includes('.dropdown-content[aria-hidden=\"true\"]') && layoutCss.includes('.is-open .dropdown-content'));
-check('Sidebar brand shows Event Genix gear instead of CSS shield mark', sidebarAuroraCss.includes('restore the real Event Genix gear logo') && sidebarAuroraCss.includes('.sidebar-brand .logo-img-small') && sidebarAuroraCss.includes('display: block !important') && sidebarAuroraCss.includes('animation: none !important') && sidebarAuroraCss.includes('.sidebar-brand::before') && sidebarAuroraCss.includes('.sidebar-brand::after') && sidebarAuroraCss.includes('content: none !important'));
-check('Sidebar shell width applies to page-container pages', sidebarAuroraCss.includes('stable on page-container pages') && sidebarAuroraCss.includes('body.shell-ready .page-container') && sidebarAuroraCss.includes('width: calc(100% - var(--eg-claude-sidebar-w))') && sidebarAuroraCss.includes('body.shell-ready .sidebar-nav.collapsed ~ .header ~ .page-container'));
-check('Sidebar brand and identity text cannot wrap into broken columns', sidebarAuroraCss.includes('.sidebar-brand .em-logo-title') && sidebarAuroraCss.includes('white-space: nowrap !important') && sidebarAuroraCss.includes('text-overflow: ellipsis !important') && sidebarAuroraCss.includes('.sidebar-identity-title-line'));
-check('Sidebar collapsed rail does not auto-expand over page content', sidebarAuroraCss.includes('--eg-sidebar-collapsed-w: 74px') && sidebarAuroraCss.includes('body.shell-ready .sidebar-nav.collapsed:hover') && sidebarAuroraCss.includes('width: var(--eg-sidebar-collapsed-w)') && sidebarAuroraCss.includes('overflow-x: hidden !important') && sidebarAuroraCss.includes('body.shell-ready .sidebar-nav.collapsed:hover .sidebar-design-extras') && sidebarAuroraCss.includes('display: none !important'));
-check('Sidebar collapsed utility rail uses favorites, primary routes, preview cards, and a contextual flyout', sidebarCode.includes('UTILITY_RAIL_PRIMARY_HREFS') && sidebarCode.includes('UTILITY_RAIL_MAX_FAVORITES') && sidebarCode.includes('function _buildUtilityRailModel') && sidebarCode.includes('data-sidebar-rail-flyout') && sidebarCode.includes('sidebarRailFloat') && sidebarCode.includes('function _showRailFlyout') && sidebarCode.includes("event.key === 'Escape'") && !sidebarCode.includes('nav-tooltip') && sidebarAuroraCss.includes('v0.63.42: collapsed sidebar utility rail') && sidebarAuroraCss.includes('.sidebar-rail-preview') && sidebarAuroraCss.includes('.sidebar-rail-flyout') && sidebarAuroraCss.includes('.sidebar-mini-current'));
-check('Sidebar collapsed rail is useful without hover-only guessing on tablets', sidebarCode.includes('RAIL_SHORT_LABEL_BY_HREF') && sidebarCode.includes('function _railShortLabel') && sidebarCode.includes('sidebar-mini-label') && sidebarCode.includes('sidebar-mini-count') && sidebarCode.includes('sidebar-rail-section-title') && sidebarAuroraCss.includes('v0.73.0: useful collapsed sidebar rail') && sidebarAuroraCss.includes('.sidebar-nav.collapsed .sidebar-mini-label') && sidebarAuroraCss.includes('.sidebar-mini-link--flyout .sidebar-mini-count') && sidebarAuroraCss.includes('grid-template-rows: 30px auto') && sidebarAuroraCss.includes('--eg-tablet-sidebar-rail-w: 88px') && responsiveCss.includes('--eg-tablet-sidebar-rail-w: 88px'));
-check('Sidebar collapsed flyout keeps internal scroll and centered rail icons', sidebarCode.includes('function _handleRailFloatDocumentScroll') && sidebarCode.includes('panel.contains(target)') && sidebarCode.includes('window.addEventListener(\'scroll\', _handleRailFloatDocumentScroll, true)') && sidebarAuroraCss.includes('v0.73.44: collapsed rail flyout keeps its own scroll') && sidebarAuroraCss.includes('.sidebar-rail-flyout-body') && sidebarAuroraCss.includes('overscroll-behavior: contain') && sidebarAuroraCss.includes('.sidebar-mini-icon .nav-icon-magnet') && sidebarAuroraCss.includes('.sidebar-rail-flyout-icon .eg-icon-svg'));
-check('Sidebar collapse control is disabled and stale collapsed state is cleared', sidebarCode.includes('function _ensureSidebarCollapseButton') && sidebarCode.includes("document.getElementById('sidebarCollapseBtn')") && sidebarCode.includes('btn.remove()') && sidebarCode.includes("localStorage.removeItem('pzp_sidebar_collapsed')") && sidebarCode.includes('sidebar.classList.remove(\'collapsed\')') && sidebarCode.includes('function _setSidebarCollapsed') && responsiveCss.includes('v0.81.159: sidebar collapse mode is disabled') && !sidebarCode.includes("localStorage.setItem('pzp_sidebar_collapsed'"));
-check('Sidebar collapsed shell offsets use the rail width token', sidebarAuroraCss.includes('margin-left: var(--eg-sidebar-collapsed-w)') && sidebarAuroraCss.includes('width: calc(100% - var(--eg-sidebar-collapsed-w))') && sidebarAuroraCss.includes('body.shell-ready .sidebar-nav.collapsed ~ .header ~ .main-content.panel-open'));
-check('Sidebar shell reserves full menu width before shell-ready handoff', sidebarAuroraCss.includes('system shell geometry source of truth') && sidebarAuroraCss.includes('--eg-shell-sidebar-offset: var(--eg-claude-sidebar-w)') && sidebarAuroraCss.includes('body[data-page-group] .header') && sidebarAuroraCss.includes('body[data-page-group] .page-container') && sidebarAuroraCss.includes('width: calc(100vw - var(--eg-shell-sidebar-offset))') && sidebarAuroraCss.includes('body[data-page-group] .sidebar-nav.collapsed ~ .header ~ .page-container'));
+check('Sidebar legacy collapse control stays removed and its saved state is cleared',
+    sidebarCode.includes('function _ensureSidebarCollapseButton')
+    && sidebarCode.includes("document.getElementById('sidebarCollapseBtn')")
+    && sidebarCode.includes('btn.remove()')
+    && sidebarCode.includes("localStorage.removeItem('pzp_sidebar_collapsed')")
+    && sidebarCode.includes('sidebar.classList.remove(\'collapsed\')')
+    && responsiveCss.includes('v0.81.159: sidebar collapse mode is disabled')
+    && !sidebarCode.includes("localStorage.setItem('pzp_sidebar_collapsed'"));
 check('Sidebar collapse has no legacy or assistant path back into collapsed mode', sidebarCode.includes("sidebar.dataset.sidebarStateOwner = 'aurora'") && sidebarCode.includes('btn.remove()') && appCode.includes('collapseBtn.remove()') && fs.readFileSync(path.join(ROOT, 'js/assistant-foundation.js'), 'utf8').includes('disabled: true') && !appCode.includes('sidebarLegacyCollapseBound') && !appCode.includes("localStorage.setItem('pzp_sidebar_collapsed'") && !fs.readFileSync(path.join(ROOT, 'js/assistant-foundation.js'), 'utf8').includes("localStorage.setItem('pzp_sidebar_collapsed'"));
-check('Sidebar collapsed state is locked against legacy hover variants', sidebarAuroraCss.includes('single-state sidebar collapse lock') && sidebarAuroraCss.includes('body[data-page-group] .sidebar-nav.collapsed:hover') && sidebarAuroraCss.includes('.sidebar-nav.collapsed:hover .sidebar-command-deck') && sidebarAuroraCss.includes('.sidebar-nav.collapsed:hover .sidebar-dashboard-jump-wrap'));
-check('Sidebar profile card allows full names and long positions', sidebarAuroraCss.includes('profile card typography must show full names and long positions') && sidebarAuroraCss.includes('body.shell-ready .sidebar-nav:not(.collapsed) .sidebar-identity-name') && sidebarAuroraCss.includes('text-overflow: clip !important') && sidebarAuroraCss.includes('white-space: normal !important') && sidebarAuroraCss.includes('body.shell-ready .sidebar-nav:not(.collapsed) .sidebar-identity-role') && sidebarAuroraCss.includes('overflow-wrap: anywhere !important'));
-check('Sidebar final profile owner avoids mid-word identity and alert wrapping', sidebarAuroraProfileCss.includes('flex-wrap: wrap;') && sidebarAuroraProfileCss.includes('width: max-content;') && sidebarAuroraProfileCss.includes('overflow-wrap: break-word') && sidebarAuroraProfileCss.includes('word-break: normal;') && sidebarAuroraProfileCss.includes('hyphens: none;') && sidebarAuroraProfileCss.includes('padding: 7px 6px !important'));
-check('Sidebar compact density reduces menu footprint without changing shell ownership', sidebarAuroraCss.includes('v0.55.30: compact sidebar density') && sidebarAuroraCss.includes('--eg-claude-sidebar-w: clamp(248px, 14vw, 300px)') && sidebarAuroraCss.includes('min-height: 42px !important') && sidebarAuroraCss.includes('.sidebar-nav:not(.collapsed) .sidebar-design-extra-link') && sidebarAuroraCss.includes('.sidebar-nav:not(.collapsed) .sidebar-links .nav-link'));
-check('Sidebar laptop shell leaves usable timeline viewport', sidebarAuroraCss.includes('v0.55.42: smaller sidebar shell on laptop widths') && sidebarAuroraCss.includes('--eg-claude-sidebar-w: clamp(224px, 18vw, 260px)') && sidebarAuroraCss.includes('@media (min-width: 1024px) and (max-width: 1366px)') && sidebarAuroraCss.includes('.sidebar-nav:not(.collapsed) .sidebar-command-deck'));
 check('Timeline laptop layout scales controls and cell widths responsively', responsiveCss.includes('v0.55.42: responsive timeline and sidebar fit on laptop/small screens') && responsiveCss.includes('--timeline-cell-w') && responsiveCss.includes('grid-template-columns: minmax(0, 1fr) minmax(280px, 0.9fr)') && responsiveCss.includes('.timeline-scroll') && responsiveCss.includes('overflow-x: auto'));
 check('Timeline toolbar avoids laptop header clipping and overlapping action menus', responsiveCss.includes('v0.66.3 / v0.75.39: timeline toolbar header keeps action menus outside clipping containers') && responsiveCss.includes('body.timeline-dashboard-page .control-panel') && responsiveCss.includes('overflow: visible !important') && responsiveCss.includes('isolation: isolate') && responsiveCss.includes('grid-template-areas:') && responsiveCss.includes('"date status view"') && responsiveCss.includes('"tools tools actions"') && responsiveCss.includes('"tools view"') && responsiveCss.includes('grid-area: actions !important') && responsiveCss.includes('z-index: 80') && responsiveCss.includes('body.timeline-dashboard-page .v32-controls') && responsiveCss.includes('z-index: 20') && responsiveCss.includes('body.timeline-dashboard-page .admin-dropdown[data-menu-scope="timeline-actions"] .dropdown-content') && responsiveCss.includes('z-index: 300'));
-check('Sidebar v0.55.35 makes the upper command block compact without truncating profile text', sidebarAuroraCss.includes('v0.55.35: compact sidebar command deck') && sidebarAuroraCss.includes('--sb-command-compact-alert-min: 126px') && sidebarAuroraCss.includes('grid-template-columns: var(--sb-command-compact-avatar) minmax(0, 1fr) !important') && sidebarAuroraCss.includes('overflow-wrap: break-word !important') && sidebarAuroraCss.includes('min-height: 38px !important'));
 check('Sidebar removes the large alert hero card while preserving alert chip data', !sidebarCode.includes('sidebarPrimaryAction') && !sidebarCode.includes('data-sidebar-alert-nav=') && !sidebarCode.includes('function _shiftSidebarAlertCursor') && !sidebarCode.includes('alertItems: []') && sidebarCode.includes('focusChipAlerts') && sidebarCode.includes('function _renderSidebarAlerts') && sidebarCode.includes('function openAlerts'));
 check('Sidebar alert center remains the concrete alert surface', sidebarCode.includes('crm:alerts-updated') && sidebarCode.includes('_renderSidebarAlerts({ alerts: event.detail?.alerts || [] })') && fs.readFileSync(path.join(ROOT, 'js/alerts.js'), 'utf8').includes('function _goAlert') && baseCss.includes('.ap-item.sidebar-alert-target'));
-check('Sidebar light theme keeps profile name readable after compact density', sidebarAuroraCss.includes('v0.55.31: light theme sidebar completion') && sidebarAuroraCss.includes('grid-template-columns: 1fr !important') && sidebarAuroraCss.includes('overflow-wrap: break-word !important') && sidebarAuroraCss.includes('body:not(.dark-mode) .sidebar-nav') && sidebarAuroraCss.includes('body:not(.dark-mode) .sidebar-command-deck') && sidebarAuroraCss.includes('body:not(.dark-mode) .sidebar-identity-name'));
-check('Sidebar Additional and nav sections have stable ordered rerender slots', sidebarCode.includes('EXTRA_MENU_COLLAPSED_STORAGE_KEY') && sidebarCode.includes('function _syncSidebarSectionOrder') && sidebarCode.includes('data-sidebar-extra-toggle-section') && sidebarAuroraCss.includes('v0.55.39: stable sidebar section order') && sidebarAuroraCss.includes('.sidebar-command-deck') && sidebarAuroraCss.includes('order: 10 !important') && sidebarAuroraCss.includes('.sidebar-design-extras') && sidebarAuroraCss.includes('order: 20 !important') && sidebarAuroraCss.includes('.sidebar-links') && sidebarAuroraCss.includes('order: 30 !important'));
-check('Sidebar Additional menu has a persistent collapsed state and editable expanded state', sidebarCode.includes('_isExtraMenuCollapsed') && sidebarCode.includes('_setExtraMenuCollapsed(false)') && sidebarCode.includes('is-collapsed') && sidebarAuroraCss.includes('.sidebar-design-extras.is-collapsed .sidebar-design-extra-list') && sidebarAuroraCss.includes('.sidebar-design-extras.is-collapsed .sidebar-extra-editor'));
-const sidebarExtraListMarkupIndex = sidebarCode.indexOf('<div class="sidebar-design-extra-list"${extraListHidden ?');
-const sidebarTimelineSlotMarkupIndex = sidebarCode.indexOf('sidebar-design-timeline-slot', sidebarExtraListMarkupIndex);
-const sidebarExtraEditorMarkupIndex = sidebarCode.indexOf('${extraEditorOpen ? _renderExtraMenuEditor', sidebarExtraListMarkupIndex);
-check('Sidebar timeline launcher is inside the Favorites collapsible list',
-    sidebarExtraListMarkupIndex > -1
-    && sidebarTimelineSlotMarkupIndex > sidebarExtraListMarkupIndex
-    && sidebarExtraEditorMarkupIndex > sidebarTimelineSlotMarkupIndex
-    && sidebarCode.includes('${timelineExtraItem || extraItems.length ? extraItems.map')
-    && !sidebarCode.includes('</div>\n                ${timelineExtraItem ? `<div class="sidebar-design-timeline-slot"'));
-check('Sidebar Additional and group headers stay readable after compact density overrides', sidebarAuroraCss.includes('v0.56.3: sidebar menu readability polish') && sidebarAuroraCss.includes('.sidebar-nav:not(.collapsed) .sidebar-design-extras-head') && sidebarAuroraCss.includes('min-height: 42px !important') && sidebarAuroraCss.includes('.sidebar-nav:not(.collapsed) .sidebar-design-extras-dot::before') && sidebarAuroraCss.includes('.sidebar-nav:not(.collapsed) .sidebar-group-header') && sidebarAuroraCss.includes('grid-template-columns: 28px minmax(0, 1fr) 26px !important') && sidebarAuroraCss.includes('.sidebar-nav:not(.collapsed) .sidebar-group-header .nav-icon') && sidebarAuroraCss.includes('width: 26px !important'));
-check('Sidebar collapsed groups clip submenu tails and disable hidden hit areas', sidebarCode.includes('aria-hidden="${finalOpen ?') && sidebarCode.includes("items.setAttribute('inert'") && sidebarCode.includes('function _syncSidebarGroupPanelStates') && sidebarAuroraCss.includes('v0.73.42: collapsed sidebar groups are clipped/inert') && sidebarAuroraCss.includes('grid-template-rows: 0fr') && sidebarAuroraCss.includes('grid-template-rows: 1fr') && sidebarAuroraCss.includes('pointer-events: none') && sidebarAuroraCss.includes('visibility 0s linear 0.24s') && sidebarAuroraCss.includes('overflow: hidden'));
-check('Sidebar quick access header uses only Обране and replaces bulky Additional editor button', sidebarCode.includes('Обране') && sidebarCode.includes('sidebar-design-extras-gear') && sidebarCode.includes('Редагувати обране') && sidebarCode.includes('Сторінки обраного') && sidebarCode.includes('Знайти сторінку обраного') && !sidebarCode.includes('обране меню') && !sidebarCode.includes('Знайти сторінку швидкого доступу') && sidebarAuroraCss.includes('v0.57.1: Quick Access submenu polish') && sidebarAuroraCss.includes('grid-template-columns: minmax(0, 1fr) 34px !important') && sidebarAuroraCss.includes('v0.73.15: center the compact Favorites header') && sidebarAuroraCss.includes('display: grid !important') && sidebarAuroraCss.includes('grid-template-columns: 32px minmax(0, 1fr) 32px !important') && sidebarAuroraCss.includes('.sidebar-nav:not(.collapsed) .sidebar-design-extras-copy') && sidebarAuroraCss.includes('text-align: center !important') && sidebarAuroraCss.includes('.sidebar-design-extras-manage-text') && sidebarAuroraCss.includes('sidebarQuickGearSpin') && sidebarAuroraCss.includes('.sidebar-design-extras:not(.is-collapsed) .sidebar-design-extra-list::before'));
-check('Sidebar migrates saved Personal links into Favorites and exposes My Day', sidebarCode.includes('FAVORITES_MERGED_STORAGE_KEY') && sidebarCode.includes('function _mergeLegacyProductivityFavorites') && sidebarCode.includes('data-sidebar-extra-save') && sidebarCode.includes('/profile?tab=myday') && !sidebarCode.includes('function _renderProductivityQuickBlock'));
-check('Sidebar quick access editor keeps only Save and collapses after saving', sidebarCode.includes('data-sidebar-extra-search') && sidebarCode.includes('data-sidebar-extra-count') && sidebarCode.includes('_applyExtraMenuEditorFilter') && sidebarCode.includes('_setExtraMenuEditorOpen(false)') && sidebarCode.includes('_setExtraMenuCollapsed(true)') && sidebarAuroraCss.includes('.sidebar-extra-editor-tools') && sidebarAuroraCss.includes('grid-template-columns: minmax(0, 1fr) !important') && sidebarAuroraCss.includes('.sidebar-extra-search') && sidebarAuroraCss.includes('.sidebar-extra-save'));
-check('Sidebar widget settings are separated from quick access pages and save deliberately', sidebarCode.includes('sidebar-widget-settings') && sidebarCode.includes('Налаштування віджетів') && sidebarCode.includes('Зміна застосовується після збереження') && sidebarCode.indexOf("_setSidebarCurrencySignalEnabled(currencySignal.checked)") < sidebarCode.indexOf("_saveExtraMenuSelection(checkedHrefs, role)") && sidebarCode.includes("extras.classList.add('has-widget-settings-dirty')") && sidebarAuroraCss.includes('.sidebar-widget-settings-head'));
-check('Sidebar quick access gear opens only the checkbox settings panel', sidebarCode.includes('const editorWasOpen = _isExtraMenuEditorOpen();') && sidebarCode.includes('const extraListHidden = extraEditorOpen || extraCollapsed') && sidebarCode.includes('sidebar-design-extra-list"${extraListHidden ?') && sidebarAuroraCss.includes('.sidebar-design-extra-list[hidden]') && sidebarAuroraCss.includes('.sidebar-design-extras.is-editing .sidebar-design-extra-list'));
-check('Sidebar identity card has compact passive time/date and optional currency signal without weather fetch noise', sidebarCode.includes('sidebarIdentityAux') && sidebarCode.includes('sidebarIdentityTime') && sidebarCode.includes('sidebarIdentityDate') && sidebarCode.includes('data-sidebar-static="true"') && !sidebarCode.includes('sidebarIdentityWeather') && sidebarCode.includes('sidebarIdentityCurrency') && sidebarCode.includes('SIDEBAR_CURRENCY_SIGNAL_STORAGE_KEY') && !sidebarCode.includes('/api/dashboard/widgets/weather') && sidebarCode.includes('/api/dashboard/widgets/currency') && !sidebarCode.includes('open-meteo.com') && sidebarCode.includes('Europe/Kyiv') && sidebarAuroraCss.includes('v0.58.0: enterprise sidebar navigation redesign') && sidebarAuroraCss.includes('v0.59.5: passive time/date widgets') && sidebarAuroraCss.includes('.sidebar-identity-aux'));
-check('Sidebar identity card v2 keeps USD as the default currency and role badges patterned',
-    sidebarCode.includes('function _sidebarRoleBadgeKey')
-    && sidebarCode.includes("const SIDEBAR_CURRENCY_CODES = Object.freeze(['USD', 'EUR', 'PLN', 'GBP', 'CZK'])")
-    && sidebarCode.includes("const SIDEBAR_CURRENCY_DEFAULT_CODE = 'USD'")
-    && sidebarCode.includes('cardEl.dataset.role = roleKey')
-    && sidebarAuroraCss.includes('v0.57.1: sidebar identity card v2')
-    && sidebarAuroraCss.includes('.sidebar-identity-meta-item[data-sidebar-meta="currency"]')
-    && sidebarAuroraCss.includes('order: 1 !important')
-    && sidebarAuroraCss.includes('--role-badge-pattern')
-    && sidebarAuroraCss.includes('.sidebar-identity-card[data-role="creator"]')
-    && sidebarAuroraCss.includes('.sidebar-identity-card[data-role="dishwasher"]'));
-const sidebarCurrencyLoaderCode = sidebarCode.slice(sidebarCode.indexOf('    async function _loadSidebarIdentityMeta('),
-    sidebarCode.indexOf('    function _ensureSidebarIdentityMeta('));
-check('Sidebar currency uses the shared NBU source and marks unavailable rates without a fixed finance fallback',
-    sidebarCode.includes("currency: '/api/dashboard/widgets/currency'")
-    && sidebarCurrencyLoaderCode.includes("const result = await _fetchSidebarWidget('currency');")
-    && sidebarCurrencyLoaderCode.includes('_normalizeSidebarCurrencyRates(result && !result.error ? result : null)')
-    && sidebarCurrencyLoaderCode.includes("_state.identityMetaCurrencyStatus = 'error'")
-    && sidebarCode.includes("body && body.success === true && body.data && typeof body.data === 'object' ? body.data : body")
-    && sidebarCode.includes("valueText = 'н/д'")
-    && sidebarCode.includes('Курси тимчасово недоступні.')
-    && sidebarCode.includes('data-sidebar-currency-retry')
-    && !sidebarCode.includes('id="sidebarIdentityCurrency">--.--')
-    && !sidebarCode.includes('_fetchSidebarCurrencyFallback')
-    && !sidebarCode.includes('/api/finance/currency/rates'));
-check('Sidebar identity card keeps USD as the only chip and moves time/date under the avatar', sidebarCode.includes('sidebar-identity-portrait') && sidebarCode.includes('sidebar-identity-aux') && sidebarCode.includes('sidebar-identity-aux-item') && sidebarCode.includes('sidebar-identity-aux-v') && sidebarCode.indexOf('class="sidebar-identity-portrait"') < sidebarCode.indexOf('class="sidebar-identity-main"') && sidebarCode.indexOf('id="sidebarIdentityAux"') < sidebarCode.indexOf('class="sidebar-identity-main"') && !sidebarCode.includes('class="sidebar-identity-meta-item" data-sidebar-meta="time"') && !sidebarCode.includes('class="sidebar-identity-meta-item" data-sidebar-meta="date"') && sidebarAuroraCss.includes('v0.73.35: profile time/day stack belongs under the avatar') && sidebarAuroraCss.includes('"identity-portrait identity-main"') && sidebarAuroraCss.includes('.sidebar-identity-portrait') && sidebarAuroraCss.includes('grid-area: identity-main !important') && sidebarAuroraCss.includes('flex-wrap: nowrap !important') && sidebarAuroraCss.includes('.sidebar-identity-meta-item:not([data-sidebar-meta="currency"])') && sidebarAuroraCss.includes('display: none !important'));
+check('Sidebar migrates saved Personal links into Favorites and exposes My Day',
+    sidebarCode.includes('FAVORITES_MERGED_STORAGE_KEY')
+    && sidebarCode.includes('function _mergeLegacyProductivityFavorites')
+    && sidebarCode.includes('/profile?tab=myday')
+    && !sidebarCode.includes('function _renderProductivityQuickBlock'));
 check('Sidebar avatar falls back to initials when a profile image fails', sidebarCode.includes('function _sidebarAvatarFallback') && sidebarCode.includes("img.addEventListener('error'") && sidebarCode.includes("el.classList.remove('has-photo')") && sidebarCode.includes('el.textContent = fallback.label') && sidebarCode.includes('el.replaceChildren(img)') && sidebarCode.includes("img.loading = 'lazy'") && sidebarCode.includes("img.decoding = 'async'"));
-check('Sidebar polished profile card gives name/role a full row and balances alert USD time/date', sidebarCode.indexOf('class="sidebar-identity-title-row"') < sidebarCode.indexOf('class="sidebar-identity-portrait"') && sidebarCode.indexOf('class="sidebar-identity-title-row"') < sidebarCode.indexOf('class="sidebar-identity-main"') && sidebarAuroraCss.includes('v0.73.36: polished profile card composition') && sidebarAuroraCss.includes('"identity-title identity-title"') && sidebarAuroraCss.includes('grid-template-columns: minmax(0, 1fr) max-content !important') && sidebarAuroraCss.includes('@keyframes sidebarIdentityAlertPulse') && sidebarAuroraCss.includes('.sidebar-command-deck[data-tone="critical"] .sidebar-identity-summary') && sidebarAuroraCss.includes('.sidebar-identity-aux-item + .sidebar-identity-aux-item') && sidebarAuroraCss.includes('grid-template-columns: auto minmax(0, 1fr) !important') && sidebarAuroraCss.includes('.sidebar-nav.collapsed .sidebar-identity-title-row'));
-check('Sidebar profile business selector owns the full bottom row without a visible Business label', sidebarCode.indexOf('id="sidebarBusinessContextHost"') > sidebarCode.indexOf('class="sidebar-identity-main"') && !sidebarCode.includes('sidebar-business-label') && sidebarAuroraCss.includes('v0.73.41: profile business selector is label-free and stretches across the card') && sidebarAuroraCss.includes('v0.73.43: multi-business settings live behind a compact gear') && sidebarAuroraCss.includes('v0.73.52: business gear and Favorites gear share one size') && sidebarAuroraCss.includes('"identity-business identity-business"') && sidebarAuroraCss.includes('.sidebar-business-context') && sidebarAuroraCss.includes('grid-area: identity-business !important') && sidebarAuroraCss.includes('grid-column: 1 / -1 !important') && sidebarAuroraCss.includes('grid-template-columns: minmax(0, 1fr) !important') && sidebarAuroraCss.includes('.sidebar-business-control-row') && sidebarAuroraCss.includes('grid-template-columns: minmax(0, 1fr) 36px !important') && sidebarAuroraCss.includes('.sidebar-business-select') && sidebarAuroraCss.includes('height: 42px !important') && sidebarAuroraCss.includes('border-radius: 8px !important') && sidebarAuroraCss.includes('.sidebar-business-settings-btn') && sidebarAuroraCss.includes('sidebar-business-settings-btn:hover span') && sidebarAuroraCss.includes('animation: sidebarQuickGearSpin .5s ease both') && sidebarAuroraCss.includes('text-align: center !important') && sidebarAuroraCss.includes('border-top: 0 !important'));
-check('Sidebar profile summary cleanup removes oval, de-pills role, and keeps identity signals split', sidebarCode.includes('const label = _sidebarRoleLabel(raw);') && !sidebarCode.includes('id="sidebarIdentityHealth"') && !sidebarCode.includes('sidebar-identity-health-dot') && sidebarAuroraCss.includes('v0.60.37: profile summary card cleanup') && sidebarAuroraCss.includes('.sidebar-identity-summary::before') && sidebarAuroraCss.includes('border-radius: 0 !important') && sidebarAuroraCss.includes('border-left: 1px solid color-mix') && sidebarAuroraCss.includes('grid-template-areas:') && sidebarAuroraCss.includes('"identity-business"'));
-check('Sidebar USD tile fits the full rate after the polished profile layout', sidebarAuroraCss.includes('v0.73.36: polished profile card composition') && sidebarAuroraCss.includes('button.sidebar-identity-meta-item[data-sidebar-meta="currency"]') && sidebarAuroraCss.includes('grid-template-columns: auto minmax(0, 1fr) !important') && sidebarAuroraCss.includes('width: 100% !important') && sidebarAuroraCss.includes('.sidebar-identity-meta-item[data-sidebar-meta="currency"] .sidebar-identity-meta-v') && sidebarAuroraCss.includes('font-size: 12.2px !important') && sidebarAuroraCss.includes('text-overflow: unset !important') && sidebarAuroraCss.includes('.sidebar-identity-aux-v') && sidebarAuroraCss.includes('font-variant-numeric: tabular-nums !important'));
-check('Sidebar currency picker keeps the Finance rates window one click away', !sidebarCode.includes('function _fetchSidebarWeatherFallback') && sidebarCode.includes('role="listbox"') && sidebarCode.includes('aria-haspopup="dialog"') && sidebarCode.includes('SIDEBAR_CURRENCY_CODE_STORAGE_KEY') && sidebarCode.includes('function _openFinanceCurrencyRates') && sidebarCode.includes('/finance?currency=rates') && sidebarCode.includes("finance:open-currency-rates") && sidebarCode.includes('data-sidebar-currency-signal') && sidebarAuroraCss.includes('v0.58.15: sidebar currency chip is optional; full rates live in Finance.'));
-check('Sidebar mobile quick access and identity chips keep the final no-cut fit', sidebarCode.includes('formatToParts(date)') && sidebarAuroraCss.includes('v0.72.0: mobile sidebar quick access fit') && sidebarAuroraCss.includes('--eg-sidebar-mobile-w: min(92vw, 336px)') && sidebarAuroraCss.includes('max-width: 76px !important') && sidebarAuroraCss.includes('grid-template-columns: minmax(0, 1fr) 44px !important') && sidebarAuroraCss.includes('grid-template-columns: 40px minmax(0, 1fr) 22px !important') && sidebarAuroraCss.includes('.sidebar-nav:not(.collapsed) .sidebar-design-extras-title') && sidebarAuroraCss.includes('white-space: normal !important') && sidebarAuroraCss.includes('.sidebar-extra-picker') && sidebarAuroraCss.includes('max-height: min(42dvh, 360px) !important'));
-const sidebarTimelineLauncherSmokeCode = fs.readFileSync(path.join(ROOT, 'tests/browser/sidebar-timeline-launcher-smoke.js'), 'utf8');
-const timelineLauncherActiveRule = cssRuleText(sidebarAuroraCss, '.sidebar-nav:not(.collapsed) .sidebar-design-timeline-launcher.active');
-const timelineLauncherGeometryMutationPattern = /\b(?:display|grid-template-columns|grid-template-rows|gap|padding|margin|width|height|min-width|min-height|max-width|max-height)\s*:/;
-check('Sidebar launcher smoke verifies canonical default context and stable ready counts',
-    sidebarTimelineLauncherSmokeCode.includes('function assertParkDefaultContext')
-    && sidebarTimelineLauncherSmokeCode.includes("currentContext: window.CrmBusinessContext?.current?.() || ''")
-    && sidebarTimelineLauncherSmokeCode.includes('function launcherCountDiagnostics')
-    && sidebarTimelineLauncherSmokeCode.includes('timeline launcher counts did not stay ready for four animation frames')
-    && sidebarTimelineLauncherSmokeCode.includes('const checkNextFrame = () =>')
-    && sidebarTimelineLauncherSmokeCode.includes('readyFrames >= 4')
-    && sidebarTimelineLauncherSmokeCode.includes('function assertTimelineDate')
-    && sidebarTimelineLauncherSmokeCode.includes("currentDate: typeof formatDate === 'function'"));
 check('Sidebar timeline launcher keeps mode, URL, semantic, sync and mobile-close contracts',
     sidebarCode.includes("Object.freeze({ key: 'animators', label: 'Свята' })")
     && sidebarCode.includes("Object.freeze({ key: 'rooms', label: 'Кімнати' })")
@@ -4373,40 +4385,18 @@ check('Sidebar timeline launcher keeps mode, URL, semantic, sync and mobile-clos
     && sidebarCode.includes("link.setAttribute('aria-pressed', isActive ? 'true' : 'false')")
     && sidebarCode.includes("link.setAttribute('aria-current', 'page')")
     && sidebarCode.includes("link.removeAttribute('aria-current')")
-    && sidebarCode.includes('sidebar-design-timeline-inset')
     && sidebarCode.includes("window.addEventListener('timeline:view-changed'")
     && sidebarCode.includes('function _ensureSidebarBusinessProfile')
     && sidebarCode.includes('api.hydrateProfile({')
     && sidebarCode.includes('void _ensureSidebarBusinessProfile();')
     && apiCode.includes('function crmBusinessHasTimelineViewHandoff')
     && apiCode.includes('crmBusinessHasTimelineViewHandoff(current, context)')
-    && sidebarCode.includes("[data-sidebar-rail-item], [data-sidebar-timeline-mode]")
     && sidebarCode.includes('if (isMobileSidebar()) setMobileSidebarOpen(false);')
     && sidebarCode.includes('function _isSidebarPlainPrimaryClick')
     && sidebarCode.includes('return !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey')
     && sidebarCode.includes('window.TimelineView.set(mode)')
     && sidebarCode.includes('_refreshSidebarTimelineSummary({ force: true })')
-    && sidebarCode.includes("event?.key !== ' '")
-    && sidebarAuroraCss.includes('--eg-timeline-launcher-duration: 170ms')
-    && sidebarAuroraCss.includes('.sidebar-design-timeline-inset')
-    && sidebarAuroraCss.includes('.sidebar-design-timeline-inset::before')
-    && sidebarAuroraCss.includes('.sidebar-design-timeline-segment')
-    && sidebarAuroraCss.includes('min-height: 34px')
-    && sidebarAuroraCss.includes('height: 16px')
-    && sidebarAuroraCss.includes('font-variant-numeric: tabular-nums')
-    && sidebarAuroraCss.includes('@media (prefers-reduced-motion: reduce)'));
-check('Sidebar timeline launcher active state is geometry-neutral',
-    timelineLauncherActiveRule.includes('border-color')
-    && timelineLauncherActiveRule.includes('background:')
-    && timelineLauncherActiveRule.includes('box-shadow:')
-    && !timelineLauncherGeometryMutationPattern.test(timelineLauncherActiveRule)
-    && sidebarAuroraCss.includes('.sidebar-nav:not(.collapsed) .sidebar-design-timeline-launcher > .sidebar-design-timeline-main,')
-    && sidebarAuroraCss.includes('min-height: 38px')
-    && sidebarAuroraCss.includes('grid-template-columns: 28px minmax(0, 1fr) auto')
-    && sidebarAuroraCss.includes('padding: 0 2px 0 3px')
-    && sidebarAuroraCss.includes('grid-template-columns: repeat(2, minmax(0, 1fr))')
-    && sidebarAuroraCss.includes('min-height: 34px')
-    && sidebarAuroraCss.includes('height: 16px'));
+    && sidebarCode.includes("event?.key !== ' '"));
 check('Sidebar timeline launcher shows mode counts instead of visible summary or checkmarks',
     !sidebarCode.includes('data-sidebar-timeline-summary="true"')
     && sidebarCode.includes('data-sidebar-timeline-count-mode="${_escAttr(mode.key)}"')
@@ -4430,67 +4420,25 @@ check('Sidebar timeline launcher shows mode counts instead of visible summary or
     && sidebarCode.includes('.filter(item => item !== mode)')
     && sidebarCode.includes('SIDEBAR_TIMELINE_COUNT_PLACEHOLDER')
     && !sidebarCode.includes('sidebar-design-timeline-segment-check')
-    && !sidebarAuroraCss.includes('sidebar-design-timeline-segment-check')
-    && sidebarAuroraCss.includes('.sidebar-design-timeline-segment-count')
-    && sidebarAuroraCss.includes('min-width: 2ch')
-    && sidebarAuroraCss.includes('font-size: 9.8px')
-    && sidebarAuroraCss.includes('font-variant-numeric: tabular-nums')
-    && !sidebarAuroraCss.includes('[data-sidebar-timeline-summary]')
-    && !sidebarAuroraCss.includes('is-summary-changing')
     && timelineCode.includes('function dispatchTimelineSummaryChanged')
     && timelineCode.includes("window.dispatchEvent(new CustomEvent('timeline:summary-changed'")
     && timelineCode.includes('timelineView: typeof timelineCurrentView')
     && timelineCode.includes('bookings: Array.isArray(detail.bookings) ? detail.bookings : undefined')
     && timelineCode.includes("dispatchTimelineSummaryChanged({ date: formatDate(selectedDate), viewMode: 'day', bookings })")
-    && timelineCode.includes("dispatchTimelineSummaryChanged({ date: formatDate(selectedDate), viewMode: 'week' })")
-    && sidebarTimelineLauncherSmokeCode.includes('function assertLauncherSurfaceParity')
-    && sidebarTimelineLauncherSmokeCode.includes('/dashboard?businessContext=${PARK_CONTEXT}')
-    && sidebarTimelineLauncherSmokeCode.includes('function assertFavoritesTimelineCollapseBehavior')
-    && sidebarTimelineLauncherSmokeCode.includes('eg_sidebar_extra_menu_collapsed_v1')
-    && sidebarTimelineLauncherSmokeCode.includes('Tab does not focus hidden timeline controls while Favorites is collapsed')
-    && sidebarTimelineLauncherSmokeCode.includes('Space expands Favorites')
-    && sidebarTimelineLauncherSmokeCode.includes('Enter collapses Favorites')
-    && sidebarTimelineLauncherSmokeCode.includes('closing editor returns Favorites to collapsed state')
-    && sidebarTimelineLauncherSmokeCode.includes('function assertCompactLauncherGeometry')
-    && sidebarTimelineLauncherSmokeCode.includes('launcher.rects.launcher.height <= launcherMax')
-    && sidebarTimelineLauncherSmokeCode.includes('assertLauncherGeometryParity(dashboard, timeline')
-    && sidebarTimelineLauncherSmokeCode.includes('tolerance = 1')
-    && sidebarTimelineLauncherSmokeCode.includes('assertLauncherCountContract')
-    && sidebarTimelineLauncherSmokeCode.includes('assert.equal(launcher.summaryCount, 0')
-    && sidebarTimelineLauncherSmokeCode.includes('assert.equal(launcher.checkCount, 0')
-    && sidebarTimelineLauncherSmokeCode.includes('assertLauncherCountsReady')
-    && sidebarTimelineLauncherSmokeCode.includes("localStorage.setItem('pzp_dark_mode', 'true')")
-    && sidebarTimelineLauncherSmokeCode.includes('const DATA_DATE = normalizeOptionalDate')
-    && sidebarTimelineLauncherSmokeCode.includes('const EMPTY_DATE = normalizeOptionalDate')
-    && sidebarTimelineLauncherSmokeCode.includes('function assertLauncherCountsForDate')
-    && sidebarTimelineLauncherSmokeCode.includes('at least one timeline mode has visible records')
-    && sidebarTimelineLauncherSmokeCode.includes('empty-date zero-count assertion')
-    && sidebarTimelineLauncherSmokeCode.includes("currentUrl.searchParams.get('timelineView'), null")
-    && sidebarTimelineLauncherSmokeCode.includes('assert.equal(animators, 0')
-    && sidebarTimelineLauncherSmokeCode.includes('assert.equal(rooms, 0')
-    && sidebarTimelineLauncherSmokeCode.includes('function assertLoadingLayoutStability')
-    && sidebarTimelineLauncherSmokeCode.includes('loading stability check delayed at least one bookings summary request')
-    && sidebarTimelineLauncherSmokeCode.includes('assertLauncherGeometryParity(ready, loading')
-    && sidebarTimelineLauncherSmokeCode.includes("context.route('**/*'")
-    && !sidebarTimelineLauncherSmokeCode.includes("context.route('**/api/**'")
-    && sidebarTimelineLauncherSmokeCode.includes('if (url.origin !== base)')
-    && sidebarTimelineLauncherSmokeCode.includes("if (method === 'GET')")
-    && sidebarTimelineLauncherSmokeCode.includes("if (method === 'HEAD' || method === 'OPTIONS')")
-    && sidebarTimelineLauncherSmokeCode.includes('const sameOriginGetCache = new Map()')
-    && sidebarTimelineLauncherSmokeCode.includes('if (response.ok()) sameOriginGetCache.set(cacheKey, cachedResponse)')
-    && sidebarTimelineLauncherSmokeCode.includes('read-only launcher smoke attempted no same-origin non-read requests')
-    && !sidebarTimelineLauncherSmokeCode.includes("pathname === '/api/auth/refresh'")
-    && !sidebarTimelineLauncherSmokeCode.includes("fetchJson(base, '/api/auth/login'")
-    && !sidebarTimelineLauncherSmokeCode.includes("method: 'POST'"));
-check('Sidebar enterprise redesign exposes component contracts, metric tones, ARIA and denser target widths', sidebarCode.includes('SIDEBAR_COMPONENTS') && sidebarCode.includes('SidebarShell') && sidebarCode.includes('UserSummaryCard') && sidebarCode.includes('function getMetricTone') && sidebarCode.includes("case 'tasks'") && sidebarCode.includes("case 'alerts'") && sidebarCode.includes("case 'leads'") && sidebarCode.includes('aria-expanded=') && sidebarCode.includes('aria-current="page"') && sidebarAuroraCss.includes('v0.67.4: компактніший sidebar') && sidebarAuroraCss.includes('--eg-claude-sidebar-w: clamp(196px, 12vw, 210px)') && sidebarAuroraCss.includes('--eg-sidebar-mobile-w: clamp(252px, 72vw, 280px)') && sidebarAuroraCss.includes('width: var(--eg-sidebar-mobile-w)') && sidebarAuroraCss.includes('--eg-sidebar-collapsed-w: 80px'));
-check('Sidebar visual rhythm polish keeps one final spacing contract', sidebarAuroraCss.includes('v0.68.53: sidebar visual rhythm and layout polish') && sidebarAuroraCss.includes('--eg-sidebar-rhythm-x: 10px') && sidebarAuroraCss.includes('--eg-sidebar-card-radius: 10px') && sidebarAuroraCss.includes('.sidebar-nav:not(.collapsed) .sidebar-business-context') && sidebarAuroraCss.includes('grid-template-columns: minmax(0, 1fr) !important') && sidebarAuroraCss.includes('.sidebar-nav:not(.collapsed) .sidebar-design-extras-head-row') && sidebarAuroraCss.includes('grid-template-columns: minmax(0, 1fr) 36px !important'));
-check('Sidebar identity header and rail rhythm stay tight after profile polish', sidebarAuroraCss.includes('v0.73.46: tighter sidebar identity header and denser navigation rhythm') && sidebarAuroraCss.includes('justify-content: flex-start') && sidebarAuroraCss.includes('border-left: 1px solid color-mix') && sidebarAuroraCss.includes('.sidebar-nav:not(.collapsed) .sidebar-links') && sidebarAuroraCss.includes('gap: 5px !important') && sidebarAuroraCss.includes('.sidebar-rail-section') && sidebarAuroraCss.includes('height: 54px !important'));
-check('Sidebar shell has the compact one-third-smaller width pass', sidebarAuroraCss.includes('v0.57.11: compact shell sidebar') && sidebarAuroraCss.includes('--eg-claude-sidebar-w: clamp(196px, 11vw, 220px)') && sidebarAuroraCss.includes('--eg-claude-sidebar-w: clamp(184px, 14vw, 210px)') && sidebarAuroraCss.includes('.sidebar-command-kicker') && sidebarAuroraCss.includes('display: none !important') && sidebarAuroraCss.includes('.sidebar-nav:not(.collapsed) .sidebar-links .nav-link') && sidebarAuroraCss.includes('min-height: 34px !important'));
-check('Sidebar dark profile card cleanup is explicit after light theme overrides', sidebarAuroraCss.includes('v0.55.32: dark profile card cleanup') && sidebarAuroraCss.includes('body.dark-mode .sidebar-nav:not(.collapsed) .sidebar-identity-card') && sidebarAuroraCss.includes('body.dark-mode .sidebar-identity-name') && sidebarAuroraCss.includes('body.dark-mode .sidebar-identity-health[data-tone="ready"]'));
-check('Sidebar additional checklist editor has bounded selectable rows', sidebarAuroraCss.includes('v0.55.41: Additional editor is a simple CRM page checklist') && sidebarAuroraCss.includes('.sidebar-extra-picker') && sidebarAuroraCss.includes('.sidebar-extra-check') && sidebarAuroraCss.includes('.sidebar-extra-checkmark') && sidebarAuroraCss.includes('.sidebar-design-extra-empty'));
+    && timelineCode.includes("dispatchTimelineSummaryChanged({ date: formatDate(selectedDate), viewMode: 'week' })"));
+check('Sidebar exposes component contracts, metric tones and ARIA',
+    sidebarCode.includes('SIDEBAR_COMPONENTS')
+    && sidebarCode.includes('SidebarShell')
+    && sidebarCode.includes('UserSummaryCard')
+    && sidebarCode.includes('function getMetricTone')
+    && sidebarCode.includes("case 'tasks'")
+    && sidebarCode.includes("case 'alerts'")
+    && sidebarCode.includes("case 'leads'")
+    && sidebarCode.includes('aria-expanded=')
+    && sidebarCode.includes('aria-current="page"'));
 check('Sidebar dashboard jump does not reuse alert badges', !sidebarCode.includes("if (href === '/dashboard') return 'alerts';"));
-check('Sidebar dashboard surface does not render the removed AI placeholder card', !sidebarCode.includes('sidebar-ai-companion') && !sidebarCode.includes('openAiCompanion') && !sidebarAuroraCss.includes('.sidebar-ai-companion'));
-check('Sidebar does not inject duplicate profile now-card', !sidebarCode.includes('sidebarNowCard') && !sidebarCode.includes('sidebar-now-card') && !sidebarAuroraCss.includes('.sidebar-now-card'));
+check('Sidebar dashboard surface does not render the removed AI placeholder card', !sidebarCode.includes('sidebar-ai-companion') && !sidebarCode.includes('openAiCompanion') && !sidebarColumnCss.includes('.sidebar-ai-companion'));
+check('Sidebar does not inject duplicate profile now-card', !sidebarCode.includes('sidebarNowCard') && !sidebarCode.includes('sidebar-now-card') && !sidebarColumnCss.includes('.sidebar-now-card'));
 check('Sidebar profile card shows account role instead of time-based greeting', sidebarCode.includes('function _sidebarRoleLine') && !sidebarCode.includes('Доброго ранку') && !sidebarCode.includes('Доброго вечора') && !sidebarCode.includes('Гарного дня'));
 const sidebarInitBody = sidebarCode.match(/function init\(containerSelector\) \{([\s\S]*?)\n    \}/)?.[1] || '';
 check('Sidebar exposes explicit shell-ready API', sidebarCode.includes('markShellReady: _markShellReady') && sidebarCode.includes('clearShellReady: _clearShellReady'));
@@ -6605,7 +6553,7 @@ check('HR grouped IA keeps Pulse clean and vacancy workspace owns hiring surface
     && !/\{\s*id:\s*'team',\s*label:\s*'[^']+',\s*tab:\s*'team'\s*\}/.test(hrCode)
     && !/\{\s*id:\s*'onboarding',\s*label:/.test(hrCode)
     && !/\{\s*id:\s*'costumes',\s*label:/.test(hrCode)
-    && htmlContains('hr.html', 'js/hr-pulse-switcher.js?v=0.86.37')
+    && htmlContains('hr.html', 'js/hr-pulse-switcher.js?v=0.86.38')
     && hrPulseSwitcherCode.includes('const PULSE_ITEMS')
     && hrPulseSwitcherCode.includes("id: 'today'")
     && hrPulseSwitcherCode.includes("id: 'schedule'")
@@ -6614,10 +6562,10 @@ check('HR grouped IA keeps Pulse clean and vacancy workspace owns hiring surface
     && !hrPulseSwitcherCode.includes("hrHref: '/staff'")
     && htmlContains('hr.html', 'id="hrStaffScheduleShell"')
     && htmlContains('hr.html', 'data-staff-schedule-shell="hr"')
-    && !htmlContains('hr.html', 'js/staff-schedule-shell.js?v=0.86.37')
+    && !htmlContains('hr.html', 'js/staff-schedule-shell.js?v=0.86.38')
     && htmlContains('js/staff-schedule-loader.js', 'js/staff-schedule-shell.js')
-    && htmlContains('hr.html', 'js/staff-schedule-loader.js?v=0.86.37')
-    && !htmlContains('hr.html', 'js/staff-page.js?v=0.86.37')
+    && htmlContains('hr.html', 'js/staff-schedule-loader.js?v=0.86.38')
+    && !htmlContains('hr.html', 'js/staff-page.js?v=0.86.38')
     && !htmlContains('hr.html', 'id="hrScheduleEmbedFrame"')
     && !htmlContains('hr.html', 'data-src="/staff?embed=1"')
     && hrCode.includes('function loadHrScheduleModule')
@@ -7356,7 +7304,7 @@ check('HR staff profile hides the manual pool status selector', !htmlContains('h
 check('HR staff profile hides blacklist reason from the profile form', !htmlContains('hr.html', 'id="editBlacklistReason"') && !hrCode.includes("blacklist_reason: document.getElementById('editBlacklistReason')") && !hrCode.includes('function setPoolStatus') && hrRouteCode.includes("queueStaffUpdate('blacklist_reason'"));
 // Stream A (TEAM-017): the guarded delete flow stays; its list-menu entry left (stream B places it in the card).
 check('HR Team permanent staff delete is guarded for duplicate cleanup', !hrCode.includes('hr-team-delete') && !hrCode.includes('hr-team-menu-section--danger') && hrCode.includes('function deleteStaffProfile') && hrCode.includes("hrFetch(`/staff/${staffId}/delete-readiness`)") && hrCode.includes('Введіть ТАК для підтвердження') && hrCode.includes("confirmation: 'ТАК'") && hrCode.includes('window.deleteStaffProfile = deleteStaffProfile') && hrRouteCode.includes("router.get('/staff/:id/delete-readiness'") && hrRouteCode.includes("router.delete('/staff/:id'") && hrRouteCode.includes("const STAFF_DELETE_CONFIRMATION = 'ТАК'") && hrRouteCode.includes('STAFF_DELETE_BLOCKER_CHECKS') && hrRouteCode.includes('UPDATE hr_audit_log SET staff_id = NULL') && hrRouteCode.includes('staff_delete_permanent'));
-check('HR schedule mounts shared staff schedule module without leave request controls below it', htmlContains('hr.html', 'id="hrStaffScheduleShell"') && htmlContains('hr.html', 'data-staff-schedule-shell="hr"') && !htmlContains('hr.html', 'js/staff-schedule-shell.js?v=0.86.37') && htmlContains('js/staff-schedule-loader.js', 'js/staff-schedule-shell.js') && htmlContains('hr.html', 'js/staff-schedule-loader.js?v=0.86.37') && !htmlContains('hr.html', 'js/staff-page.js?v=0.86.37') && !htmlContains('hr.html', 'id="hrScheduleEmbedFrame"') && !htmlContains('hr.html', 'data-src="/staff?embed=1"') && !htmlContains('hr.html', 'Заявки на відпустки та вихідні') && !htmlContains('hr.html', 'id="leaveStatusFilter"') && !htmlContains('hr.html', 'id="leavesList"') && !htmlContains('hr.html', 'id="btnNewLeave"') && !htmlContains('hr.html', 'id="tab-leaves"') && hrCode.includes('function loadHrScheduleModule') && hrCode.includes('window.StaffSchedulePage.init') && !htmlContains('hr.html', 'id="schedHead"') && !htmlContains('hr.html', 'id="schedBody"'));
+check('HR schedule mounts shared staff schedule module without leave request controls below it', htmlContains('hr.html', 'id="hrStaffScheduleShell"') && htmlContains('hr.html', 'data-staff-schedule-shell="hr"') && !htmlContains('hr.html', 'js/staff-schedule-shell.js?v=0.86.38') && htmlContains('js/staff-schedule-loader.js', 'js/staff-schedule-shell.js') && htmlContains('hr.html', 'js/staff-schedule-loader.js?v=0.86.38') && !htmlContains('hr.html', 'js/staff-page.js?v=0.86.38') && !htmlContains('hr.html', 'id="hrScheduleEmbedFrame"') && !htmlContains('hr.html', 'data-src="/staff?embed=1"') && !htmlContains('hr.html', 'Заявки на відпустки та вихідні') && !htmlContains('hr.html', 'id="leaveStatusFilter"') && !htmlContains('hr.html', 'id="leavesList"') && !htmlContains('hr.html', 'id="btnNewLeave"') && !htmlContains('hr.html', 'id="tab-leaves"') && hrCode.includes('function loadHrScheduleModule') && hrCode.includes('window.StaffSchedulePage.init') && !htmlContains('hr.html', 'id="schedHead"') && !htmlContains('hr.html', 'id="schedBody"'));
 check('HR salary exposes calendar period filter without letting custom ranges commit payroll', htmlContains('hr.html', 'id="salaryDateFrom"') && htmlContains('hr.html', 'id="salaryDateTo"') && htmlContains('hr.html', 'type="date"') && htmlContains('hr.html', 'id="btnApplySalaryPeriod"') && htmlContains('hr.html', 'id="btnResetSalaryPeriod"') && pagesCss.includes('v0.73.78: HR salary calendar period picker') && pagesCss.includes('body.dark-mode .hr-salary-date-input') && hrCode.includes('function payrollMonthBounds') && hrCode.includes('function currentSalaryPeriod') && hrCode.includes('function salaryPeriodQueryString') && hrCode.includes('hrFetch(`/salary?${query}`)') && hrCode.includes("period.mode === 'range'") && hrCode.includes('Нарахування зарплати доступне тільки для повного місяця') && hrPayrollPeriodServiceCode.includes('function payrollPeriodRange') && hrRouteCode.includes('$2::date AS date_from') && hrRouteCode.includes("sa.month >= p.month_from AND sa.month <= p.month_to"));
 check('HR Salary and KPI expose accessible local employee filters without changing summary snapshots', htmlContains('hr.html', 'id="salarySearch"') && htmlContains('hr.html', 'id="salaryFilterInfo"') && htmlContains('hr.html', 'id="salaryFilterReset"') && htmlContains('hr.html', 'id="salaryDepartmentFilters"') && htmlContains('hr.html', 'id="kpiSearch"') && htmlContains('hr.html', 'id="kpiFilterInfo"') && htmlContains('hr.html', 'id="kpiFilterReset"') && htmlContains('hr.html', 'id="kpiDepartmentFilters"') && htmlContains('hr.html', 'aria-live="polite"') && hrCode.includes('const payrollViewState =') && hrCode.includes('function payrollFilteredRows') && hrCode.includes('normalizeSearchText(parts.filter(Boolean).join') && hrCode.includes('data-payroll-department=') && hrCode.includes('aria-pressed=') && hrCode.includes('renderKpiSources({ rows: allRows, sources })') && hrCode.includes('const totals = allRows.reduce') && hrPageCss.includes('#tab-salary .hr-payroll-filters') && hrPageCss.includes('[data-theme="dark"] #tab-kpi .hr-payroll-filters') && hrPageCss.includes('#tab-salary .hr-payroll-empty-state') && hrPageCss.includes('@media (max-width: 480px)'));
 check('HR Salary and KPI group visible rows with persistent native-button toggles', hrCode.includes("storageKey: 'pzp_hr_payroll_salary_expanded_groups'") && hrCode.includes("storageKey: 'pzp_hr_payroll_kpi_expanded_groups'") && hrCode.includes("hydratePayrollExpandedGroups('salary')") && hrCode.includes("hydratePayrollExpandedGroups('kpi')") && hrCode.includes('function payrollGroupedRows') && hrCode.includes('function persistPayrollExpandedGroups') && hrCode.includes('function payrollSearchAutoExpandsGroups') && hrCode.includes('type="button" class="hr-payroll-group-toggle"') && hrCode.includes('data-payroll-group-toggle=') && hrCode.includes('aria-expanded=') && hrCode.includes("renderPayrollGroupedList('salary'") && hrCode.includes("renderPayrollGroupedList('kpi'") && hrPageCss.includes('#tab-salary .hr-payroll-group-header') && hrPageCss.includes('#tab-kpi .hr-payroll-group-toggle:focus-visible') && hrPageCss.includes('[data-theme="dark"] #tab-kpi .hr-payroll-group-header'));
@@ -7366,8 +7314,8 @@ check('HR KPI uses the backend KPI snapshot instead of client-side source mergin
 check('HR dark and mobile styles cover nav badges, register rows, KPI sources and result grid layout', htmlContains('hr.html', 'body.dark-mode .hr-nav-count') && htmlContains('hr.html', 'body.dark-mode .hr-kpi-source') && hrTeamListCss.includes('.hr-people-empty--error .hr-people-empty-title') && hrTeamListCss.includes('var(--ht-danger)') && htmlContains('hr.html', '@media (max-width: 768px)') && hrTeamListCss.includes('@media (max-width: 760px)') && hrTeamListCss.includes('#teamGrid[data-team-view="cards"]') && hrTeamListCss.includes('.hr-team-overflow-menu') && !hrTeamListCss.includes('.hr-team-training-compact') && !/\.hr-people-results\s*\{[^}]*overflow-[xy]\s*:/.test(hrHtmlForContracts));
 check('HR exposes account center with account creation, profile, staff binding, password controls, and safe list recovery', htmlContains('hr.html', 'id="tab-accounts"') && hrCode.includes("{ id: 'accounts', label: 'Акаунти', visible: () => canManageAccountSecurity() }") && htmlContains('hr.html', 'accountCenterList') && htmlContains('hr.html', 'accountCreateBtn') && htmlContains('hr.html', 'accountCenterResetFiltersBtn') && htmlContains('hr.html', 'accountCenterFilterNotice') && hrCode.includes('function loadAccountCenter') && hrCode.includes('function canManageAccountSecurity') && hrCode.includes('openAccountCreateModal') && hrCode.includes('function openAccountProfileModal') && hrCode.includes('function loadAccountStaffOptions') && hrCode.includes('/api/users/${encodeURIComponent(userId)}/profile') && hrCode.includes('function openAccountPasswordModal') && hrCode.includes('/api/users/${encodeURIComponent(userId)}/reset-password') && hrCode.includes('function resetAccountCenterFilters') && hrCode.includes('loadAccountCenter({ resetFilters: true })') && !hrCode.includes('deactivateKarinaAccounts') && !htmlContains('hr.html', 'Вимкнути акаунти Каріни') && htmlContains('routes/users.js', 'ACCOUNT_MANAGER_ROLES') && htmlContains('routes/users.js', "router.get('/staff-options'") && htmlContains('routes/users.js', "router.patch('/:id/profile'"));
 check('HR Account Center uses the dedicated effective-access workspace',
-    htmlContains('hr.html', 'css/account-access-editor.css?v=0.86.37')
-    && htmlContains('hr.html', 'js/account-access-editor.js?v=0.86.37')
+    htmlContains('hr.html', 'css/account-access-editor.css?v=0.86.38')
+    && htmlContains('hr.html', 'js/account-access-editor.js?v=0.86.38')
     && hrCode.includes('window.AccountAccessEditor.open')
     && hrCode.includes('resolveCapability: window.resolveCapability')
     && hrCode.includes('/workspace')

@@ -117,7 +117,9 @@ async function runMobileTimelineOverview({ browser, baseUrl, output }) {
                     await page.locator('#bookingModal').waitFor({ state: 'hidden' });
                     await page.locator('#sidebarToggle').tap();
                     await page.waitForFunction(() => document.getElementById('sidebarNav').classList.contains('open'));
-                    await page.locator('#sidebarOverlay').tap({ position: { x: width - 8, y: Math.min(height - 20, 220) } });
+                    // The portrait menu is a full sheet closed from the bottom panel; landscape keeps the backdrop.
+                    if (await page.locator('#crmTabbarMenu').isVisible()) await page.locator('#crmTabbarMenu').tap();
+                    else await page.locator('#sidebarOverlay').tap({ position: { x: width - 8, y: Math.min(height - 20, 220) } });
                     await page.waitForFunction(() => !document.getElementById('sidebarNav').classList.contains('open'));
                     const visibleCanvas = await page.locator('#timelineScroll').boundingBox();
                     assert(visibleCanvas.y < height * 0.55, 'Normal phone view must expose the timeline below the toolbar');

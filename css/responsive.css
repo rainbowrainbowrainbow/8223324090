@@ -438,8 +438,8 @@
     .main-content,
     .page-container {
         margin-left: 200px !important;
-        width: calc(100vw - 200px) !important;
-        max-width: calc(100vw - 200px) !important;
+        width: calc(100% - 200px) !important;
+        max-width: calc(100% - 200px) !important;
         box-sizing: border-box;
     }
 
@@ -452,8 +452,8 @@
     .sidebar-nav.collapsed ~ .main-content,
     .sidebar-nav.collapsed ~ .page-container {
         margin-left: 56px !important;
-        width: calc(100vw - 56px) !important;
-        max-width: calc(100vw - 56px) !important;
+        width: calc(100% - 56px) !important;
+        max-width: calc(100% - 56px) !important;
     }
 
     body.timeline-dashboard-page,
@@ -532,8 +532,8 @@
     body.timeline-dashboard-page[data-page-group] .sidebar-nav:not(.collapsed) ~ .header ~ .main-content,
     body.timeline-dashboard-page[data-page-group] .sidebar-nav:not(.collapsed) ~ .sidebar-overlay ~ .header ~ .main-content {
         margin-left: var(--eg-claude-sidebar-w, 248px) !important;
-        width: calc(100vw - var(--eg-claude-sidebar-w, 248px)) !important;
-        max-width: calc(100vw - var(--eg-claude-sidebar-w, 248px)) !important;
+        width: calc(100% - var(--eg-claude-sidebar-w, 248px)) !important;
+        max-width: calc(100% - var(--eg-claude-sidebar-w, 248px)) !important;
         box-sizing: border-box;
     }
 }
@@ -2377,8 +2377,8 @@
     body[data-page-group] .sidebar-nav:not(.collapsed) ~ .header ~ .page-container,
     body[data-page-group] .sidebar-nav:not(.collapsed) ~ .sidebar-overlay ~ .header ~ .page-container {
         margin-left: var(--eg-tablet-sidebar-w) !important;
-        width: calc(100vw - var(--eg-tablet-sidebar-w)) !important;
-        max-width: calc(100vw - var(--eg-tablet-sidebar-w)) !important;
+        width: calc(100% - var(--eg-tablet-sidebar-w)) !important;
+        max-width: calc(100% - var(--eg-tablet-sidebar-w)) !important;
     }
 
     .sidebar-nav.collapsed ~ .header,
@@ -2400,8 +2400,8 @@
     body[data-page-group] .sidebar-nav.collapsed ~ .header ~ .page-container,
     body[data-page-group] .sidebar-nav.collapsed ~ .sidebar-overlay ~ .header ~ .page-container {
         margin-left: var(--eg-tablet-sidebar-rail-w) !important;
-        width: calc(100vw - var(--eg-tablet-sidebar-rail-w)) !important;
-        max-width: calc(100vw - var(--eg-tablet-sidebar-rail-w)) !important;
+        width: calc(100% - var(--eg-tablet-sidebar-rail-w)) !important;
+        max-width: calc(100% - var(--eg-tablet-sidebar-rail-w)) !important;
     }
 }
 

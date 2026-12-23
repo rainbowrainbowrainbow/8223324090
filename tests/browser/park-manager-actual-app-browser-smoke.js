@@ -162,13 +162,12 @@ async function run() {
                 await switchView(page, 'rooms');
                 if (row.view === 'animators') await switchView(page, 'animators');
                 await waitForTimeline(page, row.date);
-                // The existing backdrop must remain reachable even at 320px.
+                // The phone menu is a full sheet: the bottom panel stays above it and closes it.
                 await page.locator('#sidebarToggle').click();
                 await page.locator('#sidebarNav.open').waitFor({ state: 'visible' });
-                const nav = await page.locator('#sidebarNav').boundingBox();
-                assert.ok(nav.x + nav.width < row.width - 10, 'sidebar leaves a dismissible backdrop');
+                await page.locator('#crmTabbarMenu[aria-expanded="true"]').waitFor({ state: 'visible' });
                 await page.screenshot({ path: path.join(output, `${label}-sidebar.png`) });
-                await page.locator('#sidebarOverlay').click({ position: { x: row.width - 10, y: 200 } });
+                await page.locator('#crmTabbarMenu').click();
                 assert.equal(await page.locator('#sidebarNav').evaluate(node => node.classList.contains('open')), false);
                 await page.locator('#timelineViewPanelToggle').click();
                 await page.locator('.status-filter-btn[data-filter="confirmed"]').click();
@@ -241,7 +240,10 @@ async function run() {
                 await page.locator('#bookingPanel').waitFor({ state: 'hidden' });
                 const block = page.locator(`.booking-block[data-booking-id="${bookingId}"]:not(.status-hidden)`).first();
                 await block.waitFor({ state: 'visible' });
-                await block.scrollIntoViewIfNeeded();
+                // The fixed bottom panel can cover a block that is technically inside
+                // the viewport. Bring it clear first, as a person would, so the click
+                // itself does not scroll and the comparison below stays strict.
+                await block.evaluate(node => node.scrollIntoView({ block: 'center', inline: 'nearest' }));
                 await waitForStableLayout(page);
                 const before = await snapshot(page);
                 assert.equal(before.date, row.date);

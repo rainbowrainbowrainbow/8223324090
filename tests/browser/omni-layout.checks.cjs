@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { waitForStableLayout } = require('../helpers/browser-smoke-sync');
+const { setTheme: switchTheme } = require('../helpers/sidebar-shell');
 
 const VIEWPORTS = [[1366,768],[1024,600],[390,844],[320,640],[390,420]];
 const LONG_DRAFT = [
@@ -37,10 +38,25 @@ async function waitForVisualReady(page) {
     `Inter font faces are unavailable: ${JSON.stringify(interFaces)}`);
 }
 
+// A missing colour token drops the whole declaration, so menus become see-through and fields lose their border.
+async function assertPainted(page, selector, label) {
+  const paint = await page.locator(selector).evaluate(node => {
+    const style = getComputedStyle(node);
+    return { background: style.backgroundColor, borderStyle: style.borderTopStyle, borderWidth: parseFloat(style.borderTopWidth) };
+  });
+  assert.ok(!/^(transparent|rgba\(.*, 0\))$/.test(paint.background) && paint.borderStyle === 'solid' && paint.borderWidth > 0,
+    `${label} has no background or border: ${JSON.stringify(paint)}`);
+}
+
+async function openMenu(page, selector) {
+  if (await page.locator(selector).evaluate(node => !node.open)) await page.locator(`${selector} > summary`).click();
+  await page.locator(`${selector}[open]`).waitFor();
+}
+
 async function setTheme(page, theme) {
   const wantsDark = theme === 'dark';
   const isDark = await page.evaluate(() => document.body.classList.contains('dark-mode'));
-  if (isDark !== wantsDark) await page.locator('.header-theme-toggle').click();
+  if (isDark !== wantsDark) await switchTheme(page, theme);
   await page.waitForFunction(expected => document.body.classList.contains('dark-mode') === expected, wantsDark);
   await waitForVisualReady(page);
 }
@@ -190,6 +206,13 @@ async function testListStates(page) {
   const popoverBox = await popover.boundingBox();
   assert.ok(popoverBox && popoverBox.x + popoverBox.width <= 1025 && popoverBox.y + popoverBox.height <= 601,
     `filter popover outside viewport: ${JSON.stringify(popoverBox)}`);
+  // Switching the theme is an outside click, so the menu closes and has to be opened again.
+  for (const theme of ['dark', 'light']) {
+    await setTheme(page, theme);
+    await openMenu(page, '#omniStatusFilters');
+    await assertPainted(page, '#omniStatusFilters .omni-filter-popover', `${theme} filter popover`);
+    await assertPainted(page, '#omniStatusSelect', `${theme} status field`);
+  }
   await page.locator('#omniStatusSelect').selectOption('spam');
   await page.getByText('Розмов за цим зрізом немає', { exact: true }).waitFor();
   await page.keyboard.press('Escape');
@@ -577,6 +600,9 @@ async function captureVisualAcceptance(page, artifacts) {
   await page.locator('#omniStatusFilters > summary').click();
   await page.locator('#omniStatusFilters .omni-filter-popover').waitFor({ state: 'visible' });
   await capture({ id: 'desktop-filters-dark', surface: 'list', theme: 'dark', features: ['expanded filters', 'four complete rows target'] });
+  await setTheme(page, 'light');
+  await openMenu(page, '#omniStatusFilters');
+  await capture({ id: 'desktop-filters-light', surface: 'list', theme: 'light', features: ['opaque filter menu', 'field borders'] });
 
   await reset(390, 844, 'light');
   await capture({ id: 'mobile-list-light', surface: 'list', theme: 'light', features: ['mobile navigation', 'conversation rows'] });
@@ -592,6 +618,12 @@ async function captureVisualAcceptance(page, artifacts) {
   await page.locator('#omniChatMore > summary').click();
   await page.locator('#omniChatMore[open]').waitFor();
   await capture({ id: 'mobile-more-dark', surface: 'conversation', theme: 'dark', features: ['additional actions menu'] });
+  await setTheme(page, 'light');
+  await openMenu(page, '#omniChatMore');
+  await assertPainted(page, '#omniChatMore .omni-chat-more-menu', 'light additional actions menu');
+  const quickReply = await page.locator('.omni-quick-btn').first().boundingBox();
+  assert.ok(quickReply && quickReply.height >= 36, `quick reply is too small to tap: ${JSON.stringify(quickReply)}`);
+  await capture({ id: 'mobile-more-light', surface: 'conversation', theme: 'light', features: ['additional actions menu', 'quick replies'] });
 
   const matrix = {
     schemaVersion: 1,
@@ -631,6 +663,13 @@ async function testBreakpointEdges(page) {
   assert.ok(chatAbove.actual >= 760, `chat above breakpoint measured ${chatAbove.actual}`);
   assert.equal(await page.locator('#omniChatMore > summary').isVisible(), false);
   assert.ok(await page.locator('#omniCloseConv').isVisible());
+  const headerActions = await page.locator('.omni-chat-header').evaluate(header => ({
+    right: header.getBoundingClientRect().right,
+    actionsRight: Math.max(...Array.from(header.querySelectorAll('select, button')).map(node => node.getBoundingClientRect().right)),
+    selects: ['omniConversationStatus', 'omniAssignee'].map(id => document.getElementById(id).getBoundingClientRect().width)
+  }));
+  assert.ok(headerActions.selects.every(width => width >= 100) && headerActions.actionsRight <= headerActions.right,
+    `status and assignee fields are unreadable in the wide chat header: ${JSON.stringify(headerActions)}`);
   return { workspaceBelow, workspaceAbove, chatBelow, chatAbove };
 }
 
@@ -645,7 +684,7 @@ async function testMobileNavigation(page) {
     await page.locator('#sidebarToggle').click();
     await page.locator('#sidebarNav').waitFor({ state: 'visible' });
     assert.ok(await page.locator('#sidebarNav').evaluate(node => node.classList.contains('open')));
-    await page.locator('#sidebarOverlay').click({ position: { x: width - 10, y: 200 } });
+    await page.locator('#crmTabbarMenu').click();
     assert.equal(await page.locator('#sidebarNav').evaluate(node => node.classList.contains('open')), false);
     await page.locator('#omniConvList').evaluate(node => { node.scrollTop = Math.min(350, node.scrollHeight); });
     await waitForLayout(page);

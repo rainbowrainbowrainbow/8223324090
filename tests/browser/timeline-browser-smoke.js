@@ -3007,8 +3007,7 @@ async function assertTimelineHeaderAnd15MinuteGeometry(page, date, bookingId) {
             );
         });
         const criticalSelectors = [
-            '#timelineViewPanelToggle',
-            '.header .timeline-header-actions #logoutBtn'
+            '#timelineViewPanelToggle'
         ];
         const critical = criticalSelectors.map(visibleRect);
         const hiddenControls = critical.filter(item => !item.visible);
@@ -3017,8 +3016,6 @@ async function assertTimelineHeaderAnd15MinuteGeometry(page, date, bookingId) {
         const headerContent = document.querySelector('.header .header-content');
         const actions = document.querySelector('.header .timeline-header-actions');
         const history = document.getElementById('historyBtn');
-        const logout = document.querySelector('.header .timeline-header-actions #logoutBtn');
-        const themeToggle = document.querySelector('.header .timeline-header-actions #headerThemeToggle');
         const viewToggle = document.getElementById('timelineViewPanelToggle');
         const settings = document.querySelector('.header .timeline-header-actions #timelineConstructorBtn');
         const commandCenter = document.querySelector('.schedule-command-center.toolbarContainer');
@@ -3042,8 +3039,6 @@ async function assertTimelineHeaderAnd15MinuteGeometry(page, date, bookingId) {
         const headerRect = headerContent?.getBoundingClientRect?.();
         const actionsRect = actions?.getBoundingClientRect?.();
         const historyRect = history?.getBoundingClientRect?.();
-        const logoutRect = logout?.getBoundingClientRect?.();
-        const themeToggleRect = themeToggle?.getBoundingClientRect?.();
         const viewToggleRect = viewToggle?.getBoundingClientRect?.();
         const settingsRect = settings?.getBoundingClientRect?.();
         const historyStyle = history ? getComputedStyle(history) : null;
@@ -3091,10 +3086,6 @@ async function assertTimelineHeaderAnd15MinuteGeometry(page, date, bookingId) {
             .filter(el => ['timelineConstructorBtn', 'headerThemeToggle', 'logoutBtn'].includes(el.id))
             .sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)
             .map(el => el.id);
-        const topbarRightmost = visibleTopbarControls.reduce((rightmost, el) => {
-            if (!rightmost) return el;
-            return el.getBoundingClientRect().right > rightmost.getBoundingClientRect().right ? el : rightmost;
-        }, null);
         const visibleTimelineViewLabels = Array.from(document.querySelectorAll('button, [role="button"]'))
             .filter(el => {
                 const rect = el.getBoundingClientRect?.();
@@ -3225,7 +3216,6 @@ async function assertTimelineHeaderAnd15MinuteGeometry(page, date, bookingId) {
             historyInTopbar: Boolean(history?.closest('.timeline-header-actions')),
             historyInViewPanel: Boolean(history?.closest('#timelineViewPanel .timeline-view-panel-actions')),
             historyVisible,
-            topbarRightmostId: topbarRightmost?.id || '',
             viewToggleLabel: viewToggle?.querySelector('.timeline-filter-label')?.textContent.trim() || viewToggle?.textContent.trim() || '',
             visibleTimelineViewLabels,
             commandCenterWidth: commandCenterRect ? Math.round(commandCenterRect.width * 100) / 100 : 0,
@@ -3289,15 +3279,10 @@ async function assertTimelineHeaderAnd15MinuteGeometry(page, date, bookingId) {
                 && settingsDividerWidth >= 1
                 && settingsDividerHeight >= 12
             ),
-            themeLeft: themeToggleRect ? Math.round(themeToggleRect.left * 100) / 100 : Number.NaN,
-            themeRight: themeToggleRect ? Math.round(themeToggleRect.right * 100) / 100 : Number.NaN,
             settingsLeft: settingsRect ? Math.round(settingsRect.left * 100) / 100 : Number.NaN,
             settingsRight: settingsRect ? Math.round(settingsRect.right * 100) / 100 : Number.NaN,
             settingsTop: settingsRect ? Math.round(settingsRect.top * 100) / 100 : Number.NaN,
             settingsWidth: settingsRect ? Math.round(settingsRect.width * 100) / 100 : 0,
-            logoutTop: logoutRect ? Math.round(logoutRect.top * 100) / 100 : Number.NaN,
-            logoutLeft: logoutRect ? Math.round(logoutRect.left * 100) / 100 : Number.NaN,
-            logoutWidth: logoutRect ? Math.round(logoutRect.width * 100) / 100 : Number.NaN,
             compactState: Boolean(AppState?.compactMode),
             compactStorage: localStorage.getItem('pzp_compact_mode'),
             htmlCompactClass: document.documentElement.classList.contains('timeline-compact-mode'),
@@ -3361,7 +3346,6 @@ async function assertTimelineHeaderAnd15MinuteGeometry(page, date, bookingId) {
         assert.equal(metrics.historyInTopbar, false, `history button is not mounted in the topbar at ${label}`);
         assert.equal(metrics.historyInViewPanel, true, `history button is mounted in the filter panel actions at ${label}`);
         assert.equal(metrics.historyVisible, false, `history button is hidden with the collapsed filter panel at ${label}`);
-        assert.equal(metrics.topbarRightmostId, 'logoutBtn', `logout button is the rightmost visible topbar control at ${label}`);
         assert.equal(metrics.viewToggleLabel, 'Фільтри', `view trigger is renamed to filters at ${label}`);
         assert.equal(metrics.visibleTimelineViewLabels.includes('Вигляд'), false, `old view label is not visible at ${label}`);
         assert.equal(metrics.dateInteractiveIds, 'prevDay|timelineDate|nextDay|todayBtn|timelineViewPanelToggle', `date row contains date navigation and the view trigger at ${label}`);
@@ -3374,18 +3358,12 @@ async function assertTimelineHeaderAnd15MinuteGeometry(page, date, bookingId) {
         assert.ok(metrics.actionsOverflowX <= 2, `timeline topbar action group does not overflow on desktop at ${label}: ${metrics.actionsOverflowX}`);
         assert.ok(metrics.headerOverflowX <= 2, `timeline header does not overflow on desktop at ${label}: ${metrics.headerOverflowX}`);
         assert.ok(metrics.actionsBorderLeftWidth >= 1, `main right control panel divider remains at ${label}: ${metrics.actionsBorderLeftWidth}px`);
-        assert.ok(metrics.actionsRightGap >= 0 && metrics.actionsRightGap <= 96, `logout action zone stays pinned to the right at ${label}: ${metrics.actionsRightGap}px`);
-        assert.ok(metrics.logoutTop >= 0 && metrics.logoutTop <= 120, `logout stays in the top header row at ${label}: ${metrics.logoutTop}px`);
-        assert.ok(metrics.logoutWidth >= 72, `logout button stays visibly highlighted at ${label}: ${metrics.logoutWidth}px`);
+        assert.ok(metrics.actionsRightGap >= 0 && metrics.actionsRightGap <= 96, `topbar action zone stays pinned to the right at ${label}: ${metrics.actionsRightGap}px`);
         if (metrics.settingsAllowed) {
             assert.equal(metrics.settingsVisible, true, `settings gear is visible for settings-capable user at ${label}`);
             assert.equal(metrics.settingsDividerVisible, false, `settings gear has no local divider at ${label}`);
-            assert.equal(metrics.visibleTimelineControlIds, 'timelineConstructorBtn|headerThemeToggle|logoutBtn', `timeline topbar controls are ordered settings, theme, logout at ${label}`);
+            assert.equal(metrics.visibleTimelineControlIds, 'timelineConstructorBtn', `timeline topbar keeps only the settings gear at ${label}`);
             assert.ok(metrics.settingsWidth >= 32, `settings gear keeps usable hit target at ${label}: ${metrics.settingsWidth}px`);
-            assert.ok(metrics.settingsRight <= metrics.themeLeft + 1, `settings gear stays before theme toggle at ${label}: ${metrics.settingsRight}px vs ${metrics.themeLeft}px`);
-            assert.ok(metrics.themeRight <= metrics.logoutLeft + 1, `theme toggle stays before logout at ${label}: ${metrics.themeRight}px vs ${metrics.logoutLeft}px`);
-            assert.ok(metrics.settingsRight <= metrics.logoutLeft + 1, `settings gear stays before logout at ${label}: ${metrics.settingsRight}px vs ${metrics.logoutLeft}px`);
-            assert.ok(Math.abs(metrics.settingsTop - metrics.logoutTop) <= 16, `settings gear stays near logout vertically at ${label}: ${metrics.settingsTop}px vs ${metrics.logoutTop}px`);
         } else {
             assert.equal(metrics.settingsDividerVisible, false, `settings divider is not visible without settings access at ${label}`);
         }
@@ -3444,7 +3422,6 @@ async function assertTimelineHeaderAnd15MinuteGeometry(page, date, bookingId) {
         assert.equal(metrics.historyInTopbar, false, `history button is not mounted in the topbar at narrow ${label}`);
         assert.equal(metrics.historyInViewPanel, true, `history button is mounted in the filter panel actions at narrow ${label}`);
         assert.equal(metrics.historyVisible, false, `history button is hidden with the collapsed filter panel at narrow ${label}`);
-        assert.equal(metrics.topbarRightmostId, 'logoutBtn', `logout button is the rightmost visible topbar control at narrow ${label}`);
         assert.equal(metrics.viewToggleLabel, 'Фільтри', `view trigger is renamed to filters at narrow ${label}`);
         assert.equal(metrics.visibleTimelineViewLabels.includes('Вигляд'), false, `old view label is not visible at narrow ${label}`);
         assert.equal(metrics.dateInteractiveIds, 'prevDay|timelineDate|nextDay|todayBtn|timelineViewPanelToggle', `date row contains date navigation and the view trigger at narrow ${label}`);
@@ -3460,10 +3437,7 @@ async function assertTimelineHeaderAnd15MinuteGeometry(page, date, bookingId) {
         if (metrics.settingsAllowed) {
             assert.equal(metrics.settingsVisible, true, `settings gear is visible for settings-capable user at narrow ${label}`);
             assert.equal(metrics.settingsDividerVisible, false, `settings gear has no local divider at narrow ${label}`);
-            assert.equal(metrics.visibleTimelineControlIds, 'timelineConstructorBtn|headerThemeToggle|logoutBtn', `timeline topbar controls are ordered settings, theme, logout at narrow ${label}`);
-            assert.ok(metrics.settingsRight <= metrics.themeLeft + 1, `settings gear stays before theme toggle at narrow ${label}: ${metrics.settingsRight}px vs ${metrics.themeLeft}px`);
-            assert.ok(metrics.themeRight <= metrics.logoutLeft + 1, `theme toggle stays before logout at narrow ${label}: ${metrics.themeRight}px vs ${metrics.logoutLeft}px`);
-            assert.ok(metrics.settingsRight <= metrics.logoutLeft + 1, `settings gear stays before logout at narrow ${label}: ${metrics.settingsRight}px vs ${metrics.logoutLeft}px`);
+            assert.equal(metrics.visibleTimelineControlIds, 'timelineConstructorBtn', `timeline topbar keeps only the settings gear at narrow ${label}`);
         } else {
             assert.equal(metrics.settingsDividerVisible, false, `settings divider is not visible without settings access at narrow ${label}`);
         }

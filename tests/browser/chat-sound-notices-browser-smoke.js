@@ -103,7 +103,7 @@ async function checkChat(browser, baseUrl, width) {
     assert.equal(await page.locator('#authServiceWorkerUpdatePrompt').count(), 0, `${name}: banner closes`);
 
     // Item 26.
-    assert.equal(await shown(page, '#logoutBtn'), width > 768, `${name}: «Вийти» in the header`);
+    assert.equal(await shown(page, '#logoutBtn'), false, `${name}: «Вийти» waits in the profile menu`);
     assert.deepEqual(state.errors, [], `${name}: no page errors`);
     await context.close();
 }

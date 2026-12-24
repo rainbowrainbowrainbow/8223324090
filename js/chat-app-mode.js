@@ -77,23 +77,17 @@
         senior_instructor: SHOW_TABS,
         cook: KITCHEN_TABS,
         head_chef: KITCHEN_TABS,
-        head_cook: KITCHEN_TABS,
         security: 'chat day checkin schedule salary',
         it_specialist: STAFF_TABS,
         instructor: STAFF_TABS,
-        trampoline_instructor: STAFF_TABS,
         head_pastry: STAFF_TABS,
         pastry_chef: STAFF_TABS,
-        confectioner: STAFF_TABS,
         barista: STAFF_TABS,
-        bartender: STAFF_TABS,
         waiter: STAFF_TABS,
         wardrobe: STAFF_TABS,
         cleaning: STAFF_TABS,
-        cleaner: STAFF_TABS,
         dishwasher: STAFF_TABS,
-        maintenance: STAFF_TABS,
-        technician: STAFF_TABS
+        maintenance: STAFF_TABS
     };
     // More tabs than this scroll sideways; a set longer than that many scrolls keeps its tail under "Ще".
     const TABS_WITHOUT_SCROLL = 5;

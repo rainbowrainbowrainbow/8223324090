@@ -133,7 +133,7 @@ describe('chat app window', () => {
             const window = {
                 location: { search: '?source=chat-app', pathname: '/chat' },
                 matchMedia: () => ({ matches: standalone }),
-                sessionStorage: storage, localStorage: storage
+                sessionStorage: storage, localStorage: storage, addEventListener() {}
             };
             const document = { readyState: 'loading', addEventListener() {}, documentElement: { classList: { add() {} } } };
             vm.runInNewContext(read('js/chat-app-mode.js'), { window, document, navigator: {}, URLSearchParams });

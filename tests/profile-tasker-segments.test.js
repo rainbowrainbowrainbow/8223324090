@@ -1341,6 +1341,32 @@ test('a linked My Day task focuses the requested date without changing the creat
     assert.equal(vm.runInContext('cabinetCreateDuePreset', ctx), 'today');
 });
 
+test('profile composer sends «До дати» as Kyiv time, not as UTC', async () => {
+    for (const [time, expected] of [['10:00', '2099-05-31T07:00:00.000Z'], ['', '2099-05-31T20:59:00.000Z']]) {
+        const ctx = loadProfileTaskerContext();
+        const elements = installCabinetCreateDom(ctx, 'Task with a deadline');
+        elements.set('cabinetTaskTime', { value: time });
+        const composer = { dataset: {}, setAttribute() {}, querySelectorAll: () => [], querySelector: selector => (selector === '#cabinetDueMode' ? { value: 'deadline' } : null) };
+        elements.set('cabinetTaskComposer', composer);
+        let createdPayload = null;
+        ctx.TaskCreate = undefined;
+        ctx.AppState = { currentUser: { id: 17 } };
+        ctx.showNotification = () => {};
+        ctx.renderCabinetActiveTab = () => {};
+        ctx.apiPost = async (url, payload) => {
+            createdPayload = payload;
+            return { success: true, task: { id: 931, title: payload.title } };
+        };
+        ctx.apiGet = async () => ({ all: [], today: [], overdue: [], waiting: [], private: [], completedHistory: [] });
+        vm.runInContext("cabinetCreateDuePreset = 'custom';", ctx);
+
+        await ctx.createCabinetTask({ preventDefault() {} }, 'personal');
+
+        assert.equal(createdPayload.deadline, expected);
+        assert.equal(Object.hasOwn(createdPayload, 'schedule'), false);
+    }
+});
+
 function installCabinetCreateDom(ctx, title) {
     const elements = new Map();
     const addElement = (id, node) => elements.set(id, node);
@@ -2084,6 +2110,15 @@ test('profile overdue to today move resolves the task due value before guarding 
 
 test('profile typed planned task move persists through the same to-today reschedule path', async () => {
     const ctx = loadProfileRescheduleContext();
+    // Noon in Kyiv: the task's own 11:00 has passed, 18:00 has not.
+    vm.runInContext(`{
+        const RealDate = Date;
+        const now = RealDate.parse('2030-03-12T10:00:00Z');
+        Date = class extends RealDate {
+            constructor(...args) { super(...(args.length ? args : [now])); }
+            static now() { return now; }
+        };
+    }`, ctx);
     const calls = [];
     vm.runInContext(`
         myCabinetData = {
@@ -2119,7 +2154,7 @@ test('profile typed planned task move persists through the same to-today resched
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url, '/tasks/88/reschedule');
     assert.equal(calls[0].payload.sourceSurface, 'profile_my_cabinet_move_to_today_drop');
-    assert.match(calls[0].payload.deadline, /^20\d{2}-\d{2}-\d{2}T18:00:00\+0[23]:00$/);
+    assert.equal(calls[0].payload.deadline, '2030-03-12T18:00:00+02:00');
 });
 
 test('task reschedule keeps scheduled tasks in the same today projection contract', () => {

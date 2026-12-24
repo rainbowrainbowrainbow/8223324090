@@ -180,6 +180,13 @@ async function checkCrmMode(browser, baseUrl, size) {
             return { name: el.textContent.trim() || el.id, left: Math.round(box.left), right: Math.round(box.right) };
         }).sort((a, b) => a.left - b.left));
         for (let i = 1; i < bar.length; i += 1) assert.ok(bar[i].left >= bar[i - 1].right - 1, `${label}: ${note}: the bar does not overlap ${JSON.stringify(bar)}`);
+        // The page scales in when it opens; sizes are only true once that has finished.
+        await page.waitForFunction(() => {
+            for (let el = document.querySelector('.profile-secondary-tabs'); el; el = el.parentElement) {
+                if (el.getAnimations().some((item) => item.playState === 'running')) return false;
+            }
+            return true;
+        }, null, { polling: 50 });
         const strip = await page.$eval('.profile-secondary-tabs', (el) => {
             const box = el.getBoundingClientRect();
             const current = el.querySelector('[aria-current="page"]').getBoundingClientRect();

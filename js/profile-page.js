@@ -5684,6 +5684,8 @@ function syncProfileControlCount() {
     badge.hidden = !state;
     badge.textContent = state?.text || '';
     badge.title = state?.title || '';
+    // The badge widens the row, so the open section may have moved out of sight.
+    revealActiveProfileTab();
 }
 
 // PRF-03: automatic task titles carry ISO dates (2026-12-01 – 2026-12-15); show them as dd.mm.
@@ -7119,7 +7121,7 @@ async function createCabinetTask(event) {
         const deadlineDate = cabinetDueDateForPreset(draft.duePreset, draft.scheduleDate);
         delete payload.date;
         delete payload.schedule;
-        if (deadlineDate) payload.deadline = deadlineDate + 'T' + (draft.deadlineTime || '23:59') + ':00';
+        if (deadlineDate) payload.deadline = window.ProfileMyDay.kyivDateTimeToIso(`${deadlineDate}T${draft.deadlineTime || '23:59'}`);
     }
     const createSignature = cabinetTaskCreateSignature(draft);
     const directCreateIdempotencyKey = cabinetTaskCreateIdempotencyKeyForSignature(createSignature);

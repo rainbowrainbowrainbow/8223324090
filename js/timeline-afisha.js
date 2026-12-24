@@ -51,15 +51,18 @@
             block.style.setProperty('--afisha-neighbor-top', `${top}px`);
             block.classList.add('afisha-neighbor-booking');
         });
+        const flagStep = Number.parseFloat(getComputedStyle(grid).getPropertyValue('--afisha-flag-step')) || 34;
         const ends = [];
         for (const flag of flags) {
             const left = parseFloat(flag.style.left);
             let lane = ends.findIndex(end => end + 6 <= left);
             if (lane < 0) lane = ends.length;
             ends[lane] = left + (flag.offsetWidth || 170);
-            flag.style.top = `${baseline + lane * 34}px`;
+            flag.style.top = `${baseline + lane * flagStep}px`;
         }
-        grid.style.minHeight = `${baseline + ends.length * 34 + 5}px`;
+        const rowHeight = `${baseline + ends.length * flagStep + 5}px`;
+        grid.style.minHeight = rowHeight;
+        grid.style.setProperty('--afisha-row-height', rowHeight);
         grid.closest('.timeline-line, .mini-timeline-line')?.classList.add('has-afisha-flags');
     }
 
@@ -486,6 +489,7 @@
         block.dataset.afishaId = item.id;
         block.dataset.eventTime = item.time;
         block.dataset.eventDate = item.date;
+        block.dataset.timeRange = `${item.time}–${timeString(minutes(item.time) + (Number(item.duration) || 60))}`;
         block.style.left = `${start * ratio(grid)}px`;
         block.innerHTML = `<span aria-hidden="true">${slot ? 'ІМ' : (item.type === 'regular' ? '↻' : '⚑')}</span><span class="afisha-flag-time">${M.esc(item.time)}</span><span class="afisha-flag-title">${M.esc(slot ? status : item.title)}</span>`;
         block.setAttribute('aria-label', slot

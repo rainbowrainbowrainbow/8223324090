@@ -249,6 +249,50 @@ async function verifyTaskEntry({ origin, session, evidence }) {
                 readbacks.push({ page, path, ok, at: Date.now() });
             }
         }
+        // Explains a missing recovery form: which shared-session changes the tab saw and what it did with them.
+        async function traceSessionChange(page) {
+            const trace = [];
+            const onConsole = message => {
+                if (message.text().startsWith('[session-trace]')) trace.push(message.text());
+            };
+            const onNavigated = frame => {
+                if (frame === page.mainFrame()) trace.push(`navigated to ${new URL(frame.url()).pathname}${new URL(frame.url()).search}`);
+            };
+            page.on('console', onConsole);
+            page.on('framenavigated', onNavigated);
+            await page.evaluate(() => {
+                const state = () => {
+                    const shared = JSON.parse(localStorage.getItem('pzp_current_user') || 'null');
+                    const dialog = document.querySelector('.park-task-dialog');
+                    return JSON.stringify({
+                        generation: (localStorage.getItem('pzp_auth_session_generation') || '').slice(0, 8),
+                        shared: shared?.activeBusinessContext, access: shared?.accessContext?.status,
+                        runtime: AppState.currentUser?.activeBusinessContext, permissions: getPermissionLifecycle().status,
+                        dialog: dialog && { open: dialog.open, dirty: dialog.dataset.dirty, title: dialog.querySelector('h2')?.textContent }
+                    });
+                };
+                const report = stage => console.log(`[session-trace] ${Math.round(performance.now())} ${stage} ${state()}`);
+                window.addEventListener('storage', event => {
+                    if (!['pzp_current_user', 'pzp_auth_session_generation'].includes(event.key)) return;
+                    report(`before ${event.key}`);
+                    setTimeout(() => report(`after ${event.key}`), 0);
+                }, true);
+                report('start');
+            });
+            return async (recovery, name) => {
+                try {
+                    await recovery.waitFor();
+                } catch (error) {
+                    console.log(`Session change trace ${engine} ${name}:\n${trace.join('\n')}`);
+                    await page.screenshot({ path: path.join(evidence, `task-entry-recovery-failure-${name}-${engine}.png`),
+                        animations: 'disabled', timeout: 5000 }).catch(() => {});
+                    throw error;
+                } finally {
+                    page.off('console', onConsole);
+                    page.off('framenavigated', onNavigated);
+                }
+            };
+        }
         const page = await context.newPage();
         page.setDefaultTimeout(20000);
         const navigate = async url => { await settleBootstrapReads(page); return page.goto(url, { waitUntil: 'domcontentloaded' }); };
@@ -596,6 +640,7 @@ async function verifyTaskEntry({ origin, session, evidence }) {
             // which drops the Dar task link in the new tab. Let that tab finish first.
             await page.waitForFunction(() => getPermissionLifecycle().status === 'ready');
             await settleBootstrapReads(page);
+            const waitForDraftRecovery = await traceSessionChange(page);
             const otherTab = await context.newPage();
             try {
                 await otherTab.goto(origin + darLink, { waitUntil: 'domcontentloaded' });
@@ -612,7 +657,7 @@ async function verifyTaskEntry({ origin, session, evidence }) {
                     throw error;
                 });
                 const recovery = page.getByRole('dialog', { name: 'Активний бізнес змінився' });
-                await recovery.waitFor();
+                await waitForDraftRecovery(recovery, 'both-drafts');
                 assert.equal(await recovery.getByRole('button', { name: 'Зберегти зміни', exact: true }).count(), 0);
                 assert.equal(await page.locator('#mainApp').isVisible(), true);
                 await page.bringToFront();
@@ -673,7 +718,9 @@ async function verifyTaskEntry({ origin, session, evidence }) {
             await openSchedule();
             await dialog.locator('[data-dialog-schedule] [name=date]').fill(dirtyDate);
             assert.equal(await dialog.getAttribute('data-dirty'), 'true', 'the second transition starts with a date-only draft');
+            await page.waitForFunction(() => getPermissionLifecycle().status === 'ready');
             await settleBootstrapReads(page);
+            const waitForDateDraftRecovery = await traceSessionChange(page);
             const dateTransitionTab = await context.newPage();
             try {
                 await dateTransitionTab.goto(origin + darLink, { waitUntil: 'domcontentloaded' });
@@ -689,7 +736,7 @@ async function verifyTaskEntry({ origin, session, evidence }) {
                     throw error;
                 });
                 const recovery = page.getByRole('dialog', { name: 'Активний бізнес змінився' });
-                await recovery.waitFor();
+                await waitForDateDraftRecovery(recovery, 'date-draft');
                 await recovery.getByRole('button', { name: 'Відкинути чернетку та перейти' }).waitFor();
                 await page.bringToFront();
                 await page.keyboard.press('Tab');

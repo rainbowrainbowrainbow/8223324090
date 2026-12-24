@@ -2912,10 +2912,6 @@ body.dark-mode .cashier-report-body.is-error:not(.is-stale) {
     background: var(--gray-50);
 }
 
-.cashier-terminal-fallback-login {
-    display: none !important;
-}
-
 .cashier-modal {
     position: fixed;
     inset: 0;

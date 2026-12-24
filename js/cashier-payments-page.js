@@ -871,7 +871,11 @@
         if (existing && (existing.payload || existing.scope === orderStorageScope())) return existing.key;
         const generated = randomKey('cashier-ui-create');
         // Fail closed when durable browser storage is unavailable; a lost key cannot be retried safely.
-        window.localStorage.setItem(storageKey('createDraft'), JSON.stringify({ key: generated, scope: orderStorageScope() }));
+        try {
+            window.localStorage.setItem(storageKey('createDraft'), JSON.stringify({ key: generated, scope: orderStorageScope() }));
+        } catch {
+            throw new Error('draft_storage_unavailable');
+        }
         return generated;
     }
 
@@ -1162,7 +1166,7 @@
 
     function serviceOutUnavailableReason() {
         if (!serviceOutVisible()) return 'Немає дозволу на службову видачу.';
-        if (state.serviceOutCapabilityDenied) return 'Локальна прив’язка касира не дозволяє service-out для цієї каси.';
+        if (state.serviceOutCapabilityDenied) return 'Цей касир не має права на службову видачу в цій касі.';
         if (!state.routeReady || state.routeLoading) return 'Каса або маршрут ще не готові.';
         if (state.registerState?.integrationReady !== true) return 'Готовність Checkbox ще не підтверджена.';
         if (!unresolvedQueueIsFresh()) return queueUnavailableReason();
@@ -1281,7 +1285,7 @@
             state.serviceOutOperations = normalizeServiceOutPayload(result);
             state.serviceOutLastError = null;
             state.serviceOutCapabilityDenied = false;
-            if (!silent) notify('Список service-out оновлено.', 'success');
+            if (!silent) notify('Список службових видач оновлено.', 'success');
             return state.serviceOutOperations;
         } catch (error) {
             if (contextKey !== interactionContextKey()) return state.serviceOutOperations;
@@ -1367,7 +1371,7 @@
                 clearServiceOutCreateIdempotencyKey(draftScope);
                 if ($('serviceOutAmount')) $('serviceOutAmount').value = '';
                 if ($('serviceOutReason')) $('serviceOutReason').value = '';
-                notify(result.replayed ? 'Service-out уже був створений. Стан відновлено.' : 'Service-out запит створено й очікує погодження.', 'success');
+                notify(result.replayed ? 'Цю службову видачу вже створено. Стан відновлено.' : 'Запит на службову видачу створено. Він чекає на погодження.', 'success');
                 await loadServiceOutRequests({ silent: true });
                 await loadPilotRegisterState({ silent: true });
             } catch (error) {
@@ -1375,7 +1379,7 @@
                     try {
                         const recovered = await recoverServiceOutRequest(idempotencyKey);
                         clearServiceOutCreateIdempotencyKey(draftScope);
-                        notify(recovered?.operation ? 'Service-out відновлено після втраченої відповіді.' : 'Стан service-out уточнено.', 'success');
+                        notify(recovered?.operation ? 'Відповідь губилася, але службову видачу знайдено.' : 'Стан службової видачі уточнено.', 'success');
                         return;
                     } catch (recoverError) {
                         if (Number(recoverError?.status || 0) !== 404) error = recoverError;
@@ -1408,7 +1412,7 @@
             const nextOperation = normalizeServiceOutPayload(result)[0] || null;
             if (nextOperation) upsertServiceOutOperation(nextOperation);
             clearOperationIdempotencyKey('service-out-cancel', operationId);
-            notify(result.replayed ? 'Скасування service-out уже зафіксовано.' : 'Service-out запит скасовано. Запит до Checkbox не надсилався.', 'success');
+            notify(result.replayed ? 'Цю службову видачу вже скасовано.' : 'Службову видачу скасовано. До Checkbox нічого не надсилали.', 'success');
             await loadPilotRegisterState({ silent: true });
         } catch (error) {
             notify(paymentUiError(error), 'error');
@@ -1439,7 +1443,7 @@
             const nextOperation = normalizeServiceOutPayload(result)[0] || null;
             if (nextOperation) upsertServiceOutOperation(nextOperation);
             clearOperationIdempotencyKey('service-out-approve', operationId);
-            notify('Service-out погоджено. Подальшу відправку контролює серверна черга.', 'success');
+            notify('Службову видачу погоджено. Далі її надішле в Checkbox черга на сервері.', 'success');
             await loadServiceOutRequests({ silent: true });
         } catch (error) {
             notify(paymentUiError(error), 'error');
@@ -1485,19 +1489,6 @@
             renderActionPinManagerModal();
             renderActionPinSetModal();
         }
-    }
-
-    function clearActionPinFields() {
-        if ($('actionPinValue')) $('actionPinValue').value = '';
-        if ($('actionPinConfirm')) $('actionPinConfirm').value = '';
-        clearActionPinSetFields();
-    }
-
-    function changeActionPinBinding() {
-        state.actionPinSelectedBindingId = $('actionPinBindingSelect')?.value || '';
-        clearActionPinFields();
-        renderActionPinPanel();
-        renderTerminalPanel();
     }
 
     function ownActionPinBindingId() {
@@ -1925,18 +1916,15 @@
     async function saveActionPin(event) {
         event?.preventDefault?.();
         if (state.actionPinSaveInFlight) return;
-        const select = $('actionPinBindingSelect');
-        const bindingId = state.actionPinSelectedBindingId || select?.value || '';
-        const binding = state.actionPinBindings.find(item => String(item.id) === String(bindingId));
-        const pin = String(($('actionPinSetValue')?.value || $('actionPinValue')?.value || '')).trim();
-        const confirmation = String(($('actionPinSetConfirm')?.value || $('actionPinConfirm')?.value || '')).trim();
-        const focusInvalid = (id) => (state.actionPinSetOpen ? $(id) : (id === 'actionPinSetConfirm' ? $('actionPinConfirm') : $('actionPinValue')))?.focus?.({ preventScroll: false });
+        const binding = state.actionPinBindings.find(item => String(item.id) === String(state.actionPinSelectedBindingId || ''));
+        const pin = String($('actionPinSetValue')?.value || '').trim();
+        const confirmation = String($('actionPinSetConfirm')?.value || '').trim();
+        const focusInvalid = id => $(id)?.focus?.({ preventScroll: false });
         if (!binding) {
             const message = paymentUiError(new Error('cashier_binding_required'));
             state.actionPinSetError = message;
             renderActionPinSetModal();
             notify(message, 'error');
-            select?.focus?.({ preventScroll: false });
             return;
         }
         if (Number(binding.targetUserId) === Number(state.user?.id)) {
@@ -1978,7 +1966,7 @@
                 })
             });
             state.actionPinSelectedBindingId = String(binding.id);
-            clearActionPinFields();
+            clearActionPinSetFields();
             closeActionPinSetModal({ restoreFocus: false });
             notify(`PIN встановлено для ${actionPinBindingLabel(binding)}.`, 'success');
             await loadActionPinBindings({ silent: true });
@@ -2154,7 +2142,7 @@
         $('catalogSaleLines')?.replaceChildren();
         $('paymentCashierBinding')?.replaceChildren(new Option('Завантаження касирів…', ''));
         $('serviceOutApprovalPin') && ($('serviceOutApprovalPin').value = '');
-        clearActionPinFields();
+        clearActionPinSetFields();
         renderServiceOutPanel();
         renderActionPinPanel();
     }
@@ -2341,10 +2329,6 @@
 
     function catalogItemByCode(itemCode) {
         return state.catalogItems.find(item => item.itemCode === String(itemCode || '')) || null;
-    }
-
-    function catalogFilterActive() {
-        return Boolean(String($('catalogSearch')?.value || '').trim() || String($('catalogCategory')?.value || '').trim());
     }
 
     function filteredCatalogItems() {
@@ -2768,7 +2752,7 @@
         if (cashiers.length === 1) select.value = String(cashiers[0].id);
         setText('paymentCashierHelp', cashiers.length
             ? 'Оберіть активного касира саме цієї каси.'
-            : 'Для цієї каси немає активного касира з налаштованим credential reference.');
+            : 'Для цієї каси немає касира, якому налаштували доступ до Checkbox. Покличте відповідального.');
         renderCompactContext();
         syncCreateAvailability();
     }
@@ -2809,7 +2793,6 @@
     function clearTerminalPinSecret() {
         const input = $('terminalPinModalInput');
         if (input) input.value = '';
-        if ($('terminalCashierPin')) $('terminalCashierPin').value = '';
     }
 
     function renderTerminalTopBar() {
@@ -3045,32 +3028,10 @@
         $('changeTerminalCashierBtn')?.classList.toggle('hidden', !session?.id || ended || screenLocked);
         $('lockTerminalBtn')?.classList.toggle('hidden', !session?.id || ended || screenLocked);
         $('endTerminalBtn')?.classList.toggle('hidden', !session?.id || ended);
-        $('terminalCashierLoginForm')?.classList.add('hidden');
-        const select = $('terminalCashierSelect');
-        if (select) {
-            const previous = state.terminal.selectedBindingId || select.value || '';
-            select.replaceChildren();
-            if (state.terminal.loadInFlight) select.append(new Option('Завантаження касирів…', ''));
-            else if (!state.terminal.cashiers.length) select.append(new Option('Немає доступних касирів', ''));
-            else {
-                select.append(new Option('Оберіть касира', ''));
-                state.terminal.cashiers.forEach(cashier => {
-                    const option = new Option(`${cashier.name || cashier.username || `Касир ${cashier.bindingId}`} · ${terminalCashierStatusText(cashier)}`, String(cashier.bindingId));
-                    if (!terminalCashierCanLogin(cashier)) option.disabled = true;
-                    select.append(option);
-                });
-                if ([...select.options].some(option => option.value === previous && !option.disabled)) select.value = previous;
-                state.terminal.selectedBindingId = select.value || previous;
-            }
-        }
-        const fallbackPin = String($('terminalCashierPin')?.value || '').trim();
-        const loginDisabled = !state.terminal.session?.id || ended || state.terminal.loginInFlight || !$('terminalCashierSelect')?.value || !/^\d{4,12}$/.test(fallbackPin);
         setButtonBusy($('openTerminalSessionBtn'), state.terminal.openInFlight, 'Відкриваємо…');
-        setButtonBusy($('terminalCashierLoginBtn'), state.terminal.loginInFlight, 'Перевіряємо PIN…');
         setButtonBusy($('lockTerminalBtn'), state.terminal.lockInFlight, 'Блокуємо…');
         setButtonBusy($('endTerminalBtn'), state.terminal.endInFlight, 'Завершуємо…');
         if (!state.terminal.openInFlight) setDisabledReason($('openTerminalSessionBtn'), false, '');
-        if (!state.terminal.loginInFlight) setDisabledReason($('terminalCashierLoginBtn'), loginDisabled, 'Оберіть касира і введіть 4–12 цифр PIN.');
         renderTerminalLoginGate();
         renderTerminalPinModal();
         updatePaymentCashierFromTerminal();
@@ -3283,13 +3244,6 @@
         }
     }
 
-    async function loginTerminalCashier(event) {
-        event?.preventDefault?.();
-        const bindingId = $('terminalCashierSelect')?.value || state.terminal.selectedBindingId;
-        const pin = String($('terminalCashierPin')?.value || '').trim();
-        await submitTerminalCashierPin(bindingId, pin);
-    }
-
     async function submitTerminalPinModal(event) {
         event?.preventDefault?.();
         const bindingId = state.terminal.pinModalBindingId;
@@ -3349,7 +3303,7 @@
         let repeatedDraft = false;
         syncCreateAvailability();
         try {
-            if (!window.navigator.locks?.request) throw new Error('Безпечні повтори недоступні у цьому браузері. Відкрийте касу в актуальному браузері через HTTPS.');
+            if (!window.navigator.locks?.request) throw new Error('safe_retry_unavailable');
             await window.navigator.locks.request(storageKey('create-order'), async () => {
                 // Another tab may have completed this same draft while we waited for the lock.
                 const existingOrderId = storageGet('lastOrderId');
@@ -3714,16 +3668,19 @@
                 ? `Checkbox не повідомив право касира на ${permissionLabels.join(' і ')}. Оновлення сторінки це не виправить; потрібна перевірка прав у Checkbox.`
                 : 'Checkbox не повідомив право касира на вибраний спосіб оплати. Потрібна перевірка прав у Checkbox.',
             fiscal_binding_capability_denied: 'Локальна прив’язка касира не дозволяє цю фіскальну дію. Потрібна перевірка прив’язки касира.',
+            safe_retry_unavailable: 'Безпечні повтори недоступні у цьому браузері. Відкрийте касу в актуальному браузері через HTTPS.',
+            draft_storage_unavailable: 'Браузер не дає зберегти чернетку оплати, тому безпечно повторити її не вийде. Вимкніть приватний режим або звільніть місце й спробуйте ще раз.',
+            register_state_changed: 'Стан каси змінився. Оновіть сторінку перед повторним підтвердженням.',
             service_out_amount_required: 'Вкажіть суму службової видачі у гривнях.',
             service_out_reason_required: 'Вкажіть причину службової видачі.',
-            service_out_not_found: 'Service-out запит не знайдено або він недоступний для цього користувача.',
-            service_out_not_pending_approval: 'Цей service-out уже не очікує погодження.',
-            service_out_cancel_denied: 'Скасувати service-out може лише касир, який створив цей запит.',
-            service_out_cancel_forbidden: 'Service-out уже погоджений або переданий у чергу Checkbox; скасування заблоковано.',
-            service_out_cancel_conflict: 'Стан service-out змінився під час скасування. Оновіть список.',
-            service_out_idempotency_conflict: 'Повторний service-out запит не збігається з попереднім. Оновіть сторінку перед новою дією.',
-            service_out_route_scope_mismatch: 'Service-out не збігається з обраною касою або напрямком.',
-            park_dar_test_service_out_scope_invalid: 'Service-out у test-only режимі дозволений тільки для точної тестової каси PARK/ДАР.',
+            service_out_not_found: 'Службову видачу не знайдено або вона недоступна для цього користувача.',
+            service_out_not_pending_approval: 'Ця службова видача вже не чекає на погодження.',
+            service_out_cancel_denied: 'Скасувати службову видачу може лише касир, який її створив.',
+            service_out_cancel_forbidden: 'Службову видачу вже погоджено або передано в чергу Checkbox, тому скасувати її не можна.',
+            service_out_cancel_conflict: 'Стан службової видачі змінився під час скасування. Оновіть список.',
+            service_out_idempotency_conflict: 'Повторний запит на службову видачу не збігається з попереднім. Оновіть сторінку перед новою дією.',
+            service_out_route_scope_mismatch: 'Службова видача належить іншій касі або напрямку.',
+            park_dar_test_service_out_scope_invalid: 'Службова видача для тесту дозволена лише на спільній тестовій касі ПАРК і ДАР.',
             action_pin_required: 'Введіть Action PIN відповідального.',
             action_pin_format_invalid: 'PIN має містити тільки 4–12 цифр.',
             action_pin_confirmation_mismatch: 'Повтор PIN не збігається.',
@@ -3759,7 +3716,7 @@
             fiscal_route_mapping_missing: 'Обрана каса ще не налаштована.',
             fiscal_route_feature_disabled: 'Обрана каса вимкнена для продажів.',
             fiscal_route_acceptance_disabled: 'Приймання оплат для цієї каси ще не активоване.',
-            fiscal_route_mode_mismatch: 'Фактичний test/production режим каси не збігається з обраним.',
+            fiscal_route_mode_mismatch: 'Режим каси в Checkbox (тестовий чи робочий) не збігається з обраним.',
             fiscal_test_route_denied: 'Для продажів у тестовій касі потрібен окремий доступ тестового касира.',
             fiscal_test_cashier_scope_invalid: 'Тестова каса неактивна або її прив’язка не підтверджена.',
             fiscal_test_cashier_binding_denied: 'Оберіть власну активну прив’язку тестового касира.',
@@ -5186,15 +5143,15 @@
         const list = $('serviceOutList');
         if (!list) return;
         if (state.serviceOutLoadInFlight && !state.serviceOutOperations.length) {
-            list.textContent = 'Завантажуємо service-out запити…';
+            list.textContent = 'Завантажуємо службові видачі…';
             return;
         }
         if (!state.serviceOutOperations.length) {
             list.textContent = state.serviceOutCapabilityDenied
-                ? 'Service-out недоступний для поточної прив’язки касира.'
+                ? 'Службова видача недоступна для цього касира.'
                 : state.serviceOutLastError
                 ? 'Список тимчасово недоступний. Оновіть стан каси.'
-                : 'Активних service-out запитів немає.';
+                : 'Активних службових видач немає.';
             return;
         }
         const busy = state.serviceOutApproveInFlight || state.serviceOutCancelInFlight;
@@ -5244,7 +5201,7 @@
         setStatus('serviceOutStatus', loadBusy ? 'pending' : (unavailable ? 'blocked' : 'ready'));
         setButtonBusy(createButton, createBusy, 'Створюємо запит…');
         if (!createBusy) {
-            setDisabledReason(createButton, !requestAllowed || Boolean(unavailable), requestAllowed ? unavailable : 'Немає дозволу на створення service-out.');
+            setDisabledReason(createButton, !requestAllowed || Boolean(unavailable), requestAllowed ? unavailable : 'Немає дозволу на створення службової видачі.');
         }
         setButtonBusy(refreshButton, loadBusy, 'Оновлюємо…');
         if (!loadBusy) setDisabledReason(refreshButton, false, '');
@@ -5252,7 +5209,7 @@
             ? paymentUiError(state.serviceOutLastError)
             : (unavailable || (approvePending
                 ? 'Введіть PIN відповідального лише перед погодженням конкретного запиту.'
-                : 'Service-out створюється як запит на погодження; до Checkbox він іде тільки після approve.'));
+                : 'Службова видача спершу чекає на погодження. У Checkbox вона піде лише після нього.'));
         setText('serviceOutNotice', notice);
         renderServiceOutList();
     }
@@ -5270,25 +5227,7 @@
         if (!visible) return;
         const manageVisible = actionPinManageVisible();
         const checkVisible = actionPinCheckVisible();
-        $('actionPinForm')?.classList.add('hidden');
         $('actionPinManageSummary')?.classList.toggle('hidden', !manageVisible);
-        const select = $('actionPinBindingSelect');
-        if (select) {
-            select.replaceChildren();
-            if (!manageVisible) select.append(new Option('Керування PIN недоступне', ''));
-            else if (state.actionPinLoadInFlight) select.append(new Option('Завантаження касирів…', ''));
-            else if (!state.actionPinBindings.length) select.append(new Option('Немає доступних прив’язок', ''));
-            else {
-                select.append(new Option('Оберіть касира у вікні керування', ''));
-                state.actionPinBindings.forEach(binding => {
-                    const status = actionPinBindingStatus(binding);
-                    const option = new Option(`${actionPinBindingLabel(binding)} · ${status.label}`, String(binding.id));
-                    if (Number(binding.targetUserId) === Number(state.user?.id)) option.disabled = true;
-                    select.append(option);
-                });
-            }
-            select.value = state.actionPinSelectedBindingId || '';
-        }
         const checkBindingId = ownActionPinBindingId();
         const checkAvailable = checkVisible && Boolean(checkBindingId);
         const checkDisabled = !checkAvailable || state.actionPinCheckInFlight;
@@ -5415,15 +5354,15 @@
         renderSharedTestDay();
         try {
             const confirmed = await window.confirmModal(action === 'drain'
-                ? 'Зупинити нові оплати PARK і ДАР на спільній тестовій касі? Уже прийняті чеки залишаться в черзі. Закриття зміни потрібно підтвердити окремо.'
-                : 'Почати наступний тестовий день після перевірки CLOSED і порожньої черги? Це лише зніме локальну заборону. Зміна не відкриється, інші серверні обмеження залишаться чинними.');
+                ? 'Зупинити нові оплати ПАРК і ДАР на спільній тестовій касі? Уже прийняті чеки залишаться в черзі. Закриття зміни потрібно підтвердити окремо.'
+                : 'Почати наступний тестовий день? Перед цим перевіримо, що зміну закрито, а черга порожня. Це лише зніме локальну заборону. Зміна не відкриється, інші серверні обмеження залишаться чинними.');
             if (!confirmed) return;
             await loadUnresolvedOrders({ silent: true });
             await loadPilotRegisterState({ silent: true });
             const fresh = state.registerState?.sharedTestDay;
             const currentTarget = action === 'drain' ? phase1CloseContext()?.shiftId : fresh?.activeDrain?.id;
             if (route !== PILOT_SCOPE.routeOptionId || String(currentTarget) !== String(target)
-                || !(action === 'drain' ? fresh?.canDrain : fresh?.canResume)) throw new Error('Стан каси змінився. Оновіть сторінку перед повторним підтвердженням.');
+                || !(action === 'drain' ? fresh?.canDrain : fresh?.canResume)) throw new Error('register_state_changed');
             const url = action === 'drain' ? `/api/payments/shifts/${encodeURIComponent(target)}/phase1-drain`
                 : `/api/payments/test-drains/${encodeURIComponent(target)}/resume`;
             await apiRequest(url, { method: 'POST', headers: apiHeaders(getOperationIdempotencyKey(`test-${action}`, target)),
@@ -6441,10 +6380,6 @@
             }
             if (approveTarget) void approveServiceOutOperation(approveTarget.getAttribute('data-service-out-approve'));
         });
-        $('actionPinForm')?.addEventListener('submit', saveActionPin);
-        $('actionPinBindingSelect')?.addEventListener('change', changeActionPinBinding);
-        $('actionPinValue')?.addEventListener('input', renderActionPinPanel);
-        $('actionPinConfirm')?.addEventListener('input', renderActionPinPanel);
         $('actionPinCheckForm')?.addEventListener('submit', checkOwnActionPin);
         $('actionPinCheckValue')?.addEventListener('input', renderActionPinPanel);
         $('openActionPinManagerBtn')?.addEventListener('click', event => { void openActionPinManager(event.currentTarget); });
@@ -6476,9 +6411,6 @@
             if (event.target?.getAttribute?.('data-action-pin-set-close') === 'backdrop') closeActionPinSetModal();
         });
         $('openTerminalSessionBtn')?.addEventListener('click', () => { void openTerminalSession(); });
-        $('terminalCashierLoginForm')?.addEventListener('submit', loginTerminalCashier);
-        $('terminalCashierSelect')?.addEventListener('change', () => { state.terminal.selectedBindingId = $('terminalCashierSelect')?.value || ''; renderTerminalPanel(); });
-        $('terminalCashierPin')?.addEventListener('input', renderTerminalPanel);
         $('changeTerminalCashierBtn')?.addEventListener('click', () => { void changeTerminalCashier(); });
         $('lockTerminalBtn')?.addEventListener('click', () => { void lockTerminalScreen({ force: true, silent: false }); });
         $('endTerminalBtn')?.addEventListener('click', () => { void endTerminal(); });
@@ -6517,7 +6449,7 @@
             const orderId = target?.getAttribute?.('data-order-id');
             if (orderId) {
                 if (String(state.orderDetails?.order?.id || '') !== String(orderId)) invalidateInteractionRequests();
-                void loadPaymentOrder(orderId, { silent: false });
+                void loadPaymentOrder(orderId, { silent: false }).catch(error => notify(paymentUiError(error), 'error'));
             }
         });
         const today = kyivIsoDate();
@@ -6609,7 +6541,7 @@
         clearUnresolvedRefreshTimer();
         pauseOrderPolling();
         if ($('serviceOutApprovalPin')) $('serviceOutApprovalPin').value = '';
-        clearActionPinFields();
+        clearActionPinSetFields();
         if (state.terminal.idleTimer) window.clearTimeout(state.terminal.idleTimer);
     });
     window.addEventListener('crmBusinessContextChanged', event => { void handleGlobalBusinessContextChanged(event); });
@@ -6656,7 +6588,6 @@
         explainXReportUnavailable: createXReportFromPanel,
         requestZReportClose,
         openTerminalSession,
-        loginTerminalCashier,
         lockTerminalScreen,
         changeTerminalCashier,
         endTerminal,

@@ -2311,9 +2311,39 @@ body.dark-mode .cashier-service-out-item small {
     color: var(--gray-900);
 }
 
-.cashier-fiscal-report-row a {
-    font-weight: 800;
-    color: var(--primary);
+.cashier-fiscal-report-row.is-danger {
+    border-color: rgba(239,68,68,.45);
+}
+
+.cashier-fiscal-report-row.is-danger strong {
+    color: var(--danger, #b91c1c);
+}
+
+.cashier-fiscal-report-error {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.cashier-fiscal-report-text {
+    max-height: 58vh;
+    margin: 0 0 14px;
+    padding: 12px;
+    overflow: auto;
+    border: 1px solid var(--gray-200);
+    border-radius: 8px;
+    background: var(--gray-50);
+    color: var(--gray-900);
+    font: 13px/1.45 ui-monospace, Consolas, monospace;
+    white-space: pre;
+}
+
+.cashier-fiscal-report-text.is-error {
+    color: var(--danger, #b91c1c);
+    font-family: inherit;
+    white-space: normal;
 }
 
 .cashier-history-toolbar {
@@ -2548,6 +2578,17 @@ body.dark-mode .cashier-fiscal-report-row {
 }
 
 body.dark-mode .cashier-fiscal-report-row strong {
+    color: #f8fafc;
+}
+
+body.dark-mode .cashier-fiscal-report-row.is-danger strong,
+body.dark-mode .cashier-fiscal-report-text.is-error {
+    color: #fca5a5;
+}
+
+body.dark-mode .cashier-fiscal-report-text {
+    border-color: rgba(255,255,255,.14);
+    background: rgba(255,255,255,.05);
     color: #f8fafc;
 }
 

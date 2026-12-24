@@ -60,6 +60,7 @@
     const STORAGE_PREFIX = 'eventgenix:cashier-payments';
     const FISCAL_BLOCKING_STATUSES = new Set(['pending', 'unknown', 'sending', 'validating', 'ready_to_send', 'failed', 'failed_retryable']);
     const FISCAL_DONE_STATUSES = new Set(['fiscalized']);
+    const X_REPORT_REFUSED = new Set(['failed', 'cancelled']);
     const PAYMENT_TERMINAL_STATUSES = new Set(['confirmed']);
     const FISCAL_TERMINAL_STATUSES = new Set(['fiscalized', 'failed_terminal', 'validation_failed', 'blocked', 'cancelled', 'not_required', 'dead']);
     const KNOWN_PRE_PAYMENT_REJECTION_CODES = new Set([
@@ -220,6 +221,8 @@
         fiscalReportsInFlight: false,
         fiscalReportsLastError: null,
         fiscalReport: null,
+        fiscalReportShiftId: '',
+        fiscalReportText: { open: false, kind: '', shiftId: '', loading: false, body: '', error: '', trigger: null, generation: 0 },
         xReportCreateInFlight: false,
         serviceOutOperations: [],
         serviceOutLoadInFlight: false,
@@ -1214,7 +1217,11 @@
                 headers: { ...(options.headers || {}) }
             });
             const contentType = response.headers.get('content-type') || '';
-            const payload = contentType.includes('application/json') ? await response.json() : { error: await response.text() };
+            const payload = contentType.includes('application/json')
+                ? await response.json()
+                : options.responseType === 'text' && response.ok
+                ? { text: await response.text() }
+                : { error: await response.text() };
             if (!response.ok || payload.success === false) {
                 const error = new Error(payload.error || `HTTP ${response.status}`);
                 error.status = response.status;
@@ -1842,13 +1849,16 @@
             ? $('actionPinSetModal')
             : state.actionPinManagerOpen
                 ? $('actionPinManagerModal')
-                : state.connectionOpen ? $('checkboxConnectionModal') : null;
+                : state.connectionOpen
+                    ? $('checkboxConnectionModal')
+                    : state.fiscalReportText.open ? $('fiscalReportTextModal') : null;
         if (!activeModal) return;
         if (event.key === 'Escape') {
             event.preventDefault();
             if (state.actionPinSetOpen) closeActionPinSetModal();
             else if (state.actionPinManagerOpen) closeActionPinManager();
-            else closeCheckboxConnection();
+            else if (state.connectionOpen) closeCheckboxConnection();
+            else closeFiscalReportText();
             return;
         }
         if (event.key !== 'Tab') return;
@@ -3775,6 +3785,9 @@
             service_in_idempotency_conflict: 'Таке внесення вже створено з іншою сумою. Оновіть сторінку й перевірте касу перед новим внесенням.',
             refund_idempotency_conflict: 'Повернення вже створено з іншими даними. Оновіть сторінку й перевірте стан чека.',
             x_report_idempotency_conflict: 'Запит X-звіту не збігається з попереднім. Оновіть сторінку й запросіть звіт ще раз.',
+            x_report_document_unavailable: 'Тексту X-звіту ще немає: Checkbox не підтвердив звіт.',
+            z_report_document_unavailable: 'Тексту Z-звіту ще немає: Checkbox не підтвердив закриття зміни.',
+            z_report_close_operation_missing: 'CRM не знайшла запису про закриття цієї зміни, тому текст Z-звіту недоступний.',
             phase1_shift_identity_mismatch: 'Сервер повернув іншу зміну. Закриття зупинено без повторного запиту.',
             phase1_close_requires_payment_drain: 'Закриття зміни заблоковане, доки адміністратор не вимкне приймання нових оплат і система не підтвердить порожню чергу чеків.',
             phase1_close_confirmation_unavailable: 'Безпечне підтвердження тимчасово недоступне. Запит на закриття не надіслано.'
@@ -5590,7 +5603,7 @@
         if (!context?.visible || !context?.shiftId) return 'Немає активної зміни або доступу до звітів цієї каси.';
         const status = normalizeStatus(context.status);
         if (!['open', 'opened'].includes(status)) return 'X-звіт доступний тільки для відкритої зміни Checkbox.';
-        if (state.fiscalReport?.xReportSchemaReady === false) return 'Схема durable X-звітів ще не застосована на сервері.';
+        if (state.fiscalReport?.xReportSchemaReady === false) return 'X-звіти на сервері ще не ввімкнені. Зверніться до відповідального.';
         if (state.registerState?.integrationReady !== true) return 'Готовність Checkbox ще не підтверджена.';
         if (state.xReportCreateInFlight) return 'X-звіт уже створюється. Не повторюйте дію.';
         return '';
@@ -5634,54 +5647,135 @@
                 : (visible ? `Зміна ${statusLabel}` : 'Звіти недоступні');
         }
         if (notice) {
-            const xText = xReason || 'X-звіт створюється durable-запитом Checkbox і не дублюється після timeout.';
+            const xText = xReason || 'X-звіт показує підсумки зміни й не закриває її.';
             notice.textContent = canClose
-                ? `${xText} Z-звіт створюється тільки через чинне закриття зміни з повторною перевіркою черги.`
+                ? `${xText} Z-звіт закриває зміну: перед цим каса ще раз перевірить незавершені чеки.`
                 : `${xText} Z-звіт недоступний: ${closeBusy ? 'триває перевірка зміни.' : closeReason}`;
         }
         if (details) {
-            const report = state.fiscalReport || {};
-            const xReport = report.xReport || null;
-            const zReport = report.zReport || null;
-            const shiftId = context?.shiftId;
-            const xDoc = shiftId && xReport?.documentAvailable
-                ? `/api/payments/shifts/${encodeURIComponent(shiftId)}/x-report/text`
-                : '';
-            const zDoc = shiftId && zReport?.id
-                ? `/api/payments/shifts/${encodeURIComponent(shiftId)}/z-report/text`
-                : '';
-            details.innerHTML = `
-                <div class="cashier-fiscal-report-row">
-                    <span>X status</span>
-                    <strong>${escapeHtml(xReport ? formatStatus(xReport.status) : 'ще не створювався')}</strong>
-                    ${xDoc ? `<a href="${escapeAttribute(xDoc)}" target="_blank" rel="noopener">Текст X</a>` : '<small>Документ буде доступний після успішного X-звіту.</small>'}
-                </div>
-                <div class="cashier-fiscal-report-row">
-                    <span>Z document</span>
-                    <strong>${escapeHtml(zReport?.id ? 'офіційний документ є' : 'ще немає')}</strong>
-                    ${zDoc ? `<a href="${escapeAttribute(zDoc)}" target="_blank" rel="noopener">Текст Z</a>` : '<small>Перегляд не закриває зміну повторно.</small>'}
-                </div>
-            `;
+            const shiftId = String(context?.shiftId || '');
+            // A report of another shift says nothing about this one.
+            const loaded = Boolean(shiftId && state.fiscalReport && state.fiscalReportShiftId === shiftId);
+            const xReport = loaded ? state.fiscalReport.xReport || null : null;
+            const zReport = loaded ? state.fiscalReport.zReport || null : null;
+            const failed = Boolean(shiftId && state.fiscalReportsLastError && !state.fiscalReportsInFlight);
+            const missing = emptyText => loaded
+                ? emptyText
+                : failed ? 'не вдалося завантажити' : state.fiscalReportsInFlight ? 'завантажуємо…' : 'немає даних';
+            const row = (label, text, action, tone = '') => `
+                <div class="cashier-fiscal-report-row${tone}">
+                    <span>${label}</span>
+                    <strong>${escapeHtml(text)}</strong>
+                    ${action}
+                </div>`;
+            const textButton = kind => `<button type="button" class="btn-page-secondary btn-page-toolbar" data-fiscal-report-text="${kind}">Показати ${kind.toUpperCase()}-звіт</button>`;
+            details.innerHTML = [
+                failed ? `<div class="cashier-alert cashier-alert-danger cashier-fiscal-report-error" role="alert">
+                    <span>${loaded ? 'Не вдалося оновити звіти, показано попередній стан.' : 'Не вдалося завантажити звіти цієї зміни.'} ${escapeHtml(paymentUiError(state.fiscalReportsLastError))}</span>
+                    <button type="button" class="btn-page-secondary btn-page-toolbar" data-fiscal-report-retry>Спробувати ще раз</button>
+                </div>` : '',
+                row('X-звіт', xReport ? xReportStatusText(xReport.status) : missing('ще не створювався'),
+                    xReport?.documentAvailable ? textButton('x') : '<small>Текст з’явиться, коли Checkbox підтвердить звіт.</small>',
+                    X_REPORT_REFUSED.has(xReport?.status) ? ' is-danger' : ''),
+                row('Z-звіт', zReport?.id ? 'готовий' : missing('ще немає'),
+                    zReport?.id ? textButton('z') : '<small>Z-звіт з’явиться після закриття зміни.</small>')
+            ].join('');
         }
     }
 
-    async function loadFiscalReportState({ silent = true, refreshX = false } = {}) {
+    function xReportStatusText(status) {
+        return {
+            pending: 'надсилаємо в Checkbox',
+            submitting: 'надсилаємо в Checkbox',
+            unknown: 'Checkbox ще не підтвердив',
+            succeeded: 'готовий',
+            failed: 'Checkbox відмовив, звіт не створено',
+            cancelled: 'скасовано'
+        }[status] || 'потребує перевірки';
+    }
+
+    function renderFiscalReportTextModal() {
+        const modal = $('fiscalReportTextModal');
+        if (!modal) return;
+        const view = state.fiscalReportText;
+        modal.classList.toggle('hidden', !view.open);
+        modal.setAttribute('aria-hidden', view.open ? 'false' : 'true');
+        if (!view.open) return;
+        setText('fiscalReportTextTitle', `${view.kind.toUpperCase()}-звіт`);
+        const body = $('fiscalReportTextBody');
+        if (body) {
+            body.textContent = view.loading ? 'Завантажуємо текст звіту…' : view.error || view.body || 'Checkbox повернув порожній текст.';
+            body.classList.toggle('is-error', Boolean(view.error));
+            body.setAttribute('aria-busy', view.loading ? 'true' : 'false');
+        }
+        $('fiscalReportTextRetry')?.classList.toggle('hidden', !view.error);
+    }
+
+    async function loadFiscalReportText() {
+        const view = state.fiscalReportText;
+        const generation = ++view.generation;
+        Object.assign(view, { loading: true, error: '', body: '' });
+        renderFiscalReportTextModal();
+        try {
+            const result = await apiRequest(`/api/payments/shifts/${encodeURIComponent(view.shiftId)}/${view.kind}-report/text`, {
+                method: 'GET',
+                headers: apiHeaders(),
+                responseType: 'text',
+                timeoutMs: READINESS_REQUEST_TIMEOUT_MS
+            });
+            if (generation === view.generation) view.body = String(result.text || '').trim();
+        } catch (error) {
+            if (generation === view.generation) view.error = `Не вдалося показати звіт. ${paymentUiError(error)}`;
+        } finally {
+            if (generation === view.generation) {
+                view.loading = false;
+                renderFiscalReportTextModal();
+            }
+        }
+    }
+
+    function openFiscalReportText(kind, trigger = null) {
+        const shiftId = phase1CloseContext()?.shiftId;
+        if (!shiftId || !['x', 'z'].includes(kind)) return Promise.resolve();
+        Object.assign(state.fiscalReportText, { open: true, kind, shiftId: String(shiftId), trigger });
+        window.setTimeout(() => $('fiscalReportTextClose')?.focus?.({ preventScroll: true }), 0);
+        return loadFiscalReportText();
+    }
+
+    function closeFiscalReportText() {
+        const { kind } = state.fiscalReportText;
+        const trigger = state.fiscalReportText.trigger;
+        Object.assign(state.fiscalReportText, { open: false, loading: false, body: '', error: '', trigger: null });
+        state.fiscalReportText.generation += 1;
+        renderFiscalReportTextModal();
+        // The row may have been rendered again while the window was open.
+        const target = trigger?.isConnected ? trigger : document.querySelector(`[data-fiscal-report-text="${kind}"]`);
+        target?.focus?.({ preventScroll: true });
+    }
+
+    function handleFiscalReportDetailsClick(event) {
+        const textButton = event.target?.closest?.('[data-fiscal-report-text]');
+        if (textButton) void openFiscalReportText(textButton.dataset.fiscalReportText, textButton);
+        else if (event.target?.closest?.('[data-fiscal-report-retry]')) void loadFiscalReportState({ silent: false });
+    }
+
+    async function loadFiscalReportState({ silent = true } = {}) {
         const context = phase1CloseContext();
         if (!context?.shiftId || !context?.visible) {
             state.fiscalReport = null;
+            state.fiscalReportsLastError = null;
             renderFiscalReportsPanel();
             return null;
         }
         state.fiscalReportsInFlight = true;
         renderFiscalReportsPanel();
         try {
-            const params = new URLSearchParams();
-            if (refreshX) params.set('refreshX', 'true');
-            const result = await apiRequest(`/api/payments/shifts/${encodeURIComponent(context.shiftId)}/report${params.toString() ? `?${params}` : ''}`, {
+            const result = await apiRequest(`/api/payments/shifts/${encodeURIComponent(context.shiftId)}/report`, {
                 method: 'GET',
                 headers: apiHeaders()
             });
             state.fiscalReport = result;
+            state.fiscalReportShiftId = String(context.shiftId);
             state.fiscalReportsLastError = null;
             return result;
         } catch (error) {
@@ -5691,6 +5785,20 @@
         } finally {
             state.fiscalReportsInFlight = false;
             renderFiscalReportsPanel();
+        }
+    }
+
+    async function settledXReport(xReport, shiftId) {
+        if (!['submitting', 'unknown'].includes(xReport?.status)) return xReport || null;
+        try {
+            const result = await apiRequest(`/api/payments/shifts/${encodeURIComponent(shiftId)}/x-report?refresh=true`, {
+                method: 'GET',
+                headers: apiHeaders()
+            });
+            // Another cashier's newer report must not settle this request.
+            return result.xReport?.requestId === xReport.requestId ? result.xReport : xReport;
+        } catch (_) {
+            return xReport;
         }
     }
 
@@ -5711,12 +5819,20 @@
                 headers: apiHeaders(idempotencyKey),
                 body: JSON.stringify({})
             });
-            if (result.xReport) {
-                state.fiscalReport = { ...(state.fiscalReport || {}), xReport: result.xReport };
+            const xReport = await settledXReport(result.xReport, context.shiftId);
+            // The key goes only with a definite answer: while the outcome is unknown the same key
+            // makes the server look the report up instead of asking Checkbox for a second one.
+            if (xReport?.status === 'succeeded' || X_REPORT_REFUSED.has(xReport?.status)) {
+                clearOperationIdempotencyKey('x-report', context.shiftId);
             }
-            if (result.xReport?.status === 'succeeded') clearOperationIdempotencyKey('x-report', context.shiftId);
-            notify(result.replayed ? 'X-звіт уже був прийнятий. Стан відновлено.' : 'X-звіт Checkbox створено або взято в durable обробку.', 'success');
-            await loadFiscalReportState({ silent: true, refreshX: true });
+            if (xReport?.status === 'succeeded') {
+                notify(result.replayed ? 'Цей X-звіт уже створено раніше. Другий не робили.' : 'X-звіт готовий.', 'success');
+            } else if (X_REPORT_REFUSED.has(xReport?.status)) {
+                notify('Checkbox відмовив: X-звіт не створено. Оновіть стан каси й натисніть «X-звіт» ще раз.', 'error');
+            } else {
+                notify('Checkbox ще не підтвердив X-звіт. Другий не створюємо: натисніть «X-звіт» за кілька хвилин, і CRM перевірить цей самий запит.', 'info');
+            }
+            await loadFiscalReportState({ silent: true });
         } catch (error) {
             notify(paymentUiError(error), 'error');
         } finally {
@@ -6289,6 +6405,14 @@
         $('loadMoreUnresolvedOrdersBtn')?.addEventListener('click', () => { void loadUnresolvedOrders({ silent: false, append: true }); });
         $('loadCheckboxSalesReportBtn')?.addEventListener('click', () => { void loadCheckboxSalesReport({ silent: false }); });
         $('createXReportBtn')?.addEventListener('click', createXReportFromPanel);
+        $('fiscalReportsDetails')?.addEventListener('click', handleFiscalReportDetailsClick);
+        $('fiscalReportTextClose')?.addEventListener('click', closeFiscalReportText);
+        $('fiscalReportTextDone')?.addEventListener('click', closeFiscalReportText);
+        $('fiscalReportTextRetry')?.addEventListener('click', () => { void loadFiscalReportText(); });
+        $('fiscalReportTextModal')?.addEventListener('keydown', handleActionPinModalKeydown);
+        $('fiscalReportTextModal')?.addEventListener('click', event => {
+            if (event.target?.getAttribute?.('data-fiscal-report-text-close') === 'backdrop') closeFiscalReportText();
+        });
         $('closeZReportBtn')?.addEventListener('click', requestZReportClose);
         $('checkboxSalesReportPanel')?.addEventListener('toggle', loadReceiptHistoryOnOpen);
         document.querySelectorAll('[data-history-period]').forEach(button => {

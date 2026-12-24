@@ -433,7 +433,7 @@
                     <button type="button" id="createXReportBtn" class="btn-page-secondary btn-page-toolbar" disabled aria-disabled="true" aria-describedby="fiscalReportsNotice" title="Очікуємо перевірку каси.">X-звіт</button>
                     <button type="button" id="closeZReportBtn" class="btn-page-secondary btn-page-toolbar" disabled aria-disabled="true" aria-describedby="fiscalReportsNotice" title="Очікуємо перевірку каси.">Z-звіт / закрити зміну</button>
                 </div>
-                <p id="fiscalReportsNotice" class="cashier-help" role="status" aria-live="polite">X-звіт потребує окремої durable черги Checkbox. Z-звіт створюється тільки через чинне закриття зміни.</p>
+                <p id="fiscalReportsNotice" class="cashier-help" role="status" aria-live="polite">X-звіт показує підсумки зміни й не закриває її. Z-звіт закриває зміну.</p>
                 <div id="fiscalReportsDetails" class="cashier-fiscal-report-details" aria-live="polite"></div>
             </section>
         </main>
@@ -453,6 +453,24 @@
             <div class="cashier-modal-actions">
                 <button type="button" id="checkboxConnectionRefresh" class="btn-page-secondary">Оновити</button>
                 <button type="button" id="checkboxConnectionDone" class="btn-page-primary">Готово</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="fiscalReportTextModal" class="cashier-modal hidden" role="dialog" aria-modal="true" aria-labelledby="fiscalReportTextTitle" aria-hidden="true">
+        <div class="cashier-modal-backdrop" data-fiscal-report-text-close="backdrop"></div>
+        <div class="cashier-modal-card" role="document">
+            <div class="cashier-modal-head">
+                <div>
+                    <span class="cashier-eyebrow">Checkbox</span>
+                    <h2 id="fiscalReportTextTitle">Звіт</h2>
+                </div>
+                <button type="button" id="fiscalReportTextClose" class="cashier-modal-close" aria-label="Закрити текст звіту">×</button>
+            </div>
+            <pre id="fiscalReportTextBody" class="cashier-fiscal-report-text" tabindex="0" aria-live="polite" aria-labelledby="fiscalReportTextTitle"></pre>
+            <div class="cashier-modal-actions">
+                <button type="button" id="fiscalReportTextRetry" class="btn-page-secondary hidden">Спробувати ще раз</button>
+                <button type="button" id="fiscalReportTextDone" class="btn-page-primary">Готово</button>
             </div>
         </div>
     </div>

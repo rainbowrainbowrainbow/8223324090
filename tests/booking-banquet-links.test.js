@@ -794,7 +794,7 @@ function makeDb(rows, links = [], options = {}) {
             );
             return { rows: row ? [{ id: row.id }] : [], rowCount: row ? 1 : 0 };
         }
-        if (/^SELECT id\s+FROM finance_transactions/i.test(sql)) {
+        if (/^SELECT id, amount, description, date, payment_method\s+FROM finance_transactions/i.test(sql)) {
             return { rows: [{ id: 9001 }], rowCount: 1 };
         }
         if (/^UPDATE finance_transactions/i.test(sql)) {

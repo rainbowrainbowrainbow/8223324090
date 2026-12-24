@@ -40,6 +40,7 @@ const {
     requireWritableBusinessScope,
     pushBusinessContextCondition
 } = require('../services/businessContext');
+const { syncBookingFinanceInTransaction } = require('../services/bookingFinanceSync');
 const { userBusinessModuleState, userBusinessRegistryEntry } = require('../services/businessModuleRegistry');
 
 const log = createLogger('Graduation');
@@ -1301,6 +1302,10 @@ router.post('/quotes/:id/booking', requireGraduationWork, requireAction('view_re
                  WHERE id = $3 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $4`,
                 ['booked', bookingId, id, businessContext]
             );
+            await syncBookingFinanceInTransaction(client, {
+                id: bookingId, business_context: businessContext, status: 'confirmed',
+                price: Math.round(q.total_all), date, program_name: programName
+            }, { createdBy: req.user.username, label: 'Graduation booking finance creation' });
 
             if (pack?.id) {
                 await client.query(

@@ -265,7 +265,8 @@ function makeDb({ commitCommand = 'COMMIT', failBanquetGroupInsert = false, fail
         }
         if (sql === 'BEGIN' || sql === 'ROLLBACK' || sql === 'SAVEPOINT booking_optional_step'
             || sql === 'RELEASE SAVEPOINT booking_optional_step'
-            || sql === 'ROLLBACK TO SAVEPOINT booking_optional_step') {
+            || sql === 'ROLLBACK TO SAVEPOINT booking_optional_step'
+            || /^(?:SAVEPOINT|RELEASE SAVEPOINT|ROLLBACK TO SAVEPOINT) booking_finance_optional_step$/.test(sql)) {
             state.tx.push(sql);
             if (sql === 'BEGIN') {
                 state.txSnapshot = {
@@ -670,6 +671,12 @@ function makeDb({ commitCommand = 'COMMIT', failBanquetGroupInsert = false, fail
                 data: JSON.parse(scoped ? params[3] : params[2])
             });
             return { rows: [], rowCount: 1 };
+        }
+        if (/^(?:SELECT id, amount, description, date, payment_method|UPDATE|DELETE).*finance_transactions/i.test(sql)) {
+            return { rows: [], rowCount: 0 };
+        }
+        if (/FROM finance_categories/i.test(sql)) {
+            return { rows: [{ id: 5 }], rowCount: 1 };
         }
         if (/^INSERT INTO finance_transactions/i.test(sql)) {
             state.financeAttempts += 1;
@@ -1325,9 +1332,9 @@ test('POST /api/bookings keeps booking durable when optional finance write fails
         assert.equal(res.data.projection.bookings[0].resourceId, 'line-1');
         assert.equal(state.rows.length, 1);
         assert.equal(state.financeAttempts, 1);
-        assert.ok(state.tx.includes('SAVEPOINT booking_optional_step'));
-        assert.ok(state.tx.includes('ROLLBACK TO SAVEPOINT booking_optional_step'));
-        assert.ok(state.tx.includes('RELEASE SAVEPOINT booking_optional_step'));
+        assert.ok(state.tx.includes('SAVEPOINT booking_finance_optional_step'));
+        assert.ok(state.tx.includes('ROLLBACK TO SAVEPOINT booking_finance_optional_step'));
+        assert.ok(state.tx.includes('RELEASE SAVEPOINT booking_finance_optional_step'));
         assert.ok(state.tx.includes('COMMIT'));
     });
 });

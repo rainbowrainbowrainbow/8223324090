@@ -6,7 +6,8 @@ const assert = require('node:assert/strict');
 const {
     BOOKING_FINANCE_SAVEPOINT,
     createBookingFinanceInTransaction,
-    syncBookingFinanceInTransaction
+    syncBookingFinanceInTransaction,
+    syncCancelledBookingsFinanceInTransaction
 } = require('../services/bookingFinanceSync');
 
 function normalizedSql(text) {
@@ -39,7 +40,7 @@ function financeFixture({
             if (/^SELECT pg_advisory_xact_lock/i.test(sql)) {
                 return { rows: [{}], rowCount: 1 };
             }
-            if (/^SELECT id FROM finance_transactions/i.test(sql)) {
+            if (/^SELECT id, amount, description, date, payment_method FROM finance_transactions/i.test(sql)) {
                 const [bookingId, businessContext] = params;
                 const matches = state.rows
                     .filter(row => (
@@ -50,7 +51,7 @@ function financeFixture({
                     ))
                     .sort((a, b) => a.id - b.id);
                 return {
-                    rows: matches.map(row => ({ id: row.id })),
+                    rows: matches.map(row => ({ ...row })),
                     rowCount: matches.length
                 };
             }
@@ -239,7 +240,7 @@ test('sync updates the canonical non-certificate booking income row', async () =
     assert.equal(state.rows[2].amount, 500, 'another business context must remain untouched');
     assert.equal(state.queries.filter(query => /^INSERT INTO finance_transactions/i.test(query.text)).length, 0);
     assert.ok(state.queries.some(query => /certificate_id IS NULL/i.test(query.text)));
-    const canonicalLookup = state.queries.find(query => /^SELECT id FROM finance_transactions/i.test(query.text));
+    const canonicalLookup = state.queries.find(query => /^SELECT id, amount, description, date, payment_method FROM finance_transactions/i.test(query.text));
     assert.match(canonicalLookup.text, /ORDER BY id ASC FOR UPDATE/i);
 });
 
@@ -422,4 +423,76 @@ test('retry is idempotent: the advisory-locked second call updates instead of in
     assert.equal(advisoryQueries.length, 2);
     assert.deepEqual(advisoryQueries[0].params, ['booking-finance:event_genix:BK-FIN-RETRY']);
     assert.deepEqual(advisoryQueries[1].params, advisoryQueries[0].params);
+});
+
+test('confirming creates income, un-confirming removes it, confirming again restores it', async () => {
+    const { client, state } = financeFixture();
+    const sync = status => syncBookingFinanceInTransaction(client, booking({ status }), {
+        previousBooking: booking({ status }), logger: silentLogger()
+    });
+
+    await sync('preliminary');
+    assert.equal(state.rows.length, 0);
+    await sync('confirmed');
+    assert.deepEqual(state.rows.map(row => row.amount), [1400]);
+    await sync('preliminary');
+    assert.equal(state.rows.length, 0);
+    await sync('confirmed');
+    assert.deepEqual(state.rows.map(row => row.amount), [1400]);
+});
+
+test('a booking edit keeps amount, date and method corrected by the accountant', async () => {
+    const before = booking({ date: '2026-07-24' });
+    const { client, state } = financeFixture();
+    await syncBookingFinanceInTransaction(client, before, { logger: silentLogger() });
+    Object.assign(state.rows[0], { amount: 1250, date: '2026-07-25', payment_method: 'cash' });
+
+    const after = { ...before, price: 1800, date: '2026-07-30' };
+    const result = await syncBookingFinanceInTransaction(client, after, {
+        previousBooking: before, logger: silentLogger()
+    });
+
+    assert.equal(result.amount, 1250);
+    assert.equal(state.rows.length, 1);
+    assert.equal(state.rows[0].amount, 1250);
+    assert.equal(state.rows[0].date, '2026-07-25');
+    assert.equal(state.rows[0].payment_method, 'cash');
+});
+
+test('fields nobody corrected keep following the booking', async () => {
+    const before = booking({ date: '2026-07-24', payment_method: null });
+    const { client, state } = financeFixture();
+    await syncBookingFinanceInTransaction(client, before, { logger: silentLogger() });
+    state.rows[0].payment_method = 'card';
+
+    await syncBookingFinanceInTransaction(client, { ...before, price: 1800, date: '2026-07-30' }, {
+        previousBooking: before, logger: silentLogger()
+    });
+
+    assert.equal(state.rows[0].amount, 1800);
+    assert.equal(state.rows[0].date, '2026-07-30');
+    assert.equal(state.rows[0].payment_method, 'card');
+});
+
+test('bulk cancellation removes income of every cancelled root booking', async () => {
+    const { client, state } = financeFixture();
+    for (const id of ['BK-A', 'BK-B', 'BK-C']) {
+        await syncBookingFinanceInTransaction(client, booking({ id }), { logger: silentLogger() });
+    }
+    await syncCancelledBookingsFinanceInTransaction(client, [
+        { id: 'BK-A', linked_to: null, business_context: 'event_genix' },
+        { id: 'BK-B', linked_to: null, business_context: 'event_genix' },
+        { id: 'BK-B2', linked_to: 'BK-B', business_context: 'event_genix' }
+    ], { logger: silentLogger() });
+
+    assert.deepEqual(state.rows.map(row => row.booking_id), ['BK-C']);
+});
+
+test('booking routes never write booking income around the shared synchronization', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    for (const file of ['routes/bookings.js', 'routes/recurring.js', 'routes/graduation.js', 'services/banquetGroups.js']) {
+        const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+        assert.doesNotMatch(source, /INSERT\s+INTO\s+finance_transactions/i, file);
+    }
 });

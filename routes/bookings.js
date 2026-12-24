@@ -2279,6 +2279,24 @@ function bookingRequiresStrictFinanceSync(booking = {}) {
     return Boolean(readAdmissionTicketSnapshot(booking));
 }
 
+function financeFollowsBooking(booking, businessContext) {
+    return parkSideEffectsAllowedForContext(businessContext) && !hasTrustedQaBookingMarker(booking);
+}
+
+// Confirming creates the income row, un-confirming removes it. Tickets fail closed;
+// for other bookings a finance problem must not block the status change.
+async function syncBookingStatusFinance(client, booking, { businessContext, actor, strictLabel, label }) {
+    const strict = bookingRequiresStrictFinanceSync(booking);
+    if (!strict && !financeFollowsBooking(booking, businessContext)) return;
+    await syncBookingFinanceInTransaction(client, booking, {
+        businessContext,
+        createdBy: actor.username,
+        previousBooking: booking,
+        optional: !strict,
+        label: strict ? strictLabel : label
+    });
+}
+
 const BOOKING_WRITE_ALIAS_PAIRS = Object.freeze([
     ['banquetGuests', 'banquet_guests', 'count'],
     ['banquetAdults', 'banquet_adults', 'count'],
@@ -3935,40 +3953,17 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
         if (bookingCreateSideEffectsAllowed()) {
             await syncBanquetActualMenuTask(client, createdBookingRow, { businessContext, actor: req.user });
         }
-        const strictTicketFinance = bookingRequiresStrictFinanceSync(createdBookingRow);
-        if (
-            parkBookingCreateSideEffectsAllowed()
-            && !b.linkedTo
-            && (strictTicketFinance || (b.price > 0 && b.status !== 'preliminary'))
-        ) {
-            if (strictTicketFinance) {
-                await syncBookingFinanceInTransaction(client, createdBookingRow, {
-                    businessContext,
-                    createdBy: b.createdBy || req.user?.username,
-                    optional: false,
-                    label: 'Admission ticket booking finance creation'
-                });
-            } else {
-                await runOptionalBookingTransactionStep(client, 'Finance auto-record', async () => {
-                    await client.query(
-                        `INSERT INTO finance_transactions (business_context, type, category_id, amount, description, date, payment_method, booking_id, created_by)
-                         VALUES ($1::varchar, 'income', (SELECT id FROM finance_categories WHERE name = 'Бронювання' AND type = 'income' AND COALESCE(business_context, 'event_genix') = $1::varchar LIMIT 1),
-                                 $2, $3, $4, $5, $6, $7)`,
-                        [businessContext, b.price, `${b.programName || b.label || b.programCode} (${b.id})`, b.date, b.paymentMethod || null, b.id, b.createdBy || req.user?.username]
-                    );
-                });
-            }
-        }
-
-        // v33.8.0 Integration 6: Certificate payment finance record
-        if (parkBookingCreateSideEffectsAllowed() && certificateId && b.price > 0) {
-            await runOptionalBookingTransactionStep(client, 'Certificate finance record', async () => {
-                await client.query(
-                    `INSERT INTO finance_transactions (business_context, type, category_id, amount, description, date, payment_method, booking_id, certificate_id, created_by)
-                     VALUES ($1::varchar, 'income', (SELECT id FROM finance_categories WHERE name ILIKE '%сертифікат%' AND COALESCE(business_context, 'event_genix') = $1::varchar LIMIT 1),
-                             $2, $3, $4, 'certificate', $5, $6, 'system')`,
-                    [businessContext, b.price, `Оплата сертифікатом для бронювання ${b.id}`, b.date, b.id, certificateId]
-                );
+        // A certificate is how this booking is paid, not a second income: one row per booking.
+        if (parkBookingCreateSideEffectsAllowed() && !b.linkedTo) {
+            const strictTicketFinance = bookingRequiresStrictFinanceSync(createdBookingRow);
+            const financeBooking = certificateId && !createdBookingRow.payment_method
+                ? { ...createdBookingRow, payment_method: 'certificate' }
+                : createdBookingRow;
+            await syncBookingFinanceInTransaction(client, financeBooking, {
+                businessContext,
+                createdBy: b.createdBy || req.user?.username,
+                optional: !strictTicketFinance,
+                label: strictTicketFinance ? 'Admission ticket booking finance creation' : 'Booking finance creation'
             });
         }
 
@@ -5135,47 +5130,24 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
             }
         }
 
-        const strictMainTicketFinance = bookingRequiresStrictFinanceSync(mainInsert.rows[0]);
-        if (
-            parkFullCreateSideEffectsAllowed()
-            && (strictMainTicketFinance || (main.price > 0 && main.status !== 'preliminary'))
-        ) {
-            if (strictMainTicketFinance) {
-                await syncBookingFinanceInTransaction(client, mainInsert.rows[0], {
+        if (parkFullCreateSideEffectsAllowed()) {
+            const strictMainTicketFinance = bookingRequiresStrictFinanceSync(mainInsert.rows[0]);
+            await syncBookingFinanceInTransaction(client, mainInsert.rows[0], {
+                businessContext,
+                createdBy: main.createdBy || req.user?.username,
+                optional: !strictMainTicketFinance,
+                label: strictMainTicketFinance
+                    ? 'Admission ticket full-booking finance creation'
+                    : 'Full-booking finance creation'
+            });
+            for (const activityRow of activityRows) {
+                await syncBookingFinanceInTransaction(client, {
+                    ...activityRow,
+                    payment_method: activityRow.payment_method || main.paymentMethod || null
+                }, {
                     businessContext,
-                    createdBy: main.createdBy || req.user?.username,
-                    optional: false,
-                    label: 'Admission ticket full-booking finance creation'
-                });
-            } else {
-                await runOptionalBookingTransactionStep(client, 'Finance auto-record (create/full)', async () => {
-                    await client.query(
-                        `INSERT INTO finance_transactions (business_context, type, category_id, amount, description, date, payment_method, booking_id, created_by)
-                         VALUES ($1::varchar, 'income', (SELECT id FROM finance_categories WHERE name = 'Бронювання' AND type = 'income' AND COALESCE(business_context, 'event_genix') = $1::varchar LIMIT 1),
-                                 $2, $3, $4, $5, $6, $7)`,
-                        [businessContext, main.price, `${main.programName || main.label || main.programCode} (${main.id})`, main.date, main.paymentMethod || null, main.id, main.createdBy || req.user?.username]
-                    );
-                });
-            }
-        }
-        for (const activityRow of activityRows) {
-            const activityPrice = Number(activityRow.price || 0);
-            if (parkFullCreateSideEffectsAllowed() && activityPrice > 0 && activityRow.status !== 'preliminary') {
-                await runOptionalBookingTransactionStep(client, 'Finance auto-record (create/full activity)', async () => {
-                    await client.query(
-                        `INSERT INTO finance_transactions (business_context, type, category_id, amount, description, date, payment_method, booking_id, created_by)
-                         VALUES ($1::varchar, 'income', (SELECT id FROM finance_categories WHERE name = 'Бронювання' AND type = 'income' AND COALESCE(business_context, 'event_genix') = $1::varchar LIMIT 1),
-                                 $2, $3, $4, $5, $6, $7)`,
-                        [
-                            businessContext,
-                            activityPrice,
-                            `${activityRow.program_name || activityRow.label || activityRow.program_code} (${activityRow.id})`,
-                            activityRow.date,
-                            activityRow.payment_method || main.paymentMethod || null,
-                            activityRow.id,
-                            activityRow.created_by || main.createdBy || req.user?.username
-                        ]
-                    );
+                    createdBy: activityRow.created_by || main.createdBy || req.user?.username,
+                    label: 'Full-booking activity finance creation'
                 });
             }
         }
@@ -5448,6 +5420,7 @@ router.post('/:id/menu-workflow/finalize', requireAction('edit_booking'), async 
         await syncBookingFinanceInTransaction(client, updatedBooking, {
             businessContext,
             createdBy: req.user?.username,
+            previousBooking: booking,
             optional: false,
             label: 'Actual banquet menu finalization finance synchronization'
         });
@@ -6110,14 +6083,11 @@ router.post('/:id/confirm', requireAction('edit_booking'), async (req, res) => {
             note,
             confirmedAt: confirmedRow.confirmed_at
         });
-        if (bookingRequiresStrictFinanceSync(confirmedRow)) {
-            await syncBookingFinanceInTransaction(client, confirmedRow, {
-                businessContext,
-                createdBy: actor.username,
-                optional: false,
-                label: 'Admission ticket confirmation finance synchronization'
-            });
-        }
+        await syncBookingStatusFinance(client, confirmedRow, {
+            businessContext, actor,
+            strictLabel: 'Admission ticket confirmation finance synchronization',
+            label: 'Booking confirmation finance synchronization'
+        });
         if (!confirmedRow.linked_to) {
             await syncBookingLeadStagesAfterChange(client, confirmedRow.id, businessContext, actor, 'booking_confirm');
         }
@@ -6269,14 +6239,11 @@ router.post('/:id/preliminary', requireAction('edit_booking'), async (req, res) 
             previousStatus,
             changedAt: preliminaryRows[0]?.updated_at || preliminaryRow.updated_at
         });
-        if (bookingRequiresStrictFinanceSync(preliminaryRow)) {
-            await syncBookingFinanceInTransaction(client, preliminaryRow, {
-                businessContext,
-                createdBy: actor.username,
-                optional: false,
-                label: 'Admission ticket preliminary finance synchronization'
-            });
-        }
+        await syncBookingStatusFinance(client, preliminaryRow, {
+            businessContext, actor,
+            strictLabel: 'Admission ticket preliminary finance synchronization',
+            label: 'Booking preliminary finance synchronization'
+        });
 
         await client.query('COMMIT');
     } catch (err) {
@@ -6811,43 +6778,17 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
             businessContext
         );
 
-        const strictUpdatedTicketFinance = bookingRequiresStrictFinanceSync(updateResult.rows[0]);
-        if (
-            parkSideEffectsAllowedForContext(businessContext)
-            && !b.linkedTo
-            && (strictUpdatedTicketFinance || (b.price > 0 && newStatus !== 'preliminary'))
-        ) {
-            if (strictUpdatedTicketFinance) {
-                await syncBookingFinanceInTransaction(client, updateResult.rows[0], {
-                    businessContext,
-                    createdBy: req.user?.username,
-                    optional: false,
-                    label: 'Admission ticket booking finance synchronization'
-                });
-            } else {
-                await runOptionalBookingTransactionStep(client, 'Finance auto-record sync (update)', async () => {
-                    const finUpdate = await client.query(
-                        `UPDATE finance_transactions
-                         SET amount = $1,
-                             description = $2,
-                             date = $3,
-                             payment_method = $4
-                         WHERE booking_id = $5
-                           AND type = 'income'
-                           AND certificate_id IS NULL
-                           AND COALESCE(business_context, 'event_genix') = $6`,
-                        [b.price, `${b.programName || b.label || b.programCode} (${id})`, b.date, b.paymentMethod || null, id, businessContext]
-                    );
-                    if (finUpdate.rowCount === 0) {
-                        await client.query(
-                            `INSERT INTO finance_transactions (business_context, type, category_id, amount, description, date, payment_method, booking_id, created_by)
-                             VALUES ($1::varchar, 'income', (SELECT id FROM finance_categories WHERE name = 'Бронювання' AND type = 'income' AND COALESCE(business_context, 'event_genix') = $1::varchar LIMIT 1),
-                                     $2, $3, $4, $5, $6, $7)`,
-                            [businessContext, b.price, `${b.programName || b.label || b.programCode} (${id})`, b.date, b.paymentMethod || null, id, req.user?.username]
-                        );
-                    }
-                });
-            }
+        if (parkSideEffectsAllowedForContext(businessContext) && !b.linkedTo) {
+            const strictUpdatedTicketFinance = bookingRequiresStrictFinanceSync(updateResult.rows[0]);
+            await syncBookingFinanceInTransaction(client, updateResult.rows[0], {
+                businessContext,
+                createdBy: req.user?.username,
+                previousBooking: oldBooking,
+                optional: !strictUpdatedTicketFinance,
+                label: strictUpdatedTicketFinance
+                    ? 'Admission ticket booking finance synchronization'
+                    : 'Booking update finance synchronization'
+            });
         }
 
         if (!b.linkedTo && (oldBooking.status !== newStatus || String(oldBooking.date || '') !== String(b.date || ''))) {
@@ -6988,12 +6929,16 @@ router.patch('/:id/payment', requireAction('edit_booking'), async (req, res) => 
             banquetMembership
             && String(banquetMembership.group_status || 'active').trim().toLowerCase() === 'active'
         );
-        if (bookingRequiresStrictFinanceSync(updatedBooking) || activeBanquetMembership) {
+        const strictPaymentFinance = bookingRequiresStrictFinanceSync(updatedBooking) || activeBanquetMembership;
+        if (strictPaymentFinance || financeFollowsBooking(updatedBooking, businessContext)) {
             await syncBookingFinanceInTransaction(client, updatedBooking, {
                 businessContext,
                 createdBy: req.user?.username,
-                optional: false,
-                label: 'Admission ticket payment-method finance synchronization'
+                previousBooking: booking,
+                optional: !strictPaymentFinance,
+                label: strictPaymentFinance
+                    ? 'Admission ticket payment-method finance synchronization'
+                    : 'Booking payment-method finance synchronization'
             });
         }
         if (activeBanquetMembership) {

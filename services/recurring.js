@@ -20,6 +20,7 @@ const {
 } = require('./booking');
 const { processBookingAutomation } = require('./bookingAutomation');
 const { insertHistory } = require('./historyLog');
+const { syncBookingFinanceInTransaction } = require('./bookingFinanceSync');
 const { createLogger } = require('../utils/logger');
 const { DEFAULT_TIMELINE_CONTEXT } = require('./timelineContext');
 const { canonicalizeBookingRoomResource } = require('./timelineResources');
@@ -447,6 +448,13 @@ async function generateBookingsForTemplate(template, fromDate, toDate) {
                  template.id,
                  template.roomResourceId || template.room_resource_id || null]
             );
+
+            // A preliminary template gets its income later, when the booking is confirmed.
+            await syncBookingFinanceInTransaction(client, {
+                id: mainId, business_context: DEFAULT_TIMELINE_CONTEXT, status: bookingStatus,
+                price: template.price, date: dateStr, program_name: template.product_name,
+                label: template.product_label, program_code: template.product_code
+            }, { createdBy: template.created_by || 'system', label: 'Recurring booking finance creation' });
 
             // Handle 2-animator programs (hosts > 1)
             if ((template.hosts || 1) > 1 && template.second_animator_name) {

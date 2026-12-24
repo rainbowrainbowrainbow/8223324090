@@ -274,3 +274,27 @@ test('C-21: dead analytics code and inline styles are gone', () => {
         assert.equal(html.includes(dead), false, dead);
     }
 });
+
+test('NEW-DOB: a saved future birthday is marked «Потрібно уточнити» in the list and the card, today is not', t => {
+    const { context, doc, state } = page(t);
+    const kyivToday = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date());
+    const next = new Date(`${kyivToday}T12:00:00Z`);
+    next.setUTCDate(next.getUTCDate() + 1);
+    const tomorrow = next.toISOString().slice(0, 10);
+    const customer = {
+        id: 7, name: 'Test family', businessContext: 'dar',
+        children: [{ name: 'Child A', birthday: tomorrow }, { name: 'Child B', birthday: kyivToday }, { name: 'Child C', birthday: '2020-02-29' }]
+    };
+    state.customers = [customer];
+    context.renderCustomerTable();
+    const chips = [...doc.querySelectorAll('.customer-child-chip')];
+    assert.deepEqual(chips.map(chip => /потрібно уточнити/i.test(chip.textContent)), [true, false, false]);
+    assert.doesNotMatch(chips[0].textContent, /🎂/, 'a date that needs checking is not announced as a birthday');
+    assert.ok(chips[0].classList.contains('customer-child-chip--birthday'), 'the mark stays visible on phones');
+
+    const card = doc.createElement('div');
+    card.innerHTML = context.renderCustomerChildrenValue(customer);
+    const marks = [...card.querySelectorAll('.customer-child-card')].map(item => item.querySelector('.customer-child-review')?.textContent || '');
+    assert.deepEqual(marks, ['Потрібно уточнити', '', '']);
+    assert.match(card.textContent, new RegExp(tomorrow.split('-').reverse().join('\\.')), 'the saved date is shown unchanged');
+});

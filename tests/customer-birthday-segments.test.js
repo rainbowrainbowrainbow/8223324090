@@ -146,3 +146,22 @@ test('the actual scheduled handler cannot reconcile tags or write the completion
     await context.checkBirthdayTagSync();
     assert.equal(warnings[0].reason, 'explicit_reconciliation_required');
 });
+
+test('NEW-DOB: future birthdays never reach greeting audiences; today and February 29 do', () => {
+    const projected = [
+        { name: 'Past', birthday: '2020-02-29', businessContext: 'dar' },
+        { name: 'Today', birthday: '2026-12-25', businessContext: 'dar' },
+        { name: 'Tomorrow', birthday: '2026-12-26', businessContext: 'dar' },
+        { name: 'Next year', birthday: '2027-12-25', businessContext: 'dar' }
+    ];
+    const names = birthdays.selectedBirthdayChildren(projected, null, 'dar', '2026-12-25').map(child => child.name);
+    assert.deepEqual(names, ['Past', 'Today']);
+
+    // Every SQL source of a birthday audience has the same guard, for child rows and for the legacy column.
+    const guard = column => new RegExp(`${column} <= \\(NOW\\(\\) AT TIME ZONE 'Europe/Kyiv'\\)::date`, 'g');
+    for (const file of ['routes/customers.js', 'services/scheduler.js', 'services/customerBirthdaySegments.js']) {
+        const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+        assert.ok(source.match(guard('cc\\.birthday')), `${file}: child rows`);
+        assert.ok(source.match(guard('child_birthday')), `${file}: legacy column`);
+    }
+});

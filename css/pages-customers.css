@@ -15,6 +15,8 @@
     background: var(--std-card);
 }
 
+/* Keep the section header apart from the tool toolbar and cards below it. */
+.page-std .customer-tool-intro { margin-bottom: 16px; }
 .customer-tool-intro h2 { margin: 0 0 8px; font-size: 18px; }
 .customer-tool-intro p { margin: 0 0 12px; line-height: 1.5; }
 

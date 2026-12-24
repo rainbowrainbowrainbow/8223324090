@@ -19,18 +19,18 @@
     <meta name="apple-mobile-web-app-title" content="Genix Чат">
     <meta name="apple-mobile-web-app-status-bar-style" content="black">
     <link rel="manifest" href="/chat-manifest.json">
-    <script src="js/chat-app-mode.js?v=0.86.40"></script>
-    <link rel="stylesheet" href="css/base.css?v=0.86.40">
-    <link rel="stylesheet" href="css/layout.css?v=0.86.40">
-    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.40">
-    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.40">
-    <link rel="stylesheet" href="css/pages-tasks.css?v=0.86.40">
-    <link rel="stylesheet" href="css/pages-task-taxonomy.css?v=0.86.40">
-    <link rel="stylesheet" href="css/my-day-impact-icons.css?v=0.86.40">
-    <link rel="stylesheet" href="css/modals.css?v=0.86.40">
-    <link rel="stylesheet" href="css/pwa-hints.css?v=0.86.40">
-    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.40">
-    <link rel="stylesheet" href="css/responsive.css?v=0.86.40">
+    <script src="js/chat-app-mode.js?v=0.86.41"></script>
+    <link rel="stylesheet" href="css/base.css?v=0.86.41">
+    <link rel="stylesheet" href="css/layout.css?v=0.86.41">
+    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.41">
+    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.41">
+    <link rel="stylesheet" href="css/pages-tasks.css?v=0.86.41">
+    <link rel="stylesheet" href="css/pages-task-taxonomy.css?v=0.86.41">
+    <link rel="stylesheet" href="css/my-day-impact-icons.css?v=0.86.41">
+    <link rel="stylesheet" href="css/modals.css?v=0.86.41">
+    <link rel="stylesheet" href="css/pwa-hints.css?v=0.86.41">
+    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.41">
+    <link rel="stylesheet" href="css/responsive.css?v=0.86.41">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -186,16 +186,6 @@
             border-color: rgba(16,185,129,0.34);
             color: #047857;
         }
-        .done-today-board-note {
-            margin: 0 0 12px;
-            padding: 12px 14px;
-            border-radius: 14px;
-            border: 1px solid rgba(16,185,129,0.24);
-            background: rgba(16,185,129,0.1);
-            color: var(--gray-600);
-            font-size: 13px;
-            font-weight: 800;
-        }
         .task-checkbox-wrap {
             position: absolute; left: -4px; top: 50%; transform: translateY(-50%);
             width: 20px; height: 20px; z-index: 2; cursor: pointer; display: flex; align-items: center;
@@ -308,7 +298,6 @@
             border-color: rgba(45,212,191,0.28);
             color: #5eead4;
         }
-        body.dark-mode .done-today-board-note { color: #cbd5e1; background: rgba(16,185,129,0.12); }
         body.dark-mode .task-priority-select,
         body.dark-mode .task-sound-field select {
             background: rgba(15,23,42,0.82);
@@ -408,14 +397,6 @@
             opacity: 0.52;
             filter: grayscale(0.15);
         }
-
-        /* Group headers (mobile stacked view) */
-        .group-header {
-            font-weight: 800; font-size: 15px; margin: 16px 0 8px;
-            padding-bottom: 6px; border-bottom: 2px solid var(--gray-200);
-            color: var(--gray-700);
-        }
-        .group-header:first-child { margin-top: 0; }
 
         /* Legacy compact add rows used by templates */
         .quick-add:not(.task-composer) {
@@ -1796,7 +1777,6 @@
                     <details>
                         <summary>Інші перегляди</summary>
                         <div id="taskOtherViews">
-                            <button type="button" class="board-tab" data-view="today">Сьогодні</button>
                             <button type="button" class="board-tab" data-view="capacity">Завантаження команди</button>
                             <button type="button" class="board-tab" data-view="board">Канбан</button>
                             <button type="button" class="board-tab" data-view="routines">Рутини</button>
@@ -1845,7 +1825,6 @@
                 <div class="tasks-governance-panel hidden" id="tasksGovernancePanel">
                     <section class="tasks-governance-group" aria-label="Вигляд задач">
                         <h3>Вигляд</h3>
-                        <button type="button" data-task-governance-view="done_today">Виконано сьогодні</button>
                         <button type="button" data-task-governance-view="archive">Архів</button>
                     </section>
                     <section class="tasks-governance-group" aria-label="Масові дії">
@@ -1954,25 +1933,25 @@
         <span id="notificationText"></span>
     </div>
 
-    <script src="js/config.js?v=0.86.40"></script>
-    <script src="js/notification.js?v=0.86.40"></script>
-    <script src="js/api.js?v=0.86.40"></script>
-    <script src="js/auth.js?v=0.86.40"></script>
-    <script src="js/components/sidebar.js?v=0.86.40"></script>
+    <script src="js/config.js?v=0.86.41"></script>
+    <script src="js/notification.js?v=0.86.41"></script>
+    <script src="js/api.js?v=0.86.41"></script>
+    <script src="js/auth.js?v=0.86.41"></script>
+    <script src="js/components/sidebar.js?v=0.86.41"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
-    <script src="js/sound-engine.js?v=0.86.40"></script>
-    <script src="js/task-mode-policy.js?v=0.86.40"></script>
-    <script src="js/task-ui-shared.js?v=0.86.40"></script>
-    <script src="js/task-links.js?v=0.86.40"></script>
-    <script src="js/push-client.js?v=0.86.40" defer></script>
-    <script src="js/task-detail-drawer.js?v=0.86.40"></script>
-    <script src="js/task-create.js?v=0.86.40"></script>
-    <script src="js/my-day-impact-icons.js?v=0.86.40"></script>
-    <script src="js/task-ui.js?v=0.86.40"></script>
-    <script src="js/booking-task-rules.js?v=0.86.40"></script>
-    <script src="js/park-schedule-rule.js?v=0.86.40"></script>
-    <script src="js/tasks-page.js?v=0.86.40"></script>
-    <script src="js/alerts.js?v=0.86.40"></script>
-<script src="js/ui.js?v=0.86.40"></script>
+    <script src="js/sound-engine.js?v=0.86.41"></script>
+    <script src="js/task-mode-policy.js?v=0.86.41"></script>
+    <script src="js/task-ui-shared.js?v=0.86.41"></script>
+    <script src="js/task-links.js?v=0.86.41"></script>
+    <script src="js/push-client.js?v=0.86.41" defer></script>
+    <script src="js/task-detail-drawer.js?v=0.86.41"></script>
+    <script src="js/task-create.js?v=0.86.41"></script>
+    <script src="js/my-day-impact-icons.js?v=0.86.41"></script>
+    <script src="js/task-ui.js?v=0.86.41"></script>
+    <script src="js/booking-task-rules.js?v=0.86.41"></script>
+    <script src="js/park-schedule-rule.js?v=0.86.41"></script>
+    <script src="js/tasks-page.js?v=0.86.41"></script>
+    <script src="js/alerts.js?v=0.86.41"></script>
+<script src="js/ui.js?v=0.86.41"></script>
 </body>
 </html>

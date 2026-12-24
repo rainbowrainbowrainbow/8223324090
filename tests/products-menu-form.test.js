@@ -28,7 +28,7 @@ function harness(products = [menu(), menu('menu-2')]) {
     w.confirmModal = async () => { calls.confirm++; return w.confirmAnswer; };
     w.apiGetProducts = async () => products.filter(product => product.isActive !== false);
     w.apiGetProduct = async id => products.find(product => product.id === id);
-    w.apiGetWarehouse = async () => ({ items: [] });
+    w.apiGetWarehouse = async () => ({ success: true, items: [] });
     w.apiGetProductTechCard = async () => ({ success: true, techCard: { mode: 'simple', ingredients: [] } });
     w.apiUpdateProductTechCard = async (id, payload) => { calls.tech++; calls.techPayload = payload; return { success: true }; };
     w.apiUpdateProduct = async (id, payload) => {

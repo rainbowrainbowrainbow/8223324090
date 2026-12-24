@@ -51,7 +51,8 @@ function syncProgramIconSettingsAccess() {
     const button = document.getElementById('programIconSettingsBtn');
     if (!button) return;
     const allowed = canManageProgramIconSettings();
-    button.hidden = !allowed;
+    // The icons belong to park programs; other tabs have nothing to configure here.
+    button.hidden = !allowed || !isParkProductsContext() || activeProductTab !== 'programs';
     button.disabled = !allowed;
     button.setAttribute('aria-disabled', allowed ? 'false' : 'true');
 }
@@ -206,7 +207,8 @@ async function initPage() {
     renderCategoryTabs();
     renderKitchenSubtabs();
     renderMenuSectionFilter();
-    await loadProducts();
+    bindProductToolbar();
+    await Promise.all([loadProducts(), loadProductCategories()]);
     if (activeProductTab === 'catalogs') await loadCatalogEntries();
     updateProductTabPanels();
 
@@ -215,7 +217,7 @@ async function initPage() {
     document.getElementById('addProductBtn')?.addEventListener('click', () => openProductForm());
     document.getElementById('saveProductBtn')?.addEventListener('click', () => saveProduct());
     document.getElementById('saveProductNextBtn')?.addEventListener('click', () => saveProduct({ addNext: true }));
-    document.getElementById('cancelProductBtn')?.addEventListener('click', closeProductForm);
+    document.getElementById('cancelProductBtn')?.addEventListener('click', () => closeProductForm());
     document.getElementById('pf-category')?.addEventListener('change', syncKitchenSubtypeFromForm);
     document.getElementById('pf-timeline-code')?.addEventListener('input', updateTimelineCodeCounter);
     document.getElementById('pf-tech-card-detailed')?.addEventListener('change', syncTechCardModePanel);
@@ -258,6 +260,15 @@ async function initPage() {
             closeMenuAiReviewWizard();
             return;
         }
+        if (event.key === 'Escape' && !event.defaultPrevented && productFormSession && document.getElementById('productForm')?.contains(event.target)) {
+            event.preventDefault();
+            void closeProductForm();
+            return;
+        }
+        if (event.key === 'Escape' && !productIconSettingsSaving && !document.getElementById('programIconSettingsModal')?.classList.contains('hidden')) {
+            closeProgramIconSettingsModal();
+            return;
+        }
         if (event.key === 'Escape' && !productDocumentSaving && !document.getElementById('productDocumentModal')?.classList.contains('hidden')) {
             closeProductDocumentModal();
         }
@@ -274,18 +285,19 @@ const PRODUCT_BUSINESS_CONTEXTS = {
     event_genix: {
         id: 'event_genix',
         label: 'Парк Закревського',
-        title: 'Products · Продукти Парку Закревського',
+        title: 'Продукти Парку Закревського',
         subtitle: 'Операційний продуктовий блок: послуги, кухня та каталоги парку.',
         tabs: [
-            { id: 'programs', name: 'Продукти Парку' },
-            { id: 'kitchen', name: 'Кухня' },
-            { id: 'catalogs', name: 'Каталоги' }
+            { id: 'programs', route: '#programs', name: 'Програми' },
+            { id: 'cake', route: '#kitchen-cakes', name: 'Торти' },
+            { id: 'menu', route: '#kitchen-menu', name: 'Меню' },
+            { id: 'catalogs', route: '#catalogs', name: 'Каталоги' }
         ]
     },
     maysternya_doli: {
         id: 'maysternya_doli',
         label: 'Майстерня долі',
-        title: 'Products · Майстерня долі',
+        title: 'Продукти · Майстерня долі',
         subtitle: 'Окремий продуктовий контекст для консультаційного напрямку.',
         tabs: [
             { id: 'consultations', name: 'Консультації' }
@@ -327,6 +339,14 @@ const PRODUCT_CATEGORY_HASH_TO_ID = {
     '#custom': 'custom'
 };
 
+function productCategoryIdFromHash(hash) {
+    if (Object.prototype.hasOwnProperty.call(PRODUCT_CATEGORY_HASH_TO_ID, hash)) return PRODUCT_CATEGORY_HASH_TO_ID[hash];
+    let key = '';
+    try { key = decodeURIComponent(String(hash || '').replace(/^#/, '')); } catch (_) { return null; }
+    // Owner-made categories have no fixed hash: they are known only once the list has loaded.
+    return key && getProductCategories().some(category => category.key === key) ? key : null;
+}
+
 function readInitialBusinessContext() {
     const hash = window.location.hash || '';
     if (Object.prototype.hasOwnProperty.call(PRODUCT_CATEGORY_HASH_TO_ID, hash)) return 'event_genix';
@@ -358,6 +378,13 @@ let activeKitchenTab = readInitialKitchenTab();
 let activeMenuSection = 'all';
 let currentCategory = readInitialCategory();
 let allProducts = [];
+let productCategories = null;
+let productCategorySaving = false;
+let showInactiveProducts = false;
+let productSearchQuery = '';
+let productSearchTimer = null;
+let productFormSession = null;
+const productRestoreInFlight = new Set();
 const menuImageGenerationState = new Map();
 const menuImageManualDraftInFlight = new Set();
 const menuImageGeneratorSelection = new Map();
@@ -383,6 +410,7 @@ let productDocumentSaving = false;
 let productDocumentLastFocus = null;
 let productWarehouseItems = [];
 let productWarehouseItemsLoaded = false;
+let productWarehouseLoadFailed = false;
 let techCardIngredientDrafts = [];
 let techCardLoadedProductId = null;
 let productFormFocusWriteOff = false;
@@ -545,7 +573,7 @@ function getActiveBusinessContext() {
     return {
         id: activeBusinessContext,
         label,
-        title: profile?.label ? `Products · ${label}` : (legacy?.title || `Products · ${label}`),
+        title: profile?.label ? `Продукти · ${label}` : (legacy?.title || `Продукти · ${label}`),
         subtitle: legacy?.subtitle || 'Продукти та послуги обраного бізнесу.',
         tabs: legacy?.tabs || [{ id: 'programs', name: 'Продукти' }]
     };
@@ -569,7 +597,7 @@ function getBusinessHash() {
     if (!isParkProductsContext()) return activeBusinessContext === 'maysternya_doli' ? '#maysternya' : '';
     if (activeProductTab === 'catalogs') return '#catalogs';
     if (activeProductTab === 'kitchen') return `#kitchen-${activeKitchenTab === 'menu' ? 'menu' : 'cakes'}`;
-    if (activeProductTab === 'programs' && currentCategory !== 'all') return `#${currentCategory}`;
+    if (activeProductTab === 'programs' && currentCategory !== 'all') return `#${encodeURIComponent(currentCategory)}`;
     return '';
 }
 
@@ -585,7 +613,10 @@ function syncProductsRouteState(mode = 'push') {
 function renderProductOverviewState() {
     document.querySelectorAll('[data-product-route]').forEach(link => {
         const hash = link.dataset.productRoute;
-        const active = hash === getBusinessHash();
+        const active = hash === '#programs'
+            ? isParkProductsContext() && activeProductTab === 'programs'
+            : hash === getBusinessHash();
+        link.classList.toggle('active', active);
         if (active) link.setAttribute('aria-current', 'page');
         else link.removeAttribute('aria-current');
     });
@@ -598,13 +629,15 @@ function bindProductRouteNavigation() {
         // Business context remains owned by the shared context lifecycle.
         if (!isParkProductsContext()) return;
         const hash = window.location.hash;
-        if (hash && !PRODUCT_CATEGORY_HASH_TO_ID[hash]
+        const categoryFromHash = productCategoryIdFromHash(hash);
+        if (hash && !categoryFromHash
             && !['#catalogs', '#kitchen', '#kitchen-cakes', '#kitchen-menu'].includes(hash)) return;
-        if (menuProductEditorSession && !(await closeProductForm())) {
+        if (productFormNeedsDiscard() && !(await closeProductForm())) {
             syncProductsRouteState('replace'); return;
         }
         activeProductTab = readInitialProductTab();
-        currentCategory = readInitialCategory();
+        currentCategory = categoryFromHash || 'all';
+        clearProductSearch();
         activeKitchenTab = readInitialKitchenTab();
         closeProductForm();
         renderProductIaTabs();
@@ -673,6 +706,7 @@ function syncProductReadOnlyUi() {
         'productAiApproveBlockBtn',
         'productAiRegenerateBlockBtn',
         'productAiApplyBtn',
+        'productCategoriesBtn',
         'programIconSettingsBtn',
         'programIconSettingsSaveBtn',
         'programIconSettingsResetBtn',
@@ -713,6 +747,8 @@ async function guardProductBusinessSwitch() {
         return false;
     }
     if (menuProductEditorSession) return closeProductForm();
+    // An untouched form holds nothing to lose, so it closes without a question.
+    if (isProductFormOpen() && !productFormNeedsDiscard() && !isProductDocumentModalOpen() && !isProductAiReviewModalOpen()) return closeProductForm({ force: true });
     if (!isProductFormOpen() && !isProductDocumentModalOpen() && !isProductAiReviewModalOpen()) return true;
     const message = 'Є відкрита картка продукту або документа. Перемкнути бізнес і закрити поточну роботу?';
     const ok = typeof confirmModal === 'function'
@@ -721,7 +757,7 @@ async function guardProductBusinessSwitch() {
     if (!ok) return false;
     if (isProductDocumentModalOpen()) closeProductDocumentModal();
     if (isProductAiReviewModalOpen()) closeMenuAiReviewWizard();
-    closeProductForm();
+    closeProductForm({ force: true });
     return true;
 }
 
@@ -737,26 +773,23 @@ function initProductBusinessContext(user) {
     }) || normalizeProductBusinessContext(activeBusinessContext);
 }
 
-async function setProductBusinessContext(context) {
-    if (window.CrmBusinessContext?.switchTo) {
-        return window.CrmBusinessContext.switchTo(context, { user: AppState.currentUser, updateUrl: true });
-    }
-    return applyProductBusinessContext(context);
-}
-
 async function applyProductBusinessContext(context) {
-    if (menuProductEditorSession && !(await closeProductForm())) return activeBusinessContext;
+    if (productFormNeedsDiscard() && !(await closeProductForm())) return activeBusinessContext;
     const nextContext = normalizeProductBusinessContext(context);
     if (nextContext === activeBusinessContext) return;
     activeBusinessContext = nextContext;
+    productCategories = null;
+    currentCategory = 'all';
+    clearProductSearch();
     closeProductForm();
     syncProductsRouteState('replace');
     renderProductBusinessSelector();
     renderProductIaTabs();
     renderKitchenSubtabs();
     renderMenuSectionFilter();
+    renderCategoryTabs();
     updateProductTabPanels();
-    await loadProducts();
+    await Promise.all([loadProducts(), loadProductCategories()]);
     if (isParkProductsContext() && activeProductTab === 'catalogs' && !catalogEntriesLoaded) {
         await loadCatalogEntries();
     }
@@ -766,33 +799,17 @@ async function applyProductBusinessContext(context) {
 function renderProductIaTabs() {
     const container = document.getElementById('productIaTabs');
     if (!container) return;
-    const tabs = getActiveBusinessContext().tabs;
-    container.innerHTML = tabs.map(tab => `
-        <button
-            type="button"
-            class="product-ia-tab${(isParkProductsContext() ? tab.id === activeProductTab : true) ? ' active' : ''}"
-            data-product-tab="${tab.id}">
-            ${tab.name}
-        </button>
-    `).join('');
-    if (isParkProductsContext()) {
-        container.insertAdjacentHTML('beforeend', `<nav class="product-overview" aria-label="Категорії продуктів">
-            <a href="#animation" data-product-route="#animation">Анімації</a>
-            <a href="#kitchen-cakes" data-product-route="#kitchen-cakes">Торти</a>
-            <a href="#kitchen-menu" data-product-route="#kitchen-menu">Меню</a>
-            <a href="#catalogs" data-product-route="#catalogs">Каталоги</a>
-        </nav>`);
-        renderProductOverviewState();
-    }
-    container.querySelectorAll('[data-product-tab]').forEach(button => {
-        if (isParkProductsContext()) {
-            button.addEventListener('click', () => setProductTab(button.dataset.productTab));
-        }
-    });
+    const focusedRoute = container.contains(document.activeElement) ? document.activeElement.dataset.productRoute : '';
+    container.innerHTML = getActiveBusinessContext().tabs.map(tab => (isParkProductsContext()
+        ? `<a class="product-ia-tab" href="${tab.route}" data-product-route="${tab.route}">${escapeHtml(tab.name)}</a>`
+        : `<span class="product-ia-tab active">${escapeHtml(tab.name)}</span>`)).join('');
+    renderProductOverviewState();
+    if (focusedRoute) container.querySelector(`[data-product-route="${focusedRoute}"]`)?.focus({ preventScroll: true });
 }
 
 async function setProductTab(tab) {
-    if (menuProductEditorSession && !(await closeProductForm())) return false;
+    if (productFormNeedsDiscard() && !(await closeProductForm())) return false;
+    clearProductSearch();
     activeProductTab = ['programs', 'kitchen', 'catalogs'].includes(tab) ? tab : 'programs';
     safeWriteProductPreference(PRODUCT_TAB_STORAGE_KEY, activeProductTab);
     syncProductsRouteState();
@@ -847,37 +864,26 @@ function updateProductTabPanels() {
     }
     if (pageTitle) {
         if (parkContext && activeProductTab === 'catalogs') pageTitle.textContent = `${context.title} · Каталоги`;
-        else if (parkContext && activeProductTab === 'kitchen') pageTitle.textContent = `${context.title} · Кухня · ${activeKitchenTab === 'cake' ? 'Торти' : 'Меню'}`;
+        else if (parkContext && activeProductTab === 'kitchen') pageTitle.textContent = `${context.title} · ${activeKitchenTab === 'cake' ? 'Торти' : 'Меню'}`;
         else pageTitle.textContent = context.title;
     }
     if (pageSubtitle) {
         pageSubtitle.textContent = context.subtitle;
     }
     if (parkContext && activeProductTab === 'catalogs' && catalogEntriesLoaded) renderCatalogEntries();
+    syncProgramIconSettingsAccess();
+    updateProductToolbar();
 }
 
 function renderKitchenSubtabs() {
+    // «Торти» and «Меню» are main tabs now; the second row stays empty.
     const container = document.getElementById('kitchenSubtabs');
-    if (!container) return;
-    const tabs = [
-        { id: 'cake', name: 'Торти' },
-        { id: 'menu', name: 'Меню' }
-    ];
-    container.innerHTML = tabs.map(tab => `
-        <button
-            type="button"
-            class="kitchen-subtab${tab.id === activeKitchenTab ? ' active' : ''}"
-            data-kitchen-tab="${tab.id}">
-            ${tab.name}
-        </button>
-    `).join('');
-    container.querySelectorAll('[data-kitchen-tab]').forEach(button => {
-        button.addEventListener('click', () => setKitchenTab(button.dataset.kitchenTab));
-    });
+    if (container) container.hidden = true;
 }
 
 function setKitchenTab(tab) {
-    if (menuProductEditorSession) return closeProductForm().then(allowed => allowed ? setKitchenTab(tab) : false);
+    if (productFormNeedsDiscard()) return Promise.resolve(closeProductForm()).then(allowed => allowed ? setKitchenTab(tab) : false);
+    clearProductSearch();
     activeKitchenTab = tab === 'menu' ? 'menu' : 'cake';
     if (activeProductTab === 'kitchen') {
         syncProductsRouteState();
@@ -951,28 +957,315 @@ function renderMenuSectionFilter() {
 // CATEGORY TABS
 // ==========================================
 
+const BUILT_IN_PRODUCT_CATEGORIES = [
+    { key: 'quest', name: 'Квести' },
+    { key: 'animation', name: 'Анімація' },
+    { key: 'show', name: 'Шоу' },
+    { key: 'photo', name: 'Фото' },
+    { key: 'masterclass', name: 'Майстер-класи' },
+    { key: 'pinata', name: 'Піньяти' },
+    { key: 'custom', name: 'Інше' }
+];
+
+function getProductCategories() {
+    const list = (productCategories || BUILT_IN_PRODUCT_CATEGORIES.map(category => ({
+        ...category, isActive: true, isBuiltIn: true, isKnown: true
+    }))).slice();
+    const known = new Set(list.map(category => category.key));
+    // A product must never disappear because its category is missing from the list.
+    for (const product of allProducts) {
+        const key = getProductDomain(product) === 'program' ? String(product.category || '') : '';
+        if (!key || known.has(key)) continue;
+        known.add(key);
+        list.push({ key, name: key, isActive: true, isBuiltIn: false, isKnown: false });
+    }
+    return list;
+}
+
+function productCategoriesUrl(path = '') {
+    return `/products/categories${path}?businessContext=${encodeURIComponent(getProductApiBusinessContext())}`;
+}
+
+function applyProductCategories(categories) {
+    productCategories = categories;
+    renderProductCategoryOptions();
+    renderCategoryTabs();
+}
+
+async function loadProductCategories() {
+    if (!isParkProductsContext() || typeof apiCall !== 'function') return false;
+    const businessContext = getProductApiBusinessContext();
+    const result = await apiCall('GET', productCategoriesUrl());
+    if (businessContext !== getProductApiBusinessContext()) return false;
+    // The built-in list stays on screen when the server cannot answer.
+    if (!result?.success || !Array.isArray(result.categories)) return false;
+    applyProductCategories(result.categories);
+    const fromHash = activeProductTab === 'programs' ? productCategoryIdFromHash(window.location.hash) : null;
+    if (fromHash && fromHash !== currentCategory) {
+        currentCategory = fromHash;
+        renderCategoryTabs();
+        renderProducts();
+    }
+    return true;
+}
+
+function renderProductCategoryOptions(selected) {
+    const select = document.getElementById('pf-category');
+    if (!select) return;
+    const current = selected === undefined ? select.value : String(selected || '');
+    const options = getProductCategories()
+        .filter(category => category.isActive || category.key === current)
+        .map(category => ({ key: category.key, name: category.isActive ? category.name : `${category.name} (вимкнена)` }));
+    options.push({ key: 'cake', name: 'Торт' }, { key: 'menu', name: 'Меню' });
+    if (current && !options.some(option => option.key === current)) options.push({ key: current, name: current });
+    select.innerHTML = options.map(option => `<option value="${escapeHtml(option.key)}">${escapeHtml(option.name)}</option>`).join('');
+    if (current) select.value = current;
+}
+
+function setProductCategoryStatus(message = '', isError = false) {
+    const status = document.getElementById('productCategoriesStatus');
+    if (!status) return;
+    status.textContent = message;
+    status.classList.toggle('is-error', isError);
+}
+
+function renderProductCategoryManager() {
+    const list = document.getElementById('productCategoriesList');
+    if (!list) return;
+    const categories = getProductCategories();
+    const locked = productCategorySaving || !productCategories || !canManageProducts();
+    list.innerHTML = categories.map((category, index) => {
+        const count = Number(category.productCount || 0);
+        const name = escapeHtml(category.name);
+        return `
+            <li class="product-category-row${category.isActive ? '' : ' inactive'}" data-category-key="${escapeHtml(category.key)}">
+                <div class="product-category-main">
+                    <input type="text" class="product-category-name" maxlength="60" value="${name}" aria-label="Назва категорії «${name}»" ${locked ? 'disabled' : ''}>
+                    <span class="product-category-meta">Продуктів: ${count}${category.isActive ? '' : ' · вимкнена'}${category.isBuiltIn ? '' : ' · своя'}</span>
+                </div>
+                <div class="product-category-actions">
+                    <button type="button" class="btn-page-primary" data-category-action="rename" ${locked ? 'disabled' : ''} hidden>Зберегти назву</button>
+                    <button type="button" class="btn-page-secondary" data-category-action="up" aria-label="Підняти «${name}» вище" ${locked || index === 0 ? 'disabled' : ''}>↑</button>
+                    <button type="button" class="btn-page-secondary" data-category-action="down" aria-label="Опустити «${name}» нижче" ${locked || index === categories.length - 1 ? 'disabled' : ''}>↓</button>
+                    <button type="button" class="btn-page-secondary" data-category-action="toggle" ${locked ? 'disabled' : ''}>${category.isActive ? 'Вимкнути' : 'Увімкнути'}</button>
+                    ${!category.isBuiltIn && count === 0 ? `<button type="button" class="btn-page-danger" data-category-action="delete" ${locked ? 'disabled' : ''}>Видалити</button>` : ''}
+                </div>
+            </li>`;
+    }).join('');
+    const add = document.getElementById('productCategoryAddBtn');
+    if (add) add.disabled = locked;
+}
+
+async function saveProductCategoryChange(method, path, body, successMessage, focusKey = '') {
+    if (productCategorySaving || !guardProductWrite('змінювати категорії')) return false;
+    productCategorySaving = true;
+    const businessContext = getProductApiBusinessContext();
+    renderProductCategoryManager();
+    setProductCategoryStatus('Зберігаємо…');
+    try {
+        const result = await apiCall(method, productCategoriesUrl(path), body);
+        if (businessContext !== getProductApiBusinessContext()) return false;
+        if (!result?.success || !Array.isArray(result.categories)) {
+            setProductCategoryStatus(result?.error || 'Не вдалося зберегти. Перевірте зв’язок і повторіть.', true);
+            return false;
+        }
+        applyProductCategories(result.categories);
+        if (currentCategory !== 'all' && !getProductCategories().some(category => category.key === currentCategory)) {
+            currentCategory = 'all';
+            syncProductsRouteState('replace');
+            renderCategoryTabs();
+            renderProducts();
+        }
+        setProductCategoryStatus(successMessage);
+        return true;
+    } finally {
+        productCategorySaving = false;
+        renderProductCategoryManager();
+        const row = [...document.querySelectorAll('#productCategoriesList [data-category-key]')].find(item => item.dataset.categoryKey === focusKey);
+        row?.querySelector('.product-category-name')?.focus();
+    }
+}
+
+async function handleProductCategoryAction(button) {
+    const key = button.closest('[data-category-key]')?.dataset.categoryKey;
+    const categories = getProductCategories();
+    const index = categories.findIndex(category => category.key === key);
+    if (index < 0) return false;
+    const category = categories[index];
+    const path = `/${encodeURIComponent(key)}`;
+    const action = button.dataset.categoryAction;
+    if (action === 'rename') {
+        const name = button.closest('[data-category-key]').querySelector('.product-category-name').value.trim();
+        if (!name) { setProductCategoryStatus('Введіть назву категорії.', true); return false; }
+        return saveProductCategoryChange('PUT', path, { name }, 'Назву збережено.', key);
+    }
+    if (action === 'toggle') {
+        return saveProductCategoryChange('PUT', path, { isActive: !category.isActive },
+            category.isActive ? 'Категорію вимкнено. Її продукти лишились у «Всі».' : 'Категорію увімкнено.', key);
+    }
+    if (action === 'up' || action === 'down') {
+        const target = index + (action === 'up' ? -1 : 1);
+        if (target < 0 || target >= categories.length) return false;
+        const keys = categories.map(item => item.key);
+        [keys[index], keys[target]] = [keys[target], keys[index]];
+        return saveProductCategoryChange('PUT', '/order', { keys }, 'Порядок збережено.', key);
+    }
+    if (action === 'delete') {
+        if (!await confirmModal(`Видалити порожню категорію «${category.name}»?`, { type: 'warning', okText: 'Видалити' })) return false;
+        return saveProductCategoryChange('DELETE', path, null, 'Категорію видалено.');
+    }
+    return false;
+}
+
+async function addProductCategory() {
+    const input = document.getElementById('productCategoryNewName');
+    const name = input?.value.trim();
+    if (!name) {
+        setProductCategoryStatus('Введіть назву нової категорії.', true);
+        input?.focus();
+        return false;
+    }
+    const added = await saveProductCategoryChange('POST', '', { name }, `Категорію «${name}» додано.`);
+    if (added) input.value = '';
+    input?.focus();
+    return added;
+}
+
+async function openProductCategoryManager(trigger = document.activeElement) {
+    if (!canManageProducts()) return false;
+    const modal = document.getElementById('productCategoriesModal');
+    if (!modal) return false;
+    setProductCategoryStatus('');
+    renderProductCategoryManager();
+    if (typeof openModal === 'function') openModal(modal, trigger, { initialFocus: '#productCategoryNewName', onRequestClose: () => closeProductCategoryManager() });
+    else modal.classList.remove('hidden');
+    setProductCategoryStatus('Завантажуємо категорії…');
+    const loaded = await loadProductCategories();
+    renderProductCategoryManager();
+    setProductCategoryStatus(loaded ? '' : 'Не вдалося завантажити категорії. Закрийте вікно й відкрийте ще раз.', !loaded);
+    return loaded;
+}
+
+function closeProductCategoryManager() {
+    if (productCategorySaving) return false;
+    const modal = document.getElementById('productCategoriesModal');
+    if (!modal) return true;
+    if (typeof closeModal === 'function') closeModal(modal, { force: true });
+    else modal.classList.add('hidden');
+    return true;
+}
+
+// ==========================================
+// SEARCH AND VISIBILITY
+// ==========================================
+
+function normalizeProductSearch(value) {
+    return String(value || '').toLocaleLowerCase('uk-UA').replace(/[’ʼ`‘]/g, "'").replace(/\s+/g, ' ').trim();
+}
+
+function productMatchesSearch(product) {
+    const query = normalizeProductSearch(productSearchQuery);
+    if (!query) return true;
+    const text = normalizeProductSearch([product.name, product.code, product.timelineCode, product.label, product.menuSection].filter(Boolean).join(' '));
+    return query.split(' ').every(word => text.includes(word));
+}
+
+function clearProductSearch() {
+    clearTimeout(productSearchTimer);
+    productSearchQuery = '';
+    const input = document.getElementById('productSearchInput');
+    if (input) input.value = '';
+}
+
+function resetProductSearchFromEmptyState(allGroups = false) {
+    if (allGroups) {
+        currentCategory = 'all';
+        activeMenuSection = 'all';
+        if (activeProductTab === 'programs') syncProductsRouteState();
+        renderCategoryTabs();
+        renderMenuSectionFilter();
+    } else clearProductSearch();
+    renderProducts();
+    document.getElementById('productSearchInput')?.focus({ preventScroll: true });
+}
+
+function renderProductSearchEmpty(groupName = '') {
+    return `<div class="empty-state product-search-empty"><div class="empty-state-text">Нічого не знайдено за «${escapeHtml(productSearchQuery.trim())}»${groupName ? ` у «${escapeHtml(groupName)}»` : ''}</div>
+        <div class="product-search-empty-actions">${groupName ? '<button type="button" class="btn-page-primary" onclick="resetProductSearchFromEmptyState(true)">Шукати всюди</button>' : ''}
+        <button type="button" class="btn-page-secondary" onclick="resetProductSearchFromEmptyState()">Очистити пошук</button></div></div>`;
+}
+
+function updateProductSearchCount(count) {
+    const status = document.getElementById('productSearchCount');
+    if (status) status.textContent = productSearchQuery.trim() ? `Знайдено: ${count}` : '';
+}
+
+function updateProductToolbar() {
+    const toolbar = document.getElementById('productToolbar');
+    if (!toolbar) return;
+    const park = isParkProductsContext();
+    toolbar.hidden = park && activeProductTab === 'catalogs';
+    const canManage = canManageProducts();
+    const inactive = document.getElementById('productInactiveToggle');
+    if (inactive) inactive.closest('label').hidden = !canManage;
+    const categories = document.getElementById('productCategoriesBtn');
+    if (categories) categories.hidden = !canManage || !park || activeProductTab !== 'programs';
+}
+
+function bindProductToolbar() {
+    document.getElementById('productSearchInput')?.addEventListener('input', event => {
+        clearTimeout(productSearchTimer);
+        const value = event.target.value;
+        productSearchTimer = setTimeout(() => {
+            productSearchQuery = value;
+            renderProducts();
+        }, 150);
+    });
+    document.getElementById('productInactiveToggle')?.addEventListener('change', event => {
+        showInactiveProducts = event.target.checked;
+        void loadProducts();
+    });
+    document.getElementById('productCategoriesBtn')?.addEventListener('click', event => openProductCategoryManager(event.currentTarget));
+    document.getElementById('productCategoriesCloseBtn')?.addEventListener('click', closeProductCategoryManager);
+    document.getElementById('productCategoryAddForm')?.addEventListener('submit', event => {
+        event.preventDefault();
+        void addProductCategory();
+    });
+    const list = document.getElementById('productCategoriesList');
+    list?.addEventListener('click', event => {
+        const button = event.target.closest('[data-category-action]');
+        if (button && !button.disabled) void handleProductCategoryAction(button);
+    });
+    list?.addEventListener('input', event => {
+        const input = event.target.closest('.product-category-name');
+        if (input) input.closest('li').querySelector('[data-category-action="rename"]').hidden = input.value.trim() === input.defaultValue;
+    });
+    list?.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' || !event.target.matches('.product-category-name')) return;
+        event.preventDefault();
+        const button = event.target.closest('li').querySelector('[data-category-action="rename"]');
+        if (!button.hidden) void handleProductCategoryAction(button);
+    });
+}
+
 function renderCategoryTabs() {
     const container = document.getElementById('categoryTabs');
     if (!container) return;
     const cats = [
-        { id: 'all', name: 'Всі' },
-        { id: 'quest', name: 'Квести' },
-        { id: 'animation', name: 'Анімація' },
-        { id: 'show', name: 'Шоу' },
-        { id: 'photo', name: 'Фото' },
-        { id: 'masterclass', name: 'Майстер-класи' },
-        { id: 'pinata', name: 'Піньяти' },
-        { id: 'custom', name: 'Інше' }
+        { key: 'all', name: 'Всі', isActive: true },
+        ...getProductCategories().filter(category => category.isActive || category.key === currentCategory)
     ];
     container.innerHTML = cats.map(c =>
-        `<button type="button" class="category-tab${c.id === currentCategory ? ' active' : ''}" data-cat="${c.id}">${c.name}</button>`
+        `<button type="button" class="category-tab${c.key === currentCategory ? ' active' : ''}" data-cat="${escapeHtml(c.key)}" aria-pressed="${c.key === currentCategory}">${escapeHtml(c.name)}</button>`
     ).join('');
 
     container.querySelectorAll('.category-tab').forEach(btn => {
         btn.addEventListener('click', () => {
             currentCategory = btn.dataset.cat;
-            container.querySelectorAll('.category-tab').forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
+            container.querySelectorAll('.category-tab').forEach(b => {
+                b.classList.toggle('active', b === btn);
+                b.setAttribute('aria-pressed', String(b === btn));
+            });
             syncProductsRouteState();
             renderProducts();
         });
@@ -1084,11 +1377,12 @@ async function loadProducts() {
     renderProducts();
     void loadBurgerMenuImageBlueprint();
     try {
-        const products = await apiGetProducts(true, { businessContext });
+        const products = await apiGetProducts(!showInactiveProducts, { businessContext });
         if (!productsPageActive || generation !== productsLoadGeneration || context !== activeBusinessContext) return;
         if (!Array.isArray(products)) throw new Error('Products unavailable');
         allProducts = products;
         productsLoadState = 'ready';
+        renderCategoryTabs();
         renderMenuSectionFilter();
         renderProducts();
     } catch (err) {
@@ -1102,6 +1396,7 @@ async function loadProducts() {
 
 function renderProducts() {
     ensureKitchenRenderContext();
+    updateProductToolbar();
     if (productsLoadState !== 'ready') {
         stopKitchenMenuImageTracking();
         const message = productsLoadState === 'loading'
@@ -1136,8 +1431,13 @@ function renderMaysternyaProducts() {
     const grid = document.getElementById('maysternyaProductsGrid');
     if (!grid) return;
     const canManage = canManageProducts();
-    const products = allProducts.filter(p => getProductDomain(p) === 'program');
+    const products = allProducts.filter(p => getProductDomain(p) === 'program' && productMatchesSearch(p));
+    updateProductSearchCount(products.length);
 
+    if (products.length === 0 && productSearchQuery.trim()) {
+        grid.innerHTML = renderProductSearchEmpty();
+        return;
+    }
     if (products.length === 0) {
         const message = activeBusinessContext === 'maysternya_doli' ? 'Продукти Майстерні долі ще не додано' : 'Продукти ще не додано';
         grid.innerHTML = `<div class="empty-state"><div class="empty-state-text">${message}</div></div>`;
@@ -1159,12 +1459,19 @@ function renderMaysternyaProducts() {
                 ${canManage ? `
                     <div class="card-actions">
                         <button type="button" class="btn-page-secondary" onclick="openProductForm('${productId}')">✏️ Редагувати</button>
-                        <button type="button" class="btn-page-danger" onclick="deleteProduct('${productId}')">Деактивувати</button>
+                        ${renderProductActivityButton(p)}
                     </div>
                 ` : ''}
             </article>
         `;
     }).join('');
+}
+
+function renderProductActivityButton(product) {
+    const productId = escapeJsString(product.id);
+    return product.isActive === false
+        ? `<button type="button" class="btn-page-secondary product-restore-btn" onclick="restoreProduct('${productId}')">Повернути</button>`
+        : `<button type="button" class="btn-page-danger" onclick="deleteProduct('${productId}')">Деактивувати</button>`;
 }
 
 function getProductDomain(product = {}) {
@@ -1202,12 +1509,11 @@ function renderProgramIconVisual(product = {}) {
 }
 
 function renderProgramIconPanel(product = {}, canManage = false) {
-    if (getProductDomain(product) !== 'program') return '';
+    if (getProductDomain(product) !== 'program' || !canManage) return '';
     const status = product.iconGenerationStatus || 'idle';
     const meta = getProgramIconStatusMeta(product);
     const productId = escapeJsString(product.id);
     const inFlight = productIconGenerationInFlight.has(product.id) || status === 'pending';
-    const hasDebug = product.iconFinalImagePrompt || product.iconLastError || product.iconGeneratedAt;
     const buttonLabel = status === 'failed'
         ? 'Повторити AI-іконку'
         : (product.iconUrl ? 'Перегенерувати AI-іконку' : 'Згенерувати AI-іконку');
@@ -1216,24 +1522,14 @@ function renderProgramIconPanel(product = {}, canManage = false) {
         <div class="program-icon-ai-panel" data-icon-product-id="${escapeHtml(product.id)}">
             <div class="program-icon-ai-head">
                 <span class="program-icon-status ${escapeHtml(meta.tone)}">${escapeHtml(meta.label)}</span>
-                ${product.iconProvider ? `<span class="program-icon-provider">${escapeHtml(product.iconProvider)} · ${escapeHtml(product.iconModel || '')}</span>` : '<span class="program-icon-provider">cheap still-image path</span>'}
             </div>
-            ${product.iconLastError ? `<p class="program-icon-error">${escapeHtml(product.iconLastError)}</p>` : ''}
-            ${hasDebug ? `
-                <details class="program-icon-debug">
-                    <summary>Prompt / debug</summary>
-                    ${product.iconGeneratedAt ? `<p>Згенеровано: ${escapeHtml(String(product.iconGeneratedAt))}</p>` : ''}
-                    ${product.iconFinalImagePrompt ? `<textarea readonly>${escapeHtml(product.iconFinalImagePrompt)}</textarea>` : ''}
-                </details>
-            ` : ''}
-            ${canManage ? `
-                <button type="button"
-                    class="btn-page-secondary program-icon-generate-btn"
-                    onclick="startProductIconGeneration('${productId}')"
-                    ${inFlight ? 'disabled aria-disabled="true"' : ''}>
-                    ${inFlight ? 'Генерується…' : escapeHtml(buttonLabel)}
-                </button>
-            ` : ''}
+            ${status === 'failed' ? '<p class="program-icon-error">Не вдалося створити іконку. Спробуйте ще раз.</p>' : ''}
+            <button type="button"
+                class="btn-page-secondary program-icon-generate-btn"
+                onclick="startProductIconGeneration('${productId}')"
+                ${inFlight ? 'disabled aria-disabled="true"' : ''}>
+                ${inFlight ? 'Генерується…' : escapeHtml(buttonLabel)}
+            </button>
         </div>
     `;
 }
@@ -2517,6 +2813,13 @@ function renderProgramProducts(grid, canManage) {
     if (currentCategory !== 'all') {
         filtered = filtered.filter(p => p.category === currentCategory);
     }
+    filtered = filtered.filter(productMatchesSearch);
+    updateProductSearchCount(filtered.length);
+    if (filtered.length === 0 && productSearchQuery.trim()) {
+        grid.innerHTML = renderProductSearchEmpty(currentCategory === 'all' ? ''
+            : getProductCategories().find(category => category.key === currentCategory)?.name || currentCategory);
+        return;
+    }
 
     if (filtered.length === 0) {
         grid.innerHTML = '<div class="empty-state"><img src="images/branding/slide5-dashboard.png" alt="" class="empty-state-img"><div class="empty-state-text">Немає продуктів у цій категорії</div></div>';
@@ -2550,7 +2853,7 @@ function renderProgramProducts(grid, canManage) {
                 ${canManage ? `
                     <div class="card-actions">
                         <button type="button" class="btn-page-secondary" onclick="openProductForm('${productId}')">✏️ Редагувати</button>
-                        <button type="button" class="btn-page-danger" onclick="deleteProduct('${productId}')">Деактивувати</button>
+                        ${renderProductActivityButton(p)}
                     </div>
                 ` : ''}
             </div>
@@ -3010,7 +3313,7 @@ function renderKitchenProductCard(p, canManage) {
                     <div class="card-actions">
                         <button type="button" class="btn-page-secondary" onclick="openProductForm('${productId}')">✏️ Редагувати</button>
                         ${subtype === 'menu' && p.techCardMode === 'detailed' ? `<button type="button" class="btn-page-secondary" onclick="openProductForm('${productId}', { focusWriteOff: true })">Списати склад</button>` : ''}
-                        <button type="button" class="btn-page-danger" onclick="deleteProduct('${productId}')">Деактивувати</button>
+                        ${renderProductActivityButton(p)}
                     </div>
                 ` : ''}
             </div>
@@ -3029,6 +3332,8 @@ function renderKitchenProducts(grid, canManage) {
     if (activeKitchenTab === 'menu' && activeMenuSection !== 'all') {
         filtered = filtered.filter(p => normalizeMenuSection(p.menuSection) === activeMenuSection);
     }
+    filtered = filtered.filter(productMatchesSearch);
+    updateProductSearchCount(filtered.length);
     const visibleIds = new Set(filtered.map(product => String(product.id)));
     closeKitchenMenuViewers(visibleIds);
     grid.querySelectorAll('.kitchen-menu-image-dialog[open]').forEach(dialog => {
@@ -3041,6 +3346,10 @@ function renderKitchenProducts(grid, canManage) {
             ? 'Меню-позицій ще немає. Додайте першу кухонну позицію з розділом, вагою/обʼємом, складом і ціною.'
             : `У розділі "${activeMenuSection}" ще немає позицій. Додайте першу позицію без втрати поточного контексту.`);
 
+    if (filtered.length === 0 && productSearchQuery.trim()) {
+        grid.innerHTML = renderProductSearchEmpty(activeKitchenTab === 'menu' && activeMenuSection !== 'all' ? activeMenuSection : '');
+        return;
+    }
     if (filtered.length === 0) {
         grid.innerHTML = `<div class="empty-state"><img src="images/branding/slide5-dashboard.png" alt="" class="empty-state-img"><div class="empty-state-text">${emptyText}</div></div>`;
         return;
@@ -3466,8 +3775,10 @@ function renderCatalogEntries() {
         && getPermissionLifecycle()?.status === 'ready'
         && typeof canAccessPage === 'function'
         && canAccessPage('/graduation');
+    const isEmptyCatalog = catalog => catalog.id !== 'graduation'
+        && (!Number(catalog.pageCount || 0) || !Number(catalog.itemCount || 0));
     grid.innerHTML = notice + productCatalogs.map(catalog => `
-        <article class="product-catalog-card">
+        <article class="product-catalog-card${isEmptyCatalog(catalog) ? ' is-empty' : ''}">
             <div class="product-catalog-icon">${escapeHtml(catalog.emoji || '📂')}</div>
             <div class="product-catalog-body">
                 <div class="product-catalog-title">${escapeHtml(catalog.title)}</div>
@@ -3480,8 +3791,10 @@ function renderCatalogEntries() {
                 </div>
             </div>
             <div class="product-catalog-actions">
-                <a class="btn-page-primary" href="${escapeHtml(catalog.href || '/designs#catalogs')}">${escapeHtml(catalog.actionLabel || 'Відкрити каталог')}</a>
-                ${catalog.secondaryHref ? `<a class="btn-page-secondary" href="${escapeHtml(catalog.secondaryHref)}">У Designs</a>` : ''}
+                ${isEmptyCatalog(catalog)
+                    ? '<span class="product-catalog-empty">Ще не заповнено</span>'
+                    : `<a class="btn-page-primary" href="${escapeHtml(catalog.href || '/designs#catalogs')}">${escapeHtml(catalog.actionLabel || 'Відкрити каталог')}</a>`}
+                ${catalog.secondaryHref ? `<a class="btn-page-secondary" href="${escapeHtml(catalog.secondaryHref)}">У «Дизайнах»</a>` : ''}
                 ${catalog.id === 'graduation' && canOpenGraduation ? '<a class="btn-page-secondary" href="/graduation">Конструктор випускного</a>' : ''}
             </div>
         </article>
@@ -3746,9 +4059,43 @@ function syncKitchenSubtypeFromForm() {
     setKitchenFormVisibility('kitchen', kitchenType);
 }
 
+const PRODUCT_WAREHOUSE_UNAVAILABLE = 'Склад не завантажився, тому техкарту не збережено. Перевірте звʼязок і повторіть.';
+
+// A linked stock item that is missing from the list stays visible and selected.
+function missingWarehouseOptionHtml(row = {}) {
+    const stockId = String(row.stockId || '');
+    if (!stockId || productWarehouseItems.some(item => String(item.id) === stockId)) return '';
+    const name = row.stockName || row.label || `Позиція №${stockId}`;
+    const note = productWarehouseItemsLoaded ? 'недоступний' : 'склад не завантажено';
+    return `<option value="${escapeHtml(stockId)}">${escapeHtml(name)} (${note})</option>`;
+}
+
+function requireProductWarehouse() {
+    return loadProductWarehouseItems().catch(() => {
+        throw new Error(PRODUCT_WAREHOUSE_UNAVAILABLE);
+    });
+}
+
+async function retryProductWarehouseLoad() {
+    syncTechCardDraftsFromDom();
+    try {
+        await loadProductWarehouseItems();
+    } catch (error) {
+        showNotification('Склад досі не завантажується. Спробуйте трохи пізніше.', 'error');
+    }
+    renderTechCardIngredientRows();
+}
+
 async function loadProductWarehouseItems() {
     if (productWarehouseItemsLoaded) return productWarehouseItems;
     const data = await apiGetWarehouse({ all: true });
+    // apiGetWarehouse turns a failed request into an empty list without `success`.
+    // Never cache that as "the warehouse is empty": it would erase saved links.
+    if (data?.success !== true && !data?.items?.length) {
+        productWarehouseLoadFailed = true;
+        throw new Error(PRODUCT_WAREHOUSE_UNAVAILABLE);
+    }
+    productWarehouseLoadFailed = false;
     productWarehouseItems = (data.items || [])
         .filter(item => item.isActive !== false)
         .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'uk'));
@@ -3770,15 +4117,20 @@ function normalizeTechCardDraftRow(row = {}, index = 0) {
         unit: row.unit || row.stockUnit || row.stock_unit || warehouseItem?.unit || '',
         wastePercent: Number.isFinite(wastePercent) && wastePercent >= 0 ? wastePercent : 0,
         notes: row.notes || '',
-        sortOrder: Number(row.sortOrder || row.sort_order || ((index + 1) * 10))
+        sortOrder: Number(row.sortOrder || row.sort_order || ((index + 1) * 10)),
+        stockName: row.stockName || row.stock_name || ''
     };
 }
 
 function syncTechCardDraftsFromDom() {
     const rows = Array.from(document.querySelectorAll('#pf-tech-card-rows .tech-card-row'));
     if (!rows.length) return techCardIngredientDrafts;
+    const knownStockNames = new Map(techCardIngredientDrafts
+        .filter(draft => draft.stockId && draft.stockName)
+        .map(draft => [String(draft.stockId), draft.stockName]));
     techCardIngredientDrafts = rows.map((row, index) => normalizeTechCardDraftRow({
         stockId: row.querySelector('[data-tech-card-field="stockId"]')?.value || '',
+        stockName: knownStockNames.get(String(row.querySelector('[data-tech-card-field="stockId"]')?.value || '')) || '',
         label: row.querySelector('[data-tech-card-field="label"]')?.value.trim() || '',
         quantity: row.querySelector('[data-tech-card-field="quantity"]')?.value || 1,
         unit: row.querySelector('[data-tech-card-field="unit"]')?.value.trim() || '',
@@ -3805,12 +4157,18 @@ function renderTechCardIngredientRows() {
         }))
         .join('');
 
-    container.innerHTML = techCardIngredientDrafts.map((row, index) => `
+    const warehouseNotice = productWarehouseLoadFailed
+        ? `<div class="tech-card-warehouse-notice" role="alert">
+            <span>Склад не завантажився. Звʼязки збережено, але змінити їх і зберегти техкарту зараз не можна.</span>
+            <button type="button" class="btn-page-secondary" onclick="retryProductWarehouseLoad()">Повторити</button>
+        </div>`
+        : '';
+    container.innerHTML = warehouseNotice + techCardIngredientDrafts.map((row, index) => `
         <div class="tech-card-row" data-tech-card-row="${index}">
             <label>
                 Склад
                 <select data-tech-card-field="stockId" onchange="updateTechCardIngredientRow(${index}, 'stockId', this.value)">
-                    ${warehouseOptions}
+                    ${warehouseOptions}${missingWarehouseOptionHtml(row)}
                 </select>
             </label>
             <label>
@@ -3981,7 +4339,7 @@ function getMenuAiProposal(key) {
     return getMenuAiBlock(key)?.proposal || {};
 }
 
-function getWarehouseOptionHtml(selectedId = '') {
+function getWarehouseOptionHtml(selectedId = '', label = '') {
     return ['<option value="">Без складської привʼязки</option>']
         .concat(productWarehouseItems.map(item => {
             const selected = String(selectedId || '') === String(item.id) ? ' selected' : '';
@@ -3989,7 +4347,7 @@ function getWarehouseOptionHtml(selectedId = '') {
             const location = item.locationName ? ` · ${escapeHtml(item.locationName)}` : '';
             return `<option value="${escapeHtml(item.id)}"${selected}>${escapeHtml(item.name)}${stockInfo}${location}</option>`;
         }))
-        .join('');
+        .join('') + missingWarehouseOptionHtml({ stockId: selectedId, label }).replace('<option ', '<option selected ');
 }
 
 async function openMenuAiReviewWizard(options = {}) {
@@ -4143,7 +4501,7 @@ function renderMenuAiBlockBody(key) {
 function renderMenuAiIngredientRow(row = {}, index = 0) {
     return `
         <div class="menu-ai-ingredient-row" data-menu-ai-ingredient-row="${index}">
-            <label>Склад<select data-ai-ingredient-field="stockId">${getWarehouseOptionHtml(row.stockId || row.warehouseStockId || '')}</select></label>
+            <label>Склад<select data-ai-ingredient-field="stockId">${getWarehouseOptionHtml(row.stockId || row.warehouseStockId || '', row.label || row.name || '')}</select></label>
             <label>Назва<input type="text" data-ai-ingredient-field="label" value="${escapeHtml(row.label || row.ingredientLabel || '')}"></label>
             <label>Грами<input type="number" min="1" step="1" data-ai-ingredient-field="quantity" value="${Number(row.quantity || row.quantityPerUnit || 1)}"></label>
             <label>Од.<input type="text" data-ai-ingredient-field="unit" value="${escapeHtml(row.unit || 'г')}"></label>
@@ -4330,12 +4688,15 @@ async function applyMenuAiReviewFinal() {
             status: 'applied',
             appliedAt: new Date().toISOString()
         };
-        await apiSaveProductMenuAiDraft(saved.savedProductId, {
+        const draftResult = await apiSaveProductMenuAiDraft(saved.savedProductId, {
             businessContext: getProductApiBusinessContext(),
             status: 'applied',
             draft,
             approvedBlocks: menuAiReviewState.approvedBlocks
         });
+        if (!draftResult || draftResult.success === false) {
+            throw new Error('Страву збережено, але AI-чернетку — ні. Повторіть підтвердження.');
+        }
         showNotification('AI-картку меню підтверджено і збережено', 'success');
         setMenuAiReviewSaving(false);
         closeMenuAiReviewWizard();
@@ -4592,8 +4953,8 @@ async function openProgramIconSettingsModal() {
     fillProgramIconSettingsForm(result.settings || {});
     const meta = document.getElementById('programIconSettingsMeta');
     if (meta) {
-        const ready = result.providerReady ? 'ключ підключено' : 'ключ не підключено';
-        meta.textContent = `${result.provider || 'openrouter'} · ${result.model || 'openai/gpt-5-image-mini'} · prompt ${result.promptModel || 'openai/gpt-5.4-nano'} · ${ready} · без batch`;
+        const ready = result.providerReady ? 'сервіс підключено' : 'сервіс не підключено';
+        meta.textContent = `${result.provider || 'openrouter'} · ${result.model || 'openai/gpt-5-image-mini'} · опис: ${result.promptModel || 'openai/gpt-5.4-nano'} · ${ready}`;
     }
     setProgramIconSettingsStatus('Налаштування готові до редагування.', 'success');
 }
@@ -4676,6 +5037,62 @@ async function saveProgramIconSettingsFromModal() {
     }
 }
 
+function plainProductFormSnapshot() {
+    syncTechCardDraftsFromDom();
+    const form = document.getElementById('productForm');
+    return JSON.stringify([Array.from(form.querySelectorAll('input, select, textarea'))
+        .filter(field => !field.closest('#programIconGenerationPanel'))
+        .map(field => [field.id || field.dataset.techCardField, field.type === 'checkbox' ? field.checked : field.value]), techCardIngredientDrafts]);
+}
+
+function plainProductFormDirty() {
+    return Boolean(productFormSession?.baseline) && productFormSession.baseline !== plainProductFormSnapshot();
+}
+
+function productFormNeedsDiscard() {
+    return Boolean(menuProductEditorSession) || plainProductFormDirty();
+}
+
+function beginPlainProductForm(product, trigger) {
+    productFormSession = { productId: product?.id || '', trigger, baseline: null, discardPromise: null };
+    const form = document.getElementById('productForm');
+    if (!form.dataset.plainFormBound) {
+        form.dataset.plainFormBound = 'true';
+        window.addEventListener('beforeunload', event => {
+            if (!menuProductEditorSession && plainProductFormDirty()) { event.preventDefault(); event.returnValue = ''; }
+        });
+    }
+    return productFormSession;
+}
+
+function confirmPlainProductFormDiscard() {
+    const session = productFormSession;
+    if (session.discardPromise) return session.discardPromise;
+    session.discardPromise = (async () => {
+        if (productSaveInFlight) {
+            showNotification('Дочекайтесь завершення збереження', 'warning');
+            return false;
+        }
+        const discard = typeof confirmModal === 'function' && await confirmModal('Є незбережені зміни. Закрити форму без збереження?', {
+            type: 'warning', okText: 'Закрити без збереження', cancelText: 'Повернутись'
+        });
+        if (!discard) return false;
+        if (productFormSession !== session) return true;
+        return closeProductForm({ force: true });
+    })().finally(() => { session.discardPromise = null; });
+    return session.discardPromise;
+}
+
+function restorePlainProductFormFocus(session) {
+    const card = [...document.querySelectorAll('.program-card[data-id], .maysternya-product-card[data-id]')]
+        .find(item => item.dataset.id === String(session.productId));
+    const target = session.trigger?.isConnected && session.trigger !== document.body
+        ? session.trigger
+        : card?.querySelector('.card-actions button') || document.getElementById('addProductBtn');
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: 'nearest' });
+}
+
 async function openProductForm(productId = null, options = {}) {
     if (!guardProductWrite(productId ? 'редагувати продукти' : 'створювати продукти')) return false;
     if (productSaveInFlight || menuAiReviewSaving || productFormOpening) return false;
@@ -4686,10 +5103,12 @@ async function openProductForm(productId = null, options = {}) {
     if (menuProductEditorSession?.productId === (productId || '') && menuProductEditorSession.context === getProductApiBusinessContext()) {
         focusMenuProductField('pf-name'); return true;
     }
-    if (menuProductEditorSession && !(await closeProductForm())) return false;
+    if (productFormNeedsDiscard() && !(await closeProductForm())) return false;
     const opening = {};
+    const trigger = options.trigger || document.activeElement;
     productFormOpening = opening;
     const session = isMenu ? beginMenuProductEditor(product, options) : null;
+    const plain = isMenu ? null : beginPlainProductForm(product, trigger);
     const isCurrent = () => productFormOpening === opening && (!session || menuProductEditorSession === session);
     try {
         await populateProductForm(productId, { ...options, isCurrent });
@@ -4697,10 +5116,14 @@ async function openProductForm(productId = null, options = {}) {
         if (session) {
             session.baseline = menuProductEditorSnapshot();
             setMenuProductEditorStatus();
+        } else {
+            plain.baseline = plainProductFormSnapshot();
+            document.getElementById('pf-name')?.focus({ preventScroll: true });
         }
         return true;
     } catch (error) {
         if (!isCurrent()) return false;
+        if (plain) plain.baseline = plainProductFormSnapshot();
         if (session) {
             session.loadError = true;
             session.baseline = menuProductEditorSnapshot();
@@ -4738,7 +5161,7 @@ async function populateProductForm(productId = null, options = {}) {
         document.getElementById('pf-name').value = p.name || '';
         document.getElementById('pf-label').value = p.label || '';
         document.getElementById('pf-icon').value = p.icon || '';
-        document.getElementById('pf-category').value = p.category || 'quest';
+        renderProductCategoryOptions(p.category || 'quest');
         document.getElementById('pf-duration').value = p.duration || 0;
         document.getElementById('pf-price').value = p.price || 0;
         document.getElementById('pf-hosts').value = p.hosts ?? 1;
@@ -4828,12 +5251,18 @@ function closeProductForm(options = {}) {
             return closeProductForm({ force: true });
         });
     }
+    if (!options.force && plainProductFormDirty()) return confirmPlainProductFormDiscard();
     finishMenuProductEditor();
+    const plain = productFormSession;
+    productFormSession = null;
+    const returnFocus = plain && (document.activeElement === document.body
+        || document.getElementById('productForm').contains(document.activeElement));
     productFormOpening = false;
     document.getElementById('productForm').style.display = 'none';
     techCardLoadedProductId = null;
     productFormFocusWriteOff = false;
     renderProductFormIconGeneration(null, 'program');
+    if (returnFocus) restorePlainProductFormFocus(plain);
     return true;
 }
 
@@ -4945,6 +5374,8 @@ async function saveProduct(options = {}) {
     setMenuProductEditorBusy(true);
     setProductSavingState(true);
     try {
+        // Check the warehouse before the first write, so a failure leaves nothing half-saved.
+        if (product.techCardMode === 'detailed') await requireProductWarehouse();
         let result;
         if (id) {
             result = await apiUpdateProduct(id, product);
@@ -4974,12 +5405,12 @@ async function saveProduct(options = {}) {
                 return { success: true, savedProductId, product: result.product || product };
             }
             const saved = fresh || { ...previous, ...product, ...result.product, id: savedProductId };
-            if (saved.isActive === false) allProducts = allProducts.filter(item => String(item.id) !== String(savedProductId));
+            if (saved.isActive === false && !showInactiveProducts) allProducts = allProducts.filter(item => String(item.id) !== String(savedProductId));
             else updateProductInState(saved);
             // Only insertion or changed server ordering needs the canonical list again.
             const orderChanged = !previous || ['domain', 'category', 'menuSection', 'sortOrder'].some(key => previous[key] !== saved[key]);
             if (orderChanged) {
-                const ordered = await apiGetProducts(true, { businessContext });
+                const ordered = await apiGetProducts(!showInactiveProducts, { businessContext });
                 if (businessContext !== getProductApiBusinessContext() || generation !== productsLoadGeneration) {
                     return { success: true, savedProductId, product: result.product || product };
                 }
@@ -4987,6 +5418,8 @@ async function saveProduct(options = {}) {
                 else showNotification('Збережено. Не вдалося оновити порядок каталогу; повторіть завантаження сторінки.', 'warning');
             }
             if (businessContext === getProductApiBusinessContext()) {
+                if (!id) clearProductSearch();
+                renderCategoryTabs();
                 renderMenuSectionFilter();
                 refreshProductCard(savedProductId, businessContext);
                 if (!fresh) showNotification('Збережено. Не вдалося повторно отримати актуальні дані позиції.', 'warning');
@@ -4995,6 +5428,7 @@ async function saveProduct(options = {}) {
                 menuProductEditorSession.source = saved;
                 menuProductEditorSession.baseline = menuProductEditorSnapshot();
             }
+            if (productFormSession) productFormSession.baseline = plainProductFormSnapshot();
             if (options.keepOpen !== true) closeProductForm({ force: true });
             if (options.addNext === true && domain === 'kitchen') {
                 productSaveInFlight = false;
@@ -5034,7 +5468,8 @@ async function deleteProduct(productId) {
         if (result && result.success) {
             showNotification(isKitchen ? 'Кухонну позицію деактивовано' : 'Програму деактивовано', 'success');
             if (businessContext === getProductApiBusinessContext()) {
-                allProducts = allProducts.filter(item => String(item.id) !== String(productId));
+                if (showInactiveProducts) updateProductInState({ ...product, isActive: false, availabilityStatus: 'hidden' });
+                else allProducts = allProducts.filter(item => String(item.id) !== String(productId));
                 renderMenuSectionFilter();
                 if (isKitchen) refreshProductCard(productId, businessContext);
                 else renderProducts();
@@ -5044,6 +5479,30 @@ async function deleteProduct(productId) {
         }
     } finally {
         productDeleteInFlight.delete(productId);
+    }
+}
+
+async function restoreProduct(productId) {
+    if (!guardProductWrite('повертати продукти')) return false;
+    const product = allProducts.find(item => String(item.id) === String(productId));
+    if (!product || productRestoreInFlight.has(productId)) return false;
+    const businessContext = getProductApiBusinessContext();
+    if (!await confirmModal(`Повернути «${product.name}»? Продукт знову з’явиться у списках і в бронюванні.`, { type: 'warning', okText: 'Повернути' })) return false;
+    productRestoreInFlight.add(productId);
+    try {
+        const result = await apiCall('POST', `/products/${encodeURIComponent(productId)}/restore?businessContext=${encodeURIComponent(businessContext)}`, { businessContext });
+        if (!result?.success) {
+            showNotification(result?.error || 'Не вдалося повернути продукт', 'error');
+            return false;
+        }
+        showNotification('Продукт повернуто', 'success');
+        if (businessContext === getProductApiBusinessContext()) {
+            updateProductInState(result.product || { ...product, isActive: true, availabilityStatus: 'active' });
+            renderProducts();
+        }
+        return true;
+    } finally {
+        productRestoreInFlight.delete(productId);
     }
 }
 

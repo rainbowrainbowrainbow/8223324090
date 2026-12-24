@@ -214,9 +214,15 @@ function renderDailyBookingsChart(daily) {
         </div>`;
     }).join('');
     renderChartReadout(el, 'dailyBookings', daily.map(d => ({
-        label: String(d.date || '').substring(5, 10),
+        label: fmtDayMonth(d.date),
         value: `${fmtCompactMoney(d.revenue)} / ${fmtNum(d.count)} бр.`
     })));
+}
+
+// '2026-12-30' → '30.12'
+function fmtDayMonth(value) {
+    const [, month, day] = String(value || '').slice(0, 10).split('-');
+    return month && day ? `${day}.${month}` : '';
 }
 
 function renderDailyFinanceChart(daily) {
@@ -239,7 +245,7 @@ function renderDailyFinanceChart(daily) {
         </div>`;
     }).join('');
     renderChartReadout(el, 'dailyFinance', daily.map(d => ({
-        label: String(d.date || '').substring(5, 10),
+        label: fmtDayMonth(d.date),
         value: `+${fmtCompactMoney(d.income)} / -${fmtCompactMoney(d.expense)}`
     })));
 }

@@ -54,7 +54,7 @@ function slice(start,end) {
 function harness(url) {
   const dom=new JSDOM('<input id="leadsSearch"><div id="leadsTableBody"></div>',{url,runScripts:'outside-only'});
   const context=dom.getInternalVMContext();const calls=[];
-  for(const name of ['syncLeadPresentationUi','syncLeadQueueUi','syncLeadBoardControlsUi','setupLeadBoardControls','pruneLeadSelection','renderStats','renderTable','renderKanban','syncWorkspaceHighlight','showNotification']) context[name]=()=>{};
+  for(const name of ['syncLeadPresentationUi','syncLeadSortAvailability','syncLeadQueueUi','syncLeadBoardControlsUi','setupLeadBoardControls','pruneLeadSelection','renderStats','renderTable','renderKanban','syncWorkspaceHighlight','showNotification']) context[name]=()=>{};
   context.currentLeadUser=()=>null;
   context.leadTypeForCurrentQueue=()=> 'quality';context.leadQueueFromLeadType=()=> 'active';
   context.shouldLoadLeadCustomerFallback=()=>false;context.todayKyiv=()=> '2026-09-14';
@@ -75,7 +75,7 @@ function harness(url) {
     let currentUser=null,usersData=[];
     ${slice('const LEAD_OPEN_STAGE_KEYS','async function loadUsers()')}
     ${slice('async function loadLeads(','async function loadLeadQueueStats()')}
-    ${slice('function shouldScopeQueueToOpenStages(','function leadListParams(')}
+    ${slice('function leadSearchText(','function leadListParams(')}
     ${slice('function leadListParams(','function normalizeLeadCount(')}
     ${slice('function setLeadViewButtons(view)', 'function closeLeadRowMenus(')}
     ${slice('let preferredLeadView =','function getLeadFilterSummary()')}

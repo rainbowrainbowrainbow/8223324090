@@ -214,7 +214,8 @@ const afishaReadColumns = `a.*, p.title AS promotion_title, p.is_active AS promo
     (SELECT l.name FROM lines_by_date l WHERE l.date = a.date AND l.line_id = a.line_id
         AND COALESCE(l.business_context, 'event_genix') = 'event_genix' ORDER BY l.id DESC LIMIT 1) AS line_name,
     (SELECT l.name FROM lines_by_date l WHERE l.date = a.date AND l.line_id = a.second_line_id
-        AND COALESCE(l.business_context, 'event_genix') = 'event_genix' ORDER BY l.id DESC LIMIT 1) AS second_line_name`;
+        AND COALESCE(l.business_context, 'event_genix') = 'event_genix' ORDER BY l.id DESC LIMIT 1) AS second_line_name,
+    (SELECT COUNT(*)::int FROM afisha_event_materials m WHERE m.event_id = a.id) AS materials_count`;
 
 const afishaSubstitutionColumn = `COALESCE((
     SELECT jsonb_agg(jsonb_build_object('id', s.id::text, 'slotKey', s.slot_key,
@@ -820,9 +821,10 @@ router.put('/:id', async (req, res) => {
         const { id } = req.params;
         const { date, time, title, duration, type, description } = req.body;
         if (!date || !time || !title) return res.status(400).json({ error: 'date, time, title required' });
+        if (!validateDate(date) || !validateTime(time)) return res.status(400).json({ error: 'Invalid date or time' });
         client = await pool.connect();
         await client.query('BEGIN');
-        const existing = await client.query('SELECT promotion_id, date, time, duration, type, line_id, second_line_id FROM afisha WHERE id = $1 FOR UPDATE', [id]);
+        const existing = await client.query('SELECT promotion_id, date, time, duration, type, line_id, second_line_id, description FROM afisha WHERE id = $1 FOR UPDATE', [id]);
         if (!existing.rows.length) {
             await client.query('ROLLBACK');
             return res.status(404).json({ error: 'Not found' });
@@ -852,6 +854,8 @@ router.put('/:id', async (req, res) => {
         }
         const validTypes = ['event', 'birthday', 'greeting', 'regular'];
         const eventType = validTypes.includes(type) ? type : undefined;
+        // A request without a description keeps the stored one.
+        const nextDescription = description !== undefined ? description : current.description;
         if (eventType) {
             await client.query(
                 `UPDATE afisha SET date=$1::text, time=$2::varchar, title=$3, duration=$4, type=$5::varchar, description=$6,
@@ -859,7 +863,7 @@ router.put('/:id', async (req, res) => {
                         AND $5::varchar IN ('event', 'regular') THEN $2::varchar ELSE original_time END,
                     line_id=CASE WHEN date::text <> $1::text THEN NULL ELSE line_id END,
                     second_line_id=CASE WHEN date::text <> $1::text THEN NULL ELSE second_line_id END WHERE id=$7`,
-                [date, time, title, duration || 60, eventType, description !== undefined ? description : null, id]
+                [date, time, title, duration || 60, eventType, nextDescription, id]
             );
         } else {
             await client.query(
@@ -868,7 +872,7 @@ router.put('/:id', async (req, res) => {
                         THEN $2::varchar ELSE original_time END,
                     line_id=CASE WHEN date::text <> $1::text THEN NULL ELSE line_id END,
                     second_line_id=CASE WHEN date::text <> $1::text THEN NULL ELSE second_line_id END WHERE id=$6`,
-                [date, time, title, duration || 60, description !== undefined ? description : null, id]
+                [date, time, title, duration || 60, nextDescription, id]
             );
         }
         // v8.1: Log to history
@@ -992,8 +996,9 @@ router.patch('/:id/line', async (req, res) => {
         const ev = event.rows[0];
 
         // Allow null to unassign from line
-        const newLineId = line_id != null ? parseInt(line_id) : null;
-        if (line_id != null && (!Number.isSafeInteger(newLineId) || String(newLineId) !== String(line_id))) {
+        // Line ids are text: numbers for staff lines, manual_animator_<uuid> for lines added by hand.
+        const newLineId = line_id != null ? String(line_id) : null;
+        if (newLineId != null && !/^[\w-]{1,100}$/.test(newLineId)) {
             return res.status(400).json({ error: 'Некоректна лінія' });
         }
         if (ev.type !== 'birthday') {
@@ -1030,18 +1035,23 @@ router.patch('/:id/line', async (req, res) => {
 });
 
 router.delete('/:id', async (req, res) => {
+    let client;
     try {
         const { id } = req.params;
+        // Tasks and the event go together: a failed event delete must not lose the tasks.
+        client = await pool.connect();
+        await client.query('BEGIN');
         // v8.1: Fetch before delete for history logging
-        const original = await pool.query('SELECT * FROM afisha WHERE id = $1', [id]);
+        const original = await client.query('SELECT * FROM afisha WHERE id = $1', [id]);
         // Cascade — delete non-done tasks (done tasks survive for history)
-        const deleted = await pool.query(
+        const deleted = await client.query(
             `DELETE FROM tasks WHERE afisha_id = $1 AND status != 'done' RETURNING id`, [id]
         );
+        await client.query('DELETE FROM afisha WHERE id = $1', [id]);
+        await client.query('COMMIT');
         if (deleted.rows.length > 0) {
             log.info(`Cascade-deleted ${deleted.rows.length} tasks for afisha #${id}`);
         }
-        await pool.query('DELETE FROM afisha WHERE id = $1', [id]);
         // v8.1: Log to history
         if (original.rows.length > 0) {
             const username = req.user?.username || 'system';
@@ -1054,8 +1064,11 @@ router.delete('/:id', async (req, res) => {
         }
         res.json({ success: true, deletedTasks: deleted.rows.length });
     } catch (err) {
+        await client?.query('ROLLBACK').catch(() => {});
         log.error('Delete error', err);
         res.status(500).json({ error: 'Internal server error' });
+    } finally {
+        client?.release();
     }
 });
 

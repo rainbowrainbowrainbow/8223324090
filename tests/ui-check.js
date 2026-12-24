@@ -4138,8 +4138,8 @@ check('Sidebar command task chip honors task page access',
     && accountAccessPolicyCode.includes('function resolveCapability')
     && sidebarCode.includes('window.canAccessPage(capability)'));
 check('Sidebar task counter uses the truthful open workload',
-    sidebarCode.includes('/api/tasks/my-cabinet')
-    && sidebarCode.includes('_isSidebarTaskCompletedToday')
+    sidebarCode.includes('/api/tasks/my-counters')
+    && sidebarCode.includes('/api/tasks/my-cabinet')
     && sidebarCode.includes('_isSidebarTaskOpen')
     && sidebarCode.includes('sidebarOpenWorkload')
     && htmlContains('services/taskCabinetProjection.js', 'completed: completedUnitsToday')

@@ -21,7 +21,7 @@ const isPhone = ({ width, height }) => width <= 768 || (width <= 1100 && height 
 const APP_URL = '/chat?source=chat-app';
 const SECTIONS = [['/chat', 'Чати'], ['/profile?tab=myday', 'Мої задачі']];
 // What the CRM menu and the shared CRM panels load on every page.
-const CRM_MENU_API = /\/api\/(dashboard\/(widgets|alerts)|business\/live-counters|tasks\/my-cabinet|bookings\/|hr\/)/;
+const CRM_MENU_API = /\/api\/(dashboard\/(widgets|alerts)|business\/live-counters|tasks\/my-(cabinet|counters)|bookings\/|hr\/)/;
 
 const phone = (size) => ({
     viewport: { width: size.width, height: size.height },

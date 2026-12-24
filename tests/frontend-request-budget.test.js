@@ -96,7 +96,8 @@ function instrumentSidebarSource() {
         fetchLiveBadges: _fetchLiveBadges,
         fetchBusinessLiveCounters: _fetchBusinessLiveCounters,
         refreshTaskMiniWidget: _refreshTaskMiniWidget,
-        refreshOperationalWidgets: _refreshSidebarOperationalWidgets
+        refreshOperationalWidgets: _refreshSidebarOperationalWidgets,
+        refreshTimelineSummary: _refreshSidebarTimelineSummary
     };
 
     return {
@@ -157,6 +158,9 @@ function loadSidebarHarness() {
         requests.push(value);
         if (value.includes('/api/dashboard/alerts')) {
             return { ok: true, json: async () => ({ success: true, count: 0, alerts: [] }) };
+        }
+        if (value.includes('/api/tasks/my-counters')) {
+            return { ok: true, json: async () => ({ success: true, counters: { open: 4, overdue: 1 } }) };
         }
         if (value.includes('/api/tasks/my-cabinet')) {
             return {
@@ -282,19 +286,19 @@ test('sidebar shared GETs coalesce in flight, reuse a short fulfilled result, an
 
     const count = fragment => requests.filter(url => url.includes(fragment)).length;
     assert.equal(count('/api/dashboard/alerts'), 1, 'alerts initial budget');
-    assert.equal(count('/api/tasks/my-cabinet'), 1, 'task cabinet initial budget');
+    assert.equal(count('/api/tasks/my-counters'), 1, 'task counters initial budget');
     assert.equal(count('/api/business/live-counters'), 1, 'live counters initial budget');
 
     harness.setRole('director');
     await Promise.all([api.fetchLiveBadges(), api.refreshTaskMiniWidget(), api.fetchBusinessLiveCounters()]);
     assert.equal(count('/api/dashboard/alerts'), 2, 'role scope must get fresh alerts');
-    assert.equal(count('/api/tasks/my-cabinet'), 2, 'role scope must get fresh tasks');
+    assert.equal(count('/api/tasks/my-counters'), 2, 'role scope must get fresh tasks');
     assert.equal(count('/api/business/live-counters'), 2, 'role scope must get fresh counters');
 
     harness.setBusiness('maysternya_doli');
     await Promise.all([api.fetchLiveBadges(), api.refreshTaskMiniWidget(), api.fetchBusinessLiveCounters()]);
     assert.equal(count('/api/dashboard/alerts'), 3, 'business scope must get fresh alerts');
-    assert.equal(count('/api/tasks/my-cabinet'), 3, 'business scope must get fresh tasks');
+    assert.equal(count('/api/tasks/my-counters'), 3, 'business scope must get fresh tasks');
     assert.equal(count('/api/business/live-counters'), 3, 'business scope must get fresh counters');
 
     await Promise.all([
@@ -303,8 +307,11 @@ test('sidebar shared GETs coalesce in flight, reuse a short fulfilled result, an
         api.fetchBusinessLiveCounters(null, { force: true })
     ]);
     assert.equal(count('/api/dashboard/alerts'), 4, 'manual alerts refresh bypasses fulfilled TTL');
-    assert.equal(count('/api/tasks/my-cabinet'), 4, 'manual task refresh bypasses fulfilled TTL');
+    assert.equal(count('/api/tasks/my-counters'), 4, 'manual task refresh bypasses fulfilled TTL');
     assert.equal(count('/api/business/live-counters'), 4, 'manual counters refresh bypasses fulfilled TTL');
+    assert.equal(count('/api/tasks/my-cabinet'), 0, 'the menu does not load the whole cabinet for two numbers');
+    api.refreshTimelineSummary({ clearCache: true, force: true });
+    assert.equal(count('/api/bookings/'), 0, 'the menu counters do not download the bookings of the day');
     harness.dom.window.close();
 });
 

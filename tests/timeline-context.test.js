@@ -1030,6 +1030,11 @@ test('sidebar timeline launcher derives zero, one, or two modes from the hydrate
     assert.equal(api.countText(api.summaryBuild({ date: '2026-07-22', viewMode: 'day', statuses: { animators: 'error' } }), 'animators'), '–');
     sandbox.AppState.multiDayMode = false;
     sandbox.AppState.selectedDate = '2026-07-22';
+    const requestsBeforeLoading = state.fetchRequests.length;
+    api.handleSummaryChanged({
+        detail: { date: '2026-07-22', viewMode: 'day', businessContext: 'event_genix', timelineView: 'rooms', status: 'loading' }
+    });
+    assert.equal(state.fetchRequests.length, requestsBeforeLoading, 'the menu does not repeat the bookings request the page is making');
     api.handleSummaryChanged({
         detail: {
             date: '2026-07-22',

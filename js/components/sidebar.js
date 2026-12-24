@@ -89,7 +89,6 @@ const Sidebar = (() => {
     const EXTRA_MENU_ICON_FALLBACK = 'crm';
     const COMMAND_DEFAULT_STATE = {
         tasksActive: 0,
-        tasksCompleted: 0,
         tasksOverdue: 0,
         alertsActive: 0,
         alertsUnread: 0,
@@ -2457,12 +2456,12 @@ const Sidebar = (() => {
     function _navStatusFor(statusKey) {
         const { tasksOverdue, tasksActive, hotLeads, newLeads, alertsCritical } = _commandState;
         if (statusKey === 'tasks') {
-            if (tasksOverdue > 0) return { text: _formatSignalCount(tasksOverdue), label: `Прострочені задачі: ${tasksOverdue}`, tone: 'critical' };
-            if (tasksActive > 0) return { text: _formatSignalCount(tasksActive), label: `Активні задачі: ${tasksActive}`, tone: 'neutral' };
+            if (tasksOverdue > 0) return { text: _formatSignalCount(tasksOverdue), label: `Мої прострочені задачі: ${tasksOverdue}`, tone: 'critical' };
+            if (tasksActive > 0) return { text: _formatSignalCount(tasksActive), label: `Мої відкриті задачі: ${tasksActive}`, tone: 'neutral' };
         }
         if (statusKey === 'leads') {
-            if (hotLeads > 0) return { text: _formatSignalCount(hotLeads), label: `Гарячі ліди: ${hotLeads}`, tone: 'critical' };
-            if (newLeads > 0) return { text: _formatSignalCount(newLeads), label: `Нові ліди: ${newLeads}`, tone: 'neutral' };
+            if (hotLeads > 0) return { text: _formatSignalCount(hotLeads), label: `Ліди, що чекають понад добу: ${hotLeads} (уся команда)`, tone: 'critical' };
+            if (newLeads > 0) return { text: _formatSignalCount(newLeads), label: `Нові ліди: ${newLeads} (уся команда)`, tone: 'neutral' };
         }
         if (statusKey === 'omni' && alertsCritical > 0) {
             return { text: '!', label: 'Є ризики', tone: 'critical' };
@@ -2988,6 +2987,9 @@ const Sidebar = (() => {
             _setSidebarTimelineSummary({ ...requested, status: 'loading' });
             return;
         }
+        // The counts live on the mode switch of the timeline page. Without the switch
+        // there is nothing to paint, so the bookings of the day are not downloaded.
+        if (!document.querySelector('[data-sidebar-timeline-mode]')) return;
         void _fetchSidebarTimelineSummary(requested, options);
     }
 
@@ -3012,6 +3014,11 @@ const Sidebar = (() => {
         const mode = _sidebarNormalizeTimelineMode(detail.timelineView || detail.timelineMode || detail.mode || detail.view || _sidebarCurrentTimelineView('', _sidebarTimelineAvailableModeKeysFromDom()));
         const availableModes = _sidebarTimelineAvailableModeKeysFromDom();
         const seq = ++_state.timelineSummaryRequestSeq;
+        if (detail.status === 'loading') {
+            // The page is reading the same bookings and will publish them itself.
+            _setSidebarTimelineSummary({ ...requested, status: 'loading' });
+            return;
+        }
         const hasCount = Number.isFinite(Number(detail.count)) || Array.isArray(detail.bookings) || Array.isArray(detail?.data?.bookings) || Array.isArray(detail?.data);
         if (!mode || !hasCount) {
             _setSidebarTimelineSummary({ ...requested, status: 'loading' });
@@ -3047,16 +3054,9 @@ const Sidebar = (() => {
         return !['done', 'cancelled', 'archived'].includes(String(task.status || 'todo').toLowerCase());
     }
 
-    function _isSidebarTaskCompletedToday(task = {}, today = _sidebarKyivToday()) {
-        if (task.status !== 'done') return false;
-        const completedDate = _sidebarTaskDateOnly(task.completedAt || task.completed_at);
-        return Boolean(completedDate && completedDate === today);
-    }
-
     function _sidebarTaskQuickCountsFromCabinet(cabinet = {}) {
         const stats = cabinet?.stats || {};
         const quick = stats.taskQuick || stats.tasksQuick || {};
-        const completed = Number(quick.completedToday ?? stats.todayDone ?? quick.completed ?? stats.completedCount ?? stats.doneCount ?? 0);
         const allOpen = Array.isArray(cabinet?.all) ? cabinet.all.filter(_isSidebarTaskOpen).length : null;
         const open = Number(
             quick.sidebarOpenWorkload ??
@@ -3073,7 +3073,6 @@ const Sidebar = (() => {
         const overdue = Number(stats.overdueCount ?? quick.overdueCarryover ?? 0)
             || (Array.isArray(cabinet?.overdue) ? cabinet.overdue.filter(_isSidebarTaskOpen).length : 0);
         return {
-            completed: Number.isFinite(completed) && completed > 0 ? Math.floor(completed) : 0,
             open: Number.isFinite(open) && open > 0 ? Math.floor(open) : 0,
             remaining: Number.isFinite(open) && open > 0 ? Math.floor(open) : 0,
             overdue: Number.isFinite(overdue) && overdue > 0 ? Math.floor(overdue) : 0
@@ -3149,7 +3148,7 @@ const Sidebar = (() => {
                 _renderSidebarAlerts(alerts);
             }
             if (liveCounters) {
-                _setBadge('leads_new', leadsNew > 0 ? leadsNew : null, `Нові ліди: ${leadsNew}. ${scopeLabel}.`);
+                _setBadge('leads_new', leadsNew > 0 ? leadsNew : null, `Нові ліди: ${leadsNew} (уся команда). ${scopeLabel}.`);
             }
         } catch {}
         _syncChatBadges();
@@ -3637,6 +3636,26 @@ const Sidebar = (() => {
         window.location.href = '/dashboard';
     }
 
+    // «Мої» open and overdue tasks. The light route answers with the same two numbers
+    // as the cabinet of «Мій день»; the cabinet stays the source until it is available.
+    async function _readSidebarTaskCounts(headers, options = {}, isCurrentRead = () => true) {
+        const read = (kind, path) => {
+            const url = _sidebarScopedApiUrl(path);
+            return _coalesceSidebarRequest(kind, url, () => fetch(url, { headers, keepalive: true })
+                .then(response => response.ok ? response.json() : null), options);
+        };
+        const light = await read('task-counters', '/api/tasks/my-counters');
+        if (light?.success && light.counters) {
+            return {
+                open: _toSidebarCounterValue(light.counters.open),
+                overdue: _toSidebarCounterValue(light.counters.overdue)
+            };
+        }
+        if (!isCurrentRead()) return null;
+        const cabinet = await read('task-cabinet', '/api/tasks/my-cabinet');
+        return cabinet?.success ? _sidebarTaskQuickCountsFromCabinet(cabinet) : null;
+    }
+
     async function _refreshTaskMiniWidget(options = {}) {
         if (globalThis.CrmChatApp?.active && !globalThis.CrmChatApp.menuEnabled) return;
         if (!_isAuthenticatedSidebarRuntimeReady()) return;
@@ -3646,7 +3665,6 @@ const Sidebar = (() => {
         if (!_canSeeSidebarTaskSurface()) {
             widget.hidden = true;
             _commandState.tasksActive = 0;
-            _commandState.tasksCompleted = 0;
             _commandState.tasksOverdue = 0;
             _syncFocusDeckAccess();
             return;
@@ -3676,40 +3694,14 @@ const Sidebar = (() => {
             const authHeaders = typeof getAuthHeaders === 'function'
                 ? getAuthHeaders(false)
                 : { 'Authorization': 'Bearer ' + token };
-            const scopedApiUrl = window.CrmBusinessContext?.apiUrl || (url => url);
-            const cabinetUrl = scopedApiUrl('/api/tasks/my-cabinet');
-            const cabinet = await _coalesceSidebarRequest('task-cabinet', cabinetUrl, () => fetch(cabinetUrl, {
-                headers: authHeaders, keepalive: true
-            }).then(r => r.ok ? r.json() : null), options);
+            const counts = await _readSidebarTaskCounts(authHeaders, options, isCurrentRead);
             if (!isCurrentRead()) return;
-            let completedCount = 0;
-            let activeCount = 0;
-            let overdueCount = 0;
-            if (cabinet?.success) {
-                const quick = _sidebarTaskQuickCountsFromCabinet(cabinet);
-                completedCount = quick.completed;
-                activeCount = quick.open;
-                overdueCount = quick.overdue;
-            } else {
-                const rows = await fetch(scopedApiUrl('/api/tasks?limit=200'), {
-                    headers: authHeaders, keepalive: true
-                }).then(r => r.ok ? r.json() : []).catch(() => []);
-                if (!isCurrentRead()) return;
-                const user = _getCurrentSidebarUser();
-                const userId = Number(user?.id || user?.userId || 0);
-                const tokens = new Set([user?.username, user?.name].map(v => String(v || '').trim()).filter(Boolean));
-                const mine = Array.isArray(rows) ? rows.filter(task => {
-                    const ownerId = Number(task.owner_user_id || task.ownerUserId || 0);
-                    if (userId && ownerId && userId === ownerId) return true;
-                    if (ownerId) return false;
-                    return tokens.has(String(task.assigned_to || task.assignedTo || '').trim()) || tokens.has(String(task.owner || '').trim());
-                }) : [];
-                const today = _sidebarKyivToday();
-                const openMine = mine.filter(_isSidebarTaskOpen);
-                completedCount = mine.filter(task => _isSidebarTaskCompletedToday(task, today)).length;
-                activeCount = openMine.length;
-                overdueCount = openMine.filter(task => task.deadline && new Date(task.deadline) < new Date()).length;
+            if (!counts) {
+                _scheduleOperationalPoll(_refreshTaskMiniWidget);
+                return;
             }
+            const activeCount = counts.open;
+            const overdueCount = counts.overdue;
             const countEl = document.getElementById('focusChipTasksValue');
             const overdueEl = document.getElementById('focusChipOverdueValue');
             const overdueWidget = document.getElementById('focusChipOverdue');
@@ -3718,10 +3710,9 @@ const Sidebar = (() => {
             const openHint = myDayTarget ? 'відкрити «Мій день»' : 'відкрити всі задачі';
             _state.taskWidgetLoaded = true;
             _commandState.tasksActive = activeCount;
-            _commandState.tasksCompleted = completedCount;
             _commandState.tasksOverdue = overdueCount;
-            _setCommandDescription(widget, `Задачі: відкритих ${activeCount}, виконано сьогодні ${completedCount}. Натисніть, щоб ${openHint}.`);
-            _setCommandDescription(overdueWidget, `Прострочені задачі: ${overdueCount}. Натисніть, щоб відкрити їх.`);
+            _setCommandDescription(widget, `Мої відкриті задачі: ${activeCount}. Натисніть, щоб ${openHint}.`);
+            _setCommandDescription(overdueWidget, `Мої прострочені задачі: ${overdueCount}. Натисніть, щоб відкрити їх.`);
             _setFocusChipOperationalState(widget, activeCount);
             _setFocusChipOperationalState(overdueWidget, overdueCount, { red: overdueCount > 0 });
         } catch {}
@@ -3731,7 +3722,7 @@ const Sidebar = (() => {
     function _renderFunnelWidgetUnavailable(widget) {
         const countEl = document.getElementById('focusChipFunnelValue');
         if (countEl) countEl.textContent = '–';
-        _setCommandDescription(widget, 'Ліди: не вдалося оновити лічильник. Натисніть, щоб відкрити воронку.');
+        _setCommandDescription(widget, 'Ліди: не вдалося оновити лічильник. Натисніть, щоб відкрити ліди.');
         widget.classList.remove('is-red', 'is-amber');
     }
 
@@ -3768,8 +3759,8 @@ const Sidebar = (() => {
             if (countEl) countEl.textContent = displayCount > 99 ? '99+' : String(displayCount);
             if (labelEl) labelEl.textContent = _pluralUk(displayCount, 'лід', 'ліди', 'лідів');
             const funnelTitle = actionCount > 0
-                ? `Воронка: чекають дії — ${actionCount}, нових — ${newCount}. Натисніть, щоб відкрити повну воронку.`
-                : `Воронка: нових лідів — ${newCount}. Натисніть, щоб відкрити повну воронку.`;
+                ? `Ліди: чекають понад добу — ${actionCount}, усього нових — ${newCount}, уся команда. Натисніть, щоб відкрити ліди.`
+                : `Ліди: нових лідів — ${newCount}, уся команда. Натисніть, щоб відкрити ліди.`;
             _commandState.hotLeads = actionCount;
             _commandState.newLeads = newCount;
             _setCommandDescription(widget, `${funnelTitle} ${scopeLabel}.`);

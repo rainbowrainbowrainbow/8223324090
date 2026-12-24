@@ -36,7 +36,7 @@ async function openChat(page, url) {
 
 const noSideScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 
-const sections = (page) => page.$$eval('#chatAppNav a', (els) => els.map((el) => [el.getAttribute('href'), el.textContent]));
+const sections = (page) => page.$$eval('#chatAppTabs a', (els) => els.map((el) => [el.getAttribute('href'), el.textContent]));
 
 /** Links a person can see that lead anywhere except the two sections. */
 const otherLinks = (page) => page.$$eval('a[href^="/"]', (els) => els
@@ -52,7 +52,7 @@ async function assertAppBar(page, label) {
     const chatOnPhone = new URL(page.url()).pathname === '/chat' && isPhone(page.viewportSize());
     assert.equal(await page.locator('#logoutBtn').isVisible(), !chatOnPhone, `${label}: sign out`);
     assert.ok(await noSideScroll(page), `${label}: no sideways scroll`);
-    const boxes = await page.$$eval('#chatAppNav a, .header button', (els) => els.filter((el) => el.getClientRects().length).map((el) => {
+    const boxes = await page.$$eval('#chatAppNav a, #chatAppNav button, .header button', (els) => els.filter((el) => el.getClientRects().length).map((el) => {
         const box = el.getBoundingClientRect();
         return { left: box.left, right: box.right, height: box.height, width: window.innerWidth };
     }));
@@ -97,19 +97,19 @@ async function checkApp(browser, baseUrl, size) {
         await page.locator('#chatSidebar [data-channel-id="1"]').first().click();
         await page.waitForFunction(() => !document.querySelector('#chatSidebar.open'), null, { polling: 50 });
         await page.waitForTimeout(400);
-        await page.click('#chatAppNav a[href="/chat"]');
+        await page.click('#chatAppTabs a[href="/chat"]');
         await page.waitForSelector('#chatSidebar.open', { state: 'visible' });
         assert.equal(new URL(page.url()).pathname, '/chat', `${label}: "Чати" shows the list in place`);
         await page.locator('#chatSidebar [data-channel-id="1"]').first().click();
         await page.waitForTimeout(400);
     }
 
-    await page.click('#chatAppNav a[href="/profile?tab=myday"]');
+    await page.click('#chatAppTabs a[href="/profile?tab=myday"]');
     await page.waitForURL(/\/profile\?tab=myday/);
     await page.waitForSelector('#tabContent > *');
     await page.waitForTimeout(800);
     await assertAppBar(page, `${label} tasks`);
-    assert.equal(await page.locator('#chatAppNav [aria-current="page"]').innerText(), 'Мої задачі');
+    assert.equal(await page.locator('#chatAppTabs [aria-current="page"]').innerText(), 'Мій день');
     assert.equal(await page.locator('[data-profile-tab], .profile-secondary-tabs, .profile-tabs').filter({ visible: true }).count(), 0, `${label}: My Day only`);
     await shot(page, `shell-app-${size.name}-tasks`);
 
@@ -252,7 +252,7 @@ async function checkCrmMode(browser, baseUrl, size) {
 
     await openChat(page, `${baseUrl}/chat`);
     await page.waitForSelector('#mobileBar');
-    await page.click('#chatAppNav a[href="/profile?tab=myday"]');
+    await page.click('#chatAppTabs a[href="/profile?tab=myday"]');
     await assertTabs('myday', 'after the chat');
 
     await page.locator('.profile-secondary-tabs [data-profile-tab="settings"]').click();

@@ -292,7 +292,7 @@ test('My Day without the profile summary keeps the sections in the CRM and a way
     const draw = (active, crmMode) => {
         const main = { innerHTML: '' };
         vm.runInNewContext(`${cut('isChatAppWindow')}\n${cut('renderProfile')}\nrenderProfile()`, {
-            CrmChatApp: { active, crmMode }, AppState: { currentUser: { id: 1 } }, currentUserId: 1,
+            window: {}, CrmChatApp: { active, crmMode }, AppState: { currentUser: { id: 1 } }, currentUserId: 1,
             isOwnProfile: true, activeTab: 'myday', profileData: null, document: { getElementById: () => main },
             renderTabContent: () => 'MYDAY', renderProfileSecondaryTabs: () => 'SECTIONS', attachProfileListeners() {}
         });

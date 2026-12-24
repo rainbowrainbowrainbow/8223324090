@@ -3767,6 +3767,19 @@ function bindCabinetAssignmentPicker(form) {
     const duplicateNames = new Set();
     let nextAfter = null;
     let debounce;
+    // A reply that rebuilds the list between press and release would swallow the click.
+    let listPress = null;
+    results.addEventListener('pointerdown', () => {
+        listPress = new Promise(resolve => {
+            const release = () => {
+                document.removeEventListener('pointerup', release, true);
+                document.removeEventListener('pointercancel', release, true);
+                setTimeout(resolve, 50); // touch screens send the click shortly after the release
+            };
+            document.addEventListener('pointerup', release, true);
+            document.addEventListener('pointercancel', release, true);
+        });
+    });
     const assignmentLocked = () => cabinetLeadCollaboration?.request && cabinetLeadCollaboration.composer.contains(form);
 
     function reset() {
@@ -4076,12 +4089,15 @@ function bindCabinetAssignmentPicker(form) {
                     renderSelection();
                 }
             }
+            await listPress;
+            if (!current()) return;
             candidates = append ? [...candidates, ...data.users] : data.users;
             nextAfter = data.nextAfter || null;
             morePeople.hidden = !nextAfter;
             renderCandidates(candidates);
             status.textContent = canAssign && search.value.trim() && candidates.length === 0 && !matchesSelfSearch() ? 'Нікого не знайдено.' : '';
         } catch (error) {
+            await listPress;
             if (!current()) return;
             accessRequest = null;
             canAssign = false;

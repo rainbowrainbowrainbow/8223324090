@@ -108,7 +108,6 @@
                 };
             }
             if (el.classList.contains('afisha-type-birthday')) {
-                if (!el.classList.contains('afisha-on-line')) return () => {};
                 const free = freeWidth(item, items, gridRight);
                 return () => el.classList.toggle('afisha-birthday--captioned', free >= GREETING_CAPTION_FREE_WIDTH);
             }
@@ -116,9 +115,13 @@
                 if (grid.dataset.lineId !== 'afisha') return () => {};
                 const free = freeWidth(item, items, gridRight);
                 const range = textWidth(el.dataset.timeRange || '', 12.5, 600, family);
+                const start = textWidth(el.dataset.startTime || '', 12.5, 600, family);
+                const title = el.querySelector('.afisha-flag-title');
                 return () => {
                     el.classList.toggle('afisha-flag--captioned', free >= FLAG_CAPTION_FREE_WIDTH);
                     el.classList.toggle('afisha-flag--start-only', range + 14 > rect.width);
+                    el.classList.toggle('afisha-flag--time-beside', start + 4 > rect.width);
+                    if (title) title.dataset.startTime = el.dataset.startTime || '';
                     el.style.setProperty('--tb-caption-width', `${Math.max(0, free - CAPTION_GAP * 2)}px`);
                 };
             }

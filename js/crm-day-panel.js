@@ -560,7 +560,12 @@
     function leaveEditor() {
         if (!state.draft) return;
         state.draft = null;
-        contentEl()?.replaceChildren();
+        const content = contentEl();
+        if (content) {
+            content.replaceChildren();
+            // The widgets start from the top, not from where the long list was scrolled.
+            content.scrollTop = 0;
+        }
         setEditorMode(false);
     }
 

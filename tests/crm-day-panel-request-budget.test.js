@@ -367,8 +367,10 @@ test('card 41: «Змінити» turns widgets on and off, reorders them and sa
     assert.equal(ctx.doc.querySelector('[data-crm-day-panel-move="down"][data-type="weather"]').disabled, true);
     assert.deepEqual(savedBodies(ctx), [], 'nothing is saved before «Готово»');
 
+    ctx.doc.querySelector('.crm-day-panel__content').scrollTop = 300;
     press(ctx, '[data-crm-day-panel-done]');
     await settle(ctx.win, () => shownWidgets(ctx).includes('funnel'), 'the saved set');
+    assert.equal(ctx.doc.querySelector('.crm-day-panel__content').scrollTop, 0, 'the widgets are shown from the top');
     assert.deepEqual(savedBodies(ctx), [{ baseRevision: 'rev-1', layout: { panelWidgets: ['my_focus', 'nearest_event', 'funnel', 'weather'] } }]);
     assert.deepEqual(shownWidgets(ctx), ['my_focus', 'nearest_event', 'funnel', 'weather']);
 

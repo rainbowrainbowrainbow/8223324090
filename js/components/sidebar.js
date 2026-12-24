@@ -1654,7 +1654,7 @@ const Sidebar = (() => {
     // The real list is final once the page has opened and the business profile is known.
     function _isMenuConfirmed(user, businessContext) {
         if (!_state.menuConfirmed) {
-            _state.menuConfirmed = document.body.classList.contains('shell-ready')
+            _state.menuConfirmed = document.body?.classList.contains('shell-ready')
                 && Boolean(_sidebarBusinessProfileForContext(businessContext));
         }
         return _state.menuConfirmed;
@@ -1662,7 +1662,7 @@ const Sidebar = (() => {
 
     // The profile did not come: show what access allows now instead of the remembered list.
     function _confirmMenu() {
-        if (_state.menuConfirmed || !document.body.classList.contains('shell-ready')) return;
+        if (_state.menuConfirmed || !document.body?.classList.contains('shell-ready')) return;
         _state.menuConfirmed = true;
         const container = _menuContainer();
         if (container?.id) render('#' + container.id, { refreshOperational: false, refreshTimelineSummary: false });
@@ -1670,7 +1670,7 @@ const Sidebar = (() => {
 
     // All numbers of the menu appear together, after the first answers have come.
     function _showMenuCounts() {
-        document.body.classList.add('sbn-counts-ready');
+        document.body?.classList.add('sbn-counts-ready');
     }
 
     // Items of one group this person may open here, in menu order.

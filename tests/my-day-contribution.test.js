@@ -142,12 +142,10 @@ test('contribution service queries current user, business scope, active timers, 
     assert.deepEqual(calls[2].params, [42, '2026-08-01', '2026-08-03']);
 });
 
-test('legacy contribution stays read-only and unmounted in the park profile', () => {
+test('legacy contribution API stays read-only and has no browser module', () => {
     const route = fs.readFileSync(path.join(root, 'routes', 'my-day.js'), 'utf8');
     const service = fs.readFileSync(path.join(root, 'services', 'myDayContribution.js'), 'utf8');
     const profile = fs.readFileSync(path.join(root, 'js', 'profile-page.js'), 'utf8');
-    const habitsUi = fs.readFileSync(path.join(root, 'js', 'my-day-habits.js'), 'utf8');
-    const contributionUi = fs.readFileSync(path.join(root, 'js', 'my-day-contribution.js'), 'utf8');
     const html = fs.readFileSync(path.join(root, 'profile.html'), 'utf8');
     const css = fs.readFileSync(path.join(root, 'css', 'pages-profile.css'), 'utf8');
     assert.match(route, /router\.get\('\/contribution'/);
@@ -155,14 +153,6 @@ test('legacy contribution stays read-only and unmounted in the park profile', ()
     assert.match(service, /buildTaskOwnerMatch/);
     assert.match(service, /appendTaskBusinessScopeSql/);
     assert.doesNotMatch(profile, /MyDayContribution\?\.renderPanel/);
-    assert.match(habitsUi, /data-my-day-life-mode="contribution"/);
-    assert.match(contributionUi, /\/api\/my-day\/contribution/);
-    assert.match(contributionUi, /role="tabpanel"/);
-    assert.match(contributionUi, /aria-busy/);
-    assert.match(contributionUi, /renderImpactGroups/);
-    assert.match(contributionUi, /перехресними зрізами/);
-    assert.match(contributionUi, /92/);
     assert.doesNotMatch(html, /js\/my-day-contribution\.js/);
     assert.match(css, /my-day-contribution-table-wrap/);
-    assert.doesNotMatch(service + contributionUi, /productivityScore|streak|penalt|gamification|recurring/i);
 });

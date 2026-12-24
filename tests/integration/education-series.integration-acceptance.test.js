@@ -454,6 +454,8 @@ describe('EDU-QA-01 extended real PostgreSQL and actual-app browser', { skip: !e
       await card.click();
       await page.locator('#bookingModal').waitFor({ state: 'visible' });
       assert.match(await page.locator('#bookingDetails').textContent(), /QA Park canonical detail/);
+      // Escape is handled inside the dialog, and focus moves into it one frame after it appears.
+      await page.waitForFunction(() => document.getElementById('bookingModal').contains(document.activeElement));
       await page.keyboard.press('Escape');
       await page.locator('#bookingModal').waitFor({ state: 'hidden' });
       assert.equal(await card.evaluate(node => document.activeElement === node), true, 'Park focus returns to card');

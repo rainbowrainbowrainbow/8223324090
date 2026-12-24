@@ -433,6 +433,19 @@ describe('composer layout: one row and a «+» menu', () => {
         }
     });
 
+    it('a narrow phone keeps the attachment and emoji in the «+» menu', () => {
+        const menu = chatHtml.match(/<div class="chat-plus-menu"[\s\S]*?<\/div>\s*<\/div>/)[0];
+        for (const id of ['chatFileMenuBtn', 'chatEmojiMenuBtn']) {
+            assert.match(menu, new RegExp(`role="menuitem"[^>]*chat-plus-narrow[^>]*id="${id}"`));
+        }
+        assert.match(functionBody(chatPage, '_plusItems'), /getClientRects\(\)\.length > 0/);
+    });
+
+    it('opening a chat does not open the keyboard on a touch screen', () => {
+        assert.match(functionBody(chatPage, '_selectChannel'), /if \(inputEl && !_isTouchScreen\(\)\) inputEl\.focus\(\);/);
+        assert.match(functionBody(chatPage, '_composerRestore'), /if \(state\.reply\) _showReply\(state\.reply\);/);
+    });
+
     it('does not wrap the composer into two rows on a phone', () => {
         const mobile = css.slice(css.indexOf('/* One row on phones'));
         assert.match(mobile.slice(0, 400), /flex-wrap: nowrap;/);

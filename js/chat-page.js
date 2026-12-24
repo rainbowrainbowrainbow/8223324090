@@ -281,7 +281,7 @@
         if (keepExpanded) keepExpanded.checked = false; // the choice belongs to the text of the other chat
         _replyTo = null;
         _cancelReply();
-        if (state.reply) _startReply(state.reply);
+        if (state.reply) _showReply(state.reply);
         if (input) {
             input.value = state.text || '';
             _autoGrow(input);
@@ -1380,6 +1380,10 @@
         return !!window.matchMedia && (window.matchMedia('(max-width: 768px)').matches || window.matchMedia(PHONE_ON_SIDE).matches);
     }
 
+    function _isTouchScreen() {
+        return !!window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    }
+
     // The CRM menu (js/components/sidebar.js) reads this class and becomes a drawer.
     function _syncPhoneLayout() {
         if (!window.matchMedia) return;
@@ -1994,6 +1998,8 @@
 
     if (_fileBtn && _fileInput) {
         _fileBtn.addEventListener('click', function () { _fileInput.click(); });
+        var _fileMenuBtn = document.getElementById('chatFileMenuBtn');
+        if (_fileMenuBtn) _fileMenuBtn.addEventListener('click', function () { _fileInput.click(); });
         _fileInput.addEventListener('change', function () {
             if (!_fileInput.files || !_fileInput.files[0]) return;
             if (!_composerAttach(_fileInput.files[0])) _fileInput.value = '';
@@ -2303,6 +2309,8 @@
             _toggleEmojiPanel();
         });
     }
+    var _emojiMenuBtn = document.getElementById('chatEmojiMenuBtn');
+    if (_emojiMenuBtn) _emojiMenuBtn.addEventListener('click', function () { _toggleEmojiPanel(); });
 
     function _loadEmojiFrequent() {
         try {
@@ -4136,7 +4144,7 @@
         _drawForwardTargets();
         overlay.style.display = 'flex';
         // A phone keyboard would cover the recent chats, so it opens only when the person taps the search.
-        if (search && !(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)) search.focus();
+        if (search && !_isTouchScreen()) search.focus();
         else document.getElementById('chatForwardCancel')?.focus();
 
         try {
@@ -5931,8 +5939,8 @@
             return;
         }
 
-        // Focus input
-        if (inputEl) inputEl.focus();
+        // Focus input. On a touch screen it would open the keyboard over the messages: the person taps the box.
+        if (inputEl && !_isTouchScreen()) inputEl.focus();
 
         // Check if user has active mute in this channel (covers page reload)
         _checkAndShowMuteOverlay();
@@ -7952,13 +7960,16 @@
         }
     }
 
-    // «+» menu in the composer: stickers, GIF and delayed send. Keyboard: Enter/Space/ArrowDown
+    // «+» menu in the composer: stickers, GIF, delayed send, poll; on a narrow phone also file and emoji. Keyboard: Enter/Space/ArrowDown
     // opens it, arrows/Home/End move, Escape closes and returns focus to the «+» button.
     var _plusBtn = document.getElementById('chatPlusBtn');
     var _plusMenu = document.getElementById('chatPlusMenu');
 
+    // File and emoji are menu items only on a narrow phone: the arrows skip what is not shown.
     function _plusItems() {
-        return _plusMenu ? Array.prototype.slice.call(_plusMenu.querySelectorAll('[role="menuitem"]')) : [];
+        return _plusMenu ? Array.prototype.filter.call(_plusMenu.querySelectorAll('[role="menuitem"]'), function (item) {
+            return item.getClientRects().length > 0;
+        }) : [];
     }
 
     function _plusMenuIsOpen() {
@@ -10522,7 +10533,7 @@
                     },
                     close: function () {
                         if (_closePlusMenu(true)) return;
-                        var opener = _emojiPanelOpen ? _emojiToggle : _plusBtn;
+                        var opener = _emojiPanelOpen && _emojiToggle.getClientRects().length ? _emojiToggle : _plusBtn;
                         _closeComposerPickers();
                         _focusOpener(opener);
                     }

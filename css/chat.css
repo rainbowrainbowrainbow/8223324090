@@ -1162,7 +1162,7 @@ body.dark-mode .chat-bubble-username.role-cashier {
         gap: 0;
     }
 
-    /* One row on phones: «+», attach, emoji, text, voice, send. */
+    /* One row on phones: «+», text, voice or send; attach and emoji join it when there is room. */
     .chat-input-row {
         flex-wrap: nowrap;
         gap: 2px;
@@ -1232,13 +1232,68 @@ body.dark-mode .chat-bubble-username.role-cashier {
     display: none;
 }
 
-@media (max-width:380px) {
-    .chat-input-row > .chat-input-icon-btn,
-    .chat-plus-wrap > .chat-input-icon-btn,
-    .chat-input-row .chat-voice-btn {
-        width: 32px;
+/* File and emoji: buttons in the row, or items of the «+» menu where the row is too narrow to type in. */
+.chat-plus-menu .chat-plus-narrow {
+    display: none;
+}
+
+@media (max-width:480px) {
+    .chat-input-row > :is(#chatFileBtn, #chatEmojiToggle) {
+        display: none;
     }
 
+    .chat-plus-menu .chat-plus-narrow {
+        display: flex;
+    }
+}
+
+/* Little height is left above the keyboard: the text box grows less and the quote and the file take
+   one low line each (one line together where they fit), so «Надіслати» stays on the screen. */
+@media (max-width:768px), (max-height:500px) {
+    .chat-input-row .chat-input {
+        max-height: clamp(66px, calc(var(--eg-visible-height, 100dvh) * 0.28), 150px);
+        overflow-y: auto !important; /* over the inline value of _autoGrow, which knows only the 150px limit */
+    }
+
+    .chat-input-area {
+        display: flex;
+        flex-wrap: wrap;
+    }
+
+    .chat-input-area > * {
+        flex: 0 0 100%;
+        min-width: 0;
+        box-sizing: border-box;
+    }
+
+    .chat-input-area > :is(.chat-reply-preview, .chat-file-preview) {
+        flex: 1 1 240px;
+        padding: 0 4px 0 12px;
+    }
+
+    .chat-file-preview .chat-file-preview-text {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .chat-file-preview .chat-file-preview-name {
+        flex: 0 1 auto;
+        min-width: 0;
+    }
+
+    .chat-file-preview .chat-file-preview-meta {
+        flex: none;
+    }
+
+    .chat-file-preview .chat-file-preview-thumb {
+        width: 40px;
+        height: 40px;
+    }
+}
+
+@media (max-width:380px) {
     .chat-input-row .chat-input {
         padding-left: 10px;
         padding-right: 10px;

@@ -88,6 +88,13 @@ function loadProfileTaskerContext() {
     return sandbox;
 }
 
+// Rescheduling builds its payload in the real shared module.
+function loadProfileRescheduleContext() {
+    const ctx = loadProfileTaskerContext();
+    vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', 'task-ui-shared.js'), 'utf8'), ctx);
+    return ctx;
+}
+
 function loadTaskCreateContext() {
     const sandbox = {
         console,
@@ -578,12 +585,6 @@ test('park overdue period uses the same actions and card as today', () => {
     vm.runInContext(`
         activeTab = 'myday';
         cabinetCreateDuePreset = 'today';
-        MyDayClassification = { renderTaskBadges: myDay => myDay?.impacts?.length ? '<span class="my-day-task-impact-chips">CRM + Hermes</span>' : '' };
-        MyDayDependencies = { renderTaskBlocker: task => '<button type="button" class="cabinet-task-dependency-action" data-cabinet-task-action="dependencies" data-task-id="' + task.id + '">Потрібно спочатку</button>' };
-        MyDayTimeTracking = {
-            renderTaskTrigger: task => '<button type="button" class="cabinet-task-action-btn cabinet-task-action-timer" data-my-day-time-task="' + task.id + '" data-cabinet-task-action="time-menu" data-task-id="' + task.id + '" aria-label="Відкрити час задачі">⏱</button>',
-            renderTaskSummary: task => '<span class="my-day-time-summary" data-render-time-summary="' + task.id + '">План / Факт</span>'
-        };
         myCabinetData = {
             all: [
                 {
@@ -1340,6 +1341,32 @@ test('a linked My Day task focuses the requested date without changing the creat
     assert.equal(vm.runInContext('cabinetCreateDuePreset', ctx), 'today');
 });
 
+test('profile composer sends «До дати» as Kyiv time, not as UTC', async () => {
+    for (const [time, expected] of [['10:00', '2099-05-31T07:00:00.000Z'], ['', '2099-05-31T20:59:00.000Z']]) {
+        const ctx = loadProfileTaskerContext();
+        const elements = installCabinetCreateDom(ctx, 'Task with a deadline');
+        elements.set('cabinetTaskTime', { value: time });
+        const composer = { dataset: {}, setAttribute() {}, querySelectorAll: () => [], querySelector: selector => (selector === '#cabinetDueMode' ? { value: 'deadline' } : null) };
+        elements.set('cabinetTaskComposer', composer);
+        let createdPayload = null;
+        ctx.TaskCreate = undefined;
+        ctx.AppState = { currentUser: { id: 17 } };
+        ctx.showNotification = () => {};
+        ctx.renderCabinetActiveTab = () => {};
+        ctx.apiPost = async (url, payload) => {
+            createdPayload = payload;
+            return { success: true, task: { id: 931, title: payload.title } };
+        };
+        ctx.apiGet = async () => ({ all: [], today: [], overdue: [], waiting: [], private: [], completedHistory: [] });
+        vm.runInContext("cabinetCreateDuePreset = 'custom';", ctx);
+
+        await ctx.createCabinetTask({ preventDefault() {} }, 'personal');
+
+        assert.equal(createdPayload.deadline, expected);
+        assert.equal(Object.hasOwn(createdPayload, 'schedule'), false);
+    }
+});
+
 function installCabinetCreateDom(ctx, title) {
     const elements = new Map();
     const addElement = (id, node) => elements.set(id, node);
@@ -1713,7 +1740,8 @@ test('profile routes mytasks compatibility into the single My Day projection', (
     assert.match(myDayHtml, /id="cabinetMyDaySegmentPanel"/);
     assert.doesNotMatch(myDayHtml, /data-cabinet-due-preset="all"/);
     assert.match(source, /function normalizeProfileTaskTab/);
-    assert.match(source, /return tab === 'mytasks' \? 'myday' : tab;/);
+    assert.equal(ctx.normalizeProfileTaskTab('mytasks'), 'myday');
+    assert.equal(ctx.normalizeProfileTaskTab('team'), 'team');
     assert.match(source, /function syncProfileTabToUrl/);
     assert.match(source, /params\.set\('tab', normalized\)/);
     assert.match(source, /addEventListener\('popstate'/);
@@ -1920,13 +1948,7 @@ test('park card ignores legacy report requirements and opens the canonical task 
         controlMeta: { canReschedule: true }
     };
 
-    vm.runInContext(`
-        activeTab = 'myday';
-        MyDayTimeTracking = {
-            renderTaskTrigger: task => '<button type="button" class="cabinet-task-action-btn cabinet-task-action-timer" data-my-day-time-task="' + task.id + '" data-cabinet-task-action="time-menu" data-task-id="' + task.id + '" aria-label="Відкрити час задачі">⏱</button>',
-            renderTaskSummary: task => '<span class="my-day-time-summary" data-render-time-summary="' + task.id + '">План / Факт</span>'
-        };
-    `, ctx);
+    vm.runInContext("activeTab = 'myday'", ctx);
     const compact = ctx.renderCabinetTaskCard(task, false, { surface: 'myday' });
     const full = ctx.renderCabinetTaskCard(task, false, { surface: 'myday' });
     for (const html of [compact, full]) {
@@ -2029,7 +2051,7 @@ test('profile planned task cards respect disabled rescheduling control meta', ()
 });
 
 test('profile overdue to today move persists through reschedule endpoint with today deadline', async () => {
-    const ctx = loadProfileTaskerContext();
+    const ctx = loadProfileRescheduleContext();
     const calls = [];
     ctx.apiPost = async (url, payload) => {
         calls.push({ url, payload });
@@ -2049,7 +2071,7 @@ test('profile overdue to today move persists through reschedule endpoint with to
 });
 
 test('profile overdue to today move resolves the task due value before guarding reschedule', async () => {
-    const ctx = loadProfileTaskerContext();
+    const ctx = loadProfileRescheduleContext();
     const calls = [];
     const notices = [];
     vm.runInContext(`
@@ -2087,7 +2109,16 @@ test('profile overdue to today move resolves the task due value before guarding 
 });
 
 test('profile typed planned task move persists through the same to-today reschedule path', async () => {
-    const ctx = loadProfileTaskerContext();
+    const ctx = loadProfileRescheduleContext();
+    // Noon in Kyiv: the task's own 11:00 has passed, 18:00 has not.
+    vm.runInContext(`{
+        const RealDate = Date;
+        const now = RealDate.parse('2030-03-12T10:00:00Z');
+        Date = class extends RealDate {
+            constructor(...args) { super(...(args.length ? args : [now])); }
+            static now() { return now; }
+        };
+    }`, ctx);
     const calls = [];
     vm.runInContext(`
         myCabinetData = {
@@ -2123,7 +2154,7 @@ test('profile typed planned task move persists through the same to-today resched
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url, '/tasks/88/reschedule');
     assert.equal(calls[0].payload.sourceSurface, 'profile_my_cabinet_move_to_today_drop');
-    assert.match(calls[0].payload.deadline, /^20\d{2}-\d{2}-\d{2}T18:00:00\+0[23]:00$/);
+    assert.equal(calls[0].payload.deadline, '2030-03-12T18:00:00+02:00');
 });
 
 test('task reschedule keeps scheduled tasks in the same today projection contract', () => {

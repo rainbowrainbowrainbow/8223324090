@@ -153,7 +153,7 @@ async function checkOwnProfileOnly(browser, baseUrl) {
     await context.close();
 }
 
-const PROFILE_TABS = ['myday', 'control', 'results', 'salary', 'workbase', 'settings'];
+const PROFILE_TABS = ['myday', 'control', 'salary', 'workbase', 'settings'];
 
 /** The «CRM» button: the whole profile without a reload, kept on the next pages, and back again. */
 async function checkCrmMode(browser, baseUrl, size) {
@@ -180,6 +180,13 @@ async function checkCrmMode(browser, baseUrl, size) {
             return { name: el.textContent.trim() || el.id, left: Math.round(box.left), right: Math.round(box.right) };
         }).sort((a, b) => a.left - b.left));
         for (let i = 1; i < bar.length; i += 1) assert.ok(bar[i].left >= bar[i - 1].right - 1, `${label}: ${note}: the bar does not overlap ${JSON.stringify(bar)}`);
+        // The page scales in when it opens; sizes are only true once that has finished.
+        await page.waitForFunction(() => {
+            for (let el = document.querySelector('.profile-secondary-tabs'); el; el = el.parentElement) {
+                if (el.getAnimations().some((item) => item.playState === 'running')) return false;
+            }
+            return true;
+        }, null, { polling: 50 });
         const strip = await page.$eval('.profile-secondary-tabs', (el) => {
             const box = el.getBoundingClientRect();
             const current = el.querySelector('[aria-current="page"]').getBoundingClientRect();
@@ -235,7 +242,7 @@ async function checkCrmMode(browser, baseUrl, size) {
     await page.waitForTimeout(500);
     await shot(page, `shell-crm-mode-${size.name}-myday`);
 
-    for (const tab of ['control', 'results', 'salary', 'workbase', 'settings']) {
+    for (const tab of ['control', 'salary', 'workbase', 'settings']) {
         await page.locator(`.profile-secondary-tabs [data-profile-tab="${tab}"]`).click();
         await assertTabs(tab, tab);
         await page.waitForTimeout(400);
@@ -262,8 +269,8 @@ async function checkCrmMode(browser, baseUrl, size) {
     await page.click('#chatAppTabs a[href="/profile?tab=myday"]');
     await assertTabs('myday', 'after the chat');
 
-    await page.locator('.profile-secondary-tabs [data-profile-tab="results"]').click();
-    await assertTabs('results', 'before leaving');
+    await page.locator('.profile-secondary-tabs [data-profile-tab="control"]').click();
+    await assertTabs('control', 'before leaving');
     await crm.click();
     await page.waitForFunction(() => !document.querySelector('.profile-secondary-tabs'), null, { polling: 50 });
     assert.equal(new URL(page.url()).searchParams.get('tab'), 'myday', `${label}: simplified mode returns to My Day`);

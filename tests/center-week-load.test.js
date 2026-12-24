@@ -173,8 +173,8 @@ test('page has clear states for another business, a partial view and a failure',
     assert.ok(failed.content.querySelector('.center-state.is-error'));
 });
 
-test('section is lazy and sits next to the existing workload section', () => {
+test('section is lazy and sits right after the lead path section', () => {
     assert.match(page, /weekLoadSection: loadWeekLoad/);
-    assert.ok(html.indexOf('id="weekLoadSection"') < html.indexOf('id="workloadSection"'));
+    assert.match(html, /id="leadPathSection"[\s\S]*?id="weekLoadSection"[\s\S]*?id="hotLeadsSection"/);
     assert.match(html, /id="weekLoadContent"/);
 });

@@ -502,10 +502,19 @@ const Sidebar = (() => {
     const FAVORITES_STORAGE_PREFIX = 'eg_sidebar_favorites_v4';
     const FAVORITES_PUSH_DELAY_MS = 400;
     const FAVORITES_SYNC_INTERVAL_MS = 60 * 1000;
+    const TILES_STORAGE_PREFIX = 'eg_sidebar_tiles_v1';
+    // Counters above the menu. Each one is off until the person switches it on in the profile.
+    const SIDEBAR_TILES = [
+        { key: 'tasks', id: 'focusChipTasks', label: 'Мої задачі', hint: 'Скільки ваших задач відкрито' },
+        { key: 'overdue', id: 'focusChipOverdue', label: 'Прострочені', hint: 'Скільки ваших задач прострочено' },
+        { key: 'alerts', id: 'focusChipAlerts', label: 'Сповіщення', hint: 'Те саме число, що й на дзвіночку' },
+        { key: 'leads', id: 'focusChipFunnel', label: 'Ліди', hint: 'Ліди всієї команди, на які варто відповісти' }
+    ];
     const RAIL_STORAGE_KEY = 'eg_sidebar_rail_v1';
     const GLYPHS = {
         search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
         chevron: '<path d="M9 6l6 6-6 6"/>',
+        bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z"/><path d="M10 20.5h4"/>',
         fold: '<path d="M4 5h16v14H4z"/><path d="M9 5v14"/><path d="M16 9.5L13.5 12l2.5 2.5"/>',
         moon: '<path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/>',
         sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/>',
@@ -860,10 +869,10 @@ const Sidebar = (() => {
         _state.favoritesPushTimer = setTimeout(() => { _pushFavorites(); }, FAVORITES_PUSH_DELAY_MS);
     }
 
-    function _favoritesRequest(options = {}) {
+    function _favoritesRequest(options = {}, path = '') {
         const business = window.CrmBusinessContext?.current?.(_getCurrentSidebarUser());
         const query = business ? `?businessContext=${encodeURIComponent(business)}` : '';
-        return fetch(`/api/sidebar-favorites${query}`, {
+        return fetch(`/api/sidebar-favorites${path}${query}`, {
             ...options,
             headers: { ..._sidebarAuthHeaders(), ...(options.body ? { 'Content-Type': 'application/json' } : {}) }
         });
@@ -905,9 +914,12 @@ const Sidebar = (() => {
         if (known?.pending) { await _pushFavorites(); return; }
         if (Date.now() - Number(known?.checkedAt || 0) < FAVORITES_SYNC_INTERVAL_MS) return;
         _state.favoritesSyncing = true;
+        const knownTiles = _state.tilesSaving ? null : _readTiles().join();
         try {
             const response = await _favoritesRequest();
             const payload = response.ok ? await response.json() : null;
+            // The same answer carries the counters chosen on another device.
+            if (payload?.success && Array.isArray(payload.tiles) && !_state.tilesSaving && knownTiles === _readTiles().join()) _applyTiles(payload.tiles);
             // The person may have edited the list or changed the business meanwhile.
             const isStale = () => key !== _favoritesKey() || _state.favoritesEditing || _readFavorites()?.pending;
             if (!payload?.success || isStale()) return;
@@ -924,6 +936,48 @@ const Sidebar = (() => {
             else _writeFavorites({ ...(known || {}), checkedAt: Date.now() });
         } catch {} finally {
             _state.favoritesSyncing = false;
+        }
+    }
+
+    // Browser copy of the switched on counters, so they stand in place at the first paint.
+    function _tilesKey() {
+        const user = _getCurrentSidebarUser();
+        const userId = Number(user?.id || user?.userId || 0);
+        return userId ? `${TILES_STORAGE_PREFIX}:${userId}` : '';
+    }
+
+    function _readTiles() {
+        try {
+            const tiles = JSON.parse(localStorage.getItem(_tilesKey()) || '[]');
+            return Array.isArray(tiles) ? tiles : [];
+        } catch {
+            return [];
+        }
+    }
+
+    function _applyTiles(tiles) {
+        const key = _tilesKey();
+        if (!key || _readTiles().join() === tiles.join()) return;
+        try { localStorage.setItem(key, JSON.stringify(tiles)); } catch {}
+        _syncFocusDeckAccess();
+        window.dispatchEvent(new CustomEvent('sidebar:tiles-changed'));
+    }
+
+    async function saveTile(tileKey, enabled) {
+        const before = _readTiles();
+        const next = SIDEBAR_TILES.map(tile => tile.key)
+            .filter(key => key === tileKey ? enabled : before.includes(key));
+        const owner = _tilesKey();
+        _state.tilesSaving = true;
+        _applyTiles(next);
+        try {
+            const response = await _favoritesRequest({ method: 'PUT', body: JSON.stringify({ tiles: next }) }, '/tiles');
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        } catch (error) {
+            if (owner === _tilesKey()) _applyTiles(before);
+            throw error;
+        } finally {
+            _state.tilesSaving = false;
         }
     }
 
@@ -1562,7 +1616,9 @@ const Sidebar = (() => {
         }
         if (target.matches('.sbn-profile')) return document.getElementById('sidebarIdentityName')?.textContent || 'Профіль';
         if (target.matches('.sbn-business')) return target.querySelector('.sbn-business-name')?.textContent || '';
-        const label = target.querySelector('.sbn-row-label, .sbn-search-label, .sbn-foot-label')?.textContent || '';
+        const label = target.matches('.sbn-bell')
+            ? 'Сповіщення'
+            : target.querySelector('.sbn-row-label, .sbn-search-label, .sbn-foot-label')?.textContent || '';
         const badge = [...target.querySelectorAll('.sbn-badge')]
             .find(item => !item.hidden && item.style.display !== 'none' && item.textContent);
         return badge ? `${label} · ${badge.textContent}` : label;
@@ -1583,7 +1639,7 @@ const Sidebar = (() => {
 
     function _bindRailTips(sidebar) {
         const show = event => {
-            const target = event.target.closest?.('.sbn-row, .sbn-group-head, .sbn-search, .sbn-profile, .sbn-foot-button, .sbn-business');
+            const target = event.target.closest?.('.sbn-row, .sbn-group-head, .sbn-search, .sbn-bell, .sbn-profile, .sbn-foot-button, .sbn-business');
             if (!_isSidebarRail() || !target || openPop || target.closest('.sbn-pop')) {
                 _hideTip();
                 return;
@@ -1648,7 +1704,8 @@ const Sidebar = (() => {
         try {
             const owner = _menuOwnerKey();
             if (!owner) return;
-            const counters = ['focusChipTasks', 'focusChipFunnel'].filter(id => document.getElementById(id)?.hidden === false);
+            const allowed = _allowedTiles();
+            const counters = [allowed.tasks && 'focusChipTasks', allowed.leads && 'focusChipFunnel'].filter(Boolean);
             const menu = JSON.stringify({
                 owner,
                 pages: Object.fromEntries(NAV_ITEMS.filter(item => item.type === 'group')
@@ -3278,13 +3335,13 @@ const Sidebar = (() => {
             deck.id = 'sidebarCommandDeck';
             deck.className = 'sidebar-command-deck';
             deck.innerHTML = `<div class="sbn-business" id="sidebarBusinessContextHost" hidden></div>
-<button type="button" class="sbn-search" id="sidebarSearchButton" aria-keyshortcuts="Control+K">${_glyph('search')}<span class="sbn-search-label">Пошук</span><kbd class="sbn-kbd" aria-hidden="true">Ctrl K</kbd></button>
+<div class="sbn-tools"><button type="button" class="sbn-search" id="sidebarSearchButton" aria-keyshortcuts="Control+K">${_glyph('search')}<span class="sbn-search-label">Пошук</span><kbd class="sbn-kbd" aria-hidden="true">Ctrl K</kbd></button><button type="button" class="sbn-bell" id="sidebarAlertsButton" title="Сповіщення" aria-label="Сповіщення">${_glyph('bell')}<span class="sbn-badge" id="sidebarAlertsBadge" hidden></span></button></div>
 <button type="button" class="sbn-profile" id="sidebarIdentityCard" aria-haspopup="menu" aria-expanded="false" aria-controls="sidebarProfileMenu"><span class="sbn-avatar" id="sidebarIdentityAvatar">?</span><span class="sbn-profile-copy"><span class="sbn-profile-name" id="sidebarIdentityName"></span><span class="sbn-profile-role" id="sidebarIdentityRole"></span></span>${_glyph('chevron', 'sbn-icon sbn-chevron')}</button>
-<div class="sbn-counters" id="sidebarFocusDeck" role="group" aria-label="Лічильники">
-  <a class="sbn-counter" id="focusChipTasks" href="${_escAttr(_taskEntryHref('/tasks?view=my'))}" data-metric-kind="tasks"><span class="sbn-counter-value" id="focusChipTasksValue">–</span><span class="sbn-counter-label">задачі</span></a>
-  <a class="sbn-counter" id="focusChipOverdue" href="${_escAttr(_taskEntryHref('/tasks?view=my&overdue_work=1'))}" data-metric-kind="overdue"><span class="sbn-counter-value" id="focusChipOverdueValue">–</span><span class="sbn-counter-label">прострочені</span></a>
-  <button type="button" class="sbn-counter" id="focusChipAlerts" data-metric-kind="alerts"><span class="sbn-counter-value" id="focusChipAlertsValue">–</span><span class="sbn-counter-label">алерти</span></button>
-  <a class="sbn-counter" id="focusChipFunnel" href="/sales-funnel" data-metric-kind="leads" hidden><span class="sbn-counter-value" id="focusChipFunnelValue">–</span><span class="sbn-counter-label" id="focusChipFunnelLabel">ліди</span></a>
+<div class="sbn-counters" id="sidebarFocusDeck" role="group" aria-label="Лічильники" hidden>
+  <a class="sbn-counter" id="focusChipTasks" href="${_escAttr(_taskEntryHref('/tasks?view=my'))}" data-metric-kind="tasks" hidden><span class="sbn-counter-value" id="focusChipTasksValue">–</span><span class="sbn-counter-label">задачі</span><span class="sbn-counter-scope">мої</span></a>
+  <a class="sbn-counter" id="focusChipOverdue" href="${_escAttr(_taskEntryHref('/tasks?view=my&overdue_work=1'))}" data-metric-kind="overdue" hidden><span class="sbn-counter-value" id="focusChipOverdueValue">–</span><span class="sbn-counter-label">прострочені</span><span class="sbn-counter-scope">мої</span></a>
+  <button type="button" class="sbn-counter" id="focusChipAlerts" data-metric-kind="alerts" hidden><span class="sbn-counter-value" id="focusChipAlertsValue">–</span><span class="sbn-counter-label">сповіщення</span><span class="sbn-counter-scope">мої</span></button>
+  <a class="sbn-counter" id="focusChipFunnel" href="/sales-funnel" data-metric-kind="leads" hidden><span class="sbn-counter-value" id="focusChipFunnelValue">–</span><span class="sbn-counter-label" id="focusChipFunnelLabel">ліди</span><span class="sbn-counter-scope">уся команда</span></a>
 </div>`;
             sidebar.insertBefore(deck, links);
             deck.querySelector('#sidebarSearchButton').addEventListener('click', () => {
@@ -3292,6 +3349,7 @@ const Sidebar = (() => {
             });
             deck.querySelector('#sidebarIdentityCard').addEventListener('click', event => _toggleProfileMenu(event.currentTarget));
             deck.querySelector('#focusChipAlerts').addEventListener('click', openAlerts);
+            deck.querySelector('#sidebarAlertsButton').addEventListener('click', openAlerts);
         }
         deck.querySelector('#sidebarSearchButton').hidden = typeof openGlobalHeaderSearch !== 'function';
 
@@ -3642,20 +3700,30 @@ const Sidebar = (() => {
         const read = _alertSetFromStorage('crm_alerts_read_v2');
         const active = alerts.filter(alert => !dismissed.has(alert.id));
         const unread = active.filter(alert => !read.has(alert.id));
-        const count = unread.length;
+        // Finished checks are marked as read on the server, so the panel and the bell take their number from there.
+        const serverUnread = data?.controlCompletions?.unread;
+        const count = Number.isInteger(serverUnread)
+            ? serverUnread + unread.filter(alert => alert.type !== 'control_completion').length
+            : unread.length;
+        const countText = count > 99 ? '99+' : String(count);
         const countEl = document.getElementById('focusChipAlertsValue');
-        if (countEl) {
-            countEl.textContent = count > 99 ? '99+' : String(count);
-        }
+        if (countEl) countEl.textContent = countText;
         const critical = unread.filter(alert => alert.level === 'critical').length;
         const alertTitle = !active.length
-            ? 'Алерти: усе спокійно. Натисніть, щоб відкрити.'
-            : `Алерти: ${count} нових${critical ? `, з них критичних ${critical}` : ''}, усього активних ${active.length}. Натисніть, щоб відкрити.`;
+            ? 'Сповіщення: усе спокійно. Натисніть, щоб відкрити.'
+            : `Сповіщення: ${count} нових${critical ? `, з них критичних ${critical}` : ''}, усього активних ${active.length}. Натисніть, щоб відкрити.`;
         _commandState.alertsActive = active.length;
         _commandState.alertsUnread = count;
         _commandState.alertsCritical = critical;
         _setCommandDescription(widget, alertTitle);
         _setFocusChipOperationalState(widget, count, { red: critical > 0, amber: count > 0 });
+        _setCommandDescription(document.getElementById('sidebarAlertsButton'), alertTitle);
+        const badge = document.getElementById('sidebarAlertsBadge');
+        if (badge) {
+            badge.textContent = count ? countText : '';
+            badge.hidden = !count;
+            badge.classList.toggle('is-red', critical > 0);
+        }
     }
 
     function openAlerts(event) {
@@ -3706,7 +3774,7 @@ const Sidebar = (() => {
             _syncFocusDeckAccess();
             return;
         }
-        widget.hidden = false;
+        _syncFocusDeckAccess();
         const token = localStorage.getItem('pzp_token');
         if (!token) return;
         void _ensureTaskEntryScope();
@@ -3772,9 +3840,11 @@ const Sidebar = (() => {
         const role = _getSidebarActiveRole(user);
         const leadItem = { href: '/sales-funnel', access: 'leads' };
         const canSeeFunnel = (role ? hasAccess(leadItem, role) : true) && _businessAllowsSidebarItem(leadItem, user);
-        widget.hidden = !canSeeFunnel;
         _syncFocusDeckAccess(canSeeFunnel);
-        if (!canSeeFunnel) return;
+        if (!canSeeFunnel) {
+            widget.hidden = true;
+            return;
+        }
 
         const token = localStorage.getItem('pzp_token');
         if (!token) return;
@@ -3921,12 +3991,8 @@ const Sidebar = (() => {
         return (role ? hasAccess(taskItem, role) : true) && _businessAllowsSidebarItem(taskItem, user);
     }
 
-    function _syncFocusDeckAccess(forceFunnelAccess = null) {
-        const deck = document.getElementById('sidebarFocusDeck');
-        const tasks = document.getElementById('focusChipTasks');
-        const overdue = document.getElementById('focusChipOverdue');
-        const funnel = document.getElementById('focusChipFunnel');
-        if (!deck || !tasks || !funnel) return;
+    // Which counters the person may see at all; the choice in the profile comes on top.
+    function _allowedTiles(forceFunnelAccess = null) {
         const user = _getCurrentSidebarUser();
         const role = _getSidebarActiveRole(user);
         const leadItem = { href: '/sales-funnel', access: 'leads' };
@@ -3935,10 +4001,31 @@ const Sidebar = (() => {
         const canSeeFunnel = preview ? preview.counters?.includes('focusChipFunnel') === true : forceFunnelAccess === null
             ? ((role ? hasAccess(leadItem, role) : true) && _businessAllowsSidebarItem(leadItem, user))
             : !!forceFunnelAccess;
-        tasks.hidden = !canSeeTasks;
-        overdue.hidden = !canSeeTasks;
-        funnel.hidden = !canSeeFunnel;
-        deck.dataset.visibleCount = String(1 + (canSeeTasks ? 2 : 0) + (canSeeFunnel ? 1 : 0));
+        return { tasks: canSeeTasks, overdue: canSeeTasks, alerts: true, leads: canSeeFunnel };
+    }
+
+    function _syncFocusDeckAccess(forceFunnelAccess = null) {
+        const deck = document.getElementById('sidebarFocusDeck');
+        if (!deck) return;
+        const allowed = _allowedTiles(forceFunnelAccess);
+        const chosen = _readTiles();
+        let shown = 0;
+        for (const tile of SIDEBAR_TILES) {
+            const visible = allowed[tile.key] && chosen.includes(tile.key);
+            const element = document.getElementById(tile.id);
+            if (element) element.hidden = !visible;
+            if (visible) shown += 1;
+        }
+        deck.hidden = shown === 0;
+        deck.dataset.visibleCount = String(shown);
+    }
+
+    // The switches of the profile page: only counters this person may see.
+    function tileOptions() {
+        const allowed = _allowedTiles();
+        const chosen = _readTiles();
+        return SIDEBAR_TILES.filter(tile => allowed[tile.key])
+            .map(({ key, label, hint }) => ({ key, label, hint, enabled: chosen.includes(key) }));
     }
 
     // Set before the first paint of the menu, so a narrow column does not jump.
@@ -4554,6 +4641,8 @@ const Sidebar = (() => {
         checkPageAccess,
         toggleGroup,
         openAlerts,
+        tileOptions,
+        saveTile,
         async initialAlertData() {
             const scope = _sidebarRequestScopeKey('alerts');
             const data = await _fetchSidebarAlerts(_sidebarAuthHeaders());

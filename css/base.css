@@ -788,13 +788,6 @@ button:focus-visible, .btn:focus-visible, a:focus-visible {
     gap: 2px;
     flex: 1;
 }
-.ap-kicker {
-    color: var(--primary, #10B981);
-    font-size: 10px;
-    font-weight: 900;
-    letter-spacing: .08em;
-    text-transform: uppercase;
-}
 .ap-title { font-size: 18px; font-weight: 900; color: var(--text, #1a1a2e); line-height: 1.1; }
 .ap-subtitle {
     color: var(--gray-500);
@@ -941,7 +934,6 @@ body.dark-mode .ap-header {
     border-color: rgba(255,255,255,0.08);
     background: linear-gradient(135deg, rgba(16,185,129,0.12), rgba(37,99,235,0.10));
 }
-body.dark-mode .ap-kicker { color: #34D399; }
 body.dark-mode .ap-subtitle { color: var(--ap-text-secondary); }
 body.dark-mode .ap-count,
 body.dark-mode .ap-mark-all,

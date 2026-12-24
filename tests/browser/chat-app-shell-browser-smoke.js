@@ -208,7 +208,7 @@ async function checkCrmMode(browser, baseUrl, size) {
     // The bell is in the CRM menu. On a phone the menu is a drawer, so only the counter is checked there.
     await page.waitForFunction(() => document.querySelector('#focusChipAlertsValue')?.textContent.trim() === '1', null, { polling: 50 });
     const bells = ['#mobileBar .mobile-bar-icon:has(#alertBadge)'];
-    if (size.width > 768) bells.push('#focusChipAlerts');
+    if (size.width > 768) bells.push('#sidebarAlertsButton');
     for (const bell of bells) {
         await page.locator(bell).click();
         await page.locator('#alertsPanel.open .ap-item-title', { hasText: 'Перевірка' }).waitFor();

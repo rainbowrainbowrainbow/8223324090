@@ -121,7 +121,7 @@ test('alerts opened from the phone menu close the menu first, so the panel is no
     window.toggleAlertsPanel = () => { menuOpenWhenPanelOpened = document.body.classList.contains('sidebar-mobile-open'); };
     document.getElementById('sidebarToggle').click();
     assert.equal(document.body.classList.contains('sidebar-mobile-open'), true);
-    document.getElementById('focusChipAlerts').click();
+    document.getElementById('sidebarAlertsButton').click();
     assert.equal(menuOpenWhenPanelOpened, false);
     assert.equal(document.getElementById('sidebarNav').classList.contains('open'), false);
 });

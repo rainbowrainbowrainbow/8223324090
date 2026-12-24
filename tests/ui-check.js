@@ -4132,7 +4132,8 @@ check('Sidebar uses AI command deck instead of legacy equal status cards', sideb
 check('Sidebar command task chip honors task page access',
     sidebarCode.includes('function _canSeeSidebarTaskSurface')
     && sidebarCode.includes("const taskItem = { href: '/tasks', access: 'tasks' }")
-    && sidebarCode.includes('tasks.hidden = !canSeeTasks')
+    && sidebarCode.includes('return { tasks: canSeeTasks, overdue: canSeeTasks, alerts: true, leads: canSeeFunnel };')
+    && sidebarCode.includes('allowed[tile.key] && chosen.includes(tile.key)')
     && sidebarCode.includes('if (!_canSeeSidebarTaskSurface())')
     && permissionRegistryCode.includes("key: '/tasks'")
     && accountAccessPolicyCode.includes('function resolveCapability')

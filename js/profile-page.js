@@ -2099,7 +2099,6 @@ async function refreshProfileSecurityPanel() {
     }
 }
 
-// A lost connection leaves the outcome unknown: the server may have applied the change before the reply was cut off.
 async function profileSecurityFetch(path, options = {}, unknownOutcome = 'Не вдалося з\'єднатися. Спробуйте ще раз.') {
     let response;
     try {
@@ -2108,6 +2107,7 @@ async function profileSecurityFetch(path, options = {}, unknownOutcome = 'Не �
             headers: { ...getAuthHeaders(), ...(options.headers || {}) }
         });
     } catch {
+        // A lost connection leaves the outcome unknown: the server may have applied the change before the reply was cut off.
         return { success: false, error: unknownOutcome };
     }
     if (handleAuthError(response)) return { success: false, error: 'Потрібна повторна авторизація' };

@@ -13,6 +13,7 @@
     let currentUser = null;
     let onboardingLoaded = false;
 
+    const diffLabels = { beginner: 'Базовий', intermediate: 'Середній', advanced: 'Просунутий' };
     const TRAINING_TABS = new Set(['materials', 'tests', 'progress', 'leaderboard', 'onboarding']);
 
     // ═══ Init ═══
@@ -326,7 +327,6 @@
             grid.innerHTML = articlesData.map(a => {
                 const isRead = !!a.user_completed_at;
                 const roleLabels = { animator: 'Аніматори', admin: 'Адміни', manager: 'Менеджери', all: 'Всі' };
-                const diffLabels = { beginner: 'Базовий', intermediate: 'Середній', advanced: 'Просунутий' };
                 return `<div class="article-card ${isRead ? 'article-card--read' : ''}" data-id="${a.id}">
                     <span class="article-icon">${esc(a.icon || '📄')}</span>
                     <div class="article-meta">
@@ -373,7 +373,7 @@
                 <div class="article-view-title">${esc(article.title)}</div>
                 <div class="article-view-meta">
                     <span class="article-badge article-badge--role">${esc(article.category)}</span>
-                    <span class="article-badge article-badge--difficulty">${esc(article.difficulty)}</span>
+                    <span class="article-badge article-badge--difficulty">${esc(diffLabels[article.difficulty] || article.difficulty)}</span>
                     <span style="font-size:12px;color:var(--gray-400)">⏱ ${article.read_time_minutes || 5} хв · ${article.total_reads || 0} прочитань</span>
                 </div>
                 <div class="article-view-content">${contentHtml}</div>
@@ -391,13 +391,22 @@
 
             const markReadBtn = modal.querySelector('.btn-mark-read');
             if (markReadBtn) markReadBtn.addEventListener('click', async function() {
+                this.disabled = true;
                 try {
-                    await trainingRequest(API + '/api/training/knowledge-base/' + article.id + '/mark-read', { method: 'POST', headers });
+                    const saved = await trainingJson(API + '/api/training/knowledge-base/' + article.id + '/mark-read', { method: 'POST' });
+                    if (!saved) {
+                        this.disabled = false;
+                        return;
+                    }
                     this.textContent = '✓ Готово!';
                     this.style.background = 'var(--success)';
                     loadOverviewStats();
                     loadArticles();
-                } catch (e) { console.error(e); }
+                } catch (e) {
+                    console.error(e);
+                    this.disabled = false;
+                    if (typeof showNotification === 'function') showNotification('Не вдалося позначити матеріал. Спробуйте ще раз', 'error');
+                }
             });
 
             const testBtn = modal.querySelector('.btn-take-test');
@@ -428,7 +437,7 @@
 
             grid.innerHTML = testsData.map(t => {
                 const scoreHtml = t.best_score !== null && t.best_score !== undefined
-                    ? `<div class="test-score ${t.last_passed ? 'test-score--passed' : 'test-score--failed'}">Найкращий: ${t.best_score}%${t.last_passed ? ' ✓' : ''}</div>`
+                    ? `<div class="test-score ${t.ever_passed ? 'test-score--passed' : 'test-score--failed'}">Найкращий: ${t.best_score}%${t.ever_passed ? ' ✓' : ''}</div>`
                     : '';
                 return `<div class="test-card">
                     <div class="test-icon">${esc(t.article_icon || '📝')}</div>
@@ -476,6 +485,7 @@
                 ).join('');
 
                 modal.innerHTML = `
+                    <button type="button" class="modal-close" id="quizDismiss" aria-label="Закрити тест">✕</button>
                     <div class="quiz-progress">${progress}</div>
                     <div class="quiz-question-num">Питання ${currentQ + 1} з ${questions.length}</div>
                     <div class="quiz-question-text">${esc(q.question)}</div>
@@ -487,6 +497,7 @@
                 `;
 
                 overlay.classList.add('active');
+                modal.querySelector('#quizDismiss').addEventListener('click', () => overlay.classList.remove('active'));
 
                 modal.querySelectorAll('.quiz-option').forEach(opt => {
                     opt.addEventListener('click', () => {
@@ -515,12 +526,9 @@
 
             renderQuestion();
 
-            overlay.addEventListener('click', function handler(e) {
-                if (e.target === overlay) {
-                    overlay.classList.remove('active');
-                    overlay.removeEventListener('click', handler);
-                }
-            });
+            overlay.onclick = e => {
+                if (e.target === overlay && answers.length === 0) overlay.classList.remove('active');
+            };
         } catch (e) {
             console.error('Quiz error', e);
             if (typeof showNotification === 'function') showNotification('Тест не знайдено', 'error');
@@ -531,13 +539,18 @@
         const overlay = document.getElementById('quizModalOverlay');
         const modal = document.getElementById('quizModal');
         const timeSpent = Math.round((Date.now() - startTime) / 1000);
+        const sendButton = modal.querySelector('#quizNext');
+        if (sendButton) {
+            sendButton.disabled = true;
+            sendButton.textContent = 'Перевіряємо…';
+        }
 
         try {
-            const res = await trainingRequest(API + '/api/training/tests/' + testId + '/submit', {
-                method: 'POST', headers,
+            const result = await trainingJson(API + '/api/training/tests/' + testId + '/submit', {
+                method: 'POST',
                 body: JSON.stringify({ answers, timeSpent })
             });
-            const result = await res.json();
+            if (!result) return;
 
             const icon = result.passed ? '🎉' : '😔';
             const label = result.passed ? 'Вітаємо! Тест пройдено!' : 'Спробуйте ще раз';
@@ -565,6 +578,17 @@
             if (result.passed) fireConfetti();
         } catch (e) {
             console.error('Submit quiz error', e);
+            modal.innerHTML = `
+                <button type="button" class="modal-close" id="quizDismiss" aria-label="Закрити тест">✕</button>
+                <div class="quiz-result" role="alert">
+                    <div class="result-icon">⚠️</div>
+                    <div class="result-label">Не вдалося перевірити тест</div>
+                    <div class="result-details">Ваші відповіді збережені на цьому екрані. Перевірте інтернет і надішліть ще раз.</div>
+                    <button type="button" class="quiz-btn-next" id="quizNext">Надіслати ще раз</button>
+                </div>
+            `;
+            modal.querySelector('#quizNext').addEventListener('click', () => submitQuiz(testId, answers, startTime));
+            modal.querySelector('#quizDismiss').addEventListener('click', () => overlay.classList.remove('active'));
         }
     }
 
@@ -613,7 +637,7 @@
                     <h3>🏅 Бейджі</h3>
                     ${badgesHtml}
                 </div>
-                <div class="progress-card" style="grid-column: span 2">
+                <div class="progress-card" style="grid-column: 1 / -1">
                     <h3>📝 Історія тестів</h3>
                     ${historyHtml}
                 </div>
@@ -715,6 +739,7 @@
             const completed = Number(process.completed_items || items.filter(item => item?.done || item?.completed_at).length || 0);
             const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
             const statusText = onboardingStatusLabel(process.status || process.training_status);
+            const cancelled = isCancelledOnboarding(process);
             const responsible = process.responsible_name || process.responsible_username || 'відповідального не призначено';
             const totalTasks = Number(process.generated_task_count || process.task_summary?.total || 0);
             const activeTasks = Number(process.active_task_count || process.task_summary?.active || 0);
@@ -742,7 +767,7 @@
                         const done = !!(item?.done || item?.completed_at);
                         const itemId = Number(item?.id || index + 1);
                         return `<label class="training-onboarding-check ${done ? 'is-done' : ''}">
-                            <input type="checkbox" data-onboarding-check data-progress-id="${Number(process.id)}" data-item-id="${itemId}" data-staff-id="${Number(process.staff_id)}" data-profession-key="${esc(professionKey)}" data-checklist-key="${esc(item?.checklist_key || item?.key || '')}" data-checklist-title="${esc(onboardingItemTitle(item))}" ${done ? 'checked' : ''} ${canManage && process.status !== 'cancelled' ? '' : 'disabled'}>
+                            <input type="checkbox" data-onboarding-check data-progress-id="${Number(process.id)}" data-item-id="${itemId}" data-staff-id="${Number(process.staff_id)}" data-profession-key="${esc(professionKey)}" data-checklist-key="${esc(item?.checklist_key || item?.key || '')}" data-checklist-title="${esc(onboardingItemTitle(item))}" ${done ? 'checked' : ''} ${canManage && !cancelled ? '' : 'disabled'}>
                             <span>${esc(onboardingItemTitle(item))}</span>
                         </label>`;
                     }).join('') : '<div class="training-onboarding-empty">У шаблоні ще немає чек-пунктів.</div>'}
@@ -750,7 +775,8 @@
             </article>`;
         };
         const groups = new Map();
-        processes.forEach(process => {
+        const archived = processes.filter(isCancelledOnboarding);
+        processes.filter(process => !isCancelledOnboarding(process)).forEach(process => {
             const key = String(process.staff_id || process.staff_name || 'unknown');
             if (!groups.has(key)) groups.set(key, { name: process.staff_name || 'Працівник', processes: [] });
             groups.get(key).processes.push(process);
@@ -758,7 +784,14 @@
         list.innerHTML = Array.from(groups.values()).map(group => `<section class="training-onboarding-staff-group">
             <div class="training-onboarding-staff-head"><h3>${esc(group.name)}</h3><span>${group.processes.length} окремих процесів</span></div>
             <div class="training-onboarding-scope-grid">${group.processes.map(renderProcess).join('')}</div>
-        </section>`).join('');
+        </section>`).join('') + (archived.length ? `<details class="training-onboarding-archive">
+            <summary>Скасовані процеси (${archived.length})</summary>
+            <div class="training-onboarding-scope-grid">${archived.map(process => `<div><strong>${esc(process.staff_name || 'Працівник')}</strong>${renderProcess(process)}</div>`).join('')}</div>
+        </details>` : '');
+    }
+
+    function isCancelledOnboarding(process) {
+        return (process.status || process.training_status) === 'cancelled';
     }
 
     function onboardingAdmissionLabel(value) {

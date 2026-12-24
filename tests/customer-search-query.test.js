@@ -13,18 +13,19 @@ test('customer search query mirrors /api/customers/search matching rules', () =>
     });
 
     assert.ok(query);
-    assert.match(query.sql, /regexp_replace\(c\.name, .*?\) ILIKE \$1/);
+    assert.match(query.sql, /regexp_replace\(translate\(c\.name, .*?\) ILIKE \$1/);
     assert.match(query.sql, /c\.phone ILIKE \$1/);
     assert.match(query.sql, /c\.instagram ILIKE \$1/);
-    assert.match(query.sql, /regexp_replace\(c\.child_name, .*?\) ILIKE \$1/);
+    assert.match(query.sql, /regexp_replace\(translate\(c\.child_name, .*?\) ILIKE \$1/);
     assert.match(query.sql, /c\.notes/);
     assert.match(query.sql, /FROM customer_children cc_search/);
-    assert.match(query.sql, /c\.social_identities::text ILIKE \$1/);
-    assert.match(query.sql, /c\.instagram ILIKE \$2/);
+    // Only visible values are searched, never JSON keys such as "handle".
+    assert.match(query.sql, /social\.item->>'handle' ILIKE \$1/);
+    assert.doesNotMatch(query.sql, /social_identities::text/);
     assert.match(query.sql, /LEFT JOIN LATERAL/);
     assert.match(query.sql, /b\.customer_id = c\.id/);
     assert.match(query.sql, /ORDER BY v\.real_last_visit DESC NULLS LAST\s+LIMIT 20/);
-    assert.deepEqual(query.params.slice(0, 2), ['%@Beli%', '%Beli%']);
+    assert.equal(query.params[0], '%Beli%');
 });
 
 test('customer search query includes normalized phone digit search only when useful', () => {
@@ -64,6 +65,29 @@ test('customer phone search lifts 0… and spaced queries to canonical 380 digit
 
 test('customer search query returns null for route-level short searches', () => {
     assert.equal(buildCustomerSearchQuery({ query: 'X' }), null);
+});
+
+test('text search folds apostrophes, ignores word order and escapes wildcards (П7-06, 07, 09)', () => {
+    const { customerTextSearchSql, leadTextSearchSql } = require('../services/customerSearchQuery');
+    for (const build of [customerTextSearchSql, leadTextSearchSql]) {
+        for (const q of ["Дар'я Тест", 'Дар’я  Тест', 'Дарʼя Тест']) {
+            const params = [];
+            const sql = build(q, params);
+            assert.deepEqual(params, ["%Дар'я%", '%Тест%'], q);
+            assert.match(sql, /translate\(/);
+            assert.match(sql, /ILIKE \$1[\s\S]*AND[\s\S]*ILIKE \$2/);
+        }
+        const wild = [];
+        build('zz_95%', wild);
+        assert.deepEqual(wild, ['%zz\\_95\\%%'], 'digits inside a word are not a phone');
+        const phone = [];
+        const phoneSql = build('+38 (067) 123-45-67', phone);
+        assert.equal(phone[1], '%380671234567%');
+        assert.match(phoneSql, /\\D/);
+        const mixed = [];
+        build('Тест 4567', mixed);
+        assert.ok(mixed.includes('%4567%') && mixed.includes('%Тест%'));
+    }
 });
 
 test('customers route uses the shared search query builder', () => {

@@ -276,13 +276,15 @@
         if (section.hidden) return;
         const error = el('soundLocationLibraryError');
         error.hidden = !libraryError;
-        error.textContent = libraryError ? 'Не вдалося оновити бібліотеку на ПК, показано останній відомий стан.' : '';
+        error.textContent = !libraryError ? '' : library
+            ? 'Не вдалося оновити бібліотеку на ПК, показано останній відомий стан.'
+            : 'Не вдалося завантажити бібліотеку. Спробуємо ще раз за кілька секунд.';
         const meta = el('soundLocationLibraryMeta');
         meta.textContent = library && library.enabled
             ? `${library.items.length} ${library.items.length === 1 ? 'запис' : 'записів'} · версія ${library.revision.slice(0, 8)}`
             : '';
         const list = el('soundLocationLibraryList');
-        if (!library) { setList(list, '<li class="sls-empty">Завантаження…</li>'); return; }
+        if (!library) { setList(list, libraryError ? '' : '<li class="sls-empty">Завантаження…</li>'); return; }
         if (!library.items.length) {
             setList(list, `<li class="sls-empty">${canManage
                 ? (library.importAvailable
@@ -779,7 +781,14 @@
         if (stopped) return;
         try {
             const response = await request('state');
-            if ([401, 403, 404].includes(response.status)) { stopped = true; el('soundLocationStatus').hidden = true; return; }
+            if ([401, 403, 404].includes(response.status)) {
+                stopped = true;
+                el('soundLocationStatus').hidden = true;
+                // 404 means the location pilot is switched off: say so instead of showing nothing.
+                const unavailable = el('soundLocationUnavailable');
+                if (unavailable) unavailable.hidden = response.status !== 404;
+                return;
+            }
             if (!response.ok) throw new Error('HTTP ' + response.status);
             render(await response.json());
             if (ticks % LIBRARY_EVERY === 0) loadLibrary();

@@ -104,7 +104,7 @@ test('local overview exposes category links and navigation keeps query and histo
     try {
         h.w.renderProductIaTabs();
         h.w.bindProductRouteNavigation();
-        for (const hash of ['#animation', '#kitchen-cakes', '#kitchen-menu', '#catalogs']) {
+        for (const hash of ['#programs', '#kitchen-cakes', '#kitchen-menu', '#catalogs']) {
             assert.ok(h.w.document.querySelector(`[data-product-route="${hash}"]`));
         }
         await h.w.setProductTab('kitchen');

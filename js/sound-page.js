@@ -7,30 +7,23 @@
 
     const _esc = s => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 
-    function rememberSoundEditableModal(modal) {
-        if (window.UnsafeDismissGuard && modal) window.UnsafeDismissGuard.remember(modal);
+    // apiCall never throws on HTTP errors, so every response has to be checked.
+    const isFailure = data => !data || data.success === false || (!data.success && !data.ok && !!data.error);
+
+    function errorText(data, fallback) {
+        const raw = data && typeof data.error === 'string' ? data.error : '';
+        if (!data) return 'Сервер не відповідає. Перевірте інтернет і спробуйте ще раз.';
+        if (!raw || /^internal server error$/i.test(raw)) return fallback;
+        return raw;
     }
 
-    async function closeSoundEditableModal(modal, closeFn, options = {}) {
-        if (!modal) return true;
-        if (window.UnsafeDismissGuard) {
-            return window.UnsafeDismissGuard.attemptCloseEditableSurface(modal, closeFn, {
-                force: options.force || false,
-                message: options.message || 'Є незбережені зміни. Закрити без збереження?',
-                okText: 'Закрити без збереження',
-                cancelText: 'Повернутись'
-            });
-        }
-        if (!options.force && typeof confirmModal === 'function') {
-            const confirmed = await confirmModal(options.message || 'Є незбережені зміни. Закрити без збереження?', {
-                type: 'warning',
-                okText: 'Закрити без збереження',
-                cancelText: 'Повернутись'
-            });
-            if (!confirmed) return false;
-        }
-        closeFn();
-        return true;
+    function notify(message, type) {
+        if (typeof showNotification === 'function') showNotification(message, type);
+    }
+
+    function renderLoadError(container, message, retry) {
+        container.innerHTML = `<div class="sound-empty"><div class="sound-empty-icon">⚠️</div><p>${_esc(message)}</p><button type="button" class="btn-outline sound-retry">Спробувати ще раз</button></div>`;
+        container.querySelector('.sound-retry').addEventListener('click', retry);
     }
 
     // ==========================================
@@ -48,7 +41,7 @@
 
         // Update header
         const titles = { library: '🎵 Бібліотека звуків', announcements: '📢 Оголошення', projects: '🎬 Звукові проєкти', log: '📊 Лог подій' };
-        const subtitles = { library: 'Звукові файли за категоріями', announcements: 'Оголошення для відвідувачів та TTS', projects: 'Звукові проєкти для програм та квестів', log: 'Історія всіх звукових подій' };
+        const subtitles = { library: 'Звукові файли за категоріями', announcements: 'Тексти оголошень для відвідувачів', projects: 'Звукові проєкти для програм та квестів', log: 'Історія всіх звукових подій' };
         const h1 = document.getElementById('soundPageTitle');
         const sub = document.getElementById('soundPageSubtitle');
         if (h1) h1.textContent = titles[tabName] || titles.library;
@@ -58,7 +51,14 @@
         if (tabName === 'library' && !_loadedTabs.library) loadLibrary();
         if (tabName === 'announcements' && !_loadedTabs.announcements) loadAnnouncements();
         if (tabName === 'projects' && !_loadedTabs.projects) loadProjects();
-        if (tabName === 'log' && !_loadedTabs.log) { initLogFilters(); loadLog(); }
+        if (tabName === 'log' && !_loadedTabs.log) loadLog();
+
+        document.querySelectorAll('.sound-section-tab').forEach(tab => {
+            const active = tab.getAttribute('href') === '#' + tabName;
+            tab.classList.toggle('active', active);
+            if (active) tab.setAttribute('aria-current', 'page');
+            else tab.removeAttribute('aria-current');
+        });
     }
 
     function initHashNav() {
@@ -87,7 +87,11 @@
 
         try {
             const data = await apiCall('GET', '/music/library');
-            _allSounds = data?.sounds || [];
+            if (isFailure(data)) {
+                renderLoadError(container, errorText(data, 'Не вдалося завантажити бібліотеку.'), loadLibrary);
+                return;
+            }
+            _allSounds = data.sounds || [];
             _loadedTabs.library = true;
             renderLibraryStats();
             renderLibrary();
@@ -104,6 +108,7 @@
             const c = s.category || 'general';
             counts[c] = (counts[c] || 0) + 1;
         }
+        if (!_allSounds.length) { el.innerHTML = ''; return; }
         let html = `<div class="sound-stat-card"><div class="sound-stat-num">${_allSounds.length}</div><div class="sound-stat-label">Всього</div></div>`;
         for (const [cat, count] of Object.entries(counts).sort((a,b) => b[1] - a[1])) {
             html += `<div class="sound-stat-card"><div class="sound-stat-num">${CATEGORY_ICONS[cat] || '📁'} ${count}</div><div class="sound-stat-label">${CATEGORY_LABELS[cat] || cat}</div></div>`;
@@ -123,7 +128,7 @@
         }
 
         if (!filtered.length) {
-            container.innerHTML = '<div class="sound-empty"><div class="sound-empty-icon">🎵</div><p>Звуків не знайдено</p><p class="sound-empty-sub">Звуки додаються через API або завантаження</p></div>';
+            container.innerHTML = '<div class="sound-empty"><div class="sound-empty-icon">🎵</div><p>' + (_allSounds.length ? 'За цим пошуком нічого немає' : 'У бібліотеці ще немає звуків') + '</p><p class="sound-empty-sub">' + (_allSounds.length ? 'Змініть запит або категорію' : 'Натисніть «Завантажити аудіо» або «Створити музику»') + '</p></div>';
             return;
         }
 
@@ -247,12 +252,33 @@
 
         try {
             const data = await apiCall('GET', '/music/announcements');
-            _announcements = data?.announcements || [];
+            if (isFailure(data)) {
+                renderLoadError(container, errorText(data, 'Не вдалося завантажити оголошення.'), loadAnnouncements);
+                return;
+            }
+            _announcements = data.announcements || [];
             _loadedTabs.announcements = true;
             renderAnnouncements();
         } catch (err) {
             container.innerHTML = `<div class="sound-empty"><div class="sound-empty-icon">⚠️</div><p>Помилка: ${_esc(err.message)}</p></div>`;
         }
+    }
+
+    const ANNOUNCEMENT_TYPES = {
+        general: { icon: '📢', label: 'Загальне' },
+        safety: { icon: '🛡️', label: 'Безпека' },
+        event: { icon: '🎉', label: 'Подія' },
+        promo: { icon: '🏷️', label: 'Акція' },
+        schedule: { icon: '📅', label: 'Розклад' },
+        birthday: { icon: '🎂', label: 'Іменинник' },
+        info: { icon: 'ℹ️', label: 'Інформація' }
+    };
+    const PRIORITY_VALUES = { normal: 0, high: 1, urgent: 2 };
+
+    function priorityBadge(priority) {
+        const value = Number(priority) || 0;
+        if (value >= PRIORITY_VALUES.urgent) return '🔴';
+        return value >= PRIORITY_VALUES.high ? '🟡' : '';
     }
 
     function renderAnnouncements() {
@@ -264,114 +290,133 @@
             return;
         }
 
-        const TYPE_ICONS = { general: '📢', safety: '🛡️', event: '🎉', promo: '🏷️' };
-        const PRIORITY_BADGES = { urgent: '🔴', high: '🟡', normal: '' };
-
         let html = '<div class="sound-ann-list">';
         for (const a of _announcements) {
-            const icon = TYPE_ICONS[a.type] || '📢';
-            const priority = PRIORITY_BADGES[a.priority] || '';
+            const type = ANNOUNCEMENT_TYPES[a.announcement_type] || ANNOUNCEMENT_TYPES.general;
+            const priority = priorityBadge(a.priority);
             const date = a.created_at ? new Date(a.created_at).toLocaleDateString('uk', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
-            const statusCls = a.is_deleted ? 'sound-ann-deleted' : (a.status === 'active' ? 'sound-ann-active' : '');
+            const statusCls = a.deleted_at ? 'sound-ann-deleted' : (a.status === 'active' ? 'sound-ann-active' : '');
+            const text = String(a.text_content || '');
+            const preview = text.length > 120 ? text.slice(0, 120) + '…' : text;
 
             html += `<div class="sound-ann-card ${statusCls}" data-id="${a.id}">
-                <div class="sound-ann-icon">${icon} ${priority}</div>
+                <div class="sound-ann-icon">${type.icon} ${priority}</div>
                 <div class="sound-ann-body">
                     <div class="sound-ann-title">${_esc(a.title)}</div>
-                    ${a.text ? `<div class="sound-ann-text">${_esc(a.text).substring(0, 120)}</div>` : ''}
+                    ${preview ? `<div class="sound-ann-text">${_esc(preview)}</div>` : ''}
                     <div class="sound-ann-meta">
-                        <span>${_esc(a.type || 'загальне')}</span>
-                        ${a.play_count ? `<span class="sound-card-sep">•</span><span>▶ ${a.play_count}×</span>` : ''}
+                        <span>${type.label}</span>
+                        ${a.played_count ? `<span class="sound-card-sep">•</span><span>запусків: ${Number(a.played_count)}</span>` : ''}
                         ${date ? `<span class="sound-card-sep">•</span><span>${date}</span>` : ''}
                     </div>
                 </div>
                 <div class="sound-ann-actions">
-                    <button class="btn-icon sound-play-ann" data-id="${a.id}" title="Програти">▶</button>
-                    ${a.is_deleted ? `<button class="btn-icon sound-restore-ann" data-id="${a.id}" title="Відновити">♻️</button>` : `<button class="btn-icon sound-delete-ann" data-id="${a.id}" title="Видалити">🗑️</button>`}
+                    ${a.deleted_at
+                        ? `<button type="button" class="btn-outline sound-restore-ann" data-id="${a.id}">♻️ Відновити</button>`
+                        : `<button type="button" class="btn-outline sound-send-ann" data-id="${a.id}">Надіслати в Telegram</button>
+                    <button type="button" class="btn-icon sound-delete-ann" data-id="${a.id}" title="Видалити" aria-label="Видалити оголошення">🗑️</button>`}
                 </div>
             </div>`;
         }
         html += '</div>';
         container.innerHTML = html;
+    }
 
-        // Event delegation for actions
-        container.addEventListener('click', handleAnnouncementAction);
+    function deliveryProblem(detail) {
+        if (/chatid not configured/i.test(detail || '')) return 'чат Telegram не налаштовано';
+        return detail || 'причина невідома';
+    }
+
+    async function sendAnnouncement(id, button) {
+        const announcement = _announcements.find(a => String(a.id) === String(id));
+        const title = announcement?.title || 'без назви';
+        const confirmed = await confirmModal(`Надіслати оголошення «${title}» в Telegram? Його побачать усі в робочому чаті.`, {
+            type: 'warning', okText: 'Надіслати', cancelText: 'Скасувати'
+        });
+        if (!confirmed) return;
+
+        button.disabled = true;
+        button.textContent = 'Надсилаємо…';
+        const data = await apiCall('POST', `/music/announcements/${encodeURIComponent(id)}/play`);
+        if (data?.success) {
+            notify(data.delivery?.mode === 'mock' ? 'Тестовий режим: оголошення нікуди не надіслано' : '✅ Надіслано в Telegram', data.delivery?.mode === 'mock' ? 'info' : 'success');
+        } else if (data?.delivery) {
+            notify(`Не надіслано: ${deliveryProblem(data.delivery.detail)}`, 'error');
+        } else {
+            notify(`Не надіслано: ${errorText(data, 'помилка сервера')}`, 'error');
+        }
+        _loadedTabs.log = false;
+        await loadAnnouncements();
     }
 
     async function handleAnnouncementAction(e) {
-        const playBtn = e.target.closest('.sound-play-ann');
+        const sendBtn = e.target.closest('.sound-send-ann');
         const deleteBtn = e.target.closest('.sound-delete-ann');
         const restoreBtn = e.target.closest('.sound-restore-ann');
 
-        if (playBtn) {
-            try {
-                await apiCall('POST', `/music/announcements/${playBtn.dataset.id}/play`);
-            } catch {}
+        if (sendBtn) {
+            if (!sendBtn.disabled) await sendAnnouncement(sendBtn.dataset.id, sendBtn);
         } else if (deleteBtn) {
             if (!await confirmModal('Видалити оголошення?', { type: 'danger' })) return;
-            try {
-                await apiCall('DELETE', `/music/announcements/${deleteBtn.dataset.id}`);
-                loadAnnouncements();
-            } catch {}
+            const data = await apiCall('DELETE', `/music/announcements/${encodeURIComponent(deleteBtn.dataset.id)}`);
+            if (isFailure(data)) return notify(errorText(data, 'Не вдалося видалити оголошення'), 'error');
+            notify('Оголошення видалено', 'success');
+            loadAnnouncements();
         } else if (restoreBtn) {
-            try {
-                await apiCall('POST', `/music/announcements/${restoreBtn.dataset.id}/restore`);
-                loadAnnouncements();
-            } catch {}
+            const data = await apiCall('POST', `/music/announcements/${encodeURIComponent(restoreBtn.dataset.id)}/restore`);
+            if (isFailure(data)) return notify(errorText(data, 'Не вдалося відновити оголошення'), 'error');
+            notify('Оголошення відновлено', 'success');
+            loadAnnouncements();
         }
     }
 
-    function initAnnouncementModal() {
-        const modal = document.getElementById('announcementModal');
-        const closeBtn = document.getElementById('announcementModalClose');
-        const cancelBtn = document.getElementById('announcementModalCancel');
-        const saveBtn = document.getElementById('announcementModalSave');
-        const createBtn = document.getElementById('createAnnouncementBtn');
-        const refreshBtn = document.getElementById('announcementsRefreshBtn');
-        const openAnnouncementModal = () => {
-            modal?.classList.remove('hidden');
-            rememberSoundEditableModal(modal);
-        };
-        const closeAnnouncementModal = (force = false) => closeSoundEditableModal(modal, () => modal?.classList.add('hidden'), {
-            force,
-            message: 'Є незбережені зміни в оголошенні. Закрити без збереження?'
-        });
-
-        if (createBtn) createBtn.addEventListener('click', openAnnouncementModal);
-        if (closeBtn) closeBtn.addEventListener('click', () => closeAnnouncementModal(false));
-        if (cancelBtn) cancelBtn.addEventListener('click', () => closeAnnouncementModal(false));
-        if (refreshBtn) refreshBtn.addEventListener('click', () => loadAnnouncements());
-
-        if (saveBtn) saveBtn.addEventListener('click', async () => {
-            const title = document.getElementById('annTitle')?.value?.trim();
-            if (!title) return showNotification('Введіть назву', 'error');
-            const body = {
-                title,
-                text: document.getElementById('annText')?.value?.trim() || '',
-                type: document.getElementById('annType')?.value || 'general',
-                priority: document.getElementById('annPriority')?.value || 'normal'
-            };
-            try {
-                await apiCall('POST', '/music/announcements', body);
-                if (window.UnsafeDismissGuard && modal) window.UnsafeDismissGuard.markClean(modal);
-                await closeAnnouncementModal(true);
-                document.getElementById('annTitle').value = '';
-                document.getElementById('annText').value = '';
-                loadAnnouncements();
-            } catch (err) {
-                showNotification('Помилка: ' + (err.message || ''), 'error');
+    // The form reopens with the typed values until the server accepts them.
+    async function submitForm({ title, fields, okText, icon, save, successMessage, failMessage }) {
+        let values = {};
+        for (;;) {
+            const result = await formModal(title, fields.map(f => (values[f.key] === undefined ? f : { ...f, defaultValue: values[f.key] })), { icon, okText });
+            if (!result) return false;
+            values = result;
+            const data = await save(result);
+            if (!isFailure(data)) {
+                notify(successMessage, 'success');
+                return true;
             }
-        });
+            notify(errorText(data, failMessage), 'error');
+        }
+    }
 
-        // Close on overlay click
-        if (modal) modal.addEventListener('click', e => { if (e.target === modal) closeAnnouncementModal(false); });
-        document.addEventListener('keydown', e => {
-            if (e.key !== 'Escape' || document.querySelector('.confirm-overlay')) return;
-            if (modal && !modal.classList.contains('hidden')) {
-                e.preventDefault();
-                closeAnnouncementModal(false);
-            }
+    async function openAnnouncementForm() {
+        const saved = await submitForm({
+            title: '📢 Нове оголошення',
+            icon: '📢',
+            okText: 'Зберегти',
+            successMessage: 'Оголошення збережено',
+            failMessage: 'Не вдалося зберегти оголошення',
+            fields: [
+                { key: 'title', label: 'Назва', required: true, placeholder: 'Закриття о 20:00' },
+                { key: 'text', label: 'Текст оголошення', type: 'textarea', required: true, placeholder: 'Шановні гості, парк зачиняється за 30 хвилин.' },
+                { key: 'type', label: 'Тип', type: 'select', defaultValue: 'general', options: ['general', 'safety', 'event', 'promo'].map(value => ({ value, label: `${ANNOUNCEMENT_TYPES[value].icon} ${ANNOUNCEMENT_TYPES[value].label}` })) },
+                { key: 'priority', label: 'Важливість', type: 'select', defaultValue: 'normal', options: [
+                    { value: 'normal', label: 'Звичайне' },
+                    { value: 'high', label: '🟡 Важливе' },
+                    { value: 'urgent', label: '🔴 Термінове' }
+                ] }
+            ],
+            save: values => apiCall('POST', '/music/announcements', {
+                title: String(values.title || '').trim(),
+                text_content: String(values.text || '').trim(),
+                announcement_type: values.type || 'general',
+                priority: PRIORITY_VALUES[values.priority] || 0
+            })
         });
+        if (saved) loadAnnouncements();
+    }
+
+    function initAnnouncements() {
+        document.getElementById('createAnnouncementBtn')?.addEventListener('click', openAnnouncementForm);
+        document.getElementById('announcementsRefreshBtn')?.addEventListener('click', () => loadAnnouncements());
+        document.getElementById('announcementsContainer')?.addEventListener('click', handleAnnouncementAction);
     }
 
     // ==========================================
@@ -386,7 +431,11 @@
 
         try {
             const data = await apiCall('GET', '/music/projects');
-            _projects = data?.projects || [];
+            if (isFailure(data)) {
+                renderLoadError(container, errorText(data, 'Не вдалося завантажити проєкти.'), loadProjects);
+                return;
+            }
+            _projects = data.projects || [];
             _loadedTabs.projects = true;
             renderProjects();
         } catch (err) {
@@ -430,55 +479,30 @@
         container.innerHTML = html;
     }
 
-    function initProjectModal() {
-        const modal = document.getElementById('projectModal');
-        const closeBtn = document.getElementById('projectModalClose');
-        const cancelBtn = document.getElementById('projectModalCancel');
-        const saveBtn = document.getElementById('projectModalSave');
-        const createBtn = document.getElementById('createProjectBtn');
-        const refreshBtn = document.getElementById('projectsRefreshBtn');
-        const openProjectModal = () => {
-            modal?.classList.remove('hidden');
-            rememberSoundEditableModal(modal);
-        };
-        const closeProjectModal = (force = false) => closeSoundEditableModal(modal, () => modal?.classList.add('hidden'), {
-            force,
-            message: 'Є незбережені зміни в звуковому проєкті. Закрити без збереження?'
+    async function openProjectForm() {
+        const saved = await submitForm({
+            title: '🎬 Новий звуковий проєкт',
+            icon: '🎬',
+            okText: 'Створити',
+            successMessage: 'Проєкт створено',
+            failMessage: 'Не вдалося створити проєкт',
+            fields: [
+                { key: 'name', label: 'Назва', required: true, placeholder: 'Квест «Піратський скарб»' },
+                { key: 'type', label: 'Тип', type: 'select', defaultValue: 'quest', options: Object.keys(PROJECT_TYPE_LABELS).map(value => ({ value, label: `${PROJECT_TYPE_ICONS[value]} ${PROJECT_TYPE_LABELS[value]}` })) },
+                { key: 'description', label: 'Опис', type: 'textarea', placeholder: 'Для чого цей проєкт' }
+            ],
+            save: values => apiCall('POST', '/music/projects', {
+                name: String(values.name || '').trim(),
+                type: values.type || 'quest',
+                description: String(values.description || '').trim()
+            })
         });
+        if (saved) loadProjects();
+    }
 
-        if (createBtn) createBtn.addEventListener('click', openProjectModal);
-        if (closeBtn) closeBtn.addEventListener('click', () => closeProjectModal(false));
-        if (cancelBtn) cancelBtn.addEventListener('click', () => closeProjectModal(false));
-        if (refreshBtn) refreshBtn.addEventListener('click', () => loadProjects());
-
-        if (saveBtn) saveBtn.addEventListener('click', async () => {
-            const name = document.getElementById('projName')?.value?.trim();
-            if (!name) return showNotification('Введіть назву', 'error');
-            const body = {
-                name,
-                type: document.getElementById('projType')?.value || 'quest',
-                description: document.getElementById('projDesc')?.value?.trim() || ''
-            };
-            try {
-                await apiCall('POST', '/music/projects', body);
-                if (window.UnsafeDismissGuard && modal) window.UnsafeDismissGuard.markClean(modal);
-                await closeProjectModal(true);
-                document.getElementById('projName').value = '';
-                document.getElementById('projDesc').value = '';
-                loadProjects();
-            } catch (err) {
-                showNotification('Помилка: ' + (err.message || ''), 'error');
-            }
-        });
-
-        if (modal) modal.addEventListener('click', e => { if (e.target === modal) closeProjectModal(false); });
-        document.addEventListener('keydown', e => {
-            if (e.key !== 'Escape' || document.querySelector('.confirm-overlay')) return;
-            if (modal && !modal.classList.contains('hidden')) {
-                e.preventDefault();
-                closeProjectModal(false);
-            }
-        });
+    function initProjects() {
+        document.getElementById('createProjectBtn')?.addEventListener('click', openProjectForm);
+        document.getElementById('projectsRefreshBtn')?.addEventListener('click', () => loadProjects());
     }
 
     // ==========================================
@@ -486,7 +510,14 @@
     // ==========================================
     const ACTION_ICONS = { play: '▶️', tts: '🎙️', create: '➕', update: '✏️', delete: '🗑️', upload: '📤', schedule: '⏰' };
     const ACTION_LABELS = { play: 'Програвання', tts: 'TTS генерація', create: 'Створення', update: 'Зміна', delete: 'Видалення', upload: 'Завантаження', schedule: 'Планування' };
-    const DELIVERY_CLASSES = { delivered: 'sound-delivery-ok', pending: 'sound-delivery-pending', failed: 'sound-delivery-fail' };
+    // The server stores 'success'; 'delivered' is kept for older rows.
+    const DELIVERY_STATES = {
+        success: { cls: 'sound-delivery-ok', label: '✅ Доставлено' },
+        delivered: { cls: 'sound-delivery-ok', label: '✅ Доставлено' },
+        pending: { cls: 'sound-delivery-pending', label: '⏳ Очікує' },
+        failed: { cls: 'sound-delivery-fail', label: '❌ Помилка' }
+    };
+    const DELIVERY_MODE_LABELS = { telegram: 'Telegram', mock: 'Тестовий режим' };
     const TRIGGER_LABELS = { manual: '👤 Вручну', scheduler: '⏰ Планувальник', api: '🔗 API', bot: '🤖 Бот' };
 
     let _actionFilter = '';
@@ -506,7 +537,7 @@
 
             const data = await apiCall('GET', '/music/log?' + params.toString());
             if (!data || data.error) {
-                container.innerHTML = `<div class="sound-empty"><div class="sound-empty-icon">⚠️</div><p>${_esc(data?.error || 'Немає відповіді від сервера')}</p></div>`;
+                renderLoadError(container, errorText(data, 'Не вдалося завантажити лог.'), loadLog);
                 renderLogStats([]);
                 return;
             }
@@ -523,9 +554,10 @@
             // Group by date
             const grouped = {};
             for (const item of items) {
-                const date = new Date(item.created_at || item.played_at).toLocaleDateString('uk', {
+                const day = new Date(item.created_at || item.played_at).toLocaleDateString('uk', {
                     weekday: 'short', year: 'numeric', month: 'long', day: 'numeric'
                 });
+                const date = day.charAt(0).toUpperCase() + day.slice(1);
                 if (!grouped[date]) grouped[date] = [];
                 grouped[date].push(item);
             }
@@ -555,28 +587,29 @@
         const annType = l.announcement_type || '';
         const trigger = TRIGGER_LABELS[l.triggered_by] || l.triggered_by || '';
         const delivery = l.delivery_status || '';
-        const deliveryCls = DELIVERY_CLASSES[delivery] || '';
+        const deliveryState = DELIVERY_STATES[delivery];
 
         let detailsHtml = '';
         if (l.details) {
             const d = typeof l.details === 'string' ? tryParse(l.details) : l.details;
             if (d && typeof d === 'object') {
                 const parts = [];
-                if (d.zone) parts.push(`📍 ${_esc(d.zone)}`);
+                if (d.played_by) parts.push(`Запустив: ${_esc(d.played_by)}`);
+                if (d.zone || d.zone_id) parts.push(`📍 ${_esc(d.zone || d.zone_id)}`);
                 if (d.duration) parts.push(`⏱ ${_esc(d.duration)}с`);
                 if (d.voice_engine) parts.push(`🔧 ${_esc(d.voice_engine)}`);
                 if (d.file_size) parts.push(`📁 ${(d.file_size / 1024 / 1024).toFixed(1)} MB`);
                 if (d.reason) parts.push(`💡 ${_esc(d.reason)}`);
                 if (d.old_status && d.new_status) parts.push(`${_esc(d.old_status)} → ${_esc(d.new_status)}`);
-                if (parts.length) detailsHtml = parts.join(' <span class="sound-log-sep">•</span> ');
-                else if (Object.keys(d).length) detailsHtml = _esc(JSON.stringify(d));
+                detailsHtml = parts.join(' <span class="sound-log-sep">•</span> ');
             } else if (typeof l.details === 'string' && l.details.length) {
                 detailsHtml = _esc(l.details);
             }
         }
-        if (l.delivery_detail) {
+        // A successful delivery detail is only the chat number; failures explain themselves.
+        if (delivery === 'failed' && l.delivery_detail) {
             if (detailsHtml) detailsHtml += ' <span class="sound-log-sep">•</span> ';
-            detailsHtml += _esc(l.delivery_detail);
+            detailsHtml += _esc(deliveryProblem(l.delivery_detail));
         }
 
         return `<div class="sound-log-entry sound-log-action-${_esc(action)}">
@@ -586,13 +619,13 @@
                 <div class="sound-log-main">
                     <span class="sound-log-label">${label}</span>
                     ${title ? `<span class="sound-log-title">«${_esc(title)}»</span>` : ''}
-                    ${annType ? `<span class="sound-log-type-badge">${_esc(annType)}</span>` : ''}
+                    ${annType ? `<span class="sound-log-type-badge">${_esc(ANNOUNCEMENT_TYPES[annType]?.label || annType)}</span>` : ''}
                 </div>
                 ${detailsHtml ? `<div class="sound-log-details">${detailsHtml}</div>` : ''}
                 <div class="sound-log-tags">
                     ${trigger ? `<span class="sound-log-tag">${trigger}</span>` : ''}
-                    ${delivery ? `<span class="sound-log-tag ${deliveryCls}">${delivery === 'delivered' ? '✅ Доставлено' : delivery === 'failed' ? '❌ Помилка' : '⏳ Очікує'}</span>` : ''}
-                    ${l.delivery_mode ? `<span class="sound-log-tag">📡 ${_esc(l.delivery_mode)}</span>` : ''}
+                    ${deliveryState ? `<span class="sound-log-tag ${deliveryState.cls}">${deliveryState.label}</span>` : ''}
+                    ${l.delivery_mode ? `<span class="sound-log-tag">📡 ${_esc(DELIVERY_MODE_LABELS[l.delivery_mode] || l.delivery_mode)}</span>` : ''}
                 </div>
             </div>
         </div>`;
@@ -609,7 +642,7 @@
 
         const counts = {};
         for (const l of items) { const a = l.action || 'other'; counts[a] = (counts[a] || 0) + 1; }
-        const delivered = items.filter(l => l.delivery_status === 'delivered').length;
+        const delivered = items.filter(l => DELIVERY_STATES[l.delivery_status]?.cls === 'sound-delivery-ok').length;
         const failed = items.filter(l => l.delivery_status === 'failed').length;
 
         let html = `<div class="sound-stat-card"><div class="sound-stat-num">${items.length}</div><div class="sound-stat-label">Подій</div></div>`;
@@ -660,8 +693,9 @@
     function init() {
         initLibraryFilters();
         initLocationLibrary();
-        initAnnouncementModal();
-        initProjectModal();
+        initAnnouncements();
+        initProjects();
+        initLogFilters();
         initHashNav();
     }
 
@@ -672,14 +706,32 @@
     // ==========================================
     let _currentAudio = null;
 
+    function resetPlayButtons() {
+        document.querySelectorAll('.sound-play-btn.playing').forEach(b => { b.textContent = '▶'; b.classList.remove('playing'); });
+    }
+
     window._playSound = function(url, btn) {
-        if (_currentAudio) { _currentAudio.pause(); document.querySelectorAll('.sound-play-btn.playing').forEach(b => { b.textContent = '▶'; b.classList.remove('playing'); }); }
-        if (btn?.classList.contains('playing')) { _currentAudio = null; return; }
-        _currentAudio = new Audio(url);
-        _currentAudio.play().catch(() => { if (typeof showNotification === 'function') showNotification('Не вдалось відтворити', 'error'); });
+        const wasPlaying = Boolean(btn?.classList.contains('playing'));
+        if (_currentAudio) _currentAudio.pause();
+        _currentAudio = null;
+        resetPlayButtons();
+        if (wasPlaying) return;
+
+        const audio = new Audio(url);
+        _currentAudio = audio;
         if (btn) { btn.textContent = '⏸'; btn.classList.add('playing'); }
-        _currentAudio.addEventListener('ended', () => { if (btn) { btn.textContent = '▶'; btn.classList.remove('playing'); } _currentAudio = null; });
-        _currentAudio.addEventListener('error', () => { if (btn) { btn.textContent = '▶'; btn.classList.remove('playing'); } _currentAudio = null; });
+        const finish = () => {
+            if (_currentAudio !== audio) return;
+            _currentAudio = null;
+            resetPlayButtons();
+        };
+        audio.addEventListener('ended', finish);
+        audio.addEventListener('error', finish);
+        audio.play().catch(() => {
+            if (_currentAudio !== audio) return;
+            finish();
+            notify('Не вдалось відтворити', 'error');
+        });
     };
 
     // ==========================================
@@ -746,7 +798,7 @@
             if (typeof showNotification === 'function') showNotification('✅ Аудіо додано до бібліотеки', 'success');
             _loadedTabs.library = false;
             loadLibrary();
-            loadLog();
+            _loadedTabs.log = false;
         } catch (err) {
             if (typeof showNotification === 'function') showNotification(err.message || 'Не вдалося завантажити аудіо', 'error');
         }
@@ -754,16 +806,16 @@
 
     window._openTTSModal = async function() {
         if (typeof formModal !== 'function') return;
-        const result = await formModal('🎙️ Створити голосовий звук (ElevenLabs)', [
+        const result = await formModal('🎙️ Озвучити текст', [
             { key: 'text', label: 'Текст для озвучки', type: 'textarea', required: true, placeholder: 'Ласкаво просимо до Парку Закревського Періоду!' },
             { key: 'name', label: 'Назва файлу', placeholder: 'Привітання' },
             { key: 'voice', label: 'Голос', type: 'select', defaultValue: 'Rachel', options: [
-                { value: 'Rachel', label: 'Rachel (жінка, EN)' },
-                { value: 'Adam', label: 'Adam (чоловік, EN)' },
-                { value: 'Bella', label: 'Bella (жінка, soft)' },
-                { value: 'Antoni', label: 'Antoni (чоловік, warm)' },
-                { value: 'Elli', label: 'Elli (жінка, young)' },
-                { value: 'Josh', label: 'Josh (чоловік, deep)' }
+                { value: 'Rachel', label: 'Жіночий, спокійний (Rachel)' },
+                { value: 'Bella', label: 'Жіночий, м\'який (Bella)' },
+                { value: 'Elli', label: 'Жіночий, молодий (Elli)' },
+                { value: 'Adam', label: 'Чоловічий, спокійний (Adam)' },
+                { value: 'Antoni', label: 'Чоловічий, теплий (Antoni)' },
+                { value: 'Josh', label: 'Чоловічий, низький (Josh)' }
             ]},
             { key: 'category', label: 'Категорія', type: 'select', defaultValue: 'announcement', options: [
                 { value: 'announcement', label: '📢 Оголошення' },
@@ -784,14 +836,14 @@
                 if (typeof showNotification === 'function') showNotification('⏳ Генерація... Зачекайте.', 'info');
                 _pollGeneration(data.taskId, result.name, result.category, 'elevenlabs');
             } else {
-                if (typeof showNotification === 'function') showNotification(data?.error || 'Помилка TTS', 'error');
+                if (typeof showNotification === 'function') showNotification(data?.error || 'Не вдалося озвучити текст', 'error');
             }
         } catch (err) { if (typeof showNotification === 'function') showNotification(err.message, 'error'); }
     };
 
     window._openMusicModal = async function() {
         if (typeof formModal !== 'function') return;
-        const result = await formModal('🎶 Створити музику (Suno)', [
+        const result = await formModal('🎶 Створити музику', [
             { key: 'prompt', label: 'Опис музики', type: 'textarea', required: true, placeholder: 'Весела фонова музика для дитячого квесту, 90 секунд, без вокалу' },
             { key: 'name', label: 'Назва файлу', placeholder: 'Квестова фонова музика' },
             { key: 'style', label: 'Стиль / настрій', placeholder: 'pop, cinematic, upbeat, kids party' },
@@ -808,7 +860,7 @@
         ], { icon: '🎶', okText: 'Згенерувати' });
         if (!result) return;
 
-        if (typeof showNotification === 'function') showNotification('⏳ Генерація музики через Suno...', 'info');
+        if (typeof showNotification === 'function') showNotification('⏳ Створюємо музику...', 'info');
         try {
             const data = await apiCall('POST', '/music/library/generate-music', {
                 ...result,
@@ -827,24 +879,38 @@
 
     function _pollGeneration(taskId, name, category, provider) {
         let attempts = 0;
+        let failures = 0;
+        let busy = false;
+        const stop = (message) => { clearInterval(poll); notify(message, 'error'); };
         const poll = setInterval(async () => {
+            if (busy) return;
             attempts++;
-            if (attempts > 60) { clearInterval(poll); if (typeof showNotification === 'function') showNotification('Генерація зайняла надто багато часу', 'error'); return; }
+            if (attempts > 60) return stop('Генерація зайняла надто багато часу');
+            busy = true;
             try {
                 const statusUrl = `/music/library/generate-status/${encodeURIComponent(taskId)}${provider ? `?provider=${encodeURIComponent(provider)}` : ''}`;
                 const data = await apiCall('GET', statusUrl);
-                if (data?.done && data.audioUrl) {
+                if (!data || data.success === false) {
+                    failures++;
+                    if (failures >= 5) stop(`Не вдалося перевірити готовність: ${errorText(data, 'помилка сервера')}`);
+                    return;
+                }
+                failures = 0;
+                if (data.done && data.audioUrl) {
                     clearInterval(poll);
                     const apply = await apiCall('POST', '/music/library/apply-generated', { audioUrl: data.audioUrl, name, category, provider });
                     if (apply?.success) {
-                        if (typeof showNotification === 'function') showNotification(`✅ ${provider === 'suno' ? 'Музику' : 'Голос'} створено!`, 'success');
+                        notify(`✅ ${provider === 'suno' ? 'Музику' : 'Голос'} створено!`, 'success');
                         _loadedTabs.library = false; loadLibrary();
+                    } else {
+                        notify(`Файл створено, але не збережено: ${errorText(apply, 'помилка сервера')}`, 'error');
                     }
-                } else if (data?.state === 'failed') {
-                    clearInterval(poll);
-                    if (typeof showNotification === 'function') showNotification('❌ Генерація не вдалась', 'error');
+                } else if (data.state === 'failed' || data.error) {
+                    stop(data.error || '❌ Генерація не вдалась');
                 }
-            } catch { /* continue polling */ }
+            } finally {
+                busy = false;
+            }
         }, 3000);
     }
 

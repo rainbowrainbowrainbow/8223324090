@@ -156,7 +156,7 @@
     function starts(items) {
         const choices = new Map();
         if (canAccessPage('/chat')) choices.set('chat', ['Чати', '/chat?source=chat-app&view=inbox']);
-        if (canAccessPage('/profile')) choices.set('myday', ['Мої задачі', '/profile?tab=myday&source=chat-app']);
+        if (canAccessPage('/profile')) choices.set('myday', ['Мій день', '/profile?tab=myday&source=chat-app']);
         for (const item of items) {
             if (item.key === '/' || item.key === '/dashboard') choices.set(item.key, [item.label, item.href]);
         }

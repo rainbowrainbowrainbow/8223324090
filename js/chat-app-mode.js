@@ -1,4 +1,4 @@
-/* "Genix Чат" home-screen app: two sections, "Чати" and "Мої задачі", and an optional account-controlled sidebar.
+/* "Genix Чат" home-screen app: two sections, "Чати" and "Мій день", and an optional account-controlled sidebar.
  * The full CRM can be installed too and opens the same pages standalone, so the
  * chat app is told apart by the start_url marker from chat-manifest.json.
  * Must load in <head>: it takes the CRM menu out while the page is being parsed, so
@@ -16,7 +16,7 @@
     const CRM_MODE_KEY = 'crm:chat-app-menu';
     const LINKS = [
         { href: '/chat', label: 'Чати' },
-        { href: '/profile?tab=myday', label: 'Мої задачі' }
+        { href: '/profile?tab=myday', label: 'Мій день' }
     ];
 
     /**

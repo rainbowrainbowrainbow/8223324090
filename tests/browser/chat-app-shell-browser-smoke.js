@@ -19,7 +19,7 @@ const SIZES = [
 // The list is a drawer on a phone, upright or on its side.
 const isPhone = ({ width, height }) => width <= 768 || (width <= 1100 && height <= 500);
 const APP_URL = '/chat?source=chat-app';
-const SECTIONS = [['/chat', 'Чати'], ['/profile?tab=myday', 'Мої задачі']];
+const SECTIONS = [['/chat', 'Чати'], ['/profile?tab=myday', 'Мій день']];
 // What the CRM menu and the shared CRM panels load on every page.
 const CRM_MENU_API = /\/api\/(dashboard\/(widgets|alerts)|business\/live-counters|tasks\/my-(cabinet|counters)|bookings\/|hr\/)/;
 
@@ -109,7 +109,7 @@ async function checkApp(browser, baseUrl, size) {
     await page.waitForSelector('#tabContent > *');
     await page.waitForTimeout(800);
     await assertAppBar(page, `${label} tasks`);
-    assert.equal(await page.locator('#chatAppNav [aria-current="page"]').innerText(), 'Мої задачі');
+    assert.equal(await page.locator('#chatAppNav [aria-current="page"]').innerText(), 'Мій день');
     assert.equal(await page.locator('[data-profile-tab], .profile-secondary-tabs, .profile-tabs').filter({ visible: true }).count(), 0, `${label}: My Day only`);
     await shot(page, `shell-app-${size.name}-tasks`);
 

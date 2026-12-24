@@ -962,7 +962,7 @@ function syncCustomerPresentationUi() {
     const maysternyaMode = isMaysternyaCustomerContext();
     if (document.body) document.body.dataset.customerBusinessContext = customerBusinessContext();
     const title = document.querySelector('.page-header h2');
-    if (title) title.textContent = maysternyaMode ? 'Клієнти Майстерні' : 'База клієнтів';
+    if (title) title.textContent = maysternyaMode ? 'Клієнти Майстерні' : 'Клієнти';
     const addBtn = document.getElementById('addCustomerBtn');
     if (addBtn) addBtn.textContent = maysternyaMode ? '+ Новий клієнт Майстерні' : '+ Новий клієнт';
     const headers = document.querySelectorAll('.crm-table thead th');

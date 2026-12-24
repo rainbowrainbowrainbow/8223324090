@@ -147,7 +147,7 @@ const Sidebar = (() => {
         { type: 'group', key: 'product', label: 'Продукти й склад', icon: '📦', priority: 4 },
         { href: '/programs',     icon: '🧩', label: 'Продукти',       access: 'programs',       group: 'product' },
         { href: '/programs#kitchen-cakes', icon: '🎂', label: 'Торти', access: 'programs',       group: 'product' },
-        { href: '/programs#kitchen-menu', icon: '🍽️', label: 'Меню',  access: 'programs',       group: 'product' },
+        { href: '/programs#kitchen-menu', icon: '🍽️', label: 'Меню страв', access: 'programs',       group: 'product' },
         { href: '/programs#catalogs', icon: '📚', label: 'Каталоги продуктів', access: 'programs', group: 'product' },
         { href: '/center?tab=tickets', icon: '🎟️', label: 'Квитки', access: 'center', group: 'product', pageAccess: '/center' },
         { href: '/warehouse',    icon: '📦', label: 'Склад',         access: 'warehouse',      group: 'product' },
@@ -175,7 +175,7 @@ const Sidebar = (() => {
 
         { type: 'group', key: 'system', label: 'Система', icon: '⚙️', priority: 7 },
         { href: '/center',       icon: '🎛️', label: 'Центр керування', access: 'center',       group: 'system' },
-        { href: '#settings',     icon: '⚙️', label: 'Налаштування',  access: 'settings',       group: 'system',
+        { href: '#settings',     icon: '⚙️', label: 'Налаштування організації', access: 'settings',       group: 'system',
           action: 'sidebarOpenSettings', isHashLink: true },
         { href: '/timeline-settings', icon: '📅', label: 'Налаштування таймлайну', access: 'settings', group: 'system' },
         { href: '/guardian-ops', icon: '🛡️', label: 'Guardian Ops',  access: 'guardian_ops',   group: 'system' },
@@ -2096,6 +2096,12 @@ const Sidebar = (() => {
         if (!pageAllowed) return false;
         const actions = Array.isArray(item?.capabilityActions) ? item.capabilityActions : [];
         return !actions.length || actions.some(action => _sidebarCapabilityAllowed(user, action));
+    }
+
+    // May this person open the item in the current business: the phone list and the search ask here.
+    function _canOpenNavItem(item, user, role, context) {
+        return hasAccess(item, role) && _businessAllowsSidebarItem(item, user, context)
+            && _isNavItemVisible(item, user, role) && _sidebarItemHasAvailableTimelineMode(item, user);
     }
 
     const BUSINESS_MODULE_ACCESS_MAP = Object.freeze({
@@ -4695,8 +4701,7 @@ const Sidebar = (() => {
             const links = new Map();
             for (const item of NAV_ITEMS) {
                 if (!item.href?.startsWith('/') || item.quickAccessOnly || item.action
-                    || !hasAccess(item, role) || !_businessAllowsSidebarItem(item, user, context)
-                    || !_isNavItemVisible(item, user, role) || !_sidebarItemHasAvailableTimelineMode(item, user)) continue;
+                    || !_canOpenNavItem(item, user, role, context)) continue;
                 const href = _sidebarNavigationHrefForBusinessItem(item, user);
                 if (href && !links.has(href)) links.set(href, { href, key: item.href, label: item.label });
             }
@@ -4711,6 +4716,12 @@ const Sidebar = (() => {
         taskEntryScope: _taskEntryScope,
         isTaskManagerPermissions: _isTaskManagerPermissions,
         allowsBusinessNavigation: _businessAllowsSidebarItem,
+        canOpenItem(item) {
+            const user = _getCurrentSidebarUser();
+            const role = _getSidebarActiveRole(user);
+            return Boolean(user && role)
+                && _canOpenNavItem(item, user, role, window.CrmBusinessContext?.current?.(user));
+        },
         canSeeHrTeamBucket: _canSeeHrTeamBucket,
         canManageHrTeamBucketVisibility: _canManageHrTeamBucketVisibility,
         getMetricTone,

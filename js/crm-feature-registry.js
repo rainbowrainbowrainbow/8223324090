@@ -66,7 +66,7 @@
         },
         {
             id: 'certificates.registry',
-            title: 'Реєстр сертифікатів',
+            title: 'Сертифікати',
             href: '/certificates',
             icon: '🎫',
             access: 'certificates',
@@ -78,7 +78,7 @@
         },
         {
             id: 'afisha.events',
-            title: 'Афіша подій',
+            title: 'Афіша',
             href: '/afisha',
             icon: '🎭',
             access: 'afisha',
@@ -91,6 +91,7 @@
                 'створити афішу',
                 'додати афішу',
                 'події афіші',
+                'афіша подій',
                 'подія афіші',
                 'додати подію',
                 'розклад подій',
@@ -129,19 +130,19 @@
             icon: '🎂',
             access: 'programs',
             group: 'product',
-            breadcrumb: 'Продукти й склад -> Кухня -> Торти',
+            breadcrumb: 'Продукти й склад -> Продукти -> Торти',
             summary: 'Швидкий перехід до каталогу тортів і кондитерських позицій.',
             primaryAction: 'Відкрити торти',
             aliases: ['торти', 'торт', 'кондитерка', 'кондитерські позиції', 'cakes', 'cake']
         },
         {
             id: 'products.menu',
-            title: 'Меню',
+            title: 'Меню страв',
             href: '/programs#kitchen-menu',
             icon: '🍽️',
             access: 'programs',
             group: 'product',
-            breadcrumb: 'Продукти й склад -> Кухня -> Меню',
+            breadcrumb: 'Продукти й склад -> Продукти -> Меню страв',
             summary: 'Швидкий перехід до кухонного меню з розділами, складом, вагою та цінами.',
             primaryAction: 'Відкрити меню',
             aliases: ['меню', 'кухня', 'страви', 'напої', 'піца', 'бургери', 'menu', 'kitchen']
@@ -153,22 +154,22 @@
             icon: '📚',
             access: 'programs',
             group: 'product',
-            breadcrumb: 'Продукти й склад -> Каталоги',
+            breadcrumb: 'Продукти й склад -> Продукти -> Каталоги',
             summary: 'Каталоги продуктів і повʼязані продуктові довідники.',
             primaryAction: 'Відкрити каталоги',
             aliases: ['каталоги продуктів', 'каталоги', 'catalogs', 'catalog']
         },
         {
             id: 'tasks.list',
-            title: 'Задачі',
+            title: 'Центр задач',
             href: '/tasks',
             icon: '✅',
             access: 'tasks',
             group: 'today',
-            breadcrumb: 'Задачі',
+            breadcrumb: 'Центр задач',
             summary: 'Список задач, фільтри, quick add і робочі статуси.',
             primaryAction: 'Відкрити задачі',
-            aliases: ['задачі', 'таски', 'мої задачі', 'поставлені мною задачі', 'завдання', 'task']
+            aliases: ['центр задач', 'задачі', 'таски', 'мої задачі', 'поставлені мною задачі', 'завдання', 'task']
         },
         {
             id: 'tasks.kanban',
@@ -177,7 +178,7 @@
             icon: '▦',
             access: 'tasks',
             group: 'today',
-            breadcrumb: 'Задачі -> Kanban',
+            breadcrumb: 'Центр задач -> Kanban',
             summary: 'Kanban-режим для руху задач між статусами.',
             primaryAction: 'Відкрити Kanban',
             aliases: ['канбан задач', 'kanban задач', 'дошка задач', 'статуси задач']
@@ -255,7 +256,7 @@
         },
         {
             id: 'leads.sales',
-            title: 'Ліди та продажі',
+            title: 'Ліди',
             href: '/sales-funnel',
             icon: '◇',
             access: 'leads',
@@ -263,11 +264,11 @@
             breadcrumb: 'Клієнти й продажі -> Ліди',
             summary: 'Воронка продажів, статуси лідів і наступні контакти.',
             primaryAction: 'Відкрити ліди',
-            aliases: ['ліди', 'воронка', 'продажі', 'гарячі ліди', 'leads', 'sales funnel']
+            aliases: ['ліди', 'ліди та продажі', 'воронка', 'продажі', 'гарячі ліди', 'leads', 'sales funnel']
         },
         {
             id: 'chat.team',
-            title: 'Чат команди',
+            title: 'Чат',
             href: '/chat',
             icon: '💬',
             access: 'chat',
@@ -275,7 +276,7 @@
             breadcrumb: 'Чат',
             summary: 'Командні діалоги, канали і помічник у chat surface.',
             primaryAction: 'Відкрити чат',
-            aliases: ['чат', 'повідомлення', 'діалоги', 'командний чат', 'chat']
+            aliases: ['чат', 'повідомлення', 'діалоги', 'чат команди', 'командний чат', 'chat']
         },
         {
             id: 'warehouse.stock',
@@ -297,7 +298,7 @@
             access: 'all',
             group: 'system',
             breadcrumb: 'Профіль',
-            summary: 'Особистий кабінет, avatar, задачі, алерти і швидкий стан.',
+            summary: 'Особистий кабінет, avatar, задачі, сповіщення і швидкий стан.',
             primaryAction: 'Відкрити профіль',
             aliases: ['профіль', 'кабінет', 'мій профіль', 'акаунт', 'profile']
         }

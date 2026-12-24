@@ -45,7 +45,7 @@ for (const [file, url, current] of [['chat.html', '/chat?source=chat-app', '/cha
         const { document } = window;
         assert.equal(document.querySelectorAll('#sidebarNav, #sidebarOverlay, #sidebarToggle').length, 0);
         const links = [...document.querySelectorAll('#chatAppNav a')];
-        assert.deepEqual(links.map((a) => [a.textContent, a.getAttribute('href')]), [['Чати', '/chat'], ['Мої задачі', '/profile?tab=myday']]);
+        assert.deepEqual(links.map((a) => [a.textContent, a.getAttribute('href')]), [['Чати', '/chat'], ['Мій день', '/profile?tab=myday']]);
         assert.deepEqual(links.filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.getAttribute('href')), [current]);
         assert.ok(document.getElementById('logoutBtn'), 'sign out stays');
         assert.equal(window.CRM_ASSISTANT_RAIL_DISABLED, true);

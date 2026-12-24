@@ -3136,6 +3136,10 @@ function _timelineResponsiveHeaderWidth() {
 function applyTimelineResponsiveDensity() {
     if (typeof CONFIG === 'undefined' || !CONFIG.TIMELINE) return false;
     syncTimelineViewportMetrics();
+    // The park day board has two scales of its own: the whole day in the visible width, or a larger one.
+    const board = window.TimelineBoard;
+    const boardScale = board?.dayScale?.() || '';
+    if (boardScale) AppState.zoomLevel = 15;
     const level = typeof normalizeTimelineZoomLevel === 'function'
         ? normalizeTimelineZoomLevel(AppState.zoomLevel || CONFIG.TIMELINE.CELL_MINUTES)
         : (AppState.zoomLevel || CONFIG.TIMELINE.CELL_MINUTES || 30);
@@ -3162,7 +3166,13 @@ function applyTimelineResponsiveDensity() {
                                 : 92
         : _timelineResponsiveHeaderWidth();
     const nextScrollPadding = compact ? (viewportWidth <= 768 ? 6 : 8) : (viewportWidth <= 1536 ? 14 : 20);
-    const nextCellWidth = _timelineResponsiveCellWidth(level, compact, nextHeaderWidth, nextScrollPadding);
+    let nextCellWidth = _timelineResponsiveCellWidth(level, compact, nextHeaderWidth, nextScrollPadding);
+    const boardWidth = boardScale ? Number(document.getElementById('timelineScroll')?.clientWidth) || 0 : 0;
+    if (board && boardWidth > board.nameColumnWidth) {
+        const cells = _timelineRangeCellCount(_timelineActiveTimeRange(), level);
+        const wholeDay = Math.floor((boardWidth - board.nameColumnWidth - 1) / cells * 100) / 100;
+        nextCellWidth = boardScale === 'large' ? Math.max(nextCellWidth, Math.round(wholeDay * 1.6)) : wholeDay;
+    }
     const nextLineHeight = isTimelinePhoneOverview() ? 64
         : compact ? (level === 15 ? 44 : level === 30 ? 40 : 46) : (level === 15 ? 64 : level === 30 ? 72 : 80);
     const changed = CONFIG.TIMELINE.CELL_WIDTH !== nextCellWidth;

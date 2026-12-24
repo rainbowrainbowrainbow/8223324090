@@ -46,7 +46,8 @@ async function verifyPinnedTaskTabs({ origin, session }, context, engine) {
         await settings.click();
         await page.locator('[data-sidebar-business-tab-pin][aria-pressed="false"]').click();
         await page.locator('[data-sidebar-business-tab-pin][aria-pressed="true"]').waitFor();
-        await settings.click();
+        // The sidebar may rebuild this button under the pointer and swallow the click; Escape cannot be lost.
+        await page.keyboard.press('Escape');
         await page.locator('[data-sidebar-business-tab-pin]').waitFor({ state: 'hidden' });
     };
     try {

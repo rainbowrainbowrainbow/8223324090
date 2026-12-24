@@ -32,15 +32,16 @@
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
-    <link rel="stylesheet" href="css/base.css?v=0.86.41">
-    <link rel="stylesheet" href="css/layout.css?v=0.86.41">
-    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.41">
-    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.41">
-    <link rel="stylesheet" href="css/pages-customers.css?v=0.86.41">
-    <link rel="stylesheet" href="css/modals.css?v=0.86.41">
-    <link rel="stylesheet" href="css/entity-card.css?v=0.86.41">
-    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.41">
-    <link rel="stylesheet" href="css/responsive.css?v=0.86.41">
+    <link rel="stylesheet" href="css/base.css?v=0.86.42">
+    <link rel="stylesheet" href="css/layout.css?v=0.86.42">
+    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.42">
+    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.42">
+    <link rel="stylesheet" href="css/pages-customers.css?v=0.86.42">
+    <link rel="stylesheet" href="css/modals.css?v=0.86.42">
+    <link rel="stylesheet" href="css/entity-card.css?v=0.86.42">
+    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.42">
+    <link rel="stylesheet" href="css/responsive.css?v=0.86.42">
+    <link rel="stylesheet" href="css/page-standard.css?v=0.86.42">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -49,134 +50,24 @@
            CRM PAGE STYLES
            ========================================== */
 
-        /* Filter bar */
-        .crm-filters {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            margin-bottom: 16px;
-            flex-wrap: wrap;
-        }
-
-        .crm-search,
-        .crm-filters input,
-        .crm-filters select {
-            padding: 8px 12px;
-            border: 1px solid var(--gray-200);
-            border-radius: var(--radius-sm);
-            font-size: var(--font-sm);
-            font-family: inherit;
-            min-height: 44px;
-            box-sizing: border-box;
-        }
-
-        .crm-search:focus,
-        .crm-filters input:focus,
-        .crm-filters select:focus {
-            outline: none;
-            border-color: var(--primary);
-            box-shadow: 0 0 0 3px rgba(16,185,129,0.1);
-        }
-
-        .crm-search {
-            flex: 1;
-            min-width: 200px;
-        }
-
-        .crm-filter-select {
-            min-width: 140px;
-        }
-
-        .crm-filter-date {
-            width: 140px;
-        }
-
-        .crm-toolbar {
-            display: flex;
-            gap: 6px;
-            flex-wrap: wrap;
-        }
-
-        .crm-toolbar .btn-page-secondary {
-            font-size: 12px;
-            padding: 6px 14px;
-            min-height: 36px;
-            white-space: nowrap;
-            border-radius: var(--radius-sm);
-        }
-
-        /* Tab bar */
-        .crm-tabs {
-            display: flex;
-            gap: 2px;
-            margin-bottom: 16px;
-            background: var(--gray-100);
-            border-radius: var(--radius);
-            padding: 3px;
-        }
-
-        .crm-tab {
-            flex: 1;
-            padding: 10px 16px;
-            border: none;
-            background: transparent;
-            font-family: inherit;
-            font-size: 13px;
-            font-weight: 700;
-            color: var(--gray-500);
-            cursor: pointer;
-            border-radius: var(--radius-sm);
-            transition: all 0.15s;
-            text-align: center;
-            min-height: 44px;
-        }
-
-        .crm-tab:hover {
-            color: var(--gray-700);
-        }
-
-        .crm-tab.active {
-            background: var(--white);
-            color: var(--gray-800);
-            box-shadow: var(--shadow-xs);
-        }
-
-        /* Customer table */
+        /* Customer tables: layout only, the look comes from css/page-standard.css */
         .crm-table-wrap {
             overflow-x: auto;
             -webkit-overflow-scrolling: touch;
-            border-radius: var(--radius);
-            box-shadow: var(--shadow-sm);
-            border: 1px solid var(--gray-100);
         }
 
         .crm-table {
             width: 100%;
             border-collapse: collapse;
             min-width: 800px;
-            background: var(--white);
         }
 
         .crm-table thead th {
             position: sticky;
             top: 0;
             z-index: 10;
-            background: var(--gray-50);
-            padding: 10px 12px;
-            font-size: 11px;
-            font-weight: 800;
-            color: var(--gray-500);
-            text-align: left;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-            border-bottom: 2px solid var(--gray-200);
-            white-space: nowrap;
             cursor: pointer;
             user-select: none;
-        }
-
-        .crm-table thead th:hover {
-            color: var(--gray-700);
         }
 
         .crm-table tbody tr {
@@ -184,20 +75,8 @@
             cursor: pointer;
         }
 
-        .crm-table tbody tr:hover {
-            background: rgba(16,185,129,0.03);
-        }
-
-        .crm-table td {
-            padding: 10px 12px;
-            border-bottom: 1px solid var(--gray-100);
-            font-size: 13px;
-            color: var(--gray-700);
-        }
-
         .crm-table .customer-name {
             font-weight: 700;
-            color: var(--gray-800);
         }
 
         .crm-table .customer-child {
@@ -362,38 +241,6 @@
         }
 
         /* Dark mode */
-        [data-theme="dark"] .crm-tabs { background: var(--gray-800); }
-        [data-theme="dark"] .crm-tab { color: var(--gray-400); }
-        [data-theme="dark"] .crm-tab.active {
-            background: var(--gray-700);
-            color: var(--gray-200);
-        }
-        [data-theme="dark"] .crm-table {
-            background: var(--gray-800);
-        }
-        [data-theme="dark"] .crm-table thead th {
-            background: var(--gray-700);
-            color: var(--gray-400);
-            border-bottom-color: var(--gray-600);
-        }
-        [data-theme="dark"] .crm-table td {
-            border-bottom-color: var(--gray-700);
-            color: var(--gray-300);
-        }
-        [data-theme="dark"] .crm-table .customer-name { color: var(--gray-200); }
-        [data-theme="dark"] .crm-table tbody tr:hover {
-            background: rgba(16,185,129,0.05);
-        }
-        [data-theme="dark"] .crm-table-wrap {
-            border-color: var(--gray-700);
-        }
-        [data-theme="dark"] .crm-search,
-        [data-theme="dark"] .crm-filters input,
-        [data-theme="dark"] .crm-filters select {
-            background: var(--gray-800);
-            border-color: var(--gray-700);
-            color: var(--gray-200);
-        }
         [data-theme="dark"] .crm-pagination button {
             background: var(--gray-800);
             border-color: var(--gray-700);
@@ -765,12 +612,12 @@
             color: #F8FAFC;
         }
 
-        body.dark-mode .crm-tabs,
-        html[data-theme="dark"] .crm-tabs,
         body.dark-mode .crm-table-wrap,
-        html[data-theme="dark"] .crm-table-wrap,
-        body.dark-mode .crm-table,
-        html[data-theme="dark"] .crm-table,
+        html[data-theme="dark"] .crm-table-wrap {
+            background: var(--std-card);
+            border-color: var(--std-line);
+        }
+
         body.dark-mode .nps-score-card,
         html[data-theme="dark"] .nps-score-card,
         body.dark-mode .bulk-form,
@@ -795,8 +642,6 @@
             color: #F8FAFC !important;
         }
 
-        body.dark-mode .crm-table td,
-        html[data-theme="dark"] .crm-table td,
         body.dark-mode .comm-text,
         html[data-theme="dark"] .comm-text,
         body.dark-mode .bulk-preview,
@@ -821,36 +666,6 @@
             color: #94A3B8 !important;
         }
 
-        body.dark-mode .crm-tabs,
-        html[data-theme="dark"] .crm-tabs {
-            background: rgba(30, 41, 59, 0.76) !important;
-            border: 1px solid rgba(148, 163, 184, 0.14);
-        }
-
-        body.dark-mode .crm-tab,
-        html[data-theme="dark"] .crm-tab {
-            color: #CBD5E1;
-        }
-
-        body.dark-mode .crm-tab:hover,
-        html[data-theme="dark"] .crm-tab:hover {
-            color: #F8FAFC;
-            background: rgba(255, 255, 255, 0.05);
-        }
-
-        body.dark-mode .crm-tab.active,
-        html[data-theme="dark"] .crm-tab.active {
-            background: rgba(16, 185, 129, 0.16) !important;
-            color: #A7F3D0 !important;
-            box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.24), 0 10px 24px rgba(2, 6, 23, 0.18);
-        }
-
-        body.dark-mode .crm-search,
-        html[data-theme="dark"] .crm-search,
-        body.dark-mode .crm-filters input,
-        body.dark-mode .crm-filters select,
-        html[data-theme="dark"] .crm-filters input,
-        html[data-theme="dark"] .crm-filters select,
         body.dark-mode .bulk-form select,
         body.dark-mode .bulk-form input,
         body.dark-mode .bulk-form textarea,
@@ -863,10 +678,6 @@
             color-scheme: dark;
         }
 
-        body.dark-mode .crm-search::placeholder,
-        html[data-theme="dark"] .crm-search::placeholder,
-        body.dark-mode .crm-filters input::placeholder,
-        html[data-theme="dark"] .crm-filters input::placeholder,
         body.dark-mode .bulk-form input::placeholder,
         body.dark-mode .bulk-form textarea::placeholder,
         html[data-theme="dark"] .bulk-form input::placeholder,
@@ -874,38 +685,11 @@
             color: #94A3B8;
         }
 
-        body.dark-mode .crm-table thead th,
-        html[data-theme="dark"] .crm-table thead th {
-            background: rgba(30, 41, 59, 0.98) !important;
-            border-bottom-color: rgba(148, 163, 184, 0.18) !important;
-            color: #A7B2C3 !important;
-        }
-
-        body.dark-mode .crm-table td,
-        html[data-theme="dark"] .crm-table td,
         body.dark-mode .detail-booking-row,
         html[data-theme="dark"] .detail-booking-row,
         body.dark-mode .comm-entry,
         html[data-theme="dark"] .comm-entry {
             border-bottom-color: rgba(148, 163, 184, 0.14) !important;
-        }
-
-        body.dark-mode .crm-table tbody tr:hover,
-        html[data-theme="dark"] .crm-table tbody tr:hover {
-            background: rgba(16, 185, 129, 0.08) !important;
-        }
-
-        body.dark-mode .crm-table td[colspan],
-        html[data-theme="dark"] .crm-table td[colspan] {
-            background: rgba(15, 23, 42, 0.88) !important;
-        }
-
-        body.dark-mode .explain-empty,
-        html[data-theme="dark"] .explain-empty {
-            background: linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(59, 130, 246, 0.08)) !important;
-            border: 1px solid rgba(52, 211, 153, 0.18) !important;
-            border-radius: 18px;
-            color: #CBD5E1;
         }
 
         body.dark-mode .explain-empty-title,
@@ -937,19 +721,6 @@
 
         /* Responsive */
         @media (max-width: 768px) {
-            .crm-filters {
-                flex-direction: column;
-                align-items: stretch;
-            }
-            .crm-filters:not(.is-open) {
-                display: none;
-            }
-            .crm-search { min-width: 0; }
-            .crm-filter-date { width: 100%; }
-            .crm-filter-select { min-width: 0; }
-            .crm-toolbar {
-                justify-content: center;
-            }
             .detail-grid {
                 grid-template-columns: 1fr;
             }
@@ -959,9 +730,6 @@
             .duplicate-pair {
                 flex-direction: column;
                 align-items: stretch;
-            }
-            .crm-tabs {
-                flex-wrap: wrap;
             }
         }
     </style>
@@ -1005,14 +773,14 @@
             </div>
         </header>
 
-        <main id="main-content" class="page-container">
-            <div class="page-header">
+        <main id="main-content" class="page-container page-std">
+            <div class="page-header std-head">
                 <div class="customer-title-row">
-                    <h2>База клієнтів</h2>
-                    <span id="customerTotalCount" class="customer-total-count" hidden></span>
+                    <h2 class="std-title">Клієнти</h2>
+                    <span id="customerTotalCount" class="customer-total-count std-sub" hidden></span>
                 </div>
-                <div class="customer-toolbar-actions">
-                    <button type="button" id="addCustomerBtn" class="btn-page-primary" style="display:none">+ Новий клієнт</button>
+                <div class="customer-toolbar-actions std-actions">
+                    <button type="button" id="addCustomerBtn" class="btn-page-primary" style="display:none">+ <span class="std-hide-phone">Новий </span>клієнт</button>
                     <div class="customer-actions-menu" id="customerActionsMenu" style="display:none">
                         <button type="button" id="customerActionsMenuBtn" class="btn-page-secondary customer-actions-menu-toggle" aria-haspopup="true" aria-expanded="false" aria-controls="customerActionsMenuList">Дії</button>
                         <div id="customerActionsMenuList" class="customer-actions-menu-list" role="menu" aria-label="Дії з клієнтами">
@@ -1026,23 +794,20 @@
             </div>
 
             <!-- Tabs -->
-            <nav class="crm-tabs customer-section-nav" aria-label="Розділ клієнтів">
-                <a class="crm-tab active" data-tab="list" href="/customers?tab=list" aria-controls="tabList" aria-current="page">Клієнти</a>
-                <div class="customer-nav-group" role="group" aria-label="Аналітика">
-                    <span class="customer-nav-group-label">Аналітика</span>
-                    <div class="customer-nav-group-links">
-                        <a class="crm-tab" data-tab="repeat" href="/customers?tab=repeat" aria-controls="tabRepeat">Повторні продажі</a>
-                        <a class="crm-tab" data-tab="nps" href="/customers?tab=nps" aria-controls="tabNps">Відгуки</a>
-                    </div>
+            <nav class="crm-tabs customer-section-nav std-tabs" aria-label="Розділ клієнтів">
+                <a class="crm-tab std-tab active" data-tab="list" href="/customers?tab=list" aria-controls="tabList" aria-current="page">Клієнти</a>
+                <i class="std-tabs-sep" aria-hidden="true"></i>
+                <div class="std-tabs-group" role="group" aria-label="Аналітика">
+                    <a class="crm-tab std-tab" data-tab="repeat" href="/customers?tab=repeat" aria-controls="tabRepeat">Повторні продажі</a>
+                    <a class="crm-tab std-tab" data-tab="nps" href="/customers?tab=nps" aria-controls="tabNps">Відгуки</a>
                 </div>
-                <div class="customer-nav-group" role="group" aria-label="Якість даних">
-                    <span class="customer-nav-group-label">Якість даних</span>
-                    <div class="customer-nav-group-links">
-                        <a class="crm-tab" data-tab="children-review" href="/customers?tab=children-review" aria-controls="tabChildrenReview">Уточнення даних дітей</a>
-                        <a class="crm-tab" data-tab="duplicates" href="/customers?tab=duplicates" aria-controls="tabDuplicates">Можливі дублікати</a>
-                    </div>
+                <i class="std-tabs-sep" aria-hidden="true"></i>
+                <div class="std-tabs-group" role="group" aria-label="Якість даних">
+                    <a class="crm-tab std-tab" data-tab="children-review" href="/customers?tab=children-review" aria-controls="tabChildrenReview">Уточнення даних дітей</a>
+                    <a class="crm-tab std-tab" data-tab="duplicates" href="/customers?tab=duplicates" aria-controls="tabDuplicates">Можливі дублікати</a>
                 </div>
-                <a class="crm-tab" data-tab="bulk" href="/customers?tab=bulk" aria-controls="tabBulk">Привітання іменинників</a>
+                <i class="std-tabs-sep" aria-hidden="true"></i>
+                <a class="crm-tab std-tab" data-tab="bulk" href="/customers?tab=bulk" aria-controls="tabBulk">Привітання іменинників</a>
             </nav>
             <div id="customerToolIntro" class="customer-tool-intro" hidden>
                 <h2 id="customerToolTitle"></h2>
@@ -1053,85 +818,85 @@
             <!-- List tab -->
             <div id="tabList">
                 <!-- Filters -->
-                <div class="customer-list-toolbar">
-                    <div class="customer-search-field" data-clarity-mask="true">
+                <div class="customer-list-toolbar std-tools">
+                    <div class="customer-search-field std-search" data-clarity-mask="true">
                         <label for="customerSearchInput">Пошук клієнта</label>
-                        <input type="search" id="customerSearchInput" class="crm-search" placeholder="Імʼя, телефон, Instagram або імʼя дитини" autocomplete="off">
+                        <input type="search" id="customerSearchInput" class="crm-search" placeholder="🔍 Імʼя, телефон, Instagram, дитина" autocomplete="off">
                     </div>
-                    <button type="button" id="customerFilterToggle" class="btn-page-secondary customer-filter-toggle" aria-expanded="false" aria-controls="customerFiltersPanel">
-                        Фільтри <span id="customerFilterCount" class="customer-filter-count" hidden>0</span>
-                    </button>
-                </div>
-                <div id="customerFilterChips" class="customer-filter-chips"></div>
-                <div class="crm-filters customer-filters-panel" id="customerFiltersPanel">
-                    <div class="customer-filter-field">
-                        <label for="birthdayMonthFilter">Іменинники</label>
-                        <select id="birthdayMonthFilter" class="crm-filter-select">
-                            <option value="">Усі</option>
-                        </select>
-                    </div>
-                    <div class="customer-filter-field">
-                        <label for="tagFilter">Тег</label>
-                        <select id="tagFilter" class="crm-filter-select">
-                            <option value="">Усі теги</option>
-                        </select>
-                    </div>
-                    <div class="customer-filter-field">
-                        <label for="sourceFilter">Джерело</label>
-                        <select id="sourceFilter" class="crm-filter-select">
-                            <option value="">Усі джерела</option>
-                            <option value="unknown">Не вказано</option>
-                            <option value="instagram">Instagram</option>
-                            <option value="google">Google</option>
-                            <option value="recommendation">За рекомендацією</option>
-                            <option value="repeat">Повторне звернення</option>
-                            <option value="maysternya_site">Сайт Майстерні</option>
-                            <option value="maysternya_bot">Бот Майстерні</option>
-                            <option value="telegram">Telegram</option>
-                            <option value="facebook">Facebook</option>
-                            <option value="viber">Viber</option>
-                            <option value="tiktok">TikTok</option>
-                            <option value="turbo">Turbo</option>
-                            <option value="bnderoga">Бендерога</option>
-                            <option value="manual">Ручне внесення</option>
-                            <option value="other">Інше</option>
-                        </select>
-                    </div>
-                    <div class="customer-filter-field">
-                        <label for="sortFilter">Сортування</label>
-                        <select id="sortFilter" class="crm-filter-select">
-                            <option value="updated_at">За оновленням</option>
-                            <option value="name">За іменем</option>
-                            <option value="total_bookings">За кількістю бронювань</option>
-                            <option value="total_spent">За вартістю бронювань</option>
-                            <option value="last_visit">За останнім святом</option>
-                            <option value="next_booking">За найближчим святом</option>
-                            <option value="created_at">За створенням</option>
-                        </select>
-                    </div>
-                    <div class="customer-filter-field">
-                        <label for="dateFromFilter">Останнє свято від</label>
-                        <input type="date" id="dateFromFilter" aria-describedby="customerRangeError" class="crm-filter-date">
-                    </div>
-                    <div class="customer-filter-field">
-                        <label for="dateToFilter">Останнє свято до</label>
-                        <input type="date" id="dateToFilter" class="crm-filter-date" aria-describedby="customerRangeError">
+                    <div class="crm-filters customer-filters-panel std-filters" id="customerFiltersPanel">
+                        <div class="customer-filter-field std-filter">
+                            <label for="birthdayMonthFilter">Іменинники</label>
+                            <select id="birthdayMonthFilter" class="crm-filter-select">
+                                <option value="">Усі</option>
+                            </select>
+                        </div>
+                        <div class="customer-filter-field std-filter std-filter--bare">
+                            <label for="sourceFilter">Джерело</label>
+                            <select id="sourceFilter" class="crm-filter-select">
+                                <option value="">Усі джерела</option>
+                                <option value="unknown">Не вказано</option>
+                                <option value="instagram">Instagram</option>
+                                <option value="google">Google</option>
+                                <option value="recommendation">За рекомендацією</option>
+                                <option value="repeat">Повторне звернення</option>
+                                <option value="maysternya_site">Сайт Майстерні</option>
+                                <option value="maysternya_bot">Бот Майстерні</option>
+                                <option value="telegram">Telegram</option>
+                                <option value="facebook">Facebook</option>
+                                <option value="viber">Viber</option>
+                                <option value="tiktok">TikTok</option>
+                                <option value="turbo">Turbo</option>
+                                <option value="bnderoga">Бендерога</option>
+                                <option value="manual">Ручне внесення</option>
+                                <option value="other">Інше</option>
+                            </select>
+                        </div>
+                        <div class="customer-filter-field std-filter std-filter--bare">
+                            <label for="tagFilter">Тег</label>
+                            <select id="tagFilter" class="crm-filter-select">
+                                <option value="">Усі теги</option>
+                            </select>
+                        </div>
+                        <div class="customer-filter-field std-filter std-filter--extra">
+                            <label for="sortFilter">Сортування</label>
+                            <select id="sortFilter" class="crm-filter-select">
+                                <option value="updated_at">За оновленням</option>
+                                <option value="name">За іменем</option>
+                                <option value="total_bookings">За кількістю бронювань</option>
+                                <option value="total_spent">За вартістю бронювань</option>
+                                <option value="last_visit">За останнім святом</option>
+                                <option value="next_booking">За найближчим святом</option>
+                                <option value="created_at">За створенням</option>
+                            </select>
+                        </div>
+                        <div class="customer-filter-field std-filter std-filter--extra">
+                            <label for="dateFromFilter">Останнє свято від</label>
+                            <input type="date" id="dateFromFilter" aria-describedby="customerRangeError" class="crm-filter-date">
+                        </div>
+                        <div class="customer-filter-field std-filter std-filter--extra">
+                            <label for="dateToFilter">Останнє свято до</label>
+                            <input type="date" id="dateToFilter" class="crm-filter-date" aria-describedby="customerRangeError">
                             <div id="customerRangeError" class="customer-field-error" role="alert" hidden></div>
+                        </div>
+                        <div class="customer-filter-field std-filter std-filter--extra">
+                            <label for="archiveFilter">Показати</label>
+                            <select id="archiveFilter" class="crm-filter-select">
+                                <option value="">Активні клієнти</option>
+                                <option value="only">Архів</option>
+                            </select>
+                        </div>
                     </div>
-                    <div class="customer-filter-field">
-                        <label for="archiveFilter">Показати</label>
-                        <select id="archiveFilter" class="crm-filter-select">
-                            <option value="">Активні клієнти</option>
-                            <option value="only">Архів</option>
-                        </select>
-                    </div>
+                    <button type="button" id="customerFilterToggle" class="btn-page-secondary customer-filter-toggle std-more" aria-expanded="false" aria-controls="customerFiltersPanel">
+                        <span class="std-hide-phone">Ще фільтри (4)</span><span class="std-only-phone">Фільтри (7)</span> <span id="customerFilterCount" class="customer-filter-count" hidden>0</span>
+                    </button>
+                    <div id="customerFilterChips" class="customer-filter-chips"></div>
                 </div>
 
                 <p id="customerBirthdaySegmentSummary" class="bulk-preview-note" role="status" aria-live="polite" hidden></p>
 
                 <!-- Table -->
-                <div class="crm-table-wrap customer-list-table-wrap" data-clarity-mask="true">
-                    <table class="crm-table customer-list-table">
+                <div class="crm-table-wrap customer-list-table-wrap std-card" data-clarity-mask="true">
+                    <table class="crm-table customer-list-table std-table">
                         <thead>
                             <tr>
                                 <th class="customer-list-col customer-list-col--identity">Клієнт</th>
@@ -1271,19 +1036,19 @@
         <span id="notificationText"></span>
     </div>
 
-    <script src="js/config.js?v=0.86.41"></script>
-    <script src="js/notification.js?v=0.86.41"></script>
-    <script src="js/api.js?v=0.86.41"></script>
-    <script src="js/auth.js?v=0.86.41"></script>
-    <script src="js/push-client.js?v=0.86.41" defer></script>
-    <script src="js/ui.js?v=0.86.41"></script>
-    <script src="js/components/sidebar.js?v=0.86.41"></script>
+    <script src="js/config.js?v=0.86.42"></script>
+    <script src="js/notification.js?v=0.86.42"></script>
+    <script src="js/api.js?v=0.86.42"></script>
+    <script src="js/auth.js?v=0.86.42"></script>
+    <script src="js/push-client.js?v=0.86.42" defer></script>
+    <script src="js/ui.js?v=0.86.42"></script>
+    <script src="js/components/sidebar.js?v=0.86.42"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
-    <script src="js/crm-create-handoff.js?v=0.86.41"></script>
-    <script src="js/phone-normalize.js?v=0.86.41"></script>
-    <script src="js/customer-channel-validation.js?v=0.86.41"></script>
-    <script src="js/lead-dictionary.js?v=0.86.41"></script>
-    <script src="js/customers-page.js?v=0.86.41"></script>
-<script src="js/alerts.js?v=0.86.41"></script>
+    <script src="js/crm-create-handoff.js?v=0.86.42"></script>
+    <script src="js/phone-normalize.js?v=0.86.42"></script>
+    <script src="js/customer-channel-validation.js?v=0.86.42"></script>
+    <script src="js/lead-dictionary.js?v=0.86.42"></script>
+    <script src="js/customers-page.js?v=0.86.42"></script>
+<script src="js/alerts.js?v=0.86.42"></script>
 </body>
 </html>

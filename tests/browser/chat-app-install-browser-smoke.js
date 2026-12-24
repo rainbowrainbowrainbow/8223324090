@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
+const { TABS, tabsForRole } = require('../../js/chat-app-mode');
 const { buildCapabilitySnapshot } = require('../../services/accountAccessPolicy');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -79,7 +80,9 @@ function createStaticServer() {
     const server = http.createServer((req, res) => {
         const url = new URL(req.url || '/', 'http://fixture');
         let relative = decodeURIComponent(url.pathname).replace(/^\/+/, '') || 'index.html';
-        if (['chat', 'install', 'profile', 'tasks', 'chat-settings'].includes(relative)) relative += '.html';
+        if (relative === 'sales-funnel') relative = 'leads';
+        if (relative === 'art') relative = 'art-director';
+        if (!path.extname(relative)) relative += '.html';
         const file = path.resolve(ROOT, relative);
         if (!file.startsWith(`${ROOT}${path.sep}`) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
             res.writeHead(404);
@@ -99,7 +102,7 @@ const json = (route, payload, status = 200) => route.fulfill({
     status, contentType: 'application/json; charset=utf-8', body: JSON.stringify(payload)
 });
 
-async function openContext(browser, baseUrl, { loggedIn = true, standalone = false, iosStandalone = false, ...options }) {
+async function openContext(browser, baseUrl, { user = USER, permissions = PERMISSIONS, businessProfile = BUSINESS_PROFILE, loggedIn = true, standalone = false, iosStandalone = false, ...options }) {
     const context = await browser.newContext({ serviceWorkers: 'block', locale: 'uk-UA', ...options });
     const state = { api: [], errors: [], loggedIn };
     await context.addInitScript(({ user, permissions, loggedIn: withUser, standalone: alone, iosStandalone: iosAlone }) => {
@@ -114,7 +117,7 @@ async function openContext(browser, baseUrl, { loggedIn = true, standalone = fal
             window.matchMedia = (query) => (query === '(display-mode: standalone)' ? { ...original('all'), matches: true } : original(query));
         }
         if (iosAlone) Object.defineProperty(navigator, 'standalone', { value: true });
-    }, { user: USER, permissions: PERMISSIONS, loggedIn, standalone, iosStandalone });
+    }, { user, permissions, loggedIn, standalone, iosStandalone });
     await context.route('**/*', async (route) => {
         const url = new URL(route.request().url());
         if (url.origin !== baseUrl) return route.abort('blockedbyclient');
@@ -122,12 +125,12 @@ async function openContext(browser, baseUrl, { loggedIn = true, standalone = fal
         state.api.push(url.pathname);
         if (url.pathname === '/api/auth/login') {
             state.loggedIn = true;
-            return json(route, { user: USER, token: 'chat-app-fixture', accessToken: 'chat-app-fixture', refreshToken: 'chat-app-refresh' });
+            return json(route, { user, token: 'chat-app-fixture', accessToken: 'chat-app-fixture', refreshToken: 'chat-app-refresh' });
         }
         if (!state.loggedIn) return json(route, { error: 'Access token required' }, 401);
-        if (url.pathname === '/api/auth/verify') return json(route, { user: USER });
-        if (url.pathname === '/api/auth/permissions') return json(route, PERMISSIONS);
-        if (url.pathname === '/api/business/profile') return json(route, { businessProfile: BUSINESS_PROFILE });
+        if (url.pathname === '/api/auth/verify') return json(route, { user });
+        if (url.pathname === '/api/auth/permissions') return json(route, permissions);
+        if (url.pathname === '/api/business/profile') return json(route, { businessProfile });
         if (url.pathname === '/api/business/live-counters') {
             return json(route, { counters: { total: { alerts: { active: 0 }, leads: { hot: 0, new: 0 } }, byBusiness: {} } });
         }
@@ -199,11 +202,14 @@ async function checkInstallPage(browser, baseUrl) {
     }
 }
 
-/** The chat app has two sections in its bar and no CRM menu at all. */
+/** The chat app has the person's tabs in its bar and no CRM menu at all. */
+/** Addresses behind the tabs of a fixture person. */
+const roleLinks = (role = USER.role) => tabsForRole(role).map((key) => TABS[key][1]);
+
 async function chatAppLinks(page) {
-    await page.waitForSelector('#chatAppNav a');
+    await page.waitForSelector('#chatAppTabs a');
     assert.equal(await page.locator('#sidebarNav, #sidebarToggle, #sidebarOverlay').count(), 0, 'no CRM menu in the chat app');
-    return page.$$eval('#chatAppNav a', (els) => els.filter((el) => el.getClientRects().length).map((el) => el.getAttribute('href')));
+    return page.$$eval('#chatAppTabs a', (els) => els.filter((el) => el.getClientRects().length).map((el) => el.getAttribute('href')));
 }
 
 /** Links a person can see in the opened side menu of the full CRM. */
@@ -229,11 +235,11 @@ async function checkMenus(browser, baseUrl) {
         await page.waitForSelector('#chatInput:not([disabled])');
         const links = await (short ? chatAppLinks : openMenuLinks)(page);
         await shot(page, `menu-${name}`);
-        if (short) assert.deepEqual(links, ['/chat', '/profile?tab=myday'], `${name}: only chat and tasks`);
+        if (short) assert.deepEqual(links, roleLinks(), `${name}: the tabs of the role`);
         else assert.ok(links.length > 5 && links.some((href) => !/^\/(chat|profile)/.test(href)), `${name}: full menu (${links})`);
         if (short) {
             await page.goto(`${baseUrl}/profile?tab=myday`, { waitUntil: 'domcontentloaded' });
-            assert.deepEqual(await chatAppLinks(page), ['/chat', '/profile?tab=myday'], `${name}: the marker survives the move to tasks`);
+            assert.deepEqual(await chatAppLinks(page), roleLinks(), `${name}: the marker survives the move to tasks`);
             await shot(page, `menu-${name}-tasks`);
         }
         await context.close();
@@ -265,7 +271,7 @@ async function checkLoggedOutLaunch(browser, baseUrl) {
     await page.waitForURL(url => url.pathname === '/chat' && url.searchParams.get('source') === 'chat-app');
     await page.waitForSelector('#chatInput:not([disabled])');
     await shot(page, 'chat-app-after-login');
-    assert.deepEqual(await chatAppLinks(page), ['/chat', '/profile?tab=myday'], 'the short menu survives the login');
+    assert.deepEqual(await chatAppLinks(page), roleLinks(), 'the short menu survives the login');
     await context.close();
 }
 
@@ -285,7 +291,7 @@ async function main() {
     }
 }
 
-module.exports = { PHONE, UA, USER, createStaticServer, openContext, requirePlaywright, shot };
+module.exports = { BUSINESS_PROFILE, PHONE, UA, USER, createStaticServer, openContext, requirePlaywright, roleLinks, shot };
 
 if (require.main === module) main().catch((error) => {
     console.error(error);

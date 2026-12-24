@@ -210,3 +210,22 @@ test('editing a group keeps an old member that is not on the loaded page, and it
         { category: 'direct_cost', isComplete: true, expectedRevision: 3, reason: 'Звірено чеки' }
     ]);
 });
+
+test('a business change clears the previous plans and ignores their late answer', async t => {
+    let release = null;
+    const f = fixture(t, {
+        'GET /plans': () => release === null
+            ? { plans: [plan(1)], hasMore: false }
+            : new Promise(resolve => { release = () => resolve({ plans: [plan(1)], hasMore: false }); })
+    });
+    await f.window.CostingWorkspace.load(); await f.settle();
+    assert.match(f.el('costPlanList').textContent, /План 1/);
+    release = false;
+    const late = f.window.CostingWorkspace.load(); await f.settle();
+    f.window.CostingWorkspace.reset(); await f.settle();
+    assert.doesNotMatch(f.el('costPlanList').textContent, /План 1/);
+    assert.equal(f.el('costActualPlan').value, '');
+    release(); await late; await f.settle();
+    assert.doesNotMatch(f.el('costPlanList').textContent, /План 1/);
+    assert.equal(f.el('costActualPlan').value, '');
+});

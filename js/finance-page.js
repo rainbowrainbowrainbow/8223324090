@@ -1895,7 +1895,7 @@ function renderSalaryStaffList() {
                     <span class="salary-staff-name">${escapeHtml(row.name)}</span>
                     <span class="salary-staff-meta">${escapeHtml(DEPT_LABELS[row.department] || row.department || '—')} · ${escapeHtml(row.position || row.roleType || '—')}</span>
                     <span style="display:block;margin-top:6px">${salarySchemePill(row.schemeType)}</span>
-                    <span class="salary-staff-meta">Виплачено: ${formatPayrollFactAmount(paid)} · Залишок: ${formatPayrollFactAmount(balance)}</span>
+                    <span class="salary-staff-meta">Виплачено: ${formatPayrollFactAmount(paid)} · До виплати: ${formatPayrollFactAmount(balance)}</span>
                 </span>
                 <span class="salary-staff-amount">${formatMoney(row.netAmount || row.estimatedSalary || 0)}</span>
             </button>
@@ -1934,12 +1934,11 @@ function renderSalaryOverview(panel) {
         <div class="salary-summary-grid">
             <div class="salary-summary-card"><b>${formatMoney(totals.net || data.totalSalary || 0)}</b><span>Нараховано</span></div>
             <div class="salary-summary-card"><b>${formatPayrollFactAmount(totals.paid)}</b><span>Виплачено</span></div>
-            <div class="salary-summary-card"><b>${formatPayrollFactAmount(totals.balance ?? totals.outstanding)}</b><span>Залишок</span></div>
+            <div class="salary-summary-card"><b>${formatPayrollFactAmount(totals.balance ?? totals.outstanding)}</b><span>До виплати</span></div>
             <div class="salary-summary-card"><b>${formatMoney(totals.base || 0)}</b><span>База</span></div>
             <div class="salary-summary-card"><b>${formatMoney(totals.additional || 0)}</b><span>Одночасна доплата</span></div>
             <div class="salary-summary-card"><b>${formatMoney(totals.bonuses || 0)}</b><span>Бонуси / %</span></div>
             <div class="salary-summary-card"><b>${formatMoney((totals.deductions || 0) + (totals.advances || 0))}</b><span>Утримано</span></div>
-            <div class="salary-summary-card"><b>${formatMoney(totals.net || data.totalSalary || 0)}</b><span>До виплати</span></div>
         </div>
         <div class="salary-blocks">
             <div class="salary-block">
@@ -1964,7 +1963,7 @@ function renderSalaryOverview(panel) {
                     <h4>Факт виплати</h4>
                     <div class="salary-form-grid" style="margin-bottom:0">
                         <div><span class="salary-muted">Виплачено</span><br><b>${formatPayrollFactAmount(payrollRowPaidAmount(selected))}</b></div>
-                        <div><span class="salary-muted">Залишок</span><br><b>${formatPayrollFactAmount(payrollRowBalanceAmount(selected))}</b></div>
+                        <div><span class="salary-muted">До виплати</span><br><b>${formatPayrollFactAmount(payrollRowBalanceAmount(selected))}</b></div>
                     </div>
                     ${renderFinancePayrollInstallments(selected)}
                 </div>
@@ -2618,10 +2617,10 @@ function renderSalaryReportTable(data) {
                         <th>Бонуси / %</th>
                         <th>Утримання</th>
                         <th>ЗРС</th>
-                        <th>До виплати</th>
+                        <th>Нараховано</th>
                         <th>Статус</th>
                         <th>Виплачено</th>
-                        <th>Залишок</th>
+                        <th>До виплати</th>
                         <th>Нарахування і виплати</th>
                     </tr>
                 </thead>
@@ -2659,7 +2658,6 @@ function renderSalaryReportTable(data) {
                         <td></td>
                         <td class="salary-plus">${formatPayrollFactAmount(totals.paid)}</td>
                         <td class="salary-minus">${formatPayrollFactAmount(totals.balance ?? totals.outstanding)}</td>
-                        <td></td>
                         <td></td>
                     </tr>
                 </tfoot>

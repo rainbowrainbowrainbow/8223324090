@@ -142,3 +142,21 @@ test('the debt list and the payment form speak about the same debt', async () =>
         assert.equal(Number(body.debts[0].debtAmount), 900);
     });
 });
+
+test('a budget plan is whole hryvnias and an account keeps a real name', async () => {
+    await withFinance(sql => /UPDATE finance_accounts/.test(sql) ? [{ id: 1, name: 'Каса' }] : [], async (request, queries) => {
+        for (const plannedAmount of [100.5, 2147483648]) {
+            const result = await request('PUT', '/budget', { year: 2026, month: 12, categoryId: 1, plannedAmount });
+            assert.equal(result.status, 400);
+            assert.match(result.body.error, /цілих гривнях/);
+        }
+        assert.equal(wrote(queries, 'budget_plans').length, 0);
+        for (const name of ['', '   ', null]) {
+            const result = await request('PATCH', '/accounts/1', { name });
+            assert.equal(result.status, 400);
+            assert.match(result.body.error, /назву рахунку/);
+        }
+        assert.equal(wrote(queries, 'finance_accounts').length, 0);
+        assert.equal((await request('PATCH', '/accounts/1', { name: ' Каса ' })).status, 200);
+    });
+});

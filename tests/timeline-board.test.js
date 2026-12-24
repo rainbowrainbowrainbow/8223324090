@@ -208,8 +208,8 @@ test('category names come from the shared list and an unknown category looks lik
         w.apiFetchWithAuthRetry = async url => { requested.push(url); return answer; };
         w.eval(read('js/category-look.js'));
         assert.equal(w.CategoryLook.icon('robots'), w.CategoryLook.icon('custom'));
-        assert.equal(w.CategoryLook.className('robots'), 'category-look--custom');
-        assert.equal(w.CategoryLook.className('constructor'), 'category-look--custom');
+        assert.equal(w.CategoryLook.className('robots'), 'category-look--gray');
+        assert.equal(w.CategoryLook.className('constructor'), 'category-look--gray');
         assert.equal(await w.CategoryLook.load(), false, 'a refused request keeps the built-in names');
         assert.equal(w.CategoryLook.list().find(item => item.key === 'pinata').name, 'Піньяти');
 
@@ -223,8 +223,47 @@ test('category names come from the shared list and an unknown category looks lik
         await w.CategoryLook.load();
         assert.equal(requested.length, 2, 'one request for each business');
         const look = read('css/category-look.css');
-        for (const item of ['quest', 'animation', 'show', 'photo', 'masterclass', 'pinata', 'custom', 'greeting']) {
-            assert.ok(look.includes(`.category-look--${item}`), `no colour for ${item}`);
+        assert.equal(w.CategoryLook.colors.length, 11);
+        for (const { key } of w.CategoryLook.colors) {
+            assert.ok(look.includes(`.category-look--${key} `), `no colour class for ${key}`);
+            assert.equal(look.split(`--category-${key}: #`).length - 1, 2, `${key} needs a shade in each theme`);
         }
+    } finally { dom.window.close(); }
+});
+
+test('a chosen icon and colour repaint what is on screen; an unknown value keeps the default', async () => {
+    const dom = new JSDOM('<body></body>', { url: 'https://timeline.test/', runScripts: 'outside-only' });
+    try {
+        const w = dom.window;
+        w.getAuthHeaders = () => ({});
+        w.apiFetchWithAuthRetry = async () => ({ ok: true, json: async () => ({ categories: [
+            { key: 'show', name: 'Шоу', isActive: true, icon: 'rocket', color: 'red' },
+            { key: 'photo', name: 'Фото', isActive: false, icon: null, color: 'pink' },
+            { key: 'quest', name: 'Квести', isActive: true, icon: 'no-such-icon', color: 'constructor' }
+        ] }) });
+        w.eval(read('js/category-look.js'));
+        const look = w.CategoryLook;
+        const defaults = { show: look.icon('show'), photo: look.icon('photo'), quest: look.icon('quest'), questClass: look.className('quest') };
+        const card = w.document.createElement('div');
+        card.className = 'booking-block';
+        card.innerHTML = `${look.chip('show')}<b>назва</b>`;
+        look.apply(card, 'show');
+        w.document.body.append(card);
+        assert.equal(await look.load(), true);
+        assert.equal(card.className, 'booking-block category-look--red');
+        const chip = card.querySelector('.category-chip');
+        assert.ok(chip.classList.contains('category-look--red'));
+        assert.notEqual(look.icon('show'), defaults.show);
+        const rocket = w.document.createElement('span');
+        rocket.innerHTML = look.drawing('rocket');
+        assert.equal(chip.innerHTML, rocket.innerHTML);
+        assert.equal(card.querySelector('b').textContent, 'назва', 'only the chip is redrawn');
+        assert.equal(look.className('photo'), 'category-look--pink', 'a hidden category keeps its look on old bookings');
+        assert.equal(look.icon('photo'), defaults.photo);
+        assert.equal(look.icon('quest'), defaults.quest);
+        assert.equal(look.className('quest'), defaults.questClass);
+        const icons = look.iconGroups.flatMap(group => Array.from(group.icons, icon => icon.key));
+        assert.equal(new Set(icons).size, 43);
+        assert.equal(icons.length, 43);
     } finally { dom.window.close(); }
 });

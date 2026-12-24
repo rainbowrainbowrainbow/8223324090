@@ -248,7 +248,7 @@ function leadsHarness() {
     assert.ok(start >= 0 && end > start, 'lead pagination lifecycle exists');
     const boardStateStart = leadsSource.indexOf('const LEAD_OPEN_STAGE_KEYS');
     const boardStateEnd = leadsSource.indexOf('async function loadUsers()', boardStateStart);
-    const queueScopeStart = leadsSource.indexOf('function shouldScopeQueueToOpenStages(');
+    const queueScopeStart = leadsSource.indexOf('function leadSearchText(');
     assert.ok(boardStateStart >= 0 && boardStateEnd > boardStateStart && queueScopeStart >= 0 && queueScopeStart < start, 'lead board state and queue scope exist');
     const dom = new JSDOM('<input id="leadsSearch"><div id="leadsTableBody"></div>', {
         runScripts: 'outside-only',
@@ -329,7 +329,7 @@ test('Leads table keeps filters/counts and requests bounded pages across dataset
             assert.match(harness.requests[0].url, /limit=100/);
             assert.match(harness.requests[0].url, /offset=100/);
             assert.match(harness.requests[0].url, /status=active/);
-            assert.match(harness.requests[0].url, /lead_type=quality/);
+            assert.doesNotMatch(harness.requests[0].url, /lead_type=/, 'a search looks in every lead type');
             assert.match(harness.requests[0].url, /event_date=2026-07-12/);
             assert.match(harness.requests[0].url, /search=Serhii/);
             harness.requests[0].resolve(leadResponse([{ id: 101 }], { total, limit: 100, offset: 100, nextOffset: 101, hasMore: total > 101 }));

@@ -1010,7 +1010,7 @@ async function run() {
         } finally {
             await resultsFixtures.end();
         }
-        await page.getByRole('button', { name: 'Мої результати', exact: true }).click();
+        await page.getByRole('button', { name: 'Мій місяць', exact: true }).click();
         const chart = page.locator('.profile-results-chart');
         await chart.waitFor();
         const kyivDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date());

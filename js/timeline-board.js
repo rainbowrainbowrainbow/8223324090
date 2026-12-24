@@ -269,27 +269,34 @@
 
     function start() {
         sync();
+        // The side menu and the booking panel change the free width without a window resize.
+        // The width is checked after the things that can change it: a ResizeObserver on the
+        // board made WebKit report "ResizeObserver loop" page errors.
+        const scroll = byId('timelineScroll');
+        let refitTimer = null;
+        let outerWidth = 0;
+        const checkWidthSoon = () => {
+            if (!scroll) return;
+            clearTimeout(refitTimer);
+            refitTimer = setTimeout(() => {
+                // A redraw shows and hides the board's own scroll bar. Reacting to that would
+                // redraw again without end, so only the outer width counts.
+                if (scroll.offsetWidth === outerWidth) return;
+                outerWidth = scroll.offsetWidth;
+                refit();
+            }, REFIT_DELAY_MS);
+        };
+        window.addEventListener('resize', checkWidthSoon, { passive: true });
+        window.addEventListener('timeline:summary-changed', checkWidthSoon);
+        document.addEventListener('transitionend', checkWidthSoon, { passive: true });
+        checkWidthSoon();
         // Every state mirrored here is a class on the body or on a canonical button.
-        const observer = new MutationObserver(queueSync);
+        const observer = new MutationObserver(() => { queueSync(); checkWidthSoon(); });
         observer.observe(body(), { attributes: true, attributeFilter: ['class'] });
         const filters = byId('timelineHeaderFilters');
         if (filters) observer.observe(filters, { attributes: true, attributeFilter: ['class'], subtree: true });
         const lines = byId('timelineLines');
         if (lines) new MutationObserver(syncNowLabel).observe(lines, { childList: true });
-        // The side menu and the booking panel change the free width without a window resize.
-        const scroll = byId('timelineScroll');
-        if (scroll && typeof ResizeObserver === 'function') {
-            let refitTimer = null;
-            let outerWidth = 0;
-            new ResizeObserver(() => {
-                // A redraw shows and hides the board's own scroll bar. Reacting to that would
-                // redraw again without end, so only the outer width counts.
-                if (scroll.offsetWidth === outerWidth) return;
-                outerWidth = scroll.offsetWidth;
-                clearTimeout(refitTimer);
-                refitTimer = setTimeout(refit, REFIT_DELAY_MS);
-            }).observe(scroll);
-        }
         const legend = document.querySelector('.legend');
         if (legend) observer.observe(legend, { childList: true });
         window.matchMedia(DESKTOP).addEventListener('change', queueSync);

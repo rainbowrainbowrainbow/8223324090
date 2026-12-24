@@ -103,12 +103,11 @@ test('the scroll bar that a redraw shows and hides never starts another redraw',
         const scroll = w.document.getElementById('timelineScroll');
         let outer = 1152;
         let bar = 0;
-        let resized = null;
         let redraws = 0;
         Object.defineProperty(scroll, 'offsetWidth', { get: () => outer });
         w.matchMedia = query => ({ matches: query.includes('1025'), addEventListener() {} });
-        w.ResizeObserver = class { constructor(callback) { resized = callback; } observe() {} };
         w.setTimeout = callback => { callback(); return 0; };
+        const resized = () => w.dispatchEvent(new w.Event('resize'));
         let drawnWidth = 0;
         w.applyTimelineResponsiveDensity = () => {
             const changed = drawnWidth !== outer - bar;

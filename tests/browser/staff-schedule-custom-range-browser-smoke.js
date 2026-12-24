@@ -3493,8 +3493,8 @@ async function runDeterministicSubgroupReadinessFlow(browser, base) {
         assertPlacement(allPlacements, 108, 'animators', 'Аніматори', 'All animator with secondary trampoline');
 
         const missingReadiness = await scheduleStaffReadinessSnapshot(page, 106);
-        assert.match(missingReadiness.readinessClass, /\bneutral\b/, 'missing readiness is rendered as neutral metadata');
-        assert.doesNotMatch(missingReadiness.readinessClass, /\bwarn\b/, 'missing readiness is not presented as a warning badge');
+        assert.equal(missingReadiness.readinessText, '', 'missing readiness shows no badge at all');
+        assert.equal(missingReadiness.readinessClass, '', 'missing readiness leaves no empty badge behind');
         assert.doesNotMatch(missingReadiness.rowClass, /\bhas-health-warning\b/, 'missing readiness does not create a row health warning');
         assert.equal(
             missingReadiness.healthDetails.some(detail => /readiness|готовн/i.test(detail)),
@@ -5821,7 +5821,9 @@ if (require.main === module) (async () => {
         }
         const onlyFlows = process.argv.find(arg => arg.startsWith('--flows='));
         if (onlyFlows) {
-            const flows = { runInitialRangeFailureFlow, runPeriodReliabilityFlow, runScheduleHistoryIsolationFlow,
+            const flows = { runCompactPhoneShellFlow, runMobilePersonalScheduleFlow, runMyScheduleRowFlow, runFreelanceEntryFlow,
+                runDayPayPickerFlow, runPayConditionsDraftFlow, runRecoveryReadOnlyFlow,
+                runInitialRangeFailureFlow, runPeriodReliabilityFlow, runScheduleHistoryIsolationFlow,
                 runScheduleKeyboardAccessibilityFlow, runShiftProvenanceFlow, runMembershipGroupingFlow,
                 runDeterministicSubgroupReadinessFlow, runSegmentCellPresentationFlow, runMultiSegmentPersistenceFlow,
                 runPaidAdditionalProfessionFlow, runRowProfessionFlow, runRowAccountLinkFlow, runStickyScheduleDatesFlow, runDesktopFlow, runTabletMonthFlow };

@@ -7647,6 +7647,16 @@ body.staff-schedule-compact #scheduleWrapper .schedule-table .schedule-group-hea
     font-size: 18px;
 }
 
+/* The 44px «+» makes department rows taller. The empty strip above the table gives that height back,
+   so the first shift keeps its place on screen. */
+body.staff-schedule-compact #scheduleWrapper .schedule-table .dept-row .schedule-group-sticky-cell {
+    padding-block: 0;
+}
+
+body.staff-schedule-compact #scheduleSummary:empty {
+    display: none;
+}
+
 /* Room for the longest one-word department («Адміністрація») beside its count. */
 body.staff-schedule-compact #scheduleWrapper .schedule-table .schedule-group-head .dept-count {
     margin-inline-start: 2px;

@@ -1,5 +1,7 @@
 'use strict';
 
+const { confirmedDepositSql } = require('./depositMoneyState');
+
 // Read exactly one accounting source, in kopecks. An enrolled manual booking
 // remains on the signed ledger even when a refund brings its balance to zero.
 const collectedMinorSql = `COALESCE(
@@ -23,10 +25,10 @@ const collectedMinorSql = `COALESCE(
         AND p.payment_status IN ('confirmed', 'recorded', 'refunded')),
     CASE WHEN b.payment_status IN ('partial', 'paid', 'refunded')
          THEN CASE WHEN b.payment_status = 'refunded' THEN 0 ELSE b.paid_amount::numeric * 100 END END,
-    (SELECT COALESCE(d.paid_amount, d.amount)::numeric * 100
+    (SELECT d.paid_amount::numeric * 100
        FROM banquet_deposits d
       WHERE d.primary_booking_id = b.id AND d.business_context = COALESCE(b.business_context, 'event_genix')
-        AND d.status IN ('accountant_verified', 'corrected')
+        AND ${confirmedDepositSql('d')}
       ORDER BY d.updated_at DESC, d.id DESC LIMIT 1),
     0)`;
 

@@ -184,9 +184,9 @@ function isFinalAccountingStatus(status) {
 
 function legacyStatusForAccountingStatus(accountingStatus, fallback = 'manager_reported') {
     if (accountingStatus === 'Підтверджено') return 'accountant_verified';
-    if (accountingStatus === 'Сума не збігається' || accountingStatus === 'Оплату не знайдено') return 'corrected';
     if (accountingStatus === 'Скасовано / повернено') return 'cancelled';
-    return fallback || 'manager_reported';
+    // A problem decision is not a confirmation: the deposit goes back to waiting.
+    return fallback === 'needs_booking_link' ? fallback : 'manager_reported';
 }
 
 function accountingStatusFromLegacyStatus(status) {
@@ -1655,7 +1655,7 @@ async function verifyDepositAccounting(input = {}, options = {}) {
         const result = await db.query(
             `UPDATE banquet_deposits
                 SET paid_amount = $1,
-                    amount = COALESCE($1, expected_amount, amount),
+                    amount = COALESCE($1, amount),
                     payment_method = COALESCE($2, payment_method),
                     status = $3,
                     accounting_status = $4,

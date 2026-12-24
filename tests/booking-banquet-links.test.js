@@ -4949,6 +4949,33 @@ test('banquet summary shows zero deposit without using paid_amount as deposit', 
     assert.equal(summary.warnings.some(warning => warning.code === 'paid_amount_not_used_as_deposit'), false);
 });
 
+test('banquet summary does not deduct a deposit that was not found or was returned', () => {
+    const { buildBanquetSummary } = require('../services/banquetSummary');
+    const balanceWith = (accountingStatus, status) => {
+        const summary = buildBanquetSummary({
+            businessContext: 'event_genix',
+            mainBooking: bookingRow({ id: 'BK-DEPOSIT-STATE', price: 3000 }),
+            canonicalDepositProjection: {
+                success: true,
+                state: status,
+                status,
+                deposit: { id: 5, status, accountingStatus, paidAmount: 1200, expectedAmount: 1200, verifiedAt: '2026-07-24T10:00:00.000Z' }
+            }
+        });
+        return { amount: summary.deposit.amount, row: summary.finance.rows.find(row => row.key === 'deposit')?.amount };
+    };
+    assert.equal(balanceWith('Підтверджено', 'accountant_verified').amount, 1200);
+    for (const [accountingStatus, status] of [
+        ['Оплату не знайдено', 'manager_reported'],
+        ['Сума не збігається', 'accountant_verified'],
+        ['Скасовано / повернено', 'cancelled']
+    ]) {
+        const result = balanceWith(accountingStatus, status);
+        assert.equal(result.amount, 0, accountingStatus);
+        assert.equal(Math.abs(result.row || 0), 0, accountingStatus);
+    }
+});
+
 test('DELETE booking rejects an active banquet activity and rolls back the entire group state', async () => {
     await withApp([
         bookingRow({ id: 'BK-ROOT', time: '12:00', label: 'Banquet root', program_name: 'Banquet root', category: 'banquet', room: 'Room A', price: 1000 }),

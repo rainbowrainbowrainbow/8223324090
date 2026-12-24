@@ -16309,9 +16309,16 @@ function bookingDetailDepositPaymentLabel(method) {
     return value;
 }
 
+function bookingDetailDepositProblem(projection = {}) {
+    const decision = String(projection?.accountingStatus || projection?.deposit?.accountingStatus || '').trim();
+    return decision === 'Оплату не знайдено' || decision === 'Сума не збігається' ? decision : '';
+}
+
 function bookingDetailDepositStatusLabel(projection = {}) {
     if (projection?.loading) return 'Завантаження...';
     if (projection?.success === false) return 'Помилка завантаження';
+    const problem = bookingDetailDepositProblem(projection);
+    if (problem) return problem;
     const status = String(projection?.status || projection?.state || 'missing').trim();
     const labels = {
         missing: 'Не вказано',
@@ -16326,7 +16333,7 @@ function bookingDetailDepositStatusLabel(projection = {}) {
 
 function bookingDetailDepositTone(projection = {}) {
     if (projection?.loading) return 'loading';
-    if (projection?.success === false) return 'error';
+    if (projection?.success === false || bookingDetailDepositProblem(projection)) return 'error';
     const status = String(projection?.status || projection?.state || 'missing').trim();
     if (status === 'accountant_verified' || status === 'corrected') return 'verified';
     if (status === 'manager_reported') return 'pending';

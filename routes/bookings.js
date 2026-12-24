@@ -55,6 +55,7 @@ const {
 } = require('../services/banquetSummaryPdf');
 const { loadBanquetTermsDefaults, snapshotBanquetTermsForBooking } = require('../services/banquetTerms');
 const { upsertManagerBookingDeposit } = require('../services/banquetDeposits');
+const { depositMoneyState } = require('../services/depositMoneyState');
 const {
     loadBanquetGroupByBookingId,
     loadBanquetGroupById,
@@ -3096,8 +3097,9 @@ function banquetSummaryDepositProjection(row = null, context = {}) {
     }
     const sourcePayload = jsonObject(row.source_payload);
     const meta = jsonObject(row.meta);
+    const moneyState = depositMoneyState({ status: row.status || 'manager_reported', accountingStatus: row.accounting_status });
     return {
-        state: ['accountant_verified', 'corrected'].includes(row.status) ? 'verified' : (row.status === 'cancelled' ? 'cancelled' : 'pending'),
+        state: moneyState,
         status: row.status || 'manager_reported',
         deposit: {
             id: row.id || null,
@@ -3132,7 +3134,7 @@ function banquetSummaryDepositProjection(row = null, context = {}) {
         display: {
             amount: row.paid_amount ?? row.expected_amount ?? row.amount ?? null,
             paymentMethod: row.payment_method || null,
-            isVerified: ['accountant_verified', 'corrected'].includes(row.status) || row.accounting_status === 'Підтверджено',
+            isVerified: moneyState === 'verified',
             needsBookingLink: row.status === 'needs_booking_link'
         }
     };

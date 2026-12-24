@@ -88,8 +88,10 @@
     function isConfirmedDeposit(projection) {
         const deposit = projection?.deposit;
         const status = projection?.status || deposit?.status;
-        return status !== 'cancelled' && (['accountant_verified', 'corrected'].includes(status)
-            || (projection?.accountingStatus || deposit?.accountingStatus) === 'Підтверджено');
+        const accountingStatus = projection?.accountingStatus || deposit?.accountingStatus;
+        if (status === 'cancelled') return false;
+        if (accountingStatus) return accountingStatus === 'Підтверджено';
+        return ['accountant_verified', 'corrected'].includes(status);
     }
 
     function localDateTime(value, timeZone) {

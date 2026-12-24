@@ -9,8 +9,11 @@ const {
     confirmDeposit,
     createOrLoadDepositHandoff,
     getDepositProjectionById,
-    getDepositProjectionForBooking
+    getDepositProjectionForBooking,
+    verifyDepositAccounting
 } = require('../services/banquetDeposits');
+const { depositMoneyState } = require('../services/depositMoneyState');
+const { collectedMinorSql } = require('../services/leadBookingPayment');
 
 const ROOT = path.resolve(__dirname, '..');
 
@@ -516,4 +519,60 @@ test('getDepositProjectionById reads canonical deposit by id and business contex
     assert.equal(projection.deposit.id, 10);
     assert.equal(projection.status, 'needs_booking_link');
     assert.equal(projection.needsBookingLink, true);
+});
+
+function accountingFixture(row = {}) {
+    let params = null;
+    const fixture = fakeDb(async (text, values) => {
+        if (/FROM banquet_deposits/i.test(text) && /FOR UPDATE/i.test(text)) return { rows: [depositRow(row)] };
+        if (/UPDATE banquet_deposits/i.test(text)) {
+            params = values;
+            assert.doesNotMatch(text, /COALESCE\(\$1, expected_amount/, 'the expected amount is not received money');
+            return { rows: [depositRow({ ...row, paid_amount: values[0], amount: values[0] ?? row.amount, status: values[2], accounting_status: values[3] })] };
+        }
+        throw new Error(`Unexpected query: ${text}`);
+    });
+    return { fixture, params: () => params };
+}
+
+for (const accountingStatus of ['Оплату не знайдено', 'Сума не збігається']) {
+    for (const previous of ['manager_reported', 'accountant_verified', 'corrected']) {
+        test(`"${accountingStatus}" after ${previous} is not collected money`, async () => {
+            const { fixture, params } = accountingFixture({ status: previous, amount: 4000, expected_amount: 4000 });
+            const result = await verifyDepositAccounting(
+                { depositId: 10, businessContext: 'event_genix', accountingStatus, actor: { id: 9 } },
+                { pool: fixture.pool }
+            );
+            assert.equal(params()[0], null);
+            assert.equal(params()[2], 'manager_reported');
+            assert.equal(result.projection.state, 'problem');
+            assert.equal(result.projection.display.isVerified, false);
+        });
+    }
+}
+
+test('a problem decision keeps the missing booking link visible', async () => {
+    const { fixture, params } = accountingFixture({ status: 'needs_booking_link', amount: 4000 });
+    await verifyDepositAccounting(
+        { depositId: 10, businessContext: 'event_genix', accountingStatus: 'Оплату не знайдено' },
+        { pool: fixture.pool }
+    );
+    assert.equal(params()[2], 'needs_booking_link');
+});
+
+test('one rule decides whether a deposit is collected money', () => {
+    const cases = [
+        [{ status: 'accountant_verified', accountingStatus: 'Підтверджено' }, 'verified'],
+        [{ status: 'corrected', accountingStatus: 'Підтверджено' }, 'verified'],
+        [{ status: 'corrected', accountingStatus: 'Оплату не знайдено' }, 'problem'],
+        [{ status: 'corrected', accountingStatus: 'Сума не збігається' }, 'problem'],
+        [{ status: 'manager_reported', accountingStatus: 'На перевірці' }, 'pending'],
+        [{ status: 'cancelled', accountingStatus: 'Підтверджено' }, 'cancelled'],
+        [{ status: 'accountant_verified' }, 'verified'],
+        [{ status: 'manager_reported' }, 'pending'],
+        [{}, 'missing']
+    ];
+    for (const [input, expected] of cases) assert.equal(depositMoneyState(input), expected, JSON.stringify(input));
+    assert.match(collectedMinorSql, /d\.accounting_status = 'Підтверджено' AND d\.status <> 'cancelled' AND d\.paid_amount > 0/);
+    assert.doesNotMatch(collectedMinorSql, /d\.amount/);
 });

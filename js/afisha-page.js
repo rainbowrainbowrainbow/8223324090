@@ -50,9 +50,9 @@
         if (typeof showNotification === 'function') showNotification(message, type);
     }
 
-    async function confirmAfishaAction(message, okText = 'Видалити') {
+    async function confirmAfishaAction(message, okText = 'Видалити', type = 'danger') {
         if (typeof confirmModal === 'function') {
-            return confirmModal(message, { type: 'danger', okText, cancelText: 'Скасувати' });
+            return confirmModal(message, { type, okText, cancelText: 'Скасувати' });
         }
         if (typeof customConfirm === 'function') {
             return customConfirm(message, 'Підтвердження');
@@ -62,7 +62,12 @@
     }
 
     function todayIso() {
-        return new Date().toISOString().slice(0, 10);
+        return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv' }).format(new Date());
+    }
+
+    const pluralRules = new Intl.PluralRules('uk');
+    function plural(count, forms) {
+        return `${count} ${forms[pluralRules.select(count)] || forms.many}`;
     }
 
     function shiftMonth(month, step) {
@@ -115,8 +120,8 @@
         }
         if (description && !description.value) {
             description.value = [
-                prefill.leadId ? `Lead #${prefill.leadId}` : '',
-                prefill.customerPhone ? `Phone: ${prefill.customerPhone}` : ''
+                prefill.leadId ? `Лід №${prefill.leadId}` : '',
+                prefill.customerPhone ? `Телефон: ${prefill.customerPhone}` : ''
             ].filter(Boolean).join('\n');
         }
     }
@@ -172,7 +177,8 @@
             promotionId: item.promotion_id || null,
             promotionTitle: item.promotion_title || '',
             promotionActive: item.promotion_active,
-            templateId: item.template_id || null
+            templateId: item.template_id || null,
+            materialsCount: item.materials_count ?? null
         };
     }
 
@@ -301,7 +307,7 @@
         container.innerHTML = `
             <div>
                 <strong>🎉 Вітання іменинників</strong>
-                <span>${esc(greetings.length)} записів · ${esc(days)} ${days === 1 ? 'день' : 'днів'}${conflicts ? ` · <b class="afisha-greeting-conflict">конфліктів часу: ${esc(conflicts)}</b>` : ''}</span>
+                <span>${esc(plural(greetings.length, { one: 'запис', few: 'записи', many: 'записів' }))} · ${esc(plural(days, { one: 'день', few: 'дні', many: 'днів' }))}${conflicts ? ` · <b class="afisha-greeting-conflict">конфліктів часу: ${esc(conflicts)}</b>` : ''}</span>
             </div>
             <button type="button" class="btn-page-secondary" data-greeting-toggle aria-pressed="${showingGreetings ? 'true' : 'false'}">
                 ${showingGreetings ? 'Повернутися до подій' : 'Показати вітання'}
@@ -339,8 +345,12 @@
                 : 'Записів за цим фільтром немає. Змініть фільтр або день.'}</div>`;
             return;
         }
+        if (GREETING_TYPES.has(state.filterType)) {
+            container.innerHTML = renderGreetingDays(items);
+            return;
+        }
         container.innerHTML = items.map(item => {
-            const materials = state.materialsByEvent[String(item.id)];
+            const materialsCount = state.materialsByEvent[String(item.id)]?.length ?? item.materialsCount;
             const isActive = String(item.id) === String(state.selectedId);
             return `
                 <article class="afisha-page-item ${isActive ? 'is-active' : ''}" data-afisha-id="${esc(item.id)}">
@@ -357,8 +367,8 @@
                                 <span>${renderAnimatorSummary(item, 'Без аніматора')}</span>
                                 ${renderAfishaSubstitutions(item)}
                                 ${item.promotionId ? `<span>${item.promotionActive === false ? 'Архівована акція' : 'Акція'}: ${esc(item.promotionTitle || `#${item.promotionId}`)}</span>` : ''}
-                                <span>Папка: ${materials ? esc(materials.length) : '...'}</span>
-                                ${item.templateId ? `<span>Шаблон #${esc(item.templateId)}</span>` : ''}
+                                ${materialsCount === null ? '' : `<span>Папка: ${esc(materialsCount)}</span>`}
+                                ${item.templateId ? `<span>${esc(templateLabel(item.templateId))}</span>` : ''}
                             </div>
                         </div>
                     </button>
@@ -369,6 +379,38 @@
                 </article>
             `;
         }).join('');
+    }
+
+    function templateLabel(templateId) {
+        const template = state.templates.find(tpl => String(tpl.id) === String(templateId));
+        return template?.title ? `Шаблон: ${template.title}` : 'Створено з шаблону';
+    }
+
+    function renderGreetingDays(items) {
+        const days = new Map();
+        items.forEach(item => {
+            if (!days.has(item.date)) days.set(item.date, []);
+            days.get(item.date).push(item);
+        });
+        return [...days].map(([date, rows]) => `
+            <section class="afisha-greeting-day">
+                <h3>${esc(date)}</h3>
+                ${rows.map(item => `
+                    <article class="afisha-page-item afisha-greeting-row ${String(item.id) === String(state.selectedId) ? 'is-active' : ''}" data-afisha-id="${esc(item.id)}">
+                        <button type="button" class="afisha-event-select" data-afisha-action="select" data-id="${esc(item.id)}" aria-pressed="${String(item.id) === String(state.selectedId) ? 'true' : 'false'}">
+                            <div class="afisha-item-main">
+                                <strong>${esc(item.title)}</strong>
+                                <span>${birthdaySchedule(item)} · ${renderAnimatorSummary(item, 'Без аніматора')}</span>
+                                ${renderAfishaSubstitutions(item)}
+                            </div>
+                        </button>
+                        <div class="afisha-item-actions">
+                            <button type="button" data-afisha-action="edit" data-id="${esc(item.id)}">Редагувати</button>
+                        </div>
+                    </article>
+                `).join('')}
+            </section>
+        `).join('');
     }
 
     function renderTemplates() {
@@ -403,7 +445,7 @@
         if (!item) {
             container.innerHTML = `
                 <div class="afisha-empty-workspace">
-                    <span>Event workspace</span>
+                    <span>Обрана подія</span>
                     <h2>Оберіть подію або створіть нову</h2>
                     <p>Після вибору тут зʼявляться деталі події, генерація задач і папка матеріалів.</p>
                 </div>
@@ -426,7 +468,7 @@
                         <span>${renderAnimatorSummary(item, 'Аніматорів не призначено')}</span>
                         ${renderAfishaSubstitutions(item)}
                         ${item.promotionId ? `<span>${item.promotionActive === false ? 'Архівована акція' : 'Акція'}: ${esc(item.promotionTitle || `#${item.promotionId}`)}</span>` : ''}
-                        ${item.templateId ? `<span>Recurring шаблон #${esc(item.templateId)}</span>` : '<span>Manual event</span>'}
+                        <span>${item.templateId ? esc(templateLabel(item.templateId)) : 'Додано вручну'}</span>
                     </div>
                 </div>
                 <div class="afisha-event-actions">
@@ -488,7 +530,7 @@
                     <h3>${esc(material.title)}</h3>
                     ${material.description ? `<p>${esc(material.description)}</p>` : ''}
                     ${material.kind === 'link' && material.url ? `<a href="${esc(material.url)}" target="_blank" rel="noopener">Відкрити посилання</a>` : ''}
-                    ${material.kind === 'file' && material.downloadUrl ? `<a href="${esc(material.downloadUrl)}">Завантажити ${esc(material.originalName || 'файл')}</a>` : ''}
+                    ${material.kind === 'file' && material.downloadUrl ? `<button type="button" class="afisha-material-download" data-material-action="download" data-id="${esc(material.id)}">Завантажити ${esc(material.originalName || 'файл')}</button>` : ''}
                 </div>
                 <button type="button" data-material-action="delete" data-id="${esc(material.id)}">Видалити</button>
             </article>
@@ -625,8 +667,9 @@
         $('afishaCancelEditBtn').classList.remove('hidden');
         syncTypeUi();
         renderAll();
-        $('afishaPageTitle').focus();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        // The form sits at the bottom of the page: bring it into view, not the page top.
+        $('afishaPageTitle').focus({ preventScroll: true });
+        $('afishaPageForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 
     async function deleteEvent(id) {
@@ -643,6 +686,9 @@
     }
 
     async function generateTasks(id) {
+        const item = state.items.find(entry => String(entry.id) === String(id));
+        const label = item ? `«${item.title}» (${item.date})` : 'цієї події';
+        if (!(await confirmAfishaAction(`Створити задачі команді для ${label}?`, 'Створити задачі', 'warning'))) return;
         try {
             const result = await api('POST', `/afisha/${encodeURIComponent(id)}/generate-tasks`);
             notify(`Задачі створено: ${result?.count || result?.tasks?.length || 0}`, 'success');
@@ -675,6 +721,15 @@
             notify('Оберіть дату для розподілу', 'error');
             return;
         }
+        // Both actions change every event of the day, not only the selected one.
+        const dayItems = state.items.filter(entry => entry.date === date
+            && (reset ? entry.lineIds.length : !entry.lineIds.length && entry.type !== 'birthday'));
+        const known = date.startsWith(state.month) ? ` (${dayItems.length})` : '';
+        const confirmed = await confirmAfishaAction(reset
+            ? `Скинути всі призначення аніматорів за ${date}?\nПодій з аніматором${known}. Зніме й ті, кого призначили вручну, та поверне початковий час.`
+            : `Розподілити аніматорів на ${date}?\nПодій без аніматора${known}. Їхній час може зсунутися.`,
+        reset ? 'Скинути' : 'Розподілити', reset ? 'danger' : 'warning');
+        if (!confirmed) return;
         try {
             const path = reset ? `/afisha/undistribute/${encodeURIComponent(date)}` : `/afisha/distribute/${encodeURIComponent(date)}`;
             const result = await api('POST', path);
@@ -699,23 +754,13 @@
                 item.type
             ].map(value => `"${String(value || '').replace(/"/g, '""')}"`).join(';')))
             .join('\n');
-        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+        // The BOM lets Excel on Windows read Cyrillic correctly.
+        const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
         const filename = `afisha-${state.filterDate || state.month}.csv`;
         const touchWindow = typeof openTouchDownloadWindow === 'function'
             ? openTouchDownloadWindow('Afisha CSV')
             : null;
-        if (typeof finishBlobDownload === 'function') {
-            finishBlobDownload(blob, filename, { touchWindow, successMessage: 'CSV підготовлено' });
-        } else {
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = filename;
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-            URL.revokeObjectURL(url);
-        }
+        saveBlob(blob, filename, touchWindow, 'CSV підготовлено');
     }
 
     async function submitTemplate(event) {
@@ -818,11 +863,65 @@
         }
     }
 
+    function saveBlob(blob, filename, touchWindow, successMessage) {
+        if (typeof finishBlobDownload === 'function') {
+            finishBlobDownload(blob, filename, { touchWindow, successMessage });
+            return;
+        }
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+    }
+
+    // The download route requires the auth header, which a plain link cannot send.
+    async function downloadMaterial(materialId) {
+        const material = selectedMaterials().find(entry => String(entry.id) === String(materialId));
+        if (!material?.downloadUrl) return;
+        const touchWindow = typeof openTouchDownloadWindow === 'function'
+            ? openTouchDownloadWindow('Матеріал афіші')
+            : null;
+        try {
+            const response = await apiFetchWithAuthRetry(material.downloadUrl, { headers: getHeaders(false) });
+            if (!response?.ok) {
+                const data = await response?.json().catch(() => ({}));
+                throw new Error(data?.error || `HTTP ${response?.status}`);
+            }
+            saveBlob(await response.blob(), material.originalName || material.title || 'file', touchWindow, 'Файл підготовлено');
+        } catch (err) {
+            touchWindow?.close?.();
+            notify(`Не вдалося завантажити файл: ${err.message}`, 'error');
+        }
+    }
+
+    // Ignores repeated submits until the first request has finished.
+    function submitOnce(handler, buttonSelector) {
+        let busy = false;
+        return async event => {
+            event.preventDefault();
+            if (busy) return;
+            busy = true;
+            const button = document.querySelector(buttonSelector);
+            if (button) button.disabled = true;
+            try {
+                await handler(event);
+            } finally {
+                busy = false;
+                if (button) button.disabled = false;
+            }
+        };
+    }
+
     async function handleMaterialClick(event) {
         const button = event.target.closest('[data-material-action]');
         if (!button) return;
         const item = selectedItem();
         if (!item) return;
+        if (button.dataset.materialAction === 'download') return downloadMaterial(button.dataset.id);
         if (button.dataset.materialAction !== 'delete') return;
         if (!(await confirmAfishaAction('Видалити матеріал з папки події?'))) return;
         try {
@@ -873,6 +972,15 @@
         loadData();
     }
 
+    // Phones only (see css/pages-afisha.css): the constructor starts folded so the event list is reachable.
+    function setMonthCardExpanded(expanded) {
+        $('afishaMonthCard')?.classList.toggle('is-expanded', expanded);
+        const toggle = $('afishaMonthToggle');
+        if (!toggle) return;
+        toggle.setAttribute('aria-expanded', String(expanded));
+        toggle.textContent = expanded ? 'Згорнути' : 'Розгорнути';
+    }
+
     let monthWorkspace = null;
     function mountMonthWorkspace() {
         const host = $('afishaMonthWorkspace');
@@ -910,7 +1018,7 @@
     }
 
     function bindEvents() {
-        $('afishaPageForm')?.addEventListener('submit', submitEvent);
+        $('afishaPageForm')?.addEventListener('submit', submitOnce(submitEvent, '#afishaPageSubmitBtn'));
         $('afishaPageType')?.addEventListener('change', syncTypeUi);
         $('afishaCancelEditBtn')?.addEventListener('click', resetForm);
         $('afishaRefreshBtn')?.addEventListener('click', loadData);
@@ -921,8 +1029,12 @@
         });
         $('afishaFocusImportBtn')?.addEventListener('click', () => {
             if (!monthWorkspace?.showTab('schedule')) return;
+            setMonthCardExpanded(true);
             $('afishaMonthCard').scrollIntoView({ block: 'start' });
             $('afishaMonthWorkspace').querySelector('[name=importText]')?.focus({ preventScroll: true });
+        });
+        $('afishaMonthToggle')?.addEventListener('click', () => {
+            setMonthCardExpanded(!$('afishaMonthCard').classList.contains('is-expanded'));
         });
         $('afishaMonth')?.addEventListener('change', event => changeMonth(event.target.value));
         $('afishaMonthPrev')?.addEventListener('click', () => changeMonth(shiftMonth(state.month, -1)));
@@ -942,7 +1054,7 @@
         $('afishaFilterDate')?.addEventListener('change', handleFilterChange);
         $('afishaFilterType')?.addEventListener('change', handleFilterChange);
         $('afishaExportBtn')?.addEventListener('click', exportCsv);
-        $('afishaTemplateForm')?.addEventListener('submit', submitTemplate);
+        $('afishaTemplateForm')?.addEventListener('submit', submitOnce(submitTemplate, '#afishaTemplateForm button[type="submit"]'));
         $('afishaTemplateList')?.addEventListener('click', handleTemplateClick);
         $('afishaTplPattern')?.addEventListener('change', event => {
             $('afishaTplDays')?.classList.toggle('hidden', event.target.value !== 'custom');
@@ -953,7 +1065,7 @@
             if (duration.disabled) duration.value = '15';
         });
         $('afishaMaterialKind')?.addEventListener('change', syncMaterialMode);
-        $('afishaMaterialForm')?.addEventListener('submit', submitMaterial);
+        $('afishaMaterialForm')?.addEventListener('submit', submitOnce(submitMaterial, '#afishaMaterialSubmitBtn'));
         $('afishaMaterialList')?.addEventListener('click', handleMaterialClick);
         $('afishaReloadMaterialsBtn')?.addEventListener('click', () => {
             if (state.selectedId) loadMaterials(state.selectedId);

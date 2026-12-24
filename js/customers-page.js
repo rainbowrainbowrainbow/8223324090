@@ -224,11 +224,13 @@ function formatDateOnly(value) {
 }
 
 function customerChildAgeDisplay(child = {}) {
-    if (child.ageSnapshot !== '' && child.ageSnapshot !== null && child.ageSnapshot !== undefined) {
-        return `${escapeHtml(String(child.ageSnapshot))} р.`;
-    }
+    // The saved age is only a snapshot; with a birthday the age is always counted anew.
     const dateOnly = dateInputValue(child.birthday);
-    if (!dateOnly) return '—';
+    if (!dateOnly) {
+        return child.ageSnapshot !== '' && child.ageSnapshot !== null && child.ageSnapshot !== undefined
+            ? `${escapeHtml(String(child.ageSnapshot))} р.`
+            : '—';
+    }
     const [year, month, day] = dateOnly.split('-').map(Number);
     const today = new Date();
     let age = today.getFullYear() - year;
@@ -353,6 +355,7 @@ function customerChildHasEditData(child = {}) {
 function normalizeCustomerChildForEdit(child = {}) {
     const ageSnapshot = child.ageSnapshot ?? child.age_snapshot ?? child.age ?? child.childAge ?? child.child_age ?? '';
     return {
+        ...(Number(child.id) > 0 ? { id: Number(child.id) } : {}),
         name: String(child.name ?? child.childName ?? child.child_name ?? '').trim(),
         birthday: dateInputValue(child.birthday ?? child.birthDate ?? child.birth_date ?? child.childBirthday ?? child.child_birthday),
         ageSnapshot: ageSnapshot === null || ageSnapshot === undefined ? '' : String(ageSnapshot).trim(),
@@ -577,7 +580,7 @@ function customerChildReviewSourceText(source = {}) {
 function normalizeChildrenReviewEditorChildren(children = []) {
     return (Array.isArray(children) ? children : [])
         .map(normalizeCustomerChildForEdit)
-        .filter(child => child.name || child.birthday || child.ageSnapshot || child.note);
+        .filter(customerChildHasEditData);
 }
 
 function renderChildrenReviewEditorRows() {
@@ -627,7 +630,7 @@ function renderChildrenReviewEditor() {
         <div class="children-review-actions">
             <button type="button" class="btn-page-secondary" data-review-action="add-child">+ Дитина</button>
             <button type="button" class="btn-page-secondary" data-review-action="cancel-editor">Скасувати</button>
-            <button type="button" class="btn-page-primary" data-review-action="save-review">Зберегти</button>
+            <button type="button" class="btn-page-primary" data-review-action="save-review"${editor.saving ? ' disabled' : ''}>Зберегти</button>
         </div>
     </div>`;
 }
@@ -665,7 +668,7 @@ function renderChildrenReviewTab() {
     el.innerHTML = `
         <div class="children-review-panel">
             <div class="children-review-toolbar">
-                <p role="status">Потребують уточнення: ${items.length}</p>
+                <p role="status">Потребують уточнення: ${Number(data.total) > items.length ? `${Number(data.total)}, показано ${items.length}` : items.length}</p>
                 <div class="children-review-actions">
                     <button type="button" class="btn-page-secondary" data-review-action="refresh">Оновити</button>
                     ${canExportCustomerData() ? '<button type="button" class="btn-page-secondary" data-review-action="export">Завантажити список</button>' : ''}
@@ -714,8 +717,10 @@ function startChildrenReviewEditor(customerId) {
         name: source.name || source.originalText || '',
         birthday: source.birthday || '',
         ageSnapshot: source.ageSnapshot ?? '',
-        note: source.note || ''
-    })).filter(child => child.name || child.birthday || child.ageSnapshot || child.note);
+        note: source.note || '',
+        dietaryTags: source.dietaryTags,
+        dietaryNote: source.dietaryNote
+    })).filter(customerChildHasEditData);
     CrmState.childrenReviewEditor = {
         customerId: item.customerId,
         customerName: item.name,
@@ -743,7 +748,7 @@ function updateChildrenReviewEditorChild(index, field, value) {
 
 async function saveChildrenReviewEditor() {
     const editor = CrmState.childrenReviewEditor;
-    if (!editor) return;
+    if (!editor || editor.saving) return;
     if (!guardCustomerWrite('уточнювати дані дітей')) return;
     const children = normalizeChildrenReviewEditorChildren(editor.children);
     if (!children.length || children.some(child => !child.name)) {
@@ -759,6 +764,9 @@ async function saveChildrenReviewEditor() {
         return;
     }
     const token = localStorage.getItem('pzp_token');
+    const saveButton = document.querySelector('[data-review-action="save-review"]');
+    editor.saving = true;
+    if (saveButton) saveButton.disabled = true;
     try {
         const res = await fetch(customerApiUrl(`/api/customers/children-review/${editor.customerId}/resolve`), {
             method: 'POST',
@@ -785,6 +793,9 @@ async function saveChildrenReviewEditor() {
     } catch (err) {
         // Network failures carry browser text; server validation messages are already Ukrainian.
         showNotification(err instanceof TypeError ? 'Не вдалося зберегти. Перевірте звʼязок і спробуйте ще раз.' : (err.message || 'Не вдалося зберегти. Спробуйте ще раз.'), 'error');
+    } finally {
+        editor.saving = false;
+        if (saveButton) saveButton.disabled = false;
     }
 }
 
@@ -1631,7 +1642,11 @@ async function checkCustomerPhoneDuplicate(phone) {
         renderCustomerPhoneDuplicateHint(duplicates);
         return duplicates;
     } catch {
-        if (seq === customerPhoneDuplicateSeq) hideCustomerPhoneDuplicateHint();
+        const hint = document.getElementById('editPhoneDuplicateHint');
+        if (seq === customerPhoneDuplicateSeq && hint) {
+            hint.textContent = 'Не вдалося перевірити, чи вже є клієнт із цим номером. Пошукайте його у списку перед збереженням.';
+            hint.hidden = false;
+        }
         return [];
     }
 }
@@ -1689,6 +1704,22 @@ function applyCustomerSourceCatalog(options = []) {
         + rows.map(option => `<option value="${escapeHtml(option.key)}">${escapeHtml(option.label)}</option>`).join('');
     select.value = current;
     return true;
+}
+
+// A system source (lead, booking, import) is not in the list for new customers,
+// so the edit form adds it for the customer who already has it.
+function setCustomerEditSource(rawSource) {
+    const select = document.getElementById('editSource');
+    if (!select) return;
+    const key = normalizeCustomerSource(rawSource);
+    const value = key === 'unknown' ? '' : key;
+    if (value && !Array.from(select.options).some(option => option.value === value)) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = getCustomerSourceLabel(value);
+        select.appendChild(option);
+    }
+    select.value = value;
 }
 
 // The list filter offers every source a record of this business can carry
@@ -3470,8 +3501,7 @@ function openEditModal(customer, options = {}) {
     ['editName', 'editPhone', 'editSource'].forEach(id => setCustomerEditFieldError(id, ''));
     setCustomerEditingChildren(maysternyaMode ? [] : customerChildrenForEdit(customer || {}));
     renderCustomerEditChildren();
-    const source = normalizeCustomerSource(customer?.source);
-    document.getElementById('editSource').value = source === 'unknown' ? '' : source;
+    setCustomerEditSource(customer?.source);
     refreshCustomerSourceCatalog();
     document.getElementById('editNotes').value = customer?.notes || '';
     setCustomerEditingTags(customer?.tags || []);
@@ -3573,7 +3603,8 @@ async function handleSave() {
         return;
     }
     if (!validateCustomerContacts({ focus: true })) return;
-    const children = isMaysternyaCustomerContext() ? [] : serializedCustomerEditingChildren();
+    const childFieldsShown = !isMaysternyaCustomerContext();
+    const children = childFieldsShown ? serializedCustomerEditingChildren() : [];
     const incompleteChild = children.find(child => !child.name && customerChildHasEditData(child));
     if (incompleteChild) {
         showNotification('Вкажіть імʼя для кожної дитини або очистіть порожній рядок', 'error');
@@ -3597,16 +3628,20 @@ async function handleSave() {
         name,
         phone: document.getElementById('editPhone')?.value.trim() || null,
         instagram: primaryInstagramFromChannels(),
-        childName: firstChild?.name || null,
-        childBirthday: firstChild?.birthday || null,
-        children: children.map(child => ({
-            name: child.name,
-            birthday: child.birthday || null,
-            ageSnapshot: child.ageSnapshot === '' ? null : Number(child.ageSnapshot),
-            note: child.note || null,
-            dietaryTags: child.dietaryTags || [],
-            dietaryNote: child.dietaryNote || null
-        })),
+        // The Maysternya form has no child fields; sending them empty would erase saved children.
+        ...(childFieldsShown ? {
+            childName: firstChild?.name || null,
+            childBirthday: firstChild?.birthday || null,
+            children: children.map(child => ({
+                ...(child.id ? { id: child.id } : {}),
+                name: child.name,
+                birthday: child.birthday || null,
+                ageSnapshot: child.ageSnapshot === '' ? null : Number(child.ageSnapshot),
+                note: child.note || null,
+                dietaryTags: child.dietaryTags || [],
+                dietaryNote: child.dietaryNote || null
+            }))
+        } : {}),
         socialIdentities: serializedCustomerEditingChannels(),
         source: sourceValue,
         notes: document.getElementById('editNotes')?.value.trim() || null,
@@ -3849,6 +3884,32 @@ function renderDuplicateCustomerCard(duplicate, side) {
     </div>`;
 }
 
+// Hides the pair from the list; customer cards stay unchanged. The same button brings the pair back.
+async function toggleDuplicateDismissal(button, isCurrent) {
+    if (button.disabled || !isCurrent()) return;
+    const restoring = button.dataset.dismissed === 'true';
+    if (!guardCustomerWrite('позначати дублікати')) return;
+    button.disabled = true;
+    try {
+        const res = await fetch(customerApiUrl('/api/customers/duplicates/dismiss'), {
+            method: restoring ? 'DELETE' : 'POST',
+            headers: { 'Authorization': `Bearer ${localStorage.getItem('pzp_token')}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify(customerPayload({ id1: Number(button.dataset.id1), id2: Number(button.dataset.id2) }))
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.success !== true) throw new Error('Duplicate mark failed');
+        if (!isCurrent()) return;
+        button.dataset.dismissed = restoring ? 'false' : 'true';
+        button.textContent = restoring ? 'Це різні люди' : 'Повернути пару';
+        button.closest('.duplicate-pair')?.classList.toggle('is-dismissed', !restoring);
+        showNotification(restoring ? 'Пару повернуто до списку' : 'Позначено: це різні люди. Картки не змінено.');
+    } catch {
+        if (isCurrent()) showNotification('Не вдалося зберегти позначку. Спробуйте ще раз.', 'error');
+    } finally {
+        button.disabled = false;
+    }
+}
+
 async function loadDuplicates() {
     const el = document.getElementById('tabDuplicates');
     if (!el) return false;
@@ -3891,6 +3952,8 @@ async function loadDuplicates() {
                         <button type="button" class="btn-page-secondary" disabled aria-disabled="true"
                             title="Об’єднання недоступне до перевірки перенесення всіх зв’язків">Об’єднання недоступне</button>
                         ${canManageCustomerActions() && customerBusinessScope().mode === 'single' ? `
+                            <button type="button" class="btn-page-secondary" data-duplicate-dismiss
+                                data-id1="${Number(d.id1)}" data-id2="${Number(d.id2)}">Це різні люди</button>
                             <button type="button" class="btn-page-secondary" data-duplicate-preview
                                 data-primary-id="${Number(d.id1)}" data-duplicate-id="${Number(d.id2)}"
                                 aria-expanded="false" aria-controls="duplicatePreview-${Number(d.id1)}-${Number(d.id2)}">Перевірити зв’язки</button>
@@ -3912,6 +3975,9 @@ async function loadDuplicates() {
                 });
             });
         }
+        el.querySelectorAll('[data-duplicate-dismiss]').forEach(button => {
+            button.addEventListener('click', () => toggleDuplicateDismissal(button, isCurrent));
+        });
         el.querySelectorAll('[data-duplicate-preview]').forEach(button => {
             button.addEventListener('click', () => loadDuplicatePreview(button, isCurrent));
         });

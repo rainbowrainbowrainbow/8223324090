@@ -134,6 +134,80 @@ body[data-page-group]:not(.shell-baseline, .shell-ready, .auth-screen, .timeline
     }
 }
 
+/* Lost connection (js/ws.js): one line at the bottom, above the phone tabs. */
+.crm-connection-lost {
+    position: fixed;
+    left: 50%;
+    bottom: calc(var(--crm-tabbar-h, 0px) + 12px);
+    z-index: var(--z-notification, 1100);
+    width: max-content;
+    max-width: calc(100vw - 24px);
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+
+body .crm-connection-lost .crm-ui-state.crm-ui-state--error {
+    display: grid;
+    grid-template-columns: auto auto;
+    align-items: center;
+    column-gap: 16px;
+    width: auto;
+    margin: 0;
+    padding: 8px 8px 8px 16px;
+    border: 1px solid #f59e0b;
+    border-radius: 14px;
+    background: var(--sbn-bg, #ffffff);
+    box-shadow: 0 12px 32px -12px rgba(15, 23, 42, 0.45);
+    text-align: left;
+}
+
+.crm-connection-lost .empty-state-icon {
+    display: none;
+}
+
+body .crm-connection-lost .crm-ui-state .empty-state-text,
+body .crm-connection-lost .crm-ui-state .empty-state-hint {
+    grid-column: 1;
+    margin: 0;
+    color: var(--sbn-text, #14213a);
+    font-size: 14px;
+    line-height: 1.35;
+}
+
+body .crm-connection-lost .crm-ui-state .empty-state-hint {
+    color: var(--sbn-muted, #56657f);
+    font-size: 13px;
+}
+
+body .crm-connection-lost .crm-ui-state .crm-ui-state-retry {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    min-height: 44px;
+    margin: 0;
+    padding: 0 16px;
+    border: 1px solid var(--sbn-line, #dde5ef);
+    border-radius: 10px;
+    background: transparent;
+    color: var(--sbn-accent, #08775a);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+/* The timeline page has its own line at the top; one message is enough. */
+body:has(> .crm-connection-lost) > .offline-banner {
+    display: none;
+}
+
+/* In the chat the bottom belongs to the message field. */
+body:has(.chat-input-area) > .crm-connection-lost {
+    top: var(--update-prompt-top, 124px);
+    bottom: auto;
+}
+
 .crm-shell-skeleton {
     display: none;
 }

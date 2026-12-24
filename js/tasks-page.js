@@ -217,7 +217,21 @@ const TASK_CENTER_LEGACY_VIEW_MAP = Object.freeze({
     templates: Object.freeze({ mode: 'library', filter: 'templates' }),
     archive: Object.freeze({ mode: 'library', filter: 'archive' })
 });
-const TASK_CENTER_LEGACY_VIEWS = Object.freeze(Object.keys(TASK_CENTER_LEGACY_VIEW_MAP));
+// Retired views: old links and saved views open the main view that replaced them.
+// `status` always applies; `defaults` only fill filters the link did not set itself.
+const TASK_CENTER_TODAY_ALIAS = Object.freeze({
+    mode: 'team', queue: 'team', defaults: () => ({ dateFrom: getTodayStr(), dateTo: getTodayStr() })
+});
+const TASK_CENTER_MERGED_VIEWS = Object.freeze({
+    today: TASK_CENTER_TODAY_ALIAS,
+    focus: TASK_CENTER_TODAY_ALIAS,
+    my: Object.freeze({ mode: 'team', queue: 'team', defaults: () => ({ ownerUserId: currentUserId() }) }),
+    done_today: Object.freeze({ mode: 'team', queue: 'team', status: 'done' }),
+    waiting: Object.freeze({ mode: 'team', queue: 'team', status: 'waiting' }),
+    week: Object.freeze({ mode: 'planning', queue: 'next' })
+});
+const TASK_CENTER_LEGACY_VIEWS = Object.freeze(Object.keys(TASK_CENTER_LEGACY_VIEW_MAP)
+    .filter(view => !TASK_CENTER_MERGED_VIEWS[view]));
 
 function normalizeTaskCenterMode(value = 'overview') {
     const mode = String(value || '').trim().toLowerCase();
@@ -233,6 +247,10 @@ function resolveTaskCenterRoute(params = new URLSearchParams()) {
     const requestedView = String(params.get('view') || '').trim().toLowerCase();
     const explicitMode = TASK_CENTER_MODE_VALUES.includes(requestedMode) ? requestedMode : '';
     const legacy = TASK_CENTER_LEGACY_VIEW_MAP[requestedView] || null;
+    const merged = Object.hasOwn(TASK_CENTER_MERGED_VIEWS, requestedView) ? TASK_CENTER_MERGED_VIEWS[requestedView] : null;
+    if (merged && (!explicitMode || [legacy?.mode, merged.mode].includes(explicitMode))) {
+        return Object.freeze({ mode: merged.mode, view: requestedView, legacy: !explicitMode });
+    }
     const mode = explicitMode || legacy?.mode || 'team';
     const view = legacy && (!explicitMode || legacy.mode === mode)
         ? requestedView
@@ -266,7 +284,7 @@ const TASK_CENTER_URL_SOURCES = Object.freeze(['manual', 'booking', 'lead', 'cus
 const TASK_CENTER_ACTIVE_STATUSES = Object.freeze(['todo', 'in_progress', 'waiting', 'scheduled']);
 const TASK_CENTER_VIEW_STATUSES = Object.freeze({
     board: Object.freeze([...TASK_CENTER_ACTIVE_STATUSES, 'done']),
-    done_today: Object.freeze(['done']),
+    team: Object.freeze([...TASK_CENTER_ACTIVE_STATUSES, 'done']),
     archive: Object.freeze(['archived', 'done'])
 });
 const TASK_CENTER_SCOPES = Object.freeze(['all', 'work', 'personal', 'private', 'waiting', 'idea']);
@@ -290,16 +308,21 @@ function taskCenterListParam(value, allowed = []) {
 }
 
 function normalizeTaskCenterQueryState(input = {}) {
-    const mode = normalizeTaskCenterMode(input.mode || currentTaskMode || 'overview');
     const requestedQueue = String(input.queue || input.view || '').trim();
-    const queue = TASK_CENTER_LEGACY_VIEWS.includes(requestedQueue)
+    const merged = Object.hasOwn(TASK_CENTER_MERGED_VIEWS, requestedQueue) ? TASK_CENTER_MERGED_VIEWS[requestedQueue] : null;
+    const mergedDefaults = merged?.defaults?.() || {};
+    const mode = merged?.mode || normalizeTaskCenterMode(input.mode || currentTaskMode || 'overview');
+    const queue = merged?.queue || (TASK_CENTER_LEGACY_VIEWS.includes(requestedQueue)
         ? requestedQueue
-        : TASK_CENTER_MODE_CONFIG[mode].defaultView;
-    const owner = String(input.ownerUserId ?? input.owner ?? '');
+        : TASK_CENTER_MODE_CONFIG[mode].defaultView);
+    const owner = String((input.ownerUserId ?? input.owner) || mergedDefaults.ownerUserId || '');
     const ownerUserId = /^\d+$/.test(owner) && Number(owner) > 0 && Number(owner) <= 2147483647
         ? String(Number(owner)) : '';
-    const dateFrom = taskCenterDateParam(input.dateFrom ?? input.from);
-    const dateTo = taskCenterDateParam(input.dateTo ?? input.to);
+    const requestedFrom = taskCenterDateParam(input.dateFrom ?? input.from);
+    const requestedTo = taskCenterDateParam(input.dateTo ?? input.to);
+    const ownDates = Boolean(requestedFrom || requestedTo);
+    const dateFrom = ownDates ? requestedFrom : mergedDefaults.dateFrom || '';
+    const dateTo = ownDates ? requestedTo : mergedDefaults.dateTo || '';
     const category = String(input.category || '').trim().toLowerCase().slice(0, 48);
     return {
         mode,
@@ -307,7 +330,7 @@ function normalizeTaskCenterQueryState(input = {}) {
         ownerUserId,
         dateFrom,
         dateTo: dateFrom && dateTo && dateTo < dateFrom ? dateFrom : dateTo,
-        status: taskCenterListParam(input.status, TASK_CENTER_URL_STATUSES),
+        status: taskCenterListParam(merged?.status || input.status, TASK_CENTER_URL_STATUSES),
         priority: taskCenterListParam(input.priority, TASK_CENTER_URL_PRIORITIES),
         department: String(input.department || '').trim().slice(0, 120),
         teamTasks: input.teamTasks === true && Boolean(ownerUserId) && ['capacity', 'next'].includes(queue),
@@ -1273,7 +1296,13 @@ function setupTaskCenterShell() {
     syncTaskCenterShell();
 }
 function taskCenterOwnerOptions() {
-    return [`<option value="">${_assigneeLoadFailed ? 'Усі виконавці (список не завантажено)' : 'Усі виконавці'}</option>`, ...(_assigneeList || []).map(owner => {
+    const owners = [...(_assigneeList || [])];
+    // The active owner may be missing from the assignable list; never show «Усі виконавці» for a filtered page.
+    const selectedId = Number(taskCenterQueryState.ownerUserId || 0);
+    if (selectedId && !owners.some(owner => Number(owner?.id || owner?.userId || 0) === selectedId)) {
+        owners.unshift({ ...(selectedId === currentUserId() ? getTasksCurrentUser() : {}), id: selectedId });
+    }
+    return [`<option value="">${_assigneeLoadFailed ? 'Усі виконавці (список не завантажено)' : 'Усі виконавці'}</option>`, ...owners.map(owner => {
         const id = Number(owner?.id || owner?.userId || 0);
         if (!Number.isInteger(id) || id <= 0) return '';
         const label = window.TaskUiShared.taskPersonLabel(owner);
@@ -1544,7 +1573,7 @@ async function createParkScheduleTaskFromCenter(event) {
 function syncTaskSurfaceVisibility(view = currentView) {
     const isTemplates = view === 'templates';
     const filterShell = document.getElementById('tasksFilterShell');
-    if (filterShell) filterShell.hidden = isTemplates || ['team', 'today'].includes(view) || !supportsSubcategory(currentCategory);
+    if (filterShell) filterShell.hidden = isTemplates || view === 'team' || !supportsSubcategory(currentCategory);
     const catFilters = document.getElementById('catFilters');
     const operationsSummary = document.getElementById('operationsSummary');
     const boardContent = document.getElementById('boardContent');
@@ -1709,15 +1738,12 @@ async function initPage() {
         initTaskBusinessContext(user);
         window.BookingTaskRules?.init({ user, getBusinessContext: taskBusinessContext, getBusinessScope: taskBusinessScope });
         bootStep('business-context:ready', { businessContext: taskBusinessContext() });
+        if (openTaskDeepLink()) return;
         const params = new URLSearchParams(window.location.search);
         const requestedView = String(params.get('view') || '').trim().toLowerCase();
         const requestedMode = String(params.get('mode') || '').trim().toLowerCase();
         applyTaskCenterQueryState(taskCenterQueryStateFromUrl(params), { syncShell: false });
         assistantTaskFilter = normalizeAssistantTaskFilter(params.get('assistantFilter'));
-        if (requestedView === 'focus') {
-            currentView = 'today';
-            applyTaskCenterQueryState({ ...taskCenterQueryState, mode: 'overview', queue: 'today' }, { syncShell: false });
-        }
         if (assistantTaskFilter === 'overdue') {
             const target = requestedView || requestedMode ? {} : { mode: 'team', queue: 'team' };
             applyTaskCenterQueryState({ ...taskCenterQueryState, ...target, overdue: true }, { syncShell: false });
@@ -1806,7 +1832,6 @@ async function initPage() {
         await loadAllTasks();
         if (currentView === 'templates') await loadTemplates();
         bootStep('tasks:loaded', { count: Array.isArray(allTasks) ? allTasks.length : 0 });
-        openTaskDeepLink();
         bootStep('render:done');
     } catch (err) {
         bootStep('runtime:failed', { message: err?.message || String(err) });
@@ -2424,17 +2449,12 @@ function getSubcategoryLabel(cat = currentCategory, subcat = currentSubcategory)
 function getViewLabel(view = currentView) {
     const labels = {
         inbox: 'Інбокс',
-        today: 'Сьогодні',
         next: 'Наступні',
         deferred: 'Відкладено',
-        waiting: 'Чекаю',
         team: 'Командні',
-        week: 'Тиждень',
         capacity: 'Навантаження',
-        my: 'Мої',
         board: 'Канбан',
         routines: 'Рутини',
-        done_today: 'Виконано сьогодні',
         archive: 'Архів',
         templates: 'Шаблони'
     };
@@ -2482,10 +2502,6 @@ function isCompletedToday(t = {}) {
     }).format(date);
     return kyivDate === getTodayStr();
 }
-function sortCompletedNewestFirst(a, b) {
-    return new Date(taskCompletedAt(b) || b.updated_at || b.created_at || 0) - new Date(taskCompletedAt(a) || a.updated_at || a.created_at || 0);
-}
-
 function taskModeBadge(t) {
     const mode = taskMode(t);
     const label = { work: 'Робоча', personal: 'Особиста', private: 'Приватна', system: 'Системна' }[mode] || mode;
@@ -2570,7 +2586,7 @@ function updateTaskExplainability() {
     const filters = [];
     const visibilityNote = getVisibilityNote();
     const canReset = currentCategory !== 'all' || currentSubcategory !== 'all' || currentView !== 'inbox' || currentScopeFilter !== 'all';
-    if (currentView !== 'today') filters.push({ label: 'Вигляд', value: getViewLabel() });
+    filters.push({ label: 'Вигляд', value: getViewLabel() });
     if (currentScopeFilter !== 'all') filters.push({ label: 'Тип', value: getTaskScopeLabel() });
     if (currentCategory !== 'all') filters.push({ label: 'Категорія', value: getCategoryLabel() });
     if (supportsSubcategory(currentCategory) && currentSubcategory !== 'all') filters.push({ label: 'Підкатегорія', value: getSubcategoryLabel() });
@@ -2669,11 +2685,6 @@ function getTasksAssistantViewBase(view = currentView) {
     const active = allTasks.filter(isActiveTask);
     const activeNotDeferred = active.filter(t => !isDeferredTask(t));
     switch (view) {
-        case 'today':
-            return activeNotDeferred.filter(t => {
-                const due = taskDueDate(t);
-                return due === today;
-            });
         case 'next':
             return activeNotDeferred.filter(t => {
                 const due = taskDueDate(t);
@@ -2681,23 +2692,13 @@ function getTasksAssistantViewBase(view = currentView) {
             });
         case 'deferred':
             return active.filter(isDeferredTask);
-        case 'waiting':
-            return active.filter(isWaitingTask);
         case 'team':
-            return active.filter(isTeamTask);
-        case 'week':
-            return activeNotDeferred.filter(t => {
-                const due = taskDueDate(t);
-                return due >= week.from && due <= week.to;
-            });
-        case 'my':
-            return active.filter(isTaskInMyWorkspace);
+            // The list shows exactly what the server returned for the chosen filters.
+            return allTasks.slice();
         case 'board':
             return allTasks.filter(t => t.status !== 'archived' && t.status !== 'cancelled');
         case 'routines':
             return active.filter(isRoutineTask);
-        case 'done_today':
-            return allTasks.filter(isCompletedToday);
         case 'archive':
             return allTasks.filter(isTaskInArchive);
         case 'inbox':
@@ -2892,7 +2893,6 @@ function renderBoard() {
 
     switch (currentView) {
         case 'inbox': renderSimpleTaskView(container, 'inbox', t => isInboxTask(t), 'Інбокс чистий. Нові задачі без контексту зʼявлятимуться тут.'); break;
-        case 'today': renderCompactTeamList(container, 'Сьогодні'); break;
         case 'next': renderSimpleTaskView(container, 'next', t => {
             const today = getTodayStr();
             const week = getWeekRange();
@@ -2900,22 +2900,18 @@ function renderBoard() {
             return isActiveTask(t) && !isDeferredTask(t) && due && due > today && due <= week.to;
         }, 'На найближчі дні нічого не заплановано.'); break;
         case 'deferred': renderSimpleTaskView(container, 'deferred', t => isActiveTask(t) && isDeferredTask(t), 'Відкладених задач немає.'); break;
-        case 'waiting': renderSimpleTaskView(container, 'waiting', t => isActiveTask(t) && isWaitingTask(t), 'Немає задач у стані “чекаю”.'); break;
-        case 'team': renderCompactTeamList(container, 'Задачі команди'); break;
-        case 'week': renderWeekView(container); break;
-        case 'my': renderMyView(container); break;
+        case 'team': renderCompactTeamList(container); break;
         case 'board': renderKanbanView(container); break;
         case 'routines': renderSimpleTaskView(container, 'routines', t => isActiveTask(t) && isRoutineTask(t), 'Рутини поки не налаштовані.'); break;
-        case 'done_today': renderDoneTodayView(container); break;
         case 'archive': renderArchiveView(container); break;
         default: renderSimpleTaskView(container, 'inbox', t => isInboxTask(t), 'Інбокс чистий.');
     }
     renderTaskPagination(container);
 }
 
-function renderCompactTeamList(container, heading) {
+function renderCompactTeamList(container) {
     const tasks = allTasks;
-    container.innerHTML = `<h2 class="task-team-heading">${heading} <span aria-live="polite">· ${taskPagination.total || 0}</span></h2>
+    container.innerHTML = `<h2 class="task-team-heading">Задачі команди <span aria-live="polite">· ${taskPagination.total || 0}</span></h2>
         ${tasks.length ? `<div class="task-team-list">${tasks.map(renderCompactTeamRow).join('')}</div>`
             : '<p class="empty-state">Немає доступних задач за цими умовами.</p>'}`;
 }
@@ -2924,7 +2920,11 @@ function renderCompactTeamRow(task) {
     const id = Number(task.id);
     const due = taskDueDate(task);
     const days = window.TaskUiShared.daysBetweenTaskDates(due, getTodayStr());
-    const overdue = days > 0 && !isDeferredTask(task);
+    const active = isActiveTask(task);
+    const overdue = active && days > 0 && !isDeferredTask(task);
+    const completedAt = task.status === 'done' ? new Date(taskCompletedAt(task) || NaN) : null;
+    const completedLabel = completedAt && !Number.isNaN(completedAt.getTime())
+        ? completedAt.toLocaleString('uk-UA', { timeZone: 'Europe/Kyiv', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
     const time = window.TaskUiShared.taskExplicitTime(task);
     const status = WORKFLOW_LABELS[taskWorkflow(task)] || STATUS_LABELS[task.status] || 'До виконання';
     const ai = window.TaskUiShared?.isAiTask?.(task);
@@ -2945,13 +2945,13 @@ function renderCompactTeamRow(task) {
             ${assignedShift?.label && assignedShift?.date ? `<small>${escapeHtml(assignedShift.label)} · ${escapeHtml(formatDateShort(assignedShift.date))}</small>` : ''}</span>
         <span class="task-team-due">${due ? `<time datetime="${due}">${escapeHtml(formatDateShort(due))}${time ? ` · ${escapeHtml(time)}` : ''}</time>` : 'Без дати'}
             ${overdue ? `<small>Прострочено: ${days} дн.</small>` : ''}</span>
-        <span class="task-team-status">${escapeHtml(status)}</span>
+        <span class="task-team-status">${escapeHtml(status)}${completedLabel ? ` <small>${escapeHtml(completedLabel)}</small>` : ''}</span>
         <span class="task-team-source">${escapeHtml(source)}</span>
         <div class="task-team-actions">
-            ${permission.canChangeStatus && !blocked ? `<button type="button" class="btn-secondary" data-task-action="status" data-next-status="done" data-task-id="${id}">Виконати</button>` : ''}
+            ${active && permission.canChangeStatus && !blocked ? `<button type="button" class="btn-secondary" data-task-action="status" data-next-status="done" data-task-id="${id}">Виконати</button>` : ''}
             ${permission.canMutate || permission.canReschedule ? renderTaskRowMoreAction(id) : ''}
         </div>
-        ${blocked ? `<p class="task-team-blocked">Заблоковано. ${escapeHtml(task.blockedByTitles || task.blocked_by_titles || 'Спочатку виконайте попередню задачу.')}</p>` : ''}
+        ${active && blocked ? `<p class="task-team-blocked">Заблоковано. ${escapeHtml(task.blockedByTitles || task.blocked_by_titles || 'Спочатку виконайте попередню задачу.')}</p>` : ''}
     </article>`;
 }
 
@@ -3171,93 +3171,6 @@ function renderSimpleTaskView(container, view, predicate, emptyText) {
         return;
     }
     container.innerHTML = tasks.map(t => renderTaskCard(t)).join('');
-}
-
-// ==========================================
-// VIEW: TODAY
-// ==========================================
-
-// ==========================================
-// VIEW: WEEK
-// ==========================================
-
-function renderWeekView(container) {
-    const week = getWeekRange();
-    const baseTasks = allTasks.filter(t => {
-        if (!isActiveTask(t) || isDeferredTask(t)) return false;
-        const due = taskDueDate(t);
-        return due >= week.from && due <= week.to;
-    });
-    let tasks = baseTasks;
-    tasks = filterByCategory(tasks);
-    tasks = applyAssistantTaskFilter(tasks);
-
-    if (tasks.length === 0) {
-        container.innerHTML = taskEmptyState('week', baseTasks.length);
-        return;
-    }
-
-    // Group by date
-    const groups = {};
-    for (const t of tasks) {
-        const d = t.date || 'no-date';
-        if (!groups[d]) groups[d] = [];
-        groups[d].push(t);
-    }
-
-    let html = '';
-    const sortedDates = Object.keys(groups).sort();
-    for (const date of sortedDates) {
-        const label = date === 'no-date' ? 'Без дати' : formatDateShort(date);
-        const isToday = date === getTodayStr();
-        html += `<div class="group-header">${isToday ? '<strong>' : ''}${label}${isToday ? '</strong>' : ''} <span style="font-size:12px;color:var(--gray-400)">(${groups[date].length})</span></div>`;
-        html += sortTasksForDisplay(groups[date]).map(t => renderTaskCard(t)).join('');
-    }
-    container.innerHTML = html;
-}
-
-// ==========================================
-// VIEW: MY TASKS
-// ==========================================
-
-function renderMyView(container) {
-    const baseTasks = allTasks.filter(t => isTaskInMyWorkspace(t) && isActiveTask(t));
-    let tasks = baseTasks;
-    tasks = filterByCategory(tasks);
-    tasks = applyAssistantTaskFilter(tasks);
-
-    if (tasks.length === 0) {
-        container.innerHTML = taskEmptyState('my', baseTasks.length);
-        return;
-    }
-
-    const owned = tasks.filter(isTaskOwnedByCurrentUser).length;
-    const delegated = tasks.filter(isTaskDelegatedByCurrentUser).length;
-    const selfPersonal = tasks.filter(isSelfCreatedPersonalTask).length;
-    const summary = `
-        <div class="task-my-scope-summary" aria-label="Моя зона задач">
-            <span class="task-my-scope-pin"><b>${selfPersonal}</b> особисті зверху</span>
-            <span><b>${owned}</b> мені</span>
-            <span><b>${delegated}</b> я поставив команді</span>
-        </div>`;
-    container.innerHTML = summary + sortTasksForDisplay(tasks).map(t => renderTaskCard(t)).join('');
-}
-
-function renderDoneTodayView(container) {
-    const baseTasks = allTasks.filter(isCompletedToday);
-    let tasks = filterByCategory(baseTasks).sort(sortCompletedNewestFirst);
-    tasks = applyAssistantTaskFilter(tasks);
-    if (!tasks.length) {
-        container.innerHTML = taskEmptyState('done_today', baseTasks.length) || '<div class="empty-state">Сьогодні ще нічого не завершено.</div>';
-        return;
-    }
-    const html = `
-        <div class="done-today-board-note">
-            <b>${tasks.length}</b> виконано сьогодні · новіші першими · історія лишається в системі
-        </div>
-        ${tasks.map(t => renderTaskCard(t)).join('')}
-    `;
-    container.innerHTML = html;
 }
 
 // ==========================================
@@ -3528,7 +3441,7 @@ function taskRowMoveTargets(task = {}) {
 
 function renderTaskRowMenuItems(task = {}) {
     const taskId = Number(task.id || 0);
-    if (['team', 'today'].includes(currentView)) {
+    if (currentView === 'team') {
         return window.TaskUI?.renderMenuItems([
             ...(task.actionPermissions?.canReschedule ? [{ label: 'Перенести', attrs: { 'data-task-action': 'move-target', 'data-task-move-target': 'snooze_custom', 'data-task-id': taskId } }] : []),
             ...(task.actionPermissions?.canMutate ? [{ label: 'Редагувати', attrs: { 'data-task-action': 'edit-detail', 'data-task-id': taskId } }] : [])

@@ -14,6 +14,14 @@ const { withProviderExecution, assertPaidCapacity } = require('../services/crmPr
 const { reconcileMenuImagePaid } = require('../services/menuImagePaidReconciliation');
 const { saveRecoveryRequest, recoverDetachedMenuImage } = require('../services/menuImageDetachedRecovery');
 const { legacyBusinessSurfaceAccess } = require('../services/legacyBusinessSurface');
+const {
+    ProductCategoryError,
+    listProductCategories,
+    createProductCategory,
+    updateProductCategory,
+    reorderProductCategories,
+    deleteProductCategory
+} = require('../services/productCategories');
 const { userBusinessModuleState } = require('../services/businessModuleRegistry');
 const {
     DEFAULT_BUSINESS_CONTEXT,
@@ -1455,6 +1463,59 @@ router.get('/catalogs', async (req, res) => {
     }
 });
 
+// Program categories, managed by the same people who manage products.
+router.get('/categories', async (req, res) => {
+    try {
+        const businessContext = requireProductBusinessContext(req, res);
+        if (!businessContext) return;
+        res.json({ success: true, categories: await listProductCategories(pool, businessContext) });
+    } catch (err) {
+        log.error('Error fetching product categories', err);
+        res.status(500).json({ success: false, error: 'Не вдалося завантажити категорії' });
+    }
+});
+
+function productCategoryWrite(action, status = 200) {
+    return async (req, res) => {
+        const businessContext = requireProductBusinessContext(req, res);
+        if (!businessContext) return;
+        let client;
+        try {
+            client = await pool.connect();
+            await client.query('BEGIN');
+            const key = await action(client, businessContext, req);
+            const categories = await listProductCategories(client, businessContext);
+            await client.query('COMMIT');
+            res.status(status).json({ success: true, ...(key ? { key } : {}), categories });
+        } catch (err) {
+            if (client) await client.query('ROLLBACK').catch(() => {});
+            if (err instanceof ProductCategoryError) {
+                return res.status(err.status).json({ success: false, error: err.message, code: err.code });
+            }
+            log.error('Error saving product category', err);
+            res.status(500).json({ success: false, error: 'Не вдалося зберегти категорію' });
+        } finally {
+            if (client) client.release();
+        }
+    };
+}
+
+router.post('/categories', requireProductsManage, productCategoryWrite((client, businessContext, req) => (
+    createProductCategory(client, businessContext, req.body, req.user?.username || null)
+), 201));
+
+router.put('/categories/order', requireProductsManage, productCategoryWrite((client, businessContext, req) => (
+    reorderProductCategories(client, businessContext, req.body?.keys, req.user?.username || null)
+)));
+
+router.put('/categories/:key', requireProductsManage, productCategoryWrite((client, businessContext, req) => (
+    updateProductCategory(client, businessContext, req.params.key, req.body, req.user?.username || null)
+)));
+
+router.delete('/categories/:key', requireProductsManage, productCategoryWrite((client, businessContext, req) => (
+    deleteProductCategory(client, businessContext, req.params.key)
+)));
+
 router.get('/program-icon-settings', requireAction('manage_settings'), async (req, res) => {
     try {
         const settings = await loadProgramIconSettings();
@@ -2880,9 +2941,15 @@ router.put('/:id/ai-card-draft', requireProductsManage, async (req, res) => {
         const approvedBlocks = normalizeMenuAiApprovedBlocks(req.body?.approvedBlocks || req.body?.approved_blocks || {}, req.user.username);
         draft.status = normalizeAiStatus(req.body?.status, 'applied');
 
+        // Image studio state belongs to the menu-image routes. Keep the stored one,
+        // read inside this UPDATE, so a text review cannot drop a generated photo.
         const result = await pool.query(
             `UPDATE products
-             SET ai_card_draft = $1::jsonb,
+             SET ai_card_draft = $1::jsonb || CASE
+                     WHEN jsonb_typeof(ai_card_draft->'imageStudio') = 'object'
+                     THEN jsonb_build_object('imageStudio', ai_card_draft->'imageStudio')
+                     ELSE '{}'::jsonb
+                 END,
                  ai_card_approved_blocks = $2::jsonb,
                  ai_card_reviewed_at = NOW(),
                  ai_card_reviewed_by = $3,
@@ -2896,7 +2963,7 @@ router.put('/:id/ai-card-draft', requireProductsManage, async (req, res) => {
         res.json({
             success: true,
             product: mapProductRow(result.rows[0]),
-            draft,
+            draft: normalizeMenuAiDraft(result.rows[0]?.ai_card_draft || draft),
             approvedBlocks
         });
     } catch (err) {
@@ -3006,7 +3073,7 @@ router.post('/', requireProductsManage, async (req, res) => {
             code, timelineCode, label, name, icon, category, duration,
             price = 0, hosts = 1, ageRange, kidsCapacity,
             description, isPerChild = false, hasFiller = false,
-            isCustom = false, sortOrder = 0, domain, kitchenType,
+            isCustom = false, isActive = true, sortOrder = 0, domain, kitchenType,
             shortDescription, promoDescription, ingredients, techCard,
             techCardMode, allergens,
             menuSection, servingUnit, weightValue, priceVariantNote, availabilityStatus,
@@ -3038,10 +3105,10 @@ router.post('/', requireProductsManage, async (req, res) => {
         }
 
         const result = await client.query(
-            `INSERT INTO products (id, business_context, code, timeline_code, label, name, icon, category, duration, price, hosts, age_range, kids_capacity, description, domain, kitchen_type, short_description, promo_description, ingredients, tech_card, tech_card_mode, allergens, menu_section, serving_unit, weight_value, price_variant_note, availability_status, cake_decoration, is_per_child, has_filler, is_custom, sort_order, updated_by)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22::jsonb,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33)
+            `INSERT INTO products (id, business_context, code, timeline_code, label, name, icon, category, duration, price, hosts, age_range, kids_capacity, description, domain, kitchen_type, short_description, promo_description, ingredients, tech_card, tech_card_mode, allergens, menu_section, serving_unit, weight_value, price_variant_note, availability_status, cake_decoration, is_per_child, has_filler, is_custom, sort_order, updated_by, is_active)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22::jsonb,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34)
              RETURNING *`,
-            [id, businessContext, code, timelineCode, label, name, icon || '', category, duration, price, hosts, ageRange || null, kidsCapacity || null, description || null, domain, kitchenType, shortDescription, promoDescription, ingredients, techCard, techCardMode, JSON.stringify(allergens || []), menuSection, servingUnit, weightValue, priceVariantNote, availabilityStatus, cakeDecoration, isPerChild, hasFiller, isCustom, sortOrder, req.user.username]
+            [id, businessContext, code, timelineCode, label, name, icon || '', category, duration, price, hosts, ageRange || null, kidsCapacity || null, description || null, domain, kitchenType, shortDescription, promoDescription, ingredients, techCard, techCardMode, JSON.stringify(allergens || []), menuSection, servingUnit, weightValue, priceVariantNote, availabilityStatus, cakeDecoration, isPerChild, hasFiller, isCustom, sortOrder, req.user.username, isActive !== false]
         );
         await upsertProductPriceRule(client, result.rows[0], req.user.username);
         const product = await getProductWithPriceRule(client, id, businessContext);
@@ -3075,7 +3142,7 @@ router.put('/:id', requireProductsManage, async (req, res) => {
         await client.query('BEGIN');
         // Check product exists
         const existing = await client.query(
-            `SELECT id FROM products WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
+            `SELECT id, is_custom, is_active FROM products WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
             [id, businessContext]
         );
         if (existing.rows.length === 0) {
@@ -3094,7 +3161,9 @@ router.put('/:id', requireProductsManage, async (req, res) => {
             code, timelineCode, label, name, icon, category, duration,
             price = 0, hosts = 1, ageRange, kidsCapacity,
             description, isPerChild = false, hasFiller = false,
-            isCustom = false, isActive = true, sortOrder = 0, domain, kitchenType,
+            isCustom = existing.rows[0].is_custom === true,
+            isActive = existing.rows[0].is_active !== false,
+            sortOrder = 0, domain, kitchenType,
             shortDescription, promoDescription, ingredients, techCard,
             techCardMode, allergens,
             menuSection, servingUnit, weightValue, priceVariantNote, availabilityStatus,
@@ -3183,6 +3252,75 @@ router.delete('/:id', requireProductsManage, async (req, res) => {
     }
 });
 
+// POST /api/products/:id/restore — bring a deactivated product back.
+// Flips only the visibility flags: price, stock links and texts stay as they were.
+router.post('/:id/restore', requireProductsManage, async (req, res) => {
+    const businessContext = requireProductBusinessContext(req, res);
+    if (!businessContext) return;
+    const { id } = req.params;
+    if (!id || id.length > 50) {
+        return res.status(400).json({ success: false, error: 'Invalid product ID' });
+    }
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const existing = await client.query(
+            `SELECT * FROM products
+             WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
+             FOR UPDATE`,
+            [id, businessContext]
+        );
+        if (existing.rows.length === 0) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ success: false, error: 'Продукт не знайдено' });
+        }
+        const candidate = {
+            ...normalizeProductPayload(mapProductRow(existing.rows[0])),
+            isActive: true,
+            is_active: true
+        };
+        await lockProductDuplicateScope(client, productDuplicateScope(candidate, businessContext));
+        const duplicate = await findActiveProductDuplicate(client, candidate, businessContext, { excludeId: id });
+        if (duplicate) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({
+                success: false,
+                code: 'PRODUCT_DUPLICATE_ACTIVE_SCOPE',
+                duplicateProductId: duplicate.id,
+                error: duplicateProductError(duplicate)
+            });
+        }
+        await lockProductTimelineCodeScope(client, productTimelineCodeScope(candidate, businessContext));
+        const timelineCodeConflict = await findActiveProductTimelineCodeConflict(client, candidate, businessContext, { excludeId: id });
+        if (timelineCodeConflict) {
+            await client.query('ROLLBACK');
+            return res.status(409).json(timelineCodeConflictPayload(timelineCodeConflict));
+        }
+        await client.query(
+            `UPDATE products
+             SET is_active = true,
+                 availability_status = 'active',
+                 updated_at = NOW(),
+                 updated_by = $1
+             WHERE id = $2 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3`,
+            [req.user.username, id, businessContext]
+        );
+        const product = await getProductWithPriceRule(client, id, businessContext);
+        await client.query('COMMIT');
+        log.info(`Product restored: ${id} by ${req.user.username}`);
+        res.json({ success: true, action: 'restored', product: mapProductRow(product) });
+    } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        if (isTimelineCodeUniqueViolation(err)) {
+            return res.status(409).json(timelineCodeConflictPayload());
+        }
+        log.error('Restore product error', err);
+        res.status(500).json({ success: false, error: 'Не вдалося повернути продукт' });
+    } finally {
+        client.release();
+    }
+});
+
 // GET /api/products/:id/tech-card — detailed kitchen tech-card rows
 router.get('/:id/tech-card', async (req, res) => {
     try {
@@ -3240,6 +3378,7 @@ router.put('/:id/tech-card', requireProductsManage, async (req, res) => {
         if (hasIngredientPayload) {
             const rawRows = req.body.ingredients || [];
             const stockIds = [...new Set(rawRows.map(row => toOptionalInt(row.stockId || row.stock_id || row.warehouseStockId || row.warehouse_stock_id)).filter(Boolean))];
+            // A new link needs an active item; a link the card already has may stay.
             const stockRows = stockIds.length
                 ? await client.query(
                     `SELECT ws.*, wl.name AS location_name, c.name AS preferred_contractor_name
@@ -3249,13 +3388,20 @@ router.put('/:id/tech-card', requireProductsManage, async (req, res) => {
                       AND COALESCE(wl.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
                      LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id
                      WHERE ws.id = ANY($1::int[])
-                       AND ws.is_active = true
+                       AND (
+                           ws.is_active = true
+                           OR EXISTS (
+                               SELECT 1 FROM product_stock_requirements psr
+                               WHERE psr.product_id = $3 AND psr.stock_id = ws.id
+                           )
+                       )
                        AND COALESCE(ws.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
-                    [stockIds, businessContext]
+                    [stockIds, businessContext, id]
                 )
                 : { rows: [] };
             const stockById = new Map(stockRows.rows.map(row => [Number(row.id), row]));
             const errors = [];
+            const firstRowByStockId = new Map();
 
             normalizedRows = rawRows.map((row, index) => {
                 const stockId = toOptionalInt(row.stockId || row.stock_id || row.warehouseStockId || row.warehouse_stock_id);
@@ -3267,6 +3413,11 @@ router.put('/:id/tech-card', requireProductsManage, async (req, res) => {
                 const notes = cleanNullableString(row.notes, 1000);
                 const sortOrder = toPositiveInt(row.sortOrder || row.sort_order) || ((index + 1) * 10);
 
+                if (stockId && firstRowByStockId.has(stockId)) {
+                    errors.push(`Рядки ${firstRowByStockId.get(stockId)} і ${index + 1}: позиція складу «${stock?.name || label || stockId}» повторюється. Об’єднайте їх в один рядок`);
+                } else if (stockId) {
+                    firstRowByStockId.set(stockId, index + 1);
+                }
                 if (stockId && !stock) errors.push(`Ingredient row ${index + 1}: linked warehouse item is inactive or missing`);
                 if (!stockId && !label) errors.push(`Ingredient row ${index + 1}: warehouse item or fallback label is required`);
                 if (!quantity) errors.push(`Ingredient row ${index + 1}: quantity must be a positive integer`);

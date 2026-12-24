@@ -366,12 +366,24 @@
     margin-bottom: 14px;
 }
 
-.afisha-material-item a {
+.afisha-material-item a,
+.afisha-material-item .afisha-material-download {
     display: inline-flex;
     margin-top: 4px;
     color: #0f766e;
     font-weight: 900;
     text-decoration: none;
+}
+
+.afisha-material-item .afisha-material-download {
+    align-items: center;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    font-weight: 900;
+    text-align: left;
 }
 
 .afisha-tools-grid {
@@ -465,7 +477,9 @@ body.dark-mode .afisha-event-facts span {
     color: #e5e7eb;
 }
 
-body.dark-mode .afisha-material-item a {
+body.dark-mode .afisha-material-item a,
+body.dark-mode .afisha-material-item .afisha-material-download {
+    background: transparent;
     color: #5eead4;
 }
 
@@ -942,5 +956,70 @@ body.dark-mode .afisha-greeting-conflict {
     .afisha-summary-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 8px;
+    }
+}
+
+/* Event pictures are decoration: keep them small so the date and title stay in view. */
+.afisha-event-select {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+.afisha-event-select > .event-card-visual--compact {
+    flex: 0 0 72px;
+    aspect-ratio: 1;
+    margin: 0;
+}
+
+.afisha-event-select > .afisha-item-main {
+    flex: 1;
+    min-width: 0;
+}
+
+.afisha-event-hero-card > .event-card-visual--workspace {
+    aspect-ratio: auto;
+    height: 160px;
+}
+
+.afisha-greeting-day {
+    display: grid;
+    gap: 6px;
+}
+
+.afisha-greeting-day h3 {
+    margin: 6px 0 0;
+    font-size: 14px;
+}
+
+.afisha-greeting-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding: 8px 12px;
+}
+
+.afisha-greeting-row .afisha-item-main {
+    display: grid;
+    gap: 2px;
+}
+
+.afisha-greeting-row .afisha-item-actions button {
+    min-height: 44px;
+    padding: 0 12px;
+}
+
+.afisha-month-toggle {
+    display: none;
+}
+
+@media (max-width: 620px) {
+    .afisha-month-toggle {
+        display: inline-flex;
+        justify-content: center;
+        min-height: 44px;
+    }
+
+    .afisha-month-card:not(.is-expanded) #afishaMonthWorkspace {
+        display: none;
     }
 }

@@ -52,7 +52,7 @@ async function pageFor(action, business='dar', width=1440) {
     const page=await context.newPage();page.setDefaultTimeout(12000);
     const pageErrors=[],failedRequests=[],transitions=[];
     page.on('request',request=>{if(request.isNavigationRequest())transitions.push(Date.now());});
-    page.on('pageerror',error=>pageErrors.push({error:{name:error.name,message:error.message,stack:error.stack},at:Date.now()}));
+    page.on('pageerror',error=>pageErrors.push({error:{name:error.name,message:error.message,stack:error.stack,pageUrl:page.url()},at:Date.now()}));
     page.on('requestfailed',request=>{const url=new URL(request.url()),failure={path:url.pathname,business:url.searchParams.get('businessContext'),error:request.failure()?.errorText,at:Date.now()};failedRequests.push(failure);evidence.failedRequests ||= [];evidence.failedRequests.push({path:failure.path,business:failure.business,error:failure.error});});
     try {
         await page.goto(base,{waitUntil:'domcontentloaded'});await page.locator('#username').fill(process.env.TEST_USER);await page.locator('#password').fill(process.env.TEST_PASS);
@@ -706,6 +706,9 @@ async function closeChecks(){
         if(process.env.EDU_CLOSE_ONLY==='true'){ groupId=manifest.ids.groups.english; await closeChecks(); }
         else { await finalChecks(); await closeChecks(); }
     }
+    // Diagnostic: the CI log otherwise shows only FAIL without the collected error text.
+    const redact=text=>String(text??'').replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g,'<jwt>').replace(/((?:token|password|secret|authorization)=)[^&\s]+/gi,'$1<redacted>');
+    if(evidence.pageErrors.length) for(const [index,error] of evidence.pageErrors.entries()) console.log(`PAGE-ERROR ${index+1}/${evidence.pageErrors.length}\nname: ${redact(error.name)}\nmessage: ${redact(error.message)}\nurl: ${redact(error.pageUrl)}\nstack: ${redact(error.stack).slice(0,1500)}`);
     await check('page-errors',()=>assert.deepEqual(evidence.pageErrors,[]));
 })().catch(e=>{evidence.fatal=e.message;process.exitCode=1;}).finally(async()=>{if(browser)await browser.close();await pool.end();evidence.exitCode=process.exitCode||results.exitCode();process.exitCode=evidence.exitCode;flush();console.log(`Evidence: ${path.relative(process.cwd(),out)}; exit=${evidence.exitCode}`);});
 

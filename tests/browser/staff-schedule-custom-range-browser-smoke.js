@@ -4889,6 +4889,92 @@ async function runCompactPhoneShellFlow(browser, base) {
     }
 }
 
+// «Ще» hangs on the sticky bar, so page scroll never reveals its end: the list itself must fit and scroll.
+async function runMoreMenuLowScreenFlow(browser, base) {
+    const measure = page => page.evaluate(() => {
+        const menu = document.getElementById('scheduleMoreMenu');
+        const box = menu.getBoundingClientRect();
+        const reachable = item => {
+            const rect = item.getBoundingClientRect();
+            const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+            return rect.top >= box.top && rect.bottom <= box.bottom && Boolean(hit) && item.contains(hit);
+        };
+        const items = [...menu.querySelectorAll('[role="menuitem"], a[href]')].filter(item => item.getClientRects().length);
+        return {
+            top: box.top,
+            bottom: box.bottom,
+            screen: window.innerHeight,
+            total: items.length,
+            firstReachable: reachable(items[0]),
+            lastReachable: reachable(items[items.length - 1]),
+            focused: items.indexOf(document.activeElement),
+            focusReachable: items.includes(document.activeElement) && reachable(document.activeElement),
+            overflows: menu.scrollHeight > menu.clientHeight + 1
+        };
+    });
+    // WebKit applies the scroll caused by focus() a frame later, so wait for the settled state.
+    const settle = async (page, check, message) => {
+        let state = await measure(page);
+        for (let attempt = 0; attempt < 40 && !check(state); attempt += 1) {
+            await page.waitForTimeout(25);
+            state = await measure(page);
+        }
+        assert.ok(check(state), `${message}: ${JSON.stringify(state)}`);
+    };
+    const focusInView = index => state => state.focused === index && state.focusReachable;
+    for (const [width, height, scrolls] of [
+        [568, 240, true], [844, 390, true], [320, 640, true],
+        [360, 740, false], [390, 844, false], [414, 896, false]
+    ]) {
+        const label = `«Ще» at ${width}x${height}`;
+        const { context, page } = await openStaffPage(browser, base, { width, height }, {
+            hasTouch: true,
+            preparePage: currentPage => currentPage.route('https://**/*', route => route.abort())
+        });
+        try {
+            await waitForDayColumns(page, 9);
+            const more = page.locator('#scheduleMoreBtn');
+            const menu = page.locator('#scheduleMoreMenu');
+            await more.tap();
+            await menu.waitFor({ state: 'visible' });
+            const opened = await measure(page);
+            assert.ok(opened.bottom <= opened.screen, `${label}: the menu ends on screen (${opened.bottom} of ${opened.screen})`);
+            assert.equal(opened.overflows, scrolls, `${label}: the list scrolls only when it does not fit`);
+            assert.equal(opened.firstReachable, true, `${label}: opens at the first action`);
+            await page.screenshot({ path: path.join(OUTPUT_DIR, `more-menu-${width}x${height}-open.png`) });
+
+            const box = await menu.boundingBox();
+            await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+            await page.mouse.wheel(0, 1200);
+            await page.waitForFunction(() => {
+                const list = document.getElementById('scheduleMoreMenu');
+                return list.scrollTop + list.clientHeight >= list.scrollHeight - 1;
+            });
+            await settle(page, state => state.lastReachable, `${label}: scrolling reaches the last action`);
+            await page.screenshot({ path: path.join(OUTPUT_DIR, `more-menu-${width}x${height}-end.png`) });
+
+            await page.keyboard.press('End');
+            await settle(page, focusInView(opened.total - 1), `${label}: End brings the last action into view`);
+            await page.keyboard.press('Home');
+            for (let index = 0; index < opened.total; index += 1) {
+                await settle(page, focusInView(index), `${label}: focused action ${index + 1} stays in view`);
+                if (index < opened.total - 1) await page.keyboard.press('ArrowDown');
+            }
+
+            await page.keyboard.press('Escape');
+            await menu.waitFor({ state: 'hidden' });
+            assert.equal(await more.getAttribute('aria-expanded'), 'false', label);
+            assert.equal(await more.evaluate(element => element === document.activeElement), true, `${label}: Escape returns focus to the button`);
+
+            await more.tap();
+            await menu.waitFor({ state: 'visible' });
+            await settle(page, focusInView(0), `${label}: reopening starts from the top of the list`);
+        } finally {
+            await context.close();
+        }
+    }
+}
+
 async function runMobileFlow(browser, base, viewport = { width: 390, height: 844 }, label = 'mobile', options = {}) {
     const { context, page } = await openStaffPage(browser, base, viewport, {
         darkMode: Boolean(options.darkMode),
@@ -5786,9 +5872,15 @@ if (require.main === module) (async () => {
     try {
         if (process.argv.includes('--mobile-toolbar-only')) {
             await runCompactPhoneShellFlow(browser, base);
+            await runMoreMenuLowScreenFlow(browser, base);
             await runMobileFlow(browser, base, { width: 320, height: 760 }, 'mobile-320-light', { screenshot: true });
             await runMobileFlow(browser, base, { width: 390, height: 844 }, 'mobile-390-dark', { darkMode: true, screenshot: true });
             console.log('Staff schedule mobile toolbar browser smoke passed');
+            return;
+        }
+        if (process.argv.includes('--more-menu-only')) {
+            await runMoreMenuLowScreenFlow(browser, base);
+            console.log('Staff schedule «Ще» menu browser smoke passed');
             return;
         }
         if (process.argv.includes('--mobile-personal-only')) {
@@ -5848,6 +5940,7 @@ if (require.main === module) (async () => {
             return;
         }
         await runCompactPhoneShellFlow(browser, base);
+        await runMoreMenuLowScreenFlow(browser, base);
         await runMobilePersonalScheduleFlow(browser, base);
         await runMyScheduleRowFlow(browser, base);
         await runFreelanceEntryFlow(browser, base);

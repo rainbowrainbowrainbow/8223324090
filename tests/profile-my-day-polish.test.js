@@ -35,7 +35,7 @@ function loadProfile() {
     sandbox.addEventListener = () => {};
     sandbox.TaskModePolicy = require('../js/task-mode-policy');
     vm.createContext(sandbox);
-    for (const file of ['profile-my-day.js', 'profile-page.js']) {
+    for (const file of ['task-ui-shared.js', 'profile-my-day.js', 'profile-page.js']) {
         vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', file), 'utf8'), sandbox);
     }
     return sandbox;
@@ -131,7 +131,7 @@ test('deadline and reminder fields are Kyiv time on any device', () => {
     assert.doesNotMatch(source, /місцевий час/);
 });
 
-test('moving a task that has only a date does not give it a time of day', async () => {
+test('moving a task that has only a date does not give it a time of day, and a timed one keeps its hour', async () => {
     const ctx = loadProfile();
     const sent = [];
     const shown = [];
@@ -147,7 +147,7 @@ test('moving a task that has only a date does not give it a time of day', async 
     await ctx.rescheduleCabinetTask(2, 'custom', { date: '2030-05-02', refresh: false });
     assert.equal(sent[0].dateOnly, '2030-05-02');
     assert.equal('deadline' in sent[0], false);
-    assert.equal(sent[1].deadline, '2030-05-02T18:00:00+03:00');
+    assert.equal(sent[1].deadline, '2030-05-02T10:00:00+03:00');
     assert.equal(shown[0], 'Задачу перенесено на 02.05.2030');
 });
 
@@ -184,4 +184,41 @@ test('closing a task by going back drops its linked date without waiting for the
     void listeners.popstate();
     await flush();
     assert.equal(vm.runInContext('myDayLinkedDate', ctx), null);
+});
+
+test('a lost connection during a security change says that the outcome is unknown', async () => {
+    const ctx = loadProfile();
+    ctx.fetch = async () => { throw new TypeError('Failed to fetch'); };
+    const result = await ctx.profileSecurityFetch('/auth/password', { method: 'PUT' }, 'Невідомо, чи пароль змінено');
+    assert.deepEqual({ ...result }, { success: false, error: 'Невідомо, чи пароль змінено' });
+    const source = fs.readFileSync(path.join(ROOT, 'js', 'profile-page.js'), 'utf8');
+    assert.match(source, /Невідомо, чи пароль змінено: спробуйте увійти з новим\./);
+    assert.match(source, /Невідомо, чи сесії завершено: перевірте список пристроїв\./);
+});
+
+test('old links to the results open the month, which shows the pay first', () => {
+    const ctx = loadProfile();
+    assert.equal(ctx.normalizeProfileTaskTab('results'), 'salary');
+    assert.equal(ctx.normalizeProfileTaskTab('mytasks'), 'myday');
+    assert.deepEqual([...vm.runInContext('Object.keys(PROFILE_EMPLOYEE_SECTIONS)', ctx)], ['salary', 'results']);
+});
+
+test('the same HR question about several dates is one line', async () => {
+    const source = fs.readFileSync(path.join(ROOT, 'js', 'profile-employee-views.js'), 'utf8');
+    const { createEmployeeRenderers } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+    const { renderSalary } = createEmployeeRenderers({
+        escapeHtml: String, profileEmployeeDateText: String, profileEmployeeMoney: String,
+        profileEmployeeNumber: String, profileProfessionByKey: () => null, profileRoleLabel: String
+    });
+    const lines = issues => [...renderSalary({ month: '2026-12', state: 'ready', status: 'preview', issues })
+        .matchAll(/<li>(HR має[^<]*)<\/li>/g)].map(match => match[1]);
+    const day = (type, date) => ({ type, from: date, to: date });
+    assert.deepEqual(lines([day('review', '2026-12-14'), day('review', '2026-12-03'), day('review', '2026-12-08'), day('review', '2026-12-03')]),
+        ['HR має перевірити умови нарахування за 3, 8 і 14 грудня.']);
+    assert.deepEqual(lines([day('attendance', '2026-12-05'), day('review', '2026-12-05'), { type: 'review' }]), [
+        'HR має звірити дані табеля за 5 грудня.', 'HR має перевірити умови нарахування за 5 грудня.',
+        'HR має перевірити умови нарахування за цей місяць.']);
+    assert.deepEqual(lines([{ type: 'leave', from: '2026-12-01', to: '2026-12-04' }, { type: 'leave', from: '2026-12-30', to: '2027-01-02' }]),
+        ['HR має погодити оплату днів відсутності за 1–4 грудня; 30 грудня – 2 січня.']);
+    assert.deepEqual(lines([{ type: 'constructor' }]), ['HR має перевірити умови нарахування за цей місяць.']);
 });

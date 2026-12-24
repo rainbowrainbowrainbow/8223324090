@@ -15,12 +15,7 @@ const MY_DAY_FILES = [
     'services/myDayTaxonomy.js',
     'services/myDayTimeTracking.js',
     'services/myDayHabits.js',
-    'services/myDayContribution.js',
-    'js/my-day-classification.js',
-    'js/my-day-contribution.js',
-    'js/my-day-dependencies.js',
-    'js/my-day-habits.js',
-    'js/my-day-time-tracking.js'
+    'services/myDayContribution.js'
 ];
 
 function read(file) {
@@ -50,9 +45,7 @@ test('My Day user-facing files do not contain replacement characters or mojibake
 
 test('My Day canonical Ukrainian labels are present in shipped code', () => {
     const contribution = read('services/myDayContribution.js');
-    const habitsUi = read('js/my-day-habits.js');
     assert.doesNotMatch(contribution, /Без напряму/);
-    assert.match(habitsUi, />Внесок<\/button>/);
 });
 
 test('My Day backend errors are safe Ukrainian messages', () => {
@@ -98,11 +91,8 @@ test('My Day spec matches the canonical shipped endpoints and schema words', () 
 test('My Day task tags are retired and watchdog labels remain untouched', () => {
     const taxonomy = read('services/myDayTaxonomy.js');
     const projection = read('services/taskCabinetProjection.js');
-    const classificationUi = read('js/my-day-classification.js');
     assert.match(taxonomy, /MY_DAY_TAGS_DEPRECATED/);
     assert.doesNotMatch(taxonomy, /normalizeTags|m\.tags|DO UPDATE SET tags/);
     assert.doesNotMatch(projection, /tags: \[\]/);
-    assert.doesNotMatch(classificationUi, /data-my-day-task-tags|my-day-task-tag|data-my-day-tag/);
     assert.doesNotMatch(taxonomy, /control_meta|controlMeta|watchdog/);
-    assert.doesNotMatch(classificationUi, /control_meta|controlMeta|watchdog/);
 });

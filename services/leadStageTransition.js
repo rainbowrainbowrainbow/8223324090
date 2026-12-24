@@ -239,7 +239,6 @@ async function transitionLeadStage(queryable, options = {}) {
   ];
   const params = [leadId, businessContext, targetStage, targetStatus];
   if (targetStatus === 'booked') updates.push('booked_at = COALESCE(booked_at, NOW())');
-  if (targetStatus === 'contact') updates.push('last_contact_at = COALESCE(last_contact_at, NOW())');
   if (targetStage === 'lost') {
     params.push(lostReason);
     updates.push(`lost_reason = $${params.length}`);

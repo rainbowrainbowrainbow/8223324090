@@ -591,6 +591,13 @@ test('server: quick note checks the lead business, records the note and logs no 
         assert.deepEqual(calls[0].params, [606, 'event_genix']);
         assert.ok(calls.some(call => /UPDATE leads SET last_contact_at = NOW\(\)/.test(call.sql)));
 
+        calls.length = 0;
+        const note = responseCapture();
+        await handler(routeRequest('POST', { params: { id: '606' }, body: { type: 'note', text: 'Внутрішня' } }), note);
+        assert.equal(note.statusCode, 200);
+        assert.ok(calls.some(call => /INSERT INTO lead_interactions/.test(call.sql)), 'the note stays in the history');
+        assert.equal(calls.some(call => /last_contact_at/.test(call.sql)), false, 'a note is not a contact (EG-L02)');
+
         const missing = responseCapture();
         await handler(routeRequest('POST', { params: { id: '404' }, body: { text: 'x' } }), missing);
         assert.equal(missing.statusCode, 404);
@@ -601,6 +608,7 @@ test('server: quick note checks the lead business, records the note and logs no 
         pool.query = original;
     }
     const route = read('routes/leads.js');
+    assert.doesNotMatch(route, /last_contact_at = COALESCE\(last_contact_at, NOW\(\)\)/, 'stage and type changes do not touch the contact date (EG-L02)');
     assert.match(route, /log\.info\('Lead quick note saved', \{ leadId, type \}\)/);
     // X-13: manual lead creation logs only the lead id and source.
     assert.match(route, /log\.info\('Lead created', \{ leadId: lead\.id, source: lead\.source \|\| null \}\)/);

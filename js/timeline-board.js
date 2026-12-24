@@ -1,15 +1,17 @@
 /**
- * Park animator timeline on a computer: page heading, one-line toolbar and legend.
+ * Park timeline on a computer, «Свята» and «Кімнати»: page heading, toolbar,
+ * day scale and legend.
  *
  * Presentation only. The canonical controls keep their ids, places and handlers;
- * the buttons built here click them and mirror their state. The phone, rooms,
- * education and week layouts are left as they are.
+ * the buttons built here click them and mirror their state. The phone and
+ * education layouts are left as they are; the week grid keeps its own scale.
  */
 (() => {
     'use strict';
 
     const DESKTOP = '(min-width: 1025px)';
-    const ZOOM_LEVELS = [15, 30, 60];
+    const NAME_COLUMN_WIDTH = 138;
+    const REFIT_DELAY_MS = 150;
     const LEGEND_COLLAPSED_COUNT = 3;
     let summary = { status: 'loading', bookings: null };
     let head = null;
@@ -33,9 +35,33 @@
         const classes = body().classList;
         return classes.contains('timeline-dashboard-page')
             && classes.contains('timeline-mode-park')
-            && classes.contains('timeline-view-animators')
+            && (classes.contains('timeline-view-animators') || classes.contains('timeline-view-rooms'))
             && !classes.contains('timeline-phone-layout')
             && window.matchMedia(DESKTOP).matches;
+    }
+
+    function isDay() {
+        return isBoard()
+            && Boolean(document.querySelector('#periodSelector .period-btn[data-period="1"]')?.classList.contains('active'));
+    }
+
+    const isRooms = () => body().classList.contains('timeline-view-rooms');
+    const scaleKey = () => (typeof timelineStorageKey === 'function' ? timelineStorageKey('board_scale') : 'pzp_board_scale');
+    const savedScale = () => (localStorage.getItem(scaleKey()) === 'large' ? 'large' : 'fit');
+
+    // Redraws the day only when the width of an hour really changed.
+    function refit() {
+        if (!isDay() || typeof applyTimelineResponsiveDensity !== 'function') return;
+        const changed = applyTimelineResponsiveDensity();
+        if (changed && byId('timelineLines')?.childElementCount && typeof renderTimeline === 'function') void renderTimeline();
+    }
+
+    function setScale(scale) {
+        if (scale === savedScale()) return;
+        localStorage.setItem(scaleKey(), scale);
+        if (typeof markTimelineNavigationScrollReset === 'function') markTimelineNavigationScrollReset('zoom-change');
+        refit();
+        queueSync();
     }
 
     function button(className, label, attrs = {}) {
@@ -47,16 +73,16 @@
         return el;
     }
 
-    // A segmented control whose items press the matching canonical buttons.
+    // A segmented control: an item presses its canonical button (a selector) or runs its own action.
     function segmented(label, className, sources) {
         const group = document.createElement('div');
         group.className = `tboard-segmented ${className}`;
         group.setAttribute('role', 'group');
         group.setAttribute('aria-label', label);
-        sources.forEach(([text, selector]) => {
+        sources.forEach(([text, source, action]) => {
             const item = button('tboard-segment', text, { 'aria-pressed': 'false' });
-            item.dataset.source = selector;
-            item.addEventListener('click', () => document.querySelector(selector)?.click());
+            item.dataset.source = source;
+            item.addEventListener('click', action || (() => document.querySelector(source)?.click()));
             group.appendChild(item);
         });
         return group;
@@ -82,6 +108,10 @@
         lineBreak.className = 'tboard-break';
         lineBreak.setAttribute('aria-hidden', 'true');
 
+        const view = segmented('Вигляд таймлайна', 'tboard-view', [
+            ['Свята', 'animators', () => void window.TimelineView?.set?.('animators')],
+            ['Кімнати', 'rooms', () => void window.TimelineView?.set?.('rooms')]
+        ]);
         const period = segmented('Період графіка', 'tboard-period', [
             ['День', '#periodSelector .period-btn[data-period="1"]'],
             ['Тиждень', '#periodSelector .period-btn[data-period="7"]']
@@ -92,23 +122,13 @@
             ['Попередні', '#timelineHeaderFilters .status-filter-btn[data-filter="preliminary"]']
         ]);
 
-        const zoom = document.createElement('div');
-        zoom.className = 'tboard-zoom';
-        zoom.setAttribute('role', 'group');
-        zoom.setAttribute('aria-label', 'Масштаб');
-        const out = button('tboard-zoom-step', '−', { 'aria-label': 'Показати більше годин', title: 'Показати більше годин', 'data-step': '1' });
-        const value = document.createElement('span');
-        value.className = 'tboard-zoom-value';
-        value.setAttribute('aria-live', 'polite');
-        const into = button('tboard-zoom-step', '+', { 'aria-label': 'Наблизити', title: 'Наблизити', 'data-step': '-1' });
-        [out, into].forEach(el => el.addEventListener('click', () => {
-            const next = ZOOM_LEVELS[ZOOM_LEVELS.indexOf(currentZoom()) + Number(el.dataset.step)];
-            if (next) document.querySelector(`#timelineHeaderFilters .zoom-btn[data-zoom="${next}"]`)?.click();
-        }));
-        zoom.append(out, value, into);
+        const scale = segmented('Масштаб', 'tboard-scale', [
+            ['Весь день', 'fit', () => setScale('fit')],
+            ['Крупніше', 'large', () => setScale('large')]
+        ]);
 
-        tools = { print, create, lineBreak, period, status, zoom, value, out, into };
-        panel.append(head, print, create, lineBreak, period, status, zoom);
+        tools = { print, create, lineBreak, view, period, status, scale };
+        panel.append(head, print, create, lineBreak, view, period, status, scale);
 
         const dateText = document.createElement('span');
         dateText.className = 'tboard-date-text';
@@ -116,11 +136,6 @@
         document.querySelector('.date-button-shell')?.appendChild(dateText);
         tools.dateText = dateText;
         return true;
-    }
-
-    function currentZoom() {
-        const active = document.querySelector('#timelineHeaderFilters .zoom-btn.active');
-        return Number(active?.dataset.zoom) || 15;
     }
 
     function setText(el, text) {
@@ -152,15 +167,24 @@
         setText(tools.dateText, new Intl.DateTimeFormat('uk-UA', options).format(date));
     }
 
-    function syncControls() {
-        [tools.period, tools.status].forEach(group => group.querySelectorAll('.tboard-segment').forEach(item => {
-            const pressed = Boolean(document.querySelector(item.dataset.source)?.classList.contains('active'));
-            if (item.getAttribute('aria-pressed') !== String(pressed)) item.setAttribute('aria-pressed', String(pressed));
-        }));
-        const zoom = currentZoom();
-        setText(tools.value, `${zoom} хв`);
-        tools.out.disabled = zoom === ZOOM_LEVELS[ZOOM_LEVELS.length - 1];
-        tools.into.disabled = zoom === ZOOM_LEVELS[0];
+    function syncPressed(group, isPressed) {
+        group.querySelectorAll('.tboard-segment').forEach(item => {
+            const pressed = String(Boolean(isPressed(item.dataset.source)));
+            if (item.getAttribute('aria-pressed') !== pressed) item.setAttribute('aria-pressed', pressed);
+        });
+    }
+
+    function syncControls(day) {
+        const canonical = selector => document.querySelector(selector)?.classList.contains('active');
+        const currentView = isRooms() ? 'rooms' : 'animators';
+        const currentScale = savedScale();
+        setText(head.querySelector('.tboard-title'), isRooms() ? 'Таймлайн кімнат' : 'Таймлайн свят');
+        syncPressed(tools.period, canonical);
+        syncPressed(tools.status, canonical);
+        syncPressed(tools.view, source => source === currentView);
+        syncPressed(tools.scale, source => source === currentScale);
+        tools.view.hidden = !isRooms() && typeof canUseRoomTimelineView === 'function' && !canUseRoomTimelineView();
+        tools.scale.hidden = !day;
         tools.create.hidden = viewer();
     }
 
@@ -214,15 +238,15 @@
         syncQueued = false;
         if (!build()) return;
         const active = isBoard();
-        const day = active && document.querySelector('#periodSelector .period-btn[data-period="1"]')?.classList.contains('active');
+        const day = isDay();
         body().classList.toggle('timeline-board', active);
-        body().classList.toggle('timeline-board-day', Boolean(day));
+        body().classList.toggle('timeline-board-day', day);
         syncLegend(active);
         syncNowLabel();
         if (!active) return;
         syncCounts();
         syncDate();
-        syncControls();
+        syncControls(day);
     }
 
     function queueSync() {
@@ -237,6 +261,12 @@
         queueSync();
     });
 
+    // The density function in js/ui.js asks here which scale the day grid has now.
+    window.TimelineBoard = Object.freeze({
+        nameColumnWidth: NAME_COLUMN_WIDTH,
+        dayScale: () => (isDay() ? savedScale() : '')
+    });
+
     function start() {
         sync();
         // Every state mirrored here is a class on the body or on a canonical button.
@@ -246,6 +276,20 @@
         if (filters) observer.observe(filters, { attributes: true, attributeFilter: ['class'], subtree: true });
         const lines = byId('timelineLines');
         if (lines) new MutationObserver(syncNowLabel).observe(lines, { childList: true });
+        // The side menu and the booking panel change the free width without a window resize.
+        const scroll = byId('timelineScroll');
+        if (scroll && typeof ResizeObserver === 'function') {
+            let refitTimer = null;
+            let outerWidth = 0;
+            new ResizeObserver(() => {
+                // A redraw shows and hides the board's own scroll bar. Reacting to that would
+                // redraw again without end, so only the outer width counts.
+                if (scroll.offsetWidth === outerWidth) return;
+                outerWidth = scroll.offsetWidth;
+                clearTimeout(refitTimer);
+                refitTimer = setTimeout(refit, REFIT_DELAY_MS);
+            }).observe(scroll);
+        }
         const legend = document.querySelector('.legend');
         if (legend) observer.observe(legend, { childList: true });
         window.matchMedia(DESKTOP).addEventListener('change', queueSync);

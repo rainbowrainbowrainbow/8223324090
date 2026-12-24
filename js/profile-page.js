@@ -1272,7 +1272,7 @@ function renderProfileSecondaryTabs() {
 // ==========================================
 function renderProfile() {
     const mainContent = document.getElementById('main-content');
-    if (isChatAppWindow()) window.CrmChatApp.syncTabs?.();
+    if (isChatAppWindow()) window.CrmChatApp?.syncTabs?.();
     if (profileData && isOwnProfile && activeTab !== 'myday' && isChatAppWindow()) {
         // The salary and the settings open from the app's own tabs, without the profile card around them.
         mainContent.innerHTML = `<div class="profile-page profile-work-mode"><div id="tabContent">${renderTabContent()}</div></div>`;

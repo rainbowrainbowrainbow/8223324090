@@ -11,11 +11,14 @@ const { TABS, ROLE_TABS, tabsForRole } = require('../../js/chat-app-mode');
 const { BUSINESS_PROFILE, PHONE, UA, USER, createStaticServer, openContext, requirePlaywright, shot } = require('./chat-app-install-browser-smoke');
 
 const MODULES = ['chat', 'timeline', 'leads', 'omni', 'finance', 'hr', 'staff', 'tasks', 'sound', 'art', 'warehouse', 'dashboard', 'customers',
-    'certificates', 'programs', 'products', 'training', 'graduation', 'center', 'afisha', 'checkin', 'reports', 'analytics', 'designs', 'content', 'game'];
+    'certificates', 'programs', 'products', 'training', 'graduation', 'center', 'afisha', 'checkin', 'reports', 'analytics', 'designs', 'content'];
 const businessProfile = {
     ...BUSINESS_PROFILE,
-    businesses: [{ ...BUSINESS_PROFILE.businesses[0], gamificationAvailable: true, modules: { enabled: Object.fromEntries(MODULES.map((id) => [id, true])) } }]
+    businesses: [{ ...BUSINESS_PROFILE.businesses[0], gamificationAvailable: false, modules: { enabled: Object.fromEntries(MODULES.map((id) => [id, true])) } }]
 };
+// The park has the game switched off: the server sends these pages to My Day, so they get no tab.
+const GAME_TABS = ['room', 'shop', 'game', 'quiz'];
+const visibleTabs = (role) => tabsForRole(role).filter((key) => !GAME_TABS.includes(key));
 // Roles with the same set look the same, so one of them is enough.
 const ROLES = Object.keys(ROLE_TABS).filter((role, i, all) => all.findIndex((other) => ROLE_TABS[other] === ROLE_TABS[role]) === i);
 
@@ -71,7 +74,7 @@ async function checkRole(browser, baseUrl, role) {
     try {
         await page.goto(`${baseUrl}/chat?source=chat-app`, { waitUntil: 'domcontentloaded' });
         await page.waitForSelector('#chatInput:not([disabled])');
-        const wanted = tabsForRole(role);
+        const wanted = visibleTabs(role);
         await page.waitForFunction((count) => document.querySelectorAll('#chatAppTabs a').length === count, wanted.length, { polling: 100 })
             .catch(async () => assert.deepEqual(await readTabs(page), wanted, `${role}: tabs`));
         assert.deepEqual(await readTabs(page), wanted, `${role}: tabs`);
@@ -113,7 +116,7 @@ async function checkPages(browser, baseUrl) {
     try {
         await page.goto(`${baseUrl}/chat?source=chat-app`, { waitUntil: 'domcontentloaded' });
         await page.waitForSelector('#chatAppMore', { state: 'attached' });
-        for (const key of [...tabsForRole('creator'), 'kitchen']) {
+        for (const key of [...visibleTabs('creator'), 'kitchen']) {
             // Check-in is a page of its own without the shared scripts.
             if (key === 'checkin') continue;
             try {

@@ -6,7 +6,7 @@
 // Run: npm run test:browser:chat-app-shell (CHAT_APP_SHOT_DIR saves screenshots).
 
 const assert = require('node:assert/strict');
-const { UA, USER, createStaticServer, openContext, requirePlaywright, shot } = require('./chat-app-install-browser-smoke.js');
+const { UA, USER, createStaticServer, openContext, requirePlaywright, roleLinks, shot } = require('./chat-app-install-browser-smoke.js');
 
 const SIZES = [
     { name: '320', width: 320, height: 568 },
@@ -19,7 +19,6 @@ const SIZES = [
 // The list is a drawer on a phone, upright or on its side.
 const isPhone = ({ width, height }) => width <= 768 || (width <= 1100 && height <= 500);
 const APP_URL = '/chat?source=chat-app';
-const SECTIONS = [['/chat', 'Чати'], ['/profile?tab=myday', 'Мої задачі']];
 // What the CRM menu and the shared CRM panels load on every page.
 const CRM_MENU_API = /\/api\/(dashboard\/(widgets|alerts)|business\/live-counters|tasks\/my-cabinet|bookings\/|hr\/)/;
 
@@ -36,16 +35,16 @@ async function openChat(page, url) {
 
 const noSideScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 
-const sections = (page) => page.$$eval('#chatAppTabs a', (els) => els.map((el) => [el.getAttribute('href'), el.textContent]));
+const sections = (page) => page.$$eval('#chatAppTabs a', (els) => els.map((el) => el.getAttribute('href')));
 
-/** Links a person can see that lead anywhere except the two sections. */
+/** Links a person can see outside the tabs that leave the chat and My Day. */
 const otherLinks = (page) => page.$$eval('a[href^="/"]', (els) => els
-    .filter((el) => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden')
+    .filter((el) => !el.closest('#chatAppTabs') && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden')
     .map((el) => el.getAttribute('href'))
-    .filter((href) => !/^\/(chat|profile\?tab=myday)/.test(href)));
+    .filter((href) => !/^\/(chat|profile\?tab=(myday|settings))/.test(href)));
 
 async function assertAppBar(page, label) {
-    assert.deepEqual(await sections(page), SECTIONS, `${label}: two sections`);
+    assert.deepEqual(await sections(page), roleLinks(), `${label}: the tabs of the role`);
     assert.equal(await page.locator('#sidebarNav, #sidebarOverlay, #sidebarToggle').count(), 0, `${label}: the CRM menu is not in the page`);
     assert.deepEqual(await otherLinks(page), [], `${label}: no way into CRM modules`);
     // A phone keeps «Вийти» in the profile only.

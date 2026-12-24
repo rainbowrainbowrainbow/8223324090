@@ -239,8 +239,9 @@
     function tabsOfBusiness(keys) {
         if (typeof Sidebar === 'undefined' || typeof Sidebar.allowsBusinessNavigation !== 'function') return keys;
         return keys.filter((key) => {
-            const item = Sidebar.NAV_ITEMS?.find((entry) => entry.href === tabPath(key));
-            return !item || Sidebar.allowsBusinessNavigation(item);
+            const href = tabPath(key);
+            // The game pages are outside the menu, but the menu rule still knows when they are switched off.
+            return Sidebar.allowsBusinessNavigation(Sidebar.NAV_ITEMS?.find((entry) => entry.href === href) || { href });
         });
     }
 

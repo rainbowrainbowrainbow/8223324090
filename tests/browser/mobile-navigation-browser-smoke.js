@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { PHONE, UA, USER, createStaticServer, openContext, requirePlaywright, shot } = require('./chat-app-install-browser-smoke');
+const { PHONE, UA, USER, createStaticServer, openContext, requirePlaywright, roleLinks, shot } = require('./chat-app-install-browser-smoke');
 const { openProfileMenu } = require('../helpers/sidebar-shell');
 
 async function exercise(browser, baseUrl, width, standalone) {
@@ -57,7 +57,7 @@ async function exercise(browser, baseUrl, width, standalone) {
         await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
         await trigger.waitFor({ state: 'detached' });
         assert.equal(await page.locator('#sidebarNav, #mobileBar').count(), 0);
-        assert.equal(await page.locator('#chatAppTabs a').count(), 2);
+        assert.equal(await page.locator('#chatAppTabs a').count(), roleLinks().length);
         await page.goto(baseUrl + '/chat?channelId=1', { waitUntil: 'commit' });
         await page.waitForSelector('#chatAppNav');
         assert.equal(new URL(page.url()).searchParams.get('channelId'), '1');
@@ -104,7 +104,7 @@ async function checkOldIcon(browser, baseUrl) {
             await page.goto(baseUrl + address, { waitUntil: 'commit' });
             await page.waitForURL(isChat);
             await page.waitForSelector('#chatInput:not([disabled])');
-            assert.equal(await page.locator('#chatAppTabs a').count(), 2, name + address + ': the same two sections');
+            assert.equal(await page.locator('#chatAppTabs a').count(), roleLinks().length, name + address + ': the tabs of the role');
             if (address === '/') await shot(page, 'old-icon-' + name);
             // The timeline opened later in the same window is a person's own choice.
             await page.goto(baseUrl + '/', { waitUntil: 'load' });

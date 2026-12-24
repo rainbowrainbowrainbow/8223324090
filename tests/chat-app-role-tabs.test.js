@@ -73,6 +73,19 @@ test('a page closed for this person has no tab', async (t) => {
     assert.equal((await openApp(t, { url: '/warehouse?source=chat-app' })).CrmChatApp.hasPage(), false);
 });
 
+test('a page switched off for the business has no tab, also when it is outside the CRM menu', async (t) => {
+    const window = await openApp(t, { role: 'creator' });
+    const asked = [];
+    window.Sidebar = {
+        NAV_ITEMS: [{ href: '/game', access: 'all' }],
+        allowsBusinessNavigation: (item) => { asked.push(item); return !['/game', '/shop', '/quiz', '/room'].includes(item.href); }
+    };
+    window.CrmChatApp.syncTabs();
+    const shown = [...window.document.querySelectorAll('#chatAppTabs [data-tab]')].map((el) => el.dataset.tab);
+    assert.deepEqual(shown, tabsForRole('creator').filter((key) => !['game', 'shop', 'quiz', 'room'].includes(key)));
+    assert.equal(asked.find((item) => item.href === '/game').access, 'all', 'the menu item itself is asked about');
+});
+
 test('tabs scroll when there are more than five, and only the creator has "Ще"', async (t) => {
     const row = async (role) => (await openApp(t, { role })).document.querySelector('.chat-app-tabs-row');
     assert.equal((await row('animator')).classList.contains('is-scrolling'), false);

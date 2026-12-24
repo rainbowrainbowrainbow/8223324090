@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
+const { TABS, tabsForRole } = require('../../js/chat-app-mode');
 const { buildCapabilitySnapshot } = require('../../services/accountAccessPolicy');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -201,6 +202,9 @@ async function checkInstallPage(browser, baseUrl) {
 }
 
 /** The chat app has the person's tabs in its bar and no CRM menu at all. */
+/** Addresses behind the tabs of a fixture person. */
+const roleLinks = (role = USER.role) => tabsForRole(role).map((key) => TABS[key][1]);
+
 async function chatAppLinks(page) {
     await page.waitForSelector('#chatAppTabs a');
     assert.equal(await page.locator('#sidebarNav, #sidebarToggle, #sidebarOverlay').count(), 0, 'no CRM menu in the chat app');
@@ -230,11 +234,11 @@ async function checkMenus(browser, baseUrl) {
         await page.waitForSelector('#chatInput:not([disabled])');
         const links = await (short ? chatAppLinks : openMenuLinks)(page);
         await shot(page, `menu-${name}`);
-        if (short) assert.deepEqual(links, ['/chat', '/profile?tab=myday'], `${name}: only chat and tasks`);
+        if (short) assert.deepEqual(links, roleLinks(), `${name}: the tabs of the role`);
         else assert.ok(links.length > 5 && links.some((href) => !/^\/(chat|profile)/.test(href)), `${name}: full menu (${links})`);
         if (short) {
             await page.goto(`${baseUrl}/profile?tab=myday`, { waitUntil: 'domcontentloaded' });
-            assert.deepEqual(await chatAppLinks(page), ['/chat', '/profile?tab=myday'], `${name}: the marker survives the move to tasks`);
+            assert.deepEqual(await chatAppLinks(page), roleLinks(), `${name}: the marker survives the move to tasks`);
             await shot(page, `menu-${name}-tasks`);
         }
         await context.close();
@@ -266,7 +270,7 @@ async function checkLoggedOutLaunch(browser, baseUrl) {
     await page.waitForURL(url => url.pathname === '/chat' && url.searchParams.get('source') === 'chat-app');
     await page.waitForSelector('#chatInput:not([disabled])');
     await shot(page, 'chat-app-after-login');
-    assert.deepEqual(await chatAppLinks(page), ['/chat', '/profile?tab=myday'], 'the short menu survives the login');
+    assert.deepEqual(await chatAppLinks(page), roleLinks(), 'the short menu survives the login');
     await context.close();
 }
 
@@ -286,7 +290,7 @@ async function main() {
     }
 }
 
-module.exports = { BUSINESS_PROFILE, PHONE, UA, USER, createStaticServer, openContext, requirePlaywright, shot };
+module.exports = { BUSINESS_PROFILE, PHONE, UA, USER, createStaticServer, openContext, requirePlaywright, roleLinks, shot };
 
 if (require.main === module) main().catch((error) => {
     console.error(error);

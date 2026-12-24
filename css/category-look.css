@@ -1,0 +1,65 @@
+/**
+ * Colour and icon chip of a product category (decision 38), by category key.
+ * Icons and names: js/category-look.js.
+ */
+:root {
+    --category-quest: #7c5cf0;
+    --category-animation: #2f7fe8;
+    --category-show: #ea6a1f;
+    --category-photo: #0d9bb5;
+    --category-masterclass: #6aa31a;
+    --category-pinata: #e0428f;
+    --category-custom: #64748b;
+    --category-greeting: #8f6df2;
+    --category-event: #a87900;
+    --category-on-solid: #ffffff;
+    /* White text on a solid tile needs a slightly deeper shade than the card tint. */
+    --category-solid-shade: 82%;
+}
+html[data-theme="dark"],
+body.dark-mode {
+    --category-quest: #9b7bff;
+    --category-animation: #4f9dff;
+    --category-show: #ff8f4a;
+    --category-photo: #22c7e0;
+    --category-masterclass: #8fce3e;
+    --category-pinata: #ff6fb5;
+    --category-custom: #94a3b8;
+    --category-greeting: #b79bff;
+    --category-event: #ecc94b;
+    --category-on-solid: #1a0d18;
+    --category-solid-shade: 100%;
+}
+
+.category-look--quest { --category-color: var(--category-quest); }
+.category-look--animation { --category-color: var(--category-animation); }
+.category-look--show { --category-color: var(--category-show); }
+.category-look--photo { --category-color: var(--category-photo); }
+.category-look--masterclass { --category-color: var(--category-masterclass); }
+.category-look--pinata { --category-color: var(--category-pinata); }
+.category-look--custom { --category-color: var(--category-custom); }
+.category-look--greeting { --category-color: var(--category-greeting); }
+.category-look--event { --category-color: var(--category-event); }
+
+[class*="category-look--"] {
+    --category-solid: color-mix(in srgb, var(--category-color) var(--category-solid-shade), #000000);
+}
+
+.category-chip {
+    --category-cut: var(--category-solid);
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    background: var(--category-solid);
+    color: var(--category-on-solid);
+}
+.category-chip svg { display: block; width: 78%; height: 78%; }
+
+/* Parts that only the computer board shows (css/timeline-board.css). */
+.timeline-phone-booking-summary > .category-chip,
+.timeline-booking-caption,
+.afisha-birthday-icon,
+.afisha-birthday-run { display: none; }

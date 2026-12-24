@@ -147,7 +147,8 @@ async function verifySalary(page, origin, evidence) {
             status: state === 'empty' ? null : state, locked: state === 'approved',
             gross: state === 'empty' ? null : 3450, paid: state === 'empty' ? null : 500 } });
     });
-    const panel = page.locator('.profile-employee-month');
+    const month = page.locator('.profile-employee-month');
+    const panel = month.locator('[data-profile-month-section="salary"]');
     await page.goto(origin + '/profile?tab=salary&month=2025-12');
     await panel.getByText('За цей місяць розрахунку ще немає.', { exact: true }).waitFor();
     assert.equal(await panel.getByText('Нараховано', { exact: true }).count(), 0);
@@ -169,7 +170,7 @@ async function verifySalary(page, origin, evidence) {
     assert.equal(await period.evaluate(node => node === document.activeElement), true);
     await period.click();
     // Click the panel padding (the heading is visually hidden; the tab names the panel).
-    await panel.click({ position: { x: 4, y: 4 } });
+    await month.click({ position: { x: 4, y: 4 } });
     assert.equal(await choice.getAttribute('open'), null);
     state = 'approved';
     failNext = true;
@@ -187,7 +188,7 @@ async function verifySalary(page, origin, evidence) {
     for (const width of [390, 1440]) {
         await page.setViewportSize({ width, height: 1000 });
         await assertNoOverflow(page);
-        await panel.screenshot({ path: path.join(evidence, `profile-salary-${width}.png`) });
+        await month.screenshot({ path: path.join(evidence, `profile-salary-${width}.png`) });
     }
     state = 'empty';
     await page.getByRole('button', { name: 'Попередній місяць', exact: true }).click();

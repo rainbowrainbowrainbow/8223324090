@@ -153,7 +153,7 @@ const SEARCH_GROUP_SHORTCUTS = [
     { href: '/sales-funnel', icon: '◇', label: 'Клієнти й продажі', group: 'sales', aliases: ['продажі', 'sales', 'ліди', 'клієнти'] },
     { href: '/finance', icon: '₴', label: 'Гроші', group: 'money', aliases: ['гроші', 'money', 'фінанси', 'каса'] },
     { href: '/hr', icon: '☷', label: 'Команда', group: 'team', aliases: ['команда', 'team', 'hr', 'кадри'] },
-    { href: '/programs', icon: '🧩', label: 'Продукти й склад', group: 'product', aliases: ['продукт', 'продукти', 'products', 'торти', 'меню', 'анімації', 'склад'] },
+    { href: '/programs', icon: '🧩', label: 'Продукти й склад', group: 'product', aliases: ['продукт', 'продукти', 'products', 'меню', 'анімації', 'склад'] },
     { href: '/afisha', icon: '🎭', label: 'Творчість', group: 'creative', aliases: ['творчість', 'creative', 'афіша', 'дизайн', 'звук'] },
     { href: '/center', icon: '☷', label: 'Система', group: 'system', aliases: ['система', 'system', 'центр', 'налаштування'] }
 ];

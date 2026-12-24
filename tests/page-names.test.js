@@ -69,6 +69,18 @@ test('a former name still finds the page', t => {
     }
 });
 
+test('a page that became a tab is still the first answer of the search', t => {
+    const crm = open(t);
+    for (const [query, href] of [
+        ['торти', '/programs#kitchen-cakes'],
+        ['меню страв', '/programs#kitchen-menu'],
+        ['каталоги продуктів', '/programs#catalogs'],
+        ['бібліотека звуку', '/sound#library'],
+        ['оголошення', '/sound#announcements'],
+        ['підключення чатів', '/omni#accounts']
+    ]) assert.equal(crm.find(query)[0]?.href, href, query);
+});
+
 test('search does not offer a menu page the person cannot open', t => {
     const crm = open(t, { denied: ['/finance', '/sound'] });
     const hrefs = crm.index().map(item => item.href);

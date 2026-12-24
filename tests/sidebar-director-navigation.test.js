@@ -150,6 +150,41 @@ test('the menu has seven groups in the approved order and every page stands in o
     assert.deepEqual(['/afisha', '/designs', '/graduation'].map(at), ['creative', 'creative', 'creative']);
 });
 
+test('tabs of one page share one row, stay addable to the favourites and win there', t => {
+    const TABS = { '/programs': ['kitchen-cakes', 'kitchen-menu', 'catalogs'], '/sound#projects': ['library', 'announcements'], '/omni': ['accounts'] };
+    const row = (document, href) => document.querySelector(`#sidebarNav a.sbn-row[href="${href}"]`);
+    const active = document => [...document.querySelectorAll('#sidebarNav a.sbn-row.is-active')].map(item => item.getAttribute('href'));
+    for (const [page, tabs] of Object.entries(TABS)) {
+        for (const tab of tabs) {
+            const href = `${page.split('#')[0]}#${tab}`;
+            const { document, window } = renderSidebar(t, 'creator', { withShell: true, url: `https://sidebar.test${href}` });
+            assert.ok(row(document, page), page);
+            assert.equal(row(document, href), null, `${href} has no row of its own`);
+            assert.deepEqual(active(document), [page], href);
+            assert.ok(window.eval('Sidebar').mobileItems().some(item => item.key === href), `${href} can still stand in the phone panel`);
+
+            document.querySelector('[data-sidebar-favorites-edit="start"]').click();
+            document.querySelector('[data-sidebar-favorite-remove]').click();
+            document.querySelector('[data-sidebar-favorites-add]').click();
+            document.querySelector(`#sidebarAddFavorite [data-sidebar-add-href="${href}"]`).click();
+            document.querySelector('[data-sidebar-favorites-edit="done"]').click();
+            assert.ok(row(document, href), `${href} is a favourite`);
+            assert.ok(row(document, page), `${page} stays in its group`);
+            assert.deepEqual(active(document), [href], 'the favourite tab is the active row');
+        }
+    }
+});
+
+test('the kitchen starts with cakes in the favourites when it may open products', t => {
+    const cakes = (role, options) => renderSidebar(t, role, { withShell: true, ...options })
+        .document.querySelector('#sidebarDesignExtras a[href="/programs#kitchen-cakes"]');
+    const canAccessPage = () => true;
+    const allowed = { canAccessPage, resolveCapability: () => ({ allowed: true }) };
+    for (const role of ['head_chef', 'cook', 'head_pastry', 'pastry_chef']) assert.ok(cakes(role, allowed), role);
+    assert.equal(cakes('manager', allowed), null);
+    assert.equal(cakes('cook'), null, 'the page access itself is not changed');
+});
+
 test('team money reports sit right under finance with their own name', t => {
     const { document } = renderSidebar(t, 'creator');
     const rows = [...document.querySelectorAll('[data-group-key="money"] a.sbn-row')];
@@ -548,8 +583,9 @@ test('the active row follows the address inside one page', async t => {
     window.eval('Sidebar.init("#sidebarLinks");');
     await pause();
     const current = () => [...document.querySelectorAll('#sidebarLinks a.sbn-row[aria-current="page"]')].map(row => row.getAttribute('href'));
-    assert.deepEqual(current(), ['/sound#library']);
-    window.location.hash = '#projects';
+    assert.deepEqual(current(), ['/sound#projects'], 'a tab belongs to the row of its page');
+    assert.equal(document.querySelector('#sidebarLinks a.sbn-row[href="/sound#library"]'), null);
+    window.location.hash = '#log';
     await pause(40);
     assert.deepEqual(current(), ['/sound#projects']);
     const active = [...document.querySelectorAll('#sidebarLinks a.sbn-row.is-active')].map(row => row.getAttribute('href'));

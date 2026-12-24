@@ -66,6 +66,7 @@ const Sidebar = (() => {
     ]);
     // A longer list stops being a shortcut. Lists that were longer before keep their pages.
     const FAVORITES_LIMIT = 7;
+    const KITCHEN_ROLES = ['head_chef', 'cook', 'head_pastry', 'pastry_chef'];
     const MAYSTERNYA_QUICK_ACCESS_HREFS = ['/maysternya-doli', '/sales-funnel', '/customers', '/omni#accounts', '/tasks', '/chat'];
     const MAYSTERNYA_SIDEBAR_HREFS = new Set([
         '/maysternya-doli',
@@ -134,7 +135,7 @@ const Sidebar = (() => {
         { type: 'group', key: 'sales', label: 'Клієнти й продажі', icon: '🔥', priority: 2 },
         { href: '/sales-funnel', icon: '🔥', label: 'Ліди',          access: 'leads',          group: 'sales', statusKey: 'leads' },
         { href: '/omni',         icon: '✉', label: 'Комунікації',    access: 'omni',           group: 'sales', statusKey: 'omni' },
-        { href: '/omni#accounts', icon: '🔌', label: 'Підключення чатів', access: 'omni', group: 'sales', businessModule: 'omni' },
+        { href: '/omni#accounts', icon: '🔌', label: 'Підключення чатів', access: 'omni', group: 'sales', businessModule: 'omni', tabOf: '/omni' },
         { href: '/customers',    icon: '👥', label: 'Клієнти',       access: 'customers',      group: 'sales' },
         { href: '/certificates', icon: '🎫', label: 'Сертифікати',   access: 'certificates',   group: 'sales' },
         { href: '/certificates/new', icon: '🎫', label: 'Видати сертифікат або абонемент', access: 'certificates', group: 'sales', quickAccessOnly: true },
@@ -148,9 +149,9 @@ const Sidebar = (() => {
 
         { type: 'group', key: 'product', label: 'Продукти й склад', icon: '📦', priority: 4 },
         { href: '/programs',     icon: '🧩', label: 'Продукти',       access: 'programs',       group: 'product' },
-        { href: '/programs#kitchen-cakes', icon: '🎂', label: 'Торти', access: 'programs',       group: 'product' },
-        { href: '/programs#kitchen-menu', icon: '🍽️', label: 'Меню страв', access: 'programs',       group: 'product' },
-        { href: '/programs#catalogs', icon: '📚', label: 'Каталоги продуктів', access: 'programs', group: 'product' },
+        { href: '/programs#kitchen-cakes', icon: '🎂', label: 'Торти', access: 'programs',       group: 'product', tabOf: '/programs' },
+        { href: '/programs#kitchen-menu', icon: '🍽️', label: 'Меню страв', access: 'programs',       group: 'product', tabOf: '/programs' },
+        { href: '/programs#catalogs', icon: '📚', label: 'Каталоги продуктів', access: 'programs', group: 'product', tabOf: '/programs' },
         { href: '/center?tab=tickets', icon: '🎟️', label: 'Квитки', access: 'center', group: 'product', pageAccess: '/center' },
         { href: '/warehouse',    icon: '📦', label: 'Склад',         access: 'warehouse',      group: 'product' },
         { href: '/kitchen-queue', icon: '🍽️', label: 'Черга видачі', access: '/kitchen-queue', group: 'product' },
@@ -161,8 +162,8 @@ const Sidebar = (() => {
         { href: '/designs',      icon: '🖼️', label: 'Дизайн-борд',   access: 'art',            group: 'creative' },
         { href: '/content',      icon: '📱', label: 'Контент',       access: 'content',        group: 'creative' },
         { href: '/sound#projects',      icon: '🎬', label: 'Звук',   access: 'sound',          group: 'creative' },
-        { href: '/sound#library',       icon: '🎵', label: 'Бібліотека звуку', access: 'sound', group: 'creative' },
-        { href: '/sound#announcements', icon: '📢', label: 'Оголошення', access: 'sound',      group: 'creative' },
+        { href: '/sound#library',       icon: '🎵', label: 'Бібліотека звуку', access: 'sound', group: 'creative', tabOf: '/sound#projects' },
+        { href: '/sound#announcements', icon: '📢', label: 'Оголошення', access: 'sound',      group: 'creative', tabOf: '/sound#projects' },
         { href: '/graduation',   icon: '🎓', label: 'Випускний',     access: 'graduation',     group: 'creative' },
         { href: '/hermes-studio', icon: 'ai', label: 'Hermes Studio', access: 'hermes_studio', group: 'creative' },
 
@@ -779,9 +780,14 @@ const Sidebar = (() => {
         } catch {}
     }
 
+    // Cakes are a tab of the products page; the kitchen still opens them in one tap.
+    function _kitchenFavoriteHrefs(role) {
+        return KITCHEN_ROLES.includes(role) ? ['/kitchen-queue', '/programs#kitchen-cakes'] : ['/kitchen-queue'];
+    }
+
     // Daily pages, then the pages of the role; the rest only fills the free places.
     function _getStandardFavorites(role, selectable) {
-        const hrefs = [MY_DAY_FAVORITE_HREF, '/tasks', '/staff', '/kitchen-queue', '/chat',
+        const hrefs = [MY_DAY_FAVORITE_HREF, '/tasks', '/staff', ..._kitchenFavoriteHrefs(role), '/chat',
             ..._getRoleQuickAccessHrefs(role), '/afisha', '/training'];
         return _orderStartingFavorites([...new Set(hrefs)], selectable).slice(0, FAVORITES_LIMIT);
     }
@@ -801,7 +807,7 @@ const Sidebar = (() => {
         if (!_hasSavedExtraMenuSelection()) return _getStandardFavorites(role, selectable);
         // Working sections remain discoverable after importing older favorites.
         // Availability still comes from the effective page and business policy.
-        const required = [MY_DAY_FAVORITE_HREF, '/tasks', '/staff', '/kitchen-queue', '/chat', '/afisha', '/training'];
+        const required = [MY_DAY_FAVORITE_HREF, '/tasks', '/staff', ..._kitchenFavoriteHrefs(role), '/chat', '/afisha', '/training'];
         return _orderStartingFavorites([...new Set([...required, ..._getSavedExtraMenuHrefs()])], selectable);
     }
 
@@ -1053,6 +1059,8 @@ const Sidebar = (() => {
         const heaviest = rows => rows.reduce((best, item) => (!best || weight(item.href) > weight(best.href) ? item : best), null);
         const exact = heaviest(items.filter(item => _isSidebarItemActive(item, currentPath, currentHash)));
         if (exact) return { exact: exact.href, near: exact.href };
+        const page = items.find(item => item.href.split(/[?#]/)[0] === currentPath && NAV_ITEMS.some(tab => tab.tabOf === item.href));
+        if (page) return { exact: page.href, near: page.href };
         const section = heaviest(items.filter(item => {
             if (item.noActive || item.isHashLink || item.educationWorkspace) return false;
             const base = item.href.split(/[?#]/)[0];
@@ -1800,13 +1808,14 @@ const Sidebar = (() => {
         document.body?.classList.add('sbn-counts-ready');
     }
 
-    // Items of one group this person may open here, in menu order.
+    // Items of one group this person may open here, in menu order. Tabs of a page have no
+    // row of their own: they open from the page, from search and from favourites.
     function _visibleGroupItems(groupKey, { savedUser, role, businessContext, preview }) {
         if (preview) {
-            return NAV_ITEMS.filter(item => item.type !== 'group' && item.group === groupKey && !item.quickAccessOnly
+            return NAV_ITEMS.filter(item => item.type !== 'group' && item.group === groupKey && !item.quickAccessOnly && !item.tabOf
                 && preview.pages[groupKey]?.includes(_menuItemKey(item)));
         }
-        return NAV_ITEMS.filter(item => item.type !== 'group' && item.group === groupKey && !item.quickAccessOnly)
+        return NAV_ITEMS.filter(item => item.type !== 'group' && item.group === groupKey && !item.quickAccessOnly && !item.tabOf)
             .filter(item => _businessAllowsSidebarItem(item, savedUser, businessContext))
             .filter(item => _isNavItemVisible(item, savedUser, role))
             .filter(item => _sidebarItemHasAvailableTimelineMode(item, savedUser))

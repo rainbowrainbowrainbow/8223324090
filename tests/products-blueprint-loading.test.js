@@ -29,7 +29,7 @@ function harness() {
     const context = vm.createContext({
         window: dom.window, document: dom.window.document, AbortController,
         activeBusinessContext: 'event_genix', productsLoadGeneration: 0,
-        productsLoadState: 'ready', allProducts: [],
+        productsLoadState: 'ready', allProducts: [], showInactiveProducts: false,
         burgerMenuImageBlueprints: new Map(), burgerMenuImageBlueprintLoads: new Map(),
         burgerMenuImageBlueprintRequest: null, productBlueprintLifecycleBound: false,
         productsPageActive: true, BURGER_BLUEPRINT_TIMEOUT_MS: 8000,
@@ -42,7 +42,7 @@ function harness() {
         productMenuSafeImageUrl: value => value || '',
         renderMenuPhotoImage: url => url ? `<img src="${url}" alt="">` : '',
         stopKitchenMenuImageTracking() {}, resumePendingKitchenMenuImageJobs() {}, syncKitchenMenuImageGenerationUi() {},
-        renderMenuSectionFilter() {},
+        renderMenuSectionFilter() {}, renderCategoryTabs() {},
         guardProductWrite: () => true,
         setKitchenMenuImageStudioBusy(panel, busy) { panel.setAttribute('aria-busy', String(busy)); },
         showNotification(message) { notifications.push(message); },

@@ -141,7 +141,8 @@ async function importAfishaEvents(pool, { items, repeated, promotions = [] }, us
              SELECT item.date, item.time, item.title, item.duration, item.type, NULLIF(item.description, ''), item.time
              FROM jsonb_to_recordset($1::jsonb) AS item(date text, time text, title text, duration int, type text, description text)
              WHERE NOT EXISTS (
-                 SELECT 1 FROM afisha a WHERE a.date = item.date AND a.time = item.time
+                 SELECT 1 FROM afisha a WHERE a.date = item.date
+                     AND (a.time = item.time OR a.original_time = item.time)
                      AND btrim(a.title) = item.title AND COALESCE(a.type, 'event') = item.type
              )
              RETURNING id, date, time, title, duration, type`,

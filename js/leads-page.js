@@ -129,7 +129,9 @@ const leadSecondaryInitialState = new Map();
 const LEAD_SECONDARY_MODAL_FIELDS = {
     lostReasonModal: ['lostReasonSelect', 'lostReasonNotes']
 };
-let leadModalLastTouchAt = 0;
+const LEAD_BULK_MAX_SELECTION = 200;
+let leadFinishedCountsFailed = false;
+let leadWorkspaceSaving = false;
 let leadSaveInFlight = false;
 let leadEditorSession = null;
 let leadEditorRequestSeq = 0;
@@ -1111,7 +1113,7 @@ async function loadLeads({ preservePosition = false, finishedToggle = null } = {
         }
         console.error('Load leads error', err);
         if (preservePosition) {
-            if (typeof showNotification === 'function') showNotification('Лід збережено, але список не оновився. Повторіть завантаження списку.', 'warning');
+            if (typeof showNotification === 'function') showNotification('Список не оновився. Повторіть завантаження.', 'warning');
             return;
         }
         const tbody = document.getElementById('leadsTableBody');
@@ -1183,6 +1185,7 @@ function syncLeadQueueUi() {
 function setLeadQueue(queue, { replace = true } = {}) {
     if (queue === LEAD_RETURN_LATER_QUEUE) {
         currentLeadReturnLater = true;
+        currentLeadQueue = DEFAULT_LEAD_QUEUE;
     } else {
         currentLeadReturnLater = false;
         currentLeadQueue = normalizeLeadQueue(queue);
@@ -1193,10 +1196,15 @@ function setLeadQueue(queue, { replace = true } = {}) {
     loadLeads();
 }
 
-// "Активні" means open stages (L-05). Finished leads stay reachable through the
+function leadSearchText() {
+    return document.getElementById('leadsSearch')?.value?.trim() || '';
+}
+
+// "Активні" means open stages (L-05). A search looks in every queue and stage. Finished leads stay reachable through the
 // stage filter "Завершені" and the collapsed board group.
 function shouldScopeQueueToOpenStages(forKanban) {
     return !forKanban
+        && !leadSearchText()
         && !currentLeadReturnLater
         && !currentPipelineStage
         && !currentLeadLifecycleFilter
@@ -1215,12 +1223,18 @@ function leadListParams({ forKanban = currentView === 'kanban' } = {}) {
         params.set('archived', 'only');
         if (!currentLeadShowTest) params.set('exclude_test', '1');
         if (!forKanban) params.set('sort', effectiveLeadSort());
-        const archiveSearch = document.getElementById('leadsSearch')?.value?.trim();
+        if (currentPipelineStage) params.set('pipeline_stage', currentPipelineStage);
+        if (currentLeadLifecycleFilter) params.set('lifecycle', currentLeadLifecycleFilter);
+        if (currentDateFilter) params.set('event_date', currentDateFilter);
+        const archiveMine = currentLeadMineOnly ? currentLeadAssigneeIdForFilter() : '';
+        if (archiveMine) params.set('assigned_to', archiveMine);
+        const archiveSearch = leadSearchText();
         if (archiveSearch) params.set('search', archiveSearch);
         return params;
     }
     if (currentFilter) params.set('status', currentFilter);
-    if (currentTypeFilter && !currentLeadReturnLater) params.set('lead_type', currentTypeFilter);
+    const search = leadSearchText();
+    if (currentTypeFilter && !currentLeadReturnLater && !search) params.set('lead_type', currentTypeFilter);
     if (currentDateFilter) params.set('event_date', currentDateFilter);
     if (currentPipelineStage) params.set('pipeline_stage', currentPipelineStage);
     if (currentLeadAttentionFilter) params.set('attention', currentLeadAttentionFilter);
@@ -1231,7 +1245,6 @@ function leadListParams({ forKanban = currentView === 'kanban' } = {}) {
     if (mine) params.set('assigned_to', mine);
     if (!currentLeadShowTest) params.set('exclude_test', '1');
     if (!forKanban) params.set('sort', effectiveLeadSort());
-    const search = document.getElementById('leadsSearch')?.value?.trim();
     if (search) params.set('search', search);
     return params;
 }
@@ -1301,6 +1314,8 @@ async function fetchKanbanLeadPages(baseParams, { preservePosition = false } = {
     const finishedCountsPromise = kanbanShowsCollapsedFinishedGroup()
         ? fetchKanbanFinishedCounts(baseParams)
         : Promise.resolve({});
+    // The failure is handled below, after the pages load; this only stops an "unhandled rejection" meanwhile.
+    finishedCountsPromise.catch(() => {});
     const pages = await Promise.all(stages.map(async stage => {
         const params = new URLSearchParams(baseParams);
         params.set('pipeline_stage', stage);
@@ -1309,10 +1324,14 @@ async function fetchKanbanLeadPages(baseParams, { preservePosition = false } = {
         return [stage, page];
     }));
     leadKanbanPagination = Object.fromEntries(pages.map(([stage, page]) => [stage, { ...page.pagination, loadingMore: false }]));
-    leadFinishedCounts = await finishedCountsPromise.catch(err => {
+    let finishedCountsFailed = false;
+    const finishedCounts = await finishedCountsPromise.catch(err => {
         console.warn('Failed to load finished lead counts', err);
+        finishedCountsFailed = true;
         return {};
     });
+    leadFinishedCounts = finishedCounts;
+    leadFinishedCountsFailed = finishedCountsFailed;
     return {
         leads: pages.flatMap(([, page]) => page.leads),
         pagination: { total: pages.reduce((sum, [, page]) => sum + Number(page.pagination.total || 0), 0), hasMore: pages.some(([, page]) => page.pagination.hasMore) }
@@ -1378,22 +1397,9 @@ function leadQueueCountsFromStats(stats = leadStatsData) {
     return { active, collaboration, informational, screened, spam, all, [LEAD_RETURN_LATER_QUEUE]: returnLater };
 }
 
-function leadQueueCountsFromCurrentLeads() {
-    const counts = { active: 0, collaboration: 0, informational: 0, screened: 0, spam: 0, all: leadsData.length, [LEAD_RETURN_LATER_QUEUE]: 0 };
-    for (const lead of leadsData) {
-        const type = lead.lead_type || 'quality';
-        if (type === 'quality' && isLeadOpenStage(lead.pipeline_stage)) counts.active += 1;
-        else if (type === 'collaboration') counts.collaboration += 1;
-        else if (type === 'informational') counts.informational += 1;
-        else if (type === 'low_quality') counts.screened += 1;
-        else if (type === 'spam') counts.spam += 1;
-        if (lead.return_at) counts[LEAD_RETURN_LATER_QUEUE] += 1;
-    }
-    return counts;
-}
-
 function leadQueueCount(queue, counts) {
-    return normalizeLeadCount(counts?.[queue]);
+    // Without statistics the real number is unknown; the loaded page is not the total.
+    return counts ? normalizeLeadCount(counts[queue]) : '—';
 }
 
 function leadConversionSummaryHtml(stats = leadStatsData) {
@@ -1407,6 +1413,7 @@ function leadConversionSummaryHtml(stats = leadStatsData) {
         <span class="lead-conversion-label">Конверсія в бронювання за 30 днів</span>
         <strong class="lead-conversion-value">${escapeHtml(rate)}</strong>
         <span class="lead-conversion-detail">${escapeHtml(detail)}</span>
+        <button type="button" class="lead-loss-report-link" onclick="openLeadLossReport()">Причини втрат</button>
     </div>`;
 }
 
@@ -1415,7 +1422,7 @@ function renderStats() {
     if (!container) return;
     container.classList.add('leads-stats--queue-summary');
 
-    const counts = leadStatsData ? leadQueueCountsFromStats(leadStatsData) : leadQueueCountsFromCurrentLeads();
+    const counts = leadStatsData ? leadQueueCountsFromStats(leadStatsData) : null;
     const activeKey = activeLeadQueueKey();
     const queueEntries = [
         ...LEAD_QUEUE_SUMMARY_ORDER.map(queue => ({ key: queue, label: leadQueueMeta(queue).label })),
@@ -1734,7 +1741,7 @@ function getLeadFilterSummary() {
     const maysternyaMode = isMaysternyaLeadContext();
     return [
         currentLeadReturnLater ? { label: maysternyaMode ? 'Черга заявок' : 'Черга лідів', value: 'Повернути пізніше' } : null,
-        !currentLeadReturnLater && currentLeadQueue !== DEFAULT_LEAD_QUEUE ? { label: maysternyaMode ? 'Черга заявок' : 'Черга лідів', value: leadQueueMeta().label } : null,
+        !currentLeadReturnLater && !search && currentLeadQueue !== DEFAULT_LEAD_QUEUE ? { label: maysternyaMode ? 'Черга заявок' : 'Черга лідів', value: leadQueueMeta().label } : null,
         currentPipelineStage ? { label: 'Етап', value: leadPipelineStageLabel(currentPipelineStage) } : null,
         currentLeadAttentionFilter === 'stale_contact_48h' ? { label: 'Увага', value: 'Без контакту понад 48 год' } : null,
         currentLeadLifecycleFilter === 'active' ? { label: 'Етап', value: 'Незавершені' } : null,
@@ -1744,7 +1751,7 @@ function getLeadFilterSummary() {
         currentDateFilter ? { label: maysternyaMode ? 'Дата консультації' : 'Дата свята', value: leadDateFilterLabel(currentDateFilter) } : null,
         currentLeadShowTest ? { label: 'Тестові', value: 'показано' } : null,
         currentLeadArchived ? { label: 'Показано', value: 'Архів' } : null,
-        search ? { label: 'Пошук', value: search } : null
+        search ? { label: 'Пошук', value: currentLeadReturnLater || currentLeadArchived ? search : `${search} · у всіх чергах` } : null
     ].filter(Boolean);
 }
 
@@ -1869,6 +1876,7 @@ function resetLeadFilters() {
     currentLeadLifecycleFilter = '';
     currentLeadMineOnly = false;
     currentLeadShowTest = false;
+    currentLeadSort = DEFAULT_LEAD_SORT;
     const search = document.getElementById('leadsSearch');
     if (search) search.value = '';
     syncLeadQueueUi();
@@ -1893,13 +1901,16 @@ function leadEmptyHtml() {
     const filters = getLeadFilterSummary();
     const queue = currentLeadReturnLater ? LEAD_RETURN_LATER_META : leadQueueMeta();
     const hasExtraFilters = filters.some(filter => !String(filter.label || '').startsWith('Черга'));
+    const filteredTitle = leadSearchText() && !currentLeadReturnLater
+        ? 'За цим пошуком у жодній черзі нічого немає'
+        : `У черзі “${queue.label}” немає лідів за цими фільтрами`;
     const maysternyaMode = isMaysternyaLeadContext();
     const customerFallback = renderLeadCustomerSearchFallback();
     if (window.Explainability) {
         const emptyState = Explainability.renderEmptyState({
             icon: '🔎',
             title: hasExtraFilters
-                ? `У черзі “${queue.label}” немає лідів за цими фільтрами`
+                ? filteredTitle
                 : queue.emptyTitle,
             message: hasExtraFilters
                 ? `Змініть етап, дату, «Мої» або пошук.`
@@ -1912,7 +1923,7 @@ function leadEmptyHtml() {
             : emptyState;
     }
     const text = hasExtraFilters
-        ? `У черзі “${queue.label}” немає лідів за цими фільтрами`
+        ? filteredTitle
         : queue.emptyTitle;
     return customerFallback ? `${escapeHtml(text)}${customerFallback}` : text;
 }
@@ -1993,7 +2004,7 @@ function renderTable() {
             <td class="lead-col-source">${escapeHtml(src)}</td>
             <td class="lead-col-type"><span class="lead-type-badge ${isMaysternyaBotLead(l) ? 'type-bot-hooks' : lt.cls}">${maysternyaMode ? escapeHtml(maysternyaKind) : escapeHtml(lt.label)}</span></td>
             <td class="lead-col-stage">${leadMoveButtonHtml(l)}${daysText ? `<small class="lead-stage-days">${escapeHtml(daysText)}</small>` : ''}</td>
-            <td class="lead-col-event">${escapeHtml(eventDate)}</td>
+            <td class="lead-col-event">${escapeHtml(eventDate)}${l.program_name ? `<small class="lead-col-sub lead-program-name">${escapeHtml(l.program_name)}</small>` : ''}</td>
             <td class="lead-col-created">${escapeHtml(created)}</td>
             <td class="lead-col-assignee">${escapeHtml(assigned)}</td>
             <td class="lead-actions">
@@ -2089,6 +2100,15 @@ function syncLeadTableSortUi() {
     });
 }
 
+// Cards on the board keep the order people drag them into, so sorting is a table control.
+function syncLeadSortAvailability() {
+    const select = document.getElementById('leadsSortSelect');
+    if (!select) return;
+    const onBoard = currentView === 'kanban';
+    select.disabled = onBoard;
+    select.title = onBoard ? 'На дошці порядок карток змінюють перетягуванням' : '';
+}
+
 function syncLeadBoardControlsUi() {
     renderLeadStageFilterOptions();
     renderLeadSortOptions();
@@ -2097,6 +2117,7 @@ function syncLeadBoardControlsUi() {
     if (stageSelect) stageSelect.value = leadStageFilterValue();
     const sortSelect = document.getElementById('leadsSortSelect');
     if (sortSelect) sortSelect.value = LEAD_SORT_LABELS[currentLeadSort] ? currentLeadSort : DEFAULT_LEAD_SORT;
+    syncLeadSortAvailability();
     const mine = document.getElementById('leadsMineToggle');
     if (mine) {
         mine.classList.toggle('active', currentLeadMineOnly);
@@ -2184,25 +2205,55 @@ function renderLeadBulkBar() {
     });
 }
 
+function notifyLeadSelectionLimit() {
+    if (typeof showNotification === 'function') showNotification(`За раз можна змінити до ${LEAD_BULK_MAX_SELECTION} лідів. Решту виберіть після цієї дії.`, 'warning');
+}
+
 function toggleLeadSelection(leadId, selected) {
     const id = leadStageMoveId(leadId);
     if (!id) return;
+    if (selected && !selectedLeadIds.has(id) && selectedLeadIds.size >= LEAD_BULK_MAX_SELECTION) {
+        const input = document.querySelector(`[data-lead-select="${id}"]`);
+        if (input) input.checked = false;
+        notifyLeadSelectionLimit();
+        return;
+    }
     if (selected) selectedLeadIds.add(id);
     else selectedLeadIds.delete(id);
     document.querySelector(`tr[data-lead-id="${id}"]`)?.classList.toggle('is-selected', selected);
     renderLeadBulkBar();
 }
 
+function syncLeadSelectionRows() {
+    document.querySelectorAll('[data-lead-select]').forEach(input => {
+        const selected = selectedLeadIds.has(Number(input.dataset.leadSelect));
+        input.checked = selected;
+        input.closest('tr')?.classList.toggle('is-selected', selected);
+    });
+}
+
 function clearLeadSelection() {
     selectedLeadIds.clear();
-    document.querySelectorAll('[data-lead-select]').forEach(input => { input.checked = false; });
-    document.querySelectorAll('tr.is-selected').forEach(row => row.classList.remove('is-selected'));
+    syncLeadSelectionRows();
     renderLeadBulkBar();
 }
 
-async function finishLeadBulkAction(message, type = 'success') {
+// Phones hide the checkbox column until the person asks to select leads.
+function setLeadSelectMode(active) {
+    document.getElementById('tableView')?.classList.toggle('is-selecting', active);
+    const toggle = document.getElementById('leadsSelectToggle');
+    if (toggle) {
+        toggle.setAttribute('aria-pressed', active ? 'true' : 'false');
+        toggle.textContent = active ? 'Готово' : 'Вибрати кілька';
+    }
+    if (!active) clearLeadSelection();
+}
+
+// Leads that were not changed stay selected, so the person can repeat the action for them.
+async function finishLeadBulkAction(message, type = 'success', failedIds = []) {
     leadBulkInFlight = false;
     selectedLeadIds.clear();
+    failedIds.forEach(id => selectedLeadIds.add(id));
     if (typeof showNotification === 'function') showNotification(message, type);
     await loadLeads({ preservePosition: true });
 }
@@ -2217,26 +2268,28 @@ async function applyLeadBulkStage() {
     leadBulkInFlight = true;
     renderLeadBulkBar();
     const ids = [...selectedLeadIds];
-    let changed = 0;
+    const failed = new Set(ids);
     for (const id of ids) {
         const lead = leadsData.find(item => Number(item.id) === id);
-        if ((lead?.pipeline_stage || 'new') === stage) { changed += 1; continue; }
+        if ((lead?.pipeline_stage || 'new') === stage) { failed.delete(id); continue; }
         try {
             const res = await apiFetch(`/api/leads/${id}/stage`, {
                 method: 'PATCH',
                 body: JSON.stringify({ pipeline_stage: stage, updated_at: leadUpdatedAtForStageMove(id) })
             });
             const data = res ? await readLeadStageMovePayload(res) : {};
-            if (res?.ok && data.success) changed += 1;
+            if (res?.ok && data.success) failed.delete(id);
         } catch (err) {
             if (err?.message === 'Unauthorized') break;
             console.warn('Bulk stage move failed', err?.message || err);
         }
     }
     const stageLabel = leadPipelineStageLabel(stage);
+    const changed = ids.length - failed.size;
     await finishLeadBulkAction(
-        changed === ids.length ? `Етап «${stageLabel}»: ${changed}` : `Етап «${stageLabel}» змінено для ${changed} з ${ids.length}. Решту оновіть і повторіть.`,
-        changed === ids.length ? 'success' : 'warning'
+        changed === ids.length ? `Етап «${stageLabel}»: ${changed}` : `Етап «${stageLabel}» змінено для ${changed} з ${ids.length}. Незмінені ліди лишилися вибраними — повторіть.`,
+        changed === ids.length ? 'success' : 'warning',
+        [...failed]
     );
 }
 
@@ -2485,16 +2538,19 @@ function setupLeadBoardControls() {
     });
     document.getElementById('leadsSelectAll')?.addEventListener('change', event => {
         const checked = Boolean(event.target.checked);
+        let limited = false;
         leadsData.forEach(lead => {
             const id = Number(lead.id);
-            if (checked) selectedLeadIds.add(id);
-            else selectedLeadIds.delete(id);
+            if (!checked) selectedLeadIds.delete(id);
+            else if (selectedLeadIds.size < LEAD_BULK_MAX_SELECTION) selectedLeadIds.add(id);
+            else if (!selectedLeadIds.has(id)) limited = true;
         });
-        document.querySelectorAll('[data-lead-select]').forEach(input => {
-            input.checked = checked;
-            input.closest('tr')?.classList.toggle('is-selected', checked);
-        });
+        syncLeadSelectionRows();
         renderLeadBulkBar();
+        if (limited) notifyLeadSelectionLimit();
+    });
+    document.getElementById('leadsSelectToggle')?.addEventListener('click', event => {
+        setLeadSelectMode(event.currentTarget.getAttribute('aria-pressed') !== 'true');
     });
     document.getElementById('leadsBulkStage')?.addEventListener('change', renderLeadBulkBar);
     document.getElementById('leadsBulkStageApply')?.addEventListener('click', applyLeadBulkStage);
@@ -4309,7 +4365,7 @@ function renderLeadWorkspaceContent(workspace) {
                     </div>
                     <div class="workspace-badge-row">
                         ${workspaceStageBadge(stage ? stage.key : 'new')}
-                        ${!maysternyaMode && (!lead.leadType || lead.leadType === 'quality') ? '<small>«Якісний» — початковий тип за замовчуванням. Сам по собі не підтверджує оцінку менеджера.</small>' : ''}
+                        ${!maysternyaMode && (!lead.leadType || lead.leadType === 'quality') ? '<small class="workspace-type-note">«Якісний» — початковий тип за замовчуванням. Сам по собі не підтверджує оцінку менеджера.</small>' : ''}
                         ${workspaceBadge(maysternyaMode ? (isMaysternyaBotLead(lead) ? leadSourceLabel('maysternya_bot') : (lead.topic || lead.sessionType || leadSourceLabel(lead) || 'Заявка')) : (type.label || 'Лід'))}
                         ${waitingConversation ? workspaceBadge(waitingReplyText(waitingConversation), 'waiting') : ''}
                         ${eventCue ? workspaceBadge(eventCue, eventCueClass) : ''}
@@ -4572,6 +4628,7 @@ function renderKanbanCard(l) {
                     ${leadOriginBadge(l) ? `<span class="lead-origin-chip ${isMaysternyaBotLead(l) ? 'lead-origin-chip--bot' : ''}">${escapeHtml(leadOriginBadge(l))}</span>` : ''}
                 </div>
                 ${eventDate ? `<div class="kanban-card-date">Свято ${escapeHtml(eventDate)}</div>` : ''}
+                ${l.program_name ? `<div class="kanban-card-date lead-program-name">${escapeHtml(l.program_name)}</div>` : ''}
                 ${leadReturnChipHtml(l, true)}
                 <div class="kanban-card-actions" data-kanban-actions onclick="event.stopPropagation()" onpointerdown="event.stopPropagation()">
                     ${phoneHref ? `<a class="kanban-action-btn" href="${escapeHtml(phoneHref)}" aria-label="Зателефонувати: ${escapeHtml(name)}">📞</a>` : ''}
@@ -4606,7 +4663,7 @@ function renderKanbanStageColumn(stage, leads, { collapseControl = false } = {})
                 ${wipWarning}
                 ${collapse}
             </div>
-            ${totalSum > 0 ? `<div class="kanban-column-sum">${totalSum.toLocaleString('uk-UA')} ₴</div>` : ''}
+            ${totalSum > 0 ? `<div class="kanban-column-sum">${totalSum.toLocaleString('uk-UA')} ₴${total > leads.length ? ' <small>по показаних</small>' : ''}</div>` : ''}
                 <div class="kanban-cards" data-stage="${stage.key}">
                     ${cards || '<div class="kanban-empty">Порожньо</div>'}
                 </div>
@@ -4620,7 +4677,8 @@ function kanbanFinishedGroupTotal() {
 
 // L-03: completed, closed and lost leads collapse into one narrow "Завершені" column.
 function renderKanbanFinishedGroupColumn() {
-    const total = kanbanFinishedGroupTotal();
+    const failed = leadFinishedCountsFailed;
+    const total = failed ? '—' : kanbanFinishedGroupTotal();
     const rows = LEAD_FINISHED_STAGE_KEYS.map(key => {
         const stage = PIPELINE_STAGES.find(item => item.key === key);
         return `<li>${leadStageDotHtml(stage)}<span>${escapeHtml(stage?.label || key)}</span><strong>${normalizeLeadCount(leadFinishedCounts[key])}</strong></li>`;
@@ -4630,7 +4688,9 @@ function renderKanbanFinishedGroupColumn() {
                 <div class="kanban-stage-title"><span class="kanban-stage-name"><span>${LEAD_FINISHED_GROUP_LABEL}</span></span></div>
                 <span class="kanban-count">${total}</span>
             </div>
-            <ul class="kanban-finished-counts">${rows}</ul>
+            ${failed
+                ? '<div class="kanban-empty" role="status">Не вдалося завантажити кількість. <button type="button" class="btn-secondary" data-lead-retry>Повторити</button></div>'
+                : `<ul class="kanban-finished-counts">${rows}</ul>`}
             <button type="button" class="btn-secondary kanban-finished-toggle" data-kanban-finished-toggle aria-expanded="false">Показати</button>
         </div>`;
 }
@@ -4647,7 +4707,7 @@ function renderKanban(onlyStage = '') {
     renderLeadExplainability();
     renderLeadBulkBar();
     const showFinishedGroup = kanbanShowsCollapsedFinishedGroup();
-    if (leadsData.length === 0 && (!showFinishedGroup || kanbanFinishedGroupTotal() === 0)) {
+    if (leadsData.length === 0 && (!showFinishedGroup || (!leadFinishedCountsFailed && kanbanFinishedGroupTotal() === 0))) {
         kanbanWrap.innerHTML = leadEmptyHtml();
         return;
     }
@@ -6041,18 +6101,8 @@ function bindLeadModalButton(id, action) {
     if (!btn || btn.dataset.leadModalBound === 'true') return;
     btn.dataset.leadModalBound = 'true';
 
-    const run = (event) => {
-        if (event.type === 'touchend') {
-            leadModalLastTouchAt = Date.now();
-            event.preventDefault();
-        } else if (event.type === 'click' && Date.now() - leadModalLastTouchAt < 700) {
-            return;
-        }
-        action();
-    };
-
-    btn.addEventListener('click', run);
-    btn.addEventListener('touchend', run, { passive: false });
+    // A tap already ends in a click; touchend also fires after scrolling over the button.
+    btn.addEventListener('click', () => action());
 }
 
 function setupEvents() {
@@ -6951,6 +7001,7 @@ function setLeadViewButtons(view) {
         button.classList.toggle('active', active);
         button.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
+    syncLeadSortAvailability();
 }
 
 function closeLeadRowMenus(except = null) {
@@ -7376,7 +7427,7 @@ async function patchLeadWorkspaceFields(leadId, body, successText) {
 
 // L-08: save the "next step" text and deadline. Typed values stay in place on failure.
 async function saveLeadNextAction(leadId) {
-    if (!guardLeadWrite('планувати наступний крок')) return false;
+    if (!guardLeadWrite('планувати наступний крок') || leadWorkspaceSaving) return false;
     const textEl = document.getElementById('leadNextActionText');
     const atEl = document.getElementById('leadNextActionAt');
     const text = String(textEl?.value || '').trim();
@@ -7391,29 +7442,35 @@ async function saveLeadNextAction(leadId) {
         atEl?.focus();
         return false;
     }
+    leadWorkspaceSaving = true;
     try {
         await patchLeadWorkspaceFields(leadId, { next_action: text, next_action_at: at ? at.toISOString() : null }, 'Наступний крок збережено');
         return true;
     } catch (err) {
         if (typeof showNotification === 'function') showNotification(err.message || 'Не вдалося зберегти наступний крок', 'error');
         return false;
+    } finally {
+        leadWorkspaceSaving = false;
     }
 }
 
 async function completeLeadNextAction(leadId) {
-    if (!guardLeadWrite('планувати наступний крок')) return false;
+    if (!guardLeadWrite('планувати наступний крок') || leadWorkspaceSaving) return false;
+    leadWorkspaceSaving = true;
     try {
         await patchLeadWorkspaceFields(leadId, { next_action: null, next_action_at: null }, 'Крок виконано. Заплануйте наступний.');
         return true;
     } catch (err) {
         if (typeof showNotification === 'function') showNotification(err.message || 'Не вдалося оновити наступний крок', 'error');
         return false;
+    } finally {
+        leadWorkspaceSaving = false;
     }
 }
 
 // L-08: quick note / call log. The text stays in the field when saving fails.
 async function saveLeadQuickNote(leadId) {
-    if (!guardLeadWrite('додавати нотатки до ліда')) return false;
+    if (!guardLeadWrite('додавати нотатки до ліда') || leadWorkspaceSaving) return false;
     const textEl = document.getElementById('leadQuickNoteText');
     const typeEl = document.getElementById('leadQuickNoteType');
     const text = String(textEl?.value || '').trim();
@@ -7421,6 +7478,7 @@ async function saveLeadQuickNote(leadId) {
         showRequiredLeadField(textEl);
         return false;
     }
+    leadWorkspaceSaving = true;
     try {
         const clearNote = leadDraftSaved(leadId, 'note');
         const res = await apiFetch(`/api/leads/${leadId}/interactions`, {
@@ -7438,6 +7496,8 @@ async function saveLeadQuickNote(leadId) {
     } catch (err) {
         if (typeof showNotification === 'function') showNotification(err.message || 'Не вдалося зберегти нотатку. Текст залишено в полі.', 'error');
         return false;
+    } finally {
+        leadWorkspaceSaving = false;
     }
 }
 
@@ -7857,7 +7917,10 @@ async function loadLeadCustomerLinkOptions(query, initial = false) {
     renderLeadCustomerLinkPreview();
     try {
         const customers = await apiFetch(`/api/customers/search?q=${encodeURIComponent(trimmed)}`)
-            .then(res => res ? res.json() : []);
+            .then(res => {
+                if (!res?.ok) throw new Error(`Customer search failed: ${res?.status || 'offline'}`);
+                return res.json();
+            });
         if (requestSeq !== leadCustomerLinkState.searchSeq) return;
         const workspace = currentWorkspaceData?.lead?.id === leadCustomerLinkState.leadId ? currentWorkspaceData : null;
         const current = normalizeLeadCustomerOption(workspace?.customer);
@@ -7966,7 +8029,8 @@ async function moveLeadWorkspaceStage(leadId, stage) {
         showLostReasonModal(leadId, stage, { updated_at: updatedAt });
         return;
     }
-    await updateLeadStage(leadId, stage, { updated_at: updatedAt });
+    const saved = await updateLeadStage(leadId, stage, { updated_at: updatedAt });
+    if (!saved) syncWorkspaceStageSelect(leadId);
 }
 
 function escapeHtml(str) {

@@ -20,6 +20,8 @@
         }
     };
 
+    const LIST_PAGE_SIZE = 200;
+
     const state = {
         mode: 'list',
         searchTimer: null,
@@ -112,9 +114,9 @@
         return availability.available;
     }
 
-    async function confirmCertificateAction(message, okText = 'Видалити') {
+    async function confirmCertificateAction(message, okText = 'Видалити', type = 'danger') {
         if (typeof confirmModal === 'function') {
-            return confirmModal(message, { type: 'danger', okText, cancelText: 'Скасувати' });
+            return confirmModal(message, { type, okText, cancelText: 'Скасувати' });
         }
         if (typeof customConfirm === 'function') {
             return customConfirm(message, 'Підтвердження');
@@ -168,11 +170,17 @@
         return date;
     }
 
+    // Local calendar date: toISOString() is UTC and gives the previous day just after midnight in Kyiv.
+    function toDateInputValue(date) {
+        const pad = value => String(value).padStart(2, '0');
+        return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+    }
+
     function setDefaultDate(inputId, labelId) {
         const date = defaultValidUntil();
         const input = $(inputId);
         const label = $(labelId);
-        if (input) input.value = date.toISOString().split('T')[0];
+        if (input) input.value = toDateInputValue(date);
         if (label) {
             label.textContent = date.toLocaleDateString('uk-UA', {
                 day: 'numeric',
@@ -509,8 +517,8 @@
         const context = getLegacyBusinessSurfaceContextKey('certificates');
         const filters = {
             status: $('certPageStatus')?.value || '',
-            search: $('certPageSearch')?.value.trim() || '',
-            limit: 200
+            search: state.batchFilter || $('certPageSearch')?.value.trim() || '',
+            limit: LIST_PAGE_SIZE
         };
 
         container.innerHTML = '<div class="empty-state">Завантаження...</div>';
@@ -532,6 +540,8 @@
         }
         state.items = Array.isArray(result.items) ? result.items : [];
         state.stats = result.stats || null;
+        state.total = Number(result.total) || state.items.length;
+        state.filters = filters;
         renderStats(state.stats, result.total, state.items);
 
         if (!state.items.length) {
@@ -544,7 +554,50 @@
             return;
         }
 
-        container.innerHTML = state.items.map(renderCertCard).join('');
+        renderCertList();
+    }
+
+    function renderCertList() {
+        const container = $('certPageList');
+        if (!container) return;
+        const batch = state.batchFilter
+            ? '<div class="cert-page-more"><span>Показано один пакет</span><button type="button" class="btn-page-secondary" data-cert-batch-clear>Показати всі сертифікати</button></div>'
+            : '';
+        const more = state.items.length < state.total
+            ? `<div class="cert-page-more"><span>Показано ${state.items.length} із ${state.total}</span><button type="button" class="btn-page-secondary" data-cert-more>Показати ще</button></div>`
+            : '';
+        container.innerHTML = batch + state.items.map(renderCertCard).join('') + more;
+    }
+
+    async function loadMoreCertificates(button) {
+        const filters = state.filters;
+        if (!filters || state.loadingMore) return;
+        state.loadingMore = true;
+        button.disabled = true;
+        const context = getLegacyBusinessSurfaceContextKey('certificates');
+        try {
+            const result = await apiGetCertificates({ ...filters, offset: state.items.length });
+            // The list was reloaded with other filters while this page was on the way.
+            if (context !== getLegacyBusinessSurfaceContextKey('certificates') || filters !== state.filters) return;
+            if (result.success === false || !Array.isArray(result.items)) {
+                notify(result.error || 'Не вдалося завантажити наступні сертифікати', 'error');
+                button.disabled = false;
+                return;
+            }
+            const known = new Set(state.items.map(item => String(item.id)));
+            state.items = state.items.concat(result.items.filter(item => !known.has(String(item.id))));
+            state.total = result.items.length ? Number(result.total) || state.items.length : state.items.length;
+            renderCertList();
+        } finally {
+            state.loadingMore = false;
+        }
+    }
+
+    function batchEventName(cert) {
+        if (cert?.issueSource !== 'batch') return '';
+        const notes = String(cert.notes || '');
+        const separator = notes.indexOf(' · ');
+        return separator >= 0 ? notes.slice(separator + 3).trim() : '';
     }
 
     function renderStats(stats, total, items = []) {
@@ -575,19 +628,21 @@
     function renderCertCard(cert) {
         const modeLabel = cert.displayMode === 'fio' ? 'ПІБ' : 'Номер';
         const source = issueSourceMeta(cert);
+        const isAnonymousBatch = cert.issueSource === 'batch' && !cert.displayValue;
+        const typeLine = [isAnonymousBatch ? '' : modeLabel, cert.typeText || 'сертифікат'].filter(Boolean).join(' · ');
         return `
             <article class="cert-page-card" data-cert-id="${esc(cert.id)}">
                 <button type="button" class="cert-page-card-main" data-cert-open="${esc(cert.id)}">
                     <span class="cert-page-code">${esc(cert.certCode)}</span>
                     ${statusBadge(cert.status)}
-                    <strong>${esc(displayValueForCert(cert))}</strong>
-                    <span>${esc(modeLabel)} · ${esc(cert.typeText || 'сертифікат')}</span>
+                    <strong>${esc(batchEventName(cert) || displayValueForCert(cert))}</strong>
+                    <span>${esc(typeLine)}</span>
                 </button>
                 <div class="cert-page-card-meta">
-                    <span class="cert-source-chip cert-source-${esc(source.tone)}">${esc(source.label)}</span>
-                    <span>Видано: ${formatDateTime(cert.issuedAt)}</span>
+                    ${(cert.issueSource || 'single') === 'single' ? '' : `<span class="cert-source-chip cert-source-${esc(source.tone)}">${esc(source.label)}</span>`}
                     <span>Дійсний до: ${formatDate(cert.validUntil)}</span>
-                    <span>Видав: ${esc(issuerLabel(cert))}</span>
+                    <span class="cert-meta-extra">Видано: ${formatDateTime(cert.issuedAt)}</span>
+                    <span class="cert-meta-extra">Видав: ${esc(issuerLabel(cert))}</span>
                 </div>
             </article>`;
     }
@@ -692,6 +747,13 @@
         }
         state.batchSubmitting = true;
         const context = getLegacyBusinessSurfaceContextKey('certificates');
+        const confirmed = await confirmCertificateAction(
+            `Створити ${quantity} ${quantity === 4 ? 'коди' : 'кодів'} на одноразовий вхід${eventName ? ` («${eventName}»)` : ''}? Список буде надіслано в Telegram.`,
+            'Створити', 'warning');
+        if (!confirmed || context !== getLegacyBusinessSurfaceContextKey('certificates')) {
+            state.batchSubmitting = false;
+            return;
+        }
         if (btn) {
             btn.disabled = true;
             btn.textContent = `Генерую ${quantity} шт...`;
@@ -848,12 +910,12 @@
                     </div>
                     <div class="cert-detail-grid">
                         <div class="cert-detail-row"><span class="cert-detail-label">Джерело:</span><span class="cert-detail-val"><span class="cert-source-chip cert-source-${esc(source.tone)}">${esc(source.label)}</span></span></div>
-                        <div class="cert-detail-row"><span class="cert-detail-label">${modeLabel}:</span><span class="cert-detail-val">${esc(displayValueForCert(cert))}</span></div>
+                        ${cert.issueSource === 'batch' && !cert.displayValue ? '' : `<div class="cert-detail-row"><span class="cert-detail-label">${modeLabel}:</span><span class="cert-detail-val">${esc(displayValueForCert(cert))}</span></div>`}
                         <div class="cert-detail-row"><span class="cert-detail-label">Тип:</span><span class="cert-detail-val">${esc(cert.typeText || '—')}</span></div>
                         <div class="cert-detail-row"><span class="cert-detail-label">Видано:</span><span class="cert-detail-val">${formatDateTime(cert.issuedAt)}</span></div>
                         <div class="cert-detail-row"><span class="cert-detail-label">Дійсний до:</span><span class="cert-detail-val">${formatDate(cert.validUntil)}</span></div>
                         <div class="cert-detail-row"><span class="cert-detail-label">Видав:</span><span class="cert-detail-val">${esc(issuerLabel(cert))}</span></div>
-                        ${cert.batchGroupId ? `<div class="cert-detail-row"><span class="cert-detail-label">Пакет:</span><span class="cert-detail-val"><code>${esc(cert.batchGroupId)}</code></span></div>` : ''}
+                        ${cert.batchGroupId && state.mode === 'list' ? `<div class="cert-detail-row"><span class="cert-detail-label">Пакет:</span><span class="cert-detail-val"><button type="button" class="btn-page-secondary" data-cert-batch="${esc(cert.batchGroupId)}">Показати весь пакет</button></span></div>` : ''}
                         ${cert.notes ? `<div class="cert-detail-row"><span class="cert-detail-label">Примітка:</span><span class="cert-detail-val">${esc(cert.notes)}</span></div>` : ''}
                     </div>
                 </div>
@@ -866,6 +928,7 @@
         }
         // AC-22: certificates.manage, the right routes/certificates.js checks; the server flag can only narrow it.
         if (cert.canManageRegistry !== false && typeof canAccess === 'function' && canAccess('certificates.manage') === true) {
+            html += '<div class="cert-detail-danger">';
             if (cert.status === 'active') {
                 html += `<button type="button" class="btn-page-danger" data-cert-status="${esc(cert.id)}" data-next-status="revoked">Анульувати</button>`;
                 html += `<button type="button" class="btn-page-secondary" data-cert-status="${esc(cert.id)}" data-next-status="blocked">Заблокувати</button>`;
@@ -873,7 +936,7 @@
             if (cert.status === 'blocked' || cert.status === 'revoked') {
                 html += `<button type="button" class="btn-page-primary" data-cert-status="${esc(cert.id)}" data-next-status="active">Відновити</button>`;
             }
-            html += `<button type="button" class="btn-page-danger" data-cert-delete="${esc(cert.id)}">Видалити</button>`;
+            html += `<button type="button" class="btn-page-danger" data-cert-delete="${esc(cert.id)}">Видалити</button></div>`;
         }
         actions.innerHTML = html;
     }
@@ -904,7 +967,19 @@
         });
     }
 
+    const STATUS_CONFIRM = {
+        revoked: { verb: 'Анулювати', type: 'danger' },
+        blocked: { verb: 'Заблокувати', type: 'warning' },
+        active: { verb: 'Відновити', type: 'warning' }
+    };
+
+    function detailCertCode(id) {
+        return String(state.detailCert?.id) === String(id) ? state.detailCert.certCode : '';
+    }
+
     async function updateStatus(id, status) {
+        const meta = STATUS_CONFIRM[status] || { verb: 'Змінити статус', type: 'warning' };
+        if (!(await confirmCertificateAction(`${meta.verb} сертифікат ${detailCertCode(id)}?`, meta.verb, meta.type))) return;
         const result = await apiUpdateCertificateStatus(id, status, null);
         if (!result.success) {
             notify(result.error || 'Не вдалося змінити статус', 'error');
@@ -916,7 +991,7 @@
     }
 
     async function deleteCertificateFromPage(id) {
-        if (!(await confirmCertificateAction('Видалити сертифікат?'))) return;
+        if (!(await confirmCertificateAction(`Видалити сертифікат ${detailCertCode(id)}? Це не можна скасувати.`))) return;
         const result = await apiDeleteCertificate(id);
         if (!result.success) {
             notify(result.error || 'Не вдалося видалити сертифікат', 'error');
@@ -960,6 +1035,7 @@
         $('certPageRefreshBtn')?.addEventListener('click', loadCertificatesPage);
         $('certPageStatus')?.addEventListener('change', loadCertificatesPage);
         $('certPageSearch')?.addEventListener('input', () => {
+            state.batchFilter = '';
             clearTimeout(state.searchTimer);
             state.searchTimer = setTimeout(loadCertificatesPage, 350);
         });
@@ -1022,6 +1098,28 @@
             if (downloadBtn) {
                 event.preventDefault();
                 downloadCertificateFromPage(downloadBtn.dataset.certDownload, downloadBtn);
+                return;
+            }
+            const moreBtn = event.target.closest('[data-cert-more]');
+            if (moreBtn) {
+                event.preventDefault();
+                loadMoreCertificates(moreBtn);
+                return;
+            }
+            const batchBtn = event.target.closest('[data-cert-batch]');
+            if (batchBtn) {
+                event.preventDefault();
+                state.batchFilter = batchBtn.dataset.certBatch;
+                if ($('certPageSearch')) $('certPageSearch').value = '';
+                if ($('certPageStatus')) $('certPageStatus').value = '';
+                closeDetail();
+                loadCertificatesPage();
+                return;
+            }
+            if (event.target.closest('[data-cert-batch-clear]')) {
+                event.preventDefault();
+                state.batchFilter = '';
+                loadCertificatesPage();
                 return;
             }
             const copyBtn = event.target.closest('[data-cert-copy]');

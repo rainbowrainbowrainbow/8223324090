@@ -1982,6 +1982,65 @@ function renderWorkload(loadData) {
 }
 
 // ==========================================
+// ROOM AND ANIMATOR LOAD (current week)
+// ==========================================
+
+function centerLoadHours(minutes) {
+    return (minutes / 60).toLocaleString('uk-UA', { maximumFractionDigits: 1 });
+}
+
+function centerLoadCard(title, note, rows, emptyText) {
+    const bars = rows.map(row => `<div>
+            <dt>${escapeHtml(row.name)}</dt>
+            <dd><span class="center-load-track" aria-hidden="true"><i style="width:${Math.min(row.busyMinutes / row.availableMinutes * 100, 100).toFixed(1)}%"></i></span><b>${row.percent} %</b><small>${centerLoadHours(row.busyMinutes)} з ${centerLoadHours(row.availableMinutes)} год</small></dd>
+        </div>`).join('');
+    return `<div class="chart-card center-load-card">
+        <h3>${escapeHtml(title)}</h3>
+        <p class="center-block-note">${escapeHtml(note)}</p>
+        ${rows.length ? `<dl class="center-load-bars">${bars}</dl>` : centerStateHtml(emptyText)}
+    </div>`;
+}
+
+function renderWeekLoad(data) {
+    const { rooms, animators } = data;
+    const subtitle = [
+        centerMoneyBusinessLabel({ activeContext: data.businessContext }),
+        'уся команда',
+        `пн–нд, ${centerMoneyDays(data)}, разом із майбутніми бронями`
+    ].filter(Boolean).join(' · ');
+    const notes = ['Рахуємо підтверджені й попередні броні, без скасованих.'];
+    if (rooms.unlisted) notes.push(`Не враховано в кімнатах: ${rooms.unlisted} ${centerPlural(rooms.unlisted, 'бронь', 'броні', 'броней')}, бо кімнати немає в списку.`);
+    if (animators.withoutShift) notes.push(`Не враховано в аніматорах: ${animators.withoutShift} ${centerPlural(animators.withoutShift, 'програма', 'програми', 'програм')}, бо в цей день у ведучого немає зміни аніматора.`);
+    return `<p class="center-block-note">${escapeHtml(subtitle)}</p>
+        <div class="center-load-grid">
+            ${centerLoadCard('Кімнати й столи', 'Частка годин роботи парку, коли місце зайняте', rooms.rows, 'У списку немає кімнат')}
+            ${centerLoadCard('Аніматори', 'Частка годин зміни, коли людина веде програму', animators.rows, 'На цей тиждень немає змін аніматорів')}
+        </div>
+        <p class="center-block-note">${escapeHtml(notes.join(' '))}</p>`;
+}
+
+async function loadWeekLoad() {
+    const container = document.getElementById('weekLoadContent');
+    if (!container) return;
+    setContainerLoading('weekLoadContent', 'Рахуємо завантаження...');
+    try {
+        const response = await fetch(centerScopedApiUrl('/api/center/week-load'), { headers: getAuthHeaders(false) });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(`HTTP ${response.status}`);
+        if (!data.available) {
+            container.innerHTML = data.reason === 'visibility'
+                ? centerStateHtml('Завантаження вам не показуємо', 'Вам видно лише частину броней, тому цифри були б неправильні.')
+                : centerStateHtml('Завантаження рахуємо лише для парку', 'Для вибраного бізнесу в CRM немає годин роботи кімнат і змін аніматорів.');
+            return;
+        }
+        container.innerHTML = renderWeekLoad(data);
+    } catch (err) {
+        console.error('Center week load failed', err);
+        setContainerState('weekLoadContent', 'Завантаження кімнат і людей не відкрилось', 'Перевірте зв’язок і натисніть «Повторити».', 'error');
+    }
+}
+
+// ==========================================
 // RENDER: PROGRAM PERFORMANCE (v19.9)
 // ==========================================
 
@@ -4199,6 +4258,7 @@ function centerSectionLoader(sectionId) {
         goalsSection: loadGoals,
         briefingSection: loadBriefing,
         workersSection: loadWorkers,
+        weekLoadSection: loadWeekLoad,
         workloadSection: loadWorkload,
         tasksSection: loadTasks,
         perfSection: loadProgramPerformance,

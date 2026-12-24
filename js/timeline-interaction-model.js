@@ -41,6 +41,25 @@
         }
     }
 
+    const ACTIVITY_CATEGORIES = ['animation', 'activity', 'custom', 'quest', 'show', 'masterclass', 'workshop'];
+    // Categories the CRM already treats in their own way; everything else was created
+    // by people in the product section and holds programs.
+    const OTHER_KNOWN_CATEGORIES = [
+        'photo', 'pinata', 'graduation', 'education', 'trampoline', 'banquet', 'kitchen', 'service',
+        'menu', 'cake', 'event', 'manual', 'primary', 'generic', 'other', 'maysternya', 'consultation'
+    ];
+
+    function isCustomProgramCategory(value) {
+        const category = String(value || '').trim().toLowerCase();
+        return Boolean(category)
+            && !ACTIVITY_CATEGORIES.includes(category)
+            && !OTHER_KNOWN_CATEGORIES.includes(category);
+    }
+
+    function isActivityCategory(value) {
+        return ACTIVITY_CATEGORIES.includes(String(value || '').trim().toLowerCase()) || isCustomProgramCategory(value);
+    }
+
     function banquetConflictMetadata(booking = {}, fallback = {}) {
         const extra = objectValue(booking.extraData ?? booking.extra_data);
         const group = extra.banquetGroup || extra.banquet_group || booking.banquetGroup || booking.banquet_group || {};
@@ -80,7 +99,7 @@
         if (!role && (programCode === 'KITCHEN' || category === 'kitchen')) role = 'kitchen';
         if (!role && lineId === 'banquet-service') role = 'service';
         if (!role && category === 'banquet' && hasOperationalPackage) role = 'service';
-        if (!role && ['animation', 'activity', 'custom', 'quest', 'show', 'masterclass', 'workshop'].includes(category)) role = 'activity';
+        if (!role && isActivityCategory(category)) role = 'activity';
         const sourceBookingId = idOf(
             group.sourceBookingId
             || group.source_booking_id
@@ -726,6 +745,9 @@
         buildResizeUndoSnapshot,
         buildResizeUndoAtomicPayload,
         evaluateTimelineCandidateConflicts,
+        OTHER_KNOWN_CATEGORIES,
+        isActivityCategory,
+        isCustomProgramCategory,
         banquetConflictMetadata,
         roomOverlapPolicy
     };

@@ -3673,6 +3673,23 @@ async function apiGetProducts(activeOnly = true, filters = {}) {
     }
 }
 
+// Returns null when the list cannot be loaded, so callers can keep their built-in one.
+async function apiGetProductCategories(options = {}) {
+    try {
+        const params = new URLSearchParams();
+        addProductBusinessContextParam(params, getProductBusinessContextValue(options));
+        const qs = params.toString() ? `?${params.toString()}` : '';
+        const response = await apiNetworkFetch(`${API_BASE}/products/categories${qs}`, { headers: getAuthHeaders(false) });
+        if (handleAuthError(response)) return null;
+        if (!response.ok) throw new Error('API error');
+        const payload = await response.json();
+        return Array.isArray(payload?.categories) ? payload.categories : null;
+    } catch (err) {
+        console.error('API getProductCategories error:', err);
+        return null;
+    }
+}
+
 async function apiGetProduct(id, options = {}) {
     try {
         const params = new URLSearchParams();

@@ -20,6 +20,7 @@ const {
     validateBookingWithinWorkingHours
 } = require('./booking');
 const { DEFAULT_TIMELINE_CONTEXT } = require('./timelineContext');
+const { isCustomProgramCategory } = require('../js/timeline-interaction-model');
 const { canEditBooking } = require('./bookingVisibility');
 const { insertHistory } = require('./historyLog');
 const { applyBookingPackageEntryCharge } = require('./bookingPackage');
@@ -597,7 +598,8 @@ function normalizedBookingCategory(row = {}) {
 
 function hasActivityCategory(row = {}) {
     return ['activity', 'animation', 'show', 'quest', 'masterclass', 'pinata', 'photo', 'graduation']
-        .includes(normalizedBookingCategory(row));
+        .includes(normalizedBookingCategory(row))
+        || isCustomProgramCategory(normalizedBookingCategory(row));
 }
 
 function hasActivityProgramSignal(row = {}) {

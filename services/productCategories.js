@@ -1,15 +1,18 @@
 'use strict';
 
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
+const { OTHER_KNOWN_CATEGORIES } = require('../js/timeline-interaction-model');
 
 // Keys that code outside the product section refers to. They can be renamed or
 // switched off, but their row must stay so bookings keep resolving them.
 const BUILT_IN_CATEGORY_KEYS = new Set(['quest', 'animation', 'show', 'photo', 'masterclass', 'pinata', 'custom']);
 
-// Page addresses (/programs#kitchen) and kitchen types share the same namespace.
+// Page addresses (/programs#kitchen), kitchen types and booking categories with their
+// own meaning (a "banquet" is not a program) share the same namespace.
 const RESERVED_CATEGORY_KEYS = new Set([
     'all', 'programs', 'animations', 'catalogs', 'kitchen', 'kitchen-cakes', 'kitchen-menu',
-    'cake', 'menu', 'maysternya', 'business-maysternya'
+    'cake', 'menu', 'maysternya', 'business-maysternya', 'activity', 'workshop',
+    ...OTHER_KNOWN_CATEGORIES
 ]);
 
 const NAME_MAX_LENGTH = 80;

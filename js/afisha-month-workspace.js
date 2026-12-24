@@ -77,7 +77,7 @@
             ${canSchedule ? `<section data-month-schedule ${canPublish ? 'hidden' : ''}>
                 <form class="timeline-marketing-form" data-month-import>
                     <input type="hidden" name="importMonth" value="${M.esc(monthStart.slice(0, 7))}">
-                    <label>Вставте CSV афіші<textarea name="importText" rows="5" maxlength="32000" required></textarea></label>
+                    <label>Список подій<textarea name="importText" rows="5" maxlength="32000" required placeholder="Один сеанс на рядок: дата;час;тривалість;назва;опис;тип&#10;2026-12-06;16:00;;День Святого Миколая;Святкова програма;event"></textarea></label>
                     <details><summary>Промпт і приклади для ChatGPT</summary>
                         <p>Зчитай публічні заходи з афіші. Збережи місцевий час Europe/Kyiv дослівно. Один сеанс на рядок. Якщо час відсутній або нечіткий, залиш поле порожнім. Тривалість у хвилинах, порожнє поле означає 60 хвилин. Багатоденну акцію запиши один раз із двома датами. Години роботи парку пропусти.</p>
                         <pre class="timeline-afisha-publication-text">date;time;duration;title;description;type

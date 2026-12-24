@@ -291,7 +291,7 @@ html.chat-app:not(.chat-with-menu) body.has-crm-tabbar {
     font-weight: 600;
     text-decoration: none;
 }
-.chat-app-profile .crm-person-avatar { flex: 0 0 36px; inline-size: 36px; block-size: 36px; }
+.chat-app-profile .crm-person-avatar { flex: 0 0 36px; inline-size: 36px; block-size: 36px; border-radius: 50%; background: rgba(255, 198, 64, .16); }
 .chat-app-profile-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* The tabs are the second row of the header, as wide as the window. */

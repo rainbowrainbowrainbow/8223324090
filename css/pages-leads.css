@@ -23,85 +23,6 @@ body[data-page-group="mgmt"] .kanban-cards {
     overscroll-behavior: contain;
 }
 
-.leads-stats.leads-stats--queue-summary {
-    display: block;
-    margin-bottom: 12px;
-}
-
-.lead-queue-summary-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    max-width: 100%;
-}
-
-.lead-queue-summary {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    padding: 7px;
-    width: fit-content;
-    max-width: 100%;
-    border: 1px solid rgba(148,163,184,0.2);
-    border-radius: 8px;
-    background: rgba(255,255,255,0.86);
-}
-
-.lead-queue-summary-chip {
-    appearance: none;
-    -webkit-appearance: none;
-    min-height: 38px;
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    padding: 8px 13px;
-    border: 1px solid transparent;
-    border-radius: 6px;
-    background: transparent;
-    color: #334155;
-    font: 900 12px/1.15 var(--font-main);
-    letter-spacing: 0;
-    cursor: pointer;
-    transition: background .14s ease, color .14s ease, border-color .14s ease;
-}
-
-.lead-queue-summary-chip:hover,
-.lead-queue-summary-chip:focus-visible {
-    outline: none;
-    border-color: rgba(16,185,129,0.42);
-    background: rgba(16,185,129,0.08);
-    color: #047857;
-}
-
-.lead-queue-summary-chip.is-active {
-    border-color: rgba(16,185,129,0.74);
-    background: rgba(16,185,129,0.12);
-    color: #047857;
-}
-
-.lead-queue-summary-label {
-    white-space: nowrap;
-}
-
-.lead-queue-summary-count {
-    min-width: 26px;
-    height: 24px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0 7px;
-    border-radius: 999px;
-    background: rgba(15,23,42,0.08);
-    color: #0F172A;
-    font: 900 12px/1 var(--font-heading);
-}
-
-.lead-queue-summary-chip.is-active .lead-queue-summary-count {
-    background: #10B981;
-    color: #fff;
-}
-
 #leadModal .lead-modal {
     box-sizing: border-box;
     width: min(760px, calc(100vw - 32px));
@@ -396,39 +317,6 @@ body[data-lead-business-context="maysternya_doli"] .lead-event-details {
     gap: 6px;
 }
 
-body.dark-mode .lead-queue-summary {
-    border-color: rgba(255,255,255,0.1);
-    background: rgba(255,255,255,0.04);
-}
-
-body.dark-mode .lead-queue-summary-chip {
-    color: #CBD5E1;
-}
-
-body.dark-mode .lead-queue-summary-chip:hover,
-body.dark-mode .lead-queue-summary-chip:focus-visible {
-    border-color: rgba(52,211,153,0.46);
-    background: rgba(16,185,129,0.12);
-    color: #6EE7B7;
-}
-
-body.dark-mode .lead-queue-summary-chip.is-active {
-    border-color: rgba(52,211,153,0.72);
-    background: rgba(16,185,129,0.16);
-    color: #A7F3D0;
-}
-
-body.dark-mode .lead-queue-summary-count {
-    background: rgba(255,255,255,0.08);
-    color: #F8FAFC;
-}
-
-body.dark-mode .lead-queue-summary-chip.is-active .lead-queue-summary-count {
-    background: #059669;
-    color: #fff;
-}
-
-
 body.dark-mode .lead-event-details {
     background: rgba(255,255,255,0.04);
     border-color: rgba(255,255,255,0.12);
@@ -528,17 +416,6 @@ body.dark-mode .lead-workflow-info-lines {
 }
 
 @media (max-width: 720px) {
-    /* L-17: queues collapse into one menu on phones. */
-    .lead-queue-summary {
-        display: none;
-    }
-
-    .lead-queue-summary-row .lead-queue-select-wrap {
-        display: block;
-        flex: 1 1 auto;
-        min-width: 0;
-    }
-
     .lead-workflow-info-btn {
         margin-top: 0;
     }
@@ -550,7 +427,6 @@ body.dark-mode .lead-workflow-info-lines {
     .lead-workflow-info-body {
         padding: 14px 16px 18px;
     }
-
 }
 
 @media (max-width: 520px) {
@@ -615,7 +491,7 @@ button[data-lead-reminder] {
 }
 #boardReminder .btn-save { background: #047857; color: #fff; }
 #boardReminder #boardReminderRemove { color: #991B1B; background: #FEE2E2; border: 0; }
-.leads-toolbar-main .view-btn:disabled { opacity: .55; cursor: not-allowed; }
+
 body.dark-mode #boardReminder { background: #182330; color: #fff; }
 .workspace-meta [data-copy-instagram] { overflow-wrap: anywhere; white-space: normal; }
 
@@ -1482,45 +1358,6 @@ body.dark-mode .lead-loss-report-table th, body.dark-mode .lead-loss-report-tabl
     border: 0;
 }
 
-.leads-app .leads-toolbar {
-    display: grid;
-    gap: 10px;
-    margin-bottom: 14px;
-}
-
-.leads-toolbar-main {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 0;
-}
-
-.leads-toolbar-main .search-input {
-    flex: 1 1 260px;
-    min-width: 0;
-}
-
-.leads-toolbar-main .btn-add {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    white-space: nowrap;
-}
-
-.leads-filters-toggle {
-    display: none;
-    align-items: center;
-    gap: 6px;
-    min-height: 44px;
-    padding: 8px 12px;
-    border: 1.5px solid #CBD5E1;
-    border-radius: var(--radius-sm);
-    background: #F1F5F9;
-    color: #334155;
-    font: 800 13px/1 var(--font-main);
-    cursor: pointer;
-}
-
 .leads-filters-count {
     min-width: 20px;
     padding: 2px 6px;
@@ -1531,25 +1368,8 @@ body.dark-mode .lead-loss-report-table th, body.dark-mode .lead-loss-report-tabl
     text-align: center;
 }
 
-.leads-filter-panel {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 10px;
-}
-
-.leads-filter-field {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    font: 800 12px/1.2 var(--font-main);
-    color: #475569;
-}
-
-.leads-filter-field select,
 .leads-bulk-bar select,
-.leads-bulk-bar input[type="date"],
-.lead-queue-select {
+.leads-bulk-bar input[type="date"] {
     min-height: 44px;
     padding: 8px 10px;
     border: 1.5px solid #CBD5E1;
@@ -1560,25 +1380,8 @@ body.dark-mode .lead-loss-report-table th, body.dark-mode .lead-loss-report-tabl
     max-width: 100%;
 }
 
-.leads-filter-check {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 44px;
-    padding: 0 4px;
-    font: 700 13px/1.2 var(--font-main);
-    color: #475569;
-    cursor: pointer;
-}
-
-.leads-filter-check input {
-    width: 20px;
-    height: 20px;
-}
-
 .leads-app .filter-btn:focus-visible,
 .leads-app .view-btn:focus-visible,
-.leads-filters-toggle:focus-visible,
 .leads-sort-btn:focus-visible,
 .lead-name-btn:focus-visible,
 .lead-stage-btn:focus-visible,
@@ -1586,51 +1389,9 @@ body.dark-mode .lead-loss-report-table th, body.dark-mode .lead-loss-report-tabl
 .kanban-move-btn:focus-visible,
 .lead-move-item:focus-visible,
 .kanban-finished-toggle:focus-visible,
-.kanban-finished-collapse:focus-visible,
-.lead-queue-select:focus-visible,
-.leads-filter-field select:focus-visible {
+.kanban-finished-collapse:focus-visible {
     outline: 3px solid #2563EB;
     outline-offset: 2px;
-}
-
-.lead-queue-select-wrap {
-    display: none;
-}
-
-.lead-queue-summary-chip--return {
-    border-color: rgba(245,158,11,0.32);
-}
-
-.lead-queue-summary-due {
-    padding: 2px 6px;
-    border-radius: 999px;
-    background: #FEF3C7;
-    color: #92400E;
-    font-size: 11px;
-}
-
-.lead-conversion-summary {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 6px 10px;
-    margin-top: 10px;
-    padding: 8px 12px;
-    border: 1px solid rgba(148,163,184,0.28);
-    border-radius: 8px;
-    background: rgba(255,255,255,0.86);
-    color: #334155;
-    font: 700 13px/1.3 var(--font-main);
-}
-
-.lead-conversion-value {
-    font-size: 18px;
-    color: #047857;
-}
-
-.lead-conversion-detail {
-    color: #64748B;
-    font-size: 12px;
 }
 
 /* Table */
@@ -2055,17 +1816,10 @@ body.dark-mode .lead-stage-dot--lost, body.dark-mode .lead-stage-edge--lost { --
     .kanban-action-btn {
         min-width: 44px;
     }
-
 }
 
-/* L-17: phones — search and filters above the view switch and add button, queues in a menu, card list. */
+/* L-17: phones — card list. */
 @media (max-width: 720px) {
-    .leads-filters-toggle {
-        display: inline-flex;
-        min-width: 44px;
-        justify-content: center;
-    }
-
     .lead-workflow-info-btn {
         width: 44px;
         height: 44px;
@@ -2073,77 +1827,6 @@ body.dark-mode .lead-stage-dot--lost, body.dark-mode .lead-stage-edge--lost { --
 
     .lead-phone-link {
         display: inline-flex;
-    }
-
-    .leads-filters-toggle-label {
-        display: none;
-    }
-
-    .leads-toolbar-main {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) auto;
-    }
-
-    .leads-toolbar-main .view-btns {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .leads-toolbar-main .view-btn {
-        padding-inline: 6px;
-        overflow-wrap: anywhere;
-    }
-
-    .leads-toolbar-main .view-btn.active,
-    body.dark-mode .leads-toolbar-main .view-btn.active {
-        background: #047857;
-        border-color: #047857;
-        color: #fff;
-    }
-
-    .leads-toolbar-main .search-input {
-        text-overflow: ellipsis;
-    }
-
-    .leads-toolbar-main .btn-add {
-        min-width: 44px;
-        padding: 10px 14px;
-    }
-
-    .leads-toolbar-main .btn-add-label {
-        display: none;
-    }
-
-    .leads-filter-panel {
-        display: none;
-        padding: 10px;
-        border: 1px solid #E2E8F0;
-        border-radius: 10px;
-        background: #F8FAFC;
-    }
-
-    .leads-filter-panel.is-open {
-        display: flex;
-    }
-
-    .leads-filter-panel::before {
-        content: "";
-        display: none;
-    }
-
-    .leads-filter-field {
-        flex: 1 1 100%;
-        justify-content: space-between;
-    }
-
-    .leads-filter-field select {
-        flex: 1 1 auto;
-    }
-
-    .lead-conversion-summary {
-        display: flex;
-        width: 100%;
-        box-sizing: border-box;
     }
 
     .leads-select-toggle {
@@ -2329,11 +2012,8 @@ body.dark-mode .lead-stage-dot--lost, body.dark-mode .lead-stage-edge--lost { --
 }
 
 /* Dark theme */
-body.dark-mode .leads-filters-toggle,
-body.dark-mode .leads-filter-field select,
 body.dark-mode .leads-bulk-bar select,
 body.dark-mode .leads-bulk-bar input[type="date"],
-body.dark-mode .lead-queue-select,
 body.dark-mode .lead-stage-btn,
 body.dark-mode .kanban-finished-collapse {
     background: rgba(255,255,255,0.05);
@@ -2341,21 +2021,11 @@ body.dark-mode .kanban-finished-collapse {
     color: #E2E8F0;
 }
 
-body.dark-mode .leads-filter-field,
-body.dark-mode .leads-filter-check,
 body.dark-mode .leads-bulk-date-label,
 body.dark-mode .kanban-finished-counts {
     color: #CBD5E1;
 }
 
-body.dark-mode .lead-conversion-summary {
-    background: rgba(255,255,255,0.04);
-    border-color: rgba(255,255,255,0.1);
-    color: #E2E8F0;
-}
-
-body.dark-mode .lead-conversion-value { color: #34D399; }
-body.dark-mode .lead-conversion-detail,
 body.dark-mode .lead-stage-days,
 body.dark-mode .lead-stage-caret,
 body.dark-mode .lead-move-menu-title { color: #94A3B8; }
@@ -2379,8 +2049,7 @@ body.dark-mode .lead-test-chip {
     color: #E2E8F0;
 }
 
-body.dark-mode .lead-return-chip,
-body.dark-mode .lead-queue-summary-due {
+body.dark-mode .lead-return-chip {
     background: rgba(245,158,11,0.18);
     color: #FCD34D;
 }
@@ -2411,11 +2080,6 @@ body.dark-mode .lead-move-item:focus-visible { background: rgba(59,130,246,0.2);
 body.dark-mode .leads-sort-btn { color: inherit; }
 
 @media (max-width: 720px) {
-    body.dark-mode .leads-filter-panel {
-        background: rgba(255,255,255,0.03);
-        border-color: rgba(255,255,255,0.1);
-    }
-
     body.dark-mode .leads-table tbody tr[data-lead-id] {
         background: rgba(255,255,255,0.05);
         border-color: rgba(255,255,255,0.1);
@@ -2530,4 +2194,327 @@ body.dark-mode .leads-table td.lead-actions .lead-row-more-item:focus-visible {
 
 body.dark-mode .lead-archived-chip {
     color: #CBD5E1;
+}
+
+/* ---------- Unified page standard: leads ---------- */
+
+/* Head: name and page button on one row, one grey line under them. */
+main.page-std .leads-app .std-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 12px;
+    row-gap: 0;
+}
+
+main.page-std .leads-title-block {
+    display: contents;
+}
+
+main.page-std .leads-app .std-head .std-title {
+    grid-column: 1;
+    grid-row: 1;
+}
+
+main.page-std .leads-app .std-head .std-actions {
+    grid-column: 2;
+    grid-row: 1;
+}
+
+main.page-std #leadsHeadSub {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    min-height: 24px;
+}
+
+main.page-std .lead-conversion-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 4px;
+}
+
+main.page-std .lead-conversion-value {
+    color: var(--std-text);
+    font-weight: 700;
+}
+
+main.page-std .lead-conversion-detail::before {
+    content: "· ";
+}
+
+main.page-std .std-sub .lead-loss-report-link {
+    min-height: 24px;
+    margin: 0 0 0 8px;
+    padding: 0;
+    font-size: 13px;
+}
+
+/* Queue tabs */
+main.page-std .leads-stats.leads-stats--queue-summary {
+    display: block;
+    margin: 12px 0 0;
+}
+
+main.page-std .lead-queue-summary-row {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    border-bottom: 1px solid var(--std-line);
+}
+
+main.page-std .lead-queue-summary.std-tabs {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    border-bottom: 0;
+}
+
+main.page-std .lead-queue-summary-chip {
+    gap: 6px;
+}
+
+main.page-std .lead-queue-summary-count {
+    min-width: 22px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--std-on);
+    color: var(--std-text);
+    font-size: 12px;
+    line-height: 1.3;
+    text-align: center;
+}
+
+main.page-std .lead-queue-summary-due {
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: #FEF3C7;
+    color: #92400E;
+    font-size: 11px;
+}
+
+main.page-std .lead-queue-summary-row .lead-workflow-info-btn {
+    flex: 0 0 auto;
+    align-self: center;
+}
+
+/* Filter row: search and filters share one line, the view switch sits at its end. */
+main.page-std .leads-toolbar-main,
+main.page-std .leads-toolbar .filter-btns {
+    display: contents;
+}
+
+main.page-std .std-filters button.leads-toggle-filter {
+    justify-content: center;
+    padding: 0 12px;
+    color: var(--std-text);
+    font: 600 14px/1.2 var(--font-main);
+    cursor: pointer;
+}
+
+main.page-std .std-filters button.leads-toggle-filter[aria-pressed="true"] {
+    border-color: var(--std-accent);
+    background: var(--std-on);
+    font-weight: 700;
+}
+
+main.page-std .leads-filter-field {
+    gap: 4px;
+}
+
+main.page-std .leads-filter-field > span {
+    color: var(--std-muted);
+    font: 400 14px/1.2 var(--font-main);
+}
+
+main.page-std .leads-filter-field > span::after {
+    content: ":";
+}
+
+main.page-std .std-filters .leads-filter-check {
+    gap: 8px;
+    padding: 0 12px;
+    color: var(--std-text);
+    font: 600 14px/1.2 var(--font-main);
+    cursor: pointer;
+}
+
+main.page-std .leads-filter-check input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+}
+
+main.page-std .std-filters button.leads-toggle-filter:focus-visible,
+main.page-std .leads-toolbar .view-btn:focus-visible {
+    outline: 2px solid var(--std-accent);
+    outline-offset: 2px;
+}
+
+.leads-filters-count {
+    margin-left: 2px;
+}
+
+main.page-std .leads-toolbar .view-btns {
+    display: inline-flex;
+    order: 5;
+    margin-left: auto;
+    border: 1px solid var(--std-line);
+    border-radius: 10px;
+    background: var(--std-field);
+    gap: 2px;
+}
+
+main.page-std .leads-toolbar .view-btn {
+    min-width: 44px;
+    min-height: 40px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--std-muted);
+    font: 700 14px/1.2 var(--font-main);
+    cursor: pointer;
+}
+
+main.page-std .leads-toolbar .view-btn.active {
+    background: var(--std-green);
+    color: #fff;
+}
+
+main.page-std .leads-toolbar .view-btn:disabled {
+    opacity: .55;
+    cursor: not-allowed;
+}
+
+@media (min-width: 769px) {
+    main.page-std .leads-toolbar .std-search {
+        flex-basis: 180px;
+    }
+}
+
+/* Table and the blocks around it */
+main.page-std .lead-archive-notice,
+main.page-std #leadsExplainability,
+main.page-std .leads-kanban-layout {
+    margin-top: 16px;
+}
+
+main.page-std .leads-table-wrap {
+    overflow-x: auto;
+}
+
+main.page-std .leads-table tbody td {
+    vertical-align: middle;
+}
+
+@media (min-width: 721px) {
+    main.page-std .leads-app .leads-table th,
+    main.page-std .leads-app .leads-table td {
+        padding-right: 7px;
+        padding-left: 7px;
+    }
+
+    /* Two lines at most for a phone number. */
+    main.page-std .leads-app .leads-table td.lead-col-phone > * {
+        display: inline-block;
+        min-width: 88px;
+    }
+}
+
+/* Laptops: tighter cells and stacked action buttons keep the actions column on screen. */
+@media (min-width: 769px) and (max-width: 1399px) {
+    main.page-std .leads-app .leads-table td {
+        font-size: 13px;
+    }
+
+    main.page-std .leads-app .leads-table th,
+    main.page-std .leads-app .leads-table td {
+        padding-right: 5px;
+        padding-left: 5px;
+    }
+
+    main.page-std .leads-app .leads-table td.lead-actions {
+        width: 124px;
+        min-width: 124px;
+    }
+}
+
+/* Wider screens fit two action buttons on one line, the widest also whole phone numbers. */
+@media (min-width: 1400px) {
+    main.page-std .leads-app .leads-table td.lead-actions {
+        width: 230px;
+        min-width: 230px;
+    }
+}
+
+@media (min-width: 1600px) {
+    main.page-std .leads-app .leads-table td.lead-col-phone {
+        white-space: nowrap;
+    }
+}
+
+/* Tablets get the same touch height as phones. */
+@media (max-width: 768px) {
+    main.page-std .leads-toolbar .view-btn {
+        min-height: 44px;
+    }
+}
+
+/* L-17: phones — search and filters, then the view switch, queue tabs above, card list below. */
+@media (max-width: 720px) {
+    .leads-filters-toggle {
+        display: inline-flex;
+        min-width: 44px;
+        justify-content: center;
+    }
+
+    .leads-filters-toggle-label {
+        display: none;
+    }
+
+    main.page-std .std-sub .lead-loss-report-link {
+        min-height: 44px;
+        margin-left: 4px;
+    }
+
+    main.page-std #leadsFilterPanel.is-open {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    main.page-std #leadsFilterPanel .leads-filter-field,
+    main.page-std #leadsFilterPanel .leads-filter-check,
+    main.page-std #leadsFilterPanel #leadsMineToggle {
+        grid-column: 1 / -1;
+    }
+
+    main.page-std .leads-filter-field select {
+        flex: 1 1 auto;
+    }
+
+    main.page-std #leadsFilterPanel .leads-filter-check {
+        justify-content: flex-start;
+    }
+
+    main.page-std .leads-toolbar .view-btns {
+        display: grid;
+        flex-basis: 100%;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        margin-left: 0;
+    }
+
+    main.page-std .leads-toolbar .view-btn {
+        min-height: 44px;
+        padding-inline: 6px;
+        overflow-wrap: anywhere;
+    }
+
+    main.page-std .leads-app .leads-table-wrap {
+        overflow: visible;
+        border: 0;
+        background: transparent;
+    }
+
+    main.page-std .leads-app .leads-table.std-table tbody td {
+        border-bottom: 0;
+    }
 }

@@ -41,7 +41,7 @@ function page(t, url = 'https://crm.test/customers?businessContext=dar') {
     return { dom, context, doc: dom.window.document, state: context.__state(), notices };
 }
 
-test('EG-C31/32/33 switching channels keeps the input and points at the invalid row', t => {
+test('EG-C31/32/33 switching channels starts an empty field, restores the draft and points at the invalid row', t => {
     const { context, doc, dom } = page(t);
     context.setCustomerEditingChannels([{channel: 'instagram', handle: '@trial'}]);
     context.renderCustomerEditChannels();
@@ -50,7 +50,10 @@ test('EG-C31/32/33 switching channels keeps the input and points at the invalid 
     type.value = 'email';
     type.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
     const input = doc.querySelector('.customer-channel-value');
-    assert.equal(input.value, '@trial');
+    assert.equal(input.value, '');
+    input.value = '@trial';
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    assert.equal(context.validateCustomerContacts({ focus: true }), false);
     assert.equal(input.getAttribute('aria-invalid'), 'true');
     assert.ok(doc.getElementById(input.getAttribute('aria-describedby')).textContent);
     input.value = 'qa@example.com';

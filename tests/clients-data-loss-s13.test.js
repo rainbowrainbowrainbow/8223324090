@@ -218,6 +218,102 @@ test('П7-04 PUT without child fields leaves saved children and the snapshot alo
     assert.ok(queries.some(item => /^\s*DELETE FROM customer_children/i.test(item.sql)), 'an explicit empty list still clears');
 });
 
+const kyivDay = shift => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date(Date.now() + shift * 86400000));
+
+test('NEW-DOB the API rejects a new future birthday and leaves an old bad one alone', async t => {
+    const queries = [];
+    let stored = [childRow(1, { birthday: '2099-05-01' })];
+    let legacyBirthday = null;
+    const request = customersApi(t, {
+        release() {},
+        async query(sql, params) {
+            queries.push(String(sql).trim());
+            if (/^\s*(UPDATE|INSERT INTO) customers/i.test(sql)) return { rows: [{ id: 4, name: 'QA Client', business_context: 'event_genix' }] };
+            if (/^\s*SELECT child_birthday\s+FROM customers/i.test(sql)) return { rows: [{ child_birthday: legacyBirthday }] };
+            if (/^\s*SELECT[\s\S]*FROM customer_children/i.test(sql)) return { rows: stored };
+            return { rows: [], rowCount: 0 };
+        }
+    });
+    const save = (method, url, extra) => {
+        queries.length = 0;
+        return request(method, `${url}?businessContext=event_genix`, { name: 'QA Client', phone: '+380500000001', source: 'instagram', ...extra });
+    };
+    const child = birthday => ({ children: [{ id: 1, name: 'QA Child 1', birthday }] });
+
+    for (const [method, url, body] of [
+        ['PUT', '/4', child(kyivDay(1))],
+        ['POST', '', child(kyivDay(1))],
+        ['PUT', '/4', { childName: 'QA Child 1', childBirthday: kyivDay(1) }]
+    ]) {
+        const res = await save(method, url, body);
+        assert.equal(res.status, 400, `${method} ${JSON.stringify(body)}`);
+        const error = await res.json();
+        assert.equal(error.code, 'VALIDATION_BIRTHDAY_FUTURE');
+        assert.match(error.error, /не може бути в майбутньому/);
+        assert.equal(queries.some(sql => /^(UPDATE|INSERT|DELETE)/i.test(sql)), false, 'nothing is written');
+    }
+    for (const birthday of [kyivDay(0), '2020-02-29', '2099-05-01']) {
+        const res = await save('PUT', '/4', child(birthday));
+        assert.equal(res.status, 200, `${birthday}: ${await res.clone().text()}`);
+    }
+    for (const birthday of ['2021-02-29', `${kyivDay(0)}T10:00:00Z`]) {
+        assert.equal((await save('PUT', '/4', child(birthday))).status, 400, birthday);
+    }
+    stored = [];
+    legacyBirthday = '2099-05-01';
+    assert.equal((await save('PUT', '/4', child('2099-05-01'))).status, 200, 'the old customer field counts as stored');
+});
+
+test('NEW-DOB the children review never confirms a future birthday', async t => {
+    const queries = [];
+    const request = customersApi(t, {
+        release() {},
+        async query(sql) { queries.push(String(sql)); return { rows: [], rowCount: 0 }; }
+    });
+    const res = await request('POST', '/children-review/4/resolve?businessContext=event_genix', {
+        sourceChildIds: [2], children: [{ name: 'QA Fixed', birthday: kyivDay(1) }]
+    });
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).code, 'VALIDATION_BIRTHDAY_FUTURE');
+    assert.deepEqual(queries, []);
+});
+
+test('NEW-DOB the forms stop a future birthday before sending', async t => {
+    const { context, doc, state, notices } = page(t);
+    const sent = [];
+    Object.assign(context, {
+        validateCustomerContacts: () => true,
+        saveCustomer: async data => { sent.push(data); return { error: 'stop' }; },
+        fetch: async (url, options) => { if (options?.method === 'POST') sent.push(options); return { ok: false, json: async () => ({}) }; }
+    });
+    const open = birthday => context.openEditModal({
+        id: 4, name: 'QA Client', source: 'instagram', tags: [], children: [{ id: 1, name: 'QA Child', birthday }]
+    });
+    open('2020-02-29');
+    assert.equal(doc.getElementById('editChildBirthday0').max, kyivDay(0));
+    context.updateCustomerEditingChild(0, 'birthday', kyivDay(1));
+    await context.handleSave();
+    assert.equal(sent.length, 0);
+    assert.match(notices.at(-1)[0], /не може бути в майбутньому/);
+    assert.equal(doc.getElementById('editChildBirthday0').getAttribute('aria-invalid'), 'true');
+
+    context.updateCustomerEditingChild(0, 'birthday', kyivDay(0));
+    await context.handleSave();
+    assert.equal(sent.length, 1, 'today is allowed');
+
+    open('2099-05-01');
+    await context.handleSave();
+    assert.equal(sent.length, 2, 'an old bad date does not block other edits');
+
+    sent.length = 0;
+    state.childrenReview = { items: [{ customerId: 4, name: 'QA Client', sourceChildIds: [1], issueCodes: [],
+        sources: [{ id: 1, name: 'QA Child', birthday: '2099-05-01', issueCodes: ['birthday_future'] }] }] };
+    context.startChildrenReviewEditor(4);
+    await context.saveChildrenReviewEditor();
+    assert.equal(sent.length, 0);
+    assert.match(notices.at(-1)[0], /не може бути в майбутньому/);
+});
+
 test('П7-05 resolving one review keeps children confirmed earlier', async t => {
     const updates = [];
     const request = customersApi(t, {

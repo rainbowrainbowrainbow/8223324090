@@ -31,10 +31,15 @@ const SERVICE_ACCOUNT_TOKENS = Object.freeze([
 const SERVICE_ACCOUNT_PG_PATTERN = `(^|[[:space:]_.@-])(${SERVICE_ACCOUNT_TOKENS.join('|')})([[:space:]_.@-]|$)`;
 const SERVICE_ACCOUNT_JS_PATTERN = new RegExp(`(^|[\\s_.@-])(${SERVICE_ACCOUNT_TOKENS.join('|')})([\\s_.@-]|$)`, 'i');
 
+// EG-L24: today and future celebrations first (Kyiv day), then past ones from the latest, then leads without a date.
+const EVENT_UPCOMING_SQL = "l.event_date >= (NOW() AT TIME ZONE 'Europe/Kyiv')::date";
+const EVENT_NEAREST_FIRST_SQL = `CASE WHEN ${EVENT_UPCOMING_SQL} THEN 0 WHEN l.event_date IS NOT NULL THEN 1 ELSE 2 END,`
+    + ` CASE WHEN ${EVENT_UPCOMING_SQL} THEN l.event_date END ASC NULLS LAST, l.event_date DESC NULLS LAST`;
+
 const LEAD_LIST_SORTS = Object.freeze({
     created_desc: 'l.created_at DESC, l.id DESC',
     created_asc: 'l.created_at ASC, l.id ASC',
-    event_asc: 'l.event_date ASC NULLS LAST, l.created_at DESC, l.id DESC',
+    event_asc: `${EVENT_NEAREST_FIRST_SQL}, l.created_at DESC, l.id DESC`,
     event_desc: 'l.event_date DESC NULLS LAST, l.created_at DESC, l.id DESC',
     return_asc: 'lead_activity.return_at ASC NULLS LAST, l.created_at DESC, l.id DESC'
 });

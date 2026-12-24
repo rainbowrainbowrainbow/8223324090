@@ -274,6 +274,35 @@ test('quick note posts to the lead history and keeps the text when saving fails 
     assert.equal(await h.app.saveLeadQuickNote(604), true);
 });
 
+test('quick note button is active only when the note has text (EG-L59)', async t => {
+    const h = harness(t);
+    h.setHandler(request => request.method === 'POST'
+        ? jsonResponse({ success: true, interaction: { id: 9 } })
+        : jsonResponse({ success: true, workspace: richWorkspace(606) }));
+    const button = () => h.document.querySelector('[onclick^="saveLeadQuickNote"]');
+    const type = value => {
+        const field = h.document.getElementById('leadQuickNoteText');
+        field.value = value;
+        field.dispatchEvent(new h.document.defaultView.Event('input', { bubbles: true }));
+    };
+    await h.app.openLeadWorkspace(606);
+    await h.flush();
+    assert.equal(button().disabled, true);
+    type('  \n ');
+    assert.equal(button().disabled, true);
+    assert.equal(button().getAttribute('aria-disabled'), 'true');
+    type('Текст');
+    assert.equal(button().disabled, false);
+    assert.equal(button().getAttribute('aria-disabled'), 'false');
+    await h.app.openLeadWorkspace(606);
+    await h.flush();
+    assert.equal(h.document.getElementById('leadQuickNoteText').value, 'Текст');
+    assert.equal(button().disabled, false, 'a restored draft can be saved');
+    assert.equal(await h.app.saveLeadQuickNote(606), true);
+    await h.flush();
+    assert.equal(button().disabled, true, 'the button is off again after saving');
+});
+
 // ---------------------------------------------------------------------------
 // Lost reason (L-09) and dialogs (L-16, L-15)
 // ---------------------------------------------------------------------------
@@ -562,6 +591,13 @@ test('server: quick note checks the lead business, records the note and logs no 
         assert.deepEqual(calls[0].params, [606, 'event_genix']);
         assert.ok(calls.some(call => /UPDATE leads SET last_contact_at = NOW\(\)/.test(call.sql)));
 
+        calls.length = 0;
+        const note = responseCapture();
+        await handler(routeRequest('POST', { params: { id: '606' }, body: { type: 'note', text: 'Внутрішня' } }), note);
+        assert.equal(note.statusCode, 200);
+        assert.ok(calls.some(call => /INSERT INTO lead_interactions/.test(call.sql)), 'the note stays in the history');
+        assert.equal(calls.some(call => /last_contact_at/.test(call.sql)), false, 'a note is not a contact (EG-L02)');
+
         const missing = responseCapture();
         await handler(routeRequest('POST', { params: { id: '404' }, body: { text: 'x' } }), missing);
         assert.equal(missing.statusCode, 404);
@@ -572,6 +608,7 @@ test('server: quick note checks the lead business, records the note and logs no 
         pool.query = original;
     }
     const route = read('routes/leads.js');
+    assert.doesNotMatch(route, /last_contact_at = COALESCE\(last_contact_at, NOW\(\)\)/, 'stage and type changes do not touch the contact date (EG-L02)');
     assert.match(route, /log\.info\('Lead quick note saved', \{ leadId, type \}\)/);
     // X-13: manual lead creation logs only the lead id and source.
     assert.match(route, /log\.info\('Lead created', \{ leadId: lead\.id, source: lead\.source \|\| null \}\)/);

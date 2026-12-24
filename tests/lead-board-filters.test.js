@@ -144,7 +144,11 @@ test('L-05/L-06/L-11/X-10: lead list binds open/finished, return-later and test 
             assert.match(rowsSql, /AS is_test/);
             assert.match(rowsSql, /AS stage_entered_at/);
             assert.match(rowsSql, /AS last_activity_at/);
-            if (query.sort === 'event_asc') assert.match(rowsSql, /ORDER BY l\.event_date ASC NULLS LAST/);
+            if (query.sort === 'event_asc') {
+                // EG-L24: upcoming (Kyiv day) → past → without a date.
+                assert.match(rowsSql, /ORDER BY CASE WHEN l\.event_date >= \(NOW\(\) AT TIME ZONE 'Europe\/Kyiv'\)::date THEN 0 WHEN l\.event_date IS NOT NULL THEN 1 ELSE 2 END/);
+                assert.match(rowsSql, /THEN l\.event_date END ASC NULLS LAST, l\.event_date DESC NULLS LAST, l\.created_at DESC/);
+            }
             if (query.sort === 'return_asc') assert.match(rowsSql, /ORDER BY lead_activity\.return_at ASC NULLS LAST/);
         }
     } finally {

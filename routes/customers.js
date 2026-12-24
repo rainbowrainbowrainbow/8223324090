@@ -54,6 +54,7 @@ const {
     CustomerChildrenError,
     normalizeChildInput,
     validateChildBirthday,
+    assertNoNewFutureBirthday,
     replaceCustomerChildren,
     listCustomerChildren,
     buildCustomerChildrenProjection,
@@ -1065,6 +1066,7 @@ router.post('/children-review/:customerId/resolve', requireAction('customers.chi
             children = req.body.children
                 .map((child, index) => normalizeChildInput(child, index, { requireName: true }))
                 .filter(Boolean);
+            await assertNoNewFutureBirthday(children);
         } catch (err) {
             if (err instanceof CustomerChildrenError) {
                 return res.status(err.status || 400).json({ error: err.message, code: err.code, details: err.details });
@@ -2789,6 +2791,7 @@ router.post('/', async (req, res) => {
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
+            await assertNoNewFutureBirthday(input.children);
             const result = await insertCustomerPg(input, client);
             const savedChildren = await saveCustomerChildrenFromCustomerApi(
                 result.rows[0].id,
@@ -2839,6 +2842,7 @@ router.put('/:id', async (req, res) => {
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
+            await assertNoNewFutureBirthday(input.children, { customerId: id, businessContext, client });
             const result = await updateCustomerPg(id, input, client);
             let savedChildren = [];
             if (result.rows.length > 0) {

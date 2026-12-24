@@ -3689,8 +3689,6 @@ router.patch('/:id', requireRevenueForExplicitFields('potential_value', 'potenti
         if (last_contact_at) {
             params.push(last_contact_at);
             updates.push(`last_contact_at = $${params.length}`);
-        } else if (stageStatus.status === 'contact') {
-            updates.push(`last_contact_at = COALESCE(last_contact_at, NOW())`);
         }
 
         if (updates.length === 0 && !stageStatus.stageProvided) {
@@ -3992,8 +3990,7 @@ router.post('/:id/collaboration-task', shapeRevenueResponse, async (req, res) =>
                 SET lead_type = $1,
                     pipeline_stage = $2,
                     status = $3,
-                    lead_type_unrated = false,
-                    last_contact_at = COALESCE(last_contact_at, NOW())
+                    lead_type_unrated = false
               WHERE id = $4
                 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $5
               RETURNING *`,
@@ -5551,11 +5548,14 @@ router.post('/:id/interactions', async (req, res) => {
             VALUES ($1, $2, $3, $4, $5::jsonb, NOW())
             RETURNING id, lead_id, user_id, type, summary, details, follow_up_date, follow_up_done, created_at
         `, [leadId, req.user?.id || null, type, text, JSON.stringify({ source: 'leads.workspace_quick_note' })]);
-        await pool.query(
-            `UPDATE leads SET last_contact_at = NOW()
-             WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
-            [leadId, businessContext]
-        );
+        // EG-L02: an internal note is not a contact with the client; a recorded call is.
+        if (type === 'call') {
+            await pool.query(
+                `UPDATE leads SET last_contact_at = NOW()
+                 WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
+                [leadId, businessContext]
+            );
+        }
         log.info('Lead quick note saved', { leadId, type });
         res.json({ success: true, interaction: { ...inserted.rows[0], manager_name: req.user?.name || null } });
     } catch (err) {

@@ -32,10 +32,34 @@
         } finally { pending.delete(String(event.id)); }
     }
 
+    // The time stands beside the greeting tile, so greetings close to each other take separate lanes.
+    function birthdayLanes(grid) {
+        const lanes = new Map();
+        if (grid.dataset.lineId !== 'afisha') return { lanes, crowded: false };
+        const gridRight = grid.getBoundingClientRect().right;
+        const ends = [];
+        [...grid.querySelectorAll('.booking-block.afisha-type-birthday')]
+            .sort((a, b) => parseFloat(a.style.left) - parseFloat(b.style.left))
+            .forEach(block => {
+                const label = block.querySelector('.afisha-birthday-label') || block;
+                block.classList.remove('afisha-birthday--label-before');
+                if (label.getBoundingClientRect().right > gridRight) block.classList.add('afisha-birthday--label-before');
+                const tile = block.getBoundingClientRect();
+                const text = label.getBoundingClientRect();
+                const left = Math.min(tile.left, text.left);
+                let lane = ends.findIndex(end => end + 4 <= left);
+                if (lane < 0) lane = ends.length;
+                ends[lane] = Math.max(tile.right, text.right);
+                lanes.set(block, lane);
+            });
+        return { lanes, crowded: ends.length > 1 };
+    }
+
     function layout(grid) {
         const flags = [...grid.querySelectorAll('.afisha-flag')].sort((a, b) => parseFloat(a.style.left) - parseFloat(b.style.left));
         const allDayCount = Number(grid.dataset.afishaAllDayCount || 0);
-        if (!flags.length && !allDayCount) return;
+        const greetings = birthdayLanes(grid);
+        if (!flags.length && !allDayCount && !greetings.crowded) return;
         const rect = grid.getBoundingClientRect();
         const allDayStep = Number.parseFloat(getComputedStyle(grid).getPropertyValue('--afisha-all-day-step')) || 36;
         const allDayHeight = allDayCount ? allDayCount * allDayStep + 4 : 0;
@@ -44,7 +68,7 @@
         grid.querySelectorAll('.booking-block:not(.afisha-flag), .mini-booking-block').forEach(block => {
             const bookingRect = block.getBoundingClientRect();
             const birthday = block.classList.contains('afisha-type-birthday');
-            const top = birthday ? eventBaseline : bookingRect.top - rect.top - grid.clientTop;
+            const top = birthday ? eventBaseline + (greetings.lanes.get(block) || 0) * (bookingRect.height + 6) : bookingRect.top - rect.top - grid.clientTop;
             baseline = Math.max(baseline, birthday ? top + bookingRect.height + 5 : bookingRect.bottom - rect.top + 5);
             // Preserve the existing booking height while adding annotation lanes below it.
             block.style.setProperty('--afisha-neighbor-height', `${bookingRect.height}px`);
@@ -207,7 +231,7 @@
         if (!activeBirthdayDrag) return false;
         const { block, left, label } = activeBirthdayDrag;
         block.style.left = left;
-        block.querySelector('.afisha-birthday-label').textContent = label;
+        block.querySelector('.afisha-birthday-label').innerHTML = label;
         block.classList.remove('dragging');
         activeBirthdayDrag = null;
         return true;
@@ -223,7 +247,7 @@
             const grid = block.closest('.line-grid');
             if (!grid) return;
             activeBirthdayDrag = { block, event, grid, startHour, x: e.clientX, y: e.clientY,
-                left: block.style.left, label: block.querySelector('.afisha-birthday-label').textContent,
+                left: block.style.left, label: block.querySelector('.afisha-birthday-label').innerHTML,
                 time: event.time, moved: false, business: M.context(),
                 sourceLineId: grid.dataset.lineId, targetLineId: grid.dataset.lineId };
             block.setPointerCapture(e.pointerId);

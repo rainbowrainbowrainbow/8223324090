@@ -796,6 +796,10 @@ body.timeline-dashboard-page .afisha-dist-btn:focus-visible {
         display: inline-flex !important;
         font-size: 11px;
     }
+    body.timeline-phone-layout.timeline-view-animators .booking-block.afisha-block.afisha-type-birthday > .afisha-birthday-label {
+        display: flex !important;
+        font-size: 11px;
+    }
 
     body.timeline-dashboard-page .booking-block.afisha-block.afisha-type-birthday {
         min-width: 44px;
@@ -964,10 +968,12 @@ body.timeline-dashboard-page .afisha-undist-btn {
 }
 .booking-block.afisha-block.afisha-type-birthday .afisha-birthday-label {
     position: absolute;
-    left: 0;
-    bottom: calc(100% + 3px);
+    left: calc(100% + 5px);
+    top: 50%;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
     width: max-content;
-    max-width: 170px;
     padding: 2px 5px;
     border: 1px solid rgba(245, 158, 11, .65);
     border-radius: 5px;
@@ -978,6 +984,49 @@ body.timeline-dashboard-page .afisha-undist-btn {
     line-height: 1.2;
     white-space: nowrap;
     pointer-events: none;
+    transform: translateY(-50%);
+}
+/* The dot only separates the two parts when the label is read as one line of text. */
+.booking-block.afisha-block.afisha-type-birthday .afisha-birthday-dot { display: none; }
+.booking-block.afisha-block.afisha-type-birthday.afisha-birthday--conflict .afisha-birthday-label { left: calc(100% + 9px); }
+/* Close to closing time there is no space on the right. */
+.booking-block.afisha-block.afisha-type-birthday.afisha-birthday--label-before .afisha-birthday-label { left: auto; right: calc(100% + 9px); }
+/* On an animator row the next booking can start right after, so the time stays inside the tile. */
+.booking-block.afisha-block.afisha-type-birthday.afisha-on-line {
+    /* features.css and dark-mode.css set these with !important for ordinary events. */
+    flex-direction: column !important;
+    gap: 2px;
+    min-width: 38px;
+    height: auto;
+    min-height: 44px;
+    margin-top: 0 !important;
+    padding: 3px 1px !important;
+    opacity: 1;
+    container-type: inline-size;
+}
+.booking-block.afisha-block.afisha-type-birthday.afisha-on-line:not(.afisha-birthday--conflict) {
+    border-color: #f59e0b !important;
+    background: #b45309 !important;
+}
+.booking-block.afisha-block.afisha-type-birthday.afisha-on-line:not(.dragging) .afisha-birthday-label {
+    position: static;
+    max-width: 100%;
+    align-items: center;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #FFFFFF;
+    transform: none;
+}
+.booking-block.afisha-block.afisha-type-birthday.afisha-on-line .afisha-birthday-note { display: none; }
+@container (min-width: 38px) {
+    body:not(.timeline-phone-layout) .booking-block.afisha-block.afisha-type-birthday.afisha-on-line .afisha-birthday-note {
+        display: block;
+        font-size: 9px;
+        font-weight: 600;
+        text-align: center;
+        white-space: normal;
+    }
 }
 .booking-block.afisha-block.afisha-type-birthday.afisha-birthday--conflict .afisha-birthday-label {
     border-color: #ef4444;

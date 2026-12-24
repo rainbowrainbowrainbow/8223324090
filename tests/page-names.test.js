@@ -101,7 +101,7 @@ test('headings and tab titles repeat the menu label', t => {
     const heading = {
         '/dashboard': ['dashboard.html', '<h1>%</h1>'],
         '/hr': ['hr.html', '<h3 id="todayTitle">%</h3>'],
-        '/customers': ['customers.html', '<h2>%</h2>'],
+        '/customers': ['customers.html', '<h2 class="std-title">%</h2>'],
         '/afisha': ['afisha.html', '<h1>%</h1>'],
         '/graduation': ['graduation.html', '<h1>%</h1>'],
         '/demo': ['demo.html', '<h1>%</h1>'],

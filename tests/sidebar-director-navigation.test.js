@@ -666,7 +666,7 @@ test('the first frame of a page leaves the sign-in page alone', () => {
 });
 
 test('Omni opens and leaves the channels by the address alone', () => {
-    const omni = fs.readFileSync(path.join(__dirname, '../omni.html'), 'utf8');
+    const omni = fs.readFileSync(path.join(__dirname, '../omni.html'), 'utf8').replace(/\r\n/g, '\n');
     const start = omni.indexOf('        function isChannelsAddress()');
     const end = omni.indexOf('\n        }\n', omni.indexOf('function followOmniAddress()')) + 11;
     assert.ok(start >= 0 && end > start);

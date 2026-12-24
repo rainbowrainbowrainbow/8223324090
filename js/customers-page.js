@@ -674,8 +674,8 @@ function renderChildrenReviewTab() {
                     ${canExportCustomerData() ? '<button type="button" class="btn-page-secondary" data-review-action="export">Завантажити список</button>' : ''}
                 </div>
             </div>
-            <div class="crm-table-wrap children-review-table-wrap">
-                <table class="crm-table children-review-table">
+            <div class="crm-table-wrap children-review-table-wrap std-card">
+                <table class="crm-table children-review-table std-table">
                     <thead><tr><th>Клієнт</th><th>Що не так</th><th>Що записано</th><th>Дія</th></tr></thead>
                     <tbody>${rows}</tbody>
                 </table>
@@ -964,7 +964,7 @@ function syncCustomerPresentationUi() {
     const title = document.querySelector('.page-header h2');
     if (title) title.textContent = maysternyaMode ? 'Клієнти Майстерні' : 'Клієнти';
     const addBtn = document.getElementById('addCustomerBtn');
-    if (addBtn) addBtn.textContent = maysternyaMode ? '+ Новий клієнт Майстерні' : '+ Новий клієнт';
+    if (addBtn) addBtn.innerHTML = `+ <span class="std-hide-phone">Новий </span>клієнт${maysternyaMode ? '<span class="std-hide-phone"> Майстерні</span>' : ''}`;
     const headers = document.querySelectorAll('.crm-table thead th');
     if (headers[4]) headers[4].textContent = 'Бронювання';
     if (headers[5]) headers[5].textContent = 'Вартість бронювань';
@@ -2669,8 +2669,9 @@ function customerEmptyHtml() {
     }
     if (window.Explainability) {
         return Explainability.renderEmptyState({
+            icon: filters.length ? '🔍' : '👤',
             title: filters.length ? 'За цими фільтрами нікого немає' : 'Клієнтів ще немає',
-            message: filters.length ? '' : 'Клієнт зʼявиться тут після створення або бронювання.',
+            message: filters.length ? 'Змініть пошук або скиньте фільтри.' : 'Клієнт зʼявиться тут після створення або бронювання.',
             clearAction: filters.length ? 'customers' : '',
             clearLabel: 'Скинути фільтри'
         });
@@ -3230,8 +3231,8 @@ function renderRepeatSales() {
             ${sortButton('count', 'Кількість свят')}${sortButton('last', 'Останнє свято')}
         </div>
         <p class="repeat-sales-hint" role="status">За спаданням · ${sort === 'count' ? 'кількість свят' : 'останнє свято'}</p>
-        <div class="crm-table-wrap">
-            <table class="crm-table repeat-sales-table" aria-label="Повторні продажі">
+        <div class="crm-table-wrap std-card">
+            <table class="crm-table repeat-sales-table std-table" aria-label="Повторні продажі">
                 <thead><tr><th>Клієнт</th><th>Телефон</th>${header('count', 'Кількість свят')}${header('last', 'Останнє свято')}<th>Дія</th></tr></thead>
                 <tbody>${rows}</tbody>
             </table>
@@ -4180,7 +4181,7 @@ function renderLegacyReviewsSection(legacyReviews = {}) {
         </div>
         <div class="nps-table-block">
             <div class="nps-section-title nps-section-title--compact">Останні оцінки</div>
-            <div class="crm-table-wrap"><table class="crm-table"><thead><tr><th>Клієнт</th><th>Оцінка</th><th>Коментар</th><th>Дата</th></tr></thead><tbody>${recentRows}</tbody></table></div>
+            <div class="crm-table-wrap std-card"><table class="crm-table std-table"><thead><tr><th>Клієнт</th><th>Оцінка</th><th>Коментар</th><th>Дата</th></tr></thead><tbody>${recentRows}</tbody></table></div>
         </div>
     </section>`;
 }
@@ -4259,7 +4260,7 @@ async function loadNps() {
         </div>
         <div class="nps-table-block">
             <h3 class="nps-section-title">Останні відповіді</h3>
-            <div class="crm-table-wrap"><table class="crm-table"><thead><tr><th>Клієнт</th><th>Оцінка</th><th>Група</th><th>Коментар</th><th>Дата</th></tr></thead><tbody>${recentRows}</tbody></table></div>
+            <div class="crm-table-wrap std-card"><table class="crm-table std-table"><thead><tr><th>Клієнт</th><th>Оцінка</th><th>Група</th><th>Коментар</th><th>Дата</th></tr></thead><tbody>${recentRows}</tbody></table></div>
         </div>
         ${legacy}`;
     } catch {
@@ -4641,6 +4642,7 @@ function syncCustomerSectionNavigation(tab) {
         url.searchParams.set('tab', link.dataset.tab);
         link.href = url.pathname + url.search + url.hash;
     });
+    revealActiveCustomerTab();
     const info = CUSTOMER_TOOL_DESCRIPTIONS[tab];
     const intro = document.getElementById('customerToolIntro');
     if (intro) intro.hidden = !info;
@@ -4648,6 +4650,17 @@ function syncCustomerSectionNavigation(tab) {
         document.getElementById('customerToolTitle').textContent = info.title;
         document.getElementById('customerToolDescription').textContent = info.text;
     }
+}
+
+// The tabs are one scrollable row: on narrow screens keep the open tab on screen.
+function revealActiveCustomerTab() {
+    const active = document.querySelector?.('.std-tabs .crm-tab.active');
+    const strip = active?.closest?.('.std-tabs');
+    if (!strip || strip.scrollWidth <= strip.clientWidth) return;
+    const tabBox = active.getBoundingClientRect();
+    const stripBox = strip.getBoundingClientRect();
+    if (tabBox.left >= stripBox.left && tabBox.right <= stripBox.right) return;
+    strip.scrollLeft += tabBox.left - stripBox.left - (stripBox.width - tabBox.width) / 2;
 }
 
 function bindCustomerSectionNavigation() {

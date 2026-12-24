@@ -6,7 +6,7 @@
 // Run: npm run test:browser:chat-app-shell (CHAT_APP_SHOT_DIR saves screenshots).
 
 const assert = require('node:assert/strict');
-const { UA, USER, createStaticServer, openContext, requirePlaywright, shot } = require('./chat-app-install-browser-smoke.js');
+const { UA, USER, createStaticServer, openContext, requirePlaywright, roleLinks, shot } = require('./chat-app-install-browser-smoke.js');
 
 const SIZES = [
     { name: '320', width: 320, height: 568 },
@@ -19,7 +19,6 @@ const SIZES = [
 // The list is a drawer on a phone, upright or on its side.
 const isPhone = ({ width, height }) => width <= 768 || (width <= 1100 && height <= 500);
 const APP_URL = '/chat?source=chat-app';
-const SECTIONS = [['/chat', 'Чати'], ['/profile?tab=myday', 'Мій день']];
 // What the CRM menu and the shared CRM panels load on every page.
 const CRM_MENU_API = /\/api\/(dashboard\/(widgets|alerts)|business\/live-counters|tasks\/my-(cabinet|counters)|bookings\/|hr\/)/;
 
@@ -36,23 +35,23 @@ async function openChat(page, url) {
 
 const noSideScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 
-const sections = (page) => page.$$eval('#chatAppNav a', (els) => els.map((el) => [el.getAttribute('href'), el.textContent]));
+const sections = (page) => page.$$eval('#chatAppTabs a', (els) => els.map((el) => el.getAttribute('href')));
 
-/** Links a person can see that lead anywhere except the two sections. */
+/** Links a person can see outside the tabs that leave the chat and My Day. */
 const otherLinks = (page) => page.$$eval('a[href^="/"]', (els) => els
-    .filter((el) => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden')
+    .filter((el) => !el.closest('#chatAppTabs') && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden')
     .map((el) => el.getAttribute('href'))
-    .filter((href) => !/^\/(chat|profile\?tab=myday)/.test(href)));
+    .filter((href) => !/^\/(chat|profile\?tab=(myday|settings))/.test(href)));
 
 async function assertAppBar(page, label) {
-    assert.deepEqual(await sections(page), SECTIONS, `${label}: two sections`);
+    assert.deepEqual(await sections(page), roleLinks(), `${label}: the tabs of the role`);
     assert.equal(await page.locator('#sidebarNav, #sidebarOverlay, #sidebarToggle').count(), 0, `${label}: the CRM menu is not in the page`);
     assert.deepEqual(await otherLinks(page), [], `${label}: no way into CRM modules`);
     // A phone keeps «Вийти» in the profile only.
     const chatOnPhone = new URL(page.url()).pathname === '/chat' && isPhone(page.viewportSize());
     assert.equal(await page.locator('#logoutBtn').isVisible(), !chatOnPhone, `${label}: sign out`);
     assert.ok(await noSideScroll(page), `${label}: no sideways scroll`);
-    const boxes = await page.$$eval('#chatAppNav a, .header button', (els) => els.filter((el) => el.getClientRects().length).map((el) => {
+    const boxes = await page.$$eval('#chatAppNav a, #chatAppNav button, .header button', (els) => els.filter((el) => el.getClientRects().length).map((el) => {
         const box = el.getBoundingClientRect();
         return { left: box.left, right: box.right, height: box.height, width: window.innerWidth };
     }));
@@ -97,19 +96,19 @@ async function checkApp(browser, baseUrl, size) {
         await page.locator('#chatSidebar [data-channel-id="1"]').first().click();
         await page.waitForFunction(() => !document.querySelector('#chatSidebar.open'), null, { polling: 50 });
         await page.waitForTimeout(400);
-        await page.click('#chatAppNav a[href="/chat"]');
+        await page.click('#chatAppTabs a[href="/chat"]');
         await page.waitForSelector('#chatSidebar.open', { state: 'visible' });
         assert.equal(new URL(page.url()).pathname, '/chat', `${label}: "Чати" shows the list in place`);
         await page.locator('#chatSidebar [data-channel-id="1"]').first().click();
         await page.waitForTimeout(400);
     }
 
-    await page.click('#chatAppNav a[href="/profile?tab=myday"]');
+    await page.click('#chatAppTabs a[href="/profile?tab=myday"]');
     await page.waitForURL(/\/profile\?tab=myday/);
     await page.waitForSelector('#tabContent > *');
     await page.waitForTimeout(800);
     await assertAppBar(page, `${label} tasks`);
-    assert.equal(await page.locator('#chatAppNav [aria-current="page"]').innerText(), 'Мій день');
+    assert.equal(await page.locator('#chatAppTabs [aria-current="page"]').innerText(), 'Мій день');
     assert.equal(await page.locator('[data-profile-tab], .profile-secondary-tabs, .profile-tabs').filter({ visible: true }).count(), 0, `${label}: My Day only`);
     await shot(page, `shell-app-${size.name}-tasks`);
 
@@ -140,16 +139,17 @@ async function checkCrm(browser, baseUrl, size) {
     await context.close();
 }
 
-/** Links that name another section or another person still show only the own My Day. */
-async function checkOnlyMyDay(browser, baseUrl) {
-    const { context, page } = await openContext(browser, baseUrl, phone(SIZES[2]));
+/** Of the profile the app has only the own My Day, salary and settings, whatever the link names. */
+async function checkOwnProfileOnly(browser, baseUrl) {
+    const { context, page, state } = await openContext(browser, baseUrl, phone(SIZES[2]));
     await openChat(page, baseUrl + APP_URL);
-    for (const query of ['tab=settings', 'tab=results', 'tab=controls', 'id=777&tab=settings']) {
+    for (const [query, tab] of [['tab=settings', 'settings'], ['tab=results', 'myday'], ['tab=controls', 'myday'], ['id=777&tab=settings', 'settings']]) {
         await page.goto(`${baseUrl}/profile?${query}`, { waitUntil: 'domcontentloaded' });
         await page.waitForSelector('#tabContent > *');
         await assertAppBar(page, query);
-        assert.equal(new URL(page.url()).searchParams.get('tab'), 'myday', query);
+        assert.equal(new URL(page.url()).searchParams.get('tab'), tab, query);
     }
+    assert.deepEqual(state.api.filter((path) => path.includes('777')), [], "nobody else's profile is asked for");
     await context.close();
 }
 
@@ -175,7 +175,7 @@ async function checkCrmMode(browser, baseUrl, size) {
         assert.equal(new URL(page.url()).searchParams.get('tab'), active, `${label}: ${note}: address`);
         assert.equal(await crm.getAttribute('aria-pressed'), 'true', `${label}: ${note}: mode is on`);
         assert.ok(await noSideScroll(page), `${label}: ${note}: no sideways page scroll`);
-        const bar = await page.$$eval('#chatAppNav > *, .header button, .header a', (els) => els.filter((el) => !el.closest('#mobileBar') && el.getClientRects().length).map((el) => {
+        const bar = await page.$$eval('#chatAppNav > *, .header button, .header a', (els) => els.filter((el) => !el.closest('#mobileBar, #chatAppTabs') && el.getClientRects().length).map((el) => {
             const box = el.getBoundingClientRect();
             return { name: el.textContent.trim() || el.id, left: Math.round(box.left), right: Math.round(box.right) };
         }).sort((a, b) => a.left - b.left));
@@ -252,11 +252,11 @@ async function checkCrmMode(browser, baseUrl, size) {
 
     await openChat(page, `${baseUrl}/chat`);
     await page.waitForSelector('#mobileBar');
-    await page.click('#chatAppNav a[href="/profile?tab=myday"]');
+    await page.click('#chatAppTabs a[href="/profile?tab=myday"]');
     await assertTabs('myday', 'after the chat');
 
-    await page.locator('.profile-secondary-tabs [data-profile-tab="settings"]').click();
-    await assertTabs('settings', 'before leaving');
+    await page.locator('.profile-secondary-tabs [data-profile-tab="results"]').click();
+    await assertTabs('results', 'before leaving');
     await crm.click();
     await page.waitForFunction(() => !document.querySelector('.profile-secondary-tabs'), null, { polling: 50 });
     assert.equal(new URL(page.url()).searchParams.get('tab'), 'myday', `${label}: simplified mode returns to My Day`);
@@ -320,7 +320,7 @@ async function main() {
             await checkApp(browser, baseUrl, size);
             await checkCrm(browser, baseUrl, size);
         }
-        await checkOnlyMyDay(browser, baseUrl);
+        await checkOwnProfileOnly(browser, baseUrl);
         for (const size of SIZES) await checkCrmMode(browser, baseUrl, size);
         await checkSignOut(browser, baseUrl);
         await checkAnnouncement(browser, baseUrl);

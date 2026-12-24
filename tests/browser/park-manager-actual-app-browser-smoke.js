@@ -252,7 +252,8 @@ async function run() {
                 // the real endpoint independently without forcing a second read
                 // or changing the application's established source priority.
                 await api(`/api/bookings/detail/${bookingId}`, { token });
-                await block.click();
+                // A retried click scrolls the grid on its own, after 'before' is taken.
+                await block.click({ scroll: 'none' });
                 if (row.view === 'rooms') await page.locator('[data-banquet-inspector-details]').click();
                 await page.locator('#bookingModal').waitFor({ state: 'visible' });
                 await page.locator('#bookingDetails .booking-customer-info').getByText(fixture.customerName, { exact: true }).waitFor({ state: 'visible' });

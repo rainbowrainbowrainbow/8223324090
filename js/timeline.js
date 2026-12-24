@@ -4962,6 +4962,7 @@ function createBookingBlock(booking, startHour, anchor, line = null) {
     block.style.left = `${left}px`;
     block.style.width = `${width}px`;
     block.dataset.phoneCompact = width < 180 ? 'true' : 'false';
+    block.dataset.phoneCode = width < 72 ? 'true' : 'false';
 
     const userLetter = renderBooking.createdBy ? renderBooking.createdBy.charAt(0).toUpperCase() : '';
     const costumeText = costumeLabel ? `<div class="costume-text">${escapeHtml(costumeLabel)}</div>` : '';
@@ -5141,7 +5142,8 @@ function createBookingBlock(booking, startHour, anchor, line = null) {
     phoneSummary.className = 'timeline-phone-booking-summary';
     const phoneTime = `${renderBooking.time}–${minutesToTime(timeToMinutes(renderBooking.time) + effectiveDuration)}`;
     const phoneStatus = { confirmed: 'Підтверджено', preliminary: 'Попереднє', cancelled: 'Скасовано' }[renderBooking.status] || renderBooking.status || '';
-    phoneSummary.innerHTML = `<span class="timeline-phone-booking-title">${escapeHtml(normalizedBookingTitleText)}</span><span class="timeline-phone-booking-meta"><span>${escapeHtml(phoneTime)}</span>${bookingRoomName ? `<span class="timeline-board-booking-room">${escapeHtml(bookingRoomName)}</span>` : ''}<span class="timeline-phone-booking-status">${escapeHtml(phoneStatus)}</span></span>`;
+    // A short card has no room for the name: CSS swaps it for the category code and the product number.
+    phoneSummary.innerHTML = `<span class="timeline-phone-booking-code" aria-hidden="true" data-max-token-length="${compactLabelMetrics.maxTokenLength}">${compactLabelMetrics.tokens.map(part => `<span>${escapeHtml(part)}</span>`).join('')}</span><span class="timeline-phone-booking-title">${escapeHtml(normalizedBookingTitleText)}</span><span class="timeline-phone-booking-meta"><span>${escapeHtml(phoneTime)}</span>${bookingRoomName ? `<span class="timeline-board-booking-room">${escapeHtml(bookingRoomName)}</span>` : ''}<span class="timeline-phone-booking-status">${escapeHtml(phoneStatus)}</span></span>`;
     block.appendChild(phoneSummary);
 
     // v5.19: Linked bookings click → navigate to parent booking details
@@ -5774,16 +5776,16 @@ function createAfishaBlock(event, startHour, anchor) {
     if (isBirthday) {
         const slot = event.birthdaySlot || { mode: 'auto', key: 'first' };
         const source = slot.mode === 'manual' ? 'Вручну' : 'Авто';
-        const status = slot.conflict
+        const note = slot.conflict
             ? (slot.conflict_kind === 'no_available_slot' ? 'Немає вільного часу' : 'Конфлікт часу')
-            : (slot.mode === 'auto' && slot.base_time && slot.base_time !== event.time
-                ? `${event.time} · з ${slot.base_time}` : `${event.time} · ${source}`);
+            : (slot.mode === 'auto' && slot.base_time && slot.base_time !== event.time ? `з ${slot.base_time}` : source);
+        const status = slot.conflict ? note : `${event.time} · ${note}`;
         block.classList.add('afisha-birthday--micro', `afisha-birthday--${slot.mode}`);
         if (slot.conflict) block.classList.add('afisha-birthday--conflict');
         block.dataset.birthdaySlot = slot.key;
         block.setAttribute('aria-label', `Вітання іменинників ${event.title || ''}, ${event.time}–${minutesToTime(timeToMinutes(event.time) + 15)}, 15 хв, ${status}${slot.reason ? `, ${slot.reason}` : ''}`);
         block.setAttribute('title', `Вітання іменинників · ${event.time}–${minutesToTime(timeToMinutes(event.time) + 15)} · ${source}${slot.reason ? ` · ${slot.reason}` : ''}`);
-        block.innerHTML = `<span class="afisha-birthday-badge">ІМ</span><span class="afisha-birthday-label">${escapeHtml(status)}</span>`;
+        block.innerHTML = `<span class="afisha-birthday-badge">ІМ</span><span class="afisha-birthday-label"><span class="afisha-birthday-time">${escapeHtml(event.time)}</span><span class="afisha-birthday-note"><span class="afisha-birthday-dot"> · </span>${escapeHtml(note)}</span></span>`;
     } else {
         block.innerHTML = `
             <div class="title">${escapeHtml(event.title)}</div>

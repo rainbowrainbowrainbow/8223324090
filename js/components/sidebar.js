@@ -10,7 +10,6 @@ const Sidebar = (() => {
         transitionsBound: false,
         navigationRecoveryTimer: null,
         navigationAttempt: 0,
-        scrollRestored: false,
         userRetryStarted: false,
         operationalPolls: new Map(),
         requestCache: new Map(),
@@ -32,8 +31,22 @@ const Sidebar = (() => {
         favoritesEditing: false,
         popDismissBound: false,
         mobileMenuOpener: null,
-        setMobileMenuOpen: null
+        setMobileMenuOpen: null,
+        menuTop: null,
+        menuHeight: 0,
+        menuTouched: false,
+        collapsedActiveGroup: null,
+        navItems: new Map(),
+        menuPreview: null,
+        menuConfirmed: false,
+        previewDrawn: false,
+        countsWaiting: false,
+        backStep: { depth: 0, href: '', carry: null, leaving: false, unwinding: false, timer: null, bound: false }
     };
+    const MENU_SCROLL_KEY = 'pzp_sidebar_scroll';
+    const LAST_MENU_KEY = 'pzp_sidebar_last_menu';
+    const MENU_SETTLE_MS = 4000;
+    const SHELL_PREVIEW_MAX_MS = 8000;
     const GROUP_STATE_VERSION = 'ai-cockpit-v2';
     const EXTRA_MENU_HREFS = ['/', '/staff', '/chat', '/certificates'];
     const EXTRA_MENU_STORAGE_KEY = 'eg_sidebar_extra_menu_items_v3';
@@ -546,22 +559,16 @@ const Sidebar = (() => {
         return map[String(role || '').trim()] || ['today'];
     }
 
-    function _saveGroupStateFromDom(sidebar) {
-        const root = sidebar || document.getElementById('sidebarNav');
-        if (!root) return;
-        const next = {};
-        root.querySelectorAll('.sbn-group[data-group-key]').forEach((group) => {
-            const key = group.dataset.groupKey;
-            const items = group.querySelector('.sbn-group-items');
-            if (!key || !items) return;
-            next[key] = items.classList.contains('is-open');
-        });
-        localStorage.setItem('pzp_sidebar_groups', JSON.stringify(next));
+    // Only the pressed group is a choice: the current page opens its group by itself.
+    function _saveGroupState(key, open) {
+        try {
+            localStorage.setItem('pzp_sidebar_groups', JSON.stringify({ ..._getGroupState(), [key]: open }));
+        } catch {}
     }
     function _isGroupOpen(key, defaultOpen, role, hasActive = false) {
+        if (hasActive && _state.collapsedActiveGroup !== key) return true;
         const s = _getGroupState();
         if (key in s) return s[key];
-        if (hasActive) return true;
         const preferred = getRolePreferredGroups(role);
         if (preferred.includes(key)) return true;
         return !!defaultOpen && preferred.length === 0;
@@ -698,13 +705,17 @@ const Sidebar = (() => {
                 seen.add(href);
                 return true;
             })
-            .map(item => ({
-                ...item,
-                id: `crm_${_normalizeExtraHref(item.href).replace(/[^a-z0-9]+/gi, '_')}`,
-                href: _normalizeExtraHref(item.href),
-                description: item.statusKey ? '' : item.description || _getExtraGroupLabel(item.group),
-                custom: true
-            }));
+            .map(_toExtraMenuItem);
+    }
+
+    function _toExtraMenuItem(item) {
+        return {
+            ...item,
+            id: `crm_${_normalizeExtraHref(item.href).replace(/[^a-z0-9]+/gi, '_')}`,
+            href: _normalizeExtraHref(item.href),
+            description: item.statusKey ? '' : item.description || _getExtraGroupLabel(item.group),
+            custom: true
+        };
     }
 
     function _hasSavedExtraMenuSelection() {
@@ -943,6 +954,58 @@ const Sidebar = (() => {
 
     // One row for favorites and groups. The star is drawn only in groups:
     // in favorites a page is removed in the edit mode.
+    // Keeps the item behind a drawn link, so its highlight can follow the address.
+    function _navItemAttr(item) {
+        _state.navItems.set(item.href, item);
+        return `data-nav-item="${_escAttr(item.href)}"`;
+    }
+
+    function _setLinkActive(link, active) {
+        link.classList.toggle('is-active', active);
+        if (active) link.setAttribute('aria-current', 'page');
+        else link.removeAttribute('aria-current');
+    }
+
+    function _groupHasActive(items, { currentPath }) {
+        return items.some(item => {
+            if (item.noActive || item.isHashLink) return false;
+            const base = item.href.split('#')[0];
+            return currentPath === base || (base !== '/' && currentPath.startsWith(base));
+        });
+    }
+
+    // The address can change without a new page: tabs, "Back" and "Forward".
+    function _syncActiveLinks() {
+        const location = _currentSidebarLocation();
+        document.querySelectorAll('[data-nav-item]').forEach(link => {
+            const item = _state.navItems.get(link.dataset.navItem);
+            if (item) _setLinkActive(link, _isSidebarItemActive(item, location.currentPath, location.currentHash));
+        });
+        document.querySelectorAll('#sidebarNav .sbn-group').forEach(group => {
+            const items = [...group.querySelectorAll('[data-nav-item]')]
+                .map(link => _state.navItems.get(link.dataset.navItem)).filter(Boolean);
+            group.querySelector('.sbn-group-head')?.classList.toggle('has-active', _groupHasActive(items, location));
+        });
+        // The timeline switch lives under the active timeline row.
+        if (location.currentPath === '/') _rerenderMenu();
+        _revealActiveRow();
+    }
+
+    function _bindActiveLinks() {
+        if (_state.activeLinksBound) return;
+        _state.activeLinksBound = true;
+        let address = window.location.href;
+        const follow = () => {
+            if (window.location.href === address) return;
+            address = window.location.href;
+            _syncActiveLinks();
+        };
+        window.addEventListener('hashchange', follow);
+        window.addEventListener('popstate', follow);
+        // Pages also move between their tabs with pushState, which has no event of its own.
+        window.navigation?.addEventListener?.('currententrychange', follow);
+    }
+
     function _renderMenuRow(item, { currentPath, currentHash, user, starred = null }) {
         const timelineCard = _sidebarTimelineCardModel(item);
         if (timelineCard && timelineCard.modeCount === 0) return '';
@@ -957,6 +1020,7 @@ const Sidebar = (() => {
             item.navLegacy ? 'data-sidebar-legacy="hr"' : '',
             item.hrTeamBucket ? `data-hr-team-bucket="${_escAttr(item.hrTeamBucket)}"` : '',
             isActive ? 'aria-current="page"' : '',
+            _navItemAttr(item),
             item.action ? `onclick="event.preventDefault();if(typeof ${item.action}==='function')${item.action}();"` : ''
         ].filter(Boolean).join(' ');
         const favoriteHref = _normalizeExtraHref(item.href);
@@ -1136,6 +1200,7 @@ const Sidebar = (() => {
         openPop = { pop, anchor, anchorId: anchor.id };
         anchor.setAttribute('aria-expanded', 'true');
         _placePop(pop, anchor);
+        _queueBackStep();
         if (_state.popDismissBound) return;
         _state.popDismissBound = true;
         document.addEventListener('pointerdown', event => {
@@ -1168,6 +1233,136 @@ const Sidebar = (() => {
         const button = anchor.isConnected ? anchor : document.getElementById(anchorId);
         button?.setAttribute('aria-expanded', 'false');
         if (restoreFocus) button?.focus();
+        _queueBackStep();
+    }
+
+    // ---------- "Back" closes the phone menu ----------
+    // Every open layer (the menu, then a window over it) holds one history entry of this
+    // page. "Back" spends that entry instead of leaving, so the page is never reloaded.
+    function _isMobileSidebar() {
+        return ['timeline-phone-layout', 'staff-schedule-compact', 'chat-phone-layout']
+            .some(name => document.body.classList.contains(name))
+            || (window.matchMedia ? window.matchMedia('(max-width: 768px)').matches : window.innerWidth <= 768);
+    }
+
+    function _openLayerCount() {
+        if (!_isMobileSidebar()) return 0;
+        return Number(document.getElementById('sidebarNav')?.classList.contains('open') === true) + Number(Boolean(openPop));
+    }
+
+    function _markedDepth(state) {
+        return Math.max(0, Number(state?.sidebarLayer) || 0);
+    }
+
+    // One click can close a layer and open the next one or leave the page: settle afterwards.
+    function _queueBackStep() {
+        const step = _state.backStep;
+        if (!step.bound || step.timer) return;
+        step.timer = setTimeout(() => {
+            step.timer = null;
+            _syncBackStep();
+        }, 0);
+    }
+
+    function _syncBackStep() {
+        const step = _state.backStep;
+        if (step.leaving || step.unwinding) return;
+        const wanted = _openLayerCount();
+        if (wanted > step.depth) {
+            while (step.depth < wanted) {
+                step.depth += 1;
+                history.pushState({ ...(history.state || {}), sidebarLayer: step.depth }, '', location.href);
+            }
+            step.href = location.href;
+        } else if (wanted < step.depth) {
+            _unwindBackStep(step.depth - wanted);
+        }
+    }
+
+    function _unwindBackStep(count) {
+        const step = _state.backStep;
+        step.unwinding = true;
+        // The page may have changed its address on the menu's entry: the entry under it must get it.
+        step.carry = { href: location.href, state: history.state };
+        history.go(-count);
+        // A browser that refuses the step sends no event.
+        setTimeout(() => {
+            if (!step.unwinding) return;
+            step.unwinding = false;
+            step.carry = null;
+            step.depth = _markedDepth(history.state);
+        }, 1000);
+    }
+
+    function _handleBackStep(event) {
+        const step = _state.backStep;
+        const depth = _markedDepth(event.state);
+        const previous = step.depth;
+        // Other listeners read the address on "popstate"; our own steps never change it.
+        const own = step.unwinding || ((previous > 0 || depth > 0) && location.href === (step.href || location.href));
+        step.depth = depth;
+        if (own) event.stopImmediatePropagation();
+        if (step.unwinding) {
+            step.unwinding = false;
+            const { href, state } = step.carry || {};
+            step.carry = null;
+            if (href && href !== location.href) history.replaceState({ ...(state || {}), sidebarLayer: depth }, '', href);
+            _queueBackStep();
+            return;
+        }
+        for (let left = previous - depth; left > 0 && _openLayerCount(); left -= 1) {
+            if (openPop) _closePop({ restoreFocus: true });
+            else _state.setMobileMenuOpen?.(false, _state.mobileMenuOpener);
+        }
+        // "Forward" or a reload can land on an entry whose menu is already closed.
+        _queueBackStep();
+    }
+
+    function _bindBackStep() {
+        const step = _state.backStep;
+        if (step.bound || typeof window.history?.pushState !== 'function') return;
+        step.bound = true;
+        step.depth = _markedDepth(history.state);
+        window.addEventListener('popstate', _handleBackStep, true);
+        // A cancelled navigation leaves the page alive with its entry still in place.
+        const stay = () => {
+            if (!step.leaving) return;
+            step.leaving = false;
+            _queueBackStep();
+        };
+        window.addEventListener('pageshow', stay);
+        window.addEventListener('pointerdown', stay, true);
+        window.addEventListener('keydown', stay, true);
+        window.addEventListener('beforeunload', () => { step.leaving = true; });
+        // Any link leaves the page: going back at that moment would cancel the navigation.
+        window.addEventListener('click', event => {
+            const link = event.target.closest?.('a[href]');
+            if (!link || event.defaultPrevented || link.target === '_blank' || link.hasAttribute('download')) return;
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            if (link.origin === location.origin && link.href.split('#')[0] === location.href.split('#')[0]) return;
+            step.leaving = true;
+        });
+        _queueBackStep();
+    }
+
+    // A tab of the same page takes the place of the menu's entry too.
+    function _openHashFromMenu(hash) {
+        const step = _state.backStep;
+        if (step.depth > 0) {
+            window.location.replace(hash);
+            step.depth = 0;
+        } else {
+            window.location.hash = hash;
+        }
+    }
+
+    // The next page takes the place of the menu's entry, so "Back" returns here in one step.
+    function _openFromMenu(href) {
+        const step = _state.backStep;
+        const replace = step.depth > 0;
+        step.leaving = true;
+        if (replace) window.location.replace(href);
+        else window.location.assign(href);
     }
 
     // Moves the focus between menu items with the arrow keys.
@@ -1230,8 +1425,10 @@ const Sidebar = (() => {
             const key = event.target.closest('[data-sidebar-menu]')?.dataset.sidebarMenu;
             if (key === 'theme') _toggleTheme();
             if (key === 'settings') {
-                _closePop();
-                window.HeaderSettingsActions?.open?.();
+                const opener = openPop?.anchor;
+                _closePop({ restoreFocus: true });
+                _state.setMobileMenuOpen?.(false);
+                window.HeaderSettingsActions?.open?.({ opener });
             }
             if (key === 'app') {
                 _closePop();
@@ -1240,6 +1437,12 @@ const Sidebar = (() => {
         });
         _bindMenuArrows(menu);
         return menu;
+    }
+
+    // Settings always open something: the page's own, the organization's or the profile.
+    function _settingsMenuTitle() {
+        if (window.HeaderSettingsActions?.available?.() === true) return 'Налаштування цього розділу';
+        return window.canOpenOrganizationSettings?.(_getCurrentSidebarUser()) ? 'Налаштування організації' : 'Мої налаштування';
     }
 
     function _toggleProfileMenu(button) {
@@ -1251,8 +1454,7 @@ const Sidebar = (() => {
         _syncThemeLabels();
         menu.querySelector('[data-sidebar-menu="app"]').hidden = window.CrmMobile?.available !== true;
         const settings = menu.querySelector('[data-sidebar-menu="settings"]');
-        settings.disabled = window.HeaderSettingsActions?.available?.() !== true;
-        settings.title = settings.disabled ? 'У цього розділу немає окремих налаштувань' : 'Налаштування цього розділу';
+        settings.title = _settingsMenuTitle();
         _openPop(menu, button);
         menu.querySelector('.sbn-menu-item')?.focus();
     }
@@ -1402,8 +1604,87 @@ const Sidebar = (() => {
         sidebarMarkup.set(root, { html, scopeKey });
     }
 
+    // ─── Last known menu ───────────────────────────────────────────
+    // Access and the business profile arrive after the page starts. Until then the menu is
+    // drawn from the list this same person saw last, so rows do not appear one by one.
+    // Only item keys are kept. Every page still checks access itself.
+    function _menuItemKey(item) {
+        return `${_normalizeExtraHref(item.href)}|${item.label}`;
+    }
+
+    function _menuOwnerKey() {
+        const { user, role, mode, activeContext, selectedContexts } = JSON.parse(_sidebarRequestScopeKey());
+        return user ? JSON.stringify([user, role, mode, activeContext, selectedContexts]) : '';
+    }
+
+    function _readLastMenu() {
+        try {
+            const menu = JSON.parse(localStorage.getItem(LAST_MENU_KEY));
+            const valid = menu?.owner && menu.owner === _menuOwnerKey() && menu.pages && Array.isArray(menu.favorites);
+            return valid ? menu : null;
+        } catch {
+            return null;
+        }
+    }
+
+    function _rememberMenu(scope, extraMenu) {
+        try {
+            const owner = _menuOwnerKey();
+            if (!owner) return;
+            const counters = ['focusChipTasks', 'focusChipFunnel'].filter(id => document.getElementById(id)?.hidden === false);
+            const menu = JSON.stringify({
+                owner,
+                pages: Object.fromEntries(NAV_ITEMS.filter(item => item.type === 'group')
+                    .map(group => [group.key, _visibleGroupItems(group.key, scope).map(_menuItemKey)])),
+                favorites: extraMenu.items.map(_menuItemKey),
+                counters,
+                modes: _getAvailableTimelineModes().length
+            });
+            if (localStorage.getItem(LAST_MENU_KEY) !== menu) localStorage.setItem(LAST_MENU_KEY, menu);
+        } catch {}
+    }
+
+    function _previewExtraMenu(preview) {
+        const items = preview.favorites
+            .map(key => NAV_ITEMS.concat(INTERNAL_SHORTCUT_ITEMS, PRODUCTIVITY_QUICK_ITEMS)
+                .find(item => item.href && item.type !== 'group' && _menuItemKey(item) === key))
+            .filter(Boolean)
+            .map(_toExtraMenuItem);
+        return { selectable: items, selectedHrefs: items.map(item => item.href), items };
+    }
+
+    function _menuContainer() {
+        return document.querySelector('#sidebarLinks') || document.querySelector('#sidebarNav .sidebar-links');
+    }
+
+    // The real list is final once the page has opened and the business profile is known.
+    function _isMenuConfirmed(user, businessContext) {
+        if (!_state.menuConfirmed) {
+            _state.menuConfirmed = document.body?.classList.contains('shell-ready')
+                && Boolean(_sidebarBusinessProfileForContext(businessContext));
+        }
+        return _state.menuConfirmed;
+    }
+
+    // The profile did not come: show what access allows now instead of the remembered list.
+    function _confirmMenu() {
+        if (_state.menuConfirmed || !document.body?.classList.contains('shell-ready')) return;
+        _state.menuConfirmed = true;
+        const container = _menuContainer();
+        if (container?.id) render('#' + container.id, { refreshOperational: false, refreshTimelineSummary: false });
+    }
+
+    // All numbers of the menu appear together, after the first answers have come.
+    function _showMenuCounts() {
+        document.body?.classList.add('sbn-counts-ready');
+    }
+
     // Items of one group this person may open here, in menu order.
-    function _visibleGroupItems(groupKey, { savedUser, role, businessContext, favorites }) {
+    function _visibleGroupItems(groupKey, { savedUser, role, businessContext, favorites, preview }) {
+        if (preview) {
+            return NAV_ITEMS.filter(item => item.type !== 'group' && item.group === groupKey && !item.quickAccessOnly
+                && preview.pages[groupKey]?.includes(_menuItemKey(item)));
+        }
         return NAV_ITEMS.filter(item => item.type !== 'group' && item.group === groupKey && !item.quickAccessOnly)
             // A pinned company pulse is already one click away in the favorites.
             .filter(item => !(item.href === '/hr' && favorites.has('/hr')))
@@ -1438,7 +1719,7 @@ const Sidebar = (() => {
             : item.statusKey ? `<span class="crm-tabbar-badge" data-sidebar-status-key="${item.statusKey}" hidden></span>` : '';
         bar.innerHTML = items.map(item => {
             const active = _isSidebarItemActive(item, currentPath, currentHash);
-            return `<a class="crm-tabbar-item${active ? ' is-active' : ''}" href="${_escAttr(_sidebarNavigationHrefForBusinessItem(item, scope.savedUser))}"${active ? ' aria-current="page"' : ''}>${_renderIcon(item.icon)}<span>${item.tabLabel}</span>${badge(item)}</a>`;
+            return `<a class="crm-tabbar-item${active ? ' is-active' : ''}" ${_navItemAttr(item)} href="${_escAttr(_sidebarNavigationHrefForBusinessItem(item, scope.savedUser))}"${active ? ' aria-current="page"' : ''}>${_renderIcon(item.icon)}<span>${item.tabLabel}</span>${badge(item)}</a>`;
         }).join('') + `<button type="button" class="crm-tabbar-item" id="crmTabbarMenu" aria-controls="sidebarNav" aria-expanded="${document.getElementById('sidebarNav')?.classList.contains('open') === true}">${_glyph('menu')}<span>Меню</span></button>`;
         document.body.classList.add('has-crm-tabbar');
     }
@@ -1451,9 +1732,10 @@ const Sidebar = (() => {
         const savedUser = _getCurrentSidebarUser();
         const role = _getSidebarActiveRole(savedUser);
         const businessContext = window.CrmBusinessContext?.current?.(savedUser);
-        const extraMenu = _getExtraMenuModel(role);
+        const preview = _state.menuPreview = _isMenuConfirmed(savedUser, businessContext) ? null : _readLastMenu();
+        const extraMenu = preview ? _previewExtraMenu(preview) : _getExtraMenuModel(role);
         const favorites = new Set(extraMenu.items.map(item => item.href));
-        const scope = { savedUser, role, businessContext, favorites };
+        const scope = { savedUser, role, businessContext, favorites, preview };
 
         const listed = new Set(); // a page shared by two groups is listed in the first one only
         const html = NAV_ITEMS.filter(item => item.type === 'group').map(group => {
@@ -1465,17 +1747,13 @@ const Sidebar = (() => {
                 : _visibleGroupItems(group.key, scope)
             ).filter(item => !listed.has(item.href) && listed.add(item.href));
             if (!items.length) return '';
-            const hasActive = items.some(item => {
-                if (item.noActive || item.isHashLink) return false;
-                const base = item.href.split('#')[0];
-                return currentPath === base || (base !== '/' && currentPath.startsWith(base));
-            });
+            const hasActive = _groupHasActive(items, { currentPath });
             const open = _isGroupOpen(group.key, group.defaultOpen, role, hasActive);
             const rows = items.map(item => _renderMenuRow(item, {
                 currentPath, currentHash, user: savedUser, starred: favorites.has(_normalizeExtraHref(item.href))
             })).join('');
             return `<div class="sbn-group" data-group-key="${group.key}">
-  <button type="button" class="sbn-group-head${hasActive ? ' has-active' : ''}" onclick="Sidebar.toggleGroup('${group.key}', this)" aria-expanded="${open ? 'true' : 'false'}" aria-controls="sidebarGroupItems-${group.key}">${_renderIcon(group.icon)}<span class="sbn-group-label">${group.label}</span><span class="sbn-group-signal" aria-hidden="true"></span><span class="sbn-group-line" aria-hidden="true"></span><span class="sbn-group-count" aria-label="сторінок: ${items.length}">${items.length}</span>${_glyph('chevron', 'sbn-icon sbn-chevron')}</button>
+  <button type="button" class="sbn-group-head${hasActive ? ' has-active' : ''}" onclick="Sidebar.toggleGroup('${group.key}', this)" aria-expanded="${open ? 'true' : 'false'}" aria-controls="sidebarGroupItems-${group.key}">${_renderIcon(group.icon)}<span class="sbn-group-label">${group.label}</span><span class="sbn-group-signal" role="img" aria-label="є термінове" aria-hidden="true"></span><span class="sbn-group-line" aria-hidden="true"></span><span class="sbn-group-count" aria-label="сторінок: ${items.length}">${items.length}</span>${_glyph('chevron', 'sbn-icon sbn-chevron')}</button>
   <div class="sbn-group-items${open ? ' is-open' : ''}" id="sidebarGroupItems-${group.key}"${open ? '' : ' inert'}><div class="sbn-group-inner">${rows}</div></div>
 </div>`;
         }).join('');
@@ -1483,6 +1761,7 @@ const Sidebar = (() => {
         const scopeKey = _sidebarRequestScopeKey();
         renderSidebarMarkup(container, html, scopeKey);
         container.classList.add('rendered');
+        _state.previewDrawn = Boolean(preview);
 
         _ensureCommandDeck(extraMenu, scopeKey);
         _ensureSidebarFooter();
@@ -1492,6 +1771,8 @@ const Sidebar = (() => {
         _syncNavStatusLabels();
         _syncChatBadges();
         _applyRequiredWorkAvailability(document.getElementById('sidebarNav'), savedUser);
+        _placeMenuScroll();
+        if (_state.menuConfirmed) _rememberMenu(scope, extraMenu);
         if (options.refreshOperational !== false) _refreshSidebarOperationalWidgets();
         if (options.refreshTimelineSummary !== false) _refreshSidebarTimelineSummary();
     }
@@ -1506,12 +1787,17 @@ const Sidebar = (() => {
     function _refreshSidebarOperationalWidgets(options = {}) {
         if (globalThis.CrmChatApp?.active && !globalThis.CrmChatApp.menuEnabled) return Promise.resolve([]);
         if (!_isAuthenticatedSidebarRuntimeReady()) return Promise.resolve([]);
-        return Promise.allSettled([
+        const refreshed = Promise.allSettled([
             _fetchLiveBadges(options),
             _refreshTaskMiniWidget(options),
             _refreshFunnelWidget(options),
             _syncFavorites()
         ]);
+        if (!_state.countsWaiting) {
+            _state.countsWaiting = true;
+            void refreshed.then(_showMenuCounts);
+        }
+        return refreshed;
     }
 
     function _cancelOperationalPoll(refresh) {
@@ -1543,18 +1829,23 @@ const Sidebar = (() => {
     function _markShellReady() {
         clearTimeout(_state.navigationRecoveryTimer);
         _state.navigationRecoveryTimer = null;
-        document.body.classList.remove('shell-baseline', 'page-exiting');
+        document.body.classList.remove('shell-baseline', 'page-exiting', 'shell-preview');
         document.body.classList.add('shell-ready');
         document.body.removeAttribute('aria-busy');
         document.documentElement.classList.add('shell-ready');
+        _placeMenuScroll();
         const selector = _state.deferredInitialRenderSelector;
         if (selector) {
             _state.deferredInitialRenderSelector = null;
             // Scope hydration normally renders the sidebar during this same turn.
             queueMicrotask(() => {
-                if (!document.querySelector(selector)?.classList.contains('rendered')) render(selector);
+                if (_state.previewDrawn || !document.querySelector(selector)?.classList.contains('rendered')) render(selector);
             });
+        } else if (!_state.menuConfirmed) {
+            const container = _menuContainer();
+            if (container?.id) render('#' + container.id, { refreshOperational: false, refreshTimelineSummary: false });
         }
+        if (!_state.menuConfirmed) setTimeout(_confirmMenu, MENU_SETTLE_MS);
     }
 
     function _clearShellReady() {
@@ -1604,6 +1895,9 @@ const Sidebar = (() => {
         });
         document.body.classList.remove('shell-baseline', 'page-exiting');
         document.body.removeAttribute('aria-busy');
+        _state.backStep.leaving = false;
+        _queueBackStep();
+        _syncActiveLinks();
         _shellVisibilityContainers().forEach(container => {
             container.classList.remove('hidden');
             if (container.style.display === 'none') container.style.display = '';
@@ -1647,8 +1941,10 @@ const Sidebar = (() => {
             _toggleGroupFlyout(btn, items);
             return;
         }
-        _setSidebarGroupPanelState(btn, items, !items.classList.contains('is-open'));
-        _saveGroupStateFromDom(document.getElementById('sidebarNav'));
+        const open = !items.classList.contains('is-open');
+        _setSidebarGroupPanelState(btn, items, open);
+        _state.collapsedActiveGroup = !open && btn.classList.contains('has-active') ? key : null;
+        _saveGroupState(key, open);
     }
 
     // ═══ ACCESS CHECK ══════════════════════════════════════════════
@@ -1893,6 +2189,7 @@ const Sidebar = (() => {
             if (_state.businessProfileHydrationPromise === hydration) {
                 _state.businessProfileHydrationPromise = null;
             }
+            _confirmMenu();
         });
         _state.businessProfileHydrationPromise = hydration;
         return hydration;
@@ -1920,7 +2217,8 @@ const Sidebar = (() => {
 
     function _getAvailableTimelineModes(item = { href: '/', access: 'timeline' }, user = _getCurrentSidebarUser()) {
         if (!_isSidebarTimelineItem(item)) return [];
-        if (!_businessAllowsSidebarItem(item, user)) return [];
+        const preview = _state.menuPreview;
+        if (!preview && !_businessAllowsSidebarItem(item, user)) return [];
         const context = _sidebarTimelineContextForItem(item, user);
         const profile = _sidebarBusinessProfileForContext(context);
         const timeline = profile?.timeline;
@@ -1932,7 +2230,7 @@ const Sidebar = (() => {
             && Boolean(timeline)
             && timeline.mode === 'park'
             && timeline.roomTimelineEnabled !== false;
-        if (roomsAvailable) available.push(SIDEBAR_TIMELINE_MODES[1]);
+        if (roomsAvailable || (preview?.modes > 1 && context === 'event_genix')) available.push(SIDEBAR_TIMELINE_MODES[1]);
 
         return available.map(mode => ({
             ...mode,
@@ -2770,7 +3068,9 @@ const Sidebar = (() => {
         document.querySelectorAll('#sidebarNav .sbn-group').forEach(group => {
             const urgent = [...group.querySelectorAll('.sbn-badge.is-red')]
                 .some(badge => !badge.hidden && badge.style.display !== 'none' && badge.textContent);
-            group.querySelector('.sbn-group-signal')?.classList.toggle('is-on', urgent);
+            const signal = group.querySelector('.sbn-group-signal');
+            signal?.classList.toggle('is-on', urgent);
+            signal?.setAttribute('aria-hidden', String(!urgent));
         });
     }
 
@@ -3585,8 +3885,9 @@ const Sidebar = (() => {
         const user = _getCurrentSidebarUser();
         const role = _getSidebarActiveRole(user);
         const leadItem = { href: '/sales-funnel', access: 'leads' };
-        const canSeeTasks = _canSeeSidebarTaskSurface(user);
-        const canSeeFunnel = forceFunnelAccess === null
+        const preview = _state.menuPreview;
+        const canSeeTasks = preview ? preview.counters?.includes('focusChipTasks') === true : _canSeeSidebarTaskSurface(user);
+        const canSeeFunnel = preview ? preview.counters?.includes('focusChipFunnel') === true : forceFunnelAccess === null
             ? ((role ? hasAccess(leadItem, role) : true) && _businessAllowsSidebarItem(leadItem, user))
             : !!forceFunnelAccess;
         tasks.hidden = !canSeeTasks;
@@ -3736,10 +4037,7 @@ const Sidebar = (() => {
         const overlay = document.getElementById('sidebarOverlay');
         _ensureSidebarCollapseButton(sidebar);
         if (sidebar) sidebar.dataset.sidebarStateOwner = 'aurora';
-        const isMobileSidebar = () => document.body.classList.contains('timeline-phone-layout')
-            || document.body.classList.contains('staff-schedule-compact')
-            || document.body.classList.contains('chat-phone-layout')
-            || (window.matchMedia ? window.matchMedia('(max-width: 768px)').matches : window.innerWidth <= 768);
+        const isMobileSidebar = _isMobileSidebar;
         const background = new Set();
         const setBackgroundInert = () => {
             for (let branch = sidebar; branch && branch !== document.body; branch = branch.parentElement) {
@@ -3799,6 +4097,8 @@ const Sidebar = (() => {
                     });
                 }
                 closeButton.focus({ preventScroll: true });
+                _placeMenuScroll();
+                if (!_state.menuTouched) _revealActiveRow({ smooth: false });
             } else {
                 for (const element of background) element.inert = false;
                 background.clear();
@@ -3815,6 +4115,7 @@ const Sidebar = (() => {
                 const opener = _state.mobileMenuOpener?.isConnected ? _state.mobileMenuOpener : toggle;
                 opener?.focus({ preventScroll: true });
             }
+            _queueBackStep();
         };
         _state.setMobileMenuOpen = (open, opener) => {
             _state.mobileMenuOpener = opener;
@@ -3860,6 +4161,7 @@ const Sidebar = (() => {
             });
         }
         if (sidebar && !sidebar.classList.contains('open')) sidebar.inert = isMobileSidebar();
+        _bindBackStep();
         if (sidebar && sidebar.dataset.sidebarTimelineLauncherBound !== 'true') {
             sidebar.dataset.sidebarTimelineLauncherBound = 'true';
             sidebar.addEventListener('click', _handleSidebarTimelineModeClick);
@@ -3888,6 +4190,7 @@ const Sidebar = (() => {
 
     function init(containerSelector, { deferInitialRender = false } = {}) {
         document.body.classList.add('shell-baseline');
+        setTimeout(_showMenuCounts, MENU_SETTLE_MS);
         if (globalThis.CrmChatApp?.active && !globalThis.CrmChatApp.menuEnabled) {
             void _ensureSidebarBusinessProfile();
             _bindShellLifecycleRecovery();
@@ -3895,9 +4198,10 @@ const Sidebar = (() => {
         }
         _ensureCollapsedGroupsBaseline();
         if (deferInitialRender) _state.deferredInitialRenderSelector = containerSelector || '#sidebarNav .sidebar-links';
-        else render(containerSelector);
+        if (!deferInitialRender || _readLastMenu()) render(containerSelector, deferInitialRender ? { refreshOperational: false, refreshTimelineSummary: false } : {});
         void _ensureSidebarBusinessProfile();
         _ensureProfileMenu();
+        _startShellPreview();
         initToggle();
         _initPageTransitions();
         _bindShellLifecycleRecovery();
@@ -3910,27 +4214,110 @@ const Sidebar = (() => {
         }
     }
 
+    // ─── Menu position between pages (one per browser tab) ─────────
+    function _saveMenuScroll() {
+        const sidebar = document.getElementById('sidebarNav');
+        const top = _state.menuTouched ? sidebar?.scrollTop : _state.menuTop;
+        if (!Number.isFinite(top)) return;
+        try { sessionStorage.setItem(MENU_SCROLL_KEY, String(Math.round(top))); } catch {}
+    }
+
+    // The menu grows while access is loading, so its place is set again whenever its height
+    // changes, until the person moves it.
+    function _placeMenuScroll() {
+        const sidebar = document.getElementById('sidebarNav');
+        if (!sidebar?.clientHeight || _state.menuTouched || _state.menuHeight === sidebar.scrollHeight) return;
+        _state.menuHeight = sidebar.scrollHeight;
+        if (_state.menuTop === null) {
+            try { _state.menuTop = Number(sessionStorage.getItem(MENU_SCROLL_KEY)) || 0; } catch { _state.menuTop = 0; }
+        }
+        sidebar.scrollTop = _state.menuTop;
+        _revealActiveRow({ smooth: false });
+    }
+
+    function _revealActiveRow({ smooth = true } = {}) {
+        const sidebar = document.getElementById('sidebarNav');
+        const rows = [...sidebar?.querySelectorAll('.sbn-row[aria-current="page"]') || []].filter(row => row.offsetParent && !row.closest('[inert]:not(#sidebarNav)'));
+        if (!rows.length) return;
+        const view = sidebar.getBoundingClientRect();
+        const footer = sidebar.querySelector('.sbn-footer')?.getBoundingClientRect();
+        const bottom = footer?.height ? Math.min(view.bottom, footer.top) : view.bottom;
+        const gap = 12;
+        const moves = rows.map(row => {
+            const box = row.getBoundingClientRect();
+            if (box.top < view.top) return box.top - view.top - gap;
+            return box.bottom > bottom ? box.bottom - bottom + gap : 0;
+        });
+        // A favourite page is listed twice: one visible row is enough.
+        if (moves.includes(0)) return;
+        const top = moves.reduce((best, move) => (Math.abs(move) < Math.abs(best) ? move : best));
+        const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        _state.menuTop = Math.max(0, sidebar.scrollTop + top);
+        sidebar.scrollBy({ top, behavior: calm || !smooth ? 'auto' : 'smooth' });
+    }
+
+    function _bindMenuScroll() {
+        const sidebar = document.getElementById('sidebarNav');
+        if (!sidebar || sidebar.dataset.sidebarScrollBound === 'true') return;
+        sidebar.dataset.sidebarScrollBound = 'true';
+        const touched = () => {
+            _state.menuTouched = true;
+        };
+        ['wheel', 'touchmove', 'pointerdown', 'keydown'].forEach(name => sidebar.addEventListener(name, touched, { passive: true }));
+        window.addEventListener('pagehide', _saveMenuScroll);
+    }
+
+    // ─── Page frame while a page opens ─────────────────────────────
+    // The menu stays in its place and grey blocks stand where the page will be.
+    function _ensureShellSkeleton() {
+        let skeleton = document.getElementById('crmShellSkeleton');
+        if (!skeleton) {
+            skeleton = document.createElement('div');
+            skeleton.id = 'crmShellSkeleton';
+            skeleton.className = 'crm-shell-skeleton';
+            skeleton.setAttribute('aria-hidden', 'true');
+            skeleton.innerHTML = `<div class="crm-shell-skeleton-bar"></div><div class="crm-shell-skeleton-title"></div><div class="crm-shell-skeleton-cards">${'<i></i>'.repeat(6)}</div>`;
+            document.body.append(skeleton);
+        }
+        const sidebar = document.getElementById('sidebarNav');
+        const left = sidebar && !_isMobileSidebar() ? Math.max(0, Math.round(sidebar.getBoundingClientRect().right)) : 0;
+        skeleton.style.setProperty('--crm-shell-left', `${left}px`);
+    }
+
+    // Shows the frame of the new page before its access check has finished. Pages keep their
+    // own content hidden until then, and the sign-in screen never gets the frame.
+    function _startShellPreview() {
+        const { classList } = document.body;
+        if (classList.contains('shell-ready') || classList.contains('auth-screen') || !document.getElementById('mainApp')) return;
+        if (typeof isEmbeddedShellMode === 'function' && isEmbeddedShellMode()) return;
+        try {
+            if (!localStorage.getItem('pzp_token') || !_getCurrentSidebarUser()) return;
+        } catch {
+            return;
+        }
+        classList.add('shell-preview');
+        _ensureShellSkeleton();
+        _placeMenuScroll();
+        setTimeout(() => classList.remove('shell-preview'), SHELL_PREVIEW_MAX_MS);
+    }
+
+    function _highlightPressed(link) {
+        const pressed = link.dataset.navItem;
+        if (!pressed) return;
+        document.querySelectorAll('[data-nav-item]').forEach(item => _setLinkActive(item, item.dataset.navItem === pressed));
+    }
+
     // ─── Page transition animations ────────────────────────────────
     function _initPageTransitions() {
-        if (!_state.scrollRestored) {
-            _state.scrollRestored = true;
-            try {
-                Object.keys(sessionStorage).forEach((key) => {
-                    if (key.startsWith('sidebar_scroll_')) sessionStorage.removeItem(key);
-                });
-            } catch {}
-            const sidebar = document.getElementById('sidebarNav');
-            if (sidebar) {
-                sidebar.scrollTop = 0;
-            }
-        }
+        _bindActiveLinks();
+        _bindMenuScroll();
         if (_state.transitionsBound) return;
         _state.transitionsBound = true;
 
         document.addEventListener('click', (e) => {
-            const link = e.target.closest('.sidebar-links .sbn-row[href]');
+            const link = e.target.closest('.sidebar-links .sbn-row[href], #sidebarDesignExtras .sbn-row[href], #sidebarGroupFlyout .sbn-row[href], .sbn-counter[href], #crmTabbar a[href]');
             if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-            if (!link || link.getAttribute('onclick')) return;
+            if (!link || link.getAttribute('onclick') || link.target === '_blank' || link.getAttribute('aria-disabled') === 'true') return;
             const href = link.getAttribute('href');
             if (!href || href.startsWith('#')) return;
 
@@ -3941,37 +4328,22 @@ const Sidebar = (() => {
             if (hrefBase === currentBase) {
                 if (hrefHash) {
                     e.preventDefault();
-                    window.location.hash = '#' + hrefHash;
-                    // Update active states in sidebar
-                    const container = link.closest('.sidebar-links');
-                    if (container) {
-                        container.querySelectorAll('.sbn-row').forEach(l => {
-                            const lHref = l.getAttribute('href') || '';
-                            const lBase = lHref.split('#')[0];
-                            const lHash = lHref.includes('#') ? lHref.split('#')[1] : '';
-                            if (lBase === hrefBase) {
-                                l.classList.toggle('is-active', lHash === hrefHash);
-                            }
-                        });
-                    }
+                    _openHashFromMenu('#' + hrefHash);
                     return;
                 }
                 // Same path, no hash — already on page, do nothing
                 if (!window.location.hash) return;
-                // Had hash, clicking base link — clear hash and reload to reset tab
-                e.preventDefault();
-                window.location.hash = '';
-                window.location.reload();
-                return;
             }
 
             e.preventDefault();
+            _state.backStep.leaving = true;
             _recordRedirectDiagnostic('navigation-click', {
                 stage: 'sidebar-click',
                 targetRoute: href
             });
-            const sidebar = document.getElementById('sidebarNav');
-            if (sidebar) sidebar.scrollTop = 0;
+            _saveMenuScroll();
+            _ensureShellSkeleton();
+            _highlightPressed(link);
             document.body.classList.add('shell-baseline', 'page-exiting');
             document.body.classList.remove('shell-ready');
             document.body.setAttribute('aria-busy', 'true');
@@ -3993,10 +4365,11 @@ const Sidebar = (() => {
             const navigate = () => {
                 if (navigationStarted || attempt !== _state.navigationAttempt) return;
                 navigationStarted = true;
-                window.location.assign(href);
+                _openFromMenu(href);
             };
             if (typeof requestAnimationFrame === 'function') {
-                requestAnimationFrame(navigate);
+                // The second frame lets the pressed row and the grey blocks reach the screen first.
+                requestAnimationFrame(() => requestAnimationFrame(navigate));
                 setTimeout(navigate, 120);
             } else {
                 navigate();

@@ -6355,6 +6355,22 @@ body.timeline-phone-layout .timeline-phone-booking-title {
     font-weight: 700;
     line-height: 1.25;
 }
+body.timeline-phone-layout .timeline-phone-booking-code { display: none; }
+/* 15 minutes: the code over the number instead of «П…» and a cut time. */
+body.timeline-phone-layout.timeline-view-animators .booking-block[data-phone-code="true"] { padding: 4px 1px !important; }
+body.timeline-phone-layout .booking-block[data-phone-code="true"] :is(.timeline-phone-booking-title, .timeline-phone-booking-meta) { display: none; }
+body.timeline-phone-layout .booking-block[data-phone-code="true"] .timeline-phone-booking-code {
+    display: flex;
+    flex-direction: column;
+    font-size: 12px;
+    font-weight: 800;
+    line-height: 1.2;
+    text-align: center;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+}
+body.timeline-phone-layout .booking-block[data-phone-code="true"] .timeline-phone-booking-code[data-max-token-length="4"] { font-size: 11px; }
+body.timeline-phone-layout .booking-block[data-phone-code="true"] .timeline-phone-booking-code:is([data-max-token-length="5"], [data-max-token-length="6"]) { font-size: 10px; }
 body.timeline-phone-layout .timeline-phone-booking-meta {
     display: flex;
     justify-content: space-between;

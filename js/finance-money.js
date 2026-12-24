@@ -29,7 +29,7 @@
     }
 
     function mount(options) {
-        const { container, apiRequest, canManage, getBusinessKey, getCategories = () => [], onCreateAccount, onCreateCategory } = options;
+        const { container, apiRequest, canManage, getBusinessKey, getCategories = () => [], onCreateAccount, onCreateCategory, onAvailability } = options;
         if (!container || typeof apiRequest !== 'function' || typeof getBusinessKey !== 'function') throw new Error('Manual money workspace requires a container, transport and scope.');
         let storage;
         try { storage = options.storage === undefined ? global.sessionStorage : options.storage; } catch (_) { storage = null; }
@@ -266,6 +266,7 @@
                     if (!state.qaVerified) throw new Error('Тестовий запуск завершено або його контекст не збігається. Оновіть доступ до перевірки.');
                 }
                 state.data = data;
+                onAvailability?.(data.available !== false);
                 fillSelect('fmAccount', data.accounts || [], state.pending?.accountId || el('fmAccount').value, account => `${account.emoji || ''} ${account.name}${account.enrolled ? '' : ' · не підключено'}`, 'Оберіть рахунок');
                 setText('fmAvailability', data.available === false ? (data.reason || 'Ручний облік поки недоступний.') : (data.limitations || []).join(' '));
                 setText('fmLoadStatus', data.available === false ? '' : data.accounts.length ? '' : 'Додайте рахунок, щоб почати окремий ручний облік.');

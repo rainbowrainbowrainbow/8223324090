@@ -361,6 +361,10 @@
         }
         .fin-type-badge.income { background: #ECFDF5; color: #059669; }
         .fin-type-badge.expense { background: #FEF2F2; color: #DC2626; }
+        .fin-type-badge.payment { background: #EFF6FF; color: #1D4ED8; }
+        .fin-amount-payment { color: #1D4ED8; font-weight: 700; }
+        .fm-legacy--main > summary, .fm-legacy--main > .fm-legacy-note { display: none; }
+        .fin-more { display: block; min-height: 44px; margin: 16px auto 0; }
 
         .fin-payment-badge {
             display: inline-block;
@@ -939,6 +943,8 @@
         }
         body.dark-mode .fin-type-badge.income { background: #064E3B; color: #6EE7B7; }
         body.dark-mode .fin-type-badge.expense { background: #7F1D1D; color: #FCA5A5; }
+        body.dark-mode .fin-type-badge.payment { background: #1E3A8A; color: #BFDBFE; }
+        body.dark-mode .fin-table td.fin-amount-payment { color: #93C5FD; }
         body.dark-mode .salary-mode-switch,
         body.dark-mode .salary-pill,
         body.dark-mode .salary-status {
@@ -1354,6 +1360,7 @@
                         <option value="">Всі типи</option>
                         <option value="income">Доходи</option>
                         <option value="expense">Витрати</option>
+                        <option value="payment">Оплати бронювань</option>
                     </select>
                     <select id="categoryFilter" class="fin-filter-select">
                         <option value="">Всі категорії</option>
@@ -1459,7 +1466,7 @@
                 <div id="financeMoneyWorkspace"></div>
                 <details class="fm-legacy">
                 <summary>Попередній облік змін</summary>
-                <p>Ці зміни не розподілені між ручними рахунками. Їхні суми не входять до нового обліку вище.</p>
+                <p class="fm-legacy-note">Ці зміни не розподілені між ручними рахунками. Їхні суми не входять до нового обліку вище.</p>
                 <div id="shiftStatus" style="margin-bottom:16px"></div>
                 <div class="fin-filters" style="gap:8px;margin-bottom:16px">
                     <input type="number" id="openingCashInput" min="0" placeholder="Готівка в касі, ₴" style="width:200px;padding:10px;border:1px solid var(--gray-200);border-radius:var(--radius-sm);font-size:16px;font-family:inherit;min-height:44px">
@@ -1840,6 +1847,38 @@
                 <button type="button" class="btn-page-secondary" onclick="closeAddAccountModal(false)">Скасувати</button>
                 <button type="button" class="btn-page-primary" onclick="saveAccount()">Зберегти</button>
             </div>
+        </div>
+    </div>
+
+    <div id="debtPaymentModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="debtPaymentTitle">
+        <div class="modal-content modal-medium">
+            <button type="button" class="modal-close" aria-label="Закрити">&times;</button>
+            <h3 id="debtPaymentTitle">Записати оплату</h3>
+            <p id="debtPaymentBooking" class="fin-category-note"></p>
+            <form id="debtPaymentForm" novalidate>
+                <div class="form-group">
+                    <label for="debtPaymentAmount">Скільки отримали, ₴ *</label>
+                    <input type="number" id="debtPaymentAmount" min="1" step="1" inputmode="numeric" required>
+                </div>
+                <div class="form-group">
+                    <label for="debtPaymentMethod">Як отримали *</label>
+                    <select id="debtPaymentMethod" required>
+                        <option value="">Виберіть спосіб</option>
+                        <option value="cash">Готівка</option>
+                        <option value="card">Картка</option>
+                        <option value="transfer">Переказ</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="debtPaymentDate">Коли отримали *</label>
+                    <input type="date" id="debtPaymentDate" required>
+                </div>
+                <p id="debtPaymentError" class="fin-amount-expense" role="alert"></p>
+                <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
+                    <button type="button" class="btn-page-secondary" onclick="closeDebtPayment()">Скасувати</button>
+                    <button type="submit" id="debtPaymentSubmit" class="btn-page-primary">Записати оплату</button>
+                </div>
+            </form>
         </div>
     </div>
 

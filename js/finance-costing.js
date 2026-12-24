@@ -5,6 +5,7 @@
 window.CostingWorkspace = (() => {
     const state = { initialized: false, templates: [], current: null, preview: null, plans: [], planSummaries: new Map(), actual: null, group: null, managementSources: [] };
     const $ = id => document.getElementById(id);
+    const kyivToday = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Kyiv' });
     const kinds = { lesson: 'Заняття', session: 'Сеанс', rental: 'Оренда', service: 'Послуга', agency_order: 'Агентське замовлення', admission_day: 'День парку' };
     const bases = { execution: 'за проведення', hour: 'за годину', participant: 'за учасника', unit: 'за одиницю', percent: 'відсоток' };
     const sections = new Set(['template', 'plan', 'actual', 'group', 'management']);
@@ -231,7 +232,7 @@ window.CostingWorkspace = (() => {
         $('costTemplateName').disabled = true;
         $('costTemplateKind').value = data.template.kind;
         $('costTemplateKind').disabled = true;
-        const version = data.versions.find(item => item.effective_from <= new Date().toISOString().slice(0, 10)) || data.versions[0];
+        const version = data.versions.find(item => item.effective_from <= kyivToday()) || data.versions[0];
         state.displayedVersionId = String(version.id);
         renderDefinition(version.definition);
         $('costSaveTemplate').textContent = 'Зберегти нову версію';
@@ -749,7 +750,7 @@ window.CostingWorkspace = (() => {
     async function load() {
         if (!state.initialized) {
             state.initialized = true;
-            const today = new Date().toISOString().slice(0, 10);
+            const today = kyivToday();
             $('costEffectiveFrom').value = today;
             $('costExecutionDate').value = today;
             $('costManagementFrom').value = `${today.slice(0, 8)}01`;

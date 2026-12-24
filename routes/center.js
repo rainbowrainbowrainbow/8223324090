@@ -13,6 +13,7 @@
  *   PUT  /api/center/prices/:code   — update price (admin only)
  *   GET  /api/center/workers        — all workers with live status
  *   GET  /api/center/tasks          — aggregated tasks across all workers
+ *   GET  /api/center/week-load      — booked share of room and animator hours, this week
  */
 const router = require('express').Router();
 const { pool } = require('../db');
@@ -21,6 +22,7 @@ const { canUseAction, requireAction, requirePageCapability, authenticateToken } 
 const { buildCustomerSearchQuery } = require('../services/customerSearchQuery');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const { businessBookingSql } = require('../services/financeQaReadScope');
+const { PARK_CONTEXT, getParkWeekLoad } = require('../services/weekLoad');
 const { activeTaskSql, overdueTaskSql } = require('../services/dashboardSignals');
 const {
     taskCompletedSql,
@@ -1487,6 +1489,26 @@ router.get('/reconciliation', requireCenterRevenue, async (req, res) => {
     } catch (err) {
         log.error('GET /center/reconciliation error', err);
         res.status(500).json({ success: false, error: 'Помилка звірки' });
+    }
+});
+
+// ==========================================
+// ROOM AND ANIMATOR LOAD, CURRENT WEEK
+// ==========================================
+
+router.get('/week-load', async (req, res) => {
+    try {
+        const scope = resolveBusinessScope(req);
+        if (!requireBusinessScope(req, res, scope)) return;
+        // Opening hours, rooms and animator shifts are kept for the park only.
+        if (!scope.selectedContexts.includes(PARK_CONTEXT)) return res.json({ success: true, available: false, reason: 'business' });
+        // A partial view of bookings would show busy rooms as free.
+        if (getVisibleBookingScope(req.user, [], 'b').condition !== 'TRUE') return res.json({ success: true, available: false, reason: 'visibility' });
+        const load = await getParkWeekLoad(pool, formatDateISO(getWeekStart(getKyivNow())));
+        res.json({ success: true, available: true, businessContext: PARK_CONTEXT, ...load });
+    } catch (err) {
+        log.error('GET /center/week-load error', err);
+        res.status(500).json({ success: false, error: 'Internal server error' });
     }
 });
 

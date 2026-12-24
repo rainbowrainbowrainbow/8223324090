@@ -104,7 +104,7 @@ router.get('/', async (req, res) => {
             params.push(status);
         }
         if (search) {
-            conditions.push(`(display_value ILIKE $${idx} OR cert_code ILIKE $${idx} OR type_text ILIKE $${idx} OR issued_by_name ILIKE $${idx})`);
+            conditions.push(`(display_value ILIKE $${idx} OR cert_code ILIKE $${idx} OR type_text ILIKE $${idx} OR issued_by_name ILIKE $${idx} OR notes ILIKE $${idx} OR batch_group_id ILIKE $${idx})`);
             params.push(`%${search}%`);
             idx++;
         }

@@ -284,7 +284,11 @@ async function run() {
             await page.setViewportSize({ width, height: 850 });
             await page.goto(baseUrl + '/training.html', { waitUntil: 'domcontentloaded' });
             await page.locator('[data-tab=onboarding]').click();
-            await corporateCard.getByText('скасовано', { exact: true }).waitFor();
+            // П10-29: cancelled onboarding lives in a collapsed archive on training.html.
+            const archive = page.locator('.training-onboarding-archive');
+            await archive.locator('summary').waitFor();
+            if (await archive.getAttribute('open') === null) await archive.locator('summary').click();
+            await archive.locator(corporateCard).getByText('скасовано', { exact: true }).waitFor();
             assert.match(await corporateCard.innerText(), /0\/1/);
             assert.equal(await corporateCard.locator('input').isChecked(), false);
             assert.equal(await corporateCard.locator('input').isDisabled(), true);

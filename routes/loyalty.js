@@ -186,6 +186,15 @@ router.get('/customers', async (req, res) => {
             params
         );
         const total = countResult.rows[0].total;
+        // Counters must cover every customer, not only the loaded page.
+        const tierResult = await pool.query(
+            `SELECT COALESCE(lt.name, 'none') AS tier, COUNT(*)::int AS total
+             FROM customers c
+             LEFT JOIN loyalty_tiers lt ON c.loyalty_tier_id = lt.id
+             WHERE c.archived_at IS NULL
+             GROUP BY 1`
+        );
+        const tierCounts = Object.fromEntries(tierResult.rows.map(row => [row.tier, row.total]));
         const orderBy = canUseAction(req.user, 'view_revenue')
             ? 'c.total_spent DESC'
             : 'c.updated_at DESC NULLS LAST, c.id DESC';
@@ -203,6 +212,7 @@ router.get('/customers', async (req, res) => {
         res.json({
             items: result.rows,
             total,
+            tierCounts,
             page,
             limit,
             totalPages: Math.ceil(total / limit)

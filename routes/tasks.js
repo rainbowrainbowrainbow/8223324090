@@ -1621,6 +1621,9 @@ router.get('/', async (req, res) => {
             AND NULLIF(BTRIM(t.owner), '') IS NULL`);
         if (isTruthy(overdue_work)) conditions.push(activeTaskSql, notDeferredSql, `${workloadDateSql} < ${todaySql}`);
 
+        const viewerTasksRequested = Boolean(owner_user_id) && Number(owner_user_id) === normalizeUserId(req.user);
+        const newestCompletedFirst = taskView === 'done_today' || (taskView === 'team' && hasOnlyTerminalStatuses);
+
         // Apply the active view before LIMIT/OFFSET so populated views cannot be
         // hidden behind unrelated rows in the first legacy page.
         switch (taskView) {
@@ -1641,9 +1644,11 @@ router.get('/', async (req, res) => {
                 conditions.push(activeTaskSql, `(COALESCE(t.workflow_state, 'todo') = 'waiting' OR COALESCE(t.task_kind, 'action') = 'waiting')`);
                 break;
             case 'team':
-                conditions.push(activeTaskSql);
-                // An explicit personal filter uses the standard task visibility scope applied above.
-                if (classFilter !== 'personal') {
+                // An explicit «done» filter lists finished tasks instead of an always-empty page.
+                if (!hasOnlyTerminalStatuses) conditions.push(activeTaskSql);
+                // An explicit personal filter and the viewer's own tasks use the standard
+                // task visibility scope applied above.
+                if (classFilter !== 'personal' && !viewerTasksRequested) {
                     conditions.push(`COALESCE(t.visibility, 'team') = 'team'`, `COALESCE(t.task_mode, 'work') = 'work'`);
                 }
                 break;
@@ -1696,7 +1701,7 @@ router.get('/', async (req, res) => {
         const viewerUserIdParam = idx++;
         params.push(normalizeUserId(req.user) || 0);
         const orderViewParam = idx++;
-        params.push(view || '');
+        params.push(newestCompletedFirst);
         params.push(limit, offset);
 
         // Compute child summaries once for active lists; terminal/explicit
@@ -1745,7 +1750,7 @@ router.get('/', async (req, res) => {
              LEFT JOIN task_list_dependency_counts dep ON dep.task_id = t.id
              ${where}
              ORDER BY
-                 CASE WHEN $${orderViewParam} = 'done_today' THEN COALESCE(t.completed_at, t.updated_at, t.created_at) END DESC NULLS LAST,
+                 CASE WHEN $${orderViewParam}::boolean THEN COALESCE(t.completed_at, t.updated_at, t.created_at) END DESC NULLS LAST,
                  ${taskPriorityOrderSql('t')},
                  ${canonicalTaskOrderSql('t')},
                  CASE t.status WHEN 'in_progress' THEN 0 WHEN 'todo' THEN 1 WHEN 'done' THEN 2 END,

@@ -402,6 +402,102 @@ async function listCustomerChildren(customerId, businessContext = DEFAULT_BUSINE
     }
 }
 
+function customerChildContentKey(child = {}) {
+    return JSON.stringify([
+        cleanText(child.name, CHILD_NAME_MAX) || null,
+        dateOnlyFromRow(child.birthday) || null,
+        child.ageSnapshot === null || child.ageSnapshot === undefined || child.ageSnapshot === '' ? null : Number(child.ageSnapshot),
+        cleanText(child.note, CHILD_NOTE_MAX) || null,
+        [...(child.dietaryTags || [])].sort(),
+        cleanText(child.dietaryNote, CHILD_NOTE_MAX) || null
+    ]);
+}
+
+function customerChildNameKey(child = {}) {
+    return String(child.name || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('uk-UA');
+}
+
+/**
+ * Applies the edited list to the rows the form showed: unchanged rows stay as they
+ * are, edited rows keep their id and lead/booking link, and review history
+ * (superseded rows) is never touched.
+ */
+async function applyCustomerChildrenEdit(client, { id, ctx, children, sourceKind, payloadFor }) {
+    const rows = await listCustomerChildren(id, ctx, { client });
+    const free = rows.filter(row => !row.superseded && customerChildHasData(row));
+    const matches = new Array(children.length).fill(null);
+    const take = (index, predicate) => {
+        const position = free.findIndex(predicate);
+        if (position >= 0) [matches[index]] = free.splice(position, 1);
+    };
+    const passes = [
+        child => row => child.id !== null && Number(row.id) === child.id,
+        child => row => customerChildContentKey(row) === customerChildContentKey(child),
+        child => row => Boolean(customerChildNameKey(child)) && customerChildNameKey(row) === customerChildNameKey(child)
+    ];
+    for (const pass of passes) {
+        children.forEach((child, index) => { if (!matches[index]) take(index, pass(child)); });
+    }
+
+    if (free.length) {
+        await client.query(
+            `DELETE FROM customer_children
+             WHERE customer_id = $1
+               AND business_context = $2
+               AND id = ANY($3::bigint[])`,
+            [id, ctx, free.map(row => row.id)]
+        );
+    }
+
+    const kept = rows.filter(row => !free.includes(row));
+    let nextSortOrder = kept.reduce((max, row) => Math.max(max, Number(row.sortOrder) || 0), -1) + 1;
+    for (const [index, child] of children.entries()) {
+        const row = matches[index];
+        if (row && customerChildContentKey(row) === customerChildContentKey(child)) continue;
+        if (row) {
+            const provenance = row.sourceKind === sourceKind
+                ? { previous_source_kind: row.sourcePayload.previous_source_kind, previous_source_payload: row.sourcePayload.previous_source_payload }
+                : { previous_source_kind: row.sourceKind, previous_source_payload: row.sourcePayload };
+            await client.query(
+                `UPDATE customer_children
+                 SET name = $4, birthday = $5, age_snapshot = $6, note = $7,
+                     source_kind = $8, source_payload = $9::jsonb,
+                     dietary_tags = $10::text[], dietary_note = $11, updated_at = NOW()
+                 WHERE id = $1
+                   AND customer_id = $2
+                   AND business_context = $3`,
+                [
+                    row.id, id, ctx,
+                    child.name, child.birthday, child.ageSnapshot, child.note,
+                    sourceKind, JSON.stringify({ ...payloadFor(index), ...provenance }),
+                    child.dietaryTags, child.dietaryNote
+                ]
+            );
+            continue;
+        }
+        await insertCustomerChild(client, {
+            id, ctx, child, sourceKind, payload: payloadFor(index), sortOrder: nextSortOrder
+        });
+        nextSortOrder += 1;
+    }
+}
+
+async function insertCustomerChild(client, { id, ctx, leadId = null, bookingId = null, child, sourceKind, payload, sortOrder }) {
+    await client.query(
+        `INSERT INTO customer_children (
+            business_context, customer_id, lead_id, booking_id, name, birthday, age_snapshot, note,
+            source_kind, source_payload, sort_order, dietary_tags, dietary_note
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12::text[], $13)`,
+        [
+            ctx, id, leadId, bookingId,
+            child.name, child.birthday, child.ageSnapshot, child.note,
+            sourceKind, JSON.stringify(payload), sortOrder,
+            child.dietaryTags, child.dietaryNote
+        ]
+    );
+}
+
 async function replaceCustomerChildren(
     customerId,
     children,
@@ -425,19 +521,28 @@ async function replaceCustomerChildren(
     const sortOrderBase = Number.isInteger(Number(source.sortOrderBase)) ? Number(source.sortOrderBase) : 0;
     const normalized = (Array.isArray(children) ? children : [])
         .slice(0, MAX_CHILDREN_PER_CUSTOMER)
-        .map((child, index) => normalizeChildInput(child, index, { requireName }))
+        .map((child, index) => {
+            const row = normalizeChildInput(child, index, { requireName });
+            return row && { ...row, id: positiveIntegerOrNull(child.id) };
+        })
         .filter(Boolean);
     const sourcePayloadBase = jsonObject(source.sourcePayload || source.payload, {});
 
+    const payloadFor = index => ({
+        ...sourcePayloadBase,
+        source: source.source || sourceKind,
+        source_lead_id: sourceLeadId,
+        source_booking_id: sourceBookingId,
+        input_index: index,
+        copy_rule: source.copyRule || 'replace_customer_children'
+    });
+
     return withTransaction(options, async client => {
         if (source.replaceAllForCustomer === true) {
-            await client.query(
-                `DELETE FROM customer_children
-                 WHERE customer_id = $1
-                   AND business_context = $2`,
-                [id, ctx]
-            );
-        } else if (sourceLeadId) {
+            await applyCustomerChildrenEdit(client, { id, ctx, children: normalized, sourceKind, payloadFor });
+            return listCustomerChildren(id, ctx, { client });
+        }
+        if (sourceLeadId) {
             await client.query(
                 `DELETE FROM customer_children
                  WHERE customer_id = $1
@@ -457,35 +562,16 @@ async function replaceCustomerChildren(
         }
 
         for (const [index, child] of normalized.entries()) {
-            await client.query(
-                `INSERT INTO customer_children (
-                    business_context, customer_id, lead_id, booking_id, name, birthday, age_snapshot, note,
-                    source_kind, source_payload, sort_order, dietary_tags, dietary_note
-                 )
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12::text[], $13)`,
-                [
-                    ctx,
-                    id,
-                    sourceLeadId,
-                    sourceBookingId,
-                    child.name,
-                    child.birthday,
-                    child.ageSnapshot,
-                    child.note,
-                    sourceKind,
-                    JSON.stringify({
-                        ...sourcePayloadBase,
-                        source: source.source || sourceKind,
-                        source_lead_id: sourceLeadId,
-                        source_booking_id: sourceBookingId,
-                        input_index: index,
-                        copy_rule: source.copyRule || 'replace_customer_children'
-                    }),
-                    sortOrderBase + index,
-                    child.dietaryTags,
-                    child.dietaryNote
-                ]
-            );
+            await insertCustomerChild(client, {
+                id,
+                ctx,
+                leadId: sourceLeadId,
+                bookingId: sourceBookingId,
+                child,
+                sourceKind,
+                payload: payloadFor(index),
+                sortOrder: sortOrderBase + index
+            });
         }
 
         return listCustomerChildren(id, ctx, { client });

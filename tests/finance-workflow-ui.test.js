@@ -431,7 +431,8 @@ test('slower previous overview cannot overwrite the latest period; failure clear
         return pending.promise;
     });
     const previous = f.window.fetchUnifiedOverview();
-    assert.equal(old.length, 5);
+    assert.deepEqual(old.map(item => item.request.url.split('?')[0]).sort(), ['/api/analytics/charts', '/api/analytics/overview'],
+        'the overview requests only the data it draws');
     f.transport(async request => response(overviewResponse(request, 22222)));
     await f.window.fetchUnifiedOverview();
     assert.equal(f.state.analyticsOverview.finance.income, 22222);

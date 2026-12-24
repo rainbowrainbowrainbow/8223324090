@@ -22,37 +22,11 @@
     <link rel="stylesheet" href="css/entity-card.css?v=0.86.42">
     <link rel="stylesheet" href="css/dark-mode.css?v=0.86.42">
     <link rel="stylesheet" href="css/responsive.css?v=0.86.42">
+    <link rel="stylesheet" href="css/page-standard.css?v=0.86.42">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
-        /* Stats row */
-        .leads-stats {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-            gap: 10px;
-            margin-bottom: 20px;
-        }
-        .leads-stat {
-            background: #FFFFFF;
-            border-radius: var(--radius-card);
-            padding: 14px 12px;
-            border: 1.5px solid #CBD5E1;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.08);
-            text-align: center;
-            cursor: pointer;
-            transition: transform .15s, box-shadow .15s;
-        }
-        .leads-stat:hover { transform: translateY(-2px); box-shadow: var(--shadow-sm); }
-        .leads-stat .stat-val { font-family: var(--font-heading); font-size: 26px; font-weight: 800; line-height: 1.2; }
-        .leads-stat .stat-lbl { font-size: 10px; font-weight: 700; color: var(--gray-500); text-transform: uppercase; letter-spacing: .5px; margin-top: 2px; }
-        .leads-stat.type-quality .stat-val { color: #10B981; }
-        .leads-stat.type-spam .stat-val { color: #EF4444; }
-        .leads-stat.type-collab .stat-val { color: #8B5CF6; }
-        .leads-stat.type-info .stat-val { color: #3B82F6; }
-        .leads-stat.type-low .stat-val { color: #9CA3AF; }
-        .leads-stat.total .stat-val { color: #0F172A; }
-
         /* TEST MODE badge */
         .test-mode-badge {
             display: none;
@@ -67,85 +41,7 @@
             margin-left: auto;
         }
 
-        /* Toolbar */
-        .leads-toolbar {
-            display: flex;
-            gap: 10px;
-            align-items: center;
-            flex-wrap: wrap;
-            margin-bottom: 16px;
-        }
-        .leads-toolbar .btn-add {
-            background: var(--primary);
-            color: #fff;
-            border: none;
-            padding: 10px 20px;
-            border-radius: var(--radius-sm);
-            font-weight: 700;
-            font-family: inherit;
-            cursor: pointer;
-            font-size: 14px;
-            min-height: 44px;
-            transition: all .15s;
-            box-shadow: 0 2px 8px rgba(16,185,129,0.25);
-        }
-        .leads-toolbar .btn-add:hover { background: var(--primary-dark); transform: translateY(-1px); }
-
-        /* View toggle */
-        .view-btns { display: flex; gap: 4px; }
-        .view-btn {
-            padding: 8px 14px;
-            border-radius: var(--radius-sm);
-            border: 1.5px solid #CBD5E1;
-            background: #F1F5F9;
-            cursor: pointer;
-            font-size: 13px;
-            font-weight: 700;
-            font-family: inherit;
-            color: #334155;
-            min-height: 44px;
-            transition: all .15s;
-        }
-        .view-btn:hover { border-color: #10B981; color: #059669; }
-        .view-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
-
-        .filter-btns { display: flex; gap: 4px; flex-wrap: wrap; }
-        .filter-btn {
-            padding: 8px 14px;
-            border-radius: var(--radius-sm);
-            border: 1.5px solid #CBD5E1;
-            background: #F1F5F9;
-            cursor: pointer;
-            font-size: 13px;
-            font-weight: 700;
-            font-family: inherit;
-            color: #334155;
-            min-height: 44px;
-            transition: all .15s;
-        }
-        .filter-btn:hover { border-color: #10B981; color: #059669; background: #ECFDF5; }
-        .filter-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
-        .search-input {
-            flex: 1;
-            min-width: 180px;
-            padding: 10px 14px;
-            border: 1.5px solid #CBD5E1;
-            border-radius: var(--radius-sm);
-            font-size: 16px;
-            font-family: inherit;
-            min-height: 44px;
-            background: #FFFFFF;
-            color: #1E293B;
-        }
-        .search-input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(16,185,129,0.1); }
-
         /* Table */
-        .leads-table-wrap { overflow-x: auto; background: #FFFFFF; border-radius: var(--radius-card); border: 1.5px solid #CBD5E1; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
-        .leads-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-        .leads-table th { text-align: left; padding: 12px 14px; font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: #475569; border-bottom: 2px solid #CBD5E1; white-space: nowrap; background: #F1F5F9; }
-        .leads-table td { padding: 12px 14px; border-bottom: 1px solid var(--gray-50); vertical-align: middle; }
-        .leads-table tr:hover { background: rgba(16,185,129,.03); }
-
         /* Lead type badge */
         .lead-type-badge { display: inline-flex; align-items: center; flex: 0 0 auto; padding: 3px 10px; border-radius: 16px; font-size: 11px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
         .lead-type-badge.type-quality { background: #D1FAE5; color: #065F46; }
@@ -630,17 +526,7 @@
             .lead-modal .form-row { grid-template-columns: 1fr; }
         }
 
-        /* Dark mode */
-        body.dark-mode .leads-stat, body.dark-mode .leads-table-wrap { background: rgba(255,255,255,0.04); border-color: rgba(255,255,255,0.08); }
-        body.dark-mode .leads-stat .stat-lbl { color: #9CA3AF; }
-        body.dark-mode .leads-table th { border-color: rgba(255,255,255,0.08); background: rgba(255,255,255,0.02); color: #9CA3AF; }
-        body.dark-mode .leads-table td { border-color: rgba(255,255,255,0.04); color: #E2E8F0; }
-        body.dark-mode .leads-table tr:hover { background: rgba(255,255,255,0.04); }
-        body.dark-mode .filter-btn, body.dark-mode .view-btn { background: rgba(255,255,255,0.04); border-color: rgba(255,255,255,0.1); color: #D1D5DB; }
-        body.dark-mode .filter-btn:hover, body.dark-mode .view-btn:hover { background: rgba(16,185,129,0.1); border-color: var(--primary); color: var(--primary); }
-        body.dark-mode .filter-btn.active, body.dark-mode .view-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
-        body.dark-mode .search-input { background: rgba(255,255,255,0.04); border-color: rgba(255,255,255,0.1); color: #E2E8F0; }
-        body.dark-mode .lead-modal { background: #1e1e32; color: #E2E8F0; }
+        /* Dark mode */        body.dark-mode .lead-modal { background: #1e1e32; color: #E2E8F0; }
         body.dark-mode .lead-modal h2 { color: #E2E8F0; }
         body.dark-mode .lead-modal label { color: #9CA3AF; }
         body.dark-mode .lead-modal input, body.dark-mode .lead-modal textarea { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.12); color: #E2E8F0; }
@@ -722,7 +608,6 @@
         body.dark-mode .workspace-row-meta.waiting { color: #BFDBFE; }
 
         @media (max-width: 768px) {
-            .search-input { min-width: 0; }
             .lead-modal .form-row { grid-template-columns: 1fr; }
             .quality-category-btns { grid-template-columns: 1fr; }
             .leads-kanban-layout { gap: 12px; }
@@ -778,44 +663,56 @@
         </div>
     </header>
 
-    <main id="main-content" class="page-container">
+    <main id="main-content" class="page-container page-std">
         <div id="leadsApp" class="leads-app">
-            <!-- Stats by type -->
+            <!-- Head: page name, one grey line, page button -->
+            <div class="page-header std-head">
+                <div class="leads-title-block">
+                    <h2 class="std-title">Ліди</h2>
+                    <div class="std-sub" id="leadsHeadSub"></div>
+                </div>
+                <div class="std-actions">
+                    <button type="button" class="btn-page-primary" id="addLeadBtn" aria-label="Новий лід"><span aria-hidden="true">+</span><span class="btn-add-label">Новий лід</span></button>
+                </div>
+            </div>
+
+            <!-- Queue tabs -->
             <div class="leads-stats" id="leadsStats"></div>
 
             <!-- Toolbar -->
-            <div class="leads-toolbar" id="leadsToolbar">
+            <div class="leads-toolbar std-tools" id="leadsToolbar">
                 <div class="leads-toolbar-main">
-                    <label class="leads-sr-only" for="leadsSearch">Пошук лідів</label>
-                    <input type="search" class="search-input" id="leadsSearch" data-clarity-mask="true" placeholder="Імʼя, телефон або Instagram" autocomplete="off">
-                    <button type="button" class="leads-filters-toggle" id="leadsFiltersToggle" aria-expanded="false" aria-controls="leadsFilterPanel">
-                        <span aria-hidden="true">⚙</span><span class="leads-filters-toggle-label">Фільтри</span><span class="leads-filters-count" id="leadsFiltersCount" hidden></span>
+                    <div class="std-search">
+                        <label class="leads-sr-only" for="leadsSearch">Пошук лідів</label>
+                        <input type="search" class="search-input" id="leadsSearch" data-clarity-mask="true" placeholder="Імʼя, телефон або Instagram" autocomplete="off">
+                    </div>
+                    <button type="button" class="btn-page-secondary std-more leads-filters-toggle" id="leadsFiltersToggle" aria-expanded="false" aria-controls="leadsFilterPanel">
+                        <span aria-hidden="true">⚙</span><span class="leads-filters-toggle-label"><span class="std-only-phone">Фільтри</span><span class="std-hide-phone">Ще фільтри</span></span><span class="leads-filters-count" id="leadsFiltersCount" hidden></span>
                     </button>
                     <div class="view-btns" role="group" aria-label="Вигляд">
                         <button type="button" class="view-btn active" data-view="table" aria-pressed="true">Таблиця</button>
                         <button type="button" class="view-btn" data-view="kanban" aria-pressed="false">Дошка</button>
                     </div>
-                    <button type="button" class="btn-add" id="addLeadBtn" aria-label="Новий лід"><span aria-hidden="true">+</span><span class="btn-add-label">Новий лід</span></button>
                 </div>
-                <div class="leads-filter-panel" id="leadsFilterPanel" role="group" aria-label="Фільтри лідів">
-                    <label class="leads-filter-field" for="leadsStageFilter">
+                <div class="leads-filter-panel std-filters" id="leadsFilterPanel" role="group" aria-label="Фільтри лідів">
+                    <label class="leads-filter-field std-filter" for="leadsStageFilter">
                         <span>Етап</span>
                         <select id="leadsStageFilter"></select>
                     </label>
-                    <button type="button" class="filter-btn" id="leadsMineToggle" aria-pressed="false">Мої</button>
+                    <button type="button" class="filter-btn std-filter leads-toggle-filter" id="leadsMineToggle" aria-pressed="false">Мої</button>
                     <div class="filter-btns" id="dateBtns" role="group" aria-label="Дата свята">
-                        <button type="button" class="filter-btn" data-date="today" aria-pressed="false">Свято сьогодні</button>
-                        <button type="button" class="filter-btn" data-date="tomorrow" aria-pressed="false">Свято завтра</button>
+                        <button type="button" class="filter-btn std-filter leads-toggle-filter" data-date="today" aria-pressed="false">Свято сьогодні</button>
+                        <button type="button" class="filter-btn std-filter leads-toggle-filter" data-date="tomorrow" aria-pressed="false">Свято завтра</button>
                     </div>
-                    <label class="leads-filter-field" for="leadsSortSelect">
+                    <label class="leads-filter-field std-filter std-filter--extra" for="leadsSortSelect">
                         <span>Сортування</span>
                         <select id="leadsSortSelect"></select>
                     </label>
-                    <label class="leads-filter-check" for="leadsShowTest">
+                    <label class="leads-filter-check std-filter std-filter--extra" for="leadsShowTest">
                         <input type="checkbox" id="leadsShowTest">
                         <span>Показати тестові</span>
                     </label>
-                    <label class="leads-filter-check" for="leadsShowArchived">
+                    <label class="leads-filter-check std-filter std-filter--extra" for="leadsShowArchived">
                         <input type="checkbox" id="leadsShowArchived">
                         <span>Архів (лише таблиця)</span>
                     </label>
@@ -854,8 +751,8 @@
                     </div>
                     <button type="button" class="btn-secondary" id="leadsBulkClear">Зняти вибір</button>
                 </div>
-                <div class="leads-table-wrap" data-clarity-mask="true">
-                    <table class="leads-table">
+                <div class="leads-table-wrap std-card" data-clarity-mask="true">
+                    <table class="leads-table std-table">
                         <thead>
                             <tr>
                                 <th class="lead-col-select"><input type="checkbox" id="leadsSelectAll" aria-label="Вибрати всі показані ліди"></th>

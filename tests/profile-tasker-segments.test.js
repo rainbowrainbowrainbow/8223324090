@@ -88,6 +88,13 @@ function loadProfileTaskerContext() {
     return sandbox;
 }
 
+// Rescheduling builds its payload in the real shared module.
+function loadProfileRescheduleContext() {
+    const ctx = loadProfileTaskerContext();
+    vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', 'task-ui-shared.js'), 'utf8'), ctx);
+    return ctx;
+}
+
 function loadTaskCreateContext() {
     const sandbox = {
         console,
@@ -1707,7 +1714,8 @@ test('profile routes mytasks compatibility into the single My Day projection', (
     assert.match(myDayHtml, /id="cabinetMyDaySegmentPanel"/);
     assert.doesNotMatch(myDayHtml, /data-cabinet-due-preset="all"/);
     assert.match(source, /function normalizeProfileTaskTab/);
-    assert.match(source, /return tab === 'mytasks' \? 'myday' : tab;/);
+    assert.equal(ctx.normalizeProfileTaskTab('mytasks'), 'myday');
+    assert.equal(ctx.normalizeProfileTaskTab('team'), 'team');
     assert.match(source, /function syncProfileTabToUrl/);
     assert.match(source, /params\.set\('tab', normalized\)/);
     assert.match(source, /addEventListener\('popstate'/);
@@ -2017,7 +2025,7 @@ test('profile planned task cards respect disabled rescheduling control meta', ()
 });
 
 test('profile overdue to today move persists through reschedule endpoint with today deadline', async () => {
-    const ctx = loadProfileTaskerContext();
+    const ctx = loadProfileRescheduleContext();
     const calls = [];
     ctx.apiPost = async (url, payload) => {
         calls.push({ url, payload });
@@ -2037,7 +2045,7 @@ test('profile overdue to today move persists through reschedule endpoint with to
 });
 
 test('profile overdue to today move resolves the task due value before guarding reschedule', async () => {
-    const ctx = loadProfileTaskerContext();
+    const ctx = loadProfileRescheduleContext();
     const calls = [];
     const notices = [];
     vm.runInContext(`
@@ -2075,7 +2083,7 @@ test('profile overdue to today move resolves the task due value before guarding 
 });
 
 test('profile typed planned task move persists through the same to-today reschedule path', async () => {
-    const ctx = loadProfileTaskerContext();
+    const ctx = loadProfileRescheduleContext();
     const calls = [];
     vm.runInContext(`
         myCabinetData = {

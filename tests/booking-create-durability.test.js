@@ -675,6 +675,10 @@ function makeDb({ commitCommand = 'COMMIT', failBanquetGroupInsert = false, fail
         if (/^(?:SELECT id, amount, description, date, payment_method|UPDATE|DELETE).*finance_transactions/i.test(sql)) {
             return { rows: [], rowCount: 0 };
         }
+        if (/^SELECT pg_advisory_xact_lock\( hashtextextended\(\$1::text, 0\) \)$/.test(sql)
+            && /finance/i.test(String(params[0]))) {
+            return { rows: [], rowCount: 1 };
+        }
         if (/FROM finance_categories/i.test(sql)) {
             return { rows: [{ id: 5 }], rowCount: 1 };
         }

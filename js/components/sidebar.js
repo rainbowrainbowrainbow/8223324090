@@ -10,7 +10,6 @@ const Sidebar = (() => {
         transitionsBound: false,
         navigationRecoveryTimer: null,
         navigationAttempt: 0,
-        scrollRestored: false,
         userRetryStarted: false,
         operationalPolls: new Map(),
         requestCache: new Map(),
@@ -33,8 +32,14 @@ const Sidebar = (() => {
         popDismissBound: false,
         mobileMenuOpener: null,
         setMobileMenuOpen: null,
+        menuTop: null,
+        menuHeight: 0,
+        menuTouched: false,
+        collapsedActiveGroup: null,
+        navItems: new Map(),
         backStep: { depth: 0, href: '', leaving: false, unwinding: false, timer: null, bound: false }
     };
+    const MENU_SCROLL_KEY = 'pzp_sidebar_scroll';
     const GROUP_STATE_VERSION = 'ai-cockpit-v2';
     const EXTRA_MENU_HREFS = ['/', '/staff', '/chat', '/certificates'];
     const EXTRA_MENU_STORAGE_KEY = 'eg_sidebar_extra_menu_items_v3';
@@ -547,22 +552,16 @@ const Sidebar = (() => {
         return map[String(role || '').trim()] || ['today'];
     }
 
-    function _saveGroupStateFromDom(sidebar) {
-        const root = sidebar || document.getElementById('sidebarNav');
-        if (!root) return;
-        const next = {};
-        root.querySelectorAll('.sbn-group[data-group-key]').forEach((group) => {
-            const key = group.dataset.groupKey;
-            const items = group.querySelector('.sbn-group-items');
-            if (!key || !items) return;
-            next[key] = items.classList.contains('is-open');
-        });
-        localStorage.setItem('pzp_sidebar_groups', JSON.stringify(next));
+    // Only the pressed group is a choice: the current page opens its group by itself.
+    function _saveGroupState(key, open) {
+        try {
+            localStorage.setItem('pzp_sidebar_groups', JSON.stringify({ ..._getGroupState(), [key]: open }));
+        } catch {}
     }
     function _isGroupOpen(key, defaultOpen, role, hasActive = false) {
+        if (hasActive && _state.collapsedActiveGroup !== key) return true;
         const s = _getGroupState();
         if (key in s) return s[key];
-        if (hasActive) return true;
         const preferred = getRolePreferredGroups(role);
         if (preferred.includes(key)) return true;
         return !!defaultOpen && preferred.length === 0;
@@ -944,6 +943,58 @@ const Sidebar = (() => {
 
     // One row for favorites and groups. The star is drawn only in groups:
     // in favorites a page is removed in the edit mode.
+    // Keeps the item behind a drawn link, so its highlight can follow the address.
+    function _navItemAttr(item) {
+        _state.navItems.set(item.href, item);
+        return `data-nav-item="${_escAttr(item.href)}"`;
+    }
+
+    function _setLinkActive(link, active) {
+        link.classList.toggle('is-active', active);
+        if (active) link.setAttribute('aria-current', 'page');
+        else link.removeAttribute('aria-current');
+    }
+
+    function _groupHasActive(items, { currentPath }) {
+        return items.some(item => {
+            if (item.noActive || item.isHashLink) return false;
+            const base = item.href.split('#')[0];
+            return currentPath === base || (base !== '/' && currentPath.startsWith(base));
+        });
+    }
+
+    // The address can change without a new page: tabs, "Back" and "Forward".
+    function _syncActiveLinks() {
+        const location = _currentSidebarLocation();
+        document.querySelectorAll('[data-nav-item]').forEach(link => {
+            const item = _state.navItems.get(link.dataset.navItem);
+            if (item) _setLinkActive(link, _isSidebarItemActive(item, location.currentPath, location.currentHash));
+        });
+        document.querySelectorAll('#sidebarNav .sbn-group').forEach(group => {
+            const items = [...group.querySelectorAll('[data-nav-item]')]
+                .map(link => _state.navItems.get(link.dataset.navItem)).filter(Boolean);
+            group.querySelector('.sbn-group-head')?.classList.toggle('has-active', _groupHasActive(items, location));
+        });
+        // The timeline switch lives under the active timeline row.
+        if (location.currentPath === '/') _rerenderMenu();
+        _revealActiveRow();
+    }
+
+    function _bindActiveLinks() {
+        if (_state.activeLinksBound) return;
+        _state.activeLinksBound = true;
+        let address = window.location.href;
+        const follow = () => {
+            if (window.location.href === address) return;
+            address = window.location.href;
+            _syncActiveLinks();
+        };
+        window.addEventListener('hashchange', follow);
+        window.addEventListener('popstate', follow);
+        // Pages also move between their tabs with pushState, which has no event of its own.
+        window.navigation?.addEventListener?.('currententrychange', follow);
+    }
+
     function _renderMenuRow(item, { currentPath, currentHash, user, starred = null }) {
         const timelineCard = _sidebarTimelineCardModel(item);
         if (timelineCard && timelineCard.modeCount === 0) return '';
@@ -953,6 +1004,7 @@ const Sidebar = (() => {
         const label = _escHtml(item.label);
         const attrs = [
             `href="${_escAttr(href)}"`,
+            _navItemAttr(item),
             _isExternalExtraHref(href) ? 'target="_blank" rel="noopener noreferrer"' : '',
             inGroup ? `data-page-access="${_escAttr(item.pageAccess || item.href)}"` : `data-sidebar-favorite="${_escAttr(item.href)}"`,
             item.navLegacy ? 'data-sidebar-legacy="hr"' : '',
@@ -1276,6 +1328,17 @@ const Sidebar = (() => {
         _queueBackStep();
     }
 
+    // A tab of the same page takes the place of the menu's entry too.
+    function _openHashFromMenu(hash) {
+        const step = _state.backStep;
+        if (step.depth > 0) {
+            window.location.replace(hash);
+            step.depth = 0;
+        } else {
+            window.location.hash = hash;
+        }
+    }
+
     // The next page takes the place of the menu's entry, so "Back" returns here in one step.
     function _openFromMenu(href) {
         const step = _state.backStep;
@@ -1560,7 +1623,7 @@ const Sidebar = (() => {
             : item.statusKey ? `<span class="crm-tabbar-badge" data-sidebar-status-key="${item.statusKey}" hidden></span>` : '';
         bar.innerHTML = items.map(item => {
             const active = _isSidebarItemActive(item, currentPath, currentHash);
-            return `<a class="crm-tabbar-item${active ? ' is-active' : ''}" href="${_escAttr(_sidebarNavigationHrefForBusinessItem(item, scope.savedUser))}"${active ? ' aria-current="page"' : ''}>${_renderIcon(item.icon)}<span>${item.tabLabel}</span>${badge(item)}</a>`;
+            return `<a class="crm-tabbar-item${active ? ' is-active' : ''}" ${_navItemAttr(item)} href="${_escAttr(_sidebarNavigationHrefForBusinessItem(item, scope.savedUser))}"${active ? ' aria-current="page"' : ''}>${_renderIcon(item.icon)}<span>${item.tabLabel}</span>${badge(item)}</a>`;
         }).join('') + `<button type="button" class="crm-tabbar-item" id="crmTabbarMenu" aria-controls="sidebarNav" aria-expanded="${document.getElementById('sidebarNav')?.classList.contains('open') === true}">${_glyph('menu')}<span>Меню</span></button>`;
         document.body.classList.add('has-crm-tabbar');
     }
@@ -1587,11 +1650,7 @@ const Sidebar = (() => {
                 : _visibleGroupItems(group.key, scope)
             ).filter(item => !listed.has(item.href) && listed.add(item.href));
             if (!items.length) return '';
-            const hasActive = items.some(item => {
-                if (item.noActive || item.isHashLink) return false;
-                const base = item.href.split('#')[0];
-                return currentPath === base || (base !== '/' && currentPath.startsWith(base));
-            });
+            const hasActive = _groupHasActive(items, { currentPath });
             const open = _isGroupOpen(group.key, group.defaultOpen, role, hasActive);
             const rows = items.map(item => _renderMenuRow(item, {
                 currentPath, currentHash, user: savedUser, starred: favorites.has(_normalizeExtraHref(item.href))
@@ -1614,6 +1673,7 @@ const Sidebar = (() => {
         _syncNavStatusLabels();
         _syncChatBadges();
         _applyRequiredWorkAvailability(document.getElementById('sidebarNav'), savedUser);
+        _placeMenuScroll();
         if (options.refreshOperational !== false) _refreshSidebarOperationalWidgets();
         if (options.refreshTimelineSummary !== false) _refreshSidebarTimelineSummary();
     }
@@ -1669,6 +1729,7 @@ const Sidebar = (() => {
         document.body.classList.add('shell-ready');
         document.body.removeAttribute('aria-busy');
         document.documentElement.classList.add('shell-ready');
+        _placeMenuScroll();
         const selector = _state.deferredInitialRenderSelector;
         if (selector) {
             _state.deferredInitialRenderSelector = null;
@@ -1771,8 +1832,10 @@ const Sidebar = (() => {
             _toggleGroupFlyout(btn, items);
             return;
         }
-        _setSidebarGroupPanelState(btn, items, !items.classList.contains('is-open'));
-        _saveGroupStateFromDom(document.getElementById('sidebarNav'));
+        const open = !items.classList.contains('is-open');
+        _setSidebarGroupPanelState(btn, items, open);
+        _state.collapsedActiveGroup = !open && btn.classList.contains('has-active') ? key : null;
+        _saveGroupState(key, open);
     }
 
     // ═══ ACCESS CHECK ══════════════════════════════════════════════
@@ -3920,6 +3983,8 @@ const Sidebar = (() => {
                     });
                 }
                 closeButton.focus({ preventScroll: true });
+                _placeMenuScroll();
+                if (!_state.menuTouched) _revealActiveRow({ smooth: false });
             } else {
                 for (const element of background) element.inert = false;
                 background.clear();
@@ -4033,20 +4098,63 @@ const Sidebar = (() => {
         }
     }
 
+    // ─── Menu position between pages (one per browser tab) ─────────
+    function _saveMenuScroll() {
+        const sidebar = document.getElementById('sidebarNav');
+        const top = _state.menuTouched ? sidebar?.scrollTop : _state.menuTop;
+        if (!Number.isFinite(top)) return;
+        try { sessionStorage.setItem(MENU_SCROLL_KEY, String(Math.round(top))); } catch {}
+    }
+
+    // The menu grows while access is loading, so its place is set again whenever its height
+    // changes, until the person moves it.
+    function _placeMenuScroll() {
+        const sidebar = document.getElementById('sidebarNav');
+        if (!sidebar?.clientHeight || _state.menuTouched || _state.menuHeight === sidebar.scrollHeight) return;
+        _state.menuHeight = sidebar.scrollHeight;
+        if (_state.menuTop === null) {
+            try { _state.menuTop = Number(sessionStorage.getItem(MENU_SCROLL_KEY)) || 0; } catch { _state.menuTop = 0; }
+        }
+        sidebar.scrollTop = _state.menuTop;
+        _revealActiveRow();
+    }
+
+    function _revealActiveRow({ smooth = true } = {}) {
+        const sidebar = document.getElementById('sidebarNav');
+        const rows = [...sidebar?.querySelectorAll('.sbn-row[aria-current="page"]') || []].filter(row => row.offsetParent && !row.closest('[inert]:not(#sidebarNav)'));
+        if (!rows.length) return;
+        const view = sidebar.getBoundingClientRect();
+        const footer = sidebar.querySelector('.sbn-footer')?.getBoundingClientRect();
+        const bottom = footer?.height ? Math.min(view.bottom, footer.top) : view.bottom;
+        const gap = 12;
+        const moves = rows.map(row => {
+            const box = row.getBoundingClientRect();
+            if (box.top < view.top) return box.top - view.top - gap;
+            return box.bottom > bottom ? box.bottom - bottom + gap : 0;
+        });
+        // A favourite page is listed twice: one visible row is enough.
+        if (moves.includes(0)) return;
+        const top = moves.reduce((best, move) => (Math.abs(move) < Math.abs(best) ? move : best));
+        const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        _state.menuTop = Math.max(0, sidebar.scrollTop + top);
+        sidebar.scrollBy({ top, behavior: calm || !smooth ? 'auto' : 'smooth' });
+    }
+
+    function _bindMenuScroll() {
+        const sidebar = document.getElementById('sidebarNav');
+        if (!sidebar || sidebar.dataset.sidebarScrollBound === 'true') return;
+        sidebar.dataset.sidebarScrollBound = 'true';
+        const touched = () => {
+            _state.menuTouched = true;
+        };
+        ['wheel', 'touchmove', 'pointerdown', 'keydown'].forEach(name => sidebar.addEventListener(name, touched, { passive: true }));
+        window.addEventListener('pagehide', _saveMenuScroll);
+    }
+
     // ─── Page transition animations ────────────────────────────────
     function _initPageTransitions() {
-        if (!_state.scrollRestored) {
-            _state.scrollRestored = true;
-            try {
-                Object.keys(sessionStorage).forEach((key) => {
-                    if (key.startsWith('sidebar_scroll_')) sessionStorage.removeItem(key);
-                });
-            } catch {}
-            const sidebar = document.getElementById('sidebarNav');
-            if (sidebar) {
-                sidebar.scrollTop = 0;
-            }
-        }
+        _bindActiveLinks();
+        _bindMenuScroll();
         if (_state.transitionsBound) return;
         _state.transitionsBound = true;
 
@@ -4064,28 +4172,11 @@ const Sidebar = (() => {
             if (hrefBase === currentBase) {
                 if (hrefHash) {
                     e.preventDefault();
-                    window.location.hash = '#' + hrefHash;
-                    // Update active states in sidebar
-                    const container = link.closest('.sidebar-links');
-                    if (container) {
-                        container.querySelectorAll('.sbn-row').forEach(l => {
-                            const lHref = l.getAttribute('href') || '';
-                            const lBase = lHref.split('#')[0];
-                            const lHash = lHref.includes('#') ? lHref.split('#')[1] : '';
-                            if (lBase === hrefBase) {
-                                l.classList.toggle('is-active', lHash === hrefHash);
-                            }
-                        });
-                    }
+                    _openHashFromMenu('#' + hrefHash);
                     return;
                 }
                 // Same path, no hash — already on page, do nothing
                 if (!window.location.hash) return;
-                // Had hash, clicking base link — clear hash and reload to reset tab
-                e.preventDefault();
-                window.location.hash = '';
-                window.location.reload();
-                return;
             }
 
             e.preventDefault();
@@ -4094,8 +4185,7 @@ const Sidebar = (() => {
                 stage: 'sidebar-click',
                 targetRoute: href
             });
-            const sidebar = document.getElementById('sidebarNav');
-            if (sidebar) sidebar.scrollTop = 0;
+            _saveMenuScroll();
             document.body.classList.add('shell-baseline', 'page-exiting');
             document.body.classList.remove('shell-ready');
             document.body.setAttribute('aria-busy', 'true');

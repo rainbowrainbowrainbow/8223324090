@@ -4057,6 +4057,12 @@ function createFakePool() {
                     }]
                 };
             }
+            // Held bookings, received money and other income of a period (readMoneySummary).
+            if (/^SELECT b\.date::date::text AS date, b\.date::date > .+ AS planned/i.test(text)
+                || /\) received WHERE day >= \$1::date AND day <= \$2::date/i.test(text)
+                || /FROM finance_transactions ft WHERE ft\.type = 'income' AND ft\.booking_id IS NULL AND ft\.certificate_id IS NULL/i.test(text)) {
+                return { rows: [] };
+            }
             if (/FROM finance_transactions WHERE date::date >= \$1::date AND date::date <= \$2::date/i.test(text)) {
                 return {
                     rows: [{

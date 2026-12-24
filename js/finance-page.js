@@ -1021,16 +1021,16 @@ const PAYROLL_INSTALLMENT_STATUS_LABELS = {
 };
 
 const PAYROLL_BLOCKER_MESSAGES = {
-    PAYROLL_LEAVE_POLICY_UNDEFINED: 'Для відпустки, лікарняного, вихідного або неоплачуваного дня потрібно явно вказати payroll policy. Погодження заблоковано без правила оплати.',
-    PAYROLL_LEAVE_POLICY_UNSUPPORTED: 'Вказана payroll policy для відсутності не підтримується canonical payroll calculator. Погодження заблоковано.',
-    PAYROLL_ATTENDANCE_OPEN: 'Є незакритий запис відвідування. Погодження payroll можливе тільки після закриття табеля.',
+    PAYROLL_LEAVE_POLICY_UNDEFINED: 'Для відпустки, лікарняного, вихідного або неоплачуваного дня потрібно вказати правило оплати. Погодження заблоковано без правила оплати.',
+    PAYROLL_LEAVE_POLICY_UNSUPPORTED: 'Обране правило оплати відсутності не підходить для розрахунку зарплати. Погодження заблоковано.',
+    PAYROLL_ATTENDANCE_OPEN: 'Є незакритий запис відвідування. Погодити зарплату можна тільки після закриття табеля.',
     PAYROLL_MONTHLY_NORM_REQUIRED: 'Не визначена місячна норма для розрахунку зарплати. Погодження заблоковано.',
     PAYROLL_ADVANCE_PLANNED_NORM_REQUIRED: 'Не визначена планова норма для авансу. Погодження заблоковано.'
 };
 
 function payrollBlockerMessage(issue = {}) {
     const code = String(issue.code || '').trim();
-    return PAYROLL_BLOCKER_MESSAGES[code] || issue.message || 'Payroll потребує перевірки перед погодженням.';
+    return PAYROLL_BLOCKER_MESSAGES[code] || issue.message || 'Зарплату треба перевірити перед погодженням.';
 }
 
 function payrollDateValue(value) {
@@ -1607,8 +1607,10 @@ function openPayrollDialog({ title, fields, freelance = false, destructive = fal
 }
 
 async function approveFinancePayrollInstallment(installmentId) {
+    const question = 'Погодити це нарахування? Після погодження його можна виплачувати, а змінити дату чи скасувати аванс уже не вийде.';
+    if (!await confirmModal(question, { type: 'warning', okText: 'Погодити' })) return;
     await payrollApiRequest('POST', payrollApiUrl(`/api/payroll/installments/${installmentId}/approve`), {});
-    showNotification('Payroll installment погоджено');
+    showNotification('Нарахування погоджено');
 }
 
 async function cancelFinancePayrollAdvance(installmentId) {
@@ -1622,7 +1624,7 @@ async function cancelFinancePayrollAdvance(installmentId) {
     await payrollApiRequest('POST', `/api/payroll/installments/${installmentId}/cancel`, {
         reason: values.reason
     });
-    showNotification('Аванс скасовано; final перераховано як повний місячний net');
+    showNotification('Аванс скасовано. Фінальну зарплату перераховано на весь місяць');
 }
 
 async function updateFinancePayrollSchedule(installmentId, currentDate) {
@@ -1630,7 +1632,7 @@ async function updateFinancePayrollSchedule(installmentId, currentDate) {
         title: 'Змінити планову дату виплати',
         fields: [
             { name: 'scheduledPaymentDate', label: 'Планова дата', type: 'date', value: payrollDateValue(currentDate), required: true },
-            { name: 'reason', label: 'Причина / аудит', type: 'textarea', value: '' }
+            { name: 'reason', label: 'Причина', type: 'textarea', value: '' }
         ]
     });
     if (!values) return;
@@ -1643,60 +1645,60 @@ async function updateFinancePayrollSchedule(installmentId, currentDate) {
 
 async function confirmFinancePayrollPayment(installmentId, defaultAmount) {
     const options = await fetchPayrollPaymentOptions();
+    const businessContext = options?.businessContext || payrollBusinessContext();
     const expenseCategories = options?.categories?.expense || [];
     const accounts = options?.accounts || [];
     const paymentMethods = options?.paymentMethods || ['cash', 'card', 'transfer', 'mixed'];
     const values = await openPayrollDialog({
-        title: 'Підтвердити payroll виплату',
+        title: 'Підтвердити виплату зарплати',
         fields: [
             { name: 'actualPaymentDate', label: 'Фактична дата', type: 'date', value: financeToday(), required: true },
             { name: 'amount', label: 'Сума', type: 'number', value: defaultAmount || 0, required: true },
             { name: 'accountId', label: 'Рахунок', type: 'select', options: payrollOptionList(accounts), required: true },
             { name: 'paymentMethod', label: 'Спосіб оплати', type: 'select', options: paymentMethods.map(method => `<option value="${escapeHtml(method)}">${escapeHtml(PAYMENT_LABELS[method] || method)}</option>`).join(''), required: true },
             { name: 'categoryId', label: 'Категорія витрати', type: 'select', options: payrollOptionList(expenseCategories), required: true },
-            { name: 'businessContext', label: 'Business context', type: 'text', value: options?.businessContext || payrollBusinessContext(), required: true },
-            { name: 'reason', label: 'Коментар', type: 'textarea', value: 'Payroll payment' }
+            { name: 'reason', label: 'Коментар', type: 'textarea', value: 'Виплата зарплати' }
         ]
     });
     if (!values) return;
-    await payrollApiRequest('POST', payrollApiUrl(`/api/payroll/installments/${installmentId}/payments/confirm`, values.businessContext), {
+    await payrollApiRequest('POST', payrollApiUrl(`/api/payroll/installments/${installmentId}/payments/confirm`, businessContext), {
         amount: values.amount,
         actualPaymentDate: values.actualPaymentDate,
         accountId: values.accountId,
         paymentMethod: values.paymentMethod,
         categoryId: values.categoryId,
-        businessContext: values.businessContext,
-        reason: values.reason || 'Payroll payment',
-        description: values.reason || 'Payroll payment'
+        businessContext,
+        reason: values.reason || 'Виплата зарплати',
+        description: values.reason || 'Виплата зарплати'
     }, { 'Idempotency-Key': payrollIdempotencyKey('payroll-confirm', installmentId) });
     showNotification('Виплату підтверджено');
 }
 
 async function reverseFinancePayrollPayment(movementId, defaultAmount) {
     const options = await fetchPayrollPaymentOptions();
+    const businessContext = options?.businessContext || payrollBusinessContext();
     const incomeCategories = options?.categories?.income || [];
     const accounts = options?.accounts || [];
     const paymentMethods = options?.paymentMethods || ['cash', 'card', 'transfer', 'mixed'];
     const values = await openPayrollDialog({
-        title: 'Сторнувати payroll виплату',
+        title: 'Сторнувати виплату зарплати',
         fields: [
             { name: 'actualPaymentDate', label: 'Дата сторно', type: 'date', value: financeToday(), required: true },
             { name: 'amount', label: 'Сума сторно', type: 'number', value: defaultAmount || 0, required: true },
             { name: 'accountId', label: 'Рахунок', type: 'select', options: payrollOptionList(accounts), required: true },
             { name: 'paymentMethod', label: 'Спосіб оплати', type: 'select', options: paymentMethods.map(method => `<option value="${escapeHtml(method)}">${escapeHtml(PAYMENT_LABELS[method] || method)}</option>`).join(''), required: true },
             { name: 'categoryId', label: 'Категорія повернення', type: 'select', options: payrollOptionList(incomeCategories), required: true },
-            { name: 'businessContext', label: 'Business context', type: 'text', value: options?.businessContext || payrollBusinessContext(), required: true },
             { name: 'reason', label: 'Причина', type: 'textarea', value: '', required: true }
         ]
     });
     if (!values) return;
-    await payrollApiRequest('POST', payrollApiUrl(`/api/payroll/payments/${movementId}/reverse`, values.businessContext), {
+    await payrollApiRequest('POST', payrollApiUrl(`/api/payroll/payments/${movementId}/reverse`, businessContext), {
         amount: values.amount,
         actualPaymentDate: values.actualPaymentDate,
         accountId: values.accountId,
         paymentMethod: values.paymentMethod,
         categoryId: values.categoryId,
-        businessContext: values.businessContext,
+        businessContext,
         reason: values.reason,
         description: values.reason
     }, { 'Idempotency-Key': payrollIdempotencyKey('payroll-reverse', movementId) });
@@ -1719,8 +1721,8 @@ async function handleFinancePayrollAction(button) {
         if (action === 'reverse') await reverseFinancePayrollPayment(movementId, amount);
         await fetchSalaryReport();
     } catch (err) {
-        const suffix = err?.status === 409 ? ' (конфлікт/ідемпотентність)' : '';
-        showNotification(`${err.message || 'Payroll дія не виконана'}${suffix}`, 'error');
+        const suffix = err?.status === 409 ? ' Можливо, цю дію вже виконано: перевірте список виплат.' : '';
+        showNotification(`${err.message || 'Не вдалося виконати дію із зарплатою.'}${suffix}`, 'error');
     } finally {
         button.disabled = false;
     }
@@ -1760,7 +1762,7 @@ function renderFinancePayrollMovements(installment = {}) {
         const recordedAt = movement.createdAt || movement.created_at;
         return `<div class="salary-payroll-movement ${isPayment ? '' : 'is-reversal'}">
             <div><strong>${escapeHtml(isPayment ? 'Оплата' : 'Сторно')} · ${formatMoney(amount)}</strong><span>${payrollDisplayDate(movement.actualPaymentDate || movement.actual_payment_date)} · зафіксовано ${payrollDisplayDateTime(recordedAt)} · ${escapeHtml(actor)}${role ? ` (${escapeHtml(role)})` : ''}</span></div>
-            <small>${escapeHtml(movement.reason || '')}${movement.financeTransactionId || movement.finance_transaction_id ? ` · Finance #${escapeHtml(movement.financeTransactionId || movement.finance_transaction_id)}` : ''}</small>
+            <small>${escapeHtml(movement.reason || '')}${movement.financeTransactionId || movement.finance_transaction_id ? ` · Операція №${escapeHtml(movement.financeTransactionId || movement.finance_transaction_id)}` : ''}</small>
             ${isPayment && financeCanUsePayrollAction('reverse_payroll_payment') ? `<button type="button" class="salary-payroll-action is-danger" data-payroll-action="reverse" data-movement-id="${Number(movement.id)}" data-amount="${amount}">Сторнувати</button>` : ''}
         </div>`;
     }).join('')}</div>`;
@@ -1780,7 +1782,7 @@ function renderFinancePayrollInstallments(row = {}) {
                 : `Історичний статус: ${legacy?.historicalStatus || legacy?.reportStatus || row.status || 'невідомий'}. Факт виплати не підтверджено.`);
         return `<div class="salary-payroll-installments is-legacy"><div class="salary-muted">${escapeHtml(message)}</div></div>`;
     }
-    return `<div class="salary-payroll-installments" aria-label="Payroll installments">
+    return `<div class="salary-payroll-installments" aria-label="Нарахування і виплати">
         ${installments.map(installment => {
             const status = installment.settlementStatus || installment.workflowStatus || installment.workflow_status || 'draft';
             const approvedBy = installment.approvedByUsername || installment.approved_by_username || installment.approvedBy || installment.approved_by || '—';
@@ -1799,19 +1801,19 @@ function renderFinancePayrollInstallments(row = {}) {
             return `<article class="salary-payroll-installment ${payrollInstallmentTone(status)}">
                 <header>
                     <div>
-                        <strong>${escapeHtml(PAYROLL_INSTALLMENT_KIND_LABELS[installment.kind] || installment.kind || 'Installment')}</strong>
+                        <strong>${escapeHtml(PAYROLL_INSTALLMENT_KIND_LABELS[installment.kind] || installment.kind || 'Нарахування')}</strong>
                         <span>${payrollDisplayDate(installment.earningFrom || installment.earning_from)}–${payrollDisplayDate(installment.earningTo || installment.earning_to)}</span>
                     </div>
                     <span class="salary-status ${escapeHtml(status)}">${escapeHtml(PAYROLL_INSTALLMENT_STATUS_LABELS[status] || status)}</span>
                 </header>
                 <div class="salary-payroll-grid">
-                    <div><span>Calculated</span><b>${formatMoney(installment.calculatedAmount ?? installment.calculated_amount ?? installment.lockedAmount ?? installment.locked_amount)}</b></div>
-                    <div><span>Paid</span><b>${formatMoney(installment.paidAmount ?? installment.paid_amount)}</b></div>
-                    <div><span>Balance</span><b>${formatMoney(installment.outstandingAmount ?? installment.outstanding_amount ?? installment.balanceAmount ?? installment.balance_amount)}</b></div>
-                    <div><span>Scheduled</span><b>${payrollDisplayDate(installment.scheduledPaymentDate || installment.scheduled_payment_date)}</b></div>
-                    <div><span>Actual dates</span><b>${(Array.isArray(actualDates) ? actualDates : []).map(payrollDisplayDate).join(', ') || '—'}</b></div>
-                    <div><span>Approved</span><b>${escapeHtml(approvedBy)}</b><small>${payrollDisplayDateTime(approvedAt)}</small></div>
-                    <div><span>Payment confirmed</span><b>${escapeHtml(paymentConfirmers.join(', ') || '—')}</b><small>${payrollDisplayDateTime(lastConfirmation)}</small></div>
+                    <div><span>Нараховано</span><b>${formatMoney(installment.calculatedAmount ?? installment.calculated_amount ?? installment.lockedAmount ?? installment.locked_amount)}</b></div>
+                    <div><span>Виплачено</span><b>${formatMoney(installment.paidAmount ?? installment.paid_amount)}</b></div>
+                    <div><span>Залишок</span><b>${formatMoney(installment.outstandingAmount ?? installment.outstanding_amount ?? installment.balanceAmount ?? installment.balance_amount)}</b></div>
+                    <div><span>Планова дата</span><b>${payrollDisplayDate(installment.scheduledPaymentDate || installment.scheduled_payment_date)}</b></div>
+                    <div><span>Фактичні дати</span><b>${(Array.isArray(actualDates) ? actualDates : []).map(payrollDisplayDate).join(', ') || '—'}</b></div>
+                    <div><span>Погоджено</span><b>${escapeHtml(approvedBy)}</b><small>${payrollDisplayDateTime(approvedAt)}</small></div>
+                    <div><span>Виплату підтверджено</span><b>${escapeHtml(paymentConfirmers.join(', ') || '—')}</b><small>${payrollDisplayDateTime(lastConfirmation)}</small></div>
                 </div>
                 ${renderPayrollInstallmentBlockers(installment)}
                 ${renderFinancePayrollInstallmentActions(installment)}
@@ -1878,7 +1880,7 @@ function renderSalaryStaffList() {
     if (!container) return;
     const rows = getSalaryRows();
     if (!rows.length) {
-        container.innerHTML = '<div class="salary-muted" style="padding:12px">Немає працівників для payroll за цей місяць.</div>';
+        container.innerHTML = '<div class="salary-muted" style="padding:12px">Немає працівників із зарплатою за цей місяць.</div>';
         return;
     }
 
@@ -2411,23 +2413,23 @@ async function generateSalaryReport() {
 async function exportPayrollCSV() {
     const month = document.getElementById('salaryMonth')?.value;
     if (!financeCanExportPayroll()) {
-        showNotification('Payroll export permission required', 'error');
+        showNotification('У вас немає права завантажувати зарплату.', 'error');
         return;
     }
     if (!month) return;
     let touchWindow = null;
     try {
         touchWindow = typeof openTouchDownloadWindow === 'function'
-            ? openTouchDownloadWindow('Payroll CSV')
+            ? openTouchDownloadWindow('Зарплата, CSV')
             : null;
         const response = await apiFetchWithAuthRetry(`/api/payroll/export?month=${encodeURIComponent(month)}`, {
             headers: getAuthHeaders(false)
         });
-        if (!response.ok) throw new Error('Payroll export failed');
+        if (!response.ok) throw new Error('Не вдалося завантажити зарплату');
         const blob = await response.blob();
         const filename = `payroll_${month}.csv`;
         if (typeof finishBlobDownload === 'function') {
-            finishBlobDownload(blob, filename, { touchWindow, successMessage: 'Payroll CSV підготовлено' });
+            finishBlobDownload(blob, filename, { touchWindow, successMessage: 'Файл зарплати CSV готовий' });
         } else {
             const url = URL.createObjectURL(blob);
             const anchor = document.createElement('a');
@@ -2438,29 +2440,29 @@ async function exportPayrollCSV() {
         }
     } catch (err) {
         if (typeof closeTouchDownloadWindow === 'function') closeTouchDownloadWindow(touchWindow);
-        showNotification('Не вдалося експортувати payroll CSV', 'error');
+        showNotification('Не вдалося завантажити зарплату в CSV', 'error');
     }
 }
 
 async function exportPayrollXLSX(month = document.getElementById('salaryMonth')?.value) {
     if (!financeCanExportPayroll()) {
-        showNotification('Payroll export permission required', 'error');
+        showNotification('У вас немає права завантажувати зарплату.', 'error');
         return;
     }
     if (!month) return;
     let touchWindow = null;
     try {
         touchWindow = typeof openTouchDownloadWindow === 'function'
-            ? openTouchDownloadWindow('Payroll Excel')
+            ? openTouchDownloadWindow('Зарплата, Excel')
             : null;
         const response = await apiFetchWithAuthRetry(`/api/payroll/export-xlsx?month=${encodeURIComponent(month)}`, {
             headers: getAuthHeaders(false)
         });
-        if (!response.ok) throw new Error('Payroll Excel export failed');
+        if (!response.ok) throw new Error('Не вдалося завантажити зарплату');
         const blob = await response.blob();
         const filename = `payroll_${month}.xlsx`;
         if (typeof finishBlobDownload === 'function') {
-            finishBlobDownload(blob, filename, { touchWindow, successMessage: 'Payroll Excel підготовлено' });
+            finishBlobDownload(blob, filename, { touchWindow, successMessage: 'Файл зарплати Excel готовий' });
         } else {
             const url = URL.createObjectURL(blob);
             const anchor = document.createElement('a');
@@ -2471,7 +2473,7 @@ async function exportPayrollXLSX(month = document.getElementById('salaryMonth')?
         }
     } catch (err) {
         if (typeof closeTouchDownloadWindow === 'function') closeTouchDownloadWindow(touchWindow);
-        showNotification('Не вдалося експортувати payroll Excel', 'error');
+        showNotification('Не вдалося завантажити зарплату в Excel', 'error');
     }
 }
 
@@ -2552,7 +2554,7 @@ function renderPayrollAdditionalBreakdown(row = {}) {
     });
     if (blockers.length) {
         lines.push(`<div class="salary-additional-warning" role="alert">
-            ${blockers.map(issue => `<code>${escapeHtml(issue.code || 'PAYROLL_BLOCKED')}</code> — ${escapeHtml(issue.message || 'Payroll потребує перевірки')}`).join('<br>')}
+            ${blockers.map(issue => `<code>${escapeHtml(issue.code || 'PAYROLL_BLOCKED')}</code> — ${escapeHtml(issue.message || 'Зарплату треба перевірити')}`).join('<br>')}
         </div>`);
     }
     return lines.join('');
@@ -2620,7 +2622,7 @@ function renderSalaryReportTable(data) {
                         <th>Статус</th>
                         <th>Виплачено</th>
                         <th>Залишок</th>
-                        <th>Installments / movements</th>
+                        <th>Нарахування і виплати</th>
                     </tr>
                 </thead>
                 <tbody id="salaryTableBody">

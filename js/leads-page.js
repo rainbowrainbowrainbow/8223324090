@@ -1314,6 +1314,8 @@ async function fetchKanbanLeadPages(baseParams, { preservePosition = false } = {
     const finishedCountsPromise = kanbanShowsCollapsedFinishedGroup()
         ? fetchKanbanFinishedCounts(baseParams)
         : Promise.resolve({});
+    // The failure is handled below, after the pages load; this only stops an "unhandled rejection" meanwhile.
+    finishedCountsPromise.catch(() => {});
     const pages = await Promise.all(stages.map(async stage => {
         const params = new URLSearchParams(baseParams);
         params.set('pipeline_stage', stage);

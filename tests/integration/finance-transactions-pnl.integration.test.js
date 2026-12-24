@@ -42,9 +42,9 @@ test('finance amount and P&L regressions with migrated disposable PostgreSQL and
     ('advanced-cancelled',$1,'16:00','fixture','cancelled',400,NULL,'event_genix','Fixture room','fixture-room')`,[day,prior,next]);
    const own=await api('GET','/advanced-dashboard');
    assert.equal(own.status,200,JSON.stringify(own.body));
-   assert.deepEqual(own.body.metrics,{monthIncome:1080,monthExpense:20,monthProfit:1060,bookingsRevenue:200,bookingsCount:2,avgBookingPrice:200,margin:98});
+   assert.deepEqual(own.body.metrics,{monthIncome:1280,monthReceived:1000,monthPlanned:0,monthExpense:20,monthProfit:1260,bookingsRevenue:200,bookingsCount:2,avgBookingPrice:200,margin:98});
    const dar=await api('GET','/advanced-dashboard',undefined,'dar');
-   assert.equal(dar.status,200);assert.equal(dar.body.metrics.monthIncome,700);
+   assert.equal(dar.status,200);assert.equal(dar.body.metrics.monthIncome,1400);assert.equal(dar.body.metrics.monthReceived,700);
    assert.equal(dar.body.metrics.bookingsRevenue,700);assert.equal(dar.body.metrics.bookingsCount,1);
    const malformed=(await pool.query("INSERT INTO finance_transactions(business_context,type,amount,date) VALUES('event_genix','income',1,'fixture-invalid-date') RETURNING id")).rows[0].id;
    const failure=await api('GET','/advanced-dashboard');
@@ -151,7 +151,7 @@ test('finance amount and P&L regressions with migrated disposable PostgreSQL and
   await t.test('debt totals cover more than 100 eligible bookings without broadening eligibility', async () => {
    const empty = await api('GET', '/debts');
    assert.equal(empty.status, 200);
-   assert.deepEqual(empty.body, { debts: [], totalDebt: 0, count: 0, returnedCount: 0, hasMore: false });
+   assert.deepEqual(empty.body, { debts: [], totalDebt: 0, count: 0, returnedCount: 0, offset: 0, hasMore: false });
    await pool.query(`INSERT INTO bookings(id,date,time,line_id,status,price,paid_amount,payment_status,business_context,room,room_resource_id)
     SELECT 'debt-fixture-' || n, '2000-01-01', '10:00', 'fixture', 'confirmed', 100, 20, 'partial', 'event_genix', 'Fixture room', 'fixture-room'
     FROM generate_series(1,105) AS n`);

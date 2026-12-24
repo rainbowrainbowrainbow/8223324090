@@ -135,14 +135,18 @@ async function readHeldBookings(client, { from, to, scope }) {
     return result;
 }
 
-/** Income that belongs to no booking (for example a kiosk): delivered and received at once. */
-async function readOtherIncome(client, { from, to, scope }) {
+/**
+ * Income that belongs to no booking (for example a kiosk). `byRecognitionDate` puts it in the
+ * period it was earned in, for reports that place their expenses by the same date.
+ */
+async function readOtherIncome(client, { from, to, scope, byRecognitionDate = false }) {
+    const daySql = byRecognitionDate ? 'COALESCE(ft.recognition_date, ft.date::date)' : 'ft.date::date';
     const { rows } = await client.query(`
-        SELECT ft.date::date::text AS date, COALESCE(SUM(ft.amount), 0)::bigint AS total, COUNT(*)::int AS count
+        SELECT (${daySql})::text AS date, COALESCE(SUM(ft.amount), 0)::bigint AS total, COUNT(*)::int AS count
         FROM finance_transactions ft
         WHERE ft.type = 'income' AND ft.booking_id IS NULL AND ft.certificate_id IS NULL
           AND ${contextSql('ft.business_context', '$3')}
-          AND ft.date::date >= $1::date AND ft.date::date <= $2::date
+          AND ${daySql} >= $1::date AND ${daySql} <= $2::date
         GROUP BY 1 ORDER BY 1
     `, [from, to, contextsOf(scope)]);
     return {

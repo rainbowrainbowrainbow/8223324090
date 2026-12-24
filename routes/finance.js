@@ -714,7 +714,7 @@ router.get('/dashboard', async (req, res) => {
         }
 
         // Delivered value and received money are separate: a booking price is not a payment.
-        const money = await readMoneySummary(pool, { from, to, scope: businessContext });
+        const money = await readMoneySummary(pool, { from, to, scope: businessContext, byRecognitionDate: true });
 
         const totalsResult = await pool.query(`
             SELECT COALESCE(SUM(amount), 0)::int AS total_expense, COUNT(*)::int AS expense_count
@@ -1681,7 +1681,7 @@ router.get('/advanced-dashboard', async (req, res) => {
         if (!businessContext) return;
         // Whole months and weeks: a bar never starts in the middle of its period.
         const trend = getTrendPeriods();
-        const trendMoney = await readMoneySummary(pool, { from: trend.monthsFrom, to: trend.to, scope: businessContext });
+        const trendMoney = await readMoneySummary(pool, { from: trend.monthsFrom, to: trend.to, scope: businessContext, byRecognitionDate: true });
         const trendExpenses = await pool.query(`
             SELECT TO_CHAR(${financeRecognitionDateSql('')}, 'YYYY-MM') AS month,
                 COALESCE(SUM(amount), 0)::int AS expense
@@ -1729,7 +1729,7 @@ router.get('/advanced-dashboard', async (req, res) => {
             ORDER BY ft.amount DESC LIMIT 5
         `, [range.from, range.to, businessContext]);
 
-        const monthMoney = await readMoneySummary(pool, { from: range.from, to: range.to, scope: businessContext });
+        const monthMoney = await readMoneySummary(pool, { from: range.from, to: range.to, scope: businessContext, byRecognitionDate: true });
 
         // Shared bounds are inferred as DATE by recognition metrics. Bookings
         // store ISO dates as VARCHAR, so preserve their text comparisons explicitly.

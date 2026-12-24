@@ -200,10 +200,23 @@ test('groups of the schedule task dialog follow the theme background', () => {
     assert.match(rule[1], /background: var\(--bg-card/);
 });
 
-test('moving a task to a day means 18:00 in Kyiv, in winter and in summer', () => {
-    const { deadlineForDate } = runPage(['deadlineForDate'], {});
+function loadTaskUi() {
+    const context = vm.createContext({ console, setTimeout, clearTimeout, window: {} });
+    vm.runInContext(fs.readFileSync(path.join(root, 'js', 'task-ui-shared.js'), 'utf8'), context);
+    return context.window.TaskUiShared;
+}
+
+test('moving a task to a day keeps its own hour, in Kyiv time', () => {
+    const { taskReschedulePayload } = loadTaskUi();
+    const now = new Date('2026-12-24T14:00:00+02:00');
+    const move = (task, date) => ({ ...taskReschedulePayload(task, date, now) });
     // The offset must be in the text: the server reads a bare time as UTC.
-    assert.equal(deadlineForDate('2026-12-23'), '2026-12-23T18:00:00+02:00');
-    assert.equal(deadlineForDate('2026-07-23'), '2026-07-23T18:00:00+03:00');
-    assert.equal(deadlineForDate(''), null);
+    assert.deepEqual(move({ deadline: '2026-12-24T10:00:00Z' }, '2026-12-25'), { deadline: '2026-12-25T12:00:00+02:00' });
+    assert.deepEqual(move({ deadline: '2026-12-24T10:00:00Z' }, '2027-07-23'), { deadline: '2027-07-23T12:00:00+03:00' });
+    assert.deepEqual(move({ scheduledStartAt: '2026-12-24T07:30:00Z' }, '2026-12-25'), { deadline: '2026-12-25T09:30:00+02:00' });
+    assert.deepEqual(move({ date: '2026-12-24' }, '2026-12-25'), { dateOnly: '2026-12-25' }, 'a task without a time stays «на дату»');
+    assert.deepEqual(move(null, '2026-12-25'), { deadline: '2026-12-25T18:00:00+02:00' }, 'an unknown task falls back to the evening');
+    assert.deepEqual(move({ deadline: '2026-12-23T10:00:00Z' }, '2026-12-24'), { deadline: '2026-12-24T18:00:00+02:00' },
+        'an hour that has already passed today would be overdue at once');
+    assert.match(page, /TaskUiShared\.taskReschedulePayload\(/);
 });

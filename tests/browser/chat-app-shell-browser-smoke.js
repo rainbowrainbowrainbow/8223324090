@@ -262,8 +262,8 @@ async function checkCrmMode(browser, baseUrl, size) {
     await page.click('#chatAppTabs a[href="/profile?tab=myday"]');
     await assertTabs('myday', 'after the chat');
 
-    await page.locator('.profile-secondary-tabs [data-profile-tab="settings"]').click();
-    await assertTabs('settings', 'before leaving');
+    await page.locator('.profile-secondary-tabs [data-profile-tab="control"]').click();
+    await assertTabs('control', 'before leaving');
     await crm.click();
     await page.waitForFunction(() => !document.querySelector('.profile-secondary-tabs'), null, { polling: 50 });
     assert.equal(new URL(page.url()).searchParams.get('tab'), 'myday', `${label}: simplified mode returns to My Day`);

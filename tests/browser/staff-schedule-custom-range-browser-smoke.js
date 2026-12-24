@@ -5590,6 +5590,8 @@ async function runMyScheduleRowFlow(browser, base) {
             } else {
                 assert.deepEqual(openGroups, [department]);
             }
+            // Reduced motion reveals the page level by level, so innerText stays empty for a few frames.
+            await myRow.getByText(/Ви$/).waitFor();
             assert.match(await myRow.innerText(), /Ви/);
             const initialScrolls = mobile ? [] : ['instant'];
             if (!mobile) {

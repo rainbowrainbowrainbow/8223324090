@@ -1339,7 +1339,7 @@ function getTimelineLineHeaderWidth() {
     if (Number.isFinite(measured) && measured > 0) return measured;
 
     if (typeof window !== 'undefined') {
-        const cssValue = window.getComputedStyle(document.documentElement).getPropertyValue('--timeline-line-header-w');
+        const cssValue = window.getComputedStyle(document.body || document.documentElement).getPropertyValue('--timeline-line-header-w');
         const cssWidth = parseFloat(cssValue);
         if (Number.isFinite(cssWidth) && cssWidth > 0) return cssWidth;
     }
@@ -4414,6 +4414,7 @@ async function renderTimeline() {
         lineEl.innerHTML = `
             <div class="line-header line-header--title-only" style="border-left-color: ${escapeHtml(line.color)}" data-line-id="${escapeHtml(line.id)}" title="${escapeHtml(headerTitle)}">
                 <span class="line-name"${timelineLineNameHasLongWord(line.name) ? ' data-long-word="true"' : ''}>${escapeHtml(line.name)}</span>
+                <span class="timeline-board-line-count">${escapeHtml(formatTimelineBookingCount(lineBookings.length))}</span>
                 ${lineUnavailable ? `<span class="line-unavailable-warning" role="status">${escapeHtml(unavailableStatusText)}</span>` : ''}
             </div>
             <div class="line-grid" data-line-id="${escapeHtml(line.id)}">
@@ -5140,7 +5141,7 @@ function createBookingBlock(booking, startHour, anchor, line = null) {
     phoneSummary.className = 'timeline-phone-booking-summary';
     const phoneTime = `${renderBooking.time}–${minutesToTime(timeToMinutes(renderBooking.time) + effectiveDuration)}`;
     const phoneStatus = { confirmed: 'Підтверджено', preliminary: 'Попереднє', cancelled: 'Скасовано' }[renderBooking.status] || renderBooking.status || '';
-    phoneSummary.innerHTML = `<span class="timeline-phone-booking-title">${escapeHtml(normalizedBookingTitleText)}</span><span class="timeline-phone-booking-meta"><span>${escapeHtml(phoneTime)}</span><span class="timeline-phone-booking-status">${escapeHtml(phoneStatus)}</span></span>`;
+    phoneSummary.innerHTML = `<span class="timeline-phone-booking-title">${escapeHtml(normalizedBookingTitleText)}</span><span class="timeline-phone-booking-meta"><span>${escapeHtml(phoneTime)}</span>${bookingRoomName ? `<span class="timeline-board-booking-room">${escapeHtml(bookingRoomName)}</span>` : ''}<span class="timeline-phone-booking-status">${escapeHtml(phoneStatus)}</span></span>`;
     block.appendChild(phoneSummary);
 
     // v5.19: Linked bookings click → navigate to parent booking details
@@ -5351,7 +5352,7 @@ function alignTimelineToDayFocus(scroll, date = AppState.selectedDate) {
         const left = toContentX(rect);
         blocks.push({ left, right: left + rect.width });
     });
-    const headerWidth = parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue('--timeline-line-header-w')) || 0;
+    const headerWidth = parseFloat(window.getComputedStyle(document.body).getPropertyValue('--timeline-line-header-w')) || 0;
     const visibleWidth = Math.max(0, scroll.clientWidth - headerWidth);
     const nowLine = scroll.querySelector('.now-line-global');
     let focusX = null;
@@ -5625,6 +5626,16 @@ async function removeBookingBanquetLink(sourceId, targetId, relationType = 'banq
     return true;
 }
 window.removeBookingBanquetLink = removeBookingBanquetLink;
+
+function formatTimelineBookingCount(count) {
+    const safeCount = Math.max(0, Number(count) || 0);
+    if (!safeCount) return 'вільно';
+    const lastTwo = safeCount % 100;
+    const last = safeCount % 10;
+    if (lastTwo >= 11 && lastTwo <= 14) return `${safeCount} бронювань`;
+    if (last === 1) return `${safeCount} бронь`;
+    return `${safeCount} ${last >= 2 && last <= 4 ? 'броні' : 'бронювань'}`;
+}
 
 function formatAfishaEventCount(count) {
     const safeCount = Math.max(0, Number(count) || 0);

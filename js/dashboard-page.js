@@ -776,6 +776,8 @@ const DashboardPage = (() => {
     let _widgetLayoutSaving = false;
     let _settingsRecommendedPending = false;
     let _settingsOrderTouched = false;
+    let _expiredNearestEventKey = '';
+    const _kpiRetrying = new Set();
     let _dashboardContextFingerprint = '';
     let _widgetLayoutStatusTimer = null;
     let _lastAnnouncedOrientation = '';
@@ -997,31 +999,65 @@ const DashboardPage = (() => {
         return funnel.funnelInsights || funnel.meta?.funnelInsights || null;
     }
 
+    // A tile without a number says why: still loading, failed (retry) or no data in the answer.
+    function dashboardKpiState(source) {
+        if (_kpiRetrying.has(source)) return 'loading';
+        if (_widgetDataMeta[source]?.error || _widgetData[source]?.error) return 'error';
+        return _widgetData[source] ? 'empty' : 'loading';
+    }
+
+    function dashboardKpiMarkup(item) {
+        const value = item.value !== null ? String(item.value) : (item.state === 'loading' ? '…' : '—');
+        const stateText = { loading: 'завантаження', error: 'не вдалося завантажити, повторити', empty: 'немає даних' };
+        const label = `${item.label}: ${stateText[item.state] || value}`;
+        const attrs = `class="dashboard-kpi" data-kpi="${escapeHtml(item.key)}"${item.state ? ` data-state="${item.state}"` : ''}${item.tone ? ` data-tone="${escapeHtml(item.tone)}"` : ''} aria-label="${escapeHtml(label)}"`;
+        const text = item.state === 'error' ? `${item.label} · повторити` : item.label;
+        const body = `<strong>${escapeHtml(value)}</strong><span>${escapeHtml(text)}</span>`;
+        const retrying = item.state === 'loading' && _kpiRetrying.has(item.source);
+        if (item.state === 'error' || retrying) {
+            return `<li><button type="button" ${attrs}${retrying ? ' aria-busy="true"' : ''} onclick="DashboardPage.retryKpiSource('${escapeJsString(item.source)}')">${body}</button></li>`;
+        }
+        return `<li><a ${attrs} href="${escapeHtml(item.href)}">${body}</a></li>`;
+    }
+
+    async function retryKpiSource(type) {
+        if (_kpiRetrying.has(type) || !dashboardKpiItems().some(item => item.source === type)) return;
+        _kpiRetrying.add(type);
+        renderKpiStrip();
+        try {
+            if (isHeadlessDashboardWidget(type)) await loadHeadlessWidget(type, { force: true });
+            else await loadDayOrientationWidgetData(type, { force: true });
+        } finally {
+            _kpiRetrying.delete(type);
+            renderKpiStrip();
+        }
+    }
+
     function dashboardKpiItems() {
         const items = [];
         const businessContext = dashboardBusinessScopeKey().activeContext;
         const quick = isHeadlessDashboardWidget('quick_stats') ? { data: _widgetData.quick_stats, enabled: true } : { enabled: false };
         const focus = canUseWidget('my_focus') ? _widgetData.my_focus : undefined;
-        const add = (key, label, value, href, tone = '') => items.push({ key, label, value, href, tone });
+        const add = (source, key, label, value, href, tone = '') => items.push({ source, key, label, value, href, tone, state: value === null ? dashboardKpiState(source) : '' });
         const number = value => (Number.isFinite(Number(value)) && value !== null && value !== '' ? Number(value) : null);
         if (quick.enabled) {
             const stats = quick.data || {};
             const links = stats.links || {};
-            add('bookings', 'Події сьогодні', number(stats.bookingsToday), links.bookingsToday || '/');
+            add('quick_stats', 'bookings', 'Події сьогодні', number(stats.bookingsToday), links.bookingsToday || '/');
             const unconfirmed = number(stats.unconfirmedBookings);
-            add('unconfirmed', 'Непідтверджені', unconfirmed, links.unconfirmedBookings || '/', unconfirmed > 0 ? 'warning' : '');
+            add('quick_stats', 'unconfirmed', 'Непідтверджені', unconfirmed, links.unconfirmedBookings || '/', unconfirmed > 0 ? 'warning' : '');
         }
         if (canUseWidget('my_focus')) {
-            add('my_tasks', 'Мої задачі', number(focus?.actionableCount), '/profile#myday');
+            add('my_focus', 'my_tasks', 'Мої задачі', number(focus?.actionableCount), '/profile#myday');
             const overdue = number(focus?.overdueCount);
-            add('overdue', 'Прострочені', overdue, dashboardHrefWithParams('/tasks', { dashboardFilter: 'my-overdue', businessContext }), overdue > 0 ? 'danger' : '');
+            add('my_focus', 'overdue', 'Прострочені', overdue, dashboardHrefWithParams('/tasks', { dashboardFilter: 'my-overdue', businessContext }), overdue > 0 ? 'danger' : '');
         }
         if (canUseWidget('funnel')) {
             const insights = kpiFunnelInsights();
-            add('leads_waiting', 'Ліди чекають дії', number(insights?.waitingAction), insights?.href || '/sales-funnel');
+            add('funnel', 'leads_waiting', 'Ліди чекають дії', number(insights?.waitingAction), insights?.href || '/sales-funnel');
         } else if (quick.enabled) {
             const stats = quick.data || {};
-            add('cold_leads', 'Без контакту 48 год', number(stats.coldLeads), stats.links?.coldLeads || '/sales-funnel');
+            add('quick_stats', 'cold_leads', 'Без контакту 48 год', number(stats.coldLeads), stats.links?.coldLeads || '/sales-funnel');
         }
         return items;
     }
@@ -1031,11 +1067,10 @@ const DashboardPage = (() => {
         if (!strip) return;
         const items = dashboardKpiItems();
         strip.hidden = items.length === 0;
-        strip.innerHTML = items.map(item => {
-            const value = item.value === null ? '—' : String(item.value);
-            const label = `${item.label}: ${item.value === null ? 'немає даних' : value}`;
-            return `<li><a class="dashboard-kpi" href="${escapeHtml(item.href)}" data-kpi="${escapeHtml(item.key)}"${item.tone ? ` data-tone="${escapeHtml(item.tone)}"` : ''} aria-label="${escapeHtml(label)}"><strong>${escapeHtml(value)}</strong><span>${escapeHtml(item.label)}</span></a></li>`;
-        }).join('');
+        // The strip is redrawn on every refresh; keep the keyboard position.
+        const focusedKey = strip.contains(document.activeElement) ? document.activeElement.dataset?.kpi : '';
+        strip.innerHTML = items.map(dashboardKpiMarkup).join('');
+        if (focusedKey) strip.querySelector(`[data-kpi="${focusedKey}"]`)?.focus({ preventScroll: true });
     }
 
     // ── Page-level status (D-25) ──────────────────────────────────────────
@@ -1431,8 +1466,14 @@ const DashboardPage = (() => {
         }
     }
 
+    // Data older than the refresh interval is still the last good answer; only a failed refresh
+    // or a changed context makes it unusable.
+    function isDayOrientationDataUsable(type) {
+        return hasCurrentWidgetData(type, dashboardWidgetRequestContext(type).key) && !_widgetDataMeta[type]?.error;
+    }
+
     function isDayOrientationSourceReady(type) {
-        if (!canUseWidget(type) || !isWidgetDataFresh(type)) return false;
+        if (!canUseWidget(type) || !isDayOrientationDataUsable(type)) return false;
         const data = _widgetData[type];
         if (data?.meta?.partial || Object.values(data?.meta?.sourceStates || {}).some(state => !['ready', 'ok'].includes(state))) return false;
         if (type === 'nearest_event') return data.event === null || Boolean(data.event && data.preparation && Number.isFinite(data.preparation.totalCount));
@@ -1443,11 +1484,15 @@ const DashboardPage = (() => {
 
     function dayOrientationSourceIssueText() {
         const availableTypes = DAY_ORIENTATION_SOURCE_TYPES.filter(type => canUseWidget(type));
-        const issues = availableTypes
-            .filter(type => !isDayOrientationSourceReady(type))
-            .map(type => DAY_ORIENTATION_SOURCE_LABELS[type] || type);
-        if (!issues.length) return '';
-        return `Не вдалося оновити: ${issues.join(', ')}.`;
+        const notReady = availableTypes.filter(type => !isDayOrientationSourceReady(type));
+        const isWaiting = type => !_widgetDataMeta[type]?.error && !isDayOrientationDataUsable(type);
+        const labels = types => types.map(type => DAY_ORIENTATION_SOURCE_LABELS[type] || type).join(', ');
+        const failed = notReady.filter(type => !isWaiting(type));
+        const waiting = notReady.filter(isWaiting);
+        return [
+            failed.length ? `Не вдалося оновити: ${labels(failed)}.` : '',
+            waiting.length ? `Ще не завантажено: ${labels(waiting)}.` : ''
+        ].filter(Boolean).join(' ');
     }
 
     function isBookingConfirmationActionable(status, label) {
@@ -1489,7 +1534,7 @@ const DashboardPage = (() => {
         if (nearest) candidates.push(nearest);
         const funnel = _widgetData.funnel || {};
         const followUps = Array.isArray(funnel.meta?.followUps) ? funnel.meta.followUps : [];
-        if (canUseWidget('funnel') && isWidgetDataFresh('funnel') && funnel.meta?.sourceStates?.followUps === 'ready') {
+        if (canUseWidget('funnel') && isDayOrientationDataUsable('funnel') && funnel.meta?.sourceStates?.followUps === 'ready') {
             followUps.filter(item => item.dueAt && new Date(item.dueAt).getTime() <= Date.now()).forEach(item => {
                 candidates.push({ priority: 2, tone: 'sales', source: 'Домовленість із клієнтом',
                     title: item.title || 'Настав час зв’язатися з клієнтом',
@@ -1670,7 +1715,12 @@ const DashboardPage = (() => {
         } else {
             const event = _widgetData.nearest_event?.event;
             const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
-            if (event && (event.date !== nextKey || normalizeDashboardEventTime(event.time || event.startTime) < time)) {
+            const eventTime = normalizeDashboardEventTime(event?.time || event?.startTime);
+            const started = event && (event.date < nextKey || (event.date === nextKey && eventTime < time));
+            const eventKey = started ? JSON.stringify([event.id, event.date, eventTime]) : '';
+            // One extra request per started event: the server may keep returning it while it runs.
+            if (started && eventKey !== _expiredNearestEventKey) {
+                _expiredNearestEventKey = eventKey;
                 invalidateWidgetData('nearest_event');
             }
         }
@@ -1985,6 +2035,7 @@ const DashboardPage = (() => {
         const role = getEffectiveDashboardRole();
         const recommended = getRecommendedDashboardWidgets(role);
         _settingsRecommendedPending = true;
+        _settingsOrderTouched = false;
         const recommendedSet = new Set(recommended);
         const items = Array.from(list.querySelectorAll('.settings-widget-item'));
         const byKey = new Map(items.map(item => [item.dataset.widget, item]));
@@ -2001,6 +2052,8 @@ const DashboardPage = (() => {
             item.dataset.widgetState = active ? 'active' : 'inactive';
             const checkbox = item.querySelector('input[type="checkbox"]');
             if (checkbox) checkbox.checked = active;
+            const size = item.querySelector('[data-settings-size]');
+            if (size && active) size.value = WidgetRegistry.defaultSize(item.dataset.widget);
             const meta = item.querySelector('.settings-widget-meta');
             if (meta) {
                 const access = item.dataset.widgetAccess || '';
@@ -2145,14 +2198,16 @@ const DashboardPage = (() => {
     }
 
     function settingsLayoutPatch(list, widgets) {
-        if (_settingsRecommendedPending) return recommendedLayoutMetadata(widgets);
-        const widgetSizes = { ...safeObject(_config?.layout?.widgetSizes, {}) };
+        const recommended = _settingsRecommendedPending ? recommendedLayoutMetadata(widgets) : null;
+        // The size selects always win, so a change made after «Рекомендований вигляд» is saved too.
+        const widgetSizes = { ...(recommended?.widgetSizes || safeObject(_config?.layout?.widgetSizes, {})) };
         list.querySelectorAll('[data-settings-size]').forEach(select => {
             const key = select.closest('.settings-widget-item')?.dataset.widget;
             if (key && ['standard', 'wide', 'full'].includes(select.value)) widgetSizes[key] = select.value;
         });
         const patch = { widgetSizes };
-        const mobileOrder = Array.isArray(_config?.layout?.mobileOrder) ? _config.layout.mobileOrder : null;
+        const mobileOrder = recommended?.mobileOrder
+            || (Array.isArray(_config?.layout?.mobileOrder) ? _config.layout.mobileOrder : null);
         // A deliberate reorder in the panel applies to phones too; a plain toggle keeps the phone order.
         if (_settingsOrderTouched || !mobileOrder) patch.mobileOrder = [...widgets];
         else patch.mobileOrder = [...mobileOrder.filter(key => widgets.includes(key)), ...widgets.filter(key => !mobileOrder.includes(key))];
@@ -2197,13 +2252,10 @@ const DashboardPage = (() => {
         setWidgetLayoutStatus('Віджети збережено');
     }
 
-    let dashboardTaskOpenSeq = 0;
     let dashboardTaskContextGeneration = 0;
 
     function invalidateDashboardTaskDetails() {
-        dashboardTaskOpenSeq++;
         dashboardTaskContextGeneration++;
-        document.getElementById('dashTaskModal')?.remove();
     }
 
     function dashboardTaskFetch(path, options = {}) {
@@ -2214,86 +2266,6 @@ const DashboardPage = (() => {
     function dashboardTaskContext() {
         if (typeof ensureApiAuthSessionGeneration === 'function') ensureApiAuthSessionGeneration();
         return JSON.stringify([dashboardContextFingerprint(), dashboardTaskContextGeneration]);
-    }
-
-    async function openTask(taskId) {
-        const id = Number(taskId);
-        if (!Number.isSafeInteger(id) || id <= 0) return;
-        const seq = ++dashboardTaskOpenSeq;
-        const context = dashboardTaskContext();
-        const isCurrent = () => seq === dashboardTaskOpenSeq && context === dashboardTaskContext();
-        try {
-            const resp = await dashboardTaskFetch(`/api/tasks/${id}`);
-            if (!isCurrent()) return;
-            if (!resp) return;
-            if (!resp.ok) throw new Error('HTTP ' + resp.status);
-            const task = await resp.json();
-            if (!isCurrent()) return;
-            if (!task || !task.id) throw new Error('Task not found');
-
-            showTaskModal(task);
-        } catch (err) {
-            if (!isCurrent()) return;
-            console.error('Open task error:', err);
-            window.location.href = dashboardScopedApiUrl(dashboardHrefWithParams('/tasks', { open: id }));
-        }
-    }
-
-    function showTaskModal(t) {
-        // Remove previous if open
-        const prev = document.getElementById('dashTaskModal');
-        if (prev) prev.remove();
-
-        const priorityLabels = { critical: 'Критичний', high: 'Високий', medium: 'Середній', low: 'Низький' };
-        const statusLabels = { todo: 'До виконання', in_progress: 'В роботі', done: 'Виконано', cancelled: 'Скасовано' };
-        const catLabels = { event: '🎉 Івент', purchase: '🛒 Закупівлі', admin: '📎 Адмін', trampoline: '🤸 Батути', personal: '👤 Особисті', improvement: '⚡ Покращення' };
-
-        const priorityCls = t.priority === 'high' || t.priority === 'critical' ? 'high' : t.priority === 'low' ? 'low' : 'medium';
-
-        let deadlineHtml = '';
-        if (t.deadline) {
-            const dl = new Date(t.deadline);
-            const now = new Date();
-            const isOverdue = dl < now;
-            const dlStr = dl.toLocaleDateString('uk-UA', { timeZone: 'Europe/Kyiv', day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-            deadlineHtml = `<div class="task-modal-row"><span class="task-modal-label">Дедлайн:</span> <span class="${isOverdue ? 'text-danger' : ''}">${dlStr}${isOverdue ? ' (протерміновано!)' : ''}</span></div>`;
-        }
-
-        const modal = document.createElement('div');
-        modal.id = 'dashTaskModal';
-        modal.className = 'modal';
-        modal.setAttribute('role', 'dialog');
-        modal.innerHTML = `
-            <div class="modal-content">
-                <span class="modal-close" onclick="document.getElementById('dashTaskModal')?.remove()">&times;</span>
-                <div class="task-modal-header">
-                    <span class="task-modal-priority ${priorityCls}"></span>
-                    <h3>${escapeHtml(t.title)}</h3>
-                </div>
-                <div class="task-modal-body">
-                    <div class="task-modal-row"><span class="task-modal-label">Статус:</span> ${statusLabels[t.status] || t.status}</div>
-                    <div class="task-modal-row"><span class="task-modal-label">Пріоритет:</span> ${priorityLabels[t.priority] || t.priority}</div>
-                    <div class="task-modal-row"><span class="task-modal-label">Категорія:</span> ${catLabels[t.category] || t.category || '—'}</div>
-                    ${t.assigned_to ? `<div class="task-modal-row"><span class="task-modal-label">Відповідальний:</span> ${escapeHtml(t.assigned_to)}</div>` : ''}
-                    ${t.owner ? `<div class="task-modal-row"><span class="task-modal-label">Власник:</span> ${escapeHtml(t.owner)}</div>` : ''}
-                    ${deadlineHtml}
-                    ${t.date ? `<div class="task-modal-row"><span class="task-modal-label">Дата:</span> ${new Date(t.date).toLocaleDateString('uk-UA')}</div>` : ''}
-                    ${t.description ? `<div class="task-modal-description"><span class="task-modal-label">Опис:</span><p>${escapeHtml(t.description)}</p></div>` : ''}
-                    ${t.notes ? `<div class="task-modal-description"><span class="task-modal-label">Нотатки:</span><p>${escapeHtml(t.notes)}</p></div>` : ''}
-                </div>
-                <div class="task-modal-footer">
-                    <a href="/tasks" class="dashboard-btn primary">Відкрити на сторінці задач</a>
-                    <button class="dashboard-btn" onclick="document.getElementById('dashTaskModal')?.remove()">Закрити</button>
-                </div>
-            </div>
-        `;
-
-        document.body.appendChild(modal);
-
-        // Close on overlay click
-        modal.addEventListener('click', (e) => {
-            if (e.target === modal) modal.remove();
-        });
     }
 
     function setFocusTaskCompletionBusy(taskId, busy) {
@@ -2701,13 +2673,13 @@ const DashboardPage = (() => {
         snoozeDashboardTask,
         refreshDayOrientation,
         refreshWidget,
+        retryKpiSource,
         refreshTaskRelatedWidgets,
         setTeamOnlineHistory,
         setDashboardRolePreview,
         toggleRolePreviewMenu,
         handleRolePreviewMenuClick,
         retryConfigLoad,
-        openTask,
         retryDashboard: loadConfig,
         openWidgetManager,
         openSettings,

@@ -3,7 +3,8 @@
     const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
     const path = location.pathname.replace(/\.html$/, '');
     const query = new URLSearchParams(location.search);
-    const chat = window.CrmChatApp?.active;
+    let chat = window.CrmChatApp?.active;
+    const ownScript = document.currentScript?.src;
     const phone = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
         || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     // The older "Event Genix" icon on a phone opens the chats, like "Genix Чат". iPhone keeps the
@@ -206,7 +207,7 @@
     function starts(items) {
         const choices = new Map();
         if (canAccessPage('/chat')) choices.set('chat', ['Чати', '/chat?source=chat-app&view=inbox']);
-        if (canAccessPage('/profile')) choices.set('myday', ['Мої задачі', '/profile?tab=myday&source=chat-app']);
+        if (canAccessPage('/profile')) choices.set('myday', ['Мій день', '/profile?tab=myday&source=chat-app']);
         for (const item of items) {
             if (item.key === '/' || item.key === '/dashboard') choices.set(item.key, [item.label, item.href]);
         }
@@ -216,7 +217,9 @@
     }
 
     function returnToChat() {
-        if (!standalone || chat || !canAccessPage('/chat')) return;
+        if (!standalone || !canAccessPage('/chat')) return;
+        // The app keeps its own pages; any other page needs the mobile CRM access.
+        if (chat && window.CrmChatApp.hasPage()) return;
         // Keep deep links when the OS launched a notification in a full CRM window.
         if (path === '/chat' || (path === '/profile' && query.get('tab') === 'myday')) {
             const url = new URL(location.href);
@@ -353,7 +356,8 @@
         document.querySelector('.header-content').after(panel);
         // The bar is rebuilt after every access check; the counter must not wait for the next poll.
         if (typeof _syncAlertBadge === 'function') _syncAlertBadge();
-        if (!initialized) {
+        // Outside chat, profile and tasks the page has already started its menu.
+        if (!initialized && document.getElementById('sidebarNav')?.dataset.sidebarStateOwner !== 'aurora') {
             Sidebar.init('#sidebarLinks');
             Sidebar.markShellReady();
             initialized = true;
@@ -415,16 +419,42 @@
             }
         }
     }
-    window.addEventListener('permissions:lifecycle', refresh);
-    window.addEventListener('sidebar:user-ready', () => {
-        if (signedInWithoutLifecycle() && !current) refresh();
-    });
-    window.addEventListener('pageshow', event => {
-        if (!event.persisted) return;
-        if (toChats && canAccessPage('/chat')) returnToChat();
+
+    /** The chat app keeps its tabs on every page: here they arrive with the menu, not in <head>. */
+    function loadChatApp() {
+        const marked = storage => {
+            try { return window[storage].getItem('crm:chat-app') === '1'; } catch { return false; }
+        };
+        if (!standalone || toChats || window.CrmChatApp || !ownScript) return false;
+        if (!marked('sessionStorage') && !(navigator.standalone && marked('localStorage'))) return false;
+        const version = new URL(ownScript).search;
+        const sheet = document.createElement('link');
+        sheet.rel = 'stylesheet';
+        sheet.href = '/css/pwa-hints.css' + version;
+        const script = document.createElement('script');
+        script.src = '/js/chat-app-mode.js' + version;
+        script.onload = () => {
+            chat = window.CrmChatApp?.active;
+            start();
+        };
+        script.onerror = start;
+        document.head.append(sheet, script);
+        return true;
+    }
+
+    function start() {
+        window.addEventListener('permissions:lifecycle', refresh);
+        window.addEventListener('sidebar:user-ready', () => {
+            if (signedInWithoutLifecycle() && !current) refresh();
+        });
+        window.addEventListener('pageshow', event => {
+            if (!event.persisted) return;
+            if (toChats && canAccessPage('/chat')) returnToChat();
+            else refresh();
+        });
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', refresh);
         else refresh();
-    });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', refresh);
-    else refresh();
+    }
+    if (!loadChatApp()) start();
 })();

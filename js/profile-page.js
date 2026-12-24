@@ -438,8 +438,8 @@ function isChatAppWindow() {
 // Results and salary exist only for a user with exactly one active employee
 // record; the server sends staffProfile only in that case.
 function profileVisibleOwnTab(tab) {
-    // The simplified app has only My Day; the other sections stay in CRM mode.
-    if (isChatAppWindow()) return 'myday';
+    // The simplified app has My Day, the salary and the settings; the other sections stay in CRM mode.
+    if (isChatAppWindow() && !['myday', 'salary', 'settings'].includes(tab)) return 'myday';
     return profileData && Object.hasOwn(PROFILE_EMPLOYEE_TABS, tab) && !profileData.staffProfile?.id ? 'myday' : tab;
 }
 
@@ -1052,7 +1052,7 @@ async function initProfilePage() {
     // «Усі налаштування звуків» (/profile#sound-settings) has no tab of its own in the address.
     const requestedTab = params.get('tab') || (window.location.hash === '#sound-settings' ? 'settings' : null);
     const normalizedRequestedTab = normalizeProfileTab(requestedTab);
-    if (isOwnProfile) activeTab = isChatAppWindow() ? 'myday' : normalizedRequestedTab;
+    if (isOwnProfile) activeTab = isChatAppWindow() ? profileVisibleOwnTab(normalizedRequestedTab) : normalizedRequestedTab;
     syncProfileTabToUrl(activeTab, { replace: true });
     applyProfileControlViewFromUrl();
     applyProfilePeriodFromUrl();
@@ -1144,7 +1144,7 @@ async function syncProfileChatAppMode() {
         profileChatAppRequestedUrl = '';
         // The simplified app has no other people's profiles.
         if (!isOwnProfile) { window.location.replace('/profile?tab=myday'); return; }
-        if (activeTab !== 'myday' && !await switchTab('myday')) return;
+        if (profileVisibleOwnTab(activeTab) !== activeTab && !await switchTab('myday')) return;
         renderProfileAroundTab();
         return;
     }
@@ -1272,6 +1272,13 @@ function renderProfileSecondaryTabs() {
 // ==========================================
 function renderProfile() {
     const mainContent = document.getElementById('main-content');
+    if (isChatAppWindow()) window.CrmChatApp.syncTabs?.();
+    if (profileData && isOwnProfile && activeTab !== 'myday' && isChatAppWindow()) {
+        // The salary and the settings open from the app's own tabs, without the profile card around them.
+        mainContent.innerHTML = `<div class="profile-page profile-work-mode"><div id="tabContent">${renderTabContent()}</div></div>`;
+        attachProfileListeners();
+        return;
+    }
     if (!profileData || isChatAppWindow()) {
         const user = typeof AppState !== 'undefined' ? AppState.currentUser : null;
         if (isOwnProfile && activeTab === 'myday' && currentUserId && user?.id === currentUserId

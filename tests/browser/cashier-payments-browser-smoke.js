@@ -1651,6 +1651,10 @@ async function run() {
         await page.evaluate(() => window.CashierPaymentsPage.loadPilotRegisterState({ silent: true }));
         assert.equal(await page.isDisabled('#phase1CloseShiftBtn'), true, 'payment drain gate blocks Phase-1 shift close');
         assert.match(await page.textContent('#phase1ShiftCloseNotice'), /адміністратор не вимкне приймання нових оплат/, 'payment drain gate explains the required administrator action');
+        state.shift.fromPreviousDay = true;
+        await page.evaluate(() => window.CashierPaymentsPage.loadPilotRegisterState({ silent: true }));
+        assert.match(await page.textContent('#phase1ShiftCloseNotice'), /після 00:30/, 'just after midnight the notice says when yesterday\'s shift can be closed');
+        delete state.shift.fromPreviousDay;
         state.phase1CloseReasonCode = null;
         await page.evaluate(() => window.CashierPaymentsPage.loadPilotRegisterState({ silent: true }));
         await page.waitForSelector('#phase1CloseShiftBtn:not([disabled])');

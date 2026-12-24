@@ -91,6 +91,7 @@ test('closed-shift guard applies the any-evidence predicate to active and queued
 
 // Which day a shift belongs to (services/payments/shiftDay.js)
 const {
+    hasShiftStoppedTakingSales,
     isShiftCloseReminderDue,
     isShiftFromPreviousDay,
     saleMayFinishInPreviousDayShift
@@ -129,6 +130,29 @@ test('only a sale started minutes before midnight may finish in the previous shi
     assert.equal(saleMayFinishInPreviousDayShift(opened, '2026-12-23T22:05:00Z', now), false);
     assert.equal(saleMayFinishInPreviousDayShift(opened, '2026-12-23T21:30:00Z', now), false);
     assert.equal(saleMayFinishInPreviousDayShift(opened, null, now), false);
+});
+
+test('a shift counts as stopped only when no sale can finish in it any more', () => {
+    const opened = shift('2026-12-23T08:00:00Z');
+    assert.equal(hasShiftStoppedTakingSales(opened, new Date('2026-12-23T21:59:59Z')), false);
+    assert.equal(hasShiftStoppedTakingSales(opened, new Date('2026-12-23T22:29:59Z')), false, 'a late sale may still finish');
+    assert.equal(hasShiftStoppedTakingSales(opened, new Date('2026-12-23T22:30:00Z')), true);
+    assert.equal(hasShiftStoppedTakingSales({ ...opened, status: 'closing' }, new Date('2026-12-24T08:00:00Z')), true);
+
+    const lastSale = '2026-12-23T21:59:59.999Z';
+    for (const now of ['2026-12-23T22:29:59.999Z', '2026-12-23T22:30:00Z'].map(value => new Date(value))) {
+        assert.notEqual(
+            hasShiftStoppedTakingSales(opened, now),
+            saleMayFinishInPreviousDayShift(opened, lastSale, now),
+            'closing opens exactly when the last sale can no longer finish'
+        );
+    }
+
+    const now = new Date('2026-12-24T08:00:00Z');
+    assert.equal(hasShiftStoppedTakingSales(shift('2026-12-24T07:00:00Z'), now), false, 'today needs the acceptance switch');
+    for (const broken of [null, { status: 'open' }, { status: 'open', opened_at: 'broken' }, { ...opened, status: 'closed' }]) {
+        assert.equal(hasShiftStoppedTakingSales(broken, now), false);
+    }
 });
 
 test('the close reminder shows only in the evening of the shift day', () => {

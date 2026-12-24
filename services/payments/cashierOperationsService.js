@@ -31,7 +31,12 @@ const {
 const { createProviderFromConfig, safeCheckboxArtifactUrl } = require('../checkbox/provider');
 const { countFiscalShiftCloseBlockers } = require('./shiftCloseBlockers');
 const { loadStoppedShiftClose, requeueStoppedShiftClose } = require('./shiftCloseRetry');
-const { isShiftCloseReminderDue, isShiftFromPreviousDay, saleMayFinishInPreviousDayShift } = require('./shiftDay');
+const {
+    hasShiftStoppedTakingSales,
+    isShiftCloseReminderDue,
+    isShiftFromPreviousDay,
+    saleMayFinishInPreviousDayShift
+} = require('./shiftDay');
 const { ShiftCashError, cashMinor, projectCashCount, recordedOpeningCashMinor } = require('./shiftCash');
 const { buildFiscalConfigurationSnapshot } = require('./paymentReadinessService');
 const { resolveFiscalSaleRoute } = require('./fiscalSaleRouteService');
@@ -592,14 +597,17 @@ function applyPhase1CloseReadiness(phase1Close = {}, readiness = {}) {
             ? String(phase1Close.status).trim().toUpperCase()
             : null
     };
-    if (state.retryAvailable && readiness.paymentAcceptanceEnabled === true && phase1Close.testDrainActive !== true) {
+    const requiresPaymentDrain = readiness.paymentAcceptanceEnabled === true
+        && phase1Close.testDrainActive !== true
+        && phase1Close.salesStopped !== true;
+    if (state.retryAvailable && requiresPaymentDrain) {
         return { ...state, retryAvailable: false, reasonCode: 'phase1_close_requires_payment_drain' };
     }
     if (!state.visible || !state.allowed) return state;
     if (readiness.checkboxIntegrationEnabled !== true) {
         return { ...state, allowed: false, reasonCode: 'global_integration_disabled' };
     }
-    if (readiness.paymentAcceptanceEnabled === true && phase1Close.testDrainActive !== true) {
+    if (requiresPaymentDrain) {
         return { ...state, allowed: false, reasonCode: 'phase1_close_requires_payment_drain' };
     }
     if (readiness.providerReady !== true) {
@@ -1429,6 +1437,7 @@ async function loadPilotRegisterState({
             user, shift, routeOptionId, profileId: row.fiscal_profile_id, registerId: row.fiscal_register_id
         });
         phase1Close.testDrainActive = sharedTestDay.visible && sharedTestDay.localDrainBlocked;
+        phase1Close.salesStopped = hasShiftStoppedTakingSales(shift);
         return {
             sharedTestDay,
             checkboxIntegrationEnabled,

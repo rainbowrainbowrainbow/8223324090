@@ -1676,6 +1676,7 @@ test('cashier thin UI exposes Phase-1 shift close without loading Cashier PRO co
     assert.match(js, /phase1CloseSafetyRefreshInFlight/);
     assert.match(js, /await loadUnresolvedOrders\(\{ silent: true \}\);[\s\S]*await loadPilotRegisterState\(\{ silent: true \}\);/);
     assert.match(js, /phase1_close_requires_payment_drain:[\s\S]*адміністратор не вимкне приймання нових оплат/);
+    assert.match(js, /'phase1_close_requires_payment_drain'\s*&& state\.registerState\?\.shift\?\.fromPreviousDay === true\) \{\s*return 'Вчорашню зміну можна буде закрити після 00:30/);
     assert.doesNotMatch(js, /window\.confirm\(/);
     assert.match(js, /getOperationIdempotencyKey\('phase1-close', shiftId\)/);
     assert.match(js, /\/api\/payments\/shifts\/\$\{encodeURIComponent\(shiftId\)\}\/phase1-close/);

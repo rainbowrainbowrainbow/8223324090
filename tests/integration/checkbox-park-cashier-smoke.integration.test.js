@@ -3369,6 +3369,48 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
             'acceptance-enabled close must not create a close operation or outbox job'
         );
 
+        // Yesterday's shift takes no more sales, so it passes the acceptance gate and reaches the drawer count.
+        // Provider context is immutable by trigger, so the test-only rewrite bypasses it on the disposable database.
+        const shiftOpenedAt = (await pool.query(
+            'SELECT opened_at, provider_opened_at FROM fiscal_shifts WHERE id = $1',
+            [openShift.id]
+        )).rows[0];
+        const rewriteShiftOpening = async (openedAt, providerOpenedAt) => {
+            const client = await pool.connect();
+            try {
+                await client.query('BEGIN');
+                await client.query('SET LOCAL session_replication_role = replica');
+                await client.query(
+                    'UPDATE fiscal_shifts SET opened_at = $2, provider_opened_at = $3 WHERE id = $1',
+                    [openShift.id, openedAt, providerOpenedAt]
+                );
+                await client.query('COMMIT');
+            } finally {
+                await client.query('ROLLBACK').catch(() => {});
+                client.release();
+            }
+        };
+        const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+        await rewriteShiftOpening(twoDaysAgo, twoDaysAgo);
+        try {
+            await assert.rejects(
+                requestPhase1ShiftClose({
+                    dbPool: pool,
+                    user: cashier,
+                    shiftId: openShift.id,
+                    idempotencyKey: `phase1-close-previous-day-${process.pid}`,
+                    body: { cashActualMinor: '99999999' },
+                    env: { ...process.env, CHECKBOX_ACCEPT_PAYMENTS_ENABLED: 'true' },
+                    fetchImpl: createOfficialHostMockFetch(mock)
+                }),
+                error => error?.code === 'cash_count_reason_required'
+            );
+        } finally {
+            await rewriteShiftOpening(shiftOpenedAt.opened_at, shiftOpenedAt.provider_opened_at);
+        }
+        assert.equal(mock.state.calls.length, callsBeforeAcceptanceGate, 'a wrong drawer count sends nothing to the provider');
+        assert.deepEqual(await closeMutationCounts(), mutationsBeforeAcceptanceGate);
+
         const raceOrder = await createOrder({
             user: cashier,
             key: 'phase1-close-confirm-race',

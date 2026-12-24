@@ -42,6 +42,19 @@ function saleMayFinishInPreviousDayShift(shift, orderCreatedAt, now = new Date()
         && now.getTime() - new Date(orderCreatedAt).getTime() <= MIDNIGHT_SALE_GRACE_MS);
 }
 
+/**
+ * A shift from a previous day takes no new sales once the midnight grace is over,
+ * so it may be closed while payment acceptance stays on. Until then a sale started
+ * before midnight can still finish in it. A close already in progress counts too:
+ * its retry must not depend on the acceptance switch.
+ */
+function hasShiftStoppedTakingSales(shift, now = new Date()) {
+    if (!['open', 'closing'].includes(String(shift?.status || '').trim().toLowerCase())) return false;
+    const openedDay = shiftOpenedDay(shift);
+    const graceStart = kyivMoment(new Date(now.getTime() - MIDNIGHT_SALE_GRACE_MS));
+    return Boolean(openedDay && graceStart && openedDay < graceStart.day);
+}
+
 function isShiftCloseReminderDue(shift, now = new Date()) {
     return isOpenShift(shift)
         && !isShiftFromPreviousDay(shift, now)
@@ -49,6 +62,7 @@ function isShiftCloseReminderDue(shift, now = new Date()) {
 }
 
 module.exports = {
+    hasShiftStoppedTakingSales,
     isShiftCloseReminderDue,
     isShiftFromPreviousDay,
     saleMayFinishInPreviousDayShift

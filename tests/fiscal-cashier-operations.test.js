@@ -59,6 +59,12 @@ test('Phase-1 close is visible only to the exact owner and stays eligible when p
     shiftId: 9,
     status: 'OPENED'
   });
+  const yesterday = { ...local, salesStopped: true };
+  const accepting = { checkboxIntegrationEnabled: true, paymentAcceptanceEnabled: true, providerReady: true, readinessCode: 'ready', shiftState: 'open' };
+  assert.deepEqual(applyPhase1CloseReadiness(yesterday, accepting), ready, 'a shift that takes no more sales closes with acceptance on');
+  assert.equal(applyPhase1CloseReadiness(yesterday, { ...accepting, checkboxIntegrationEnabled: false }).reasonCode, 'global_integration_disabled');
+  assert.equal(applyPhase1CloseReadiness(yesterday, { ...accepting, providerReady: false, readinessCode: 'readiness_stale' }).reasonCode, 'readiness_stale');
+  assert.equal(applyPhase1CloseReadiness({ ...yesterday, allowed: false, reasonCode: 'unresolved_operations' }, accepting).allowed, false);
   const otherUser = resolvePhase1CloseAvailability({
     user: { ...user, id: 3 },
     binding: { capability_scope: ['payments.view', 'fiscal.shift.close'] },
@@ -97,6 +103,8 @@ test('a stopped shift close offers a retry instead of an endless closing state',
   const undrained = applyPhase1CloseReadiness(stopped, { paymentAcceptanceEnabled: true });
   assert.equal(undrained.retryAvailable, false);
   assert.equal(undrained.reasonCode, 'phase1_close_requires_payment_drain');
+
+  assert.equal(applyPhase1CloseReadiness({ ...stopped, salesStopped: true }, { paymentAcceptanceEnabled: true }).retryAvailable, true);
 
   const stranger = resolvePhase1CloseAvailability({ ...base, user: { ...base.user, id: 3 }, stoppedClose: { errorCode: null } });
   assert.equal(stranger.retryAvailable, false);

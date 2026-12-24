@@ -31,7 +31,7 @@ const {
 const { requestPaymentOutboxWakeup } = require('./paymentOutboxWakeup');
 const { countFiscalShiftCloseBlockers } = require('./shiftCloseBlockers');
 const { requeueStoppedShiftClose } = require('./shiftCloseRetry');
-const { isShiftFromPreviousDay } = require('./shiftDay');
+const { hasShiftStoppedTakingSales, isShiftFromPreviousDay } = require('./shiftDay');
 const {
     CLOSED_SHIFT_PRE_SUBMIT_ERROR_CODE,
     guardPaidPreSubmitSalesForClosedShift
@@ -3547,6 +3547,7 @@ function phase1CloseBlockedError(blockerCount) {
 
 async function assertPhase1ClosePaymentDrain(env = process.env, client, shift, user, routeOptionId) {
     if (isCheckboxPaymentAcceptanceEnabled(env)) {
+        if (hasShiftStoppedTakingSales(shift)) return;
         const drain = await loadActiveTestDrain(client, shift.fiscal_profile_id, shift.fiscal_register_id);
         if (drain && String(drain.fiscal_shift_id) === String(shift.id)) {
             const scope = await require('./sharedTestDayService').authorizeScope(client, { user, shiftId: shift.id, routeOptionId });

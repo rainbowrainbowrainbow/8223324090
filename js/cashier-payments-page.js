@@ -5400,6 +5400,10 @@
             return statusMessages[context.status] || `Закриття недоступне: статус зміни — ${formatStatus(context.status)}.`;
         }
         if (context.allowed !== true) {
+            if (context.reasonCode === 'phase1_close_requires_payment_drain'
+                && state.registerState?.shift?.fromPreviousDay === true) {
+                return 'Вчорашню зміну можна буде закрити після 00:30: до того ще завершуються продажі, початі до опівночі.';
+            }
             const reasonMessages = {
                 unresolved_orders: 'Закриття заблоковане, доки є незавершені чеки.',
                 unresolved_operations: 'Закриття заблоковане, доки є незавершені чеки.',

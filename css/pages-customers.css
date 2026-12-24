@@ -2178,6 +2178,28 @@ body.dark-mode .customer-child-dietary-tag {
     color: #99F6E4;
 }
 
+/* Allergy tags: a chosen one must stand out in both themes. */
+.customer-child-dietary-toggle[aria-pressed="true"],
+[data-theme="dark"] .customer-child-dietary-toggle[aria-pressed="true"],
+body.dark-mode .customer-child-dietary-toggle[aria-pressed="true"] {
+    border-color: #0F766E;
+    background: #0F766E;
+    color: #FFFFFF;
+}
+
+@media (max-width: 768px) {
+    .customer-child-dietary-toggles {
+        gap: 8px;
+    }
+
+    .customer-child-dietary-toggle {
+        min-width: 44px;
+        min-height: 44px;
+        padding: 4px 12px;
+        font-size: 13px;
+    }
+}
+
 .children-review-panel {
     display: flex;
     flex-direction: column;

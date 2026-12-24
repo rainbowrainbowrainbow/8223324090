@@ -2151,6 +2151,10 @@ body.dark-mode .lead-stage-dot--lost, body.dark-mode .lead-stage-edge--lost { --
         align-items: center;
         min-height: 44px;
         margin-bottom: 8px;
+        padding: 0 14px;
+        border-radius: var(--radius-sm);
+        font: 800 14px/1 var(--font-main);
+        cursor: pointer;
     }
 
     #tableView:not(.is-selecting) .leads-bulk-bar {
@@ -2223,6 +2227,13 @@ body.dark-mode .lead-stage-dot--lost, body.dark-mode .lead-stage-edge--lost { --
         width: 24px;
         height: 24px;
         margin: 10px;
+        position: relative;
+    }
+
+    #tableView.is-selecting .leads-table .lead-col-select input::after {
+        content: "";
+        position: absolute;
+        inset: -10px;
     }
 
     .leads-table tbody tr[data-lead-id] > td.lead-col-client { display: block; grid-area: client; min-width: 0; }
@@ -2258,8 +2269,14 @@ body.dark-mode .lead-stage-dot--lost, body.dark-mode .lead-stage-edge--lost { --
     }
 
     .leads-table td.lead-actions > :not(.btn-type, .btn-restore, .lead-archived-chip, .lead-row-more) { display: none; }
-    .leads-table td.lead-actions .btn-more { min-width: 44px; min-height: 44px; }
-    .leads-table td.lead-actions .lead-row-more-list { left: 0; right: auto; }
+    #tableView .leads-table td.lead-actions .btn-more { min-width: 44px; min-height: 44px; }
+    /* The menu opens from the left edge of the card, so it cannot leave the screen. */
+    #tableView .leads-table-wrap { overflow: visible; }
+    #tableView .leads-table td.lead-actions { position: relative; }
+    #tableView .lead-row-more { position: static; }
+    #tableView .leads-table td.lead-actions .lead-row-more-list { left: 0; right: auto; }
+    #tableView .leads-table tr:last-child td.lead-actions .lead-row-more-list { top: auto; bottom: calc(100% + 4px); }
+    #tableView .leads-table td.lead-actions .lead-row-more-item { min-height: 44px; }
     .leads-table td.lead-actions > button { min-height: 44px; min-width: 76px; margin: 0; }
 
     .leads-table tbody tr[data-lead-id] > td.lead-col-event::before {

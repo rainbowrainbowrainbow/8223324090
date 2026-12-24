@@ -45,6 +45,8 @@ test('a search covers every queue and stage of the table, and the filter line sa
     assert.equal(params.get('lead_type'), null);
     assert.equal(h.run('shouldScopeQueueToOpenStages(false)'), false);
     assert.ok(JSON.stringify(plain(h.run('getLeadFilterSummary()'))).includes('у всіх чергах'));
+    // The empty result names the whole search, not one queue.
+    assert.match(h.run('leadEmptyHtml()'), /у жодній черзі нічого немає/);
 });
 
 test('the archive keeps the stage and date filters (П7-22)', t => {

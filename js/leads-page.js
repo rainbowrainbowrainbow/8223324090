@@ -1899,13 +1899,16 @@ function leadEmptyHtml() {
     const filters = getLeadFilterSummary();
     const queue = currentLeadReturnLater ? LEAD_RETURN_LATER_META : leadQueueMeta();
     const hasExtraFilters = filters.some(filter => !String(filter.label || '').startsWith('Черга'));
+    const filteredTitle = leadSearchText() && !currentLeadReturnLater
+        ? 'За цим пошуком у жодній черзі нічого немає'
+        : `У черзі “${queue.label}” немає лідів за цими фільтрами`;
     const maysternyaMode = isMaysternyaLeadContext();
     const customerFallback = renderLeadCustomerSearchFallback();
     if (window.Explainability) {
         const emptyState = Explainability.renderEmptyState({
             icon: '🔎',
             title: hasExtraFilters
-                ? `У черзі “${queue.label}” немає лідів за цими фільтрами`
+                ? filteredTitle
                 : queue.emptyTitle,
             message: hasExtraFilters
                 ? `Змініть етап, дату, «Мої» або пошук.`
@@ -1918,7 +1921,7 @@ function leadEmptyHtml() {
             : emptyState;
     }
     const text = hasExtraFilters
-        ? `У черзі “${queue.label}” немає лідів за цими фільтрами`
+        ? filteredTitle
         : queue.emptyTitle;
     return customerFallback ? `${escapeHtml(text)}${customerFallback}` : text;
 }

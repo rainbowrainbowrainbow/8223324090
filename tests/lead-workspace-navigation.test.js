@@ -349,7 +349,7 @@ test('Details preserves lead data without overriding explicit guest counts or in
     assert.equal(value('Дорослі'), '12');
     assert.equal(value('Телефон'), lead.phone);
     assert.equal(value('Відповідальний'), lead.assignedName);
-    assert.equal(value('Програма'), lead.programName);
+    assert.equal(value('Бажана програма'), lead.programName);
     assert.equal(value('Нотатки ліда'), lead.notes);
     assert.match(panel.querySelector('details').textContent, /10000000000908/);
     assert.doesNotMatch(h.document.querySelector('.workspace-hero').textContent, /@10000000000908/);
@@ -695,4 +695,128 @@ test('saving preserves the loaded table pages, search and list scroll position',
     assert.equal(h.app.rows().length, 175);
     assert.equal(scroll.scrollTop, 320);
     assert.equal(h.field('leadsSearch').value, 'Keep this filter');
+});
+
+// EG-L06: the wished programme and the estimate are editable until the booking is confirmed.
+const L06_PRODUCTS = [
+    { id: 'quest-pirates', name: 'Квест «Пірати»', label: 'Пірати' },
+    { id: 'show-science', name: 'Наукове шоу', label: 'Наука' }
+];
+
+function l06Harness(t, record) {
+    const h = editorHarness(t, new Map([[record.lead.id, record]]));
+    h.setRequestHandler(request => {
+        if (request.url.startsWith('/api/products')) return { ok: true, json: async () => L06_PRODUCTS };
+        if (request.method === 'PATCH') return { ok: true, json: async () => ({ success: true, lead: { id: record.lead.id } }) };
+        return response(record);
+    });
+    h.fact = label => [...h.document.querySelectorAll('#leadWorkspacePanel-details dt')]
+        .find(node => node.textContent === label)?.nextElementSibling.textContent;
+    return h;
+}
+
+test('EG-L06 the wished programme and the estimated budget are edited in the lead card before a confirmed booking', async t => {
+    const record = editableWorkspace(961, { programId: 'old-programme', programName: 'Стара програма', potentialValue: 6500 });
+    record.bookings = [
+        { id: 'BK-PRE', isLeadBooking: true, status: 'preliminary', date: '2099-05-12', time: '12:00', programName: 'Попередня', price: 7000 },
+        { id: 'BK-OTHER', isLeadBooking: false, status: 'confirmed', date: '2099-06-01', time: '12:00', programName: 'Інше свято', price: 9000 }
+    ];
+    const h = l06Harness(t, record);
+    await h.app.edit(961);
+    await h.flush();
+    assert.equal(h.field('leadProgram').value, 'old-programme', 'a programme missing from the active list is kept');
+    assert.equal(h.field('leadProgram').selectedOptions[0].textContent, 'Стара програма');
+    assert.equal(h.field('leadBudget').value, '6500');
+    assert.equal(h.field('leadProgram').disabled, false);
+    assert.equal(h.field('leadBudget').disabled, false);
+    h.change('leadProgram', 'quest-pirates');
+    h.change('leadBudget', '8000');
+    await h.app.save();
+    const body = JSON.parse(h.mutations().at(-1).body);
+    assert.equal(body.program_id, 'quest-pirates');
+    assert.equal(body.potential_value, 8000);
+    assert.equal('client_name' in body, false, 'untouched fields are not sent');
+});
+
+test('EG-L06 untouched programme and budget are never sent, a cleared one becomes empty, a wrong budget is refused', async t => {
+    const record = editableWorkspace(962, { programId: 'show-science', programName: 'Наука', potentialValue: 6500 });
+    const h = l06Harness(t, record);
+    await h.app.edit(962);
+    await h.flush();
+    h.change('leadName', 'Fixture renamed');
+    await h.app.save();
+    let body = JSON.parse(h.mutations().at(-1).body);
+    assert.equal('program_id' in body, false);
+    assert.equal('potential_value' in body, false);
+
+    await h.app.edit(962);
+    await h.flush();
+    const sent = h.mutations().length;
+    h.change('leadBudget', '-5');
+    await h.app.save();
+    assert.equal(h.mutations().length, sent, 'a negative budget is not sent');
+    assert.equal(h.field('leadBudget').getAttribute('aria-invalid'), 'true');
+    h.change('leadBudget', '');
+    h.change('leadProgram', '');
+    await h.app.save();
+    body = JSON.parse(h.mutations().at(-1).body);
+    assert.equal(body.program_id, null);
+    assert.equal(body.potential_value, null);
+});
+
+test('EG-L06 after a confirmed booking the card shows its real programme and price and keeps the estimate apart', async t => {
+    const record = editableWorkspace(963, { programId: 'show-science', programName: 'Наука', potentialValue: 6500 });
+    record.bookings = [{ id: 'BK-OWN', isLeadBooking: true, status: 'confirmed', date: '2099-05-12', time: '12:00', programName: 'Квест «Пірати»', price: 12000 }];
+    const h = l06Harness(t, record);
+    await h.app.openLeadWorkspace(963, { tab: 'details' });
+    await h.flush();
+    const digits = value => String(value).replace(/\D/g, '');
+    assert.equal(h.fact('Бажана програма'), 'Наука');
+    assert.equal(digits(h.fact('Бюджет (орієнтовний)')), '6500');
+    assert.match(h.fact('Програма за бронюванням'), /Квест «Пірати»/);
+    assert.equal(digits(h.fact('Ціна бронювання')), '12000');
+    const link = h.document.querySelector('#leadWorkspaceDataView a[data-lead-booking-source]');
+    assert.ok(link, 'there is a way to the booking');
+    assert.match(link.getAttribute('href'), /2099-05-12/);
+
+    await h.app.edit(963);
+    await h.flush();
+    assert.equal(h.field('leadProgram').disabled, true);
+    assert.equal(h.field('leadBudget').disabled, true);
+    assert.match(h.field('leadWishHint').textContent, /бронюванн/i);
+    h.change('leadName', 'Fixture renamed');
+    await h.app.save();
+    const body = JSON.parse(h.mutations().at(-1).body);
+    assert.equal('program_id' in body || 'potential_value' in body, false);
+});
+
+test('EG-L06 without the revenue right the budget is neither shown nor sent, the programme stays editable', async t => {
+    const record = editableWorkspace(964, { programId: null, programName: null });
+    const h = l06Harness(t, record);
+    h.window.canAccess = permission => permission !== 'view_revenue';
+    await h.app.edit(964);
+    await h.flush();
+    assert.equal(h.field('leadBudgetGroup').hidden, true);
+    h.change('leadProgram', 'show-science');
+    await h.app.save();
+    const body = JSON.parse(h.mutations().at(-1).body);
+    assert.equal(body.program_id, 'show-science');
+    assert.equal('potential_value' in body, false);
+});
+
+test('EG-L06 a failed programme list keeps the saved programme and the rest of the form usable', async t => {
+    const record = editableWorkspace(965, { programId: 'show-science', programName: 'Наука', potentialValue: 100 });
+    const h = l06Harness(t, record);
+    h.setRequestHandler(request => {
+        if (request.url.startsWith('/api/products')) return { ok: false, json: async () => ({ error: 'x' }) };
+        if (request.method === 'PATCH') return { ok: true, json: async () => ({ success: true, lead: { id: 965 } }) };
+        return response(record);
+    });
+    await h.app.edit(965);
+    await h.flush();
+    assert.equal(h.field('leadProgram').value, 'show-science');
+    assert.match(h.field('leadWishHint').textContent, /список програм/i);
+    h.change('leadName', 'Fixture renamed');
+    await h.app.save();
+    assert.equal('program_id' in JSON.parse(h.mutations().at(-1).body), false);
 });

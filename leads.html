@@ -1006,6 +1006,21 @@
                                 <input type="date" id="leadEventDate" aria-controls="leadEventDetails">
                             </div>
                         </div>
+                        <div id="leadWishGroup" hidden>
+                            <div class="form-row">
+                                <div class="form-group" id="leadProgramGroup">
+                                    <label for="leadProgram">Бажана програма</label>
+                                    <select id="leadProgram" aria-describedby="leadWishHint">
+                                        <option value="">— не обрано —</option>
+                                    </select>
+                                </div>
+                                <div class="form-group" id="leadBudgetGroup">
+                                    <label for="leadBudget">Орієнтовний бюджет, ₴</label>
+                                    <input type="number" id="leadBudget" min="0" step="1" inputmode="numeric" placeholder="Не вказано" aria-describedby="leadWishHint">
+                                </div>
+                            </div>
+                            <p class="lead-contact-hint" id="leadWishHint" aria-live="polite"></p>
+                        </div>
                         <div class="lead-event-details" id="leadEventDetails" hidden>
                             <div class="lead-event-details-head">
                                 <span id="leadEventDetailsTitle">Деталі бажаної дати</span>

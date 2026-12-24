@@ -33,7 +33,7 @@ test('lead revenue fields are shaped and explicit writes require view_revenue', 
     // the workspace shows the budget only with view_revenue.
     assert.doesNotMatch(page, /celebrants: ccCelebrants,\s*budget_approx:/);
     assert.doesNotMatch(html, /id="ccBudgetGroup"/);
-    assert.match(page, /\.\.\.\(canViewLeadRevenue\(\) \? \[\['Бюджет'/);
+    assert.match(page, /\.\.\.\(canViewLeadRevenue\(\) \? \[\['Бюджет/);
 });
 
 test('lead revenue projection removes only generated legacy budget lines', () => {

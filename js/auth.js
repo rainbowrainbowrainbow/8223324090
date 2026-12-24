@@ -1269,8 +1269,19 @@ function findHeaderSettingsAction() {
     return null;
 }
 
+// A page without its own settings opens the organization settings, or the profile for everyone else.
+function openFallbackSettings({ opener } = {}) {
+    if (canOpenOrganizationSettings()) {
+        void openOrganizationSettings({ opener });
+    } else if (normalizeHeaderSettingsPath() === '/profile') {
+        showHeaderSettingsFeedback('Ви вже у своєму профілі: ваші налаштування на цій сторінці.');
+    } else {
+        window.location.href = '/profile';
+    }
+}
+
 function resolveHeaderSettingsAction() {
-    return findHeaderSettingsAction() || (() => showHeaderSettingsFeedback());
+    return findHeaderSettingsAction() || openFallbackSettings;
 }
 
 // Settings, theme and sign-out live in the column's profile menu; only pages without the column keep them here.
@@ -1282,7 +1293,7 @@ function handleHeaderSettingsClick(event) {
     event.preventDefault();
     if (event.currentTarget?.id !== 'headerSettingsBtn') return;
     const action = resolveHeaderSettingsAction();
-    action();
+    action({ opener: event.currentTarget });
 }
 
 function createHeaderSettingsButton() {
@@ -1369,7 +1380,7 @@ function initSharedHeaderActions() {
 
 window.HeaderSettingsActions = {
     register: registerHeaderSettingsAction,
-    open: () => resolveHeaderSettingsAction()(),
+    open: options => resolveHeaderSettingsAction()(options),
     available: () => Boolean(findHeaderSettingsAction()),
     feedback: showHeaderSettingsFeedback,
     refresh: initSharedHeaderActions

@@ -350,3 +350,147 @@ test('the admin role may open the Sound links; roles without the page still may 
     assert.deepEqual(soundLinks('manager'), soundLinks('admin'));
     for (const role of ['hr', 'marketer', 'animator']) assert.deepEqual(soundLinks(role), [], role);
 });
+
+const pause = (ms = 20) => new Promise(resolve => setTimeout(resolve, ms));
+
+test('phone Back closes the open menu first and keeps the page', async t => {
+    const { window, document } = renderSidebar(t, 'creator', { withShell: true, mobile: true, url: 'https://sidebar.test/customers' });
+    window.eval('Sidebar.initToggle();');
+    const seen = [];
+    window.addEventListener('popstate', event => seen.push(event.state));
+    const sidebar = document.getElementById('sidebarNav');
+    const before = window.history.length;
+    document.getElementById('sidebarToggle').click();
+    await pause();
+    assert.equal(sidebar.classList.contains('open'), true);
+    assert.equal(window.history.state?.sidebarLayer, 1, 'the open menu owns one step of history');
+    window.history.back();
+    await pause(60);
+    assert.equal(sidebar.classList.contains('open'), false);
+    assert.equal(window.location.pathname, '/customers');
+    assert.equal(window.history.state?.sidebarLayer, undefined);
+    assert.deepEqual(seen, [], 'pages do not see a step that only closed the menu');
+
+    document.getElementById('sidebarToggle').click();
+    await pause();
+    document.getElementById('sidebarToggle').click();
+    await pause(60);
+    assert.equal(window.history.state?.sidebarLayer, undefined, 'closing by hand takes the step away again');
+    assert.equal(window.history.length, before + 1, 'repeated opening does not pile up steps');
+});
+
+test('Back is left alone on the desktop', async t => {
+    const { window, document } = renderSidebar(t, 'creator', { withShell: true, url: 'https://sidebar.test/customers' });
+    window.eval('Sidebar.initToggle();');
+    const before = window.history.length;
+    document.getElementById('sidebarToggle').click();
+    await pause();
+    assert.equal(window.history.length, before);
+});
+
+test('the active row follows the address inside one page', async t => {
+    const { window, document } = renderSidebar(t, 'creator', { withShell: true, url: 'https://sidebar.test/sound#library' });
+    window.eval('Sidebar.init("#sidebarLinks");');
+    await pause();
+    const current = () => [...document.querySelectorAll('#sidebarLinks a.sbn-row[aria-current="page"]')].map(row => row.getAttribute('href'));
+    assert.deepEqual(current(), ['/sound#library']);
+    window.location.hash = '#projects';
+    await pause(40);
+    assert.deepEqual(current(), ['/sound#projects']);
+    const active = [...document.querySelectorAll('#sidebarLinks a.sbn-row.is-active')].map(row => row.getAttribute('href'));
+    assert.deepEqual(active, ['/sound#projects'], 'the colour and the spoken state agree');
+});
+
+test('the menu comes back to its place on the next page and lets the person move it', t => {
+    const { window, document } = renderSidebar(t, 'creator', { withShell: true, url: 'https://sidebar.test/customers' });
+    const sidebar = document.getElementById('sidebarNav');
+    let height = 900;
+    Object.defineProperties(sidebar, { clientHeight: { value: 600 }, scrollHeight: { get: () => height } });
+    const key = SIDEBAR.match(/MENU_SCROLL_KEY = '([^']+)'/)[1];
+    window.sessionStorage.setItem(key, '240');
+    window.eval('Sidebar.init("#sidebarLinks");');
+    height = 1200;
+    window.eval('Sidebar.render("#sidebarLinks", { refreshOperational: false });');
+    assert.equal(sidebar.scrollTop, 240);
+    sidebar.dispatchEvent(new window.Event('wheel'));
+    sidebar.scrollTop = 80;
+    height = 1500;
+    window.eval('Sidebar.render("#sidebarLinks", { refreshOperational: false });');
+    assert.equal(sidebar.scrollTop, 80, 'a later redraw does not take the menu away from the person');
+    window.dispatchEvent(new window.Event('pagehide'));
+    assert.equal(window.sessionStorage.getItem(key), '80');
+});
+
+test('the remembered menu belongs to one person and never widens access', t => {
+    const KEY = SIDEBAR.match(/LAST_MENU_KEY = '([^']+)'/)[1];
+    const creator = renderSidebar(t, 'creator', { withShell: true });
+    creator.document.body.classList.add('shell-ready');
+    creator.window.eval("Sidebar.render('#sidebarLinks', { refreshOperational: false });");
+    const saved = creator.window.localStorage.getItem(KEY);
+    assert.ok(saved, 'a confirmed menu is remembered');
+    assert.ok(Object.values(JSON.parse(saved).pages).flat().length > 10);
+
+    const animator = renderSidebar(t, 'animator', { withShell: true });
+    const own = animator.all;
+    animator.window.localStorage.setItem(KEY, saved);
+    animator.window.eval("Sidebar.render('#sidebarLinks', { refreshOperational: false });");
+    const shown = [...animator.document.querySelectorAll('#sidebarLinks a.sbn-row')].map(row => row.getAttribute('href')).sort();
+    assert.deepEqual(shown, own, 'the list of another person is ignored');
+});
+
+test('the dot on a closed group is silent for a screen reader without urgent work', t => {
+    const { document } = renderSidebar(t, 'creator', { withShell: true });
+    const signals = [...document.querySelectorAll('.sbn-group-signal')];
+    assert.ok(signals.length > 0);
+    for (const signal of signals) {
+        assert.equal(signal.getAttribute('aria-hidden'), 'true');
+        assert.ok(signal.textContent.trim() || signal.getAttribute('aria-label'), 'the dot has words for a screen reader');
+    }
+});
+
+test('while a page opens, the frame of the page is shown only to a signed-in person', t => {
+    const open = signedIn => {
+        const { window, document } = renderSidebar(t, 'creator', { withShell: true, url: 'https://sidebar.test/customers' });
+        const app = document.createElement('div');
+        app.id = 'mainApp';
+        document.body.append(app);
+        if (signedIn) window.localStorage.setItem('pzp_token', 'test');
+        window.eval('Sidebar.init("#sidebarLinks");');
+        return document;
+    };
+    const known = open(true);
+    assert.equal(known.body.classList.contains('shell-preview'), true);
+    assert.equal(known.getElementById('crmShellSkeleton').getAttribute('aria-hidden'), 'true');
+    const guest = open(false);
+    assert.equal(guest.body.classList.contains('shell-preview'), false);
+    assert.equal(guest.getElementById('crmShellSkeleton'), null);
+});
+
+test('the first frame of a page leaves the sign-in page alone', () => {
+    const css = fs.readFileSync(path.join(__dirname, '../css/layout.css'), 'utf8');
+    const rules = (css.match(/body\[data-page-group\]:not\([^)]*\)/g) || []).filter(rule => rule.includes('.shell-baseline'));
+    assert.ok(rules.length > 0);
+    for (const rule of rules) assert.match(rule, /\.auth-screen/, rule);
+    for (const rule of rules) assert.match(rule, /\.timeline-dashboard-page/, rule);
+});
+
+test('Omni opens and leaves the channels by the address alone', () => {
+    const omni = fs.readFileSync(path.join(__dirname, '../omni.html'), 'utf8');
+    const start = omni.indexOf('        function isChannelsAddress()');
+    const end = omni.indexOf('\n        }\n', omni.indexOf('function followOmniAddress()')) + 11;
+    assert.ok(start >= 0 && end > start);
+    const context = vm.createContext({ window: { location: { hash: '' } }, omniMode: 'inbox', calls: [] });
+    vm.runInContext(`function setOmniMode(mode) { omniMode = mode; calls.push(mode); }\n${omni.slice(start, end)}`, context);
+    const follow = hash => { context.window.location.hash = hash; vm.runInContext('followOmniAddress()', context); return context.omniMode; };
+    assert.equal(follow('#channels'), 'channels');
+    assert.equal(follow('#Accounts'), 'channels', 'the old address still works');
+    assert.equal(follow(''), 'inbox');
+    vm.runInContext("omniMode = 'analytics'", context);
+    assert.equal(follow('#other'), 'analytics', 'another tab is not thrown back to the inbox');
+    assert.match(omni, /addEventListener\('hashchange', followOmniAddress\)/);
+});
+
+test('long ids in Guardian Ops wrap instead of being cut', () => {
+    const page = fs.readFileSync(path.join(__dirname, '../guardian-ops.html'), 'utf8');
+    assert.match(page, /\.ops-row \{\s*overflow-wrap: anywhere;/);
+});

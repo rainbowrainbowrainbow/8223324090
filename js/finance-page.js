@@ -85,6 +85,13 @@ const PAYMENT_LABELS = {
     mixed: 'Змішаний'
 };
 
+// «Проведено» is the value of bookings that already took place; «Отримано» is money that really came in.
+function plannedMoneyNote(money) {
+    return Number(money?.planned) > 0
+        ? `Ще заплановано ${formatMoney(money.planned)} (${Number(money.plannedCount) || 0})`
+        : 'Ціна бронювань, що вже відбулися';
+}
+
 const DEPT_LABELS = {
     animators: 'Аніматори',
     admin: 'Адміністрація',
@@ -561,8 +568,12 @@ function renderStats(data) {
     const t = data.totals;
     el.innerHTML = `
         <div class="fin-stat-card fin-stat-income">
-            <div class="fin-stat-value">${formatMoney(t.income)}</div>
-            <div class="fin-stat-label">Доходи (${t.incomeCount})</div>
+            <div class="fin-stat-value">${formatMoney(t.held ?? t.income)}</div>
+            <div class="fin-stat-label">Проведено (${t.incomeCount})</div>
+        </div>
+        <div class="fin-stat-card fin-stat-bookings">
+            <div class="fin-stat-value">${formatMoney(t.received || 0)}</div>
+            <div class="fin-stat-label">Отримано (${t.receivedCount || 0})</div>
         </div>
         <div class="fin-stat-card fin-stat-expense">
             <div class="fin-stat-value">${formatMoney(t.expense)}</div>
@@ -570,11 +581,7 @@ function renderStats(data) {
         </div>
         <div class="fin-stat-card fin-stat-profit">
             <div class="fin-stat-value">${formatMoney(t.profit)}</div>
-            <div class="fin-stat-label">Прибуток</div>
-        </div>
-        <div class="fin-stat-card fin-stat-bookings">
-            <div class="fin-stat-value">${formatMoney(data.bookingRevenue?.revenue || 0)}</div>
-            <div class="fin-stat-label">Бронювання (${data.bookingRevenue?.count || 0})</div>
+            <div class="fin-stat-label">Проведено мінус витрати</div>
         </div>
     `;
 }
@@ -591,16 +598,18 @@ function renderDailyChart(daily) {
         return;
     }
 
-    const maxVal = Math.max(...daily.map(d => Math.max(d.income, d.expense)), 1);
+    const maxVal = Math.max(...daily.map(d => Math.max(d.income, d.expense, d.received || 0)), 1);
 
     el.innerHTML = daily.map(d => {
         const incH = Math.max((d.income / maxVal) * 140, 2);
+        const recH = Math.max(((d.received || 0) / maxVal) * 140, 2);
         const expH = Math.max((d.expense / maxVal) * 140, 2);
         const dayLabel = d.date.substring(8); // DD
         return `
             <div class="fin-bar-group">
                 <div class="fin-bar-pair">
-                    <div class="fin-bar income" style="height:${incH}px" title="Дохід: ${formatMoney(d.income)}"></div>
+                    <div class="fin-bar income" style="height:${incH}px" title="Проведено: ${formatMoney(d.income)}"></div>
+                    <div class="fin-bar received" style="height:${recH}px" title="Отримано: ${formatMoney(d.received || 0)}"></div>
                     <div class="fin-bar expense" style="height:${expH}px" title="Витрати: ${formatMoney(d.expense)}"></div>
                 </div>
                 <div class="fin-bar-label">${dayLabel}</div>
@@ -657,7 +666,8 @@ function financeMetricParts() {
     const expense = Number(finance.expense ?? totals.expense ?? 0);
     const profit = Number(finance.profit ?? totals.profit ?? (income - expense));
     const margin = income > 0 ? Math.round((profit / income) * 100) : 0;
-    return { bookings, finance, customers, hr, income, expense, profit, margin };
+    const received = Number(finance.received ?? totals.received ?? 0);
+    return { bookings, finance, customers, hr, income, received, expense, profit, margin };
 }
 
 function renderExecutiveCards() {
@@ -667,29 +677,28 @@ function renderExecutiveCards() {
         showFinancePanelError(el, retryUnifiedSources);
         return;
     }
-    const { bookings, income, expense, profit, margin } = financeMetricParts();
-    const bookingRevenue = Number(bookings.revenue ?? FinState.dashboard?.bookingRevenue?.revenue ?? 0);
-    const bookingCount = Number(bookings.total ?? FinState.dashboard?.bookingRevenue?.count ?? 0);
+    const { finance, income, received, expense, profit, margin } = financeMetricParts();
+    const otherIncome = Number(finance.otherIncome) || 0;
     el.innerHTML = `
         <article class="fa-exec-card green">
-            <div class="fa-exec-label">Доходи</div>
+            <div class="fa-exec-label">Проведено</div>
             <div class="fa-exec-value">${formatMoney(income)}</div>
-            <div class="fa-exec-meta">Фінансові операції за період</div>
+            <div class="fa-exec-meta">${plannedMoneyNote(finance)}${otherIncome > 0 ? ` · з них інші доходи ${formatMoney(otherIncome)}` : ''}</div>
+        </article>
+        <article class="fa-exec-card blue">
+            <div class="fa-exec-label">Отримано</div>
+            <div class="fa-exec-value">${formatMoney(received)}</div>
+            <div class="fa-exec-meta">Оплати, підтверджені завдатки й каса</div>
         </article>
         <article class="fa-exec-card red">
             <div class="fa-exec-label">Витрати</div>
             <div class="fa-exec-value">${formatMoney(expense)}</div>
             <div class="fa-exec-meta">Фінансові операції за період</div>
         </article>
-        <article class="fa-exec-card ${profit < 0 ? 'red' : 'blue'}">
-            <div class="fa-exec-label">Різниця доходів і витрат</div>
+        <article class="fa-exec-card ${profit < 0 ? 'red' : 'purple'}">
+            <div class="fa-exec-label">Проведено мінус витрати</div>
             <div class="fa-exec-value">${formatMoney(profit)}</div>
             <div class="fa-exec-meta">Маржа ${margin}% за цими даними</div>
-        </article>
-        <article class="fa-exec-card purple">
-            <div class="fa-exec-label">Виручка бронювань</div>
-            <div class="fa-exec-value">${formatMoney(bookingRevenue)}</div>
-            <div class="fa-exec-meta">${bookingCount} бронювань · окрема основа обліку</div>
         </article>
     `;
 }
@@ -705,7 +714,7 @@ function renderActionRail() {
     const needsAttention = profit < 0 || margin < 15;
     el.innerHTML = `<div class="fa-attention ${needsAttention ? 'is-warning' : ''}">
         <div><strong>${needsAttention ? 'Потребує уваги' : 'Показники за період'}</strong>
-        <span>${profit < 0 ? 'Витрати перевищують доходи.' : margin < 15 ? 'Маржа нижча за 15%.' : 'Перегляньте рух коштів і аналітику за потреби.'}</span></div>
+        <span>${profit < 0 ? 'Витрати більші за проведене.' : margin < 15 ? 'Маржа нижча за 15%.' : 'Перегляньте рух коштів і аналітику за потреби.'}</span></div>
         <button type="button" class="btn-page-secondary" data-fa-action="${needsAttention ? 'transactions' : 'insights'}">${needsAttention ? 'Перевірити транзакції' : 'Відкрити аналітику'}</button>
     </div>`;
 }
@@ -719,7 +728,8 @@ function renderOverviewWorkspace() {
                 <h3 class="an-chart-title">Фінансові потоки по днях <span>· інші розрізи у «Результати й аналітика»</span></h3>
                 <div id="dailyFinanceChart" class="an-bar-chart"></div>
                 <div class="an-legend">
-                    <span class="an-legend-item"><span class="an-legend-dot an-legend-dot--success"></span>Дохід</span>
+                    <span class="an-legend-item"><span class="an-legend-dot an-legend-dot--success"></span>Проведено</span>
+                    <span class="an-legend-item"><span class="an-legend-dot an-legend-dot--info"></span>Отримано</span>
                     <span class="an-legend-item"><span class="an-legend-dot an-legend-dot--danger"></span>Витрата</span>
                 </div>
             </section>
@@ -4090,7 +4100,11 @@ async function loadAdvancedDashboard() {
         let html = `<div class="fin-stats">
             <div class="fin-stat-card fin-stat-income">
                 <div class="fin-stat-value">${formatMoney(m.monthIncome)}</div>
-                <div class="fin-stat-label">Дохід (цей місяць)</div>
+                <div class="fin-stat-label">Проведено (цей місяць)</div>
+            </div>
+            <div class="fin-stat-card fin-stat-bookings">
+                <div class="fin-stat-value">${formatMoney(m.monthReceived || 0)}</div>
+                <div class="fin-stat-label">Отримано (цей місяць)</div>
             </div>
             <div class="fin-stat-card fin-stat-expense">
                 <div class="fin-stat-value">${formatMoney(m.monthExpense)}</div>
@@ -4098,7 +4112,7 @@ async function loadAdvancedDashboard() {
             </div>
             <div class="fin-stat-card fin-stat-profit">
                 <div class="fin-stat-value">${formatMoney(m.monthProfit)}</div>
-                <div class="fin-stat-label">Прибуток (маржа ${m.margin}%)</div>
+                <div class="fin-stat-label">Проведено мінус витрати (маржа ${m.margin}%)</div>
             </div>
             <div class="fin-stat-card fin-stat-bookings">
                 <div class="fin-stat-value">${formatMoney(m.avgBookingPrice)}</div>
@@ -4117,13 +4131,13 @@ async function loadAdvancedDashboard() {
         // Revenue trend chart
         if (data.revenueTrend && data.revenueTrend.length > 0) {
             const maxTrend = Math.max(...data.revenueTrend.map(r => Math.max(r.income, r.expense)), 1);
-            html += `<div class="fin-chart"><h4>Тренд доходів/витрат (6 місяців)</h4>
+            html += `<div class="fin-chart"><h4>Проведено й витрати (6 місяців)</h4>
                 <div class="fin-bar-chart">${data.revenueTrend.map(r => {
                     const incH = Math.max((r.income / maxTrend) * 140, 2);
                     const expH = Math.max((r.expense / maxTrend) * 140, 2);
                     return `<div class="fin-bar-group">
                         <div class="fin-bar-pair">
-                            <div class="fin-bar income" style="height:${incH}px" title="Дохід: ${formatMoney(r.income)}"></div>
+                            <div class="fin-bar income" style="height:${incH}px" title="Проведено: ${formatMoney(r.income)}"></div>
                             <div class="fin-bar expense" style="height:${expH}px" title="Витрати: ${formatMoney(r.expense)}"></div>
                         </div>
                         <div class="fin-bar-label">${formatMonthShort(r.month)}</div>
@@ -4134,14 +4148,14 @@ async function loadAdvancedDashboard() {
         // Cash flow
         if (data.cashFlow && data.cashFlow.length > 0) {
             const maxFlow = Math.max(...data.cashFlow.map(r => Math.max(r.inflow, r.outflow)), 1);
-            html += `<div class="fin-chart"><h4>Рух коштів (8 тижнів)</h4>
+            html += `<div class="fin-chart"><h4>Отримано й витрачено (8 тижнів, з понеділка)</h4>
                 <div class="fin-bar-chart">${data.cashFlow.map(r => {
                     const inH = Math.max((r.inflow / maxFlow) * 140, 2);
                     const outH = Math.max((r.outflow / maxFlow) * 140, 2);
                     const weekLabel = r.week ? new Date(r.week).toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit' }) : '';
                     return `<div class="fin-bar-group">
                         <div class="fin-bar-pair">
-                            <div class="fin-bar income" style="height:${inH}px" title="Надходження: ${formatMoney(r.inflow)}"></div>
+                            <div class="fin-bar received" style="height:${inH}px" title="Отримано: ${formatMoney(r.inflow)}"></div>
                             <div class="fin-bar expense" style="height:${outH}px" title="Відтік: ${formatMoney(r.outflow)}"></div>
                         </div>
                         <div class="fin-bar-label">${weekLabel}</div>
@@ -4170,8 +4184,8 @@ async function loadAdvancedDashboard() {
         if (data.paymentDistribution && data.paymentDistribution.length > 0) {
             const maxPay = Math.max(...data.paymentDistribution.map(p => p.total), 1);
             html += data.paymentDistribution.map(p => `<div class="fin-cat-row">
-                <span class="fin-cat-name">${PAYMENT_LABELS[p.payment_method] || p.payment_method}</span>
-                <div class="fin-cat-bar"><div class="fin-cat-bar-fill" style="width:${Math.round(p.total / maxPay * 100)}%;background:#6366F1"></div></div>
+                <span class="fin-cat-name">${escapeHtml(PAYMENT_LABELS[p.payment_method] || p.payment_method || 'Спосіб не вказано')}</span>
+                <div class="fin-cat-bar"><div class="fin-cat-bar-fill" style="width:${Math.max(0, Math.round(p.total / maxPay * 100))}%;background:#6366F1"></div></div>
                 <span class="fin-cat-amount" style="color:#6366F1">${formatMoney(p.total)} (${p.count})</span>
             </div>`).join('');
         } else {

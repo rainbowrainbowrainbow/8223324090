@@ -213,7 +213,7 @@ body.dark-mode .push-check .pwa-hint__btn:not(.pwa-hint__btn--primary) {
     white-space: nowrap;
 }
 
-/* Genix Чат home-screen app (js/chat-app-mode.js): one bar with two sections, no CRM menu. */
+/* Genix Чат home-screen app (js/chat-app-mode.js): the tabs of the role, no CRM menu. */
 html.chat-app:not(.chat-with-menu) body {
     --eg-claude-sidebar-w: 0px;
     --eg-sidebar-collapsed-w: 0px;
@@ -243,8 +243,7 @@ html.chat-app .crm-dashboard-shortcut,
 html.chat-app:not(.chat-with-menu) .chat-profile-avatar-edit,
 html.chat-app:not(.chat-with-menu) .chat-profile-action-btn[data-tasks-user],
 html.chat-app:not(.chat-with-menu) .profile-task-kpi-link,
-html.chat-app:not(.chat-with-menu) .cabinet-postponement-history-link,
-html.chat-app:not(.chat-with-menu) .park-schedule-progress-actions a[href="/staff"] {
+html.chat-app:not(.chat-with-menu) .cabinet-postponement-history-link {
     display: none !important;
 }
 
@@ -265,24 +264,116 @@ html.chat-app:not(.chat-with-menu) .park-schedule-progress-actions a[href="/staf
     }
 }
 
+/* The tab bar of the CRM belongs to its menu; the app has its own tabs at the top. */
+html.chat-app:not(.chat-with-menu) .crm-tabbar.crm-tabbar { display: none; }
+html.chat-app:not(.chat-with-menu) body.has-crm-tabbar {
+    --crm-tabbar-h: 0px;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
 .chat-app-nav {
     display: flex;
     flex: 1 1 auto;
-    gap: 4px;
+    align-items: center;
+    gap: 8px;
     min-width: 0;
 }
 
-.chat-app-nav a {
+.chat-app-profile {
     display: inline-flex;
+    flex: 0 1 auto;
     align-items: center;
+    gap: 8px;
+    min-width: 44px;
     min-height: 44px;
-    padding: 0 12px;
     border-radius: 10px;
     color: inherit;
     font-weight: 600;
     text-decoration: none;
-    white-space: nowrap;
 }
+.chat-app-profile .crm-person-avatar { flex: 0 0 36px; inline-size: 36px; block-size: 36px; border-radius: 50%; background: rgba(255, 198, 64, .16); }
+.chat-app-profile-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.chat-app-nav a[aria-current="page"] { background: rgba(255, 198, 64, 0.18); }
-.chat-app-nav a:focus-visible { outline: 2px solid #FFC640; outline-offset: 2px; }
+/* The tabs are the second row of the header, as wide as the window. */
+html.chat-app .header:has(> .chat-app-tabs) { height: auto !important; flex-direction: column; }
+
+.chat-app-tabs {
+    position: relative;
+    box-sizing: border-box;
+    align-self: stretch;
+    width: 100%;
+    border-top: 1px solid rgba(148, 163, 184, 0.18);
+}
+.chat-app-tabs-row {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+}
+/* Four tabs and the edge of the fifth: the row shows that it goes on. */
+.chat-app-tabs-row.is-scrolling {
+    grid-auto-columns: minmax(84px, 1fr);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+}
+.chat-app-tabs-row.is-scrolling::-webkit-scrollbar { display: none; }
+.chat-app-tabs-row.has-right { mask-image: linear-gradient(to left, transparent, #000 30px); }
+.chat-app-tabs-row.has-left { mask-image: linear-gradient(to right, transparent, #000 30px); }
+.chat-app-tabs-row.has-left.has-right { mask-image: linear-gradient(to right, transparent, #000 30px calc(100% - 30px), transparent); }
+
+.chat-app-tab {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 56px;
+    padding: 6px 2px 3px;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    background: none;
+    color: #A9B6C4;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.2;
+    text-align: center;
+    text-decoration: none;
+    cursor: pointer;
+}
+.chat-app-tab svg {
+    width: 22px;
+    height: 22px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.chat-app-tab span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-app-tab[aria-current="page"],
+.chat-app-tab.has-current,
+.chat-app-tab[aria-expanded="true"] { border-bottom-color: #FFC640; color: #FFC640; }
+
+.chat-app-more {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    left: 0;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+    gap: 4px;
+    max-height: 60dvh;
+    padding: 8px;
+    overflow-y: auto;
+    background: #0B1217;
+    box-shadow: 0 16px 32px rgba(0, 0, 0, 0.4);
+}
+.chat-app-more[hidden] { display: none; }
+.chat-app-more .chat-app-tab { min-height: 64px; border-radius: 10px; background: rgba(148, 163, 184, 0.1); }
+
+.chat-app-profile:focus-visible,
+.chat-app-tab:focus-visible { outline: 2px solid #FFC640; outline-offset: -2px; }

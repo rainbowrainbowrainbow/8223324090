@@ -46,7 +46,6 @@
 .mobile-workspace .mobile-primary, .mobile-workspace .mobile-primary:hover { background: #08684f; color: white; }
 .mobile-workspace :focus-visible, .mobile-launch:focus-visible { outline: 3px solid #468cef; outline-offset: 1px; }
 @media (max-width: 380px) {
-    .chat-app-nav a { padding-inline: .4rem; }
     .mobile-launch { padding-inline: .4rem; }
 }
 [data-theme="dark"] .mobile-workspace, .dark-mode .mobile-workspace {

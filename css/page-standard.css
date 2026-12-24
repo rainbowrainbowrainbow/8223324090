@@ -1,0 +1,563 @@
+/* ==========================================
+   UNIFIED PAGE STANDARD (M37, approved sample 2026-12-24)
+
+   Opt-in: add the class "page-std" to <main class="page-container"> and link
+   this file after responsive.css. Nothing here touches pages without it.
+
+   Head      .std-head > (.std-title + .std-sub) + .std-actions
+   Buttons   .btn-page-primary / .btn-page-secondary (one primary per page)
+   Tabs      .std-tabs > .std-tab, .std-tabs-group, .std-tabs-sep
+   Filters   .std-tools > .std-search, .std-filters > .std-filter[--extra],
+             .std-more, .std-found
+   Table     .std-card > .std-table
+   Empty     .std-empty (or .explain-empty from Explainability)
+   ========================================== */
+
+.page-std {
+    --std-card: #fffdf8;
+    --std-line: rgba(113, 89, 50, 0.18);
+    --std-text: #1f2933;
+    --std-muted: #5f6b7d;
+    --std-field: #fff;
+    --std-on: rgba(4, 120, 87, 0.12);
+    --std-green: #047857;
+    --std-green-hover: #065f46;
+    --std-accent: #047857;
+}
+
+html[data-theme="dark"] .page-std,
+body.dark-mode .page-std {
+    --std-card: #1a1b30;
+    --std-line: rgba(255, 255, 255, 0.11);
+    --std-text: #f8fafc;
+    --std-muted: #9aa8bd;
+    --std-field: #15162a;
+    --std-on: rgba(16, 185, 129, 0.16);
+    --std-accent: #10b981;
+}
+
+/* ---------- Head ---------- */
+
+main.page-std .std-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0;
+}
+
+main.page-std .std-title {
+    margin: 0;
+    color: var(--std-text);
+    font-size: 26px;
+    font-weight: 800;
+    line-height: 40px;
+    letter-spacing: 0;
+}
+
+main.page-std .std-sub {
+    margin: 0;
+    color: var(--std-muted);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.4;
+}
+
+main.page-std .std-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-left: auto;
+}
+
+main.page-std .std-actions > .btn-page-primary {
+    order: 2;
+}
+
+/* ---------- Buttons ---------- */
+
+main.page-std .btn-page-primary,
+main.page-std .btn-page-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 16px;
+    border: 1px solid var(--std-line);
+    border-radius: 10px;
+    background: var(--std-card);
+    color: var(--std-text);
+    font-size: 14px;
+    font-weight: 700;
+    white-space: nowrap;
+    box-shadow: none;
+    transform: none;
+}
+
+main.page-std .btn-page-primary {
+    border-color: var(--std-green);
+    background: var(--std-green);
+    color: #fff;
+}
+
+main.page-std .btn-page-secondary:hover:not(:disabled) {
+    border-color: var(--std-accent);
+    background: var(--std-card);
+    color: var(--std-text);
+    box-shadow: none;
+    transform: none;
+}
+
+main.page-std .btn-page-primary:hover:not(:disabled) {
+    border-color: var(--std-green-hover);
+    background: var(--std-green-hover);
+    color: #fff;
+    box-shadow: none;
+    transform: none;
+}
+
+main.page-std .btn-page-primary:focus-visible,
+main.page-std .btn-page-secondary:focus-visible,
+main.page-std .std-tab:focus-visible {
+    outline: 2px solid var(--std-accent);
+    outline-offset: 2px;
+}
+
+/* ---------- Tabs: one row, green underline ---------- */
+
+main.page-std .std-tabs {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 4px;
+    margin: 16px 0 0;
+    padding: 0;
+    border: 0;
+    border-bottom: 1px solid var(--std-line);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+}
+
+main.page-std .std-tabs::-webkit-scrollbar {
+    display: none;
+}
+
+main.page-std .std-tabs-group {
+    display: flex;
+    flex: 0 0 auto;
+    gap: 4px;
+}
+
+main.page-std .std-tabs-sep {
+    flex: 0 0 1px;
+    margin: 12px 6px;
+    background: var(--std-line);
+}
+
+main.page-std .std-tabs-sep:has(+ [style*="display: none"]) {
+    display: none;
+}
+
+main.page-std .std-tab {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--std-muted);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+main.page-std .std-tab:hover {
+    color: var(--std-text);
+}
+
+/* The focus ring would be cut off by the horizontal scroll container. */
+main.page-std .std-tab:focus-visible {
+    outline-offset: -2px;
+}
+
+main.page-std .std-tab[aria-current="page"],
+main.page-std .std-tab[aria-selected="true"] {
+    border-bottom-color: var(--std-accent);
+    color: var(--std-text);
+    font-weight: 700;
+}
+
+/* ---------- Filter row ---------- */
+
+main.page-std .std-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 16px 0 0;
+}
+
+main.page-std .std-search {
+    order: 1;
+    flex: 1 1 240px;
+    min-width: 0;
+    max-width: 340px;
+}
+
+main.page-std .std-search input {
+    box-sizing: border-box;
+    width: 100%;
+    height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--std-line);
+    border-radius: 10px;
+    background: var(--std-field);
+    color: var(--std-text);
+    font-family: inherit;
+    font-size: 14px;
+    text-overflow: ellipsis;
+}
+
+main.page-std .std-search input::placeholder {
+    color: var(--std-muted);
+}
+
+main.page-std .std-search label,
+main.page-std .std-filter.std-filter--bare > label:not(:focus) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+/* display: contents lets the filters share one row with the search field. */
+main.page-std .std-filters {
+    display: contents;
+}
+
+main.page-std .std-filter {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    order: 3;
+    box-sizing: border-box;
+    min-height: 40px;
+    max-width: 100%;
+    padding: 0 4px 0 12px;
+    border: 1px solid var(--std-line);
+    border-radius: 10px;
+    background: var(--std-field);
+}
+
+main.page-std .std-filter > label {
+    margin: 0;
+    color: var(--std-muted);
+    font-size: 14px;
+    font-weight: 400;
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+main.page-std .std-filter > label::after {
+    content: ":";
+}
+
+/* A self-describing default ("Усі джерела") needs no prefix until a value is picked. */
+main.page-std .std-filter--bare:has(option:checked:not([value=""])) > label {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    clip-path: none;
+}
+
+main.page-std .std-filter select,
+main.page-std .std-filter input {
+    width: auto;
+    min-height: 0;
+    height: 36px;
+    max-width: 220px;
+    /* Size the control to the chosen value, not to the longest option. */
+    field-sizing: content;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--std-field);
+    color: var(--std-text);
+    font-family: inherit;
+    font-size: 14px;
+    box-shadow: none;
+}
+
+html[data-theme="dark"] main.page-std .std-filter select,
+html[data-theme="dark"] main.page-std .std-filter input,
+html[data-theme="dark"] main.page-std .std-search input,
+body.dark-mode main.page-std .std-filter select,
+body.dark-mode main.page-std .std-filter input,
+body.dark-mode main.page-std .std-search input {
+    color-scheme: dark;
+}
+
+main.page-std .std-search input:focus-visible,
+main.page-std .std-filter:focus-within {
+    outline: 2px solid var(--std-accent);
+    outline-offset: 2px;
+}
+
+main.page-std .std-filter--extra {
+    order: 7;
+}
+
+main.page-std .std-filters:not(.is-open) .std-filter--extra {
+    display: none;
+}
+
+/* Keeps the revealed filters on their own row. */
+main.page-std .std-tools:has(.std-filters.is-open)::before {
+    content: "";
+    flex-basis: 100%;
+    order: 6;
+}
+
+main.page-std .std-more {
+    order: 4;
+}
+
+main.page-std .std-found {
+    order: 5;
+    margin-left: auto;
+    color: var(--std-muted);
+    font-size: 13px;
+    font-weight: 400;
+    white-space: nowrap;
+}
+
+/* ---------- Table in a card ---------- */
+
+main.page-std .std-card {
+    margin-top: 16px;
+    border: 1px solid var(--std-line);
+    border-radius: 14px;
+    background: var(--std-card);
+    box-shadow: none;
+}
+
+main.page-std .std-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: transparent;
+}
+
+main.page-std .std-table thead th {
+    height: 40px;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--std-line);
+    background: var(--std-card);
+    color: var(--std-muted);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0;
+    text-align: left;
+    text-transform: none;
+    white-space: nowrap;
+}
+
+main.page-std .std-table thead th.customer-list-col--number {
+    text-align: right;
+}
+
+main.page-std .std-table tbody td {
+    border-bottom: 1px solid var(--std-line);
+    color: var(--std-text);
+    font-size: 14px;
+}
+
+main.page-std .std-table tbody tr:last-child > td {
+    border-bottom: 0;
+}
+
+/* Zero-specificity base, so a page's own card rules for phones always win. */
+:where(main.page-std .std-table) td {
+    padding: 10px 12px;
+}
+
+/* Row height and cell padding are for real table rows only: on phones pages turn rows into cards. */
+@media (min-width: 769px) {
+    main.page-std .std-table tbody td {
+        height: 56px;
+        padding: 8px 16px;
+    }
+}
+
+main.page-std .std-table tbody tr:hover {
+    background: var(--std-on);
+}
+
+/* ---------- Empty state: icon, title, one line, one button ---------- */
+
+main.page-std .std-empty,
+main.page-std .explain-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin: 0;
+    padding: 48px 16px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    text-align: center;
+}
+
+main.page-std .explain-empty-icon {
+    margin: 0;
+    font-size: 36px;
+    line-height: 1.2;
+}
+
+main.page-std .explain-empty-title {
+    margin: 8px 0 4px;
+    color: var(--std-text);
+    font-size: 16px;
+    font-weight: 700;
+}
+
+main.page-std .explain-empty-message {
+    margin: 0;
+    color: var(--std-muted);
+    font-size: 14px;
+}
+
+main.page-std .explain-empty-actions {
+    margin-top: 16px;
+}
+
+/* ---------- Phone ---------- */
+
+@media (max-width: 768px) {
+    main.page-std {
+        padding-top: 16px;
+        padding-right: 16px;
+        padding-left: 16px;
+    }
+
+    main.page-std .std-title {
+        font-size: 22px;
+        line-height: 44px;
+    }
+
+    main.page-std .btn-page-primary,
+    main.page-std .btn-page-secondary {
+        min-height: 44px;
+        padding: 0 12px;
+    }
+
+    main.page-std .std-hide-phone {
+        display: none;
+    }
+
+    /* Fade shows that the row scrolls; the spacer lets the last tab clear it. */
+    main.page-std .std-tabs {
+        -webkit-mask-image: linear-gradient(to right, #000 85%, transparent);
+        mask-image: linear-gradient(to right, #000 85%, transparent);
+    }
+
+    main.page-std .std-tabs::after {
+        content: "";
+        flex: 0 0 48px;
+    }
+
+    main.page-std .std-search {
+        flex: 1 1 0;
+        max-width: none;
+    }
+
+    main.page-std .std-search input {
+        height: 44px;
+        padding: 0 8px;
+    }
+
+    /* Smaller hint only: the typed text stays 16px, so iOS does not zoom. */
+    main.page-std .std-search input::placeholder {
+        font-size: 12px;
+    }
+
+    main.page-std .std-more {
+        order: 2;
+    }
+
+    main.page-std .std-filters {
+        display: none;
+        flex-basis: 100%;
+        order: 6;
+        gap: 8px;
+    }
+
+    main.page-std .std-filters.is-open {
+        display: grid;
+    }
+
+    main.page-std .std-filters.is-open .std-filter--extra {
+        display: inline-flex;
+    }
+
+    main.page-std .std-tools:has(.std-filters.is-open)::before {
+        display: none;
+    }
+
+    main.page-std .std-filter {
+        justify-content: space-between;
+        min-height: 44px;
+    }
+
+    main.page-std .std-filter > label,
+    main.page-std .std-filter.std-filter--bare > label {
+        position: static;
+        width: auto;
+        height: auto;
+        margin: 0;
+        overflow: visible;
+        clip-path: none;
+    }
+
+    main.page-std .std-filter select,
+    main.page-std .std-filter input {
+        height: 40px;
+        max-width: 100%;
+        field-sizing: fixed;
+    }
+
+    main.page-std .std-filter--bare select {
+        width: 100%;
+        max-width: none;
+    }
+
+    main.page-std .std-found {
+        order: 7;
+        margin-left: 0;
+    }
+}
+
+@media (min-width: 769px) {
+    main.page-std .std-only-phone {
+        display: none;
+    }
+}

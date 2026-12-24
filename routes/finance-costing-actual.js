@@ -166,10 +166,13 @@ async function listPlan(req, res) {
 router.get('/plans/summaries', async (req, res) => {
     try {
         const context = business(req, res); if (!context) return;
+        // The same page as GET /costing/plans, so every listed plan gets its state.
+        const requested = Number(req.query?.offset || 0);
+        const offset = Number.isSafeInteger(requested) && requested > 0 && requested <= 1000000 ? requested : 0;
         const plans = await withReadSnapshot(async db => {
             const targets = (await db.query(
-                `SELECT * FROM costing_plan_snapshots WHERE business_context=$1 ORDER BY execution_date DESC, id DESC LIMIT 100`,
-                [context]
+                `SELECT * FROM costing_plan_snapshots WHERE business_context=$1 ORDER BY execution_date DESC, id DESC LIMIT 100 OFFSET $2`,
+                [context, offset]
             )).rows;
             if (!targets.length) return [];
             const ids = targets.map(plan => String(plan.id));
@@ -225,7 +228,8 @@ async function registerSource(req, res, kind) {
     try {
         const context = business(req, res); if (!context) return;
         const targetId = id(req.params.id);
-        const externalId = field(req.body?.externalId, 'externalId', 120, /^[a-zA-Z0-9:_-]+$/);
+        // A receipt or act number as people write it: «№ 15/2», «Акт 7 від 03.12».
+        const externalId = field(req.body?.externalId, 'externalId', 120, /^[^\p{C}]+$/u);
         const economicRole = field(req.body?.economicRole, 'economicRole', 80, /^[a-z0-9_]+$/);
         const category = field(req.body?.category, 'category', 20);
         const record = normalizeRecord(req.body, category);
@@ -484,9 +488,10 @@ router.get('/groups/:id', async (req, res) => {
                 [groupId, context]
             );
             const historyMembers = await db.query(
-                `SELECT r.revision_number, m.plan_id, m.include_plan_revenue, m.include_plan_direct_cost
+                `SELECT r.revision_number, m.plan_id, m.include_plan_revenue, m.include_plan_direct_cost, p.execution_label
                  FROM costing_group_revisions r
                  JOIN costing_group_revision_members m ON m.revision_id=r.id AND m.business_context=r.business_context
+                 LEFT JOIN costing_plan_snapshots p ON p.id=m.plan_id AND p.business_context=m.business_context
                  WHERE r.group_id=$1 AND r.business_context=$2 ORDER BY r.revision_number, m.plan_id`,
                 [groupId, context]
             );
@@ -495,14 +500,17 @@ router.get('/groups/:id', async (req, res) => {
             const active = revisionRows.rows.at(-1);
             if (!active) throw conflict('Group has no composition revision');
             const memberRows = await db.query(
-                `SELECT m.plan_id, m.include_plan_revenue, m.include_plan_direct_cost
+                `SELECT m.plan_id, m.include_plan_revenue, m.include_plan_direct_cost,
+                        p.execution_label, p.execution_date::text AS execution_date
                    FROM costing_group_revision_members m
+                   LEFT JOIN costing_plan_snapshots p ON p.id=m.plan_id AND p.business_context=m.business_context
                   WHERE m.revision_id=$1 AND m.business_context=$2 ORDER BY m.plan_id`, [active.id, context]
             );
             const members = [];
             for (const member of memberRows.rows) {
                 const plan = await detail(db, context, 'plan', member.plan_id);
-                members.push({ planId: member.plan_id, include_plan_revenue: member.include_plan_revenue,
+                members.push({ planId: member.plan_id, execution_label: member.execution_label,
+                    execution_date: member.execution_date, include_plan_revenue: member.include_plan_revenue,
                     include_plan_direct_cost: member.include_plan_direct_cost, summary: plan.summary });
             }
             return { success: true, group: own.target, revision: active.revision_number, history,

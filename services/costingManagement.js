@@ -126,15 +126,22 @@ function projectManagementPnl(rows, legacy, from, to) {
         if (row.finance_transaction_id) {
             if (!row.finance_type || row.finance_business !== row.business_context) issues.push('Linked finance transaction is missing or outside this business');
             const claims = financeClaims.get(String(row.finance_transaction_id)) || [];
-            if (claims.length > 1 && claims.some(claim => !['piecework', 'hourly'].includes(claim.kind))) {
+            const labor = claims.every(claim => ['piecework', 'hourly'].includes(claim.kind));
+            // One income may pay for several works of the same booking, as long as their sum fits into it.
+            const revenue = claims.every(claim => claim.kind === 'earned_revenue');
+            if (claims.length > 1 && !labor && !revenue) {
                 issues.push('Finance transaction is claimed by multiple economic operations');
             }
-            if (claims.every(claim => ['piecework', 'hourly'].includes(claim.kind)) && row.finance_amount_uah !== null &&
+            if (revenue && row.finance_amount_uah !== null &&
+                claims.reduce((total, claim) => total + money(claim.amount_minor), 0n) > money(row.finance_amount_uah) * 100n) {
+                issues.push('Revenue allocations exceed the finance income');
+            }
+            if (labor && row.finance_amount_uah !== null &&
                 claims.reduce((total, claim) => total + money(claim.amount_minor), 0n) > money(row.finance_amount_uah) * 100n) {
                 issues.push('Payroll allocations exceed finance expense');
             }
         }
-        if (row.kind === 'earned_revenue' && (row.finance_type !== 'income' || money(row.finance_amount_uah ?? '0') * 100n !== money(row.amount_minor))) {
+        if (row.kind === 'earned_revenue' && (row.finance_type !== 'income' || money(row.finance_amount_uah ?? '0') * 100n < money(row.amount_minor))) {
             issues.push('Earned revenue does not match the linked finance income');
         }
         if (row.kind === 'earned_revenue' && (row.booking_business !== row.business_context ||

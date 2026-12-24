@@ -138,17 +138,19 @@ function calculatePlan(versionInput, input = {}) {
     const result = calculateCore(version, inputs);
     let breakEvenParticipants = null;
     if (version.revenueBasis === 'participant' && inputs.revenueOverrideMinor === undefined) {
-        for (let participants = 0; participants <= 1000; participants += 1) {
+        // Guests who come free still use materials, so their number stays the same while paid places vary.
+        const freeParticipants = inputs.participants - inputs.paidParticipants;
+        for (let paid = 0; paid <= 1000; paid += 1) {
             let candidate;
             try {
-                candidate = calculateCore(version, { ...inputs, participants, paidParticipants: participants });
+                candidate = calculateCore(version, { ...inputs, participants: paid + freeParticipants, paidParticipants: paid });
             } catch (error) {
                 // A fixed discount can exceed the revenue at low attendance even when the actual plan is valid.
                 if (error instanceof CostingInputError && error.message === 'Discount cannot exceed gross revenue') continue;
                 throw error;
             }
             if (BigInt(candidate.contributionMinor) >= 0n) {
-                breakEvenParticipants = participants;
+                breakEvenParticipants = paid;
                 break;
             }
         }

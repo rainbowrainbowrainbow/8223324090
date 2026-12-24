@@ -79,3 +79,21 @@ test('fixed discount does not break low-attendance break-even search', () => {
     assert.throws(() => calculatePlan(version, { participants: 2, paidParticipants: 3 }),
         error => error instanceof CostingInputError && /cannot exceed/.test(error.message));
 });
+
+test('break-even keeps the free guests, because their materials still cost money', () => {
+    const version = { revenueBasis: 'participant', revenueRateMinor: '10000', lines: [
+        { code: 'room', label: 'Зал', basis: 'execution', rateMinor: '14000' },
+        { code: 'materials', label: 'Матеріали', basis: 'participant', rateMinor: '3000' }
+    ] };
+    // 7 000 left from every paid guest; 14 000 for the room plus 3 000 for each free one.
+    assert.equal(calculatePlan(version, { participants: 6, paidParticipants: 6 }).breakEvenParticipants, 2);
+    assert.equal(calculatePlan(version, { participants: 6, paidParticipants: 3 }).breakEvenParticipants, 4);
+});
+
+test('a cost line without its own quantity follows the units sold', () => {
+    const version = { revenueBasis: 'unit', revenueRateMinor: '10000', lines: [
+        { code: 'gift', label: 'Подарунок', basis: 'unit', rateMinor: '2000' }
+    ] };
+    assert.equal(calculatePlan(version, { units: 10 }).directCostMinor, '20000');
+    assert.equal(calculatePlan(version, { units: 10, lineQuantities: { gift: 1 } }).directCostMinor, '2000');
+});

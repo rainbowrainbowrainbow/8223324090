@@ -71,3 +71,28 @@ test('actual and aggregate money cannot overflow PostgreSQL BIGINT', () => {
         { include_plan_revenue: true, include_plan_direct_cost: false, summary: huge }
     ], own), ActualInputError);
 });
+
+test('verified members are the fact of a group without evidence of its own', () => {
+    const summary = (revenue, cost, completions = [complete(1, 'revenue'), complete(2, 'direct_cost')]) => summarizeTarget(
+        { revenue_minor: String(revenue), direct_cost_minor: String(cost), contribution_minor: String(revenue - cost) },
+        [source('revenue', String(revenue)), source('direct_cost', String(cost))], completions);
+    const member = value => ({ include_plan_revenue: true, include_plan_direct_cost: true, summary: value });
+    const members = [member(summary(100000, 20000)), member(summary(50000, 30000))];
+    const nothing = summarizeTarget(null, []);
+
+    const verified = aggregateGroup(members, nothing);
+    assert.equal(verified.actualComplete, true);
+    assert.equal(verified.actualContributionMinor, '100000');
+
+    const oneOpen = aggregateGroup([members[0], member(summary(50000, 30000, [complete(1, 'revenue')]))], nothing);
+    assert.equal(oneOpen.actualComplete, false);
+    assert.equal(oneOpen.actualContributionMinor, null);
+
+    // A changed composition writes explicit «not complete» events: a person has to look again.
+    const reopened = summarizeTarget(null, [], ['revenue', 'direct_cost'].map((category, index) => (
+        { id: String(index + 1), category, is_complete: false, reason: 'Composition changed' })));
+    assert.equal(aggregateGroup(members, reopened).actualContributionMinor, null);
+
+    // The group's own unchecked receipt also keeps the result open.
+    assert.equal(aggregateGroup(members, summarizeTarget(null, [source('direct_cost', '500')])).actualComplete, false);
+});

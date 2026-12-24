@@ -39,7 +39,7 @@ window.CostingWorkspace = (() => {
         const element = $('costWorkspaceSummary');
         if (!selected) {
             element.innerHTML = `<strong>Собівартість виконання послуги</strong><small>${state.plans.length
-                ? `Збережено планів: ${state.plans.length}. Оберіть виконання в розділі «Факт і звірка».`
+                ? `Збережено планів: ${state.plans.length}${state.plansHasMore ? ' і більше' : ''}. Оберіть виконання в розділі «Факт і звірка».`
                 : 'Оберіть шаблон і створіть план заняття, оренди, сеансу або іншої послуги.'}</small>`;
             return;
         }
@@ -88,17 +88,124 @@ window.CostingWorkspace = (() => {
         return `${sign}${(absolute / 100n).toLocaleString('uk-UA')},${String(absolute % 100n).padStart(2, '0')} ₴`;
     }
 
+    const errorFields = {
+        externalId: 'Номер чека або акта', economicRole: 'Роль у собівартості', category: 'Категорія',
+        'correction reason': 'Причина виправлення', 'completion reason': 'Підстава звірки', 'revision reason': 'Причина виправлення складу',
+        reason: 'Причина', 'group kind': 'Тип групи', 'group label': 'Назва групи', 'booking ID': 'Номер бронювання', bookingId: 'Номер бронювання',
+        participants: 'Кількість учасників', paidParticipants: 'Кількість платних учасників', durationMinutes: 'Тривалість', units: 'Кількість одиниць',
+        discountBps: 'Знижка', discountMinor: 'Додаткова знижка', percentBps: 'Відсоток', revenueRateMinor: 'Ставка виручки',
+        revenueOverrideMinor: 'Сума виручки', hourlyRateMinor: 'Ставка за годину', 'hourly rate': 'Ставка за годину', amountMinor: 'Сума',
+        'Expected amount': 'Очікувана сума', effectiveFrom: 'Дата, з якої діє шаблон', executionDate: 'Дата виконання', effectOn: 'Дата визнання',
+        performedOn: 'Дата виконання', from: 'Початкова дата', to: 'Кінцева дата', templateId: 'Шаблон', planId: 'Виконання', sourceId: 'Джерело',
+        'Source ID': 'Джерело', financeTransactionId: 'Номер фінансової операції', hrTimeRecordId: 'Номер запису робочого часу',
+        originalLinkId: 'Номер початкового зв’язку', paymentOrderId: 'Номер платежу', paymentRefundId: 'Номер повернення',
+        payrollInstallmentId: 'Номер зарплатної виплати', 'attendance ID': 'Номер запису відвідування', ID: 'Номер запису'
+    };
+
+    // The server answers in English for its own tests and logs; people see the Ukrainian text from this list.
+    const errorTexts = [
+        [/already belongs to an aggregate|already linked to another execution/i, 'Цей план або номер джерела вже прив’язаний до іншого виконання.'],
+        [/already exists with different evidence/i, 'Джерело вже має іншу суму або підставу. Використайте виправлення з причиною.'],
+        [/Resolve estimated sources/i, 'Спочатку замініть усі оцінки цієї категорії підтвердженими записами.'],
+        [/already saved|already linked/i, 'Цей запис уже збережено. Оновіть список перед повторною дією.'],
+        [/Canonical amount differs/i, 'Сума не збігається з канонічним записом.'],
+        [/Group composition changed|Concurrent group change/i, 'Склад групи вже змінився. Оновіть групу й повторіть виправлення.'],
+        [/Group composition is unchanged/i, 'Склад не змінився. Виберіть інші складові перед збереженням.'],
+        [/Group needs 1–200/i, 'У групі має бути від 1 до 200 виконань.'],
+        [/Each group member needs unique/i, 'Кожне виконання можна додати до групи лише раз. Оновіть сторінку й виберіть склад ще раз.'],
+        [/Each member must contribute/i, 'Для кожного виконання в групі виберіть виручку, витрати або обидві складові.'],
+        [/Nested groups/i, 'Групу не можна додати до іншої групи: виберіть окремі виконання.'],
+        [/initial composition is incomplete|no composition revision/i, 'У цієї групи не збережено початкового складу. Створіть нову групу.'],
+        [/Execution not found/i, 'Виконання не знайдено в поточному бізнесі.'],
+        [/Template not found/i, 'Шаблон не знайдено в поточному бізнесі.'],
+        [/Booking not found/i, 'Бронювання не знайдено в поточному бізнесі.'],
+        [/Finance transaction not found/i, 'Фінансову операцію не знайдено в поточному бізнесі.'],
+        [/Payment order not found/i, 'Платіж не знайдено в поточному бізнесі.'],
+        [/Payroll installment not found/i, 'Зарплатну виплату не знайдено в поточному бізнесі.'],
+        [/Refund not found/i, 'Повернення не знайдено в поточному бізнесі.'],
+        [/source not found/i, 'Джерело не знайдено в поточному бізнесі.'],
+        [/Execution label must be/i, 'Назва виконання має містити від 1 до 200 символів.'],
+        [/Template name must be/i, 'Назва шаблону має містити від 1 до 160 символів.'],
+        [/Template version changed/i, 'Шаблон уже змінився. Натисніть «Розрахувати» ще раз.'],
+        [/No costing template version applies/i, 'На цю дату шаблон ще не діє. Виберіть пізнішу дату або створіть версію з ранішою датою.'],
+        [/Enter 1–50 direct cost lines/i, 'Додайте від 1 до 50 рядків прямих витрат.'],
+        [/Each cost line needs a label/i, 'Кожному рядку витрат потрібна назва до 120 символів.'],
+        [/Cost line codes must be unique/i, 'Рядки витрат повторюються. Видаліть зайвий рядок і додайте його заново.'],
+        [/Percentage line needs/i, 'Для рядка з відсотком виберіть, від чого він рахується: від виручки чи від прямих витрат.'],
+        [/Discount cannot exceed/i, 'Знижка не може бути більшою за виручку.'],
+        [/paidParticipants cannot exceed/i, 'Платних учасників не може бути більше, ніж усіх учасників.'],
+        [/line quantity|lineQuantities/i, 'Перевірте кількості в рядках витрат.'],
+        [/calculation denominator|Calculation exceeds|Margin exceeds/i, 'Числа завеликі або порожні для розрахунку. Перевірте кількості й ставки.'],
+        [/from must not be after to/i, 'Початкова дата не може бути пізнішою за кінцеву.'],
+        [/Direct cost records must be nonnegative/i, 'Витрата має бути нулем або більшою сумою з видом «Витрата».'],
+        [/Revenue sign must match/i, 'Знак суми не відповідає виду запису: повернення вводять з мінусом, нарахування — без мінуса.'],
+        [/Estimated evidence/i, 'Оцінку не можна провести в прибутки й збитки. Спершу замініть її підтвердженим записом.'],
+        [/Direct cost uses the finance recognition date/i, 'Для прямої витрати дату визнання бере сама фінансова операція.'],
+        [/exact booking fixed on this execution/i, 'Для заробленої виручки потрібне бронювання, вказане в цьому виконанні.'],
+        [/Canonical booking is missing/i, 'Бронювання не знайдено або воно ще не підтверджує виконання.'],
+        [/Confirmed execution performance/i, 'Спершу підтвердьте, що послугу виконано на цю дату.'],
+        [/Finance transaction already represents/i, 'Цю фінансову операцію вже враховано в іншому записі.'],
+        [/Finance transaction type does not match/i, 'Вид фінансової операції не підходить: для виручки потрібен дохід, для витрат — витрата.'],
+        [/Finance and actual amounts differ/i, 'Сума фінансової операції відрізняється від суми джерела.'],
+        [/Revenue allocations exceed/i, 'Разом джерела перевищують суму цього доходу. Перевірте, які джерела вже до нього прив’язано.'],
+        [/Approved payroll and its linked/i, 'Потрібна затверджена зарплатна виплата з прив’язаною фінансовою витратою.'],
+        [/labor allocations exceed approved payroll/i, 'Розподілена оплата праці перевищує затверджену зарплату.'],
+        [/Labor allocations exceed the finance/i, 'Розподілена оплата праці перевищує суму фінансової витрати.'],
+        [/Hourly allocations exceed/i, 'Розподілений час перевищує підтверджений робочий час.'],
+        [/Hourly rate\/minutes/i, 'Перевірте ставку за годину й кількість хвилин.'],
+        [/Confirmed time, staff/i, 'Підтверджений час, працівник і сума мають збігатися з джерелом.'],
+        [/Explicit negative revenue correction/i, 'Для зменшення виручки потрібен окремий запис із сумою зі знаком мінус.'],
+        [/Refund already represents/i, 'Це повернення вже враховано в іншому виправленні виручки.'],
+        [/Refund does not match/i, 'Повернення не відповідає початковому платежу або сумі виправлення.'],
+        [/Refund reference amount/i, 'Суму повернення вводять з мінусом або нулем.'],
+        [/Only refund references/i, 'Від’ємну суму можна вказати лише для повернення.'],
+        [/Original earned revenue lacks/i, 'У початкової виручки немає прив’язаного платежу.'],
+        [/Revenue corrections exceed/i, 'Виправлення разом перевищують початкову зароблену суму.'],
+        [/Correction must follow/i, 'Виправляти можна лише вже проведену виручку цього виконання.'],
+        [/unresolved hourly share/i, 'Нерозподілений час має залишитися на своїй початковій даті.'],
+        [/Source category, sign, or semantic/i, 'Категорія, знак або вид джерела не підходить для цього запису.'],
+        [/no active evidence to correct/i, 'У цього джерела немає чинного запису, який можна виправити.'],
+        [/reconciliation changed/i, 'Звірка вже змінилася. Оновіть сторінку й повторіть.'],
+        [/Performance changed/i, 'Стан виконання вже змінився. Оновіть сторінку й повторіть.'],
+        [/Present attendance/i, 'На цю дату немає відмітки про присутність.'],
+        [/Attendance can confirm only/i, 'Відвідуванням можна підтвердити лише заняття.'],
+        [/Attendance has no monetary/i, 'Запис відвідування не містить суми.'],
+        [/separate policy/i, 'Оплату абонемента або без бронювання поки не можна розподілити на виконання.'],
+        [/category and isComplete/i, 'Виберіть категорію та позначте, чи її звірено.'],
+        [/state must be performed or voided/i, 'Виберіть, чи послугу виконано, чи виконання скасовано.'],
+        [/reason must be 1–300/i, 'Вкажіть причину: від 1 до 300 символів.'],
+        [/clientKey must be a UUID/i, 'Не вдалося зберегти план. Натисніть «Розрахувати» ще раз.'],
+        [/Unsupported/i, 'Вибрано значення, якого немає у списку. Оновіть сторінку й виберіть ще раз.'],
+        [/Internal server error/i, 'Помилка на сервері. Спробуйте ще раз трохи пізніше.']
+    ];
+
+    function fieldError(value) {
+        const field = name => errorFields[name] || (/rateMinor$/.test(name) ? 'Ставка витрат' : 'Одне з полів');
+        const match = pattern => value.match(pattern);
+        let found = match(/^Invalid (.+)$/);
+        if (found) return `${field(found[1])}: порожнє, задовге або має зайві символи.`;
+        found = match(/^expectedRevision must be/);
+        if (found) return 'Запис уже змінився. Оновіть сторінку й повторіть.';
+        found = match(/^(.+?) must be (?:a valid )?YYYY-MM-DD/);
+        if (found) return `${field(found[1])}: вкажіть правильну дату.`;
+        found = match(/^(.+?) must be a positive (?:ID|integer)$/);
+        if (found) return `${field(found[1])}: вкажіть номер цифрами, без зайвих символів.`;
+        found = match(/^(.+?) must be an integer from 0 to (\d+)$/);
+        if (found) return `${field(found[1])}: вкажіть ціле число від 0 до ${Number(found[2]).toLocaleString('uk-UA')}.`;
+        found = match(/^(.+?) must be (?:a non-negative integer amount|a signed integer|integer minor)/);
+        if (found) return `${field(found[1])}: вкажіть суму в гривнях.`;
+        found = match(/^(.+?) must be at most (\d+) characters$/);
+        if (found) return `${field(found[1])}: не більше ${found[2]} символів.`;
+        found = match(/^(.+?) exceeds (?:the )?supported/);
+        if (found) return `${errorFields[found[1]] || 'Сума'}: завелике число.`;
+        return '';
+    }
+
     function friendlyError(message) {
         const value = String(message || 'Помилка запиту');
-        if (/already belongs to an aggregate|already linked to another execution/i.test(value)) return 'Цей план або ID джерела вже прив’язаний до іншого виконання.';
-        if (/already exists with different evidence/i.test(value)) return 'Джерело вже має іншу суму або підставу. Використайте виправлення з причиною.';
-        if (/Resolve estimated sources/i.test(value)) return 'Спочатку замініть усі оцінки цієї категорії підтвердженими записами.';
-        if (/already saved|already linked/i.test(value)) return 'Цей запис уже збережено. Оновіть список перед повторною дією.';
-        if (/Source not found in this business/i.test(value)) return 'Джерело не знайдено в поточному бізнесі.';
-        if (/Canonical amount differs/i.test(value)) return 'Сума не збігається з канонічним записом.';
-        if (/Group composition changed|Concurrent group change/i.test(value)) return 'Склад групи вже змінився. Оновіть групу й повторіть виправлення.';
-        if (/Group composition is unchanged/i.test(value)) return 'Склад не змінився. Виберіть інші складові перед збереженням.';
-        return value;
+        if (/[а-яіїєґ]/i.test(value)) return value;
+        const known = errorTexts.find(([pattern]) => pattern.test(value));
+        return known?.[1] || fieldError(value) || 'Не вдалося виконати дію. Перевірте введені дані й спробуйте ще раз.';
     }
 
     function inputUah(value) {
@@ -192,7 +299,9 @@ window.CostingWorkspace = (() => {
             const label = document.createElement('label');
             label.textContent = `Кількість: ${line.label}`;
             const input = document.createElement('input');
-            input.type = 'number'; input.min = '0'; input.step = '1'; input.value = '1';
+            // Empty means «same as the units sold»; the calculator then takes the units itself.
+            input.type = 'number'; input.min = '0'; input.step = '1'; input.value = '';
+            input.placeholder = 'як одиниць продажу';
             input.dataset.lineQuantity = line.code;
             label.appendChild(input);
             $('costLineQuantities').appendChild(label);
@@ -240,6 +349,9 @@ window.CostingWorkspace = (() => {
     }
 
     async function saveTemplate() {
+        const button = $('costSaveTemplate');
+        if (button.disabled) return;
+        button.disabled = true;
         try {
             status('Зберігаю шаблон…');
             const definition = readDefinition();
@@ -253,6 +365,7 @@ window.CostingWorkspace = (() => {
             await refreshTemplates(selectedId || response.template.id);
             status(`Збережено версію ${response.version.version_number}.`);
         } catch (error) { status(error.message, true); }
+        finally { button.disabled = false; }
     }
 
     function readInputs() {
@@ -261,7 +374,8 @@ window.CostingWorkspace = (() => {
         const durationMinutes = Math.round(Number(hours) * 60);
         const lineQuantities = {};
         $('costLineQuantities').querySelectorAll('[data-line-quantity]').forEach(input => {
-            lineQuantities[input.dataset.lineQuantity] = Number(input.value);
+            if (input.validity?.badInput) throw new Error('Перевірте кількості в рядках витрат.');
+            if (input.value.trim() !== '') lineQuantities[input.dataset.lineQuantity] = Number(input.value);
         });
         return {
             participants: Number($('costParticipants').value),
@@ -270,6 +384,13 @@ window.CostingWorkspace = (() => {
             discountBps: bpsFromPercent($('costDiscountPercent').value, 'Знижка'),
             discountMinor: minorFromUah($('costDiscountMoney').value, 'Додаткова знижка'), lineQuantities
         };
+    }
+
+    function breakEvenText(calculation) {
+        if (calculation.breakEvenParticipants === null) return '';
+        const free = Number(calculation.inputs?.participants || 0) - Number(calculation.inputs?.paidParticipants || 0);
+        return `<p>Беззбитковість: ${calculation.breakEvenParticipants} платних учасників${free > 0
+            ? `, якщо безкоштовних залишиться стільки ж (${free})` : ''}.</p>`;
     }
 
     function renderPreview(calculation, version) {
@@ -282,7 +403,7 @@ window.CostingWorkspace = (() => {
                 <div>Внесок після прямих витрат<strong>${uahFromMinor(calculation.contributionMinor)}</strong></div>
                 <div>Маржа від виручки<strong>${margin}</strong></div>
             </div>
-            ${calculation.breakEvenParticipants === null ? '' : `<p>Беззбитковість: ${calculation.breakEvenParticipants} платних учасників за умови такої самої кількості споживачів.</p>`}
+            ${breakEvenText(calculation)}
             <ul>${calculation.lines.map(line => `<li>${escapeHtml(line.label)} · ${bases[line.basis]} · ${line.classification === 'fixed' ? 'фіксована' : 'змінна'}: ${uahFromMinor(line.amountMinor)}</li>`).join('')}</ul>`;
         el.hidden = false;
     }
@@ -305,17 +426,15 @@ window.CostingWorkspace = (() => {
                     return;
                 }
             }
-            state.preview = { templateId, executionDate, inputs, versionId: response.version.id };
+            // One key per calculation: a retry after a lost answer cannot save the same plan twice.
+            state.preview = { templateId, executionDate, inputs, versionId: response.version.id, clientKey: crypto.randomUUID() };
             renderPreview(response.calculation, response.version);
             $('costSavePlan').disabled = false;
             status('Розрахунок готовий. Збереження створить незмінний плановий знімок.');
         } catch (error) { status(error.message, true); }
     }
 
-    async function refreshPlans() {
-        const data = await apiRequest('GET', '/api/finance/costing/plans');
-        state.plans = data.plans || [];
-        const list = $('costPlanList');
+    function fillPlanSelects() {
         const select = $('costActualPlan');
         const previous = select.value;
         select.replaceChildren(new Option(state.plans.length ? 'Оберіть виконання' : 'Планів ще немає', ''));
@@ -326,18 +445,45 @@ window.CostingWorkspace = (() => {
         management.replaceChildren(new Option(state.plans.length ? 'Оберіть виконання' : 'Планів ще немає', ''));
         state.plans.forEach(plan => management.add(new Option(`${plan.execution_label} · ${plan.execution_date}`, plan.id)));
         management.value = state.plans.some(plan => String(plan.id) === selectedManagement) ? selectedManagement : '';
-        renderGroupMembers();
-        if (!state.plans.length) { list.textContent = 'Виконань поки немає. Створіть перший план.'; state.actual = null; $('costActualSummary').textContent = 'Спочатку збережіть план.'; updateWorkspaceSummary(); updateNextAction(); return; }
+    }
+
+    async function loadPlanSummaries(offset) {
         try {
-            const summaries = await apiRequest('GET', '/api/finance/costing/actual/plans/summaries');
-            state.planSummaries = new Map((summaries.plans || []).map(item => [String(item.id), item.summary]));
+            const summaries = await apiRequest('GET', `/api/finance/costing/actual/plans/summaries?offset=${offset}`);
+            (summaries.plans || []).forEach(item => state.planSummaries.set(String(item.id), item.summary));
         } catch (error) {
-            state.planSummaries = new Map();
             console.warn('[costing] Execution statuses unavailable', error);
         }
+    }
+
+    async function refreshPlans() {
+        const data = await apiRequest('GET', '/api/finance/costing/plans');
+        state.plans = data.plans || [];
+        state.plansOffset = state.plans.length;
+        state.plansHasMore = data.hasMore === true;
+        state.planSummaries = new Map();
+        const list = $('costPlanList');
+        fillPlanSelects();
+        renderGroupMembers();
+        if (!state.plans.length) { list.textContent = 'Виконань поки немає. Створіть перший план.'; state.actual = null; $('costActualSummary').textContent = 'Спочатку збережіть план.'; updateWorkspaceSummary(); updateNextAction(); return; }
+        await loadPlanSummaries(0);
         renderPlanList();
-        if (select.value) await loadActual();
+        if ($('costActualPlan').value) await loadActual();
         else updateWorkspaceSummary();
+    }
+
+    async function loadMorePlans() {
+        const offset = state.plansOffset;
+        const data = await apiRequest('GET', `/api/finance/costing/plans?offset=${offset}`);
+        const known = new Set(state.plans.map(plan => String(plan.id)));
+        state.plans.push(...(data.plans || []).filter(plan => !known.has(String(plan.id))));
+        state.plansOffset = offset + (data.plans || []).length;
+        state.plansHasMore = data.hasMore === true && (data.plans || []).length > 0;
+        await loadPlanSummaries(offset);
+        fillPlanSelects();
+        redrawGroupMembers();
+        renderPlanList();
+        updateWorkspaceSummary();
     }
 
     function renderPlanList() {
@@ -351,7 +497,8 @@ window.CostingWorkspace = (() => {
                 <span class="cost-execution-figures"><span>План <b>${uahFromMinor(plan.contribution_minor)}</b></span><span>Факт <b>${summary?.actualComplete ? uahFromMinor(summary.actualContributionMinor) : '—'}</b></span></span>
                 <span class="cost-execution-status">${stateText}</span>
             </button>`;
-        }).join('');
+        }).join('') + (state.plansHasMore
+            ? `<button type="button" class="btn-page-secondary" data-cost-more-plans>Показати ще · зараз ${state.plans.length}</button>` : '');
     }
 
     function updateNextAction() {
@@ -373,15 +520,26 @@ window.CostingWorkspace = (() => {
             if (!executionLabel) throw new Error('Вкажіть назву виконання');
             $('costSavePlan').disabled = true;
             const payload = { ...state.preview, expectedVersionId: state.preview.versionId, executionLabel,
-                bookingId: $('costExecutionBookingId').value.trim(), clientKey: crypto.randomUUID() };
+                bookingId: $('costExecutionBookingId').value.trim() };
             const saved = await apiRequest('POST', '/api/finance/costing/plans', payload);
             invalidatePreview();
             await refreshPlans();
+            while (state.plansHasMore && !state.plans.some(plan => String(plan.id) === String(saved.planId))) await loadMorePlans();
             $('costActualPlan').value = String(saved.planId);
             await loadActual();
             status('Плановий знімок збережено.');
             showSection('actual', 'push');
-        } catch (error) { $('costSavePlan').disabled = false; status(error.message, true); }
+        } catch (error) {
+            // The first request went through and only its answer was lost: show the saved plan instead of an error.
+            if (/This plan was already saved/i.test(error.message)) {
+                invalidatePreview();
+                await refreshPlans().catch(() => {});
+                status('Цей план уже збережено раніше. Він є у списку виконань.');
+                return;
+            }
+            $('costSavePlan').disabled = !state.preview;
+            status(error.message, true);
+        }
     }
 
     function actualStatus(message, error = false) {
@@ -526,16 +684,37 @@ window.CostingWorkspace = (() => {
 
     function renderGroupMembers(containerId = 'costGroupMembers', selected = []) {
         const container = $(containerId);
-        if (!state.plans.length) { container.textContent = 'Спочатку створіть плани виконань.'; return; }
-        container.innerHTML = state.plans.map(plan => {
+        // Members outside the loaded page must stay visible, otherwise saving the group would drop them.
+        const loaded = new Set(state.plans.map(plan => String(plan.id)));
+        const rows = [...selected.filter(member => !loaded.has(String(member.planId))).map(member => ({
+            id: member.planId, execution_label: member.execution_label || `Виконання № ${member.planId}`,
+            execution_date: member.execution_date || '', template_name: member.template_name || '',
+            revenue_minor: member.summary?.planned?.revenueMinor, direct_cost_minor: member.summary?.planned?.directCostMinor
+        })), ...state.plans];
+        if (!rows.length) { container.textContent = 'Спочатку створіть плани виконань.'; return; }
+        container.innerHTML = rows.map(plan => {
             const member = selected.find(item => String(item.planId) === String(plan.id));
             return `<article data-plan-id="${escapeHtml(String(plan.id))}">
-            <div><strong>${escapeHtml(plan.execution_label)}</strong><small>${escapeHtml(plan.execution_date)} · ${escapeHtml(plan.template_name)}</small>
+            <div><strong>${escapeHtml(plan.execution_label)}</strong><small>${escapeHtml([plan.execution_date, plan.template_name].filter(Boolean).join(' · '))}</small>
             <span class="cost-plan-amounts"><span>Планова виручка: <b>${uahFromMinor(plan.revenue_minor)}</b></span><span>Планові прямі витрати: <b>${uahFromMinor(plan.direct_cost_minor)}</b></span></span>
             <small>Знята позначка виключає відповідну планову суму зі складу групи; вона не означає нульовий факт.</small></div>
             <div class="cost-group-options"><label><input type="checkbox" data-include-revenue${member?.include_plan_revenue ? ' checked' : ''}> Включити виручку</label>
             <label><input type="checkbox" data-include-cost${member?.include_plan_direct_cost ? ' checked' : ''}> Включити витрати</label></div></article>`;
         }).join('');
+    }
+
+    // Adds newly loaded plans without losing the boxes already ticked by the person.
+    function redrawGroupMembers() {
+        const ticked = containerId => new Map(selectedGroupMembers(containerId).map(member => [String(member.planId), {
+            planId: member.planId, include_plan_revenue: member.includePlanRevenue, include_plan_direct_cost: member.includePlanDirectCost
+        }]));
+        renderGroupMembers('costGroupMembers', [...ticked('costGroupMembers').values()]);
+        if (!state.group) return;
+        const edited = ticked('costGroupEditMembers');
+        const current = state.group.members.map(member => ({ ...member, include_plan_revenue: false, include_plan_direct_cost: false,
+            ...edited.get(String(member.planId)) }));
+        const currentIds = new Set(current.map(member => String(member.planId)));
+        renderGroupMembers('costGroupEditMembers', [...current, ...[...edited.values()].filter(member => !currentIds.has(String(member.planId)))]);
     }
 
     function selectedGroupMembers(containerId) {
@@ -560,6 +739,7 @@ window.CostingWorkspace = (() => {
 
     async function loadGroup() {
         const groupId = $('costGroupSelect').value;
+        $('costGroupCompletion').hidden = true;
         if (!groupId) {
             state.group = null;
             $('costGroupSummary').textContent = 'Виберіть збережену групу або створіть нову.';
@@ -575,25 +755,55 @@ window.CostingWorkspace = (() => {
                 const plan = state.plans.find(item => String(item.id) === String(member.planId));
                 const revenue = member.include_plan_revenue ? `Виручка ${uahFromMinor(member.summary.planned.revenueMinor)} · ${member.summary.revenue.status === 'complete' ? 'факт звірено' : 'факт не завершено'}` : 'Виручку виключено';
                 const cost = member.include_plan_direct_cost ? `Витрати ${uahFromMinor(member.summary.planned.directCostMinor)} · ${member.summary.directCost.status === 'complete' ? 'факт звірено' : 'факт не завершено'}` : 'Витрати виключено';
-                return `<article><strong>${escapeHtml(plan?.execution_label || `Виконання #${member.planId}`)}</strong><span>${revenue}</span><span>${cost}</span></article>`;
+                return `<article><strong>${escapeHtml(plan?.execution_label || member.execution_label || `Виконання № ${member.planId}`)}</strong><span>${revenue}</span><span>${cost}</span></article>`;
             });
             $('costGroupSummary').innerHTML = `<strong>${escapeHtml(data.group.label)} · ревізія ${data.revision}</strong><div class="cost-result-grid">
                 <div>Планова виручка<strong>${uahFromMinor(summary.planned.revenueMinor)}</strong></div>
                 <div>Планові прямі витрати<strong>${uahFromMinor(summary.planned.directCostMinor)}</strong></div>
                 <div>Плановий внесок<strong>${uahFromMinor(summary.planned.contributionMinor)}</strong></div>
                 <div>Фактичний внесок<strong>${summary.actualComplete ? uahFromMinor(summary.actualContributionMinor) : 'Ще не визначено'}</strong></div>
-            </div><p>${summary.actualComplete ? 'Факт звірено.' : 'Факт групи або її складових ще не звірено.'}</p>
+            </div><p>${summary.actualComplete ? 'Факт звірено.' : groupMembersComplete(data)
+                ? 'Факт усіх виконань звірено. Склад групи змінювався або в ньому є виключена категорія, тому підтвердьте факт групи нижче.'
+                : 'Факт одного або кількох виконань групи ще не звірено.'}</p>
              <div class="cost-composition-list">${members.join('')}</div>`;
+            $('costGroupCompletion').hidden = summary.actualComplete || !groupMembersComplete(data);
             renderGroupMembers('costGroupEditMembers', data.members);
             $('costGroupHistory').innerHTML = `<h4>Історія складу</h4>${data.history.map(revision => {
                 const composition = revision.members.map(member => {
                     const plan = state.plans.find(item => String(item.id) === String(member.plan_id));
-                    return `<li>${escapeHtml(plan?.execution_label || `#${member.plan_id}`)}: ${member.include_plan_revenue ? 'виручку включено' : 'виручку виключено'}, ${member.include_plan_direct_cost ? 'витрати включено' : 'витрати виключено'}</li>`;
+                    return `<li>${escapeHtml(plan?.execution_label || member.execution_label || `№ ${member.plan_id}`)}: ${member.include_plan_revenue ? 'виручку включено' : 'виручку виключено'}, ${member.include_plan_direct_cost ? 'витрати включено' : 'витрати виключено'}</li>`;
                 }).join('');
                 const reason = revision.reason === 'Initial composition' ? 'Початковий склад' : revision.reason;
                 return `<article><strong>Ревізія ${revision.revision_number}</strong> · ${escapeHtml(reason)}<ul>${composition}</ul></article>`;
             }).join('')}`;
         } catch (error) { groupStatus(error.message, true); }
+    }
+
+    function groupMembersComplete(data) {
+        return data.members.length > 0 && data.members.every(member =>
+            (!member.include_plan_revenue || member.summary.revenue.status === 'complete') &&
+            (!member.include_plan_direct_cost || member.summary.directCost.status === 'complete'));
+    }
+
+    async function completeGroup() {
+        const button = $('costCompleteGroup');
+        if (button.disabled) return;
+        try {
+            if (!state.group) throw new Error('Спочатку виберіть збережену групу');
+            const reason = $('costGroupCompletionReason').value.trim();
+            if (!reason) throw new Error('Вкажіть, що саме перевірено');
+            button.disabled = true;
+            const groupId = state.group.group.id;
+            for (const category of ['revenue', 'direct_cost']) {
+                await apiRequest('POST', `/api/finance/costing/actual/groups/${encodeURIComponent(groupId)}/completions`, {
+                    category, isComplete: true, expectedRevision: state.group.revision, reason
+                });
+            }
+            $('costGroupCompletionReason').value = '';
+            await loadGroup();
+            groupStatus('Факт групи підтверджено.');
+        } catch (error) { groupStatus(error.message, true); }
+        finally { button.disabled = false; }
     }
 
     async function createGroup() {
@@ -620,7 +830,7 @@ window.CostingWorkspace = (() => {
             });
             $('costGroupRevisionReason').value = '';
             await refreshGroups(groupId);
-            groupStatus('Нову ревізію складу збережено; звірку групи потрібно повторити.');
+            groupStatus('Новий склад збережено. Підтвердьте факт групи ще раз.');
         } catch (error) { groupStatus(error.message, true); }
     }
 
@@ -704,6 +914,7 @@ window.CostingWorkspace = (() => {
         'Linked finance transaction is missing or outside this business': 'Фінансова операція відсутня або належить іншому бізнесу',
         'Finance transaction is claimed by multiple economic operations': 'Фінансова операція прив’язана до кількох економічних операцій',
         'Payroll allocations exceed finance expense': 'Розподіл зарплати перевищує фінансову витрату',
+        'Revenue allocations exceed the finance income': 'Разом джерела перевищують суму цього доходу',
         'Earned revenue does not match the linked finance income': 'Виручка не збігається з фінансовим надходженням',
         'Canonical booking or cash reference changed': 'Бронювання або платіжний зв’язок змінився',
         'Direct cost does not match the linked finance expense': 'Пряма витрата не збігається з фінансовою витратою',
@@ -769,7 +980,14 @@ window.CostingWorkspace = (() => {
             $('costPreview').addEventListener('click', preview);
             $('costSavePlan').addEventListener('click', savePlan);
             $('costActualPlan').addEventListener('change', loadActual);
+            $('costCompleteGroup').addEventListener('click', completeGroup);
             $('costPlanList').addEventListener('click', event => {
+                const more = event.target.closest('[data-cost-more-plans]');
+                if (more) {
+                    more.disabled = true;
+                    loadMorePlans().catch(error => { more.disabled = false; actualStatus(error.message, true); });
+                    return;
+                }
                 const item = event.target.closest('[data-cost-plan-id]');
                 if (!item) return;
                 $('costActualPlan').value = item.dataset.costPlanId;
@@ -822,5 +1040,5 @@ window.CostingWorkspace = (() => {
         } catch (error) { status(error.message, true); }
     }
 
-    return { load };
+    return { load, friendlyError };
 })();

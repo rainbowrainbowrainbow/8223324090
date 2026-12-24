@@ -153,7 +153,7 @@ async function checkOnlyMyDay(browser, baseUrl) {
     await context.close();
 }
 
-const PROFILE_TABS = ['myday', 'control', 'results', 'salary', 'workbase', 'settings'];
+const PROFILE_TABS = ['myday', 'control', 'salary', 'workbase', 'settings'];
 
 /** The «CRM» button: the whole profile without a reload, kept on the next pages, and back again. */
 async function checkCrmMode(browser, baseUrl, size) {
@@ -235,7 +235,7 @@ async function checkCrmMode(browser, baseUrl, size) {
     await page.waitForTimeout(500);
     await shot(page, `shell-crm-mode-${size.name}-myday`);
 
-    for (const tab of ['control', 'results', 'salary', 'workbase', 'settings']) {
+    for (const tab of ['control', 'salary', 'workbase', 'settings']) {
         await page.locator(`.profile-secondary-tabs [data-profile-tab="${tab}"]`).click();
         await assertTabs(tab, tab);
         await page.waitForTimeout(400);

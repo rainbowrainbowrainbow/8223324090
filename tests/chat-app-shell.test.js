@@ -269,14 +269,14 @@ test('the simplified app shows only My Day; its CRM mode shows the same sections
     const cut = (name) => source.match(new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`))[0];
     const visible = (active, crmMode, tab, staffProfile = { id: 1 }) => vm.runInNewContext(
         `${cut('isChatAppWindow')}\n${cut('profileVisibleOwnTab')}\nprofileVisibleOwnTab(tab)`,
-        { CrmChatApp: { active, crmMode }, profileData: { staffProfile }, PROFILE_EMPLOYEE_TABS: { results: 1, salary: 1 }, tab }
+        { CrmChatApp: { active, crmMode }, profileData: { staffProfile }, PROFILE_EMPLOYEE_TABS: { salary: 1 }, tab }
     );
-    for (const tab of ['myday', 'control', 'results', 'salary', 'workbase', 'settings']) {
+    for (const tab of ['myday', 'control', 'salary', 'workbase', 'settings']) {
         assert.equal(visible(true, false, tab), 'myday', tab);
         assert.equal(visible(true, true, tab), tab, `CRM mode shows ${tab}`);
         assert.equal(visible(false, undefined, tab), tab, `full CRM keeps ${tab}`);
     }
-    for (const tab of ['results', 'salary']) {
+    for (const tab of ['salary']) {
         assert.equal(visible(true, true, tab, null), 'myday', `CRM mode gives no ${tab} without an employee record`);
         assert.equal(visible(false, undefined, tab, null), 'myday');
     }

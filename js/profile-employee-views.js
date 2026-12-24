@@ -1,3 +1,27 @@
+const MONTHS_GENITIVE = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня',
+    'вересня', 'жовтня', 'листопада', 'грудня'];
+
+// «3, 8 і 14 грудня»: one line of dates for the same HR question.
+function issueDatesText(periods) {
+    const day = date => String(Number(date.slice(8, 10)));
+    const month = date => MONTHS_GENITIVE[Number(date.slice(5, 7)) - 1];
+    const groups = new Map();
+    const seen = new Set();
+    for (const { from, to } of [...periods].sort((a, b) => a.from.localeCompare(b.from))) {
+        const end = to || from;
+        if (seen.has(from + end)) continue;
+        seen.add(from + end);
+        const sameMonth = from.slice(0, 7) === end.slice(0, 7);
+        const key = sameMonth ? from.slice(0, 7) : from + end;
+        const text = from === end ? day(from) : sameMonth ? day(from) + '–' + day(end)
+            : day(from) + ' ' + month(from) + ' – ' + day(end);
+        if (!groups.has(key)) groups.set(key, { days: [], month: month(end) });
+        groups.get(key).days.push(text);
+    }
+    return [...groups.values()].map(({ days, month: name }) =>
+        [days.slice(0, -1).join(', '), days.at(-1)].filter(Boolean).join(' і ') + ' ' + name).join('; ');
+}
+
 export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, profileEmployeeMoney,
     profileEmployeeNumber, profileProfessionByKey, profileRoleLabel }) {
     function renderProfileEmployeeDetails(title, rows, empty = 'Даних за цей період немає.', collapsed = false) {
@@ -6,7 +30,7 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
             : `<p>${escapeHtml(empty)}</p>`;
         return collapsed
             ? `<details class="profile-employee-details park-employee-disclosure"><summary>${title}</summary>${body}</details>`
-            : `<section class="profile-employee-details"><h3>${title}</h3>${body}</section>`;
+            : `<section class="profile-employee-details"><h4>${title}</h4>${body}</section>`;
     }
 
     function renderSalary(data) {
@@ -85,26 +109,30 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
             }
             return [...byRate].map(([rate, days]) => [label + ' · ' + days.join(', '), profileEmployeeMoney(rate) + unit]);
         });
+        // [what is awaited, the join before dates, the ending without dates]
         const issueCopy = {
-            partial_month: 'Розрахунок за неповний місяць чекає погодження HR.',
-            leave: 'Потрібне погодження HR щодо оплати днів відсутності.',
-            monthly_norm: 'HR має підтвердити норму часу або днів за цей місяць.',
-            missing_rate: 'HR має перевірити умови оплати на цей період.',
-            attendance: 'HR має звірити дані табеля за цей період.',
-            review: 'HR має перевірити умови нарахування за цей місяць.'
+            partial_month: ['HR має погодити розрахунок за неповний місяць', ': ', ''],
+            leave: ['HR має погодити оплату днів відсутності', ' за ', ''],
+            monthly_norm: ['HR має підтвердити норму часу або днів', ' за ', ' за цей місяць'],
+            missing_rate: ['HR має перевірити умови оплати', ' за ', ' за цей період'],
+            attendance: ['HR має звірити дані табеля', ' за ', ' за цей період'],
+            review: ['HR має перевірити умови нарахування', ' за ', ' за цей місяць']
         };
-        const issueRows = (data.issues || []).map(issue => {
-            const dates = issue.from && issue.to && issue.from !== issue.to
-                ? 'Період ' + profileEmployeeDateText(issue.from) + ' — ' + profileEmployeeDateText(issue.to) + '. '
-                : issue.from ? profileEmployeeDateText(issue.from) + '. ' : '';
-            return '<li>' + escapeHtml(dates + (issueCopy[issue.type] || issueCopy.review)) + '</li>';
-        });
+        const issueGroups = new Map();
+        for (const issue of data.issues || []) {
+            const type = Object.hasOwn(issueCopy, issue.type) ? issue.type : 'review';
+            const key = type + (issue.from ? ':dated' : '');
+            if (!issueGroups.has(key)) issueGroups.set(key, { copy: issueCopy[type], periods: [] });
+            if (issue.from) issueGroups.get(key).periods.push(issue);
+        }
+        const issueRows = [...issueGroups.values()].map(({ copy: [action, dated, undated], periods }) =>
+            '<li>' + escapeHtml(action + (periods.length ? dated + issueDatesText(periods) : undated)) + '.</li>');
         const payTerms = data.state === 'ready' ? '' : renderProfileEmployeeDetails('Умови оплати', terms, data.payTermsSource === 'recorded'
                 ? 'У збережених даних за цей місяць не вдалося підтвердити умови оплати.'
                 : 'На цей період не знайдено чинних умов оплати. Якщо очікуєте ставку, зверніться до HR.');
         return `
             <section class="profile-employee-details" aria-labelledby="profile-pay-calculation-title">
-            <h3 id="profile-pay-calculation-title">Розрахунок за місяць</h3>
+            <h4 id="profile-pay-calculation-title">Розрахунок за місяць</h4>
             ${data.state === 'blocked'
                 ? '<p class="profile-month-message" role="status">Потрібне рішення HR.</p>'
                 : data.state === 'empty'
@@ -212,7 +240,7 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
         return `
             <section class="profile-employee-details profile-task-kpi" aria-labelledby="profileTaskKpiTitle">
                 <div class="profile-task-kpi-head">
-                    <h3 id="profileTaskKpiTitle">Виконання задач</h3>
+                    <h4 id="profileTaskKpiTitle">Виконання задач</h4>
                     ${kpi.assigned ? `<span class="profile-task-kpi-score"><strong>${kpi.done} з ${kpi.assigned}</strong> задач виконано</span>` : ''}
                 </div>
                 ${kpi.assigned ? '<p>Рахуються задачі місяця, де ви основний виконавець, а в графіку Парку — і співвиконавець. Задача графіка зараховується, якщо виконана до дедлайну.</p>' : ''}

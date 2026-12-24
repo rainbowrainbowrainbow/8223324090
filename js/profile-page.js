@@ -14,7 +14,9 @@ let profileTabRequestSeq = 0;
 let initialHrReminderLinkPending = false;
 const profileResourceStates = new Map();
 let activeProfessionKey = null;
-const PROFILE_EMPLOYEE_TABS = { salary: 'Зарплата', results: 'Мої результати' };
+// One tab for the month; its sections load and fail separately.
+const PROFILE_EMPLOYEE_TABS = { salary: 'Мій місяць' };
+const PROFILE_EMPLOYEE_SECTIONS = { salary: 'Зарплата', results: 'Результати' };
 const profileEmployeeMonthState = {};
 let profileMaterialsState = {
     key: null,
@@ -186,19 +188,6 @@ const cabinetKyivDateFormatter = new Intl.DateTimeFormat('en-CA', {
 function profileDateOffsetStr(days = 0) {
     // Kyiv calendar by the server clock, like the My Day columns (MD-14).
     return cabinetDateKeyOffset(days);
-}
-
-function profileDeadlineForDate(dateText) {
-    if (!dateText) return null;
-    const kyivHour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: '2-digit', hourCycle: 'h23' })
-        .format(new Date(`${dateText}T12:00:00Z`)));
-    return `${dateText}T18:00:00+0${kyivHour - 12}:00`;
-}
-
-// A task without its own time keeps being «на дату»; only a timed one gets a new deadline.
-function profileReschedulePayload(task, date) {
-    return task && !(task.deadline || task.scheduledStartAt || task.scheduled_start_at)
-        ? { dateOnly: date } : { deadline: profileDeadlineForDate(date) };
 }
 
 function profileFormatTime(value) {
@@ -529,11 +518,12 @@ function profileTrainingRoleKey(key = ensureActiveProfessionKey()) {
     return normalized || 'all';
 }
 
+// Old links keep working: ?tab=mytasks and ?tab=results.
 function normalizeProfileTaskTab(tab) {
-    return tab === 'mytasks' ? 'myday' : tab;
+    return { mytasks: 'myday', results: 'salary' }[tab] || tab;
 }
 
-const PROFILE_OWN_TABS = ['myday', 'control', 'results', 'salary', 'workbase', 'settings'];
+const PROFILE_OWN_TABS = ['myday', 'control', 'salary', 'workbase', 'settings'];
 
 function normalizeProfileTab(tab) {
     const normalized = normalizeProfileTaskTab(tab);
@@ -1105,7 +1095,7 @@ async function initProfilePage() {
                 });
                 syncProfileControlCount();
                 if (isOwnProfile && activeTab === 'control') void loadProfileControlTasks();
-                for (const tab of Object.keys(PROFILE_EMPLOYEE_TABS)) delete profileEmployeeMonthState[tab];
+                for (const section of Object.keys(PROFILE_EMPLOYEE_SECTIONS)) delete profileEmployeeMonthState[section];
                 if (isOwnProfile && Object.hasOwn(PROFILE_EMPLOYEE_TABS, activeTab)) {
                     void loadProfileEmployeeMonth(activeTab);
                 }
@@ -1254,8 +1244,8 @@ function renderProfileSecondaryTabs() {
     const context = window.CrmBusinessContext?.scope?.()?.activeContext;
     const controlUrl = '/profile?tab=control' + (context ? '&businessContext=' + encodeURIComponent(context) : '');
     const tabs = [
-        ['myday', 'Мій день'], ['control', 'На контролі'], ['results', PROFILE_EMPLOYEE_TABS.results],
-        ['salary', PROFILE_EMPLOYEE_TABS.salary], ['workbase', 'Робоча база'], ['settings', 'Налаштування']
+        ['myday', 'Мій день'], ['control', 'На контролі'], ['salary', PROFILE_EMPLOYEE_TABS.salary],
+        ['workbase', 'Робоча база'], ['settings', 'Налаштування']
     ].filter(([id]) => profileVisibleOwnTab(id) === id);
     return `
         <nav class="profile-secondary-work-menu profile-park-nav" aria-label="Розділи профілю">
@@ -1438,8 +1428,7 @@ function renderTabContent() {
     if (!isOwnProfile) return '';
     switch (activeTab) {
         case 'workbase': return renderProfileWorkBase();
-        case 'salary':
-        case 'results': return renderProfileEmployeeMonth(activeTab);
+        case 'salary': return renderProfileEmployeeMonth(activeTab);
         case 'control': return renderProfileControlTasks();
         case 'settings': return renderProfileSettingsTab();
         default: return renderMyDayTab();
@@ -1496,38 +1485,47 @@ async function loadProfileEmployeeMonth(tab, month = profileEmployeeSelectedMont
         url.searchParams.set('month', month);
         window.history.pushState({ profileTab: tab }, '', url);
     }
+    syncProfileMonthPicker(month);
+    await Promise.all(Object.keys(PROFILE_EMPLOYEE_SECTIONS).map(section => loadProfileEmployeeSection(section, month)));
+}
+
+function syncProfileMonthPicker(month) {
+    const monthInput = document.getElementById('profileEmployeeMonthInput');
+    const periodSummary = document.getElementById('profileEmployeePeriodSummary');
+    const currentButton = document.getElementById('profileEmployeeResetMonth');
+    if (periodSummary) periodSummary.querySelector('span').textContent = profileEmployeePeriodLabel(month);
+    if (currentButton) {
+        const hadFocus = currentButton === document.activeElement;
+        currentButton.disabled = month === profileEmployeeCurrentMonth();
+        if (hadFocus && currentButton.disabled) periodSummary?.focus();
+    }
+    if (!monthInput) return;
+    monthInput.value = month;
+    monthInput.max = profileEmployeeCurrentMonth();
+    monthInput.min = profileEmployeeFirstMonth() === '1900-01' ? '' : profileEmployeeFirstMonth();
+    document.getElementById('profileEmployeePrevMonth').disabled = month <= profileEmployeeFirstMonth();
+    document.getElementById('profileEmployeeNextMonth').disabled = month >= profileEmployeeCurrentMonth();
+}
+
+async function loadProfileEmployeeSection(section, month = profileEmployeeSelectedMonth()) {
+    if (!isOwnProfile || !Object.hasOwn(PROFILE_EMPLOYEE_TABS, activeTab)) return;
     const state = { month, loading: true };
-    profileEmployeeMonthState[tab] = state;
+    profileEmployeeMonthState[section] = state;
     const update = () => {
-        if (activeTab !== tab || profileEmployeeMonthState[tab] !== state) return;
-        const body = document.getElementById('profileEmployeeMonthBody');
-        const monthInput = document.getElementById('profileEmployeeMonthInput');
-        const periodSummary = document.getElementById('profileEmployeePeriodSummary');
-        const currentButton = document.getElementById('profileEmployeeResetMonth');
-        if (periodSummary) periodSummary.querySelector('span').textContent = profileEmployeePeriodLabel(month);
-        if (currentButton) {
-            const hadFocus = currentButton === document.activeElement;
-            currentButton.disabled = month === profileEmployeeCurrentMonth();
-            if (hadFocus && currentButton.disabled) periodSummary?.focus();
-        }
-        if (monthInput) {
-            monthInput.value = month;
-            monthInput.max = profileEmployeeCurrentMonth();
-            monthInput.min = profileEmployeeFirstMonth() === '1900-01' ? '' : profileEmployeeFirstMonth();
-            document.getElementById('profileEmployeePrevMonth').disabled = month <= profileEmployeeFirstMonth();
-            document.getElementById('profileEmployeeNextMonth').disabled = month >= profileEmployeeCurrentMonth();
-        }
+        if (!Object.hasOwn(PROFILE_EMPLOYEE_TABS, activeTab) || profileEmployeeMonthState[section] !== state) return;
+        const body = document.querySelector(`[data-profile-month-section="${section}"]`);
         if (!body) return;
         const restoreFocus = body.contains(document.activeElement);
         body.setAttribute('aria-busy', String(state.loading));
-        body.innerHTML = renderProfileEmployeeMonthBody(tab, state);
+        body.innerHTML = renderProfileEmployeeSection(section, state);
         profileEmployeeRenderers?.bindMonthlyTaskChart?.(body);
-        if (restoreFocus) (body.querySelector('button:not([tabindex="-1"]), select') || periodSummary)?.focus();
+        if (restoreFocus) (body.querySelector('button:not([tabindex="-1"]), select')
+            || document.getElementById('profileEmployeePeriodSummary'))?.focus();
     };
     update();
     try {
         const [data] = await Promise.all([
-            apiGetScoped(`/auth/profile/me/${tab}?month=${encodeURIComponent(month)}`),
+            apiGetScoped(`/auth/profile/me/${section}?month=${encodeURIComponent(month)}`),
             ensureProfileEmployeeRenderers()
         ]);
         state.data = data?.month === month ? data : null;
@@ -1576,11 +1574,8 @@ function renderProfileEmployeeMonth(tab) {
     const month = profileEmployeeSelectedMonth();
     const currentMonth = profileEmployeeCurrentMonth();
     const firstMonth = profileEmployeeFirstMonth();
-    const current = profileEmployeeMonthState[tab];
-    const state = current?.month === month ? current : { loading: true };
-    const results = tab === 'results';
     return `
-        <section class="profile-work-panel profile-employee-month${results ? ' profile-employee-results' : ''}" aria-labelledby="profileEmployeeMonthTitle">
+        <section class="profile-work-panel profile-employee-month" aria-labelledby="profileEmployeeMonthTitle">
             <div class="profile-panel-head">
                 <h2 id="profileEmployeeMonthTitle">${PROFILE_EMPLOYEE_TABS[tab]}</h2>
                 <div class="profile-month-picker" role="group" aria-label="Період">
@@ -1600,20 +1595,27 @@ function renderProfileEmployeeMonth(tab) {
                         onclick="loadProfileEmployeeMonth('${tab}', profileEmployeeCurrentMonth())"${month === currentMonth ? ' disabled' : ''}>Поточний</button>
                 </div>
             </div>
-            <div id="profileEmployeeMonthBody" aria-busy="${state.loading}">
-                ${renderProfileEmployeeMonthBody(tab, state)}
+            <div id="profileEmployeeMonthBody">
+                ${Object.entries(PROFILE_EMPLOYEE_SECTIONS).map(([section, title]) => {
+                    const current = profileEmployeeMonthState[section];
+                    const state = current?.month === month ? current : { loading: true };
+                    return `<section class="profile-month-section" aria-labelledby="profileMonthSection-${section}">
+                        <h3 id="profileMonthSection-${section}">${title}</h3>
+                        <div data-profile-month-section="${section}" aria-busy="${state.loading}">${renderProfileEmployeeSection(section, state)}</div>
+                    </section>`;
+                }).join('')}
             </div>
         </section>`;
 }
 
-function renderProfileEmployeeMonthBody(tab, state) {
+function renderProfileEmployeeSection(section, state) {
     if (state.loading) return '<p role="status">Завантаження…</p>';
     if (!state.data) return `<div class="profile-month-message">
         <p role="alert">Не вдалося завантажити дані за цей місяць.</p>
-        <button type="button" class="profile-inline-switch" onclick="loadProfileEmployeeMonth('${tab}')">Спробувати знову</button>
+        <button type="button" class="profile-inline-switch" onclick="loadProfileEmployeeSection('${section}')">Спробувати знову</button>
     </div>`;
     if (state.data.state === 'unavailable') return '<p role="status">Дані працівника недоступні в цьому кабінеті.</p>';
-    return tab === 'salary' ? profileEmployeeRenderers.renderSalary(state.data) : profileEmployeeRenderers.renderResults(state.data);
+    return section === 'salary' ? profileEmployeeRenderers.renderSalary(state.data) : profileEmployeeRenderers.renderResults(state.data);
 }
 
 const profileSalaryFormat = new Intl.NumberFormat('uk-UA', { style: 'currency', currency: 'UAH' });
@@ -2097,11 +2099,17 @@ async function refreshProfileSecurityPanel() {
     }
 }
 
-async function profileSecurityFetch(path, options = {}) {
-    const response = await fetch(`/api${path}`, {
-        ...options,
-        headers: { ...getAuthHeaders(), ...(options.headers || {}) }
-    });
+// A lost connection leaves the outcome unknown: the server may have applied the change before the reply was cut off.
+async function profileSecurityFetch(path, options = {}, unknownOutcome = 'Не вдалося з\'єднатися. Спробуйте ще раз.') {
+    let response;
+    try {
+        response = await fetch(`/api${path}`, {
+            ...options,
+            headers: { ...getAuthHeaders(), ...(options.headers || {}) }
+        });
+    } catch {
+        return { success: false, error: unknownOutcome };
+    }
     if (handleAuthError(response)) return { success: false, error: 'Потрібна повторна авторизація' };
     const data = await response.json().catch(() => ({}));
     if (!response.ok) return { success: false, error: /[А-ЩЬЮЯҐЄІЇа-щьюяґєії]/.test(data.error || '') ? data.error : 'Не вдалося виконати дію. Спробуйте ще раз.' };
@@ -2133,7 +2141,7 @@ async function openProfilePasswordModal() {
             currentPassword: values.currentPassword,
             newPassword: values.newPassword
         })
-    });
+    }, 'Не вдалося з\'єднатися. Невідомо, чи пароль змінено: спробуйте увійти з новим.');
     if (!result.success) {
         if (typeof showNotification === 'function') showNotification(result.error || 'Не вдалося змінити пароль', 'error');
         return;
@@ -2165,7 +2173,8 @@ async function revokeProfileSessions() {
         showNotification('Підтвердження недоступне. Оновіть сторінку і повторіть дію.', 'error');
     }
     if (!confirmed) return;
-    const result = await profileSecurityFetch('/auth/security/revoke-sessions', { method: 'POST', body: '{}' });
+    const result = await profileSecurityFetch('/auth/security/revoke-sessions', { method: 'POST', body: '{}' },
+        'Не вдалося з\'єднатися. Невідомо, чи сесії завершено: перевірте список пристроїв.');
     if (!result.success) {
         if (typeof showNotification === 'function') showNotification(result.error || 'Не вдалося завершити сесії', 'error');
         return;
@@ -3279,7 +3288,7 @@ function renderCabinetCompletionPulse() {
                 <h3><span aria-hidden="true">✓</span> Виконано сьогодні</h3>
                 <b class="park-completion-count">${formatCabinetExactCount(metrics.parentTasks)}</b>
             </div>
-            <a href="/profile?tab=results" class="profile-task-kpi-link">Виконання задач</a>
+            <a href="/profile?tab=salary" class="profile-task-kpi-link">Виконання задач</a>
             ${renderCabinetCompletionTabs()}
             ${renderCabinetCompletionDetails()}
         </section>`;
@@ -4948,19 +4957,6 @@ function cabinetTaskVisibleBadge(key = '', html = '') {
     return `<span class="cabinet-task-visible-badge cabinet-task-visible-badge--${escapeHtml(key)}" data-cabinet-visible-badge="${escapeHtml(key)}">${html}</span>`;
 }
 
-function renderCabinetMyDayTimeTrigger(task = {}, buttonClassName = 'cabinet-task-action-btn') {
-    const tracking = window.MyDayTimeTracking;
-    if (typeof tracking?.renderTaskTrigger === 'function') {
-        return tracking.renderTaskTrigger(task, { buttonClassName }) || '';
-    }
-    return tracking?.renderTaskControls?.(task, { detailed: false, buttonClassName }) || '';
-}
-
-function renderCabinetMyDayTimeSummary(task = {}, showDetails = false) {
-    if (!showDetails) return '';
-    return window.MyDayTimeTracking?.renderTaskSummary?.(task) || '';
-}
-
 function renderCabinetMyDayDetailToggle(taskIdAttr = '', expanded = false, buttonClassName = 'cabinet-task-action-btn') {
     const label = expanded ? 'Сховати деталі задачі' : 'Показати деталі задачі';
     return `<button type="button" class="${escapeHtml(buttonClassName)} cabinet-task-action-details" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" aria-expanded="${expanded ? 'true' : 'false'}" data-cabinet-task-action="toggle-my-day-details" data-task-id="${escapeHtml(taskIdAttr)}" ${taskIdAttr ? '' : 'disabled'}>
@@ -5020,7 +5016,6 @@ function renderCabinetTaskCard(task, compact = false, options = {}) {
     const suppressOverdueRescheduleMenu = options.suppressOverdueRescheduleMenu === true;
     const cardDetailsExpanded = isCabinetMyDayTaskExpanded(taskId);
     const showMyDayDetails = isMyDayCard && cardDetailsExpanded;
-    const myDayTimeSummaryHtml = isMyDayCard ? renderCabinetMyDayTimeSummary(task, showMyDayDetails) : '';
     const myDayFactsHtml = isMyDayCard ? [
         cabinetTaskVisibleBadge('viewer-role', `<span>${escapeHtml(window.TaskUiShared?.taskViewerRoleLabel(task) || '')}</span>`),
         cabinetTaskVisibleBadge('due', renderCabinetDueBadge(task, taskIdAttr, dueState, { suppressOverdueRescheduleMenu: suppressOverdueRescheduleMenu || showMyDayDetails })),
@@ -5033,8 +5028,7 @@ function renderCabinetTaskCard(task, compact = false, options = {}) {
     const myDayDetailsHtml = isMyDayCard && showMyDayDetails ? [
         relationLabel ? cabinetTaskVisibleBadge('relation', `<span class="cabinet-task-relation-badge">${escapeHtml(relationLabel)}</span>`) : null,
         cabinetTaskVisibleBadge('mode', `<span>${escapeHtml(taskModeLabel(task))}</span>`),
-        cabinetTaskVisibleBadge('kind', renderCabinetTaskKindLabel(task)),
-        myDayTimeSummaryHtml
+        cabinetTaskVisibleBadge('kind', renderCabinetTaskKindLabel(task))
     ].filter(Boolean).join('') : '';
     const metadataHtml = !isMyDayCard ? `
                     ${renderCabinetDueBadge(task, taskIdAttr, dueState)}
@@ -5060,7 +5054,6 @@ function renderCabinetTaskCard(task, compact = false, options = {}) {
         : '';
     const taskTitleHtml = `<div class="cabinet-task-title" title="${escapeHtml(task.title || 'Без назви')}">${aiCreatedMarker}${escapeHtml(task.title || 'Без назви')}</div>`;
     const detailToggleHtml = isMyDayCard ? renderCabinetMyDayDetailToggle(taskIdAttr, cardDetailsExpanded) : '';
-    const taskTimerActionHtml = isMyDayCard && canEditTask ? renderCabinetMyDayTimeTrigger(task) : '';
     const extraCommandsHtml = options.extraCommandsHtml || '';
     const extraAttrs = options.cardAttrs || '';
     const doneIcon = '<svg class="cabinet-task-control-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m5 12 4 4L19 6"/></svg>';
@@ -5068,12 +5061,11 @@ function renderCabinetTaskCard(task, compact = false, options = {}) {
     const taskActionsHtml = `<div class="cabinet-task-actions">
                 ${showMyDayDetails ? '' : detailToggleHtml}
                 ${doneButton}
-                ${taskTimerActionHtml}
                 ${renderCabinetTaskMoreAction(taskIdAttr, isMyDayCard)}
             </div>`;
     const hasBlocker = isMyDayCard && (task.isBlocked || (Array.isArray(task.dependencies)
         && task.dependencies.some(item => item?.isOpen !== false && !['done', 'archived', 'cancelled'].includes(item?.status))));
-    const blocker = hasBlocker ? window.MyDayDependencies?.renderTaskBlocker?.(task) || 'Є незавершена передумова' : '';
+    const blocker = hasBlocker ? 'Є незавершена передумова' : '';
     const visibility = cabinetTaskVisibility(task);
     if (isMyDayCard) {
         return `
@@ -6201,7 +6193,7 @@ function syncMyDayTaskDialog(opener = null, { initialize = false } = {}) {
             onMyDayTaskActionConfirmed('cancel', taskId);
         },
         reschedule: (date, task, operationId) => submitMyDayTaskAction(task, 'schedule',
-            profileReschedulePayload(task, date), operationId),
+            window.TaskUiShared.taskReschedulePayload(task, date), operationId),
         onReconciled: kind => onMyDayTaskActionConfirmed(kind, taskId),
         selectDate: task => {
             const due = cabinetTaskFocusDateKey(task);
@@ -6905,7 +6897,7 @@ async function rescheduleCabinetTask(taskId, option = 'tomorrow', options = {}) 
     if (!dateText) return { cancelled: true };
     const sourceSurface = options.sourceSurface || 'profile_my_cabinet_overdue_badge';
     const result = await apiPost(`/tasks/${id}/reschedule`, {
-        ...profileReschedulePayload(findCabinetTask(id), dateText),
+        ...window.TaskUiShared.taskReschedulePayload(findCabinetTask(id), dateText),
         sourceSurface
     });
     if (!result?.success) throw new Error(result?.error || 'Task reschedule failed');

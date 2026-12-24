@@ -578,12 +578,6 @@ test('park overdue period uses the same actions and card as today', () => {
     vm.runInContext(`
         activeTab = 'myday';
         cabinetCreateDuePreset = 'today';
-        MyDayClassification = { renderTaskBadges: myDay => myDay?.impacts?.length ? '<span class="my-day-task-impact-chips">CRM + Hermes</span>' : '' };
-        MyDayDependencies = { renderTaskBlocker: task => '<button type="button" class="cabinet-task-dependency-action" data-cabinet-task-action="dependencies" data-task-id="' + task.id + '">Потрібно спочатку</button>' };
-        MyDayTimeTracking = {
-            renderTaskTrigger: task => '<button type="button" class="cabinet-task-action-btn cabinet-task-action-timer" data-my-day-time-task="' + task.id + '" data-cabinet-task-action="time-menu" data-task-id="' + task.id + '" aria-label="Відкрити час задачі">⏱</button>',
-            renderTaskSummary: task => '<span class="my-day-time-summary" data-render-time-summary="' + task.id + '">План / Факт</span>'
-        };
         myCabinetData = {
             all: [
                 {
@@ -1920,13 +1914,7 @@ test('park card ignores legacy report requirements and opens the canonical task 
         controlMeta: { canReschedule: true }
     };
 
-    vm.runInContext(`
-        activeTab = 'myday';
-        MyDayTimeTracking = {
-            renderTaskTrigger: task => '<button type="button" class="cabinet-task-action-btn cabinet-task-action-timer" data-my-day-time-task="' + task.id + '" data-cabinet-task-action="time-menu" data-task-id="' + task.id + '" aria-label="Відкрити час задачі">⏱</button>',
-            renderTaskSummary: task => '<span class="my-day-time-summary" data-render-time-summary="' + task.id + '">План / Факт</span>'
-        };
-    `, ctx);
+    vm.runInContext("activeTab = 'myday'", ctx);
     const compact = ctx.renderCabinetTaskCard(task, false, { surface: 'myday' });
     const full = ctx.renderCabinetTaskCard(task, false, { surface: 'myday' });
     for (const html of [compact, full]) {

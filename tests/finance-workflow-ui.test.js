@@ -47,7 +47,7 @@ function fixture(t) {
     window.getCrmBusinessContext = () => business;
     window.getCrmBusinessScope = () => scope;
     window.canAccessPage = () => true;
-    window.canUseAction = action => action === 'finance.manage' && permission;
+    window.canUseAction = action => ['finance.manage', 'finance.accounts.manage'].includes(action) && permission;
     window.getAuthHeaders = () => ({});
     window.handleAuthError = () => false;
     window.confirmModal = (...args) => confirm(...args);

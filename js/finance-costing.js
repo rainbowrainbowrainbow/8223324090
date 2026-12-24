@@ -3,8 +3,19 @@
 
 // The finance page already enforces its existing role/capability gate.
 window.CostingWorkspace = (() => {
-    const state = { initialized: false, templates: [], current: null, preview: null, plans: [], planSummaries: new Map(), actual: null, group: null, managementSources: [] };
+    const state = { initialized: false, generation: 0, templates: [], current: null, preview: null, plans: [], planSummaries: new Map(), actual: null, group: null, managementSources: [] };
     const $ = id => document.getElementById(id);
+    async function request(...args) {
+        const generation = state.generation;
+        const stale = () => Object.assign(new Error('Бізнес змінився під час запиту. Перевірте список перед повтором.'), { stale: true });
+        try {
+            const data = await apiRequest(...args);
+            if (generation !== state.generation) throw stale();
+            return data;
+        } catch (error) {
+            throw generation === state.generation ? error : stale();
+        }
+    }
     const kyivToday = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Kyiv' });
     const kinds = { lesson: 'Заняття', session: 'Сеанс', rental: 'Оренда', service: 'Послуга', agency_order: 'Агентське замовлення', admission_day: 'День парку' };
     const bases = { execution: 'за проведення', hour: 'за годину', participant: 'за учасника', unit: 'за одиницю', percent: 'відсоток' };
@@ -309,7 +320,7 @@ window.CostingWorkspace = (() => {
     }
 
     async function refreshTemplates(selectedId = null) {
-        const data = await apiRequest('GET', '/api/finance/costing/templates');
+        const data = await request('GET', '/api/finance/costing/templates');
         state.templates = data.templates || [];
         const select = $('costTemplateSelect');
         select.replaceChildren(new Option('Новий шаблон', ''));
@@ -335,7 +346,7 @@ window.CostingWorkspace = (() => {
             $('costSaveTemplate').textContent = 'Зберегти шаблон';
             return;
         }
-        const data = await apiRequest('GET', `/api/finance/costing/templates/${encodeURIComponent(templateId)}`);
+        const data = await request('GET', `/api/finance/costing/templates/${encodeURIComponent(templateId)}`);
         state.current = data;
         $('costTemplateName').value = data.template.name;
         $('costTemplateName').disabled = true;
@@ -358,8 +369,8 @@ window.CostingWorkspace = (() => {
             const effectiveFrom = $('costEffectiveFrom').value;
             const selectedId = $('costTemplateSelect').value;
             const response = selectedId
-                ? await apiRequest('POST', `/api/finance/costing/templates/${encodeURIComponent(selectedId)}/versions`, { effectiveFrom, definition })
-                : await apiRequest('POST', '/api/finance/costing/templates', {
+                ? await request('POST', `/api/finance/costing/templates/${encodeURIComponent(selectedId)}/versions`, { effectiveFrom, definition })
+                : await request('POST', '/api/finance/costing/templates', {
                     name: $('costTemplateName').value.trim(), kind: $('costTemplateKind').value, effectiveFrom, definition
                 });
             await refreshTemplates(selectedId || response.template.id);
@@ -416,7 +427,7 @@ window.CostingWorkspace = (() => {
             const executionDate = $('costExecutionDate').value;
             const inputs = readInputs();
             status('Розраховую…');
-            const response = await apiRequest('POST', '/api/finance/costing/preview', { templateId, executionDate, inputs });
+            const response = await request('POST', '/api/finance/costing/preview', { templateId, executionDate, inputs });
             if (String(response.version.id) !== state.displayedVersionId) {
                 const effectiveVersion = state.current?.versions.find(item => String(item.id) === String(response.version.id));
                 if (effectiveVersion) {
@@ -449,7 +460,7 @@ window.CostingWorkspace = (() => {
 
     async function loadPlanSummaries(offset) {
         try {
-            const summaries = await apiRequest('GET', `/api/finance/costing/actual/plans/summaries?offset=${offset}`);
+            const summaries = await request('GET', `/api/finance/costing/actual/plans/summaries?offset=${offset}`);
             (summaries.plans || []).forEach(item => state.planSummaries.set(String(item.id), item.summary));
         } catch (error) {
             console.warn('[costing] Execution statuses unavailable', error);
@@ -457,7 +468,7 @@ window.CostingWorkspace = (() => {
     }
 
     async function refreshPlans() {
-        const data = await apiRequest('GET', '/api/finance/costing/plans');
+        const data = await request('GET', '/api/finance/costing/plans');
         state.plans = data.plans || [];
         state.plansOffset = state.plans.length;
         state.plansHasMore = data.hasMore === true;
@@ -474,7 +485,7 @@ window.CostingWorkspace = (() => {
 
     async function loadMorePlans() {
         const offset = state.plansOffset;
-        const data = await apiRequest('GET', `/api/finance/costing/plans?offset=${offset}`);
+        const data = await request('GET', `/api/finance/costing/plans?offset=${offset}`);
         const known = new Set(state.plans.map(plan => String(plan.id)));
         state.plans.push(...(data.plans || []).filter(plan => !known.has(String(plan.id))));
         state.plansOffset = offset + (data.plans || []).length;
@@ -521,7 +532,7 @@ window.CostingWorkspace = (() => {
             $('costSavePlan').disabled = true;
             const payload = { ...state.preview, expectedVersionId: state.preview.versionId, executionLabel,
                 bookingId: $('costExecutionBookingId').value.trim() };
-            const saved = await apiRequest('POST', '/api/finance/costing/plans', payload);
+            const saved = await request('POST', '/api/finance/costing/plans', payload);
             invalidatePreview();
             await refreshPlans();
             while (state.plansHasMore && !state.plans.some(plan => String(plan.id) === String(saved.planId))) await loadMorePlans();
@@ -578,7 +589,7 @@ window.CostingWorkspace = (() => {
         const planId = $('costActualPlan').value;
         if (!planId) { state.actual = null; $('costActualSummary').textContent = 'Виберіть збережений план.'; $('costActualHistory').textContent = ''; updateWorkspaceSummary(); updateNextAction(); return; }
         try {
-            const data = await apiRequest('GET', `/api/finance/costing/actual/plans/${encodeURIComponent(planId)}`);
+            const data = await request('GET', `/api/finance/costing/actual/plans/${encodeURIComponent(planId)}`);
             state.actual = data;
             renderActual(data);
             updateWorkspaceSummary();
@@ -594,7 +605,7 @@ window.CostingWorkspace = (() => {
             const payload = { externalId: $('costSourceExternalId').value.trim(), economicRole,
                 category: $('costSourceCategory').value, amountMinor: signedMinorFromUah($('costSourceAmount').value, 'Сума'),
                 evidenceState: $('costSourceEvidence').value, semantic: $('costSourceSemantic').value };
-            const result = await apiRequest('POST', `/api/finance/costing/actual/plans/${encodeURIComponent(planId)}/sources`, payload);
+            const result = await request('POST', `/api/finance/costing/actual/plans/${encodeURIComponent(planId)}/sources`, payload);
             await loadActual();
             actualStatus(result.idempotent ? 'Джерело вже враховано; повтор не додав суму.' : 'Джерело записано. Попередню звірку цієї категорії треба підтвердити знову.');
         } catch (error) { actualStatus(error.message, true); }
@@ -606,7 +617,7 @@ window.CostingWorkspace = (() => {
             const type = $('costLinkType').value;
             const payload = { type, sourceId: $('costLinkId').value.trim() };
             if (type !== 'education_attendance') payload.expectedAmountMinor = signedMinorFromUah($('costLinkAmount').value, 'Очікувана сума');
-            const response = await apiRequest('POST', '/api/finance/costing/actual/source-links/preview', payload);
+            const response = await request('POST', '/api/finance/costing/actual/source-links/preview', payload);
             const preview = response.preview;
             const fields = preview.verifiedFields || [];
             const match = fields.includes('amount') ? 'Перевірено ID, бізнес і суму' :
@@ -649,7 +660,7 @@ window.CostingWorkspace = (() => {
         try {
             const sourceId = $('costCorrectionSource').value;
             if (!sourceId) throw new Error('Оберіть джерело для виправлення');
-            await apiRequest('POST', `/api/finance/costing/actual/sources/${encodeURIComponent(sourceId)}/correct`, {
+            await request('POST', `/api/finance/costing/actual/sources/${encodeURIComponent(sourceId)}/correct`, {
                 amountMinor: signedMinorFromUah($('costCorrectionAmount').value, 'Нова сума'),
                 evidenceState: $('costCorrectionEvidence').value, semantic: $('costCorrectionSemantic').value,
                 reason: $('costCorrectionReason').value.trim()
@@ -664,7 +675,7 @@ window.CostingWorkspace = (() => {
         try {
             const planId = $('costActualPlan').value;
             if (!planId) throw new Error('Оберіть виконання');
-            await apiRequest('POST', `/api/finance/costing/actual/plans/${encodeURIComponent(planId)}/completions`, {
+            await request('POST', `/api/finance/costing/actual/plans/${encodeURIComponent(planId)}/completions`, {
                 category: $('costCompletionCategory').value, isComplete: $('costCompletionConfirmed').checked,
                 reason: $('costCompletionReason').value.trim()
             });
@@ -726,7 +737,7 @@ window.CostingWorkspace = (() => {
     }
 
     async function refreshGroups(selectedId = null) {
-        const data = await apiRequest('GET', '/api/finance/costing/actual/groups');
+        const data = await request('GET', '/api/finance/costing/actual/groups');
         const select = $('costGroupSelect');
         const previous = selectedId === null ? select.value : String(selectedId);
         const groups = data.groups || [];
@@ -748,7 +759,7 @@ window.CostingWorkspace = (() => {
             return;
         }
         try {
-            const data = await apiRequest('GET', `/api/finance/costing/actual/groups/${encodeURIComponent(groupId)}`);
+            const data = await request('GET', `/api/finance/costing/actual/groups/${encodeURIComponent(groupId)}`);
             state.group = data;
             const summary = data.summary;
             const members = data.members.map(member => {
@@ -795,7 +806,7 @@ window.CostingWorkspace = (() => {
             button.disabled = true;
             const groupId = state.group.group.id;
             for (const category of ['revenue', 'direct_cost']) {
-                await apiRequest('POST', `/api/finance/costing/actual/groups/${encodeURIComponent(groupId)}/completions`, {
+                await request('POST', `/api/finance/costing/actual/groups/${encodeURIComponent(groupId)}/completions`, {
                     category, isComplete: true, expectedRevision: state.group.revision, reason
                 });
             }
@@ -810,7 +821,7 @@ window.CostingWorkspace = (() => {
         try {
             const members = selectedGroupMembers('costGroupMembers');
             if (!members.length) throw new Error('Виберіть принаймні один план і складову виручки або витрат');
-            const response = await apiRequest('POST', '/api/finance/costing/actual/groups', {
+            const response = await request('POST', '/api/finance/costing/actual/groups', {
                 kind: $('costGroupKind').value, label: $('costGroupLabel').value.trim(), members
             });
             await refreshGroups(response.groupId);
@@ -824,7 +835,7 @@ window.CostingWorkspace = (() => {
             const members = selectedGroupMembers('costGroupEditMembers');
             if (!members.length) throw new Error('Залиште в групі принаймні один план');
             const groupId = state.group.group.id;
-            await apiRequest('POST', `/api/finance/costing/actual/groups/${encodeURIComponent(groupId)}/revisions`, {
+            await request('POST', `/api/finance/costing/actual/groups/${encodeURIComponent(groupId)}/revisions`, {
                 expectedRevision: state.group.revision,
                 reason: $('costGroupRevisionReason').value.trim(), members
             });
@@ -848,7 +859,7 @@ window.CostingWorkspace = (() => {
         const planId = $('costManagementPlan').value;
         if (!planId) { updateManagementFields(); return; }
         try {
-            const detail = await apiRequest('GET', `/api/finance/costing/actual/plans/${encodeURIComponent(planId)}`);
+            const detail = await request('GET', `/api/finance/costing/actual/plans/${encodeURIComponent(planId)}`);
             state.managementSources = detail.sources;
             detail.sources.forEach(source => select.add(new Option(
                 `${source.external_id} · ${source.category === 'revenue' ? 'виручка' : 'пряма витрата'} · ${uahFromMinor(source.amount_minor)} · ${source.evidence_state === 'confirmed' ? 'підтверджено вручну' : 'оцінка'}`,
@@ -868,13 +879,13 @@ window.CostingWorkspace = (() => {
             const planId = $('costManagementPlan').value;
             if (!planId) throw new Error('Оберіть виконання');
             const url = `/api/finance/costing/management/plans/${encodeURIComponent(planId)}/performance`;
-            const current = await apiRequest('GET', url);
+            const current = await request('GET', url);
             const evidenceType = $('costManagementEvidence').value;
             const payload = { expectedRevision: current.current?.revision_number || 0, state: 'performed',
                 performedOn: $('costManagementPerformedOn').value, evidenceType,
                 reason: $('costManagementPerformanceReason').value.trim() };
             if (evidenceType === 'attendance') payload.evidenceId = $('costManagementAttendanceId').value.trim();
-            await apiRequest('POST', url, payload);
+            await request('POST', url, payload);
             $('costManagementEffectOn').value = payload.performedOn;
             managementStatus('costManagementPerformanceStatus', 'Факт виконання додано до незмінної історії.');
         } catch (error) { managementStatus('costManagementPerformanceStatus', error.message, true); }
@@ -885,7 +896,7 @@ window.CostingWorkspace = (() => {
             const sourceId = $('costManagementSource').value;
             if (!sourceId) throw new Error('Оберіть підтверджене фактичне джерело');
             const url = `/api/finance/costing/management/sources/${encodeURIComponent(sourceId)}/links`;
-            const current = await apiRequest('GET', url);
+            const current = await request('GET', url);
             const payload = { expectedRevision: current.current?.revision_number || 0,
                 kind: $('costManagementKind').value, effectOn: $('costManagementEffectOn').value,
                 reason: $('costManagementLinkReason').value.trim() };
@@ -901,7 +912,7 @@ window.CostingWorkspace = (() => {
             if (!$('costManagementHourlyRate').disabled && $('costManagementHourlyRate').value.trim()) {
                 payload.hourlyRateMinor = minorFromUah($('costManagementHourlyRate').value, 'Погодинна ставка');
             }
-            const saved = await apiRequest('POST', url, payload);
+            const saved = await request('POST', url, payload);
             managementStatus('costManagementLinkStatus', `Зв’язок #${saved.link.id} збережено як ревізію ${saved.link.revision_number}. Оновіть звіт.`);
         } catch (error) { managementStatus('costManagementLinkStatus', error.message, true); }
     }
@@ -944,7 +955,7 @@ window.CostingWorkspace = (() => {
         try {
             const from = $('costManagementFrom').value;
             const to = $('costManagementTo').value;
-            const data = await apiRequest('GET', `/api/finance/costing/management/pnl?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+            const data = await request('GET', `/api/finance/costing/management/pnl?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
             result.innerHTML = `<div class="cost-result-grid">
                 <div>Зароблена виручка<strong>${uahFromMinor(data.summary.earnedRevenueMinor)}</strong></div>
                 <div>Прямі й зарплатні витрати<strong>${uahFromMinor(data.summary.directCostMinor)}</strong></div>
@@ -956,6 +967,26 @@ window.CostingWorkspace = (() => {
                 `<article><strong>${item.linkId == null ? 'Фінансова витрата' : `Зв’язок #${escapeHtml(String(item.linkId))}`}${item.sourceId == null ? '' : ` · джерело #${escapeHtml(String(item.sourceId))}`}${item.financeTransactionId == null ? '' : ` · фінансова операція #${escapeHtml(String(item.financeTransactionId))}`}</strong>
                 <ul>${(item.issues || []).map(issue => `<li>${escapeHtml(managementIssueLabels[issue] || String(issue))}</li>`).join('')}</ul></article>`).join('')}</div>` : ''}`;
         } catch (error) { result.textContent = friendlyError(error.message); }
+    }
+
+    // Another business must not see the previous one's plans, and a late answer must not bring them back.
+    function reset() {
+        if (!state.initialized) return;
+        state.generation += 1;
+        Object.assign(state, { templates: [], current: null, plans: [], plansOffset: 0, plansHasMore: false,
+            planSummaries: new Map(), actual: null, group: null, managementSources: [] });
+        ['costTemplateSelect', 'costGroupSelect'].forEach(id => { $(id).value = ''; });
+        void selectTemplate();
+        void loadGroup();
+        fillPlanSelects();
+        renderGroupMembers();
+        void loadActual();
+        void loadManagementSources();
+        ['costPlanList', 'costPreviewResult', 'costManagementSummary', 'costStatus', 'costActualStatus', 'costGroupStatus']
+            .forEach(id => { if ($(id)) $(id).textContent = ''; });
+        $('costExecutionLabel').value = '';
+        $('costExecutionBookingId').value = '';
+        updateWorkspaceSummary();
     }
 
     async function load() {
@@ -1037,8 +1068,8 @@ window.CostingWorkspace = (() => {
         try {
             await Promise.all([refreshTemplates($('costTemplateSelect').value || null), refreshPlans()]);
             await refreshGroups();
-        } catch (error) { status(error.message, true); }
+        } catch (error) { if (!error.stale) status(error.message, true); }
     }
 
-    return { load, friendlyError };
+    return { load, reset, friendlyError };
 })();

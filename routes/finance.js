@@ -938,6 +938,10 @@ router.put('/budget', async (req, res) => {
         if (typeof plannedAmount !== 'number' || plannedAmount < 0) {
             return res.status(400).json({ error: 'plannedAmount must be a non-negative number' });
         }
+        // The column holds whole hryvnias, so kopecks are refused instead of being cut off or failing in SQL.
+        if (!Number.isInteger(plannedAmount) || plannedAmount > 2147483647) {
+            return res.status(400).json({ error: 'План записується в цілих гривнях. Введіть суму без копійок.' });
+        }
         await validateFinanceCategory(categoryId, businessContext);
 
         const result = await pool.query(`
@@ -988,7 +992,7 @@ router.get('/budget/comparison', async (req, res) => {
 
         // Get budget plans for this month
         const plans = await pool.query(`
-            SELECT bp.category_id, bp.planned_amount, fc.name, fc.type, fc.icon, fc.color
+            SELECT bp.id, bp.category_id, bp.planned_amount, fc.name, fc.type, fc.icon, fc.color
             FROM budget_plans bp
             JOIN finance_categories fc ON bp.category_id = fc.id AND ${businessScopeSql('fc', '$3')}
             WHERE bp.year = $1 AND bp.month = $2 AND ${businessScopeSql('bp', '$3')}
@@ -1025,6 +1029,7 @@ router.get('/budget/comparison', async (req, res) => {
             const diff = act.actual_amount - p.planned_amount;
             const pct = p.planned_amount > 0 ? Math.round((act.actual_amount / p.planned_amount) * 100) : null;
             return {
+                planId: p.id,
                 categoryId: p.category_id,
                 categoryName: p.name,
                 categoryType: p.type,
@@ -1833,7 +1838,12 @@ router.patch('/accounts/:id', requireAction('finance.accounts.manage'), async (r
         const { name, emoji, description, isActive, sortOrder, isPersonal } = req.body;
         const sets = [], vals = [];
         let idx = 1;
-        if (name !== undefined)        { sets.push(`name = $${idx++}`);        vals.push(String(name).trim()); }
+        if (name !== undefined) {
+            const accountName = String(name ?? '').trim();
+            if (!accountName) return res.status(400).json({ error: 'Вкажіть назву рахунку.' });
+            sets.push(`name = $${idx++}`);
+            vals.push(accountName);
+        }
         if (emoji !== undefined)       { sets.push(`emoji = $${idx++}`);       vals.push(String(emoji).slice(0, 10)); }
         if (description !== undefined) { sets.push(`description = $${idx++}`); vals.push(description?.trim() || null); }
         if (isActive !== undefined)    { sets.push(`is_active = $${idx++}`);   vals.push(isActive === true || isActive === 'true'); }

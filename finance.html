@@ -1569,7 +1569,7 @@
                     <div class="fin-filters" style="gap:8px">
                         <select id="budgetCategorySelect" class="fin-filter-select" aria-label="Категорія бюджету"></select>
                         <button type="button" class="btn-page-secondary" data-finance-categories="budgetCategorySelect" hidden>+ Категорія</button>
-                        <input type="number" id="budgetAmountInput" aria-label="Сума ₴" placeholder="Сума ₴" min="0" style="width:120px;padding:10px;border:1px solid var(--gray-200);border-radius:var(--radius-sm);font-size:16px;font-family:inherit;min-height:44px;">
+                        <input type="text" inputmode="decimal" id="budgetAmountInput" aria-label="Сума ₴" placeholder="Сума ₴" maxlength="13" style="width:120px;padding:10px;border:1px solid var(--gray-200);border-radius:var(--radius-sm);font-size:16px;font-family:inherit;min-height:44px;">
                         <button type="button" onclick="saveBudgetPlan()" class="btn-page-primary">Зберегти план</button>
                     </div>
                 </div>

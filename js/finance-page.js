@@ -3187,7 +3187,7 @@ function switchTab(tabName, options = {}) {
     if (tabName === 'salary') fetchSalaryReport();
     syncFreelancePayrollPanel();
     if (tabName === 'budget') initBudgetTab();
-    if (tabName === 'costing') window.CostingWorkspace?.load();
+    if (tabName === 'costing') loadCostingWorkspace();
     if (tabName === 'shift') loadShiftData();
     if (tabName === 'forecast') loadForecast();
     if (tabName === 'pnl') loadPnlReport();
@@ -3358,6 +3358,7 @@ async function loadBudgetComparison() {
     </div>`;
 
     // Render comparison table
+    const canRemovePlan = financeCanManageTransactions();
     html += `<div class="fin-table-wrap"><table class="fin-monthly-table">
         <thead><tr>
             <th style="text-align:left">Категорія</th>
@@ -3365,6 +3366,7 @@ async function loadBudgetComparison() {
             <th>Факт ₴</th>
             <th>Різниця ₴</th>
             <th>%</th>
+            ${canRemovePlan ? '<th aria-label="Дії"></th>' : ''}
         </tr></thead><tbody>`;
 
     for (const c of data.comparison) {
@@ -3381,21 +3383,70 @@ async function loadBudgetComparison() {
             <td>${formatMoney(c.actual)}</td>
             <td style="color:${diffColor};font-weight:700">${c.diff > 0 ? '+' : ''}${formatMoney(c.diff)}</td>
             <td style="color:${pctColor};font-weight:700">${c.percentUsed == null ? '—' : `${Number(c.percentUsed)}%`}</td>
+            ${canRemovePlan ? `<td>${Number.isSafeInteger(Number(c.planId)) && Number(c.planId) > 0
+                ? `<button type="button" class="btn-page-ghost" data-remove-budget-plan="${Number(c.planId)}" aria-label="Прибрати план «${escapeHtml(c.categoryName)}»">Прибрати план</button>` : ''}</td>` : ''}
         </tr>`;
     }
 
     html += '</tbody></table></div>';
     container.innerHTML = html;
+    container.querySelectorAll('[data-remove-budget-plan]').forEach(button => {
+        const plan = data.comparison.find(c => String(c.planId) === button.dataset.removeBudgetPlan);
+        button.addEventListener('click', () => { void removeBudgetPlan(plan, business, button); });
+    });
+}
+
+async function removeBudgetPlan(plan, business, button) {
+    if (!financeCanManageTransactions()) {
+        showNotification('Недостатньо прав для керування бюджетом', 'error');
+        return;
+    }
+    button.disabled = true;
+    try {
+        const confirmed = await confirmModal(
+            `Прибрати план «${plan.categoryName}» на ${formatMoney(plan.planned)}? Доходи й витрати цієї категорії залишаться.`,
+            { type: 'danger', okText: 'Прибрати план' });
+        if (!confirmed) return;
+        if (business !== financeBusinessKey()) {
+            showNotification('Бізнес змінився. Відкрийте бюджет ще раз.', 'error');
+            return;
+        }
+        const result = await apiRequest('DELETE', `/api/finance/budget/${plan.planId}`);
+        if (!result?.success) return;
+        showNotification('План прибрано');
+        await loadBudgetComparison();
+    } catch (err) {
+        if (err?.status === 404) {
+            showNotification('Цей план уже прибрано. Список оновлено.');
+            await loadBudgetComparison();
+        } else showNotification('Не вдалося прибрати план. Оновіть список і спробуйте ще раз.', 'error');
+    } finally {
+        button.disabled = false;
+    }
+}
+
+// Whole hryvnias only; «4000,00» is the same whole sum, while «100,50» must not silently become 100.
+function parseBudgetAmount(value) {
+    const text = String(value || '').replace(/\s/g, '');
+    const match = /^(\d{1,10})(?:[.,](\d{1,2}))?$/.exec(text);
+    if (!match) return { error: 'Вкажіть суму плану цифрами.' };
+    if (Number(match[2] || 0) > 0) return { error: 'План записується в цілих гривнях. Введіть суму без копійок.' };
+    const amount = Number(match[1]);
+    return amount > 2147483647 ? { error: 'Сума завелика.' } : { amount };
 }
 
 async function saveBudgetPlan() {
     const year = parseInt(document.getElementById('budgetYear')?.value);
     const month = parseInt(document.getElementById('budgetMonth')?.value);
     const categoryId = parseInt(document.getElementById('budgetCategorySelect')?.value);
-    const plannedAmount = parseInt(document.getElementById('budgetAmountInput')?.value);
+    const { amount: plannedAmount, error } = parseBudgetAmount(document.getElementById('budgetAmountInput')?.value);
 
-    if (!categoryId || isNaN(plannedAmount) || plannedAmount < 0) {
-        showNotification('Вкажіть категорію та суму', 'error');
+    if (!categoryId) {
+        showNotification('Вкажіть категорію', 'error');
+        return;
+    }
+    if (error) {
+        showNotification(error, 'error');
         return;
     }
 
@@ -4252,12 +4303,17 @@ async function submitDebtPayment(event) {
 // v30.6: ADVANCED DASHBOARD
 // ==========================================
 
+let advancedRequestGeneration = 0;
 async function loadAdvancedDashboard() {
     const container = document.getElementById('advancedContent');
     if (!container) return;
+    const generation = ++advancedRequestGeneration;
+    const business = financeActorBusinessKey();
+    const current = () => generation === advancedRequestGeneration && business === financeActorBusinessKey();
     container.innerHTML = '<p role="status">Завантаження фінансової панелі…</p>';
     try {
         const data = await apiRequest('GET', '/api/finance/advanced-dashboard');
+        if (!current()) return;
 
         const m = data.metrics;
         let html = `<div class="fin-stats">
@@ -4358,6 +4414,7 @@ async function loadAdvancedDashboard() {
 
         container.innerHTML = html;
     } catch (err) {
+        if (!current()) return;
         console.error('Failed to load advanced dashboard', err);
         container.innerHTML = '<div class="fin-chart fin-load-error" role="alert"><p>Не вдалося завантажити фінансову панель. Дані недоступні.</p><button type="button" class="fin-load-retry">Спробувати ще раз</button></div>';
         container.querySelector('button').addEventListener('click', loadAdvancedDashboard);
@@ -4426,12 +4483,31 @@ async function loadCurrencyRatesModal() {
     }
 }
 
+// The costing forms keep an unfinished draft, so they reset only when the business or the person really changes.
+let costingDataScope = '';
+function loadCostingWorkspace() {
+    costingDataScope = financeActorBusinessKey();
+    window.CostingWorkspace?.load();
+}
+
+function invalidateCostingContext() {
+    if (!costingDataScope || costingDataScope === financeActorBusinessKey()) return;
+    costingDataScope = '';
+    window.CostingWorkspace?.reset();
+    if (FinState.currentTab === 'costing') loadCostingWorkspace();
+}
+
 function invalidateFinanceReportingContext() {
     // A permission lifecycle event can invalidate data without changing actor ID.
     forecastRequestGeneration++;
     pnlRequestGeneration++;
     currencyRatesRequestGeneration++;
-    for (const [id, reload] of [['forecastContent', loadForecast], ['pnlContent', loadPnlReport]]) {
+    debtsRequestGeneration++;
+    debtRows = [];
+    advancedRequestGeneration++;
+    invalidateCostingContext();
+    for (const [id, reload] of [['forecastContent', loadForecast], ['pnlContent', loadPnlReport],
+        ['debtsContent', loadDebts], ['advancedContent', loadAdvancedDashboard]]) {
         const container = document.getElementById(id);
         if (!container) continue;
         container.innerHTML = '<p role="status">Дані потрібно оновити після зміни бізнесу або доступу.</p>'
@@ -4470,6 +4546,7 @@ function openCurrencyRatesModal(options = {}) {
 
 function canEditFinanceAccounts() {
     return financeCanManageTransactions()
+        && financeCanUsePayrollAction('finance.accounts.manage')
         && (typeof canWriteCrmBusinessScope !== 'function' || canWriteCrmBusinessScope());
 }
 

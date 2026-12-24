@@ -61,11 +61,11 @@ async function run() {
                         const toggle = page.locator('[data-toggle-marketing]');
                         await toggle.click();
                         if (view === 'animators') await page.locator('.afisha-all-day-card').first().waitFor();
+                        const onBoard = width >= 1025;
                         for (const period of ['day', 'week']) {
                             if (period === 'week') {
-                                // On a computer the animator board keeps Day/Week in the toolbar;
+                                // On a computer both boards keep Day/Week in the toolbar;
                                 // everywhere else the control lives inside the filters panel.
-                                const onBoard = view === 'animators' && width >= 1025;
                                 if (onBoard) {
                                     await page.locator('.tboard-period').getByRole('button', { name: 'Тиждень', exact: true }).click();
                                 } else {
@@ -110,6 +110,27 @@ async function run() {
                                 assert.ok(geometry.names.every(name => name.font >= 12), `${label}: resource labels are too small`);
                             }
                             assert.ok(geometry.pageWidth <= geometry.viewport, `${label}: page itself overflows`);
+                            // On a computer the day opens with every hour in view, so there is nothing to
+                            // scroll. The larger scale brings the scroller back for the label checks below.
+                            if (onBoard && period === 'day') {
+                                const fit = await page.evaluate(() => {
+                                    const scroll = document.getElementById('timelineScroll');
+                                    const marks = [...document.querySelectorAll('#timeScale .time-mark')].map(el => el.getBoundingClientRect());
+                                    return {
+                                        content: scroll.scrollWidth, visible: scroll.clientWidth, marks: marks.length,
+                                        lastMark: Math.max(...marks.map(mark => mark.right)), edge: scroll.getBoundingClientRect().right
+                                    };
+                                });
+                                assert.ok(fit.content <= fit.visible, `${label}: the whole day does not fit (${fit.content} > ${fit.visible})`);
+                                assert.ok(fit.marks > 1 && fit.lastMark <= fit.edge + 1, `${label}: the closing hour is cut off`);
+                                const larger = page.locator('.tboard-scale').getByRole('button', { name: 'Крупніше', exact: true });
+                                await larger.click();
+                                await page.waitForFunction(() => {
+                                    const scroll = document.getElementById('timelineScroll');
+                                    return scroll.scrollWidth > scroll.clientWidth + 240;
+                                });
+                                assert.equal(await larger.getAttribute('aria-pressed'), 'true');
+                            }
                             // The grid intentionally slides under the sticky label. Verify the label
                             // owns the painted hit area rather than merely comparing overlapping rects.
                             await page.locator(period === 'day' ? '.line-header' : '.mini-line-header').first().scrollIntoViewIfNeeded();

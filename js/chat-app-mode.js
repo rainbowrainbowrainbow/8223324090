@@ -60,8 +60,8 @@
     const KITCHEN_TABS = 'chat day kitchen schedule salary';
     const SHOW_TABS = 'chat day timeline schedule salary';
     const ROLE_TABS = {
-        // Everything the creator can open. /kitchen-queue is absent: that page is closed for the role.
-        creator: 'chat day timeline schedule salary leads omni payments deposits hr finance reports center checkin afisha sound '
+        // Everything the creator can open.
+        creator: 'chat day timeline schedule salary leads omni payments deposits hr finance reports center checkin kitchen afisha sound '
             + 'customers certificates warehouse tasks programs dashboard training graduation art room shop game quiz',
         director: DIRECTOR_TABS,
         vice_director: DIRECTOR_TABS,

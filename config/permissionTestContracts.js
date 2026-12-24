@@ -74,7 +74,7 @@ const PAGE_PERMISSION_TEST_CONTRACTS = Object.freeze({
     '/demo': pageContract('/demo'),
     '/programs': pageContract('/programs'),
     '/kitchen-queue': pageContract('/kitchen-queue', {
-        frontendScenario: 'Park navigation and serving editor visible only to the manager',
+        frontendScenario: 'Park navigation; serving editor visible only to the manager',
         backendScenario: 'Park-scoped GET /api/kitchen-queue and manager-only PATCH',
         allowExpectation: 'park_membership_and_kitchen_queue_role_preset'
     }),

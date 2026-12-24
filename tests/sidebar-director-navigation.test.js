@@ -204,12 +204,14 @@ test('education entry is active for all five tabs, including direct links withou
     }
 });
 
-test('primary director renders the same complete business menu as creator after membership cutover', t => {
+test('primary director renders the creator business menu except the kitchen queue after membership cutover', t => {
     const creator = renderSidebar(t, 'creator');
     const director = renderSidebar(t, 'director');
     assert.equal(director.profile.modules.enabled.hr, false, 'fixture reproduces the unmigrated HR module');
     assert.equal(director.profile.modules.enabled.warehouse, false, 'fixture reproduces the disabled System module');
-    assert.deepEqual(director.all, creator.all);
+    // The kitchen queue is the creator's own page: the owner opened it to that role alone.
+    assert.ok(creator.all.includes('/kitchen-queue'));
+    assert.deepEqual(director.all, creator.all.filter(href => href !== '/kitchen-queue'));
     assert.deepEqual(director.groups, creator.groups);
     assert.deepEqual(director.system, creator.system);
     assert.deepEqual(director.hr, creator.hr);

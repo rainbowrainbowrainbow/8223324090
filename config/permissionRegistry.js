@@ -264,7 +264,7 @@ const PAGE_PERMISSIONS = Object.freeze([
     }),
     page({
         key: '/kitchen-queue', label: 'Черга видачі', group: 'today', canonicalPath: '/kitchen-queue',
-        defaultRoles: ['manager', 'cook', 'head_chef'], explicitAllow: false, risk: 'high',
+        defaultRoles: ['creator', 'manager', 'cook', 'head_chef'], explicitAllow: false, risk: 'high',
         sidebarLinks: ['/kitchen-queue'], frontendConsumers: [source('kitchen-queue.html', 'js/auth.js')],
         apiConsumers: [api('routes/kitchen-queue.js', '/api/kitchen-queue', null)]
     }),

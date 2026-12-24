@@ -116,7 +116,7 @@ async function checkPages(browser, baseUrl) {
     try {
         await page.goto(`${baseUrl}/chat?source=chat-app`, { waitUntil: 'domcontentloaded' });
         await page.waitForSelector('#chatAppMore', { state: 'attached' });
-        for (const key of [...visibleTabs('creator'), 'kitchen']) {
+        for (const key of visibleTabs('creator')) {
             // Check-in is a page of its own without the shared scripts.
             if (key === 'checkin') continue;
             try {
@@ -124,7 +124,7 @@ async function checkPages(browser, baseUrl) {
                 await page.waitForSelector('#chatAppTabs a', { timeout: 8000 });
                 await page.waitForTimeout(1500);
                 await assertBar(page, key);
-                if (key !== 'kitchen') assert.equal(await page.locator('#chatAppTabs [aria-current]').getAttribute('data-tab'), key, `${key} is marked`);
+                assert.equal(await page.locator('#chatAppTabs [aria-current]').getAttribute('data-tab'), key, `${key} is marked`);
                 assert.equal(await page.locator('.crm-tabbar').filter({ visible: true }).count(), 0, `${key}: no second bar`);
             } catch (error) { failed.push(`${key}: ${page.url()}: ${error.message.split('\n')[0]}`); }
             await shot(page, `page-${key}`);

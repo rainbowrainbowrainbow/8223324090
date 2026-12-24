@@ -139,16 +139,17 @@ async function checkCrm(browser, baseUrl, size) {
     await context.close();
 }
 
-/** Links that name another section or another person still show only the own My Day. */
-async function checkOnlyMyDay(browser, baseUrl) {
-    const { context, page } = await openContext(browser, baseUrl, phone(SIZES[2]));
+/** Of the profile the app has only the own My Day, salary and settings, whatever the link names. */
+async function checkOwnProfileOnly(browser, baseUrl) {
+    const { context, page, state } = await openContext(browser, baseUrl, phone(SIZES[2]));
     await openChat(page, baseUrl + APP_URL);
-    for (const query of ['tab=settings', 'tab=results', 'tab=controls', 'id=777&tab=settings']) {
+    for (const [query, tab] of [['tab=settings', 'settings'], ['tab=results', 'myday'], ['tab=controls', 'myday'], ['id=777&tab=settings', 'settings']]) {
         await page.goto(`${baseUrl}/profile?${query}`, { waitUntil: 'domcontentloaded' });
         await page.waitForSelector('#tabContent > *');
         await assertAppBar(page, query);
-        assert.equal(new URL(page.url()).searchParams.get('tab'), 'myday', query);
+        assert.equal(new URL(page.url()).searchParams.get('tab'), tab, query);
     }
+    assert.deepEqual(state.api.filter((path) => path.includes('777')), [], "nobody else's profile is asked for");
     await context.close();
 }
 
@@ -174,7 +175,7 @@ async function checkCrmMode(browser, baseUrl, size) {
         assert.equal(new URL(page.url()).searchParams.get('tab'), active, `${label}: ${note}: address`);
         assert.equal(await crm.getAttribute('aria-pressed'), 'true', `${label}: ${note}: mode is on`);
         assert.ok(await noSideScroll(page), `${label}: ${note}: no sideways page scroll`);
-        const bar = await page.$$eval('#chatAppNav > *, .header button, .header a', (els) => els.filter((el) => !el.closest('#mobileBar') && el.getClientRects().length).map((el) => {
+        const bar = await page.$$eval('#chatAppNav > *, .header button, .header a', (els) => els.filter((el) => !el.closest('#mobileBar, #chatAppTabs') && el.getClientRects().length).map((el) => {
             const box = el.getBoundingClientRect();
             return { name: el.textContent.trim() || el.id, left: Math.round(box.left), right: Math.round(box.right) };
         }).sort((a, b) => a.left - b.left));
@@ -319,7 +320,7 @@ async function main() {
             await checkApp(browser, baseUrl, size);
             await checkCrm(browser, baseUrl, size);
         }
-        await checkOnlyMyDay(browser, baseUrl);
+        await checkOwnProfileOnly(browser, baseUrl);
         for (const size of SIZES) await checkCrmMode(browser, baseUrl, size);
         await checkSignOut(browser, baseUrl);
         await checkAnnouncement(browser, baseUrl);

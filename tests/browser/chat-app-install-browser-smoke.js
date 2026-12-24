@@ -81,6 +81,7 @@ function createStaticServer() {
         const url = new URL(req.url || '/', 'http://fixture');
         let relative = decodeURIComponent(url.pathname).replace(/^\/+/, '') || 'index.html';
         if (relative === 'sales-funnel') relative = 'leads';
+        if (relative === 'art') relative = 'art-director';
         if (!path.extname(relative)) relative += '.html';
         const file = path.resolve(ROOT, relative);
         if (!file.startsWith(`${ROOT}${path.sep}`) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {

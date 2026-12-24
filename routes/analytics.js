@@ -948,12 +948,15 @@ router.get('/conversion', async (req, res) => {
 
         const managers = result.rows.map(r => {
             const leadData = leadsMap[r.manager] || { leads: 0, converted: 0 };
-            const totalLeads = Math.max(leadData.leads, r.total_bookings);
             return {
                 name: r.manager,
-                leads: totalLeads,
+                leads: leadData.leads,
+                converted: leadData.converted,
                 booked: r.confirmed,
-                conversion: totalLeads > 0 ? Math.round(r.confirmed / totalLeads * 100) : 0,
+                // Share of the manager's bookings that are confirmed.
+                conversion: r.total_bookings > 0 ? Math.round(r.confirmed / r.total_bookings * 100) : 0,
+                // Share of the manager's own leads that became sales; null when there were no leads.
+                lead_conversion: leadData.leads > 0 ? Math.round(leadData.converted / leadData.leads * 100) : null,
                 avg_check: r.avg_check,
                 revenue: r.revenue,
                 total_bookings: r.total_bookings

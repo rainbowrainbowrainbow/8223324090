@@ -214,6 +214,36 @@ test('overlapping flags receive distinct lanes below bookings and text cannot in
         assert.equal(grid.style.minHeight, '158px');
     } finally { f.close(); }
 });
+test('greetings that follow each other become one tile with the count and every time', () => {
+    const f = fixture();
+    try {
+        const grid = f.w.document.querySelector('.line-grid');
+        const greeting = (left, time, conflict = false) => {
+            const block = f.w.document.createElement('div');
+            block.className = `booking-block afisha-block afisha-type-birthday${conflict ? ' afisha-birthday--conflict' : ''}`;
+            block.style.left = `${left}px`;
+            block.style.width = '26px';
+            block.dataset.eventTime = time;
+            block.innerHTML = '<span class="afisha-birthday-label"></span>';
+            grid.appendChild(block);
+            return block;
+        };
+        const [first, second, apart, conflict] = [greeting(100, '14:00'), greeting(126, '14:15'), greeting(300, '16:00'), greeting(326, '16:15', true)];
+        f.w.TimelineAfisha.layout(grid);
+        assert.equal(grid.querySelector('.afisha-birthday-run'), null, 'the phone and the week keep separate greetings');
+
+        f.w.document.body.classList.add('timeline-board-day');
+        f.w.TimelineAfisha.layout(grid);
+        f.w.TimelineAfisha.layout(grid);
+        assert.equal(grid.querySelectorAll('.afisha-birthday-run').length, 1, 'a repeated pass adds nothing');
+        const run = second.querySelector('.afisha-birthday-run');
+        assert.equal(run.querySelector('b').textContent, '×2');
+        assert.deepEqual([...run.querySelectorAll('.afisha-birthday-run-times > span')].map(el => el.textContent), ['14:00', '14:15']);
+        assert.ok(first.classList.contains('afisha-birthday--joined-next'));
+        assert.ok(second.classList.contains('afisha-birthday--joined-previous'));
+        for (const block of [apart, conflict]) assert.doesNotMatch(block.className, /joined/, 'a greeting without a free slot stays on its own');
+    } finally { f.close(); }
+});
 test('greetings whose time labels would touch take separate lanes and flip near closing time', () => {
     const f = fixture();
     try {

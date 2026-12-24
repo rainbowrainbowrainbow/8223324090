@@ -52,6 +52,10 @@
         { key: 'low_quality', label: 'Неякісний', cls: 'type-low' }
     ]);
 
+    // EG-L10: a new lead nobody has rated yet (`leads.lead_type_unrated`). It is not a stored lead_type:
+    // until somebody rates it, the lead still counts as an open sales lead.
+    const LEAD_UNRATED = Object.freeze({ key: 'unrated', label: 'Не оцінено', cls: 'type-unrated' });
+
     // Contact source labels; must equal services/sourceCatalog.js (tests/lead-dictionary.test.js).
     const SOURCES = freezeAll([
         { key: 'instagram', label: 'Instagram' },
@@ -161,6 +165,7 @@
         STAGES,
         STATUSES,
         LEAD_TYPES,
+        LEAD_UNRATED,
         SOURCES,
         FALLBACK,
         STAGE_KEYS: Object.freeze(STAGES.map(item => item.key)),

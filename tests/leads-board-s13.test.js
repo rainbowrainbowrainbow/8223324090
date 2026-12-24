@@ -179,3 +179,50 @@ test('phone styles expose the row menu and the selection mode (Т2-06, Т2-07)',
     assert.match(css, /#tableView:not\(\.is-selecting\) \.leads-bulk-bar/);
     assert.match(read('leads.html'), /id="leadsSelectToggle"/);
 });
+
+const L10_LEADS = `[
+    { id: 1, client_name: 'Test A', lead_type: 'quality', lead_type_unrated: true, pipeline_stage: 'new' },
+    { id: 2, client_name: 'Test B', lead_type: 'quality', lead_type_unrated: false, pipeline_stage: 'new' },
+    { id: 3, client_name: 'Test C', lead_type: 'spam', lead_type_unrated: true, pipeline_stage: 'new' }
+]`;
+
+test('an unrated lead is shown as «Не оцінено» on the board and in the table, old ratings stay (EG-L10)', t => {
+    const h = board(t);
+    h.run(`leadsData = ${L10_LEADS};`);
+    const label = id => {
+        const holder = h.document.createElement('div');
+        holder.innerHTML = h.run(`renderLeadTypeSelect(leadsData.find(l => l.id === ${id}))`);
+        return [holder.querySelector('.lead-type-select-label').textContent, holder.firstElementChild.className.match(/type-(?!select)\w+/)[0]];
+    };
+    assert.deepEqual([label(1), label(2), label(3)], [['Не оцінено', 'type-unrated'], ['Якісний', 'type-quality'], ['Спам', 'type-spam']]);
+    h.run("currentView = 'table'; renderTable();");
+    assert.deepEqual([...h.document.querySelectorAll('.lead-type-badge')].map(item => item.textContent), ['Не оцінено', 'Якісний', 'Спам']);
+});
+
+test('«Якісний» can be chosen for an unrated lead, and no menu offers to unrate one (EG-L10)', async t => {
+    const h = board(t);
+    h.run(`leadsData = ${L10_LEADS}; globalThis.asked = []; showQualityCategoryModal = id => asked.push(id);`);
+    await h.run("setLeadType(1, 'quality')");
+    await h.run("updateLeadTypeFromKanbanSelect(1, 'quality')");
+    await h.run("updateLeadTypeFromKanbanSelect(2, 'quality')");
+    assert.deepEqual(plain(h.run('asked')), [1, 1]);
+    h.document.body.insertAdjacentHTML('beforeend', h.run('renderLeadTypeSelect(leadsData[0])'));
+    h.run('showKanbanLeadTypeMenu(1)');
+    const options = [...h.document.querySelectorAll('.lead-type-popover [role="menuitemradio"]')];
+    assert.equal(options.length, 5);
+    assert.ok(options.every(option => option.getAttribute('aria-checked') === 'false'));
+});
+
+test('the queue «Не оцінені» filters by the marker and counts open unrated leads (EG-L10)', t => {
+    const h = board(t);
+    h.run("currentView = 'table'; currentLeadQueue = 'unrated'; currentTypeFilter = leadTypeForCurrentQueue();");
+    const params = h.run('leadListParams()');
+    assert.equal(params.get('lead_type'), 'unrated');
+    assert.equal(params.get('lifecycle'), 'active');
+    assert.equal(h.run("leadQueueFromLeadType('unrated')"), 'unrated');
+    const counts = plain(h.run('leadQueueCountsFromStats({ salesOpenTotal: 9, unratedOpenTotal: 4, classificationStats: { quality: 12 }, allTotal: 15 })'));
+    assert.equal(counts.unrated, 4);
+    assert.equal(counts.active, 9);
+    assert.equal(counts.all, 15);
+    assert.ok(plain(h.run('LEAD_QUEUE_SUMMARY_ORDER')).includes('unrated'));
+});

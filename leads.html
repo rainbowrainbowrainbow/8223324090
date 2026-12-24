@@ -148,6 +148,7 @@
 
         /* Lead type badge */
         .lead-type-badge { display: inline-flex; align-items: center; flex: 0 0 auto; padding: 3px 10px; border-radius: 16px; font-size: 11px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
+        .lead-type-badge.type-unrated { background: #FEF3C7; color: #92400E; }
         .lead-type-badge.type-quality { background: #D1FAE5; color: #065F46; }
         .lead-type-badge.type-spam { background: #FEE2E2; color: #991B1B; }
         .lead-type-badge.type-collab { background: #EDE9FE; color: #5B21B6; }
@@ -1085,6 +1086,7 @@
                             <div class="form-group" id="leadTypeGroup">
                                 <label for="leadLeadType">Тип ліда</label>
                                 <select id="leadLeadType">
+                                    <option value="unrated">Не оцінено</option>
                                     <option value="quality">Якісний</option>
                                     <option value="spam">Спам</option>
                                     <option value="collaboration">Співпраця</option>

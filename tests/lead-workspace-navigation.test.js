@@ -820,3 +820,27 @@ test('EG-L06 a failed programme list keeps the saved programme and the rest of t
     await h.app.save();
     assert.equal('program_id' in JSON.parse(h.mutations().at(-1).body), false);
 });
+
+test('EG-L10 the card and the editor show «Не оцінено» and only an explicit choice rates the lead', async t => {
+    const h = editorHarness(t, new Map([
+        [951, editableWorkspace(951, { leadType: 'quality', leadTypeUnrated: true })],
+        [952, editableWorkspace(952, { leadType: 'quality', leadTypeUnrated: false })]
+    ]));
+    await h.app.edit(951);
+    assert.match(h.document.querySelector('.workspace-badge-row').textContent, /Не оцінено/);
+    assert.doesNotMatch(h.document.querySelector('.workspace-badge-row').textContent, /Якісний/);
+    assert.equal(h.field('leadLeadType').value, 'unrated');
+    h.change('leadName', 'Fixture renamed');
+    await h.app.save();
+    assert.equal('lead_type' in JSON.parse(h.mutations()[0].body), false);
+
+    await h.app.edit(951);
+    h.change('leadLeadType', 'quality');
+    await h.app.save();
+    assert.equal(JSON.parse(h.mutations()[1].body).lead_type, 'quality');
+
+    await h.app.edit(952);
+    assert.match(h.document.querySelector('.workspace-badge-row').textContent, /Якісний/);
+    assert.equal(h.field('leadLeadType').value, 'quality');
+    assert.equal(h.field('leadLeadType').querySelector('option[value="unrated"]').disabled, true);
+});

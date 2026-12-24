@@ -1084,7 +1084,8 @@ router.get('/deals-lifecycle', async (req, res) => {
         const { params: classificationParams, businessCondition: classificationBusiness } = scopedParams(businessScope, 'l', [from, to]);
         const classification = await pool.query(`
             SELECT COALESCE(NULLIF(l.lead_type, ''), 'quality') AS lead_type,
-                   COUNT(DISTINCT l.id)::int AS count
+                   COUNT(DISTINCT l.id)::int AS count,
+                   COUNT(DISTINCT l.id) FILTER (WHERE l.lead_type_unrated)::int AS unrated
             FROM leads l
             WHERE ${dateExpr} >= $1::date
               AND ${dateExpr} <= $2::date
@@ -1107,6 +1108,8 @@ router.get('/deals-lifecycle', async (req, res) => {
             lost: parseInt(row.lost, 10) || 0,
             total: parseInt(row.total, 10) || 0,
             classificationStats,
+            // EG-L10: part of classificationStats.quality that nobody has rated yet.
+            unratedCount: parseInt(classification.rows.find(r => r.lead_type === 'quality')?.unrated, 10) || 0,
             operationalQueueStats: {
                 collaboration: classificationStats.collaboration,
                 informational: classificationStats.informational,

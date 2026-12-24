@@ -8,6 +8,17 @@ const LEAD_DICTIONARY = window.LeadDictionary;
 const STATUS_MAP = Object.fromEntries(LEAD_DICTIONARY.STATUSES.map(item => [item.key, { label: item.label, cls: item.key }]));
 
 const LEAD_TYPE_MAP = Object.fromEntries(LEAD_DICTIONARY.LEAD_TYPES.map(item => [item.key, { label: item.label, cls: item.cls }]));
+const LEAD_UNRATED = LEAD_DICTIONARY.LEAD_UNRATED;
+
+// EG-L10: what people see as the type. "Не оцінено" is never sent back as a lead_type.
+function leadShownType(type, unrated) {
+    const key = LEAD_TYPE_MAP[type] ? type : 'quality';
+    return key === 'quality' && unrated === true ? LEAD_UNRATED.key : key;
+}
+
+function leadShownTypeMeta(key) {
+    return key === LEAD_UNRATED.key ? LEAD_UNRATED : LEAD_TYPE_MAP[key];
+}
 const LEAD_WORKSPACE_CHILD_SOURCE_ORDER = Object.freeze([
     'customer.children',
     'lead.celebrants',
@@ -40,13 +51,19 @@ const LEAD_TYPE_REASON_TITLES = {
     informational: 'Причина: Інформаційний'
 };
 const DEFAULT_LEAD_QUEUE = 'active';
-const LEAD_QUEUE_SUMMARY_ORDER = ['active', 'collaboration', 'informational', 'screened', 'spam', 'all'];
+const LEAD_QUEUE_SUMMARY_ORDER = ['active', 'unrated', 'collaboration', 'informational', 'screened', 'spam', 'all'];
 const LEAD_QUEUE_FILTERS = {
     active: {
         label: 'Активні',
         leadType: 'quality',
         emptyTitle: 'Черга “Активні” порожня',
         emptyMessage: 'У цій черзі мають бути якісні ліди, з якими менеджер працює у продажах.'
+    },
+    unrated: {
+        label: 'Не оцінені',
+        leadType: 'unrated',
+        emptyTitle: 'Черга “Не оцінені” порожня',
+        emptyMessage: 'Тут будуть нові ліди, яким ще не вибрали тип. Вони також входять у чергу “Активні”.'
     },
     collaboration: {
         label: 'Співпраця',
@@ -1154,7 +1171,7 @@ function leadTypeForCurrentQueue() {
 }
 
 function leadQueueFromLeadType(type) {
-    const normalized = LEAD_TYPE_MAP[type] ? type : '';
+    const normalized = LEAD_TYPE_MAP[type] || type === LEAD_UNRATED.key ? type : '';
     return Object.entries(LEAD_QUEUE_FILTERS).find(([, meta]) => meta.leadType === normalized)?.[0] || 'all';
 }
 
@@ -1209,7 +1226,7 @@ function shouldScopeQueueToOpenStages(forKanban) {
         && !currentPipelineStage
         && !currentLeadLifecycleFilter
         && !currentFilter
-        && currentLeadQueue === DEFAULT_LEAD_QUEUE;
+        && (currentLeadQueue === DEFAULT_LEAD_QUEUE || currentLeadQueue === 'unrated');
 }
 
 function effectiveLeadSort() {
@@ -1388,13 +1405,14 @@ function leadQueueCountsFromStats(stats = leadStatsData) {
     const operational = stats?.operationalQueueStats || {};
     // L-05: "Активні" are quality leads in open stages only.
     const active = normalizeLeadCount(stats?.salesOpenTotal ?? classification.quality ?? stats?.salesTotal ?? stats?.total);
+    const unrated = normalizeLeadCount(stats?.unratedOpenTotal);
     const collaboration = normalizeLeadCount(operational.collaboration ?? classification.collaboration);
     const informational = normalizeLeadCount(operational.informational ?? classification.informational);
     const screened = normalizeLeadCount(operational.low_quality ?? classification.low_quality);
     const spam = normalizeLeadCount(operational.spam ?? classification.spam);
     const all = normalizeLeadCount(stats?.allTotal ?? (active + collaboration + informational + screened + spam));
     const returnLater = normalizeLeadCount(stats?.returnLater?.total);
-    return { active, collaboration, informational, screened, spam, all, [LEAD_RETURN_LATER_QUEUE]: returnLater };
+    return { active, unrated, collaboration, informational, screened, spam, all, [LEAD_RETURN_LATER_QUEUE]: returnLater };
 }
 
 function leadQueueCount(queue, counts) {
@@ -1970,7 +1988,7 @@ function renderTable() {
     }
 
     const rows = leadsData.map(l => {
-        const lt = LEAD_TYPE_MAP[l.lead_type] || LEAD_TYPE_MAP.quality;
+        const lt = leadShownTypeMeta(leadShownType(l.lead_type, l.lead_type_unrated));
         const src = leadSourceLabel(l);
         const created = formatLeadShortDate(l.created_at, { withYear: true }) || '—';
         const eventDate = formatLeadShortDate(leadEventDateValue(l), { withYear: true }) || '—';
@@ -4359,7 +4377,7 @@ function renderLeadWorkspaceContent(workspace) {
     const maysternyaMode = isMaysternyaLeadContext();
     // X-08: people see only pipeline_stage; the legacy status stays in code.
     const stage = PIPELINE_STAGES.find(s => s.key === (canonical.stage || lead.pipelineStage || 'new'));
-    const type = LEAD_TYPE_MAP[lead.leadType] || LEAD_TYPE_MAP.quality;
+    const type = leadShownTypeMeta(leadShownType(lead.leadType, lead.leadTypeUnrated));
     const waitingConversation = waitingReplyConversation(workspace);
     // X-06: the event cue comes from this lead's own date or booking only (server urgency).
     const eventDays = urgency.daysUntilEvent;
@@ -4401,7 +4419,7 @@ function renderLeadWorkspaceContent(workspace) {
                     </div>
                     <div class="workspace-badge-row">
                         ${workspaceStageBadge(stage ? stage.key : 'new')}
-                        ${!maysternyaMode && (!lead.leadType || lead.leadType === 'quality') ? '<small class="workspace-type-note">«Якісний» — початковий тип за замовчуванням. Сам по собі не підтверджує оцінку менеджера.</small>' : ''}
+                        ${!maysternyaMode && type === LEAD_UNRATED ? '<small class="workspace-type-note">Тип ще не вибрали. Лід рахується серед активних.</small>' : ''}
                         ${workspaceBadge(maysternyaMode ? (isMaysternyaBotLead(lead) ? leadSourceLabel('maysternya_bot') : (lead.topic || lead.sessionType || leadSourceLabel(lead) || 'Заявка')) : (type.label || 'Лід'))}
                         ${waitingConversation ? workspaceBadge(waitingReplyText(waitingConversation), 'waiting') : ''}
                         ${eventCue ? workspaceBadge(eventCue, eventCueClass) : ''}
@@ -4596,8 +4614,7 @@ function renderPipelineStageHelp(stage = {}) {
 
 function renderLeadTypeSelect(lead = {}) {
     const leadId = Number(lead.id || 0);
-    const currentType = LEAD_TYPE_MAP[lead.lead_type] ? lead.lead_type : 'quality';
-    const current = LEAD_TYPE_MAP[currentType] || LEAD_TYPE_MAP.quality;
+    const current = leadShownTypeMeta(leadShownType(lead.lead_type, lead.lead_type_unrated));
     const clientName = lead.client_name || 'лід';
     return `<button type="button" draggable="false" class="lead-type-select lead-type-select--kanban ${current.cls}" data-lead-type-select data-kanban-interactive="true" data-lead-id="${leadId}" aria-haspopup="menu" aria-expanded="false" aria-label="Якість ліда: ${escapeHtml(clientName)}" title="Змінити якість ліда">
         <span class="lead-type-select-dot" aria-hidden="true"></span>
@@ -5169,7 +5186,7 @@ function showTypeMenu(leadId, event) {
     menu.setAttribute('role', 'menu');
     trigger.setAttribute('aria-expanded', 'true');
     menu.innerHTML = Object.entries(LEAD_TYPE_MAP).map(([key, meta]) =>
-        `<button type="button" role="menuitemradio" aria-checked="${key === lead.lead_type}" onclick="setLeadType(${Number(leadId)}, '${key}', event)">${escapeHtml(meta.label)}</button>`
+        `<button type="button" role="menuitemradio" aria-checked="${key === leadShownType(lead.lead_type, lead.lead_type_unrated)}" onclick="setLeadType(${Number(leadId)}, '${key}', event)">${escapeHtml(meta.label)}</button>`
     ).join('');
 
     const rect = trigger.getBoundingClientRect();
@@ -5371,7 +5388,7 @@ async function setLeadType(leadId, type, event) {
     closeKanbanLeadTypeMenus();
 
     const lead = leadsData.find(l => Number(l.id) === Number(leadId));
-    const previousType = LEAD_TYPE_MAP[lead?.lead_type] ? lead.lead_type : 'quality';
+    const previousType = leadShownType(lead?.lead_type, lead?.lead_type_unrated);
     const nextType = LEAD_TYPE_MAP[type] ? type : previousType;
     if (nextType === previousType) return;
 
@@ -5752,7 +5769,7 @@ function showKanbanLeadTypeMenu(leadId, event) {
     if (!guardLeadWrite('змінювати тип ліда')) return;
 
     const lead = leadsData.find(l => Number(l.id) === Number(leadId));
-    const currentType = LEAD_TYPE_MAP[lead?.lead_type] ? lead.lead_type : 'quality';
+    const currentType = leadShownType(lead?.lead_type, lead?.lead_type_unrated);
     const wasOpen = trigger?.getAttribute('aria-expanded') === 'true';
     closeKanbanBookingConversionMenus();
     closeKanbanLeadTypeMenus();
@@ -5787,7 +5804,7 @@ async function updateLeadTypeFromKanbanSelect(leadId, type, event) {
     closeKanbanLeadTypeMenus();
     const select = document.querySelector(`[data-lead-type-select][data-lead-id="${Number(leadId)}"]`);
     const lead = leadsData.find(l => Number(l.id) === Number(leadId));
-    const previousType = LEAD_TYPE_MAP[lead?.lead_type] ? lead.lead_type : 'quality';
+    const previousType = leadShownType(lead?.lead_type, lead?.lead_type_unrated);
     const nextType = LEAD_TYPE_MAP[type] ? type : previousType;
     if (nextType === previousType) return;
     if (!guardLeadWrite('змінювати тип ліда')) {
@@ -5808,7 +5825,7 @@ async function updateLeadTypeFromKanbanSelect(leadId, type, event) {
         if (!saved || nextType === 'collaboration') {
             return;
         }
-        if (lead) lead.lead_type = nextType;
+        if (lead) Object.assign(lead, { lead_type: nextType, lead_type_unrated: false });
         await loadLeads();
     } catch (e) {
         console.error('Kanban lead type select error', e);
@@ -6407,7 +6424,7 @@ function syncLeadStageCreateHint() {
     hint.textContent = '';
 }
 
-function configureLeadStageControls({ editing = false, stage = 'new', leadType = 'quality', locked = false, origin = '' } = {}) {
+function configureLeadStageControls({ editing = false, stage = 'new', leadType = 'quality', leadTypeUnrated = false, locked = false, origin = '' } = {}) {
     const stageGroup = document.getElementById('leadStageGroup');
     const typeGroup = document.getElementById('leadTypeGroup');
     const stageEl = document.getElementById('leadPipelineStage');
@@ -6421,7 +6438,11 @@ function configureLeadStageControls({ editing = false, stage = 'new', leadType =
         stageEl.setAttribute('aria-disabled', locked ? 'true' : 'false');
     }
     if (typeEl) {
-        typeEl.value = LEAD_TYPE_MAP[leadType] ? leadType : 'quality';
+        const shownType = leadShownType(leadType, leadTypeUnrated);
+        // "Не оцінено" is only the starting state: a rated lead cannot be put back to it.
+        const unratedOption = typeEl.querySelector(`option[value="${LEAD_UNRATED.key}"]`);
+        if (unratedOption) unratedOption.hidden = unratedOption.disabled = shownType !== LEAD_UNRATED.key;
+        typeEl.value = shownType;
         typeEl.disabled = !editing;
     }
     const modal = document.getElementById('leadModal');
@@ -6478,6 +6499,7 @@ async function openAddModal(options = {}) {
         editing: false,
         stage: createStage,
         leadType: 'quality',
+        leadTypeUnrated: true,
         locked: Boolean(options.lockStage || fromBooking),
         origin: options.origin || ''
     });
@@ -6605,7 +6627,7 @@ async function editLead(leadId) {
         const lead = {
             ...record, client_name: record.clientName, assigned_to: record.assignedTo,
             event_date: record.eventDate, children_count: record.childrenCount,
-            pipeline_stage: record.pipelineStage, lead_type: record.leadType
+            pipeline_stage: record.pipelineStage, lead_type: record.leadType, lead_type_unrated: record.leadTypeUnrated
         };
         session.lead = lead;
         fillLeadEditor(lead, data.workspace.bookings || []);
@@ -6702,6 +6724,7 @@ function fillLeadEditor(lead, bookings = []) {
         editing: true,
         stage: lead.pipeline_stage || 'new',
         leadType: lead.lead_type || 'quality',
+        leadTypeUnrated: lead.lead_type_unrated,
         locked: false,
         origin: ''
     });
@@ -6909,7 +6932,7 @@ function collectLeadEditorPayload(session = leadEditorSession) {
     if ((!editing || leadCelebrantsDirty) && !isMaysternyaLeadContext()) body.celebrants = leadCelebrants;
     if (editing) {
         if (changed('leadPipelineStage')) body.pipeline_stage = values.leadPipelineStage;
-        if (changed('leadLeadType')) body.lead_type = values.leadLeadType;
+        if (changed('leadLeadType') && values.leadLeadType !== LEAD_UNRATED.key) body.lead_type = values.leadLeadType;
         if (changed('leadProgram')) body.program_id = values.leadProgram || null;
         const budgetInput = document.getElementById('leadBudget');
         budgetInput?.removeAttribute('aria-invalid');

@@ -1015,12 +1015,12 @@ const Sidebar = (() => {
         const label = _escHtml(item.label);
         const attrs = [
             `href="${_escAttr(href)}"`,
-            _navItemAttr(item),
             _isExternalExtraHref(href) ? 'target="_blank" rel="noopener noreferrer"' : '',
             inGroup ? `data-page-access="${_escAttr(item.pageAccess || item.href)}"` : `data-sidebar-favorite="${_escAttr(item.href)}"`,
             item.navLegacy ? 'data-sidebar-legacy="hr"' : '',
             item.hrTeamBucket ? `data-hr-team-bucket="${_escAttr(item.hrTeamBucket)}"` : '',
             isActive ? 'aria-current="page"' : '',
+            _navItemAttr(item),
             item.action ? `onclick="event.preventDefault();if(typeof ${item.action}==='function')${item.action}();"` : ''
         ].filter(Boolean).join(' ');
         const favoriteHref = _normalizeExtraHref(item.href);

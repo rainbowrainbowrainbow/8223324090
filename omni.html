@@ -2867,8 +2867,21 @@
             bindAvatarFallbacks(element);
         }
 
+        function isChannelsAddress() {
+            return ['#accounts', '#channels'].includes(window.location.hash.toLowerCase());
+        }
+
+        // The menu opens the channels by the end of the address only, without a new page.
+        function followOmniAddress() {
+            if (isChannelsAddress()) setOmniMode('channels');
+            else if (omniMode === 'channels') setOmniMode('inbox');
+        }
+
         function setOmniMode(mode) {
             const nextMode = ['inbox', 'telephony', 'channels', 'health'].includes(mode) ? mode : 'inbox';
+            if (nextMode !== 'channels' && isChannelsAddress()) {
+                history.replaceState(history.state, '', window.location.pathname + window.location.search);
+            }
             if (omniMode === 'inbox' && nextMode !== 'inbox') rememberMessagePosition();
             if (chatMore) chatMore.open = false;
             omniMode = nextMode;
@@ -6555,6 +6568,8 @@
                 renderConversations();
             }
         });
+
+        window.addEventListener('hashchange', followOmniAddress);
 
         // ---- Init ----
         async function init() {

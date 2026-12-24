@@ -1230,8 +1230,10 @@ const Sidebar = (() => {
             const key = event.target.closest('[data-sidebar-menu]')?.dataset.sidebarMenu;
             if (key === 'theme') _toggleTheme();
             if (key === 'settings') {
-                _closePop();
-                window.HeaderSettingsActions?.open?.();
+                const opener = openPop?.anchor;
+                _closePop({ restoreFocus: true });
+                _state.setMobileMenuOpen?.(false);
+                window.HeaderSettingsActions?.open?.({ opener });
             }
             if (key === 'app') {
                 _closePop();
@@ -1240,6 +1242,12 @@ const Sidebar = (() => {
         });
         _bindMenuArrows(menu);
         return menu;
+    }
+
+    // Settings always open something: the page's own, the organization's or the profile.
+    function _settingsMenuTitle() {
+        if (window.HeaderSettingsActions?.available?.() === true) return 'Налаштування цього розділу';
+        return window.canOpenOrganizationSettings?.(_getCurrentSidebarUser()) ? 'Налаштування організації' : 'Мої налаштування';
     }
 
     function _toggleProfileMenu(button) {
@@ -1251,8 +1259,7 @@ const Sidebar = (() => {
         _syncThemeLabels();
         menu.querySelector('[data-sidebar-menu="app"]').hidden = window.CrmMobile?.available !== true;
         const settings = menu.querySelector('[data-sidebar-menu="settings"]');
-        settings.disabled = window.HeaderSettingsActions?.available?.() !== true;
-        settings.title = settings.disabled ? 'У цього розділу немає окремих налаштувань' : 'Налаштування цього розділу';
+        settings.title = _settingsMenuTitle();
         _openPop(menu, button);
         menu.querySelector('.sbn-menu-item')?.focus();
     }

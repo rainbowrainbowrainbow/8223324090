@@ -1,6 +1,6 @@
 'use strict';
 
-// "Genix Чат" shell: two sections and no CRM menu (js/chat-app-mode.js, the chat-app branches of
+// "Genix Чат" shell: tabs by role and no CRM menu (js/chat-app-mode.js, the chat-app branches of
 // js/components/sidebar.js, js/alerts.js and js/profile-page.js). The full CRM must stay as it was.
 
 const test = require('node:test');
@@ -39,14 +39,17 @@ const ready = (window) => new Promise((resolve) => {
 });
 
 for (const [file, url, current] of [['chat.html', '/chat?source=chat-app', '/chat'], ['profile.html', '/profile?source=chat-app', '/profile?tab=myday']]) {
-    test(`${file}: the chat app gets two sections and no CRM menu`, async (t) => {
+    test(`${file}: the chat app gets its own tabs and no CRM menu`, async (t) => {
         const window = openPage(t, file, url);
         await ready(window);
         const { document } = window;
         assert.equal(document.querySelectorAll('#sidebarNav, #sidebarOverlay, #sidebarToggle').length, 0);
-        const links = [...document.querySelectorAll('#chatAppNav a')];
-        assert.deepEqual(links.map((a) => [a.textContent, a.getAttribute('href')]), [['Чати', '/chat'], ['Мої задачі', '/profile?tab=myday']]);
+        const links = [...document.querySelectorAll('#chatAppTabs a')];
+        assert.deepEqual(links.map((a) => [a.textContent, a.getAttribute('href')]), [['Чати', '/chat'], ['Мій день', '/profile?tab=myday']],
+            'until the person is known: the sections everybody has');
         assert.deepEqual(links.filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.getAttribute('href')), [current]);
+        assert.equal(document.querySelector('.header > .chat-app-tabs').previousElementSibling.className, 'header-content');
+        assert.equal(document.querySelector('#chatAppNav a').getAttribute('href'), '/profile?tab=settings');
         assert.ok(document.getElementById('logoutBtn'), 'sign out stays');
         assert.equal(window.CRM_ASSISTANT_RAIL_DISABLED, true);
     });
@@ -79,7 +82,7 @@ test('"Чати" inside the chat opens the list in place and leaves the page alo
     back.addEventListener('click', () => { opened += 1; document.getElementById('chatSidebar').classList.add('open'); });
     const tap = () => {
         const event = new window.MouseEvent('click', { bubbles: true, cancelable: true });
-        document.querySelector('#chatAppNav a').dispatchEvent(event);
+        document.querySelector('#chatAppTabs a').dispatchEvent(event);
         return event.defaultPrevented;
     };
     Object.defineProperty(back, 'offsetParent', { value: document.body, configurable: true });
@@ -264,7 +267,7 @@ test('on iOS CRM mode also survives a cold start of the app', async (t) => {
     assert.equal(cold.CrmChatApp.crmMode, true);
 });
 
-test('the simplified app shows only My Day; its CRM mode shows the same sections as the full CRM', () => {
+test('the simplified app shows My Day, the salary and the settings; its CRM mode shows the same sections as the full CRM', () => {
     const source = read('js/profile-page.js');
     const cut = (name) => source.match(new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`))[0];
     const visible = (active, crmMode, tab, staffProfile = { id: 1 }) => vm.runInNewContext(
@@ -272,10 +275,11 @@ test('the simplified app shows only My Day; its CRM mode shows the same sections
         { CrmChatApp: { active, crmMode }, profileData: { staffProfile }, PROFILE_EMPLOYEE_TABS: { results: 1, salary: 1 }, tab }
     );
     for (const tab of ['myday', 'control', 'results', 'salary', 'workbase', 'settings']) {
-        assert.equal(visible(true, false, tab), 'myday', tab);
+        assert.equal(visible(true, false, tab), ['salary', 'settings'].includes(tab) ? tab : 'myday', tab);
         assert.equal(visible(true, true, tab), tab, `CRM mode shows ${tab}`);
         assert.equal(visible(false, undefined, tab), tab, `full CRM keeps ${tab}`);
     }
+    assert.equal(visible(true, false, 'salary', null), 'myday', 'no salary without an employee record');
     for (const tab of ['results', 'salary']) {
         assert.equal(visible(true, true, tab, null), 'myday', `CRM mode gives no ${tab} without an employee record`);
         assert.equal(visible(false, undefined, tab, null), 'myday');
@@ -288,7 +292,7 @@ test('My Day without the profile summary keeps the sections in the CRM and a way
     const draw = (active, crmMode) => {
         const main = { innerHTML: '' };
         vm.runInNewContext(`${cut('isChatAppWindow')}\n${cut('renderProfile')}\nrenderProfile()`, {
-            CrmChatApp: { active, crmMode }, AppState: { currentUser: { id: 1 } }, currentUserId: 1,
+            window: {}, CrmChatApp: { active, crmMode }, AppState: { currentUser: { id: 1 } }, currentUserId: 1,
             isOwnProfile: true, activeTab: 'myday', profileData: null, document: { getElementById: () => main },
             renderTabContent: () => 'MYDAY', renderProfileSecondaryTabs: () => 'SECTIONS', attachProfileListeners() {}
         });

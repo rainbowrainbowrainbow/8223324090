@@ -476,6 +476,13 @@ const CSS_SURFACE = [
         reason: 'Certificate page list, create flow, preview, filters, dark-mode, and responsive styles imported by pages.css.'
     },
     {
+        file: 'css/page-standard.css',
+        owner: 'shared-ui',
+        category: 'shared',
+        status: 'active',
+        reason: 'Shared opt-in page standard (.page-std) used by migrated pages'
+    },
+    {
         file: 'css/pages-customers.css',
         owner: 'shared-ui',
         category: 'shared',

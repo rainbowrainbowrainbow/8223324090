@@ -9,6 +9,7 @@ assert.ok(['chromium','webkit'].includes(engine));
 const { DATABASES, assertLocalTarget, seedDataset } = require('../../scripts/lib/education-ready-dataset');
 const { trackRequests } = require('../helpers/browser-smoke-sync');
 const { createResults } = require('../helpers/education-ready-results');
+const { revealMenuLink } = require('../helpers/sidebar-shell');
 assertLocalTarget('fixed');
 assert.equal(process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER, 'true');
 const base = process.env.TEST_URL; assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -256,7 +257,7 @@ async function main() {
         try {
             await page.locator('[data-education-schedule-tab="schedule"]').click();evidence.controlledNavigation.uiActions.push('visible-schedule-tab');
             let timeout;try{await Promise.race([entered,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('Optional settings request barrier not entered')),15000);})]);}finally{clearTimeout(timeout);}
-            await page.locator('a[href^="/customers"]:visible').first().click();evidence.controlledNavigation.uiActions.push('visible-customers-link');
+            await (await revealMenuLink(page,'a[href^="/customers"]')).click();evidence.controlledNavigation.uiActions.push('visible-customers-link');
             await page.locator('#addCustomerBtn').waitFor({state:'visible',timeout:45000});
             evidence.controlledNavigation.destination=await page.url();
             assert.match(evidence.controlledNavigation.destination,/\/customers/);

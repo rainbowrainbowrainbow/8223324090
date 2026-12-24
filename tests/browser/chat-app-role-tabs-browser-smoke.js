@@ -7,6 +7,7 @@
 
 const assert = require('node:assert/strict');
 const { buildCapabilitySnapshot } = require('../../services/accountAccessPolicy');
+const { projectKitchenQueue } = require('../../services/kitchenQueue');
 const { TABS, ROLE_TABS, tabsForRole } = require('../../js/chat-app-mode');
 const { BUSINESS_PROFILE, PHONE, UA, USER, createStaticServer, openContext, requirePlaywright, shot } = require('./chat-app-install-browser-smoke');
 
@@ -39,6 +40,11 @@ async function openApp(browser, baseUrl, role) {
     await opened.context.route(/\/api\/auth\/profile(\?|$)/, (route) => route.fulfill({ json: { user: who.user, staffProfile: { id: 41, name: who.user.name } } }));
     return opened;
 }
+
+// The queue as the server gives it to a person who only reads it: no booking ids, no versions.
+const SERVINGS = projectKitchenQueue([{ id: 'BK-1', version: 'v1', room: 'Рок', extra_data: { bookingPackage: { menuPositions: [
+    { id: 'm1', title: 'Піца', quantity: 2, servingTime: '13:15' }, { id: 'm2', title: 'Торт', quantity: 1, servingTime: '14:00' }
+] } } }]).map(({ bookingId, version, ...serving }) => serving);
 
 const readTabs = (page) => page.$$eval('#chatAppTabs a', (els) => els.map((el) => el.dataset.tab));
 
@@ -113,6 +119,7 @@ async function checkRole(browser, baseUrl, role) {
 async function checkPages(browser, baseUrl) {
     const { context, page } = await openApp(browser, baseUrl, 'creator');
     const failed = [];
+    await context.route(/\/api\/kitchen-queue(\?|$)/, (route) => route.fulfill({ json: { canEdit: false, servings: SERVINGS } }));
     try {
         await page.goto(`${baseUrl}/chat?source=chat-app`, { waitUntil: 'domcontentloaded' });
         await page.waitForSelector('#chatAppMore', { state: 'attached' });
@@ -126,6 +133,10 @@ async function checkPages(browser, baseUrl) {
                 await assertBar(page, key);
                 assert.equal(await page.locator('#chatAppTabs [aria-current]').getAttribute('data-tab'), key, `${key} is marked`);
                 assert.equal(await page.locator('.crm-tabbar').filter({ visible: true }).count(), 0, `${key}: no second bar`);
+                if (key === 'kitchen') {
+                    assert.deepEqual(await page.$$eval('.queue-serving .queue-time', (els) => els.map((el) => el.textContent)), ['13:15', '14:00'], 'servings');
+                    assert.equal(await page.locator('#queueList form').count(), 0, 'the creator has no time editor');
+                }
             } catch (error) { failed.push(`${key}: ${page.url()}: ${error.message.split('\n')[0]}`); }
             await shot(page, `page-${key}`);
         }

@@ -4547,6 +4547,10 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
         assert.equal(report.orders.length, 1, 'report rows respect pagination');
         assert.ok(report.totalCount >= 2, 'report totals count the full filter scope, not only current page');
         assert.ok(BigInt(report.totals.paymentTotalMinor) >= 20000n);
+        assert.ok(report.filterOptions.shifts.length >= 1, 'history filter offers the shifts of this register');
+        assert.ok(report.filterOptions.shifts.every(shift => shift.id && shift.openedAt));
+        assert.ok(report.filterOptions.cashiers.length >= 2, 'history filter offers every cashier of this register');
+        assert.ok(report.filterOptions.cashiers.every(cashier => cashier.userId && cashier.name));
 
         const mineReport = await loadCheckboxSalesReport({
             dbPool: pool,

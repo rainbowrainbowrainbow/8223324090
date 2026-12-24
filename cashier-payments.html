@@ -140,7 +140,7 @@
                 <div id="cashierLoginGateActions" class="cashier-login-gate-actions"></div>
                 <div id="cashierLoginGateList" class="cashier-login-gate-list" aria-label="Касири термінала"></div>
             </section>
-            <nav id="cashierWorkspaceTabs" class="cashier-card cashier-workspace-tabs hidden" aria-label="Розділи каси" aria-hidden="true">
+            <nav id="cashierWorkspaceTabs" class="cashier-card cashier-workspace-tabs" aria-label="Розділи каси">
                 <button type="button" class="cashier-workspace-tab is-active" data-cashier-tab="sale" aria-pressed="true">Продаж</button>
                 <button type="button" class="cashier-workspace-tab" data-cashier-tab="history" aria-pressed="false">Історія</button>
                 <button type="button" class="cashier-workspace-tab" data-cashier-tab="shift" aria-pressed="false">Робота зміни</button>
@@ -392,10 +392,10 @@
                     <details class="cashier-history-advanced">
                         <summary>Додаткові фільтри</summary>
                         <div class="cashier-history-advanced-fields">
-                            <label class="cashier-field"><span>ID зміни CRM</span><input id="checkboxReportShiftId" type="number" min="1" step="1" inputmode="numeric"></label>
-                            <label class="cashier-field"><span>Користувач CRM</span><input id="checkboxReportCashierUserId" type="text" inputmode="numeric" placeholder="Мій або ID користувача CRM" aria-describedby="checkboxReportCashierHelp"></label>
+                            <label class="cashier-field"><span>Зміна</span><select id="checkboxReportShiftId"><option value="">Усі зміни</option></select></label>
+                            <label class="cashier-field"><span>Касир</span><select id="checkboxReportCashierUserId" aria-describedby="checkboxReportCashierHelp"><option value="">Усі касири</option></select></label>
                         </div>
-                        <p id="checkboxReportCashierHelp" class="cashier-help">Це ID користувача CRM, не ID прив’язки касира Checkbox.</p>
+                        <p id="checkboxReportCashierHelp" class="cashier-help">У списках зміни й касири цієї каси.</p>
                     </details>
                     <p id="checkboxReportAppliedFilter" class="cashier-history-applied" aria-live="polite">Сьогодні · поточна каса</p>
                     <p id="checkboxReportRefreshStatus" class="cashier-history-refresh-status" role="status" aria-live="polite"></p>

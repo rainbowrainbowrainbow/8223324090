@@ -2820,6 +2820,47 @@ async function listUnresolvedPaymentOrders({
     });
 }
 
+// Names for the history filters, so the cashier picks a shift or a person instead of typing an id.
+async function loadSalesReportFilterOptions(client, mapping) {
+    const params = [mapping.fiscal_profile_id, mapping.fiscal_register_id];
+    const shifts = await client.query(
+        `SELECT id, status, COALESCE(provider_opened_at, opened_at, created_at) AS opened_at
+           FROM fiscal_shifts
+          WHERE fiscal_profile_id = $1
+            AND fiscal_register_id = $2
+          ORDER BY id DESC
+          LIMIT 30`,
+        params
+    );
+    const cashiers = await client.query(
+        `SELECT users.id AS user_id,
+                COALESCE(MAX(binding.cashier_name), users.name, users.username) AS name
+           FROM (
+                 SELECT DISTINCT cashier_user_id
+                   FROM payment_orders
+                  WHERE fiscal_profile_id = $1
+                    AND fiscal_register_id = $2
+                    AND cashier_user_id IS NOT NULL
+                ) seller
+           JOIN users ON users.id = seller.cashier_user_id
+           LEFT JOIN fiscal_cashier_bindings binding
+             ON binding.user_id = users.id
+            AND binding.fiscal_profile_id = $1
+            AND binding.fiscal_register_id = $2
+          GROUP BY users.id, users.name, users.username
+          ORDER BY name, user_id`,
+        params
+    );
+    return {
+        shifts: shifts.rows.map(row => ({
+            id: Number(row.id),
+            status: row.status || null,
+            openedAt: row.opened_at || null
+        })),
+        cashiers: cashiers.rows.map(row => ({ userId: Number(row.user_id), name: String(row.name || '') }))
+    };
+}
+
 async function loadCheckboxSalesReport({
     dbPool = pool,
     user,
@@ -3116,6 +3157,7 @@ async function loadCheckboxSalesReport({
             params.slice(0, 8)
         );
         const refundsRow = refundsResult.rows[0] || {};
+        const filterOptions = await loadSalesReportFilterOptions(client, scope.mapping);
         const minor = value => BigInt(value || 0);
         const net = (sold, refunded) => (minor(sold) - minor(refunded)).toString();
         return {
@@ -3145,7 +3187,8 @@ async function loadCheckboxSalesReport({
                 netCardTerminalMinor: net(totalsRow.card_terminal_total_minor, refundsRow.card_terminal_refund_minor),
                 statusCounts: totalsRow.status_counts || {}
             },
-            orders: rows
+            orders: rows,
+            filterOptions
         };
     });
 }

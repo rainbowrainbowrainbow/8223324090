@@ -176,6 +176,8 @@
         reportPageSize: RECEIPT_HISTORY_PAGE_SIZE,
         reportTotalCount: 0,
         reportPeriod: 'today',
+        historyDay: null,
+        paymentDateDefault: null,
         reportAppliedSnapshot: null,
         reportRenderedSnapshotKey: null,
         reportLastError: null,
@@ -422,8 +424,8 @@
     function sharedTestRouteBlockReason(route = selectedRoute()) {
         if (route?.readinessCode !== 'shared_test_register_owned_by_other_business') return '';
         const owner = String(route.sequentialOwnerBusinessContext || '').trim();
-        const ownerLabel = owner ? businessContextLabel(owner) : 'інший напрямок';
-        return `Спільну тестову зміну використовує напрямок ${ownerLabel}. Для переходу потрібно штатно завершити його тестовий день.`;
+        const ownerLabel = owner ? `напрямок ${businessContextLabel(owner)}` : 'інший напрямок';
+        return `Спільну тестову зміну використовує ${ownerLabel}. Для переходу потрібно штатно завершити його тестовий день.`;
     }
 
     function formatLocationRegister(locationValue, registerValue, registerDisplayName = '', locationDisplayName = '') {
@@ -541,14 +543,19 @@
     function renderCompactContext() {
         const route = selectedRoute();
         const shiftStatus = normalizeStatus(state.registerState?.shift?.status || phase1CloseContext()?.status);
-        const shiftLabel = shiftStatus === 'unknown' ? 'не підтверджено' : formatStatus(shiftStatus);
+        const notConfigured = registerNotConfigured();
+        const shiftLabel = notConfigured
+            ? 'немає'
+            : (shiftStatus === 'unknown' ? 'не підтверджено' : formatStatus(shiftStatus));
         setText('cashierScopeBusiness', PILOT_SCOPE.businessLabel);
         setText('cashierScopeRegister', route?.registerLabel || PILOT_SCOPE.registerLabel);
         setText('cashierScopeCashier', selectedCashierLabel());
         setText('cashierScopeTender', formatPaymentMethod(state.tender).toLowerCase());
         setText('cashierScopeShift', shiftLabel);
         setText('cashierShiftConsoleStatus', `зміна: ${shiftLabel}`);
-        const modeLabel = route?.mode === 'test' ? 'ТЕСТОВИЙ' : (state.localQa?.enabled === true ? 'LOCAL QA · MOCK' : 'РОБОЧИЙ');
+        const modeLabel = notConfigured
+            ? 'НЕ НАЛАШТОВАНО'
+            : (route?.mode === 'test' ? 'ТЕСТОВИЙ' : (state.localQa?.enabled === true ? 'LOCAL QA · MOCK' : 'РОБОЧИЙ'));
         setText('cashierScopeMode', modeLabel);
         setText('cashierTopBusiness', PILOT_SCOPE.businessLabel);
         setText('cashierTopRegister', route?.registerLabel || PILOT_SCOPE.registerLabel);
@@ -646,18 +653,13 @@
 
     function syncWorkspaceTabs() {
         const tabs = $('cashierWorkspaceTabs');
-        const available = terminalRouteAvailable();
         if (tabs) {
-            tabs.classList.toggle('hidden', !available);
-            tabs.setAttribute('aria-hidden', available ? 'false' : 'true');
+            tabs.classList.remove('hidden');
+            tabs.setAttribute('aria-hidden', 'false');
         }
-        if (!available) {
+        if (!terminalRouteAvailable()) {
             $('cashierLoginGate')?.classList.add('hidden');
             $('cashierLoginGate')?.setAttribute('aria-hidden', 'true');
-            ['cashierReadinessStatus', 'cashierFlowOverview', 'checkboxSalesReportPanel', 'unresolvedOrdersPanel', 'cashierShiftConsole', 'fiscalReportsPanel', 'actionPinPanel']
-                .forEach(id => setTabSectionHidden(id, false));
-            document.querySelectorAll('.cashier-workbench').forEach(section => setTabSectionHidden(section, false));
-            return;
         }
         const activeTab = workspaceTabAllowed(state.activeWorkspaceTab);
         state.activeWorkspaceTab = activeTab;
@@ -669,8 +671,10 @@
         const gateVisible = terminalLoginGateVisible();
         const saleContentHidden = activeTab !== 'sale' || gateVisible;
         setTabSectionHidden('cashierReadinessStatus', saleContentHidden);
-        setTabSectionHidden('cashierFlowOverview', saleContentHidden);
-        document.querySelectorAll('.cashier-workbench').forEach(section => setTabSectionHidden(section, saleContentHidden));
+        // A register without settings cannot sell, so only its state and next step are shown.
+        const saleFormHidden = saleContentHidden || registerNotConfigured();
+        setTabSectionHidden('cashierFlowOverview', saleFormHidden);
+        document.querySelectorAll('.cashier-workbench').forEach(section => setTabSectionHidden(section, saleFormHidden));
         setTabSectionHidden('checkboxSalesReportPanel', activeTab !== 'history');
         const shiftHidden = activeTab !== 'shift';
         ['unresolvedOrdersPanel', 'cashierShiftConsole', 'fiscalReportsPanel', 'actionPinPanel']
@@ -682,7 +686,8 @@
         if (state.activeWorkspaceTab === 'history') {
             const panel = $('checkboxSalesReportPanel');
             if (panel && !panel.open) panel.open = true;
-            void loadCheckboxSalesReport({ silent: true });
+            if (receiptHistoryReadable()) void loadCheckboxSalesReport({ silent: true });
+            else renderReceiptHistoryIdleText();
         }
         if (state.activeWorkspaceTab === 'shift') {
             const shiftPanel = $('cashierShiftConsole');
@@ -747,7 +752,7 @@
         const list = $('cashierAccessReasonsList');
         if (!panel || !list) return;
         const route = selectedRoute();
-        const visible = Boolean(route && (terminalRouteAvailable(route) || route.mode === 'test' || state.registerState || route.salesAllowed === false));
+        const visible = Boolean(route && !registerNotConfigured() && (terminalRouteAvailable(route) || route.mode === 'test' || state.registerState || route.salesAllowed === false));
         panel.classList.toggle('hidden', !visible);
         if (!visible) return;
         const reasons = buildAvailabilityReasons();
@@ -761,7 +766,22 @@
 
     function receiptHistoryReadable() {
         const route = selectedRoute();
-        return Boolean(route?.configured && canAccess('payments.view'));
+        return Boolean(route?.configured && hasAction('payments.view'));
+    }
+
+    function receiptHistoryIdleText() {
+        if (registerNotConfigured()) return registerNotConfiguredText();
+        if (selectedRoute() && !hasAction('payments.view')) return 'Немає права переглядати чеки цієї каси.';
+        return $('checkboxSalesReportPanel')?.open
+            ? 'Завантажуємо чеки за новим фільтром…'
+            : 'Відкрийте історію, щоб завантажити чеки.';
+    }
+
+    function renderReceiptHistoryIdleText() {
+        const body = $('checkboxSalesReportBody');
+        if (!body) return;
+        body.classList.remove('is-stale', 'is-error');
+        body.textContent = receiptHistoryIdleText();
     }
 
     function setButtonBusy(button, busy, busyText) {
@@ -1068,6 +1088,21 @@
 
     function routesForActiveBusiness() {
         return state.routeOptions.filter(route => route.businessContext === PILOT_SCOPE.crmProfileKey);
+    }
+
+    function registerNotConfigured() {
+        return state.routeOptions.length > 0 && selectedRoute()?.configured !== true;
+    }
+
+    function routeOptionLabel(route) {
+        return route.mode === 'test' ? 'Тестова каса' : route.registerLabel;
+    }
+
+    function registerNotConfiguredText() {
+        const configured = routesForActiveBusiness().filter(route => route.configured);
+        return configured.length
+            ? `Цю касу ще не налаштовано. Оберіть іншу касу: ${configured.map(routeOptionLabel).join(', ')}.`
+            : 'Цю касу ще не налаштовано. Покличте відповідального за касу.';
     }
 
     function preferredRouteForActiveBusiness() {
@@ -2052,10 +2087,11 @@
 
         const availableRoutes = routesForActiveBusiness();
         registerSelect.replaceChildren();
-        for (const route of availableRoutes) {
+        // Usable registers come first; the selected one does not change by itself.
+        for (const route of [...availableRoutes].sort((a, b) => Number(Boolean(b.configured)) - Number(Boolean(a.configured)))) {
             const option = document.createElement('option');
             option.value = route.id;
-            option.textContent = `${route.mode === 'test' ? 'Тестова каса' : route.registerLabel} · ${routeReadinessLabel(route)}`;
+            option.textContent = `${routeOptionLabel(route)} · ${routeReadinessLabel(route)}`;
             registerSelect.appendChild(option);
         }
         if (availableRoutes.some(route => route.id === PILOT_SCOPE.routeOptionId)) {
@@ -2077,6 +2113,7 @@
         configurePageContext();
         renderActionPinEntryButtons();
         renderAvailabilityReasons();
+        syncWorkspaceTabs();
     }
 
     async function loadRouteOptions() {
@@ -2254,7 +2291,7 @@
     async function loadSelectedRouteWorkspace() {
         const route = selectedRoute();
         if (!route?.configured) {
-            setText('catalogSaleSummary', 'Каса для цього маршруту ще не налаштована. Продаж заблоковано.');
+            setText('catalogSaleSummary', registerNotConfiguredText());
             const select = $('paymentCashierBinding');
             select?.replaceChildren(new Option('Немає налаштованої каси', ''));
             state.catalogReady = false;
@@ -2263,6 +2300,9 @@
             syncCreateAvailability();
             renderServiceOutPanel();
             renderActionPinPanel();
+            renderUnresolvedOrders();
+            renderTerminalPanel();
+            loadReceiptHistoryOnOpen();
             return;
         }
         if (route.salesAllowed === false && !terminalRouteAvailable(route)) {
@@ -3457,6 +3497,7 @@
     function scheduleReadinessRefresh() {
         clearReadinessRefreshTimer();
         state.readinessTimer = window.setTimeout(async () => {
+            refreshPageDay();
             await loadPilotRegisterState({ silent: true });
             scheduleReadinessRefresh();
         }, state.readinessBackoffMs);
@@ -3681,7 +3722,7 @@
             service_out_idempotency_conflict: 'Повторний запит на службову видачу не збігається з попереднім. Оновіть сторінку перед новою дією.',
             service_out_route_scope_mismatch: 'Службова видача належить іншій касі або напрямку.',
             park_dar_test_service_out_scope_invalid: 'Службова видача для тесту дозволена лише на спільній тестовій касі ПАРК і ДАР.',
-            action_pin_required: 'Введіть Action PIN відповідального.',
+            action_pin_required: 'Введіть PIN відповідального.',
             action_pin_format_invalid: 'PIN має містити тільки 4–12 цифр.',
             action_pin_confirmation_mismatch: 'Повтор PIN не збігається.',
             action_pin_self_enrollment_denied: 'Адміністратор не може встановити PIN для власної прив’язки.',
@@ -4057,6 +4098,11 @@
         const panel = $('unresolvedOrdersPanel');
         const badge = $('unresolvedOrdersSummaryBadge');
         if (!panel || !badge) return;
+        if (registerNotConfigured()) {
+            badge.textContent = 'каса не налаштована';
+            panel.classList.remove('has-warning');
+            return;
+        }
         const queueState = effectiveUnresolvedQueueState();
         const count = queueState === 'available'
             ? Number(state.unresolvedRegisterCount || 0)
@@ -4111,6 +4157,13 @@
         const isChecking = queueState === 'checking';
         const isStale = queueState === 'stale';
         syncUnresolvedDisclosure();
+        if (registerNotConfigured()) {
+            body.setAttribute('aria-busy', 'false');
+            body.innerHTML = `<p class="cashier-empty" data-queue-state="not_configured">${escapeHtml(registerNotConfiguredText())}</p>`;
+            renderPendingOrdersNotice();
+            syncUnresolvedControls();
+            return;
+        }
         body.setAttribute('aria-busy', isChecking ? 'true' : 'false');
         if (isChecking || isStale || queueState === 'unavailable') {
             const lastKnown = Array.isArray(state.unresolvedLastKnownOrders) ? state.unresolvedLastKnownOrders : [];
@@ -4387,6 +4440,32 @@
             && requestContext.key === receiptHistorySnapshotKey(receiptHistorySnapshot({ page: requestContext.snapshot.page }));
     }
 
+    function selectedOptionText(id) {
+        return $(id)?.selectedOptions?.[0]?.textContent || '';
+    }
+
+    function fillReceiptHistoryFilter(id, allLabel, options) {
+        const select = $(id);
+        if (!select) return;
+        const current = select.value;
+        const kept = current && !options.some(option => option.value === current)
+            ? [{ value: current, label: selectedOptionText(id) }]
+            : [];
+        select.replaceChildren(new Option(allLabel, ''), ...[...options, ...kept].map(option => new Option(option.label, option.value)));
+        select.value = current;
+    }
+
+    function renderReceiptHistoryFilterOptions(filterOptions = {}) {
+        fillReceiptHistoryFilter('checkboxReportShiftId', 'Усі зміни', (filterOptions?.shifts || []).map(shift => ({
+            value: String(shift.id),
+            label: `${shift.openedAt ? formatKyivDateTime(shift.openedAt) : `№ ${shift.id}`} · ${formatStatus(shift.status)}`
+        })));
+        fillReceiptHistoryFilter('checkboxReportCashierUserId', 'Усі касири', (filterOptions?.cashiers || []).map(cashier => ({
+            value: String(cashier.userId),
+            label: cashier.name
+        })));
+    }
+
     function receiptHistoryFilterLabel(snapshot) {
         const scope = `${snapshot.businessContext === 'dar' ? 'ДАР' : 'ПАРК'} · ${PILOT_SCOPE.registerLabel || 'поточна каса'}`;
         const period = snapshot.period === 'today'
@@ -4395,8 +4474,8 @@
                 ? `Вчора, ${formatIsoDate(snapshot.dateFrom)}`
                 : `${formatIsoDate(snapshot.dateFrom)} — ${formatIsoDate(snapshot.dateTo)}`;
         const extra = [
-            snapshot.shiftId ? `зміна ${snapshot.shiftId}` : '',
-            snapshot.cashierUserId ? `користувач CRM ${snapshot.cashierUserId}` : ''
+            snapshot.shiftId ? `зміна: ${selectedOptionText('checkboxReportShiftId')}` : '',
+            snapshot.cashierUserId ? `касир: ${selectedOptionText('checkboxReportCashierUserId')}` : ''
         ].filter(Boolean).join(' · ');
         return `${scope} · ${period}${extra ? ` · ${extra}` : ''}`;
     }
@@ -4429,11 +4508,14 @@
         if (body) {
             body.classList.remove('is-stale', 'is-error');
             body.removeAttribute('aria-busy');
-            body.textContent = 'Відкрийте історію, щоб завантажити чеки.';
+            body.textContent = receiptHistoryIdleText();
         }
         setText('checkboxSalesReportSummaryBadge', 'Продажі Checkbox · лише перегляд');
         setText('checkboxReportRefreshStatus', '');
         $('checkboxReportPagination')?.classList.add('hidden');
+        // Shifts and cashiers belong to one register, so a new register starts without them.
+        ['checkboxReportShiftId', 'checkboxReportCashierUserId'].forEach(id => { if ($(id)) $(id).value = ''; });
+        renderReceiptHistoryFilterOptions();
         renderReceiptHistoryAppliedFilter();
     }
 
@@ -4441,6 +4523,7 @@
         if (!['today', 'yesterday', 'custom'].includes(period)) return;
         state.reportPeriod = period;
         const today = kyivIsoDate();
+        state.historyDay = today;
         if (period === 'today' || period === 'yesterday') {
             const value = period === 'today' ? today : shiftIsoDate(today, -1);
             if ($('checkboxReportDateFrom')) $('checkboxReportDateFrom').value = value;
@@ -4449,6 +4532,24 @@
         syncReceiptHistoryPeriodControls();
         if (focusDates && period === 'custom') $('checkboxReportDateFrom')?.focus({ preventScroll: true });
         handleReceiptHistoryFilterChange({ load });
+    }
+
+    // A page left open overnight keeps yesterday's dates until someone moves them on.
+    // A sale already sent to the server keeps its date: its repeat must be the same sale.
+    function refreshPageDay() {
+        const today = kyivIsoDate();
+        const dateInput = $('paymentDate');
+        const saleStarted = state.createInFlight || Boolean(createDraft()?.payload) || Boolean(state.orderDetails?.order?.id);
+        if (dateInput && state.paymentDateDefault && state.paymentDateDefault !== today && !saleStarted) {
+            if (dateInput.value === state.paymentDateDefault) {
+                dateInput.value = today;
+                invalidateUnsubmittedDraft();
+            }
+            state.paymentDateDefault = today;
+        }
+        if (state.historyDay && state.historyDay !== today && state.reportPeriod !== 'custom') {
+            applyReceiptHistoryPeriod(state.reportPeriod);
+        }
     }
 
     function normalizeReceiptHistoryDateRange(changedId = '') {
@@ -4474,13 +4575,7 @@
         }
         if (state.reportRenderedSnapshotKey !== nextKey) {
             state.receiptHistoryLoaded = false;
-            const body = $('checkboxSalesReportBody');
-            if (body) {
-                body.classList.remove('is-stale', 'is-error');
-                body.textContent = $('checkboxSalesReportPanel')?.open
-                    ? 'Завантажуємо чеки за новим фільтром…'
-                    : 'Відкрийте історію, щоб завантажити чеки.';
-            }
+            renderReceiptHistoryIdleText();
             $('checkboxReportPagination')?.classList.add('hidden');
         }
         renderReceiptHistoryAppliedFilter(snapshot);
@@ -4532,9 +4627,10 @@
         const body = $('checkboxSalesReportBody');
         if (!body) return;
         if (!report) {
-            body.textContent = 'Відкрийте історію, щоб завантажити чеки.';
+            body.textContent = receiptHistoryIdleText();
             return;
         }
+        renderReceiptHistoryFilterOptions(report.filterOptions);
         const totals = report.totals || {};
         const counts = totals.statusCounts || {};
         const orders = Array.isArray(report.orders) ? report.orders : [];
@@ -4697,6 +4793,7 @@
 
     function loadReceiptHistoryOnOpen() {
         const panel = $('checkboxSalesReportPanel');
+        if (!state.receiptHistoryLoaded && !state.reportInFlight) renderReceiptHistoryIdleText();
         if (!panel?.open || !receiptHistoryReadable()) return;
         const snapshot = receiptHistorySnapshot();
         if (state.receiptHistoryLoaded
@@ -4906,11 +5003,13 @@
         const canViewTechnicalDetails = hasAction('fiscal.configure');
         const route = selectedRoute();
         const canSell = hasAction('payments.create') && hasAction('payments.confirm_received');
-        const pinOnlyMode = route?.salesAllowed === false && !canSell;
+        const notConfigured = registerNotConfigured();
+        const pinOnlyMode = !notConfigured && route?.salesAllowed === false && !canSell;
         const messages = [];
         const warnings = [];
         if (!state.registerState) {
-            if (pinOnlyMode) messages.push('Продажі для цього доступу вимкнені; це очікуваний режим керування PIN, а не аварія Checkbox.');
+            if (notConfigured) messages.push(registerNotConfiguredText());
+            else if (pinOnlyMode) messages.push('Продажі для цього доступу вимкнені; це очікуваний режим керування PIN, а не аварія Checkbox.');
             else messages.push('Не вдалося прочитати стан пілотної каси.');
         } else {
             const code = state.registerState.readinessCode || 'unknown';
@@ -4983,7 +5082,7 @@
         if (testDayReason) messages.push(testDayReason);
         const shiftDayReason = shiftDayBlockReason();
         if (shiftDayReason) messages.push(shiftDayReason);
-        const queueReason = queueUnavailableReason();
+        const queueReason = notConfigured ? '' : queueUnavailableReason();
         if (queueReason) messages.push(queueReason);
         const ready = integrationReady() && messages.length === 0;
         const viewOnly = state.registerState?.checkboxIntegrationEnabled === false
@@ -4992,6 +5091,8 @@
             || state.registerState?.readinessCode === 'payment_acceptance_disabled';
         const summaryText = state.readinessInFlight
             ? 'Оновлюємо стан каси…'
+            : notConfigured
+            ? registerNotConfiguredText()
             : (pinOnlyMode
                 ? 'Режим лише PIN — керування касирами доступне окремо від приймання оплат.'
                 : (ready
@@ -5005,7 +5106,10 @@
                         : testDayReason || shiftDayReason || 'Каса ще не готова — приймання оплат заблоковано.')));
         const closeReminder = shiftCloseReminder();
         if (summary) summary.textContent = [summaryText, closeReminder].filter(Boolean).join(' ');
-        setText('cashierReadinessLastChecked', state.readinessLastCheckedAt ? `Перевірено: ${formatKyivDateTime(state.readinessLastCheckedAt)}` : 'Стан ще не перевіряли');
+        setText('cashierReadinessLastChecked', notConfigured
+            ? ''
+            : (state.readinessLastCheckedAt ? `Перевірено: ${formatKyivDateTime(state.readinessLastCheckedAt)}` : 'Стан ще не перевіряли'));
+        $('refreshReadinessBtn')?.classList.toggle('hidden', notConfigured);
         if (technicalList) {
             technicalList.innerHTML = canViewTechnicalDetails && (messages.length || warnings.length)
                 ? [...new Set([...messages, ...warnings])].map(message => `<li>${escapeHtml(message)}</li>`).join('')
@@ -6229,6 +6333,7 @@
         const currentOrderId = state.orderDetails?.order?.id;
         if (currentOrderId) storageRemove(`confirm:${PILOT_SCOPE.routeOptionId}:${currentOrderId}`);
         state.orderDetails = null;
+        refreshPageDay();
         clearLoadFailure('order');
         state.confirmSubmitted = false;
         state.confirmOutcomePending = false;
@@ -6454,6 +6559,7 @@
         });
         const today = kyivIsoDate();
         if ($('paymentDate') && !$('paymentDate').value) $('paymentDate').value = today;
+        state.paymentDateDefault = today;
         applyReceiptHistoryPeriod('today', { load: false });
             ['checkboxReportDateFrom', 'checkboxReportDateTo', 'checkboxReportShiftId', 'checkboxReportCashierUserId'].forEach(id => {
                 $(id)?.addEventListener('change', () => handleReceiptHistoryFilterChange({ load: true, changedId: id }));
@@ -6551,6 +6657,7 @@
             pauseOrderPolling();
             return;
         }
+        refreshPageDay();
         if (serviceOutVisible()) void loadServiceOutRequests({ silent: true });
         if (terminalRouteAvailable() && state.terminal.session?.id) void refreshTerminalSession({ silent: true });
         const order = state.orderDetails?.order;

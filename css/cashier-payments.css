@@ -3073,10 +3073,21 @@ body.dark-mode .cashier-pin-error {
 @media (max-width: 560px) {
     .cashier-terminal-topbar-main,
     .cashier-terminal-topbar-actions,
-    .cashier-workspace-tabs,
     .cashier-modal-actions {
         display: grid;
         grid-template-columns: minmax(0, 1fr);
+    }
+
+    .cashier-workspace-tabs {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+        padding: 6px;
+    }
+
+    .cashier-workspace-tab {
+        min-height: 44px;
+        padding-inline: 6px;
     }
 
     .cashier-login-gate {

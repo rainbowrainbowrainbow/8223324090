@@ -306,6 +306,26 @@
         }).format(date);
     }
 
+    // Kyiv time with an explicit offset: without one the server reads the time as UTC.
+    function kyivDateTime(dateText, time) {
+        const noonHour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: '2-digit', hourCycle: 'h23' })
+            .format(new Date(`${dateText}T12:00:00Z`)));
+        return `${dateText}T${time}:00+0${noonHour - 12}:00`;
+    }
+
+    // Moving a task to another day keeps its own hour and leaves a task without one «на дату».
+    // 18:00 is used when the hour is unknown, or when it has already passed on the chosen day.
+    function taskReschedulePayload(task, dateText, now = new Date()) {
+        const start = task ? taskScheduledStart(task) : null;
+        if (task && !task.deadline && !start) return { dateOnly: dateText };
+        const own = task && (taskExplicitTime(task) || taskExplicitTime({ deadline: start }));
+        const evening = kyivDateTime(dateText, '18:00');
+        if (!own) return { deadline: evening };
+        const deadline = kyivDateTime(dateText, own);
+        const passed = Date.parse(deadline) <= now.getTime() && Date.parse(evening) > now.getTime();
+        return { deadline: passed ? evening : deadline };
+    }
+
     function taskActiveUntil(task = {}) {
         const start = taskDateKey(task.date);
         const end = taskDateKey(task.activeUntil ?? task.active_until);
@@ -544,6 +564,7 @@
         taskDateKey,
         daysBetweenTaskDates,
         taskExplicitTime,
+        taskReschedulePayload,
         taskScheduleStatus,
         taskScheduleSlot,
         taskIsActive,

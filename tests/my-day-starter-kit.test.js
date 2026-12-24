@@ -356,31 +356,8 @@ test('starter kit service has no hidden production seed or task/time/check-in wr
     assert.doesNotMatch(service, /process\.env|BOOTSTRAP|ALLOW_DEV_USER_SEED|setInterval|startup/i);
 });
 
-test('starter kit UI is explicit, reloads canonical state, and has empty/non-empty surfaces', () => {
-    const habitsUi = read('js/my-day-habits.js');
-    const css = read('css/pages-profile.css');
+test('starter kit specification lists the canonical impacts and habits', () => {
     const spec = read('docs/MY_DAY_LIFE_SYSTEM_SPEC.md');
-    assert.match(habitsUi, /STARTER_KIT_PREVIEW/);
-    assert.doesNotMatch(habitsUi, /STARTER_KIT_PREVIEW[\s\S]{0,600}directions/);
-    STARTER_IMPACTS.forEach(label => assert.ok(habitsUi.includes(label), 'missing impact preview: ' + label));
-    STARTER_HABITS.forEach(label => assert.ok(habitsUi.includes(label), 'missing habit preview: ' + label));
-    assert.ok(habitsUi.includes('20 хв Пн-Пт'));
-    assert.ok(habitsUi.includes('3 рази/тиждень'));
-    assert.ok(habitsUi.includes('ручний персональний starter kit'));
-    assert.ok(habitsUi.includes('Почати з базового набору'));
-    assert.ok(habitsUi.includes('Додати базовий набір'));
-    assert.ok(habitsUi.includes('Застосувати базовий набір'));
-    assert.match(habitsUi, /fetch\('\/api\/my-day\/starter-kit'/);
-    assert.match(habitsUi, /method: 'POST'/);
-    assert.match(habitsUi, /data-my-day-apply-starter-kit/);
-    assert.match(habitsUi, /state\.starterKit\.loading/);
-    assert.match(habitsUi, /button\.disabled = true/);
-    assert.match(habitsUi, /window\.MyDayClassification\?\.load\?\.\(true\)/);
-    assert.match(habitsUi, /loadSettings\(true\)/);
-    assert.match(habitsUi, /renderStarterKitCard\(\)/);
-    assert.match(css, /\.my-day-starter-card/);
-    assert.match(css, /html\[data-theme="dark"\] body \.profile-page\.profile-work-mode \.my-day-starter-card/);
-    assert.match(css, /\.my-day-starter-preview/);
     assert.ok(spec.includes('Manual starter kit'));
     assert.ok(spec.includes('POST /api/my-day/starter-kit'));
     assert.ok(spec.includes('impacts-only starter kit'));

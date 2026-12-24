@@ -1264,7 +1264,16 @@ body.staff-schedule-compact[data-page-group="hr"] .staff-schedule-command-bar.st
 }
 body.staff-schedule-compact[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-bar .schedule-controls :is(#todayWeekBtn, #scheduleMyRowBtn) { display: none; }
 body.staff-schedule-compact[data-page-group="hr"] .schedule-more-menu :is([role="menuitem"], a[href]):is(.schedule-more-phone, .schedule-more-compact):not([hidden]) { display: flex; }
-body.staff-schedule-compact[data-page-group="hr"] .schedule-more-menu :is([role="menuitem"], a[href]) { min-height: 44px; }
+body.staff-schedule-compact[data-page-group="hr"] .schedule-more-menu :is([role="menuitem"], a[href]) { flex: 0 0 auto; min-height: 44px; }
+
+/* The menu hangs 59px below the top of the sticky bar, so page scroll never reveals its end:
+   it stops 8px above the screen edge and scrolls inside. */
+body.staff-schedule-compact .schedule-more-menu {
+    max-height: calc(100vh - 67px);
+    max-height: calc(100dvh - 67px - env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
 
 body.staff-schedule-compact[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-bar .schedule-controls .schedule-toolbar-row > .schedule-search-toggle {
     order: 3;

@@ -221,7 +221,7 @@ test('salary terms survive a blocked partial month and the same browser shows th
     fs.mkdirSync(evidence, { recursive: true });
     await page.goto(profileUrl, { waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { name: 'Умови оплати', exact: true }).waitFor();
-    await page.getByText(/Розрахунок за неповний місяць чекає погодження HR/).waitFor();
+    await page.getByText(/HR має погодити розрахунок за неповний місяць: 18–30 листопада/).waitFor();
     assert.match(await page.locator('#profileEmployeeMonthBody').innerText(), /19\s?000,00/);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     await page.locator('#profileEmployeeMonthBody').screenshot({ path: path.join(evidence, 'blocked-mobile.png') });

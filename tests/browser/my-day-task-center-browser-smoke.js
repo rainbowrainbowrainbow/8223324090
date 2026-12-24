@@ -326,6 +326,7 @@ async function run() {
         await search.fill('Я');
         await page.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks/owners'
             && new URL(response.url()).searchParams.get('q') === 'Я');
+        await page.waitForFunction(() => !document.querySelector('[data-cabinet-assignment] [role="status"]').textContent);
         await assignment.screenshot({ path: path.join(evidence, 'assignee-self-search-360.png'), animations: 'disabled' });
         await self.click();
         assert.equal(await self.getAttribute('aria-pressed'), 'true');

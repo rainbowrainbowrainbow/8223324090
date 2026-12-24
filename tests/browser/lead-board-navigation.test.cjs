@@ -105,7 +105,7 @@ for (const [engine, width] of [[chromium, 1440], [chromium, 390], [webkit, 320]]
         });
         await t.test('EG-L11/26 archive back to board without losing query', async () => {
             await goto('?view=kanban&search=Альфа');
-            if (width < 720) await activate(filters);
+            await activate(filters);
             await activate(p.locator('#leadsShowArchived'));
             const leave = p.locator('[data-exit-archive]');
             await leave.waitFor();

@@ -35,7 +35,12 @@ body.timeline-board {
     --tb-primary: #0b7a5f;
     --tb-primary-hover: #096650;
     --tb-primary-text: #ffffff;
-    --tb-card: #f7f9fc;
+    --tb-card: #ffffff;
+    --tb-mix: 20%;
+    --tb-edge: 62%;
+    --tb-show-fill: #ffdcc3;
+    --tb-masterclass-fill: #d9efc5;
+    --tb-past: rgba(113, 89, 50, 0.055);
     --tb-card-hover: #ffffff;
     --tb-card-border: #bccadb;
     --tb-ok: #08704f;
@@ -43,15 +48,7 @@ body.timeline-board {
     --tb-now: #d8283c;
     --tb-now-text: #ffffff;
     --tb-focus: #0b7a5f;
-    --tb-quest: #7c3aed;
-    --tb-animation: #2563eb;
-    --tb-show: #e0621b;
-    --tb-photo: #0891b2;
-    --tb-masterclass: #5c9410;
-    --tb-pinata: #db2777;
-    --tb-custom: #64748b;
     --tb-banquet: #d97706;
-    --tb-afisha: #8b5cf6;
 }
 
 body.timeline-board.dark-mode,
@@ -73,6 +70,11 @@ html[data-theme="dark"] body.timeline-board {
     --tb-primary-hover: #27cc9a;
     --tb-primary-text: #04150f;
     --tb-card: #17233b;
+    --tb-mix: 36%;
+    --tb-edge: 72%;
+    --tb-show-fill: #8a4820;
+    --tb-masterclass-fill: #2f6b3b;
+    --tb-past: rgba(0, 0, 0, 0.2);
     --tb-card-hover: #1d2c4a;
     --tb-card-border: #33435f;
     --tb-ok: #5be3b0;
@@ -80,15 +82,7 @@ html[data-theme="dark"] body.timeline-board {
     --tb-now: #ff6b7a;
     --tb-now-text: #22060a;
     --tb-focus: #5be3b0;
-    --tb-quest: #8b5cf6;
-    --tb-animation: #60a5fa;
-    --tb-show: #f0813c;
-    --tb-photo: #22d3ee;
-    --tb-masterclass: #8bc53f;
-    --tb-pinata: #f472b6;
-    --tb-custom: #94a3b8;
     --tb-banquet: #f59e0b;
-    --tb-afisha: #a78bfa;
 }
 
 /* ---------- Heading and toolbar ---------- */
@@ -332,7 +326,7 @@ body.timeline-board #mainApp .timeline-container {
     box-shadow: none !important;
 }
 
-body.timeline-board-day { --timeline-line-header-w: 138px; }
+body.timeline-board-day { --timeline-line-header-w: 146px; }
 body.timeline-board-day #mainApp #timelineScroll {
     --timeline-scroll-pad: 0px;
     display: flex !important;
@@ -368,9 +362,9 @@ body.timeline-board-day #mainApp #timeScale::before {
     left: 0 !important;
     z-index: 6;
     display: block !important;
-    width: 138px !important;
+    width: 146px !important;
     height: 39px !important;
-    margin-left: -138px !important;
+    margin-left: -146px !important;
     border-right: 1px solid var(--tb-line);
     border-radius: 0 !important;
     background: var(--tb-frame) !important;
@@ -408,8 +402,9 @@ body.timeline-board-day #mainApp #timelineLines {
     padding: 0 !important;
 }
 body.timeline-board-day #mainApp .timeline-line {
-    --timeline-line-min-h: 92px;
-    min-height: 92px !important;
+    /* js/timeline-board.js picks 74–92 px so that the animators of the day fit the window. */
+    --timeline-line-min-h: var(--tb-animator-row, 92px);
+    min-height: var(--timeline-line-min-h) !important;
     min-width: 100% !important;
     margin: 0 !important;
     border: 0 !important;
@@ -440,11 +435,34 @@ body.timeline-board-day #mainApp .line-header .line-name {
     line-height: 1.25 !important;
     text-align: left !important;
 }
+.timeline-board-line-initial { display: none; }
+body.timeline-board-day #mainApp .line-header:has(> .timeline-board-line-initial) {
+    display: grid !important;
+    grid-template-columns: 32px minmax(0, 1fr);
+    align-content: center !important;
+    gap: 0 9px !important;
+    padding: 6px 8px 6px 10px !important;
+}
+body.timeline-board-day .timeline-board-line-initial {
+    display: grid;
+    grid-row: span 2;
+    align-self: center;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--tb-active);
+    color: var(--tb-active-text);
+    font-size: 13px;
+    font-weight: 700;
+}
+body.timeline-board-day .timeline-board-line-initial--idle { background: var(--tb-line-soft); color: var(--tb-muted); }
+body.timeline-board-day #mainApp .line-header:has(> .timeline-board-line-initial) > .line-unavailable-warning { grid-column: 1 / -1; }
 body.timeline-board-day .timeline-board-line-count { color: var(--tb-muted); font-size: 12px; line-height: 16px; }
 
 body.timeline-board-day #mainApp .line-grid {
     /* Rows with afisha flags under the bookings grow by the height the script measured. */
-    min-height: max(var(--tb-row-height, 91px), var(--afisha-row-height, 0px)) !important;
+    min-height: max(var(--tb-row-height, calc(var(--tb-animator-row, 92px) - 1px)), var(--afisha-row-height, 0px)) !important;
     border: 0 !important;
     border-radius: 0 !important;
     background: none !important;
@@ -459,10 +477,21 @@ body.timeline-board-day #mainApp .grid-cell.half { border-left-color: var(--tb-l
 
 body.timeline-board-day #mainApp .now-line-global {
     --timeline-now-line-width: 2px;
+    /* Under the cards: past hours dim the empty grid, not the bookings. */
+    --timeline-now-line-z: 1;
     background: var(--tb-now) !important;
     box-shadow: none !important;
 }
 body.timeline-board-day #mainApp .now-line-global::before { content: none !important; }
+body.timeline-board-day #mainApp .now-line-global::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    right: 100%;
+    width: var(--tb-past-width, 0px);
+    background: var(--tb-past);
+}
+body.timeline-board-day #mainApp .time-mark.tboard-under-now { visibility: hidden; }
 /* The label stands in the sticky hour header, so rows never cover it. */
 .tboard-now { display: none; }
 body.timeline-board-day #mainApp .tboard-now {
@@ -484,149 +513,183 @@ body.timeline-board-day #mainApp .tboard-now {
 
 /* ---------- Booking cards ---------- */
 
-body.timeline-board-day #mainApp .booking-block {
-    --tb-stripe: var(--tb-custom);
-}
-body.timeline-board-day #mainApp .booking-block.quest { --tb-stripe: var(--tb-quest); }
-body.timeline-board-day #mainApp .booking-block.animation { --tb-stripe: var(--tb-animation); }
-body.timeline-board-day #mainApp .booking-block.show { --tb-stripe: var(--tb-show); }
-body.timeline-board-day #mainApp .booking-block.photo { --tb-stripe: var(--tb-photo); }
-body.timeline-board-day #mainApp .booking-block.masterclass { --tb-stripe: var(--tb-masterclass); }
-body.timeline-board-day #mainApp .booking-block.pinata { --tb-stripe: var(--tb-pinata); }
-body.timeline-board-day #mainApp .booking-block.booking-block--time-overrun { --tb-stripe: var(--tb-now); }
-
-/* Graduation, banquet, lesson and closed-slot blocks carry their own inner layout and keep it. */
+/* The whole card takes the colour of its category (css/category-look.css); js/timeline-cards.js
+   measures the text and sets the narrow, code, start-only and captioned states. */
 body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .photo, .masterclass, .pinata, .custom, .is-room-timeline-activity-card):not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) {
-    container-type: inline-size;
-    top: 5px !important;
-    bottom: 5px !important;
-    justify-content: center !important;
-    padding: 4px 6px 4px 8px !important;
-    border: 1px solid var(--tb-card-border) !important;
-    border-left: 5px solid var(--tb-stripe) !important;
-    border-radius: 9px !important;
-    background: var(--tb-card) !important;
+    --category-color: var(--category-custom);
+    --tb-fill: color-mix(in srgb, var(--category-color) var(--tb-mix), var(--tb-card));
+    top: 4px !important;
+    bottom: 4px !important;
+    justify-content: flex-start !important;
+    padding: 5px 7px 0 !important;
+    border: 1px solid color-mix(in srgb, var(--category-color) var(--tb-edge), var(--tb-card)) !important;
+    border-radius: 10px !important;
+    background: var(--tb-fill) !important;
     box-shadow: none !important;
     color: var(--tb-text) !important;
     text-shadow: none !important;
 }
+body.timeline-board-day #mainApp .booking-block.quest:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) { --category-color: var(--category-quest); }
+body.timeline-board-day #mainApp .booking-block.animation:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) { --category-color: var(--category-animation); }
+body.timeline-board-day #mainApp .booking-block.show:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) { --category-color: var(--category-show); --tb-fill: var(--tb-show-fill); }
+body.timeline-board-day #mainApp .booking-block.photo:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) { --category-color: var(--category-photo); }
+body.timeline-board-day #mainApp .booking-block.masterclass:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) { --category-color: var(--category-masterclass); --tb-fill: var(--tb-masterclass-fill); }
+body.timeline-board-day #mainApp .booking-block.pinata:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) { --category-color: var(--category-pinata); }
 body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .photo, .masterclass, .pinata, .custom, .is-room-timeline-activity-card):not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block):hover {
-    background: var(--tb-card-hover) !important;
-    border-color: var(--tb-stripe) !important;
+    border-color: var(--category-color) !important;
+    box-shadow: 0 0 0 1px var(--category-color) !important;
 }
 body.timeline-board-day #mainApp .booking-block.preliminary:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) {
-    border-style: dashed dashed dashed solid !important;
+    --tb-fill: color-mix(in srgb, var(--category-color) 11%, var(--tb-card));
+    border: 1.5px dashed var(--category-color) !important;
     opacity: 1;
 }
-body.timeline-board-day #mainApp .booking-block.booking-block--time-overrun:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) {
-    border-color: var(--tb-now) !important;
-}
-/* The old solid red card forced white text on everything inside; this card keeps a light background. */
-body.timeline-board-day #mainApp .booking-block.booking-block--time-overrun .timeline-phone-booking-title { color: var(--tb-text); }
-body.timeline-board-day #mainApp .booking-block.booking-block--time-overrun .timeline-phone-booking-meta,
-body.timeline-board-day #mainApp .booking-block.booking-block--time-overrun .timeline-phone-booking-meta > * { color: var(--tb-now); }
-body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .photo, .masterclass, .pinata, .custom, .is-room-timeline-activity-card):not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) > :not(.timeline-phone-booking-summary, .resize-handle, .booking-banquet-link-handle) {
+body.timeline-board-day #mainApp .booking-block.booking-block--time-overrun:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) { border-color: var(--tb-now) !important; }
+body.timeline-board-day #mainApp .booking-block.booking-block--time-overrun .timeline-booking-time { color: var(--tb-now); }
+body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .photo, .masterclass, .pinata, .custom, .is-room-timeline-activity-card):not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) > :not(.timeline-phone-booking-summary, .timeline-booking-caption, .resize-handle, .booking-banquet-link-handle) {
     display: none !important;
 }
+/* First row: icon and time; then the name; then the room. */
 body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .photo, .masterclass, .pinata, .custom, .is-room-timeline-activity-card):not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) > .timeline-phone-booking-summary {
-    display: flex !important;
-    flex-direction: column;
-    gap: 1px;
+    display: grid !important;
+    grid-template-columns: 20px minmax(0, 1fr);
+    align-content: start;
+    gap: 0 6px;
     width: 100%;
     min-width: 0;
+    height: 100%;
     overflow: hidden;
 }
-/* An hour is about 100 px wide, so a long name takes two lines. */
+body.timeline-board-day .timeline-phone-booking-summary > .category-chip { display: inline-grid; grid-area: 1 / 1; }
+body.timeline-board-day .timeline-phone-booking-meta { display: contents; }
+body.timeline-board-day #mainApp .timeline-booking-time {
+    grid-area: 1 / 2;
+    align-self: center;
+    overflow: hidden;
+    color: var(--tb-text);
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 20px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
 body.timeline-board-day .timeline-phone-booking-title {
+    display: -webkit-box;
+    grid-area: 2 / 1 / 3 / -1;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    margin-top: 3px;
+    overflow: hidden;
+    color: var(--tb-text);
+    font-size: var(--tb-title-size, 13.5px);
+    font-weight: 700;
+    line-height: 1.12;
+}
+body.timeline-board-day .timeline-phone-booking-code {
+    display: none;
+    grid-area: 2 / 1 / 3 / -1;
+    flex-wrap: wrap;
+    gap: 0 4px;
+    margin-top: 3px;
+    color: var(--tb-text);
+    font-size: var(--tb-title-size, 13px);
+    font-weight: 700;
+    line-height: 1.12;
+    font-variant-numeric: tabular-nums;
+}
+body.timeline-board-day .timeline-booking-code-prefix { display: none; }
+body.timeline-board-day #mainApp .timeline-board-booking-room {
+    grid-area: 3 / 1 / 4 / -1;
+    margin-top: 2px;
+    overflow: hidden;
+    color: var(--tb-text);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 15px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+/* The dashed border shows «Попереднє»; hover, the details and the spoken label name every status. */
+body.timeline-board-day .timeline-phone-booking-status { display: none; }
+body.timeline-board-day .booking-block.linked-ghost .timeline-phone-booking-title::before { content: "↔ "; }
+
+body.timeline-board-day .booking-block--code .timeline-phone-booking-title { display: none; }
+body.timeline-board-day .booking-block--code .timeline-phone-booking-code { display: flex; }
+body.timeline-board-day .booking-block--start-only .timeline-booking-end { display: none; }
+body.timeline-board-day #mainApp .booking-block--no-room .timeline-board-booking-room { display: none; }
+
+body.timeline-board-day #mainApp .booking-block--narrow:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) { padding: 5px 3px 0 !important; }
+body.timeline-board-day #mainApp .booking-block--narrow:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) > .timeline-phone-booking-summary {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+}
+body.timeline-board-day #mainApp .booking-block--narrow .timeline-booking-time { grid-area: 3 / 1; margin-top: 1px; line-height: 16px; }
+body.timeline-board-day .booking-block--narrow .timeline-phone-booking-code { justify-content: center; }
+body.timeline-board-day #mainApp .booking-block--narrow .timeline-board-booking-room,
+body.timeline-board-day #mainApp .booking-block--narrow.booking-block--no-room .timeline-booking-time { display: none; }
+
+/* Up to 20 minutes: the tile itself is the icon, the name stands beside it when there is space. */
+body.timeline-board-day #mainApp .booking-block--tile:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) {
+    padding: 0 !important;
+    overflow: visible !important;
+    border: 0 !important;
+    border-radius: 8px !important;
+    background: var(--category-solid) !important;
+}
+body.timeline-board-day #mainApp .booking-block--tile.preliminary:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) {
+    border: 1.5px dashed var(--category-color) !important;
+    background: var(--tb-fill) !important;
+}
+body.timeline-board-day #mainApp .booking-block--tile:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) > .timeline-phone-booking-summary {
+    display: flex !important;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding-top: 6px;
+}
+body.timeline-board-day .booking-block--tile .category-chip { width: 18px; height: 18px; background: none; }
+body.timeline-board-day .booking-block--tile .category-chip svg { width: 100%; height: 100%; }
+body.timeline-board-day .booking-block--tile.preliminary .category-chip {
+    --category-cut: var(--tb-fill);
+    color: var(--category-color);
+}
+body.timeline-board-day .booking-block--tile .timeline-phone-booking-title,
+body.timeline-board-day #mainApp .booking-block--tile :is(.timeline-booking-time, .timeline-board-booking-room) { display: none; }
+body.timeline-board-day .booking-block--tile .timeline-phone-booking-code {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin: 0;
+    color: var(--category-on-solid);
+    font-size: 11px;
+}
+body.timeline-board-day .booking-block--tile.preliminary .timeline-phone-booking-code { color: var(--tb-text); }
+body.timeline-board-day .booking-block--captioned > .timeline-booking-caption,
+body.timeline-board-day .afisha-birthday-run-times {
+    position: absolute;
+    top: 50%;
+    left: calc(100% + 7px);
+    display: grid;
+    width: max-content;
+    max-width: var(--tb-caption-width);
+    color: var(--tb-soft);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 15px;
+    text-align: left;
+    /* The hour lines behind the text stay out of the letters. */
+    text-shadow: 0 0 3px var(--tb-frame), 0 0 3px var(--tb-frame), 0 0 3px var(--tb-frame);
+    pointer-events: none;
+    transform: translateY(-50%);
+}
+body.timeline-board-day .timeline-booking-caption > b {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     overflow: hidden;
-    font-size: 14px;
+    color: var(--tb-text);
+    font-size: 13.5px;
     font-weight: 700;
-    line-height: 1.25;
-    overflow-wrap: anywhere;
-}
-body.timeline-board-day .timeline-phone-booking-code { display: none; }
-body.timeline-board-day .timeline-phone-booking-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    color: var(--tb-soft);
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 16px;
-    font-variant-numeric: tabular-nums;
-}
-body.timeline-board-day .timeline-board-booking-room {
-    flex: 1 1 0;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-body.timeline-board-day .timeline-board-booking-room::before { content: "·"; margin: 0 4px; }
-body.timeline-board-day .timeline-phone-booking-status {
-    flex: 0 0 100%;
-    margin-top: 2px;
-    color: var(--tb-ok);
-    font-weight: 700;
-}
-body.timeline-board-day .timeline-phone-booking-status::before {
-    content: "";
-    display: inline-block;
-    width: 8px;
-    height: 8px;
-    margin-right: 6px;
-    border-radius: 50%;
-    background: currentColor;
-}
-body.timeline-board-day .booking-block.preliminary .timeline-phone-booking-status { color: var(--tb-wait); }
-body.timeline-board-day .booking-block.linked-ghost .timeline-phone-booking-title::before { content: "↔ "; }
-
-/* 45 minutes and shorter: no space for the room; 15 minutes keeps only the name. */
-@container (max-width: 150px) {
-    body.timeline-board-day .timeline-board-booking-room { display: none; }
-}
-@container (max-width: 100px) {
-    body.timeline-board-day .timeline-phone-booking-meta { font-size: 11px; }
-    body.timeline-board-day .timeline-phone-booking-title { font-size: 12px; }
-    body.timeline-board-day .timeline-phone-booking-status { font-size: 0; }
-    body.timeline-board-day .timeline-phone-booking-status::before { margin: 0; }
-}
-/* 45 minutes on a small laptop: one name line leaves space for the time in two lines. */
-@container (max-width: 64px) {
-    body.timeline-board-day .timeline-phone-booking-title { -webkit-line-clamp: 1; flex: 0 0 auto; }
-}
-@container (max-width: 50px) {
-    body.timeline-board-day #mainApp .timeline-phone-booking-meta > :not(.timeline-phone-booking-status) { display: none; }
-    /* The name does not fit: the code («П» over «528») takes its place and most of the side padding. */
-    body.timeline-board-day #mainApp .booking-block > .timeline-phone-booking-summary {
-        align-items: center;
-        width: calc(100% + 16px) !important;
-        margin-inline: -8px;
-    }
-    body.timeline-board-day .timeline-phone-booking-title { display: none; }
-    body.timeline-board-day .timeline-phone-booking-code {
-        display: flex;
-        flex-direction: column;
-        max-width: 100%;
-        color: var(--tb-text);
-        font-size: 12px;
-        font-weight: 700;
-        line-height: 1.25;
-        text-align: center;
-        overflow-wrap: anywhere;
-        font-variant-numeric: tabular-nums;
-    }
-    body.timeline-board-day .timeline-phone-booking-code[data-max-token-length="4"] { font-size: 11px; }
-    body.timeline-board-day .timeline-phone-booking-code:is([data-max-token-length="5"], [data-max-token-length="6"]) { font-size: 10px; }
-    body.timeline-board-day .timeline-phone-booking-meta { justify-content: center; }
-    body.timeline-board-day .timeline-phone-booking-status { flex: 0 0 auto; }
-    body.timeline-board-day .booking-block.linked-ghost .timeline-phone-booking-meta::before { content: "↔"; margin-right: 4px; }
-}
-@container (max-width: 12px) {
-    body.timeline-board-day #mainApp .timeline-phone-booking-code { font-size: 10px; }
 }
 
 /* ---------- «Кімнати»: the same cards, one name line, a row per lane ---------- */
@@ -666,20 +729,16 @@ body.timeline-board-day.timeline-view-rooms #mainApp .booking-block.banquet-bloc
     text-shadow: none !important;
     box-shadow: none !important;
 }
-body.timeline-board-day.timeline-view-rooms .timeline-phone-booking-title { -webkit-line-clamp: 1; overflow-wrap: normal; word-break: break-all; }
-body.timeline-board-day.timeline-view-rooms .timeline-phone-booking-meta { flex-wrap: nowrap; gap: 5px; }
-body.timeline-board-day.timeline-view-rooms .timeline-phone-booking-meta > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The row already names the room; the status stays as a coloured dot. */
-body.timeline-board-day.timeline-view-rooms .timeline-board-booking-room { display: none; }
-body.timeline-board-day.timeline-view-rooms .timeline-phone-booking-status { flex: 0 0 auto; order: -1; margin: 0; font-size: 0; }
-body.timeline-board-day.timeline-view-rooms .timeline-phone-booking-status::before { margin: 0; }
+body.timeline-board-day.timeline-view-rooms .timeline-phone-booking-title { -webkit-line-clamp: 1; margin-top: 1px; }
+body.timeline-board-day #mainApp .is-room-timeline-activity-card:not(.booking-block--tile, .booking-block--narrow, .banquet-block) { padding-top: 3px !important; }
+/* The row already names the room. */
+body.timeline-board-day.timeline-view-rooms #mainApp .timeline-board-booking-room { display: none; }
 body.timeline-board-day.timeline-view-rooms #mainApp .timeline-room-service-marker {
     gap: 1px;
     padding: 4px 8px;
-    border: 1px solid var(--tb-card-border);
-    border-left: 5px solid var(--timeline-service-card-accent);
-    border-radius: 9px;
-    background: var(--tb-card);
+    border: 1px solid color-mix(in srgb, var(--timeline-service-card-accent) var(--tb-edge), var(--tb-card));
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--timeline-service-card-accent) var(--tb-mix), var(--tb-card));
     box-shadow: none;
     color: var(--tb-text);
 }
@@ -687,7 +746,55 @@ body.timeline-board-day.timeline-view-rooms #mainApp .timeline-room-service-mark
 
 /* ---------- Афіша ---------- */
 
-body.timeline-board-day #mainApp .afisha-type-birthday:not(.afisha-on-line) .afisha-birthday-label {
+/* A greeting is a tile with the cake; greetings in a row look like one tile «×2». */
+body.timeline-board-day #mainApp .booking-block.afisha-type-birthday {
+    padding: 0 !important;
+    overflow: visible !important;
+    border: 0 !important;
+    border-radius: 8px !important;
+    background: var(--category-solid) !important;
+    box-shadow: none !important;
+    color: var(--category-on-solid) !important;
+}
+body.timeline-board-day #mainApp .booking-block.afisha-type-birthday > .afisha-birthday-badge { display: none; }
+body.timeline-board-day #mainApp .afisha-type-birthday > .afisha-birthday-icon {
+    --category-cut: var(--category-solid);
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: var(--category-on-solid);
+}
+body.timeline-board-day .afisha-birthday-icon svg { width: 18px; height: 18px; }
+body.timeline-board-day #mainApp .afisha-birthday-note:not(:empty) { font-size: 0; }
+body.timeline-board-day #mainApp .afisha-birthday-note::after { content: attr(data-board-note); font-size: 12px; }
+body.timeline-board-day #mainApp .booking-block.afisha-birthday--joined-next { border-start-end-radius: 0 !important; border-end-end-radius: 0 !important; }
+body.timeline-board-day #mainApp .booking-block.afisha-birthday--joined-previous { border-start-start-radius: 0 !important; border-end-start-radius: 0 !important; }
+body.timeline-board-day #mainApp .booking-block:is(.afisha-birthday--joined-next, .afisha-birthday--joined-previous) > .afisha-birthday-label,
+body.timeline-board-day #mainApp .afisha-birthday--joined-previous > .afisha-birthday-icon { display: none; }
+body.timeline-board-day .afisha-birthday-run {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: var(--category-on-solid);
+    font-size: 13px;
+    font-weight: 700;
+}
+body.timeline-board-day .afisha-birthday-run-times { max-width: none; color: var(--tb-text); font-weight: 700; }
+body.timeline-board-day .afisha-birthday--label-before .afisha-birthday-run-times { right: calc(100% * var(--tb-run) + 7px); left: auto; }
+/* On an animator's row the time stands beside the tile only where the row is free. */
+body.timeline-board-day #mainApp .afisha-type-birthday.afisha-on-line:not(.dragging, .afisha-birthday--captioned) :is(.afisha-birthday-label, .afisha-birthday-run-times) { display: none; }
+body.timeline-board-day #mainApp .booking-block.afisha-type-birthday.afisha-on-line.afisha-birthday--captioned:not(.dragging) .afisha-birthday-label {
+    position: absolute;
+    top: 50%;
+    left: calc(100% + 7px);
+    display: grid;
+    max-width: none;
+    transform: translateY(-50%);
+}
+
+body.timeline-board-day #mainApp .booking-block.afisha-type-birthday .afisha-birthday-label {
     padding: 0;
     border: 0;
     background: none;
@@ -695,27 +802,29 @@ body.timeline-board-day #mainApp .afisha-type-birthday:not(.afisha-on-line) .afi
     font-size: 12px;
     font-weight: 600;
 }
-body.timeline-board-day #mainApp .afisha-type-birthday:not(.afisha-on-line) .afisha-birthday-time { color: var(--tb-text); font-size: 13px; font-weight: 700; text-shadow: none; }
-body.timeline-board-day #mainApp .afisha-type-birthday.afisha-birthday--conflict:not(.afisha-on-line) .afisha-birthday-note { color: var(--tb-now); }
+body.timeline-board-day #mainApp .booking-block.afisha-type-birthday .afisha-birthday-time { color: var(--tb-text); font-size: 13px; font-weight: 700; text-shadow: none; }
+body.timeline-board-day #mainApp .afisha-type-birthday.afisha-birthday--conflict .afisha-birthday-note { color: var(--tb-now); }
 
 body.timeline-board-day #mainApp .afisha-timeline-line { min-height: 62px !important; --timeline-line-min-h: 62px; }
 body.timeline-board-day #mainApp .afisha-timeline-line .line-grid { --afisha-flag-step: 54px; --tb-row-height: 61px; }
 body.timeline-board-day #mainApp .afisha-flag {
     height: 30px;
-    border: 1px solid var(--tb-card-border);
-    border-left: 5px solid var(--tb-afisha);
-    border-radius: 9px;
-    background: var(--tb-card);
+    border: 1px solid color-mix(in srgb, var(--category-event) var(--tb-edge), var(--tb-card));
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--category-event) var(--tb-mix), var(--tb-card));
     color: var(--tb-text);
 }
-body.timeline-board-day #mainApp .afisha-flag:hover { background: var(--tb-card-hover); }
+body.timeline-board-day #mainApp .afisha-flag:hover { border-color: var(--category-event); box-shadow: 0 0 0 1px var(--category-event); }
 body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     align-content: center;
     gap: 1px;
+    width: var(--afisha-flag-width);
+    min-width: 0;
+    max-width: none;
     height: 50px;
-    padding: 4px 10px;
+    padding: 4px 6px;
 }
 body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag > [aria-hidden="true"] { display: none; }
 body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag-title { order: 1; font-size: 14px; font-weight: 700; }
@@ -725,11 +834,33 @@ body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag:not(.draggin
     content: attr(data-time-range);
     order: 2;
     overflow: hidden;
-    color: var(--tb-soft);
+    color: var(--tb-text);
     font-size: 12px;
-    font-weight: 500;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
     text-align: left;
+    white-space: nowrap;
+}
+body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag--start-only:not(.dragging)::after { content: attr(data-start-time); }
+/* Free space beside: the tile keeps the time, the name stands next to it. */
+body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag--captioned:not(.dragging) { overflow: visible; }
+body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag--captioned:not(.dragging)::after { text-align: center; }
+body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag--captioned:not(.dragging) .afisha-flag-title {
+    position: absolute;
+    top: 50%;
+    left: calc(100% + 7px);
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    width: max-content;
+    max-width: var(--tb-caption-width);
+    font-size: 13px;
+    line-height: 1.2;
+    white-space: normal;
+    text-align: left;
+    text-shadow: 0 0 3px var(--tb-frame), 0 0 3px var(--tb-frame), 0 0 3px var(--tb-frame);
+    pointer-events: none;
+    transform: translateY(-50%);
 }
 
 body.timeline-board-day #mainApp :is(.afisha-dist-btn, .afisha-undist-btn) {
@@ -785,21 +916,7 @@ body.timeline-board #mainApp .legend {
     color: var(--tb-soft) !important;
     font-size: 13px !important;
 }
-body.timeline-board .tboard-legend-title { color: var(--tb-muted); }
-body.timeline-board .tboard-legend-more {
-    min-height: 32px;
-    padding: 0 6px;
-    border: 0;
-    border-radius: 6px;
-    background: none;
-    color: var(--tb-soft);
-    font: inherit;
-    font-weight: 600;
-    cursor: pointer;
-}
-body.timeline-board .tboard-legend-more:hover { background: var(--tb-btn-hover); }
-body.timeline-board #mainApp .legend .tboard-legend-extra { display: none !important; }
-body.timeline-board #mainApp .legend .legend-item:not(.tboard-legend-extra) {
+body.timeline-board #mainApp .legend .legend-item {
     display: inline-flex !important;
     align-items: center !important;
     gap: 7px !important;
@@ -814,6 +931,20 @@ body.timeline-board #mainApp .legend .legend-item:not(.tboard-legend-extra) {
     font-weight: 500 !important;
 }
 body.timeline-board #mainApp .legend .legend-item::before { content: none !important; }
+/* The board names every category with its icon; other views keep the plain dots. */
+.tboard-legend-look, .tboard-legend-added { display: none !important; }
+body.timeline-board #mainApp .legend .tboard-legend-look { display: inline-flex !important; align-items: center; gap: 7px; font-size: 13px; }
+body.timeline-board #mainApp .legend .legend-item.tboard-legend-category { font-size: 0 !important; }
+body.timeline-board #mainApp .legend .legend-item.tboard-legend-category > .dot { display: none !important; }
+body.timeline-board .tboard-legend-state {
+    width: 22px;
+    height: 14px;
+    border: 1px solid var(--tb-muted);
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--tb-muted) 40%, var(--tb-card));
+}
+body.timeline-board .tboard-legend-state--preliminary { border: 1.5px dashed var(--tb-muted); background: none; }
+body.timeline-board #mainApp .legend .legend-item.tboard-legend-confirmed { margin-left: auto !important; }
 
 /* Rounded frame: the scroll area itself clips its corners, menus above it stay whole. */
 body.timeline-board-day #mainApp #timelineScroll { border-radius: 13px !important; }

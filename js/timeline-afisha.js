@@ -32,22 +32,55 @@
         } finally { pending.delete(String(event.id)); }
     }
 
+    // The board draws greetings that follow each other as one tile «×2» with both times beside it.
+    // Every greeting stays its own button, so a click or a drag still belongs to one of them.
+    function joinGreetings(blocks) {
+        const runs = [];
+        blocks.forEach(block => {
+            block.classList.remove('afisha-birthday--joined-next', 'afisha-birthday--joined-previous');
+            block.querySelector('.afisha-birthday-run')?.remove();
+            const run = runs.at(-1);
+            const touches = run && Math.abs(parseFloat(run.at(-1).style.left) + parseFloat(run.at(-1).style.width) - parseFloat(block.style.left)) < 2;
+            if (touches && ![run.at(-1), block].some(el => el.classList.contains('afisha-birthday--conflict'))) run.push(block);
+            else runs.push([block]);
+        });
+        if (!document.body.classList.contains('timeline-board-day')) return;
+        runs.filter(run => run.length > 1).forEach(run => {
+            run.slice(0, -1).forEach(block => block.classList.add('afisha-birthday--joined-next'));
+            run.slice(1).forEach(block => block.classList.add('afisha-birthday--joined-previous'));
+            const count = document.createElement('span');
+            count.className = 'afisha-birthday-run';
+            count.setAttribute('aria-hidden', 'true');
+            count.style.setProperty('--tb-run', String(run.length));
+            count.innerHTML = `<b>×${run.length}</b><span class="afisha-birthday-run-times">${run.map(block => `<span>${M.esc(block.dataset.eventTime)}</span>`).join('')}</span>`;
+            run.at(-1).appendChild(count);
+        });
+    }
+
     // The time stands beside the greeting tile, so greetings close to each other take separate lanes.
     function birthdayLanes(grid) {
         const lanes = new Map();
+        const blocks = [...grid.querySelectorAll('.booking-block.afisha-type-birthday')]
+            .sort((a, b) => parseFloat(a.style.left) - parseFloat(b.style.left));
+        joinGreetings(blocks);
         if (grid.dataset.lineId !== 'afisha') return { lanes, crowded: false };
         const gridRight = grid.getBoundingClientRect().right;
         const ends = [];
-        [...grid.querySelectorAll('.booking-block.afisha-type-birthday')]
-            .sort((a, b) => parseFloat(a.style.left) - parseFloat(b.style.left))
+        blocks
             .forEach(block => {
-                const label = block.querySelector('.afisha-birthday-label') || block;
+                // Only the last part of a joined tile carries text: the times of the whole run.
+                const label = block.querySelector('.afisha-birthday-run-times')
+                    || (block.classList.contains('afisha-birthday--joined-next') ? null : block.querySelector('.afisha-birthday-label'))
+                    || block;
                 block.classList.remove('afisha-birthday--label-before');
                 if (label.getBoundingClientRect().right > gridRight) block.classList.add('afisha-birthday--label-before');
                 const tile = block.getBoundingClientRect();
                 const text = label.getBoundingClientRect();
                 const left = Math.min(tile.left, text.left);
-                let lane = ends.findIndex(end => end + 4 <= left);
+                // The rest of a joined tile stays in the lane of its first part.
+                let lane = block.classList.contains('afisha-birthday--joined-previous')
+                    ? lanes.get(blocks[blocks.indexOf(block) - 1])
+                    : ends.findIndex(end => end + 4 <= left);
                 if (lane < 0) lane = ends.length;
                 ends[lane] = Math.max(tile.right, text.right);
                 lanes.set(block, lane);
@@ -88,6 +121,12 @@
         grid.style.minHeight = rowHeight;
         grid.style.setProperty('--afisha-row-height', rowHeight);
         grid.closest('.timeline-line, .mini-timeline-line')?.classList.add('has-afisha-flags');
+    }
+
+    // Cards look for free space beside them, so they are fitted when everything in the row stands still.
+    function layoutRow(grid) {
+        layout(grid);
+        window.TimelineCards?.layout(grid);
     }
 
     function cancel() {
@@ -515,6 +554,8 @@
         block.dataset.eventDate = item.date;
         block.dataset.timeRange = `${item.time}–${timeString(minutes(item.time) + (Number(item.duration) || 60))}`;
         block.style.left = `${start * ratio(grid)}px`;
+        block.dataset.startTime = item.time;
+        block.style.setProperty('--afisha-flag-width', `${(Number(item.duration) || (slot ? 15 : 60)) * ratio(grid)}px`);
         block.innerHTML = `<span aria-hidden="true">${slot ? 'ІМ' : (item.type === 'regular' ? '↻' : '⚑')}</span><span class="afisha-flag-time">${M.esc(item.time)}</span><span class="afisha-flag-title">${M.esc(slot ? status : item.title)}</span>`;
         block.setAttribute('aria-label', slot
             ? `Вітання іменинників, ${item.date}, ${item.time}, 15 хв, ${slot.mode === 'manual' ? 'вручну' : 'автоматично'}, ${status}${slot.reason ? `, ${slot.reason}` : ''}. Відкрити розклад`
@@ -672,6 +713,6 @@
         cancelBirthdayDrag();
         document.querySelectorAll('.timeline-marketing-modal').forEach(modal => closeModal(modal));
     });
-    window.TimelineAfisha = { create, layout, details, birthdayDetails, initBirthdayDrag, save, savePlacement,
+    window.TimelineAfisha = { create, layout: layoutRow, details, birthdayDetails, initBirthdayDrag, save, savePlacement,
         quickCreate, mountWeek, cancel, dragging: () => Boolean(activeDrag || activeBirthdayDrag) };
 })();

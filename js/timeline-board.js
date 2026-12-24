@@ -10,14 +10,18 @@
     'use strict';
 
     const DESKTOP = '(min-width: 1025px)';
-    const NAME_COLUMN_WIDTH = 138;
+    const NAME_COLUMN_WIDTH = 146;
     const REFIT_DELAY_MS = 150;
-    const LEGEND_COLLAPSED_COUNT = 3;
+    const ANIMATOR_ROW_MIN = 74;
+    const ANIMATOR_ROW_MAX = 92;
+    const ROWS_BOTTOM_GAP = 24;
+    const HOUR_LABEL_CLEARANCE = 42;
+    const LEGEND_CATEGORIES = ['quest', 'animation', 'show', 'photo', 'masterclass', 'pinata', 'custom'];
     let summary = { status: 'loading', bookings: null };
     let head = null;
     let tools = null;
-    let legendOpen = false;
     let syncQueued = false;
+    let namesRequested = false;
 
     const body = () => document.body;
     const byId = id => document.getElementById(id);
@@ -188,29 +192,65 @@
         tools.create.hidden = viewer();
     }
 
-    // The legend content is rebuilt by the business context, so the heading and
-    // the "others" button are put back whenever they are missing.
+    // The legend content is rebuilt by the business context, so the additions are put
+    // back whenever they are missing.
+    // The dots and names under the grid belong to js/timeline-context.js. The board only adds
+    // a chip and the category name beside them; the original text stays for screen readers.
     function syncLegend(active) {
         const legend = document.querySelector('.legend');
-        if (!legend) return;
-        const items = [...legend.querySelectorAll('.legend-item')];
-        let more = legend.querySelector('.tboard-legend-more');
-        if (active && items.length && !more) {
-            const title = document.createElement('span');
-            title.className = 'tboard-legend-title';
-            title.textContent = 'Кольори:';
-            legend.prepend(title);
-            more = button('tboard-legend-more', '', { 'aria-expanded': 'false' });
-            more.addEventListener('click', () => { legendOpen = !legendOpen; syncLegend(isBoard()); });
-            legend.appendChild(more);
-        }
-        if (!more) return;
-        more.hidden = items.length <= LEGEND_COLLAPSED_COUNT;
-        setText(more, legendOpen ? 'згорнути ▴' : 'та інші ▾');
-        more.setAttribute('aria-expanded', String(legendOpen));
-        items.forEach((item, index) => {
-            item.classList.toggle('tboard-legend-extra', !legendOpen && index >= LEGEND_COLLAPSED_COUNT);
+        const look = window.CategoryLook;
+        if (!active || !legend || !look) return;
+        const names = new Map(look.list().map(category => [category.key, category.name]));
+        let decorated = false;
+        legend.querySelectorAll('.legend-item:not(.tboard-legend-added)').forEach(item => {
+            const dot = item.querySelector('.dot');
+            const key = LEGEND_CATEGORIES.find(category => dot?.classList.contains(category));
+            const preliminary = dot?.classList.contains('preliminary-dot');
+            if (!key && !preliminary) return;
+            decorated = true;
+            let shown = item.querySelector('.tboard-legend-look');
+            if (!shown) {
+                item.dataset.boardName = item.textContent.trim();
+                shown = document.createElement('span');
+                shown.className = 'tboard-legend-look';
+                shown.setAttribute('aria-hidden', 'true');
+                shown.innerHTML = `${key ? look.chip(key) : '<span class="tboard-legend-state tboard-legend-state--preliminary"></span>'}<span></span>`;
+                item.classList.add('tboard-legend-category');
+                item.appendChild(shown);
+            }
+            setText(shown.lastElementChild, key ? (names.get(key) || item.dataset.boardName) : 'Попереднє');
         });
+        if (!decorated || legend.querySelector('.tboard-legend-added')) return;
+        const added = (className, mark, text) => {
+            const item = document.createElement('span');
+            item.className = `legend-item tboard-legend-added ${className}`;
+            item.innerHTML = `${mark}<span>${text}</span>`;
+            return item;
+        };
+        const preliminary = legend.querySelector('.preliminary-dot')?.closest('.legend-item') || null;
+        legend.insertBefore(added('', look.chip('greeting'), 'Вітання'), preliminary);
+        legend.insertBefore(added('tboard-legend-confirmed', '<span class="tboard-legend-state"></span>', 'Підтверджено'), preliminary);
+    }
+
+    // The animators of the day should fit the window: a row takes 74–92 px of what is left.
+    function syncRowHeight() {
+        const lines = byId('timelineLines');
+        if (!lines || !isDay() || isRooms()) return false;
+        const rows = lines.querySelectorAll('.timeline-line:not(.afisha-timeline-line)').length;
+        if (!rows) return false;
+        const afisha = lines.querySelector('.afisha-timeline-line')?.offsetHeight || 0;
+        const below = (byId('addLineBtn')?.offsetHeight || 0) + (document.querySelector('.legend')?.offsetHeight || 0) + ROWS_BOTTOM_GAP;
+        const top = lines.getBoundingClientRect().top + window.scrollY;
+        const free = window.innerHeight - top - afisha - below;
+        const height = `${Math.max(ANIMATOR_ROW_MIN, Math.min(ANIMATOR_ROW_MAX, Math.floor(free / rows)))}px`;
+        if (lines.style.getPropertyValue('--tb-animator-row') === height) return false;
+        lines.style.setProperty('--tb-animator-row', height);
+        return true;
+    }
+
+    // Cards are measured on the drawn board, so a new row height or a new view measures them again.
+    function fitCards() {
+        document.querySelectorAll('#timelineLines .line-grid').forEach(grid => window.TimelineAfisha?.layout(grid));
     }
 
     // The now line is redrawn every minute; its label in the hour header follows it.
@@ -221,17 +261,29 @@
             ? document.querySelector('#timelineLines .now-line-global')
             : null;
         let label = scale.querySelector('.tboard-now');
-        if (!line) { label?.remove(); return; }
+        const hours = [...scale.querySelectorAll('.time-mark.hour')];
+        if (!line) {
+            label?.remove();
+            hours.forEach(hour => hour.classList.remove('tboard-under-now'));
+            return;
+        }
         if (!label) {
             label = document.createElement('span');
             label.className = 'tboard-now';
             label.setAttribute('aria-hidden', 'true');
-            label.textContent = 'зараз';
             scale.appendChild(label);
         }
         const lineRect = line.getBoundingClientRect();
         const scaleRect = scale.getBoundingClientRect();
-        label.style.left = `${lineRect.left + lineRect.width / 2 - scaleRect.left - scale.clientLeft}px`;
+        const now = new Date();
+        setText(label, `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`);
+        const center = lineRect.left + lineRect.width / 2;
+        label.style.left = `${center - scaleRect.left - scale.clientLeft}px`;
+        const gridLeft = document.querySelector('#timelineLines .line-grid')?.getBoundingClientRect().left ?? center;
+        line.style.setProperty('--tb-past-width', `${Math.max(0, center - gridLeft)}px`);
+        // The red label covers the hour it stands on, so that hour gives way.
+        const covered = hours.map(hour => Math.abs(hour.getBoundingClientRect().left - center) < HOUR_LABEL_CLEARANCE);
+        hours.forEach((hour, index) => hour.classList.toggle('tboard-under-now', covered[index]));
     }
 
     function sync() {
@@ -240,10 +292,16 @@
         const active = isBoard();
         const day = isDay();
         body().classList.toggle('timeline-board', active);
+        const dayChanged = body().classList.contains('timeline-board-day') !== day;
         body().classList.toggle('timeline-board-day', day);
         syncLegend(active);
         syncNowLabel();
+        if (syncRowHeight() || dayChanged) fitCards();
         if (!active) return;
+        if (!namesRequested) {
+            namesRequested = true;
+            window.CategoryLook?.load().then(changed => { if (changed) syncLegend(isBoard()); });
+        }
         syncCounts();
         syncDate();
         syncControls(day);
@@ -275,7 +333,10 @@
         const filters = byId('timelineHeaderFilters');
         if (filters) observer.observe(filters, { attributes: true, attributeFilter: ['class'], subtree: true });
         const lines = byId('timelineLines');
-        if (lines) new MutationObserver(syncNowLabel).observe(lines, { childList: true });
+        if (lines) new MutationObserver(() => {
+            syncNowLabel();
+            if (syncRowHeight()) fitCards();
+        }).observe(lines, { childList: true });
         // The side menu and the booking panel change the free width without a window resize.
         const scroll = byId('timelineScroll');
         if (scroll && typeof ResizeObserver === 'function') {

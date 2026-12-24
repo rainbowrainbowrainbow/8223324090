@@ -229,12 +229,13 @@ async function runHrPulseFlow(page, base) {
     await assertRetiredAttendancePaperControls(page);
 
     await page.locator('.hr-pulse-card').filter({ hasText: 'Графік' }).first().click();
-    await assertHrShell(page, '#schedule', 'schedule click');
-    await assertPulseNavClean(page, 'schedule click');
-    await assertNoScheduleIframe(page, 'schedule click');
-    await assertStaffScheduleInitialized(page, 'HR schedule tab');
-    await assertLightScheduleCommandBar(page, 'HR schedule tab');
+    await page.waitForURL(url => url.pathname === '/staff', { timeout: 20000 });
+    await assertStaffScheduleInitialized(page, 'schedule opened from HR');
+    await page.goto(`${base}/hr?scheduleDate=2026-12-24#schedule`, { waitUntil: 'domcontentloaded' });
+    await page.waitForURL(url => url.pathname === '/staff' && url.search === '?scheduleDate=2026-12-24', { timeout: 20000 });
 
+    await page.goto(`${base}/hr#today`, { waitUntil: 'domcontentloaded' });
+    await assertPulseNavClean(page, 'back on today tab');
     await page.locator('.hr-pulse-card').filter({ hasText: 'Звіти' }).first().click();
     await assertHrShell(page, '#reports', 'reports click');
     await assertPulseNavClean(page, 'reports click');

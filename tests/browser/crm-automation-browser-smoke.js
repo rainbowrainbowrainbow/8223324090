@@ -134,7 +134,7 @@ async function studio(browser, base, viewport, mobile) {
     } finally { if (release) release(); await context.close(); }
 }
 
-async function schedule(browser, base, viewport, mobile, hr = false, dark = false) {
+async function schedule(browser, base, viewport, mobile, dark = false) {
     let previews = 0, applies = 0, refreshes = 0, mode = 'success', release;
     const preview = { success: true, importId: 'hsi_synthetic0123456789', status: 'needs_review', rows: [
         { rowId: 'row-one', employeeName: 'Синтетичний працівник', date: '2026-11-02', action: 'create', proposedState: { status: 'dayoff' } },
@@ -143,7 +143,6 @@ async function schedule(browser, base, viewport, mobile, hr = false, dark = fals
             expectedCurrentState: { status: 'working', startTime: '09:00', endTime: '17:00' }, proposedState: { status: 'vacation' } }
     ] };
     const { context, page } = await openStaffPage(browser, base, viewport, { serviceWorkers: 'block', darkMode: dark,
-        ...(hr ? { path: '/hr.html', search: '?tab=schedule' } : {}),
         preparePage: async page => {
             await localOnly(page.context(), base);
             page.on('request', request => { if (new URL(request.url()).pathname === '/api/staff/schedule') refreshes++; });
@@ -189,7 +188,7 @@ async function schedule(browser, base, viewport, mobile, hr = false, dark = fals
         await page.locator('#scheduleOcrApplyConfirm').check();
         assert.equal(await page.locator('#scheduleOcrApplyBtn').isDisabled(), true);
         await page.locator('[data-ocr-conflict="2"]').check();
-        await screenshot(page, hr ? dark ? 'ocr-hr-mobile-dark-review' : 'ocr-hr-review' : mobile ? 'ocr-mobile-review' : 'ocr-desktop-review', '#scheduleOcrPanel');
+        await screenshot(page, dark ? 'ocr-mobile-dark-review' : mobile ? 'ocr-mobile-review' : 'ocr-desktop-review', '#scheduleOcrPanel');
         assert.notEqual(await panel.evaluate(element => getComputedStyle(element).backgroundColor), 'rgba(0, 0, 0, 0)');
         const before = refreshes;
         await page.locator('#scheduleOcrApplyBtn').click();
@@ -198,7 +197,7 @@ async function schedule(browser, base, viewport, mobile, hr = false, dark = fals
         assert.equal(applies, 1);
         assert.ok(refreshes > before, 'Apply must reload the visible schedule from the server');
         assert.equal(await page.locator('#scheduleOcrApplyBtn').isDisabled(), true);
-        if (!mobile && !hr) {
+        if (!mobile) {
             mode = 'stale';
             await page.locator('#scheduleOcrDate').fill('2026-11-05');
             await submit.click();
@@ -211,7 +210,7 @@ async function schedule(browser, base, viewport, mobile, hr = false, dark = fals
             await page.waitForFunction(() => document.querySelector('#scheduleOcrStatus').textContent.includes('Перегляд застарів'));
             assert.equal(await page.locator('#scheduleOcrApplyBtn').isDisabled(), true);
         }
-        if (mobile && !hr) {
+        if (mobile && !dark) {
             mode = 'disabled';
             await page.locator('#scheduleOcrDate').fill('2026-11-04');
             await submit.click();
@@ -222,7 +221,7 @@ async function schedule(browser, base, viewport, mobile, hr = false, dark = fals
             assert.equal(previews, 3);
         }
         assert.ok(await panel.evaluate(element => element.getBoundingClientRect().width <= window.innerWidth));
-        results.push({ scenario: hr ? dark ? 'ocr-hr-mobile-dark' : 'ocr-hr-host' : `ocr-${mobile ? 'mobile' : 'desktop'}`, passed: true, previews, applies, refreshes });
+        results.push({ scenario: dark ? 'ocr-mobile-dark' : `ocr-${mobile ? 'mobile' : 'desktop'}`, passed: true, previews, applies, refreshes });
     } finally { if (release) release(); await context.close(); }
 }
 
@@ -261,8 +260,7 @@ async function readOnly(browser, base) {
             if (!studioOnly) await readOnly(browser, base);
         }
         if (!studioOnly) {
-            await schedule(browser, base, { width: 1440, height: 1000 }, false, true);
-            await schedule(browser, base, { width: 390, height: 844 }, true, true, true);
+            await schedule(browser, base, { width: 390, height: 844 }, true, true);
         }
         fs.writeFileSync(path.join(output, hrOnly ? 'results-hr.json' : 'results.json'), JSON.stringify({ durationMs: Date.now() - started, results }, null, 2));
         console.log(JSON.stringify(results));

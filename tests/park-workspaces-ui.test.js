@@ -49,6 +49,7 @@ async function harness(route = '/certificates/new', options = {}) {
         w.eval(ui.slice(ui.indexOf('function canOpenWorkspacePage(')));
         w.eval(read('js/guidebook-materials.js') + '\n' + read('js/art-director-page.js'));
     } else {
+        w.confirmModal = async () => true;
         w.eval(read('js/certificates-page.js'));
     }
     await settle();
@@ -99,6 +100,7 @@ for (const mode of ['new', 'batch']) {
             h.w.document.getElementById('certPageDisplayValue').value = 'Synthetic Recipient';
             const form = mode === 'new' ? 'certificatePageForm' : 'certificateBatchPageForm';
             h.submit(form); h.submit(form);
+            await settle(); // a batch is sent only after the confirmation dialog resolves
             assert.deepEqual(h.calls.map(call => call.url), mode === 'batch' ? [printDiscovery, issue] : [issue]);
             const issuance = h.calls.at(-1);
             assert.equal(issuance.headers['X-Business-Context'], 'event_genix');
@@ -112,6 +114,20 @@ for (const mode of ['new', 'batch']) {
         } finally { h.close(); }
     });
 }
+
+test('a declined batch confirmation sends nothing and leaves the form usable', async () => {
+    const h = await harness('/certificates/batch', { fetch: () => response(200, { enabled: false }) });
+    try {
+        let asked = 0;
+        h.w.confirmModal = async () => { asked += 1; return false; };
+        h.submit('certificateBatchPageForm');
+        await settle();
+        h.submit('certificateBatchPageForm');
+        await settle();
+        assert.equal(asked, 2);
+        assert.equal(h.calls.some(call => call.method === 'POST'), false);
+    } finally { h.close(); }
+});
 
 test('a business denial preserves typed recipient, disables retries and displays one persistent error', async () => {
     const h = await harness('/certificates/new', { fetch: () => response(403, { code: 'certificates_not_migrated', error: 'Synthetic business unavailable' }) });

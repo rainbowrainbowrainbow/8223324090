@@ -653,7 +653,21 @@ function updateTimelineViewControls() {
         const active = normalizeTimelineViewMode(btn.dataset.timelineView) === current;
         btn.dataset.timelineViewActive = active ? 'true' : 'false';
     });
+    syncTimelineWeekControls(viewMode === 'week');
     if (typeof syncTimelinePeriodSelector === 'function') syncTimelinePeriodSelector();
+}
+
+function syncTimelineWeekControls(isWeek) {
+    // The week grid has one fixed scale, so the zoom switch would do nothing there.
+    const zoomGroup = document.querySelector('.timeline-header-filter-group--zoom');
+    if (zoomGroup) zoomGroup.hidden = isWeek;
+    const labels = isWeek ? ['Попередні 7 днів', 'Наступні 7 днів'] : ['Попередній день', 'Наступний день'];
+    ['prevDay', 'nextDay'].forEach((id, index) => {
+        const button = document.getElementById(id);
+        if (!button) return;
+        button.title = labels[index];
+        button.setAttribute('aria-label', labels[index]);
+    });
 }
 
 async function setTimelineScheduleViewMode(mode, options = {}) {
@@ -879,9 +893,10 @@ async function saveLinesForDate(date, lines, baseLines = []) {
     }
     // v5.2: Оновлювати кеш ТІЛЬКИ після успішного збереження на сервер
     const result = await apiSaveLines(dateStr, lines, baseLines);
-    if (result && result.success === false) {
+    // No answer at all (network failure, expired session) is a failed save too.
+    if (!result || result.success === false) {
         console.error('[saveLinesForDate] API save failed, NOT updating cache');
-        showNotification(result.code === 'stale_manual_line_roster'
+        showNotification(result?.code === 'stale_manual_line_roster'
             ? 'Лінії змінилися. Оновіть таймлайн перед збереженням.'
             : 'Помилка збереження ліній. Спробуйте ще раз.', 'error');
         return false;
@@ -1324,7 +1339,7 @@ function getTimelineLineHeaderWidth() {
     if (Number.isFinite(measured) && measured > 0) return measured;
 
     if (typeof window !== 'undefined') {
-        const cssValue = window.getComputedStyle(document.documentElement).getPropertyValue('--timeline-line-header-w');
+        const cssValue = window.getComputedStyle(document.body || document.documentElement).getPropertyValue('--timeline-line-header-w');
         const cssWidth = parseFloat(cssValue);
         if (Number.isFinite(cssWidth) && cssWidth > 0) return cssWidth;
     }
@@ -4009,8 +4024,31 @@ function clearTimelineDayEmptyState(container) {
     if (notice?.classList.contains('timeline-empty-state')) notice.remove();
 }
 
+function clearTimelineAfishaNotice() {
+    document.getElementById('timelineAfishaNotice')?.remove();
+}
+
+// The day stays usable without Afisha, but a failed load must not look like "no events".
+function renderTimelineAfishaNotice(container) {
+    clearTimelineAfishaNotice();
+    if (!container) return;
+    const notice = document.createElement('div');
+    notice.id = 'timelineAfishaNotice';
+    notice.className = 'timeline-afisha-notice';
+    notice.setAttribute('role', 'status');
+    const text = document.createElement('span');
+    text.textContent = 'Афіша та іменинники не завантажились. Бронювання показано повністю.';
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.textContent = 'Повторити';
+    retry.addEventListener('click', () => renderTimeline());
+    notice.append(text, retry);
+    container.before(notice);
+}
+
 function renderTimelineLoading(container) {
     if (!container) return;
+    clearTimelineAfishaNotice();
     clearTimelineDayEmptyState(container);
     container.dataset.timelineState = 'loading';
     container.setAttribute('aria-busy', 'true');
@@ -4019,6 +4057,7 @@ function renderTimelineLoading(container) {
 
 function renderTimelineDataError(container, error, date) {
     if (!container) return;
+    clearTimelineAfishaNotice();
     clearTimelineDayEmptyState(container);
     const safe = typeof escapeHtml === 'function' ? escapeHtml : value => String(value ?? '');
     const source = error?.timelineSource === 'resources' ? 'ресурси'
@@ -4145,8 +4184,12 @@ async function renderTimeline() {
     }
     if (addLineBtn) addLineBtn.style.display = (isRoomTimelineView() || (isViewer() && !canRequestParkAnimator)) ? 'none' : '';
 
+    // Bulk selection belongs to one day: drop it before another day is shown.
+    window.BulkOps?.syncWithTimelineDate?.({ refresh: false });
+
     // Режим декількох днів
     if (AppState.multiDayMode) {
+        clearTimelineAfishaNotice();
         cancelBanquetLinkDraft(false);
         clearTimelineBanquetRoomPreviews();
         document.getElementById('timelineBanquetLinkLayer')?.remove();
@@ -4178,6 +4221,7 @@ async function renderTimeline() {
     let lines = [], bookings = [], afishaEvents = [];
     let bookingFetchError = null;
     let linesFetchError = null;
+    let afishaFetchFailed = false;
     let requestBecameStale = false;
     try {
         const [linesResult, bookingsResult, afishaResult] = await Promise.all([
@@ -4199,10 +4243,14 @@ async function renderTimeline() {
                 console.error('[Timeline] getBookingsForDate error:', e);
                 return null;
             }),
-            showAfisha ? apiGetAfishaByDate(formatDate(selectedDate)).catch(() => []) : Promise.resolve([])
+            showAfisha ? apiGetAfishaByDate(formatDate(selectedDate)).catch(error => {
+                console.warn('[Timeline] afisha load failed:', error);
+                return null;
+            }) : Promise.resolve([])
         ]);
         if (requestBecameStale || !timelineRequestTokenIsCurrent(renderRequestToken)) return false;
         lines = normalizeTimelineLinesForContext(Array.isArray(linesResult) ? linesResult : []);
+        afishaFetchFailed = showAfisha && !Array.isArray(afishaResult);
         const fetchError = linesFetchError || bookingFetchError;
         if (fetchError) {
             renderTimelineDataError(container, fetchError, selectedDate);
@@ -4366,6 +4414,7 @@ async function renderTimeline() {
         lineEl.innerHTML = `
             <div class="line-header line-header--title-only" style="border-left-color: ${escapeHtml(line.color)}" data-line-id="${escapeHtml(line.id)}" title="${escapeHtml(headerTitle)}">
                 <span class="line-name"${timelineLineNameHasLongWord(line.name) ? ' data-long-word="true"' : ''}>${escapeHtml(line.name)}</span>
+                <span class="timeline-board-line-count">${escapeHtml(formatTimelineBookingCount(lineBookings.length))}</span>
                 ${lineUnavailable ? `<span class="line-unavailable-warning" role="status">${escapeHtml(unavailableStatusText)}</span>` : ''}
             </div>
             <div class="line-grid" data-line-id="${escapeHtml(line.id)}">
@@ -4439,6 +4488,8 @@ async function renderTimeline() {
     container.dataset.timelineState = 'ready';
     container.setAttribute('aria-busy', 'false');
     applyStatusFilter();
+    window.BulkOps?.syncWithTimelineDate?.();
+    if (afishaFetchFailed) renderTimelineAfishaNotice(container);
     updateTodayButton();
     renderBanquetLinksOverlay();
 
@@ -4821,7 +4872,15 @@ async function openTimelineCreateBookingFromToolbar({ leadContext = null } = {})
         return false;
     }
 
-    const lines = normalizeTimelineLinesForContext(await getLinesForDate(AppState.selectedDate).catch(() => []));
+    let loadedLines;
+    try {
+        loadedLines = await getLinesForDate(AppState.selectedDate);
+    } catch (error) {
+        console.warn('[Timeline] create booking: lines load failed', error);
+        showNotification('Рядки розкладу не завантажились. Оновіть таймлайн і спробуйте ще раз.', 'error');
+        return false;
+    }
+    const lines = normalizeTimelineLinesForContext(loadedLines);
     const line = lines.find(item => item
         && String(item.id || '') !== 'afisha'
         && item.assignmentAllowed !== false
@@ -5082,7 +5141,7 @@ function createBookingBlock(booking, startHour, anchor, line = null) {
     phoneSummary.className = 'timeline-phone-booking-summary';
     const phoneTime = `${renderBooking.time}–${minutesToTime(timeToMinutes(renderBooking.time) + effectiveDuration)}`;
     const phoneStatus = { confirmed: 'Підтверджено', preliminary: 'Попереднє', cancelled: 'Скасовано' }[renderBooking.status] || renderBooking.status || '';
-    phoneSummary.innerHTML = `<span class="timeline-phone-booking-title">${escapeHtml(normalizedBookingTitleText)}</span><span class="timeline-phone-booking-meta"><span>${escapeHtml(phoneTime)}</span><span class="timeline-phone-booking-status">${escapeHtml(phoneStatus)}</span></span>`;
+    phoneSummary.innerHTML = `<span class="timeline-phone-booking-title">${escapeHtml(normalizedBookingTitleText)}</span><span class="timeline-phone-booking-meta"><span>${escapeHtml(phoneTime)}</span>${bookingRoomName ? `<span class="timeline-board-booking-room">${escapeHtml(bookingRoomName)}</span>` : ''}<span class="timeline-phone-booking-status">${escapeHtml(phoneStatus)}</span></span>`;
     block.appendChild(phoneSummary);
 
     // v5.19: Linked bookings click → navigate to parent booking details
@@ -5293,7 +5352,7 @@ function alignTimelineToDayFocus(scroll, date = AppState.selectedDate) {
         const left = toContentX(rect);
         blocks.push({ left, right: left + rect.width });
     });
-    const headerWidth = parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue('--timeline-line-header-w')) || 0;
+    const headerWidth = parseFloat(window.getComputedStyle(document.body).getPropertyValue('--timeline-line-header-w')) || 0;
     const visibleWidth = Math.max(0, scroll.clientWidth - headerWidth);
     const nowLine = scroll.querySelector('.now-line-global');
     let focusX = null;
@@ -5568,6 +5627,16 @@ async function removeBookingBanquetLink(sourceId, targetId, relationType = 'banq
 }
 window.removeBookingBanquetLink = removeBookingBanquetLink;
 
+function formatTimelineBookingCount(count) {
+    const safeCount = Math.max(0, Number(count) || 0);
+    if (!safeCount) return 'вільно';
+    const lastTwo = safeCount % 100;
+    const last = safeCount % 10;
+    if (lastTwo >= 11 && lastTwo <= 14) return `${safeCount} бронювань`;
+    if (last === 1) return `${safeCount} бронь`;
+    return `${safeCount} ${last >= 2 && last <= 4 ? 'броні' : 'бронювань'}`;
+}
+
 function formatAfishaEventCount(count) {
     const safeCount = Math.max(0, Number(count) || 0);
     const lastTwo = safeCount % 100;
@@ -5591,8 +5660,8 @@ function renderAfishaLine(container, events, startHour, date, hasAssigned) {
 
     // v8.6: Distribute/undistribute buttons
     const distBtnHtml = isViewer() ? '' : (hasAssigned
-        ? `<button class="afisha-dist-btn afisha-undist-btn" title="Скинути розподіл" aria-label="Скинути розподіл афіші">↩</button>`
-        : `<button class="afisha-dist-btn" title="Розподілити по ведучих" aria-label="Розподілити афішу по ведучих">↔</button>`);
+        ? `<button type="button" class="afisha-dist-btn afisha-undist-btn" title="Скинути розподіл афіші за весь день" aria-label="Скинути розподіл афіші">Скинути</button>`
+        : `<button type="button" class="afisha-dist-btn" title="Розподілити події афіші по ведучих" aria-label="Розподілити афішу по ведучих">Розподілити</button>`);
 
     lineEl.innerHTML = `
         <div class="line-header afisha-line-header" style="border-left-color: #8B5CF6">
@@ -5631,14 +5700,23 @@ function renderAfishaLine(container, events, startHour, date, hasAssigned) {
             const dateStr = formatDate(date);
             const isUndo = distBtn.classList.contains('afisha-undist-btn');
             const endpoint = isUndo ? 'undistribute' : 'distribute';
+            const confirmed = await confirmModal(isUndo
+                ? 'Скинути розподіл афіші за весь день? Усі події повернуться на свій початковий час без ведучих, також ті, що ви розставили вручну.'
+                : 'Розподілити події афіші цього дня між ведучими? CRM сама призначить ведучих і може зсунути час подій.',
+            { type: 'warning', okText: isUndo ? 'Скинути' : 'Розподілити', cancelText: 'Не змінювати' });
+            if (!confirmed || distBtn.disabled) return;
+            const buttonLabel = distBtn.textContent;
             distBtn.disabled = true;
-            distBtn.textContent = '...';
+            distBtn.textContent = '…';
             try {
                 const resp = await fetch(`${API_BASE}/afisha/${endpoint}/${dateStr}`, {
                     method: 'POST', headers: getAuthHeaders()
                 });
-                if (!resp.ok) throw new Error('API error');
-                const data = await resp.json();
+                const data = await resp.json().catch(() => null);
+                if (!resp.ok || !data) {
+                    showNotification(data?.error || 'Не вдалося змінити розподіл афіші. Спробуйте ще раз.', 'error');
+                    return;
+                }
                 if (data.reason === 'no_animators') {
                     showNotification('Немає аніматорів на цю дату', 'error');
                 } else if (data.reason === 'no_events') {
@@ -5652,7 +5730,11 @@ function renderAfishaLine(container, events, startHour, date, hasAssigned) {
                     await renderTimeline();
                 }
             } catch (err) {
-                showNotification('Помилка розподілу', 'error');
+                console.warn('[Timeline] afisha distribution failed:', err);
+                showNotification('Немає зв’язку з CRM. Перевірте розподіл афіші після оновлення сторінки.', 'error');
+            } finally {
+                distBtn.disabled = false;
+                distBtn.textContent = buttonLabel;
             }
         });
     }
@@ -6600,7 +6682,10 @@ async function _saveDragResult(state, timeDelta, lineChanged) {
             return false;
         }
 
-        pushUndo('drag', model.buildDragUndoSnapshot(intent, atomicResult));
+        pushUndo('drag', {
+            ...model.buildDragUndoSnapshot(intent, atomicResult),
+            date: timelineDateKey(intent.mainBooking?.date || AppState.selectedDate)
+        });
 
         invalidateTimelineBanquetPreviewFreshness({
             bookingIds: timelineBanquetPreviewMutationBookingIds(atomicResult, [
@@ -6966,6 +7051,26 @@ function _handleGraduationSegmentDragMove(e) {
     layoutGraduationSegmentTrack(s.block, s.segments, duration);
 }
 
+function restoreGraduationSegmentTrack(state) {
+    layoutGraduationSegmentTrack(
+        state.block,
+        normalizeGraduationSegments(state.booking),
+        effectiveGraduationDuration(state.booking)
+    );
+}
+
+// A refused or failed save must not leave the segment drawn where it was dropped.
+async function saveGraduationSegmentsOrRestore(state, successMessage) {
+    let saved = false;
+    try {
+        saved = await persistGraduationSegments(state.booking, state.segments, { successMessage });
+    } catch (error) {
+        console.warn('[Timeline] graduation segment save failed:', error);
+        showNotification('Не вдалося зберегти складові випускного. Спробуйте ще раз.', 'error');
+    }
+    if (!saved) restoreGraduationSegmentTrack(state);
+}
+
 async function _handleGraduationSegmentDragEnd(e) {
     const s = _graduationSegmentDragState;
     if (!s) return;
@@ -6973,10 +7078,10 @@ async function _handleGraduationSegmentDragEnd(e) {
     s.segmentEl.classList.remove('is-moving');
     _graduationSegmentDragState = null;
     if (!s.moved) {
-        layoutGraduationSegmentTrack(s.block, normalizeGraduationSegments(s.booking), effectiveGraduationDuration(s.booking));
+        restoreGraduationSegmentTrack(s);
         return;
     }
-    await persistGraduationSegments(s.booking, s.segments, { successMessage: 'Складову перенесено' });
+    await saveGraduationSegmentsOrRestore(s, 'Складову перенесено');
 }
 
 function _handleGraduationSegmentResizeMove(e) {
@@ -7000,10 +7105,10 @@ async function _handleGraduationSegmentResizeEnd(e) {
     s.segmentEl.classList.remove('is-resizing');
     _graduationSegmentResizeState = null;
     if (!s.moved) {
-        layoutGraduationSegmentTrack(s.block, normalizeGraduationSegments(s.booking), effectiveGraduationDuration(s.booking));
+        restoreGraduationSegmentTrack(s);
         return;
     }
-    await persistGraduationSegments(s.booking, s.segments, { successMessage: 'Тривалість складової змінено' });
+    await saveGraduationSegmentsOrRestore(s, 'Тривалість складової змінено');
 }
 
 function _handleGraduationSegmentCancel() {
@@ -7250,7 +7355,7 @@ async function _handleResizeEnd(e) {
             if (badge) badge.textContent = `${s.originalDuration}хв`;
         } else {
             serverSaveConfirmed = true;
-            pushUndo('resize', model.buildResizeUndoSnapshot(resizeIntent, result));
+            pushUndo('resize', { ...model.buildResizeUndoSnapshot(resizeIntent, result), date: dateStr });
 
             invalidateTimelineBanquetPreviewFreshness({
                 bookingIds: timelineBanquetPreviewMutationBookingIds(result, [
@@ -7317,6 +7422,35 @@ function _handleResizeCancel(e) {
 
 // Extend handleUndo() to support 'drag' and 'resize' actions
 // (handleUndo is defined in ui.js which loads before timeline.js)
+// An undo item remembers its own day: the person may have moved to another date since.
+async function loadTimelineUndoBooking(item, actionLabel) {
+    const undoDate = item.data?.date ? new Date(`${item.data.date}T00:00:00`) : AppState.selectedDate;
+    let bookings;
+    try {
+        bookings = await getBookingsForDate(undoDate);
+    } catch (error) {
+        console.warn('[Timeline] undo booking load failed:', error);
+        showNotification(`Не вдалося скасувати ${actionLabel}: бронювання не завантажились. Спробуйте ще раз.`, 'error');
+        return null;
+    }
+    const booking = bookings.find(b => b.id === item.data.bookingId);
+    if (!booking) {
+        // Nothing left to undo here, so do not block the older actions in the stack.
+        AppState.undoStack.pop();
+        updateUndoButton();
+        showNotification(`Не вдалося скасувати ${actionLabel}: цього бронювання вже немає в розкладі${timelineUndoDateSuffix(item)}`, 'error');
+        return null;
+    }
+    return { booking, bookings };
+}
+
+function timelineUndoDateSuffix(item) {
+    const date = item?.data?.date;
+    if (!date || date === timelineDateKey(AppState.selectedDate)) return '';
+    const [, month, day] = date.split('-');
+    return ` за ${day}.${month}`;
+}
+
 const _originalHandleUndo = handleUndo;
 handleUndo = async function() {
     if (AppState.undoStack.length === 0) return;
@@ -7328,12 +7462,9 @@ handleUndo = async function() {
         _timelineInteractionSaveInFlight = true;
         try {
             const { bookingId } = lastItem.data;
-            const bookings = await getBookingsForDate(AppState.selectedDate);
-            const booking = bookings.find(b => b.id === bookingId);
-            if (!booking) {
-                showNotification('Не вдалося скасувати перетягування: бронювання вже не знайдено', 'error');
-                return;
-            }
+            const loaded = await loadTimelineUndoBooking(lastItem, 'перетягування');
+            if (!loaded) return;
+            const { booking, bookings } = loaded;
             const payload = model?.buildDragUndoAtomicPayload
                 ? model.buildDragUndoAtomicPayload({
                     ...lastItem.data,
@@ -7348,15 +7479,15 @@ handleUndo = async function() {
                     historyData: { ...booking, time: lastItem.data.oldTime, lineId: lastItem.data.oldLineId }
                 };
             const result = await apiUpdateLinkedBookingsAtomic(bookingId, payload);
-            if (result && result.success === false) {
-                showNotification(result.error || 'Помилка скасування перетягування', 'error');
-                if (result.conflictBookingId && typeof revealHiddenBooking === 'function') {
+            if (!result || result.success === false) {
+                showNotification(result?.error || 'Помилка скасування перетягування', 'error');
+                if (result?.conflictBookingId && typeof revealHiddenBooking === 'function') {
                     revealHiddenBooking(result.conflictBookingId);
                 }
                 return;
             }
             AppState.undoStack.pop();
-            showNotification('Перетягування скасовано', 'warning');
+            showNotification(`Перетягування скасовано${timelineUndoDateSuffix(lastItem)}`, 'warning');
             invalidateTimelineBanquetPreviewFreshness({
                 bookingIds: timelineBanquetPreviewMutationBookingIds(result, [
                     bookingId,
@@ -7376,12 +7507,9 @@ handleUndo = async function() {
         _timelineInteractionSaveInFlight = true;
         try {
             const { bookingId } = lastItem.data;
-            const bookings = await getBookingsForDate(AppState.selectedDate);
-            const booking = bookings.find(b => b.id === bookingId);
-            if (!booking) {
-                showNotification('Не вдалося скасувати зміну тривалості: бронювання вже не знайдено', 'error');
-                return;
-            }
+            const loaded = await loadTimelineUndoBooking(lastItem, 'зміну тривалості');
+            if (!loaded) return;
+            const { booking, bookings } = loaded;
             const payload = model?.buildResizeUndoAtomicPayload
                 ? model.buildResizeUndoAtomicPayload({
                     ...lastItem.data,
@@ -7396,15 +7524,15 @@ handleUndo = async function() {
                     historyData: { ...booking, duration: lastItem.data.oldDuration }
                 };
             const result = await apiUpdateLinkedBookingsAtomic(bookingId, payload);
-            if (result && result.success === false) {
-                showNotification(result.error || 'Помилка скасування зміни тривалості', 'error');
-                if (result.conflictBookingId && typeof revealHiddenBooking === 'function') {
+            if (!result || result.success === false) {
+                showNotification(result?.error || 'Помилка скасування зміни тривалості', 'error');
+                if (result?.conflictBookingId && typeof revealHiddenBooking === 'function') {
                     revealHiddenBooking(result.conflictBookingId);
                 }
                 return;
             }
             AppState.undoStack.pop();
-            showNotification('Зміну тривалості скасовано', 'warning');
+            showNotification(`Зміну тривалості скасовано${timelineUndoDateSuffix(lastItem)}`, 'warning');
             invalidateTimelineBanquetPreviewFreshness({
                 bookingIds: timelineBanquetPreviewMutationBookingIds(result, [
                     bookingId,
@@ -7631,11 +7759,17 @@ async function _moveAfishaToLine(afishaId, lineId) {
             headers: getAuthHeaders(),
             body: JSON.stringify({ line_id: lineId })
         });
-        if (!resp.ok) throw new Error('API error');
-        showNotification(lineId ? `Афіша переміщена на лінію` : 'Афіша повернута в загальний рядок');
-        loadTimeline();
-    } catch {
-        showNotification('Помилка переміщення', 'error');
+        if (!resp.ok) {
+            const failure = await resp.json().catch(() => null);
+            showNotification(failure?.error || 'Не вдалося перемістити подію афіші', 'error');
+            return;
+        }
+        showNotification(lineId ? 'Подію афіші переміщено до ведучого' : 'Подію афіші повернуто в загальний рядок', 'success');
+        invalidateTimelineDateCache(formatDate(AppState.selectedDate));
+        await renderTimeline();
+    } catch (error) {
+        console.warn('[Timeline] afisha move failed:', error);
+        showNotification('Немає зв’язку з CRM. Подію афіші не переміщено.', 'error');
     }
 }
 
@@ -7895,14 +8029,14 @@ function renderPendingLine() {
 
     pendingEl.innerHTML = `
         <div class="line-header pending-header">
-            <span class="line-name">Очікування…</span>
+            <span class="line-name">Ще не додано</span>
             <span class="line-sub pending-timer">0 сек</span>
         </div>
         <div class="line-grid pending-grid" aria-label="Очікування підтвердження аніматора">
             ${renderGridCells('pending', selectedDate)}
             <div class="pending-overlay">
                 <div class="pending-pulse"></div>
-                <span class="pending-text">Очікування підтвердження в Telegram...</span>
+                <span class="pending-text">Чекаємо підтвердження в Telegram. Аніматор зʼявиться після згоди.</span>
             </div>
         </div>
     `;
@@ -7939,16 +8073,39 @@ async function changeDate(days) {
         clearInterval(AppState.pendingPollInterval);
         AppState.pendingPollInterval = null;
         removePendingLine();
+        showNotification('Запит на аніматора лишається в Telegram. Після згоди аніматор зʼявиться в розкладі того дня.', 'info');
     }
     // v7.0.1: Create new Date object instead of mutating — prevents race conditions
     // when an in-progress render still references the old Date via snapshot
     const newDate = new Date(AppState.selectedDate);
-    newDate.setDate(newDate.getDate() + days);
+    // In the week view one arrow click turns a whole page, not a single day.
+    const step = AppState.multiDayMode ? Math.max(1, Number(AppState.daysToShow) || 7) : 1;
+    newDate.setDate(newDate.getDate() + days * step);
     markTimelineNavigationScrollReset('date-change');
     AppState.selectedDate = newDate;
     const _tdEl = document.getElementById('timelineDate'); if (_tdEl) _tdEl.value = formatDate(AppState.selectedDate);
     setTimelineDateInUrl(AppState.selectedDate);
-    renderTimeline();
+    renderTimelineAfterDateStep();
+}
+
+const TIMELINE_DATE_STEP_PAUSE_MS = 250;
+let _timelineDateStepTimer = null;
+let _timelineLastDateStepAt = 0;
+
+// The first click renders at once. While clicks keep coming, only the day the person
+// stops on is loaded; the grid is cleared meanwhile so nobody books on the previous day.
+function renderTimelineAfterDateStep() {
+    const now = Date.now();
+    const isBurst = now - _timelineLastDateStepAt < TIMELINE_DATE_STEP_PAUSE_MS;
+    _timelineLastDateStepAt = now;
+    clearTimeout(_timelineDateStepTimer);
+    if (!isBurst) {
+        renderTimeline();
+        return;
+    }
+    _renderGen += 1;
+    renderTimelineLoading(document.getElementById('timelineLines'));
+    _timelineDateStepTimer = setTimeout(() => renderTimeline(), TIMELINE_DATE_STEP_PAUSE_MS);
 }
 
 // v3.9: Cache with TTL

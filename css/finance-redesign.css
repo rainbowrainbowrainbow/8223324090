@@ -63,6 +63,15 @@
         .fa-tab-heading { margin:20px 0 12px; color:var(--gray-900); font-size:20px; font-weight:900; }
         .fa-operational-workspace > div { min-width:0; }
         .fin-table-wrap { max-width:100%; overflow-x:auto; }
+        .fin-bar-chart { height:auto; min-height:160px; overflow-x:auto; overflow-y:hidden; }
+        .fa-executive-grid > .fin-load-error { grid-column:1/-1; }
+        .an-bar-chart > .fin-load-error { align-self:center; }
+        .fin-pagination-gap { align-self:center; color:var(--gray-500); }
+        .fin-cell-description { max-width:250px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .fin-debt-paid { min-height:44px; padding:8px 14px; font-size:14px; }
+        .fin-debt-alert { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 12px; margin-bottom:16px; padding:12px 16px; border-left:4px solid #EF4444; text-align:left; }
+        .fin-debt-alert strong { color:#EF4444; font-weight:800; }
+        .fin-debt-alert button { min-height:44px; }
         #financeCategoryModal { z-index:calc(var(--z-modal, 30000) + 1); }
         [data-finance-categories][hidden], #financeCategoryModal [hidden] { display:none; }
         .fin-category-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
@@ -99,6 +108,20 @@
             .fa-executive-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
             .fa-mode-switch { width:100%; flex-wrap:wrap; overflow-x:visible; }
             .fa-mode-btn, .fa-primary-btn { flex:1 1 auto; }
+        }
+        @media (max-width:640px) {
+            .an-bar-chart { height:auto; min-height:160px; overflow-x:auto; overflow-y:hidden; }
+            /* Wide tables become a stack of cards, so the sum and the action stay on screen. */
+            .fin-table--cards, .fin-table--cards tbody, .fin-table--cards tr, .fin-table--cards td { display:block; width:100%; box-sizing:border-box; }
+            .fin-table--cards { min-width:0; }
+            .fin-table--cards thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+            .fin-table--cards tr { padding:10px 12px; border-bottom:1px solid var(--gray-200); }
+            .fin-table--cards td { padding:4px 0; border:0; }
+            .fin-table--cards td[data-label] { display:flex; justify-content:space-between; gap:16px; text-align:right; }
+            .fin-table--cards td[data-label]::before { content:attr(data-label); flex:0 0 auto; color:var(--gray-500); font-weight:700; text-align:left; }
+            .fin-table--cards .fin-cell-description { max-width:none; flex-wrap:wrap; overflow:visible; white-space:normal; overflow-wrap:anywhere; }
+            .fin-table--cards .fin-cell-action { padding-top:8px; }
+            .fin-table--cards .fin-cell-action button { width:100%; min-height:44px; }
         }
         @media (max-width:520px) {
             .fin-account-fields { flex-direction:column; }

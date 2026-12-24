@@ -148,6 +148,27 @@ test('attention widgets and the alert bell count unconfirmed, overdue and cold l
     assert.ok(queries.every(query => !/FROM tasks t/.test(query.text) || !/t\.deadline < NOW\(\) END/.test(query.text)), 'the old deadline-only overdue rule is gone');
 });
 
+test('one broken alert source leaves the others visible and is reported as partial', async () => {
+    const healthy = attentionPool();
+    const pool = {
+        query: async (sql, params) => {
+            if (/FROM warehouse_stock ws/.test(normalizedSql(sql))) throw Object.assign(new Error('stock is down'), { code: '57014' });
+            return healthy.query(sql, params);
+        }
+    };
+    await withDashboardApp(pool, async get => {
+        const { status, body } = await get('/alerts');
+        assert.equal(status, 200);
+        assert.equal(body.meta.partial, true);
+        assert.equal(body.meta.sourceStates.low_stock, 'error');
+        assert.ok(body.meta.warnings.some(item => item.source === 'low_stock'));
+        assert.ok(!JSON.stringify(body).includes('stock is down'), 'the internal error text stays on the server');
+        assert.ok(body.alerts.some(item => item.type === 'overdue_task'));
+        // 6 overdue tasks and 4 unconfirmed bookings exist, one of each is listed.
+        assert.equal(body.total, body.alerts.length + 5 + 3);
+    });
+});
+
 test('exceptions are bounded to today/upcoming with per-category windows and a 60 s cache per user and business (D-10)', async () => {
     const queries = [];
     await withDashboardApp(attentionPool(queries), async get => {

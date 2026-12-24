@@ -176,7 +176,7 @@ function tasksHarness() {
 
 function myDayDeepLinkHarness(url) {
     const start = profileSource.indexOf('function syncMyDayTaskDialog(');
-    const end = profileSource.indexOf('function setMyTasksSegment(', start);
+    const end = profileSource.indexOf('function closeCabinetSnoozeMenus(', start);
     assert.ok(start >= 0 && end > start);
 
     const dom = new JSDOM('', { runScripts: 'outside-only', url });

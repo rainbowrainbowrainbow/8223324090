@@ -435,6 +435,8 @@ async function run() {
 
         await goto(page, '/tasks');
         await page.locator('.task-team-row').first().waitFor();
+        // On a phone the extra filters wait behind one button.
+        if (width <= 760) await page.locator('[data-task-phone-filters]').click();
         await page.locator('[data-task-center-query="ownerUserId"]').selectOption(String(primary.user.id));
         await page.getByRole('button', { name: 'Автоматичні', exact: true }).click();
         await page.locator('.task-team-heading').getByText('· 104').waitFor();

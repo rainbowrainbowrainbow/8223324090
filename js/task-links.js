@@ -46,13 +46,23 @@
         globalThis.sessionStorage.removeItem(storageKey);
         return draft ? JSON.parse(draft) : null;
     }
+    // The former «Сьогодні» view is My Day; a link that carries filters stays in Task Center.
+    function todayDestination(params) {
+        const view = params.get('queue') || params.get('view');
+        if (!['today', 'focus'].includes(view) || !['overview', null].includes(params.get('mode'))) return null;
+        const context = params.get('businessContext');
+        if ([...params.keys()].some(key => !['view', 'queue', 'mode', 'businessContext'].includes(key))) return null;
+        const query = new URLSearchParams({ tab: 'myday' });
+        if (/^[a-z][a-z0-9_]{0,63}$/.test(context || '')) query.set('businessContext', context);
+        return `/profile?${query}`;
+    }
     function legacyDestination(value, origin = 'http://localhost') {
         try {
             const url = new URL(value, origin);
             if (url.origin === 'null' || url.origin !== new URL(origin).origin || !/^\/tasks(?:\.html)?\/?$/.test(url.pathname)) return null;
             // Keep existing alias precedence; task was emitted by Operations Center.
             const key = ['open', 'highlight', 'taskId', 'task'].find(name => url.searchParams.has(name));
-            if (!key) return null;
+            if (!key) return todayDestination(url.searchParams);
             const id = taskId(url.searchParams.get(key));
             if (!id) return '/profile?tab=myday&open=invalid';
             return taskUrl(id, Object.fromEntries(url.searchParams));

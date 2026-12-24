@@ -297,7 +297,7 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
                 await schedule.route('**/*', route => new URL(route.request().url()).origin === new URL(target).origin
                     ? route.continue() : route.abort());
                 try {
-                    await schedule.goto(new URL(actor.label === 'desktop' ? '/staff' : '/hr#schedule', target).href);
+                    await schedule.goto(new URL('/staff', target).href);
                     for (const fixture of placements) {
                         const groupLabel = fixture.displayGroup === 'cafe' ? 'Кафе' : 'Без групи';
                         const placement = [groupLabel, fixture.subgroup].filter(Boolean).join(' → ');
@@ -995,8 +995,10 @@ async function verifyScheduleAccountForms(browser, pool, actor) {
             const waitForRoster = async () => {
                 await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
                 await openMobileScheduleTeam(page);
-                await page.getByRole('group', { name: 'Вигляд графіка' })
-                    .getByRole('button', { name: 'Таблиця', exact: true }).click();
+                // Only phones offer the day list; wider screens always show the table.
+                const table = page.locator('#scheduleDisplayMode').getByRole('button', { name: 'Таблиця', exact: true });
+                if (width < 768) await table.click();
+                else assert.equal(await table.isVisible(), false, 'the list/table switch is offered on phones only');
             };
             await waitForRoster();
             const staffRow = page.locator(`[data-hr-profile="${staff.id}"]`);
@@ -1011,21 +1013,25 @@ async function verifyScheduleAccountForms(browser, pool, actor) {
             await wizard.waitFor({ state: 'hidden' });
             checks.push('normal schedule row → HR profile → canonical form');
 
-            // Give the retained mode a trigger in the isolated shell. The app binds
-            // it through the same view-switch handler and loads the real APIs.
-            await page.route(url => url.pathname === '/staff', async route => {
+            // Nothing in the app turns the retained linking mode on. Expose it in the served script only.
+            await page.route(url => url.pathname === '/js/staff-page.js', async route => {
                 const response = await route.fetch();
-                const body = (await response.text()).replace('</body>',
-                    '<button type="button" style="position:fixed;top:8px;left:50%;z-index:9999" data-schedule-view="accounts">Тестовий режим акаунтів</button></body>');
-                await route.fulfill({ response, body });
+                const source = await response.text();
+                const marker = 'window.StaffSchedulePage = {';
+                assert.equal(source.split(marker).length, 2, 'the schedule script exposes its page object once');
+                await route.fulfill({ response, body: source.replace(marker, () => `window.qaShowAccountLinks = async () => {
+                    StaffState.showLinkView = true;
+                    await fetchLinkStatus();
+                    renderLinkStatsBar();
+                    renderSchedule();
+                };
+                ${marker}`) });
             });
             await page.goto(new URL('/staff', target).href);
             await waitForRoster();
             await search.fill(name);
             await staffRow.waitFor({ state: 'visible' });
-            const manualMode = page.getByRole('button', { name: 'Тестовий режим акаунтів' });
-            await manualMode.click();
-            await manualMode.evaluate(el => { el.hidden = true; });
+            await page.evaluate(() => window.qaShowAccountLinks());
             // The compact schedule hides position badges; open the retained link modal at its desktop entry.
             if (dark) await page.setViewportSize({ width: 1366, height });
             await page.locator(`[data-link-staff="${staff.id}"]`).click();

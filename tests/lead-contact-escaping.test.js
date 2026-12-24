@@ -27,7 +27,8 @@ function loadHotLeadCardHtml() {
     const context = vm.createContext({});
     vm.runInContext([
         sliceSource(centerPageSource, 'function escapeHtml(str)', 'function formatDateShort'),
-        sliceSource(centerPageSource, 'function hotLeadCardHtml(l)', 'async function loadHotLeads()'),
+        sliceSource(centerPageSource, 'function centerPlural(', 'function timeAgo('),
+        sliceSource(centerPageSource, 'function hotLeadWaitingText(', 'async function loadHotLeads()'),
         'this.hotLeadCardHtml = hotLeadCardHtml;'
     ].join('\n'), context);
     return context.hotLeadCardHtml;
@@ -81,7 +82,7 @@ test('hot lead card does not turn a phone value with a tag into markup', () => {
     assert.match(links[0].getAttribute('href'), /^tel:\+?\d*$/);
     assert.deepEqual(
         Array.from(links[0].attributes, attribute => attribute.name).sort(),
-        ['class', 'href']
+        ['aria-label', 'class', 'href', 'title']
     );
 });
 
@@ -112,7 +113,7 @@ test('hot lead card coerces ids and counters and escapes text fields', () => {
     const handlers = Array.from(list.querySelectorAll('button'), button => button.getAttribute('onclick'));
     assert.deepEqual(handlers, ["updateLeadStatus(0, 'contacted')", 'closeHotLeadAsLost(0)']);
     assert.equal(list.querySelector('strong').textContent, '<script>alert(1)</script>');
-    assert.ok(list.querySelector('.hot-lead-meta').textContent.includes('Без відповіді 0 год'));
+    assert.ok(list.querySelector('.hot-lead-meta').textContent.includes('Без відповіді менше години'));
 });
 
 test('hot lead card keeps a numeric id in the status buttons', () => {
@@ -121,7 +122,7 @@ test('hot lead card keeps a numeric id in the status buttons', () => {
     assert.equal(list.querySelector('.hot-lead-card').getAttribute('data-id'), '42');
     assert.equal(list.querySelector('button').getAttribute('onclick'), "updateLeadStatus(42, 'contacted')");
     assert.ok(list.querySelector('.hot-lead-info').textContent.includes('8 дітей'));
-    assert.ok(list.querySelector('.hot-lead-meta').textContent.includes('Без відповіді 26 год'));
+    assert.ok(list.querySelector('.hot-lead-meta').textContent.includes('Без відповіді 26 годин'));
 });
 
 test('hot leads loader renders cards only through the escaping helper', () => {

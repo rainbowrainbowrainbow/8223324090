@@ -50,7 +50,7 @@
         container.innerHTML = `<div class="dw-stats">
                 ${ui.stat({ valueHtml: `${rate(data.usd)} <small>₴</small>`, label: 'USD' })}
                 ${ui.stat({ valueHtml: `${rate(data.eur)} <small>₴</small>`, label: 'EUR' })}
-            </div>`;
+            </div>${data.stale ? ui.footer({ note: 'Банк не відповідає — показано останній відомий курс.' }) : ''}`;
     }
 
     DW.registry.register('weather', renderWeather, { family: 'ambient', title: 'Погода' });

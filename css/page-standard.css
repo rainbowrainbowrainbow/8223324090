@@ -195,7 +195,8 @@ main.page-std .std-tab:focus-visible {
 }
 
 main.page-std .std-tab[aria-current="page"],
-main.page-std .std-tab[aria-selected="true"] {
+main.page-std .std-tab[aria-selected="true"],
+main.page-std .std-tab[aria-pressed="true"] {
     border-bottom-color: var(--std-accent);
     color: var(--std-text);
     font-weight: 700;

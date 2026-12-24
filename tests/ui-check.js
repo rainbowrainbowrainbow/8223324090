@@ -4947,7 +4947,7 @@ check('Tasks API hides active duplicate rows by default and keeps governance cle
 check('My Day dialog uses guarded close and Task Center has no legacy overlay', htmlContains('js/profile-my-day.js', "dialog.addEventListener('cancel'") && htmlContains('js/profile-my-day.js', 'function preventLoss') && !tasksCode.includes('taskDetailOverlay'));
 check('Task detail dirty-close avoids native browser dialogs', htmlContains('js/profile-my-day.js', 'function preventLoss') && !htmlContains('js/profile-my-day.js', 'window.confirm('));
 check('Task detail save sends stale-write version from selected task', htmlContains('js/profile-my-day.js', 'api.advanced(patch, task.version)') && htmlContains('js/profile-page.js', 'apiPut(taskPath, { ...fields, version })'));
-check('Tasks stale focus view falls back safely', tasksCode.includes("requestedView === 'focus'") && tasksCode.includes("currentView = 'today'"));
+check('Tasks stale focus view falls back safely', /TASK_CENTER_MERGED_VIEWS = Object\.freeze\(\{[^;]*\bfocus: TASK_CENTER_TODAY_ALIAS/.test(tasksCode));
 check('Tasks page does not fetch points for removed top strip', !tasksCode.includes('apiGetMyPoints') && !tasksCode.includes('loadMyPoints') && !tasksCode.includes('/points/'));
 check('Task detail dirty state has no orphan focus rank field', !tasksCode.includes('_tdFocusRank'));
 check('Tasks taxonomy exposes orders and checklist submenu rails', tasksCode.includes('const TASK_CATEGORY_TREE') && tasksCode.includes('orders:') && tasksCode.includes('checklist:') && tasksCode.includes('confectionery') && tasksCode.includes('cake_decor'));

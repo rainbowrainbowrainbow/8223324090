@@ -479,8 +479,8 @@ async function run() {
                 assert.equal((await fixture.query('SELECT status FROM tasks WHERE id = $1', [taskId])).rows[0].status, 'todo');
 
                 await page.goto(origin + '/tasks?queue=my', { waitUntil: 'domcontentloaded' });
-                const crmCard = page.locator(`.task-card[data-task-id="${taskId}"]`).first();
-                await crmCard.locator('.task-card-title').click({ noWaitAfter: true });
+                const crmCard = page.locator(`.task-team-row[data-task-id="${taskId}"]`).first();
+                await crmCard.locator('.task-team-title').click({ noWaitAfter: true });
                 const dialog = page.locator('.park-task-dialog[open]');
                 const done = dialog.getByRole('button', { name: 'Виконати', exact: true });
                 await done.waitFor({ state: 'visible' });

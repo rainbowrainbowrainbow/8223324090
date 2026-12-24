@@ -19,12 +19,13 @@ function dayGrid(cards) {
     w.HTMLCanvasElement.prototype.getContext = () => null;
     const grid = w.document.querySelector('.line-grid');
     grid.getBoundingClientRect = () => ({ left: 0, right: 1000, top: 0, bottom: 84 });
-    const elements = cards.map(({ left, width, title = '', tile = false }) => {
+    const elements = cards.map(({ left, width, title = '', tile = false, code = ['ГВ'] }) => {
         const el = w.document.createElement('div');
         el.className = `booking-block${tile ? ' booking-block--tile' : ''}`;
         el.title = title;
         el.style.width = `${width}px`;
-        el.innerHTML = '<span class="timeline-phone-booking-summary"><span class="timeline-booking-time">13:00–14:00</span><span class="timeline-phone-booking-title"></span><span class="timeline-phone-booking-code"><span>ГВ</span></span></span>';
+        el.innerHTML = '<span class="timeline-phone-booking-summary"><span class="timeline-booking-time">13:00–14:00</span><span class="timeline-phone-booking-title"></span><span class="timeline-phone-booking-code"></span></span>';
+        el.querySelector('.timeline-phone-booking-code').innerHTML = code.map(token => `<span>${token}</span>`).join('');
         el.querySelector('.timeline-phone-booking-title').textContent = title;
         el.getBoundingClientRect = () => ({ left, right: left + width, width, top: 4, bottom: 80, height: 76 });
         grid.appendChild(el);
@@ -181,6 +182,20 @@ test('a short event shows its name beside it only when the free space is enough'
         const captioned = grid.cards.slice(0, 3).map(card => card.classList.contains('booking-block--captioned'));
         assert.deepEqual(captioned, [false, true, false], 'the neighbour stands too close to the first and to the third');
         assert.deepEqual(grid.cards.slice(0, 3).map(card => card.style.width), ['26px', '26px', '26px']);
+    } finally { grid.close(); }
+});
+
+test('a half-hour card puts its code in two lines only when one line is too narrow', () => {
+    const grid = dayGrid([
+        { left: 0, width: 38, title: 'Анімація 30', code: ['АН', '30'] },
+        { left: 60, width: 60, title: 'Анімація 30', code: ['АН', '30'] },
+        { left: 200, width: 122, title: 'Анімація 30', code: ['АН', '30'] }
+    ]);
+    try {
+        const having = name => grid.cards.map(card => card.classList.contains(`booking-block--${name}`));
+        assert.deepEqual(having('narrow'), [true, true, false], 'the start time stands beside the icon only where it fits');
+        assert.deepEqual(having('code-wrap'), [true, false, false]);
+        assert.deepEqual(having('code'), [true, true, false]);
     } finally { grid.close(); }
 });
 

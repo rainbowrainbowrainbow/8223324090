@@ -244,6 +244,32 @@ test('greetings that follow each other become one tile with the count and every 
         for (const block of [apart, conflict]) assert.doesNotMatch(block.className, /joined/, 'a greeting without a free slot stays on its own');
     } finally { f.close(); }
 });
+test('on the board greetings and events share one afisha lane until their tiles overlap', () => {
+    const f = fixture();
+    try {
+        const grid = f.w.document.querySelector('.line-grid');
+        grid.dataset.lineId = 'afisha';
+        f.w.document.body.classList.add('timeline-board-day');
+        const tile = (className, left, width, time) => {
+            const block = f.w.document.createElement('div');
+            block.className = className;
+            block.style.left = `${left}px`;
+            block.style.width = `${width}px`;
+            block.dataset.eventTime = time;
+            grid.appendChild(block);
+            return block;
+        };
+        const greeting = (left, time) => tile('booking-block afisha-block afisha-type-birthday', left, 26, time);
+        const [first, second] = [greeting(100, '14:00'), greeting(126, '14:15')];
+        const show = tile('afisha-flag', 160, 90, '14:30');
+        const overlapping = tile('afisha-flag', 200, 90, '14:45');
+        f.w.TimelineAfisha.layout(grid);
+        const top = block => Number.parseFloat(block.style.top || block.style.getPropertyValue('--afisha-neighbor-top'));
+        assert.equal(top(second), top(first), 'a joined tile stays in one lane');
+        assert.equal(top(show), top(first), 'an event beside a greeting needs no lane of its own');
+        assert.ok(top(overlapping) > top(show), 'only a real overlap opens the second lane');
+    } finally { f.close(); }
+});
 test('greetings whose time labels would touch take separate lanes and flip near closing time', () => {
     const f = fixture();
     try {

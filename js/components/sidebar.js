@@ -61,9 +61,11 @@ const Sidebar = (() => {
     const PRODUCTIVITY_QUICK_ITEMS = Object.freeze([
         { href: MY_DAY_FAVORITE_HREF, icon: 'sun', label: 'Мій день', description: 'сьогодні' },
         { href: '/tasks?view=my', icon: 'task', label: 'Мої задачі', description: 'повний список', access: 'tasks', businessModule: 'tasks', visible: _isTaskCenterEntryVisible },
-        { href: '/tasks?view=today', icon: 'calendar', label: 'Сьогодні', description: 'план на день', access: 'tasks', businessModule: 'tasks', visible: _isTaskCenterEntryVisible },
-        { href: '/tasks?view=waiting', icon: 'alert', label: 'Очікування', description: 'завислі задачі', access: 'tasks', businessModule: 'tasks', visible: _isTaskCenterEntryVisible }
+        { href: '/tasks?view=today', icon: 'calendar', label: 'Задачі: сьогодні', description: 'план на день', access: 'tasks', businessModule: 'tasks', visible: _isTaskCenterEntryVisible },
+        { href: '/tasks?view=waiting', icon: 'alert', label: 'Задачі: очікують', description: 'завислі задачі', access: 'tasks', businessModule: 'tasks', visible: _isTaskCenterEntryVisible }
     ]);
+    // A longer list stops being a shortcut. Lists that were longer before keep their pages.
+    const FAVORITES_LIMIT = 7;
     const MAYSTERNYA_QUICK_ACCESS_HREFS = ['/maysternya-doli', '/sales-funnel', '/customers', '/omni#accounts', '/tasks', '/chat'];
     const MAYSTERNYA_SIDEBAR_HREFS = new Set([
         '/maysternya-doli',
@@ -777,17 +779,30 @@ const Sidebar = (() => {
         } catch {}
     }
 
-    function _getSelectedExtraMenuHrefs(role, selectable) {
-        const defaults = _getRoleQuickAccessHrefs(role);
-        if (!_useRoleQuickAccessDefaults()) _mergeLegacyProductivityFavorites(defaults);
-        const saved = !_useRoleQuickAccessDefaults() && _hasSavedExtraMenuSelection()
-            ? _getSavedExtraMenuHrefs()
-            : defaults;
-        const available = new Set(selectable.map(item => item.href));
+    // Daily pages, then the pages of the role; the rest only fills the free places.
+    function _getStandardFavorites(role, selectable) {
+        const hrefs = [MY_DAY_FAVORITE_HREF, '/tasks', '/staff', '/kitchen-queue', '/chat',
+            ..._getRoleQuickAccessHrefs(role), '/afisha', '/training'];
+        return _orderStartingFavorites([...new Set(hrefs)], selectable).slice(0, FAVORITES_LIMIT);
+    }
+
+    // The first list starts with the page people work in all day.
+    function _orderStartingFavorites(hrefs, selectable) {
+        const byHref = new Map(selectable.map(item => [item.href, item]));
+        const selected = hrefs.map(href => byHref.get(href)).filter(item => item && !item.hidden);
+        const first = selected.concat(selectable).find(item => item.educationWorkspace)
+            || selected.find(item => _isSidebarTimelineItem(item));
+        return first ? [first, ...selected.filter(item => item !== first)] : selected;
+    }
+
+    function _getStartingFavorites(role, selectable) {
+        if (_useRoleQuickAccessDefaults()) return _getStandardFavorites(role, selectable);
+        _mergeLegacyProductivityFavorites(_getRoleQuickAccessHrefs(role));
+        if (!_hasSavedExtraMenuSelection()) return _getStandardFavorites(role, selectable);
         // Working sections remain discoverable after importing older favorites.
         // Availability still comes from the effective page and business policy.
         const required = [MY_DAY_FAVORITE_HREF, '/tasks', '/staff', '/kitchen-queue', '/chat', '/afisha', '/training'];
-        return [...new Set([...required, ...saved])].filter(href => available.has(href));
+        return _orderStartingFavorites([...new Set([...required, ..._getSavedExtraMenuHrefs()])], selectable);
     }
 
     // Browser copy of the favorites: one list per person and business.
@@ -825,19 +840,12 @@ const Sidebar = (() => {
 
     function _getExtraMenuModel(role) {
         const selectable = _getSelectableExtraMenuItems(role);
-        const byHref = new Map(selectable.map(item => [item.href, item]));
         const own = _canEditFavorites() ? _readFavorites() : null;
-        if (own) {
-            const items = own.hrefs.map(href => byHref.get(href)).filter(Boolean);
-            return { selectable, selectedHrefs: items.map(item => item.href), items };
-        }
-        const selectedHrefs = _getSelectedExtraMenuHrefs(role, selectable);
-        const selected = selectedHrefs.map(href => byHref.get(href)).filter(item => item && !item.hidden);
-        // The first list starts with the page people work in all day.
-        const first = selected.concat(selectable).find(item => item.educationWorkspace)
-            || selected.find(item => _isSidebarTimelineItem(item));
-        const items = first ? [first, ...selected.filter(item => item !== first)] : selected;
-        return { selectable, selectedHrefs, items };
+        const byHref = new Map(selectable.map(item => [item.href, item]));
+        const items = own
+            ? own.hrefs.map(href => byHref.get(href)).filter(Boolean)
+            : _getStartingFavorites(role, selectable);
+        return { selectable, selectedHrefs: items.map(item => item.href), items };
     }
 
     // Pages that are closed for this person right now stay in the saved list,
@@ -862,12 +870,17 @@ const Sidebar = (() => {
         if (links?.id) render('#' + links.id, { refreshOperational: false, refreshTimelineSummary: false });
     }
 
+    function _favoritesLimitNote(count) {
+        return count < FAVORITES_LIMIT ? '' : `В обраному вже ${count}, а межа ${FAVORITES_LIMIT} сторінок. Приберіть зайву, щоб додати іншу.`;
+    }
+
+    // Returns the reason when the page was not added.
     function _toggleFavorite(href) {
-        const { selectedHrefs, items } = _getExtraMenuModel(_getSidebarActiveRole(_getCurrentSidebarUser()));
-        const current = items.map(item => item.href);
-        _saveFavorites(selectedHrefs.includes(href) || current.includes(href)
-            ? current.filter(entry => entry !== href)
-            : [...current, href]);
+        const current = _getExtraMenuModel(_getSidebarActiveRole(_getCurrentSidebarUser())).selectedHrefs;
+        const isRemoval = current.includes(href);
+        const refusal = isRemoval ? '' : _favoritesLimitNote(current.length);
+        if (!refusal) _saveFavorites(isRemoval ? current.filter(entry => entry !== href) : [...current, href]);
+        return refusal;
     }
 
     // The server keeps the list, so it is the same on the phone and the computer.
@@ -1210,21 +1223,45 @@ const Sidebar = (() => {
 
     function _openAddFavorite(anchor) {
         const pop = _popElement('sidebarAddFavorite', 'Додати сторінку в обране');
-        pop.innerHTML = `<label class="sbn-find">${_glyph('search')}<input type="search" placeholder="Знайти сторінку" aria-label="Знайти сторінку" autocomplete="off"></label><div class="sbn-add-list"></div>`;
+        pop.innerHTML = `<label class="sbn-find">${_glyph('search')}<input type="search" placeholder="Знайти сторінку" aria-label="Знайти сторінку" autocomplete="off"></label><p class="sbn-pop-note" data-sidebar-favorites-count role="status"></p><div class="sbn-add-list"></div><button type="button" class="sbn-menu-item sbn-restore" data-sidebar-favorites-restore></button>`;
         const input = pop.querySelector('input');
         const list = pop.querySelector('.sbn-add-list');
+        const count = pop.querySelector('[data-sidebar-favorites-count]');
+        const restore = pop.querySelector('[data-sidebar-favorites-restore]');
+        // The list before «Повернути стандартне», while the restored one is still untouched.
+        let replaced = null;
+        const model = () => {
+            const role = _getSidebarActiveRole(_getCurrentSidebarUser());
+            const { selectable, selectedHrefs } = _getExtraMenuModel(role);
+            return { selectable, selectedHrefs, standard: _getStandardFavorites(role, selectable).map(item => item.href) };
+        };
         const paint = () => {
-            const { selectable, items } = _getExtraMenuModel(_getSidebarActiveRole(_getCurrentSidebarUser()));
-            const taken = new Set(items.map(item => item.href));
+            const { selectable, selectedHrefs, standard } = model();
+            const refusal = _favoritesLimitNote(selectedHrefs.length);
             const query = input.value.trim().toLocaleLowerCase('uk');
-            const found = selectable.filter(item => !taken.has(item.href) && item.label.toLocaleLowerCase('uk').includes(query));
-            list.innerHTML = found.map(item => `<button type="button" class="sbn-menu-item" data-sidebar-add-href="${_escAttr(item.href)}">${_renderIcon(item.icon)}<span>${_escHtml(item.label)}</span>${_glyph('plus', 'sbn-icon sbn-plus')}</button>`).join('')
-                || `<p class="sbn-pop-note">${query ? 'Такої сторінки не знайдено.' : 'Усі доступні сторінки вже в обраному.'}</p>`;
+            const matches = selectable.filter(item => `${item.label} ${_getExtraGroupLabel(item.group || 'today')}`.toLocaleLowerCase('uk').includes(query));
+            const found = matches.filter(item => !selectedHrefs.includes(item.href));
+            count.textContent = refusal || `В обраному ${selectedHrefs.length} з ${FAVORITES_LIMIT} сторінок.`;
+            count.classList.toggle('is-limit', Boolean(refusal));
+            list.innerHTML = NAV_ITEMS.filter(item => item.type === 'group').map(group => {
+                const rows = found.filter(item => (item.group || 'today') === group.key);
+                return rows.length ? `<div role="group" aria-label="${_escAttr(group.label)}"><p class="sbn-pop-title">${_escHtml(group.label)}</p>${rows.map(item => `<button type="button" class="sbn-menu-item" data-sidebar-add-href="${_escAttr(item.href)}"${refusal ? ' disabled' : ''}>${_renderIcon(item.icon)}<span>${_escHtml(item.label)}</span>${_glyph('plus', 'sbn-icon sbn-plus')}</button>`).join('')}</div>` : '';
+            }).join('') || `<p class="sbn-pop-note">${matches.length ? (query ? 'Ця сторінка вже в обраному.' : 'Усі доступні сторінки вже в обраному.') : 'Такої сторінки не знайдено.'}</p>`;
+            restore.textContent = replaced ? 'Скасувати повернення' : 'Повернути стандартне';
+            restore.disabled = !replaced && selectedHrefs.join() === standard.join();
+        };
+        restore.onclick = () => {
+            const { selectedHrefs, standard } = model();
+            const next = replaced || standard;
+            replaced = replaced ? null : selectedHrefs;
+            _saveFavorites(next);
+            paint();
         };
         input.oninput = paint;
         list.onclick = event => {
             const button = event.target.closest('[data-sidebar-add-href]');
             if (!button) return;
+            replaced = null;
             _toggleFavorite(button.dataset.sidebarAddHref);
             paint();
             input.focus();
@@ -1590,7 +1627,8 @@ const Sidebar = (() => {
                 const star = event.target.closest('[data-sidebar-favorite-star]');
                 if (!star) return;
                 const href = star.dataset.sidebarFavoriteStar;
-                _toggleFavorite(href);
+                const refusal = _toggleFavorite(href);
+                if (refusal && typeof showNotification === 'function') showNotification(refusal, 'warning');
                 sidebar.querySelector(`[data-sidebar-favorite-star="${CSS.escape(href)}"]`)?.focus();
             });
             _bindRailTips(sidebar);

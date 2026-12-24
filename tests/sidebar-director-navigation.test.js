@@ -59,6 +59,7 @@ function renderSidebar(t, role, options = {}) {
     window.canAccessPage = options.canAccessPage || (page => resolveCapability(options.previewRole
         ? { role: options.previewRole, roles: [options.previewRole] } : user, page, { type: 'page' }).allowed);
     window.resolveCapability = options.resolveCapability || resolveCapability;
+    window.CSS = { escape: String };
     window.requestAnimationFrame = () => 0;
     window.fetch = async () => ({ ok: true, status: 200, json: async () => ({}) });
     if (options.savedExtras) window.localStorage.setItem('eg_sidebar_extra_menu_items_v3', JSON.stringify(options.savedExtras));
@@ -168,6 +169,7 @@ test('HR Today attendance can be saved as a favorite and follows the existing ta
     assert.ok(!hr.includes(href));
     assert.equal(document.querySelector(favoriteSelector), null);
     document.querySelector('[data-sidebar-favorites-edit="start"]').click();
+    document.querySelector('[data-sidebar-favorite-remove]').click();
     document.querySelector('[data-sidebar-favorites-add]').click();
     const add = document.querySelector(addSelector);
     assert.match(add.textContent, /Відмічалка на сьогодні/);
@@ -190,6 +192,63 @@ test('HR Today attendance can be saved as a favorite and follows the existing ta
     denied.document.querySelector('[data-sidebar-favorites-edit="start"]').click();
     denied.document.querySelector('[data-sidebar-favorites-add]').click();
     assert.equal(denied.document.querySelector(addSelector), null);
+});
+
+test('pages to add stand in their menu groups, an eighth page is refused and the standard set comes back', t => {
+    const { document, window } = renderSidebar(t, 'creator', { withShell: true });
+    const favorites = () => [...document.querySelectorAll('[data-sidebar-favorite-row]')].map(row => row.dataset.sidebarFavoriteRow);
+    const pick = href => document.querySelector(`#sidebarAddFavorite [data-sidebar-add-href="${href}"]`);
+    const search = text => {
+        const input = document.querySelector('#sidebarAddFavorite input');
+        input.value = text;
+        input.oninput();
+    };
+    const remove = href => document.querySelector(`[data-sidebar-favorite-row="${href}"] [data-sidebar-favorite-remove]`).click();
+    const restore = () => document.querySelector('[data-sidebar-favorites-restore]');
+    document.querySelector('[data-sidebar-favorites-edit="start"]').click();
+    const standard = favorites();
+    assert.equal(standard.length, 7);
+    if (standard.includes('/afisha')) remove('/afisha');
+    document.querySelector('[data-sidebar-favorites-add]').click();
+
+    assert.equal(pick('/afisha').closest('[role="group"]').getAttribute('aria-label'), 'Творчість');
+    assert.match(pick('/tasks?view=today').textContent, /Задачі: сьогодні/);
+    assert.match(pick('/tasks?view=waiting').textContent, /Задачі: очікують/);
+    search('творч');
+    assert.ok(pick('/afisha'), 'a group name finds its pages');
+    search('афі');
+    assert.equal(document.querySelectorAll('[data-sidebar-add-href]').length, 1);
+    pick('/afisha').click();
+    assert.equal(favorites().length, 7);
+    assert.ok(favorites().includes('/afisha'));
+
+    search('');
+    const eighth = pick('/customers');
+    assert.equal(eighth.disabled, true);
+    assert.match(document.querySelector('[data-sidebar-favorites-count]').textContent, /вже 7, а межа 7 сторінок/);
+    const notes = [];
+    window.showNotification = text => notes.push(text);
+    document.querySelector('[data-sidebar-favorites-edit="done"]').click();
+    document.querySelector('[data-sidebar-favorite-star="/customers"]').click();
+    assert.match(notes.join(), /Приберіть зайву/, 'the star says why the page was not added');
+    document.querySelector('[data-sidebar-favorites-edit="start"]').click();
+    assert.ok(!favorites().includes('/customers'));
+
+    remove('/chat');
+    const own = favorites();
+    document.querySelector('[data-sidebar-favorites-add]').click();
+    restore().click();
+    assert.deepEqual(favorites(), standard);
+    assert.equal(restore().textContent, 'Скасувати повернення');
+    restore().click();
+    assert.deepEqual(favorites(), own, 'a restore by mistake can be taken back');
+});
+
+test('a list longer than the limit keeps its pages', t => {
+    const longer = ['/customers', '/warehouse', '/finance', '/reports', '/designs', '/graduation', '/sales-funnel', '/omni'];
+    const { document } = renderSidebar(t, 'creator', { withShell: true, savedExtras: longer.map(href => ({ href })) });
+    const shown = [...document.querySelectorAll('#sidebarDesignExtras a.sbn-row')].map(link => link.getAttribute('href'));
+    assert.deepEqual(longer.filter(href => !shown.includes(href)), []);
 });
 
 test('education entry stays visible in default and saved menus only for an allowed education business', t => {

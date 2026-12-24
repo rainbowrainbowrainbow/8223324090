@@ -111,7 +111,8 @@ function browser(pool, { legacy = null, online = true, access = SELECTABLE } = {
         _useRoleQuickAccessDefaults: () => page.preview,
         _isAuthenticatedSidebarRuntimeReady: () => true,
         _getSelectableExtraMenuItems: () => access.map(href => ({ href })),
-        _getSelectedExtraMenuHrefs: () => (legacy || ['/tasks', '/chat']).filter(href => access.includes(href)),
+        FAVORITES_LIMIT: 7,
+        _getStartingFavorites: () => (legacy || ['/tasks', '/chat']).filter(href => access.includes(href)).map(href => ({ href })),
         _hasSavedExtraMenuSelection: () => legacy !== null, _getSavedExtraMenuHrefs: () => legacy || [],
         _isSidebarTimelineItem: item => item.href === '/', render: () => { page.renders += 1; },
         fetch: async (url, options = {}) => {

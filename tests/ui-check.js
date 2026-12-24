@@ -4191,7 +4191,7 @@ check('Role quick access uses one universal baseline for every role',
     && sidebarCode.includes("const EXTRA_MENU_STORAGE_KEY = 'eg_sidebar_extra_menu_items_v3'")
     && sidebarCode.includes("href: '/staff'")
     && sidebarCode.includes('function _sidebarPageCapability')
-    && sidebarCode.includes('_getSelectedExtraMenuHrefs(role, selectable)')
+    && sidebarCode.includes('_getStartingFavorites(role, selectable)')
     && sidebarCode.includes('.map(href => byHref.get(href))')
     && htmlContains('js/staff-page.js', "StaffState.canManageSchedule = StaffState.canViewSchedule && writable && scheduleAccessAllowsEditing()")
     && htmlContains('js/staff-page.js', "cell.setAttribute('aria-readonly', 'true')")

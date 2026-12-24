@@ -976,6 +976,17 @@ body.dark-mode .sidebar-nav .sbn-pop {
     font-size: 13px;
 }
 
+.sidebar-nav .sbn-pop-note.is-limit {
+    color: var(--sbn-text);
+    font-weight: 700;
+}
+
+.sidebar-nav .sbn-restore {
+    justify-content: center;
+    margin-top: 6px;
+    color: var(--sbn-accent);
+}
+
 .sidebar-nav .sbn-check {
     display: flex;
     align-items: center;

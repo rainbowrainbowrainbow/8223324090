@@ -1016,7 +1016,10 @@
                             throw Object.assign(new Error('У задачі немає коректного посилання на завдаток.'), { status: 409 });
                         }
                         const projection = detailActions?.canViewDeposit?.()
-                            ? await detailActions.loadDeposit(depositId, controller.signal).catch(() => null) : null;
+                            ? await detailActions.loadDeposit(depositId, controller.signal).catch(error => {
+                                if (error?.status === 403) return null;
+                                throw Object.assign(new Error('Не вдалося перевірити завдаток, спробуйте знову.'), { status: 409 });
+                            }) : null;
                         if (!isConfirmedDeposit(projection) || controller.signal.aborted) {
                             throw Object.assign(new Error('Спочатку підтвердьте завдаток або зверніться до бухгалтера.'), { status: 409 });
                         }

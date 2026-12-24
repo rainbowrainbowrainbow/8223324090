@@ -705,6 +705,7 @@ router.get('/conversations', auth, async (req, res) => {
         const conversations = await getHub().getConversations({
             status, channel, search,
             assignedTo: req.query.mine === 'true' ? req.user.username : undefined,
+            needsReply: req.query.needsReply === 'true',
             limit: Math.min(parseInt(limit) || 50, 100),
             offset: parseInt(offset) || 0,
             businessContext

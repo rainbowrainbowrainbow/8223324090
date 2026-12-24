@@ -94,7 +94,8 @@ const Sidebar = (() => {
         alertsUnread: 0,
         alertsCritical: 0,
         hotLeads: 0,
-        newLeads: 0
+        newLeads: 0,
+        omniNeedsReply: 0
     };
 
     function _isAuthenticatedSidebarRuntimeReady() {
@@ -2454,7 +2455,7 @@ const Sidebar = (() => {
 
     // The number beside a menu row; its words stay in the tooltip and for screen readers.
     function _navStatusFor(statusKey) {
-        const { tasksOverdue, tasksActive, hotLeads, newLeads, alertsCritical } = _commandState;
+        const { tasksOverdue, tasksActive, hotLeads, newLeads, omniNeedsReply } = _commandState;
         if (statusKey === 'tasks') {
             if (tasksOverdue > 0) return { text: _formatSignalCount(tasksOverdue), label: `Мої прострочені задачі: ${tasksOverdue}`, tone: 'critical' };
             if (tasksActive > 0) return { text: _formatSignalCount(tasksActive), label: `Мої відкриті задачі: ${tasksActive}`, tone: 'neutral' };
@@ -2463,8 +2464,8 @@ const Sidebar = (() => {
             if (hotLeads > 0) return { text: _formatSignalCount(hotLeads), label: `Ліди, що чекають понад добу: ${hotLeads} (уся команда)`, tone: 'critical' };
             if (newLeads > 0) return { text: _formatSignalCount(newLeads), label: `Нові ліди: ${newLeads} (уся команда)`, tone: 'neutral' };
         }
-        if (statusKey === 'omni' && alertsCritical > 0) {
-            return { text: '!', label: 'Є ризики', tone: 'critical' };
+        if (statusKey === 'omni' && omniNeedsReply > 0) {
+            return { text: _formatSignalCount(omniNeedsReply), label: `Розмови, що чекають відповіді: ${omniNeedsReply} (уся команда)`, tone: 'critical' };
         }
         return null;
     }
@@ -3124,6 +3125,23 @@ const Sidebar = (() => {
             .then(response => response.ok ? response.json() : null), options);
     }
 
+    // The same number as «Чекають відповіді» on the conversations page.
+    async function _fetchOmniNeedsReply(authHeaders, options = {}) {
+        const user = _getCurrentSidebarUser();
+        const role = _getSidebarActiveRole(user);
+        const item = { href: '/omni', access: 'omni' };
+        if (!role || !hasAccess(item, role) || !_businessAllowsSidebarItem(item, user)) return 0;
+        const url = _sidebarScopedApiUrl('/api/omni/stats');
+        const payload = await _coalesceSidebarRequest('omni-stats', url, () => fetch(url, { headers: authHeaders })
+            .then(response => response.ok ? response.json() : null), options);
+        return payload?.success ? _toSidebarCounterValue(payload.data?.needsReply) : null;
+    }
+
+    function _setOmniNeedsReply(count) {
+        _commandState.omniNeedsReply = _toSidebarCounterValue(count);
+        _syncNavStatusLabels();
+    }
+
     async function _fetchLiveBadges(options = {}) {
         if (!_isAuthenticatedSidebarRuntimeReady()) return;
         _cancelOperationalPoll(_fetchLiveBadges);
@@ -3132,9 +3150,10 @@ const Sidebar = (() => {
         const requestScope = _sidebarRequestScopeKey('operational-badges');
         try {
             const authHeaders = _sidebarAuthHeaders(token);
-            const [alertsR, countersR] = await Promise.allSettled([
+            const [alertsR, countersR, omniR] = await Promise.allSettled([
                 _fetchSidebarAlerts(authHeaders, options),
                 _fetchBusinessLiveCounters(authHeaders, options),
+                _fetchOmniNeedsReply(authHeaders, options),
             ]);
             if (requestScope !== _sidebarRequestScopeKey('operational-badges')) return;
             const alerts = alertsR.status === 'fulfilled' ? alertsR.value : null;
@@ -3147,6 +3166,8 @@ const Sidebar = (() => {
                 _setBadge('alerts', alertCount > 0 ? alertCount : null);
                 _renderSidebarAlerts(alerts);
             }
+            // An unanswered request keeps the last number instead of showing a false empty badge.
+            if (omniR.status === 'fulfilled' && omniR.value !== null) _commandState.omniNeedsReply = omniR.value;
             if (liveCounters) {
                 _setBadge('leads_new', leadsNew > 0 ? leadsNew : null, `Нові ліди: ${leadsNew} (уся команда). ${scopeLabel}.`);
             }
@@ -3160,6 +3181,22 @@ const Sidebar = (() => {
     window.addEventListener('chat:unread-changed', () => {
         _syncChatBadges();
         _syncNavStatusLabels();
+    });
+
+    window.addEventListener('omni:needs-reply', event => _setOmniNeedsReply(event.detail?.count));
+
+    // A new customer message updates the number without waiting for the next poll.
+    let _omniNeedsReplyTimer = 0;
+    document.addEventListener('ws:omni', () => {
+        if (location.pathname.replace(/\.html$/, '') === '/omni') return; // the page reports the number itself
+        clearTimeout(_omniNeedsReplyTimer);
+        _omniNeedsReplyTimer = setTimeout(async () => {
+            const token = localStorage.getItem('pzp_token');
+            if (!token || document.visibilityState === 'hidden') return;
+            const requestScope = _sidebarRequestScopeKey('omni-needs-reply');
+            const count = await _fetchOmniNeedsReply(_sidebarAuthHeaders(token), { force: true }).catch(() => null);
+            if (count !== null && requestScope === _sidebarRequestScopeKey('omni-needs-reply')) _setOmniNeedsReply(count);
+        }, 2000);
     });
 
     function _setBadge(type, value, accessibleLabel = '') {

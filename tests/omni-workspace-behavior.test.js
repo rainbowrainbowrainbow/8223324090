@@ -1148,3 +1148,28 @@ test('an empty conversation list is not reported as loading after the reply', as
     await h.app.loadConversations();
     assert.doesNotMatch(h.document.getElementById('omniConvList').textContent, /Завантажуємо/);
 });
+
+test('the waiting-for-reply view asks the server and shares its number with the menu', async t => {
+    const h = harness(t);
+    const requests = [];
+    const announced = [];
+    h.window.addEventListener('omni:needs-reply', event => announced.push(event.detail.count));
+    h.app.setApi(async path => {
+        requests.push(path);
+        if (path.startsWith('/stats')) return { success: true, data: { byStatus: { open: 9 }, needsReply: 2 } };
+        return h.defaultApi(path);
+    });
+    await h.app.refreshOmniWorkspace();
+    await h.flush();
+    assert.equal(h.document.getElementById('omniNeedsReplyCount').textContent, '2');
+    assert.ok(announced.length && announced.every(count => count === 2));
+
+    requests.length = 0;
+    h.document.querySelector('[data-omni-view-filter="reply"]').click();
+    await h.flush();
+    const list = requests.find(path => path.startsWith('/conversations?'));
+    assert.match(list, /needsReply=true/);
+    assert.doesNotMatch(list, /mine=true|status=/);
+    assert.equal(h.document.querySelector('[data-omni-view-filter="reply"]').getAttribute('aria-pressed'), 'true');
+    assert.equal(new URL(h.window.location.href).searchParams.get('view'), 'reply');
+});

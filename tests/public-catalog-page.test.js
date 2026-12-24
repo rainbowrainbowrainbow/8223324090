@@ -33,7 +33,7 @@ test('a picture address cannot leave the CSS url() or run code', () => {
 });
 
 test('real picture addresses keep working', () => {
-    assert.equal(safeImageUrl('/uploads/catalog-images/a.webp?v=2'), '/uploads/catalog-images/a.webp?v=2');
+    assert.equal(safeImageUrl('/uploads/catalog-images/a.webp?size=2'), '/uploads/catalog-images/a.webp?size=2');
     assert.equal(safeImageUrl('uploads/a.png'), '/uploads/a.png');
     assert.equal(safeImageUrl('https://cdn.example.com/a.png?x=1&y=2'), 'https://cdn.example.com/a.png?x=1&y=2');
     assert.equal(safeImageUrl('data:image/png;base64,iVBORw0KGgo='), 'data:image/png;base64,iVBORw0KGgo=');

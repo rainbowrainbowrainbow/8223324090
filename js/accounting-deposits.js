@@ -7,12 +7,22 @@
         'Сума не збігається',
         'Скасовано / повернено'
     ];
+    const FILTER_LABELS = { pending: 'Чекають рішення', no_amount: 'Без суми', all: 'Усі' };
+    const PAYMENT_METHODS = { cash: 'Готівка', card: 'Картка' };
     const state = {
-        filter: 'Не перевірено',
+        filter: 'pending',
         deposits: [],
+        counts: null,
+        count: 0,
+        hasMore: false,
         selectedId: null,
         selectedProjection: null,
-        loading: false
+        loading: false,
+        error: '',
+        // Only the latest answer may draw: a slow earlier one must not overwrite it.
+        listRequest: 0,
+        detailRequest: 0,
+        busy: false
     };
 
     function el(id) {
@@ -79,35 +89,66 @@
         return parts.join(' · ') || '-';
     }
 
+    function countOf(filter) {
+        const counts = state.counts;
+        if (!counts) return null;
+        if (filter === 'pending') return counts.pending;
+        if (filter === 'no_amount') return counts.noAmount;
+        if (filter === 'all') return counts.all;
+        return counts.byStatus?.[filter] || 0;
+    }
+
+    function renderFilterCounts() {
+        for (const option of el('depositStatusFilter')?.options || []) {
+            const count = countOf(option.value);
+            const label = FILTER_LABELS[option.value] || option.value;
+            option.textContent = count === null ? label : `${label} (${count})`;
+        }
+    }
+
+    function listMetaText() {
+        if (state.loading && !state.deposits.length) return 'Завантаження...';
+        if (state.error && !state.deposits.length) return 'Не вдалося завантажити';
+        return state.count > state.deposits.length
+            ? `Показано ${state.deposits.length} з ${state.count}`
+            : `Записів: ${state.deposits.length}`;
+    }
+
     function renderList() {
         const rows = el('depositReviewRows');
         const meta = el('depositListMeta');
         if (!rows) return;
-        if (meta) meta.textContent = state.loading ? 'Завантаження...' : `${state.deposits.length} записів`;
-        if (state.loading) {
-            rows.innerHTML = '<div class="deposit-review-state">Завантаження...</div>';
-            return;
-        }
+        renderFilterCounts();
+        if (meta) meta.textContent = listMetaText();
+        const errorBlock = state.error ? `
+            <div class="deposit-review-state" role="alert">
+                <p>${escapeHtml(state.error)}</p>
+                <button type="button" class="deposit-review-btn deposit-review-btn-secondary" data-deposit-retry>Повторити</button>
+            </div>` : '';
         if (!state.deposits.length) {
-            rows.innerHTML = '<div class="deposit-review-state">Записів для цього фільтра немає.</div>';
+            rows.innerHTML = errorBlock || `<div class="deposit-review-state">${state.loading ? 'Завантаження...' : 'Записів для цього фільтра немає.'}</div>`;
             return;
         }
-        rows.innerHTML = state.deposits.map(projection => {
+        rows.innerHTML = errorBlock + state.deposits.map(projection => {
             const deposit = projection.deposit || {};
             const status = projection.accountingStatus || deposit.accountingStatus || projection.status || '-';
             const selected = String(state.selectedId || '') === String(deposit.id || '');
+            const amount = depositProjectionAmount(projection);
             return `
                 <button type="button" class="deposit-review-row" data-deposit-id="${escapeHtml(deposit.id || '')}" aria-selected="${selected ? 'true' : 'false'}">
                     <div>
                         <strong>${escapeHtml(projectionTitle(projection))}</strong>
                         <span class="deposit-review-muted">${escapeHtml(projectionSubtitle(projection))}</span>
                     </div>
-                    <span>${escapeHtml(formatMoney(depositProjectionAmount(projection)))}</span>
+                    <span>${escapeHtml(amount ? formatMoney(amount) : 'без суми')}</span>
                     <span class="deposit-review-pill">${escapeHtml(status)}</span>
                     <span class="deposit-review-muted">${escapeHtml(deposit.dueDate ? `до ${formatDate(deposit.dueDate)}` : 'без дедлайну')}</span>
                 </button>
             `;
-        }).join('');
+        }).join('') + (state.hasMore ? `
+            <div class="deposit-review-state">
+                <button type="button" class="deposit-review-btn deposit-review-btn-secondary" data-deposit-more ${state.loading ? 'disabled' : ''}>Показати ще</button>
+            </div>` : '');
     }
 
     function renderEmptyDetail(message = 'Відкрийте конкретний завдаток для перевірки.') {
@@ -127,27 +168,36 @@
         if (title) title.textContent = projectionTitle(projection);
         if (meta) meta.textContent = projectionSubtitle(projection);
         if (!body) return;
-        const paidAmount = deposit.paidAmount ?? depositProjectionAmount(projection);
+        const accountingStatus = projection.accountingStatus || deposit.accountingStatus || '';
+        const finalStatus = FINAL_STATUSES.includes(accountingStatus) ? accountingStatus : '';
+        const expectedAmount = Number(deposit.expectedAmount ?? deposit.amount) || 0;
+        const options = (items, current, placeholder) => [['', placeholder], ...items]
+            .map(([value, label]) => `<option value="${escapeHtml(value)}" ${value === current ? 'selected' : ''}>${escapeHtml(label)}</option>`)
+            .join('');
         body.innerHTML = `
             <div class="deposit-review-facts">
-                <div class="deposit-review-fact"><span>Очікувана сума</span><strong>${escapeHtml(formatMoney(deposit.expectedAmount ?? deposit.amount ?? 0))}</strong></div>
-                <div class="deposit-review-fact"><span>Фактична сума</span><strong>${escapeHtml(formatMoney(deposit.paidAmount ?? 0))}</strong></div>
+                <div class="deposit-review-fact"><span>Очікувана сума</span><strong>${escapeHtml(expectedAmount ? formatMoney(expectedAmount) : 'не вказана')}</strong></div>
+                <div class="deposit-review-fact"><span>Фактична сума</span><strong>${escapeHtml(deposit.paidAmount === null || deposit.paidAmount === undefined ? 'ще не внесена' : formatMoney(deposit.paidAmount))}</strong></div>
                 <div class="deposit-review-fact"><span>Менеджер</span><strong>${escapeHtml(deposit.managerStatus || '-')}</strong></div>
-                <div class="deposit-review-fact"><span>Бухгалтерія</span><strong>${escapeHtml(projection.accountingStatus || deposit.accountingStatus || '-')}</strong></div>
+                <div class="deposit-review-fact"><span>Бухгалтерія</span><strong>${escapeHtml(accountingStatus || '-')}</strong></div>
                 <div class="deposit-review-fact"><span>Дедлайн</span><strong>${escapeHtml(formatDate(deposit.dueDate))}</strong></div>
                 <div class="deposit-review-fact"><span>Дата події</span><strong>${escapeHtml(formatDate(deposit.eventDate))}</strong></div>
             </div>
             ${deposit.managerNote ? `<div class="deposit-review-fact" style="margin-bottom:16px"><span>Коментар менеджера</span><strong>${escapeHtml(deposit.managerNote)}</strong></div>` : ''}
-            <form id="depositAccountingForm" class="deposit-review-form">
+            ${accountingStatus === 'Не перевірено' ? '<div class="deposit-review-actions" style="margin-bottom:16px"><button type="button" id="depositStartBtn" class="deposit-review-btn deposit-review-btn-secondary">Взяти в перевірку</button></div>' : ''}
+            <form id="depositAccountingForm" class="deposit-review-form" novalidate>
                 <label>
-                    Фактична сума
-                    <input type="number" id="depositPaidAmount" min="0" step="1" value="${escapeHtml(paidAmount || '')}">
+                    Скільки отримали, грн
+                    <input type="text" inputmode="decimal" id="depositPaidAmount" autocomplete="off" maxlength="14" value="${escapeHtml(deposit.paidAmount ?? '')}" aria-describedby="depositPaidHint">
+                </label>
+                <span id="depositPaidHint" class="deposit-review-muted">${expectedAmount ? `Очікували ${escapeHtml(formatMoney(expectedAmount))}. Внесіть суму, яку справді отримали.` : 'Внесіть суму, яку справді отримали.'}</span>
+                <label>
+                    Як оплатили
+                    <select id="depositPaymentMethod">${options(Object.entries(PAYMENT_METHODS), deposit.paymentMethod || '', 'Оберіть спосіб')}</select>
                 </label>
                 <label>
-                    Фінальний статус
-                    <select id="depositAccountingStatus">
-                        ${FINAL_STATUSES.map(status => `<option value="${escapeHtml(status)}">${escapeHtml(status)}</option>`).join('')}
-                    </select>
+                    Рішення
+                    <select id="depositAccountingStatus">${options(FINAL_STATUSES.map(status => [status, status]), finalStatus, 'Оберіть рішення')}</select>
                 </label>
                 <label>
                     Коментар бухгалтерії
@@ -159,76 +209,138 @@
                 </div>
             </form>
         `;
-        const statusSelect = el('depositAccountingStatus');
-        if (statusSelect && FINAL_STATUSES.includes(deposit.accountingStatus)) statusSelect.value = deposit.accountingStatus;
+        el('depositStartBtn')?.addEventListener('click', startReview);
         el('depositReloadBtn')?.addEventListener('click', () => openDeposit(deposit.id));
         el('depositAccountingForm')?.addEventListener('submit', saveSelectedDeposit);
     }
 
-    async function loadDeposits() {
+    async function loadDeposits({ more = false } = {}) {
+        const request = ++state.listRequest;
+        const offset = more ? state.deposits.length : 0;
         state.loading = true;
+        state.error = '';
         renderList();
-        const result = await apiListBanquetDepositsForAccounting({ accountingStatus: state.filter });
+        const result = await apiListBanquetDepositsForAccounting({ accountingStatus: state.filter, offset });
+        if (request !== state.listRequest) return;
         state.loading = false;
         if (!result?.success) {
-            state.deposits = [];
+            state.error = result?.error || 'Не вдалося завантажити завдатки.';
             renderList();
-            renderEmptyDetail(result?.error || 'Не вдалося завантажити завдатки.');
             return;
         }
-        state.deposits = Array.isArray(result.deposits) ? result.deposits : [];
+        const page = Array.isArray(result.deposits) ? result.deposits : [];
+        const known = new Set(more ? state.deposits.map(item => String(item.deposit?.id)) : []);
+        state.deposits = more ? state.deposits.concat(page.filter(item => !known.has(String(item.deposit?.id)))) : page;
+        state.counts = result.counts || null;
+        state.count = Number(result.count) || state.deposits.length;
+        state.hasMore = Boolean(result.hasMore);
         renderList();
-        if (state.selectedId && !state.deposits.some(item => String(item.deposit?.id || '') === String(state.selectedId))) {
-            renderEmptyDetail();
-        }
     }
 
+    // Looking at a record only reads it. Taking it into review is a separate button.
     async function openDeposit(depositId) {
-        if (!depositId) return;
+        if (!depositId || state.busy) return;
+        const request = ++state.detailRequest;
         state.selectedId = depositId;
+        state.selectedProjection = null;
         renderList();
         const body = el('depositDetailBody');
         if (body) body.innerHTML = '<div class="deposit-review-state">Відкриваємо запис...</div>';
-        const result = await apiStartBanquetDepositReview(depositId);
+        const result = await apiGetBanquetDeposit(depositId);
+        if (request !== state.detailRequest) return;
         if (!result?.success) {
             renderEmptyDetail(result?.error || 'Не вдалося відкрити запис завдатку.');
             return;
         }
         state.selectedProjection = result;
         renderDetail(result);
+    }
+
+    async function runDetailAction(action, failure) {
+        if (state.busy) return null;
+        state.busy = true;
+        const request = state.detailRequest;
+        const buttons = [...(el('depositDetailBody')?.querySelectorAll('button') || [])];
+        buttons.forEach(button => { button.disabled = true; });
+        const result = await action();
+        state.busy = false;
+        buttons.forEach(button => { button.disabled = false; });
+        if (!result?.success) {
+            notify(result?.error || failure, 'error');
+            return null;
+        }
+        if (request === state.detailRequest) {
+            state.selectedProjection = result;
+            renderDetail(result);
+        }
+        return result;
+    }
+
+    async function startReview() {
+        const depositId = state.selectedProjection?.deposit?.id;
+        if (!depositId) return;
+        const note = el('depositAccountingNote')?.value;
+        const result = await runDetailAction(() => apiStartBanquetDepositReview(depositId), 'Не вдалося взяти завдаток у перевірку.');
+        if (!result) return;
+        if (note && el('depositAccountingNote')) el('depositAccountingNote').value = note;
         await loadDeposits();
+    }
+
+    /** Whole hryvnias only: the database keeps no kopecks, so they are refused and never rounded. */
+    function readPaidAmount() {
+        const text = String(el('depositPaidAmount')?.value || '').replace(/[\s\u00a0]/g, '').replace(',', '.');
+        if (!text) return { amount: null };
+        if (!/^\d+(\.\d{1,2})?$/.test(text)) return { error: 'Сума має бути числом, наприклад 4000.' };
+        const amount = Number(text);
+        if (!Number.isInteger(amount)) return { error: 'Сума записується в цілих гривнях. Введіть її без копійок, а копійки вкажіть у коментарі.' };
+        return { amount };
     }
 
     async function saveSelectedDeposit(event) {
         event.preventDefault();
-        const depositId = state.selectedProjection?.deposit?.id || state.selectedId;
-        if (!depositId) return;
+        const depositId = state.selectedProjection?.deposit?.id;
+        if (!depositId || state.busy) return;
+        const refuse = (message, id) => {
+            notify(message, 'error');
+            el(id)?.focus();
+        };
+        const accountingStatus = el('depositAccountingStatus')?.value || '';
+        const paymentMethod = el('depositPaymentMethod')?.value || '';
+        const paid = readPaidAmount();
+        if (paid.error) return refuse(paid.error, 'depositPaidAmount');
+        if (!accountingStatus) return refuse('Оберіть рішення за завдатком.', 'depositAccountingStatus');
+        if (accountingStatus === 'Підтверджено') {
+            if (!paid.amount) return refuse('Внесіть суму, яку справді отримали.', 'depositPaidAmount');
+            if (!paymentMethod) return refuse('Вкажіть, як оплатили: готівкою чи карткою.', 'depositPaymentMethod');
+        }
         const payload = {
-            paidAmount: el('depositPaidAmount')?.value || null,
-            accountingStatus: el('depositAccountingStatus')?.value || '',
+            paidAmount: paid.amount,
+            accountingStatus,
             accountingNote: el('depositAccountingNote')?.value || ''
         };
-        const result = await apiUpdateBanquetDepositAccounting(depositId, payload);
-        if (!result?.success) {
-            notify(result?.error || 'Не вдалося зберегти перевірку.', 'error');
-            return;
-        }
-        state.selectedProjection = result;
-        renderDetail(result);
+        if (paymentMethod) payload.paymentMethod = paymentMethod;
+        const result = await runDetailAction(() => apiUpdateBanquetDepositAccounting(depositId, payload), 'Не вдалося зберегти перевірку.');
+        if (!result) return;
         notify('Перевірку завдатку збережено.', 'success');
         await loadDeposits();
     }
 
     function bindEvents() {
         el('depositStatusFilter')?.addEventListener('change', event => {
-            state.filter = event.target.value || 'Не перевірено';
-            state.selectedId = null;
-            state.selectedProjection = null;
-            renderEmptyDetail();
+            state.filter = event.target.value || 'pending';
+            state.deposits = [];
             loadDeposits();
         });
-        el('depositRefreshBtn')?.addEventListener('click', loadDeposits);
+        el('depositRefreshBtn')?.addEventListener('click', () => loadDeposits());
         el('depositReviewRows')?.addEventListener('click', event => {
+            if (event.target.closest('[data-deposit-retry]')) {
+                loadDeposits();
+                return;
+            }
+            if (event.target.closest('[data-deposit-more]')) {
+                loadDeposits({ more: true });
+                return;
+            }
             const row = event.target.closest('[data-deposit-id]');
             if (!row) return;
             openDeposit(row.dataset.depositId);

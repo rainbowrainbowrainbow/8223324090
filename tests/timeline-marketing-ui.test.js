@@ -214,6 +214,35 @@ test('overlapping flags receive distinct lanes below bookings and text cannot in
         assert.equal(grid.style.minHeight, '158px');
     } finally { f.close(); }
 });
+test('greetings whose time labels would touch take separate lanes and flip near closing time', () => {
+    const f = fixture();
+    try {
+        const grid = f.w.document.querySelector('.line-grid');
+        grid.dataset.lineId = 'afisha';
+        grid.getBoundingClientRect = () => ({ left: 0, right: 400, top: 0, bottom: 60 });
+        const greeting = left => {
+            const block = f.w.document.createElement('div');
+            block.className = 'booking-block afisha-block afisha-type-birthday';
+            block.style.left = `${left}px`;
+            block.innerHTML = '<span class="afisha-birthday-label"></span>';
+            block.getBoundingClientRect = () => ({ left, right: left + 40, top: 0, bottom: 34, height: 34 });
+            block.firstChild.getBoundingClientRect = () => (block.classList.contains('afisha-birthday--label-before')
+                ? { left: left - 65, right: left - 5 } : { left: left + 45, right: left + 105 });
+            grid.appendChild(block);
+            return block;
+        };
+        const first = greeting(10);
+        const touching = greeting(60);
+        const free = greeting(170);
+        const last = greeting(355);
+        f.w.TimelineAfisha.layout(grid);
+        const top = block => Number.parseFloat(block.style.getPropertyValue('--afisha-neighbor-top'));
+        const lane = block => (top(block) - top(first)) / 40;
+        assert.deepEqual([first, touching, free, last].map(lane), [0, 1, 0, 0]);
+        assert.deepEqual([first, touching, free, last].map(block => block.classList.contains('afisha-birthday--label-before')),
+            [false, false, false, true]);
+    } finally { f.close(); }
+});
 test('a pending move blocks another save of the same event and failure releases the lock', async () => {
     const f = fixture();
     try {

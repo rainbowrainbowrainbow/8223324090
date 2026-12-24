@@ -547,6 +547,7 @@ body.timeline-board-day .timeline-phone-booking-title {
     line-height: 1.25;
     overflow-wrap: anywhere;
 }
+body.timeline-board-day .timeline-phone-booking-code { display: none; }
 body.timeline-board-day .timeline-phone-booking-meta {
     display: flex;
     flex-wrap: wrap;
@@ -599,6 +600,33 @@ body.timeline-board-day .booking-block.linked-ghost .timeline-phone-booking-titl
 }
 @container (max-width: 50px) {
     body.timeline-board-day #mainApp .timeline-phone-booking-meta > :not(.timeline-phone-booking-status) { display: none; }
+    /* The name does not fit: the code («П» over «528») takes its place and most of the side padding. */
+    body.timeline-board-day #mainApp .booking-block > .timeline-phone-booking-summary {
+        align-items: center;
+        width: calc(100% + 16px) !important;
+        margin-inline: -8px;
+    }
+    body.timeline-board-day .timeline-phone-booking-title { display: none; }
+    body.timeline-board-day .timeline-phone-booking-code {
+        display: flex;
+        flex-direction: column;
+        max-width: 100%;
+        color: var(--tb-text);
+        font-size: 12px;
+        font-weight: 700;
+        line-height: 1.25;
+        text-align: center;
+        overflow-wrap: anywhere;
+        font-variant-numeric: tabular-nums;
+    }
+    body.timeline-board-day .timeline-phone-booking-code[data-max-token-length="4"] { font-size: 11px; }
+    body.timeline-board-day .timeline-phone-booking-code:is([data-max-token-length="5"], [data-max-token-length="6"]) { font-size: 10px; }
+    body.timeline-board-day .timeline-phone-booking-meta { justify-content: center; }
+    body.timeline-board-day .timeline-phone-booking-status { flex: 0 0 auto; }
+    body.timeline-board-day .booking-block.linked-ghost .timeline-phone-booking-meta::before { content: "↔"; margin-right: 4px; }
+}
+@container (max-width: 12px) {
+    body.timeline-board-day #mainApp .timeline-phone-booking-code { font-size: 10px; }
 }
 
 /* ---------- «Кімнати»: the same cards, one name line, a row per lane ---------- */
@@ -658,6 +686,17 @@ body.timeline-board-day.timeline-view-rooms #mainApp .timeline-room-service-mark
 body.timeline-board-day.timeline-view-rooms #mainApp .timeline-room-service-marker > :is(.timeline-room-service-marker-main, .timeline-room-service-marker-detail) { color: inherit; }
 
 /* ---------- Афіша ---------- */
+
+body.timeline-board-day #mainApp .afisha-type-birthday:not(.afisha-on-line) .afisha-birthday-label {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--tb-soft);
+    font-size: 12px;
+    font-weight: 600;
+}
+body.timeline-board-day #mainApp .afisha-type-birthday:not(.afisha-on-line) .afisha-birthday-time { color: var(--tb-text); font-size: 13px; font-weight: 700; text-shadow: none; }
+body.timeline-board-day #mainApp .afisha-type-birthday.afisha-birthday--conflict:not(.afisha-on-line) .afisha-birthday-note { color: var(--tb-now); }
 
 body.timeline-board-day #mainApp .afisha-timeline-line { min-height: 62px !important; --timeline-line-min-h: 62px; }
 body.timeline-board-day #mainApp .afisha-timeline-line .line-grid { --afisha-flag-step: 54px; --tb-row-height: 61px; }

@@ -625,7 +625,7 @@ html:has(.park-my-day.is-completing-task)::view-transition-new(root) { animation
     gap: .2rem .65rem;
     font-weight: 650;
 }
-.profile-task-kpi-head :is(h3, strong) { margin: 0; }
+.profile-task-kpi-head :is(h4, strong) { margin: 0; }
 .profile-task-kpi-head strong { color: var(--results-work); font-size: 1.15rem; }
 .profile-task-kpi-score { font-size: .9rem; white-space: nowrap; }
 .profile-task-kpi p { margin: .25rem 0; font-size: .85rem; }
@@ -1501,3 +1501,12 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
 @media (max-width: 420px) {
     .park-dialog-terms-row { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* «Мій місяць»: the pay and the results of one month, one under the other. */
+.profile-month-section + .profile-month-section {
+    margin-block-start: 1.5rem;
+    padding-block-start: 1.25rem;
+    border-block-start: 1px solid var(--results-line);
+}
+.profile-month-section > h3 { margin: 1rem 0 .5rem; font-size: 1.2rem; }
+.profile-month-section .profile-employee-details h4 { font-size: 1.05rem; }

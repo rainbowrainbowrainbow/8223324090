@@ -972,12 +972,8 @@ function getDateOffsetStr(days = 0) {
     return shiftDateText(getTodayStr(), days);
 }
 
-// 18:00 in Kyiv with an explicit offset: without one the server reads the time as UTC.
-function deadlineForDate(dateText) {
-    if (!dateText) return null;
-    const kyivHour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: '2-digit', hourCycle: 'h23' })
-        .format(new Date(`${dateText}T12:00:00Z`)));
-    return `${dateText}T18:00:00+0${kyivHour - 12}:00`;
+function reschedulePayloadForDate(taskId, dateText) {
+    return window.TaskUiShared.taskReschedulePayload(allTasks.find(item => Number(item.id) === Number(taskId)), dateText);
 }
 
 function getWeekRange() {
@@ -3713,7 +3709,7 @@ async function rescheduleOverdueTask(taskId, option = 'tomorrow') {
     }
     if (!dateText) return;
     const result = await apiRescheduleTask(id, {
-        deadline: deadlineForDate(dateText),
+        ...reschedulePayloadForDate(id, dateText),
         sourceSurface: 'task_page_overdue_badge'
     });
     if (result?.success) {
@@ -3729,7 +3725,7 @@ async function moveDeferredTaskToToday(taskId) {
     const id = Number(taskId || 0);
     if (!id) return;
     const result = await apiRescheduleTask(id, {
-        deadline: deadlineForDate(getTodayStr()),
+        ...reschedulePayloadForDate(id, getTodayStr()),
         sourceSurface: 'task_page_deferred_return'
     });
     if (result?.success) {

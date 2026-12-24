@@ -62,6 +62,8 @@ function renderSidebar(t, role, options = {}) {
     window.requestAnimationFrame = () => 0;
     window.fetch = async () => ({ ok: true, status: 200, json: async () => ({}) });
     if (options.savedExtras) window.localStorage.setItem('eg_sidebar_extra_menu_items_v3', JSON.stringify(options.savedExtras));
+    if (options.savedGroups) window.localStorage.setItem('pzp_sidebar_groups', JSON.stringify(options.savedGroups));
+    if (options.savedGroups) window.localStorage.setItem('pzp_sidebar_group_state_version', 'seven-groups-v1');
     vm.runInContext(SIDEBAR, dom.getInternalVMContext(), { filename: 'js/components/sidebar.js' });
     vm.runInContext("Sidebar.render('#sidebarLinks', { refreshOperational: false })", dom.getInternalVMContext());
     const links = selector => [...window.document.querySelectorAll(selector)].map(link => link.getAttribute('href')).sort();
@@ -347,6 +349,39 @@ test('certificate entry uses the allowed check route when the registry is denied
 
     const denied = renderSidebar(t, 'creator', { withShell: true, canAccessPage: () => false });
     assert.equal(denied.document.querySelector('a.sbn-row[href^="/certificates"]'), null);
+});
+
+test('one group is open at a time and the current page opens its group', t => {
+    const openGroups = document => [...document.querySelectorAll('#sidebarNav .sbn-group-items.is-open')]
+        .map(items => items.closest('.sbn-group').dataset.groupKey);
+    const { document, window } = renderSidebar(t, 'creator', { withShell: true, url: 'https://sidebar.test/customers' });
+    const press = key => window.eval(`Sidebar.toggleGroup("${key}", document.querySelector('[data-group-key="${key}"] .sbn-group-head'))`);
+    assert.deepEqual(openGroups(document), ['sales'], 'the group of the current page');
+
+    press('system');
+    assert.deepEqual(openGroups(document), ['system'], 'the other groups close');
+    for (const head of document.querySelectorAll('#sidebarNav .sbn-group-head')) {
+        const items = head.closest('.sbn-group').querySelector('.sbn-group-items');
+        const open = items.classList.contains('is-open');
+        assert.equal(head.getAttribute('aria-expanded'), String(open));
+        assert.equal(items.hasAttribute('inert'), !open);
+    }
+    window.eval("Sidebar.render('#sidebarLinks')");
+    assert.deepEqual(openGroups(document), ['system'], 'a redraw keeps the pressed group');
+
+    press('system');
+    assert.deepEqual(openGroups(document), [], 'all groups can be closed');
+    window.eval("Sidebar.render('#sidebarLinks')");
+    assert.deepEqual(openGroups(document), []);
+
+    // The next page: no group holds it, so the saved choice is used.
+    const next = (groups, url = 'https://sidebar.test/profile') => openGroups(renderSidebar(t, 'creator', {
+        withShell: true, url, savedGroups: groups
+    }).document);
+    assert.deepEqual(next({ team: true }), ['team']);
+    assert.deepEqual(next({ team: false }), []);
+    assert.deepEqual(next({ team: true }, 'https://sidebar.test/customers'), ['sales']);
+    assert.equal(next(null).length, 1, 'a new person sees one open group');
 });
 
 test('a favorite is not repeated in its group and comes back to the same place', t => {

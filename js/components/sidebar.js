@@ -35,7 +35,7 @@ const Sidebar = (() => {
         menuTop: null,
         menuHeight: 0,
         menuTouched: false,
-        collapsedActiveGroup: null,
+        openGroup: null, // the group pressed on this page, '' when it was closed
         activeRow: { exact: '', near: '' },
         navItems: new Map(),
         menuPreview: null,
@@ -49,6 +49,8 @@ const Sidebar = (() => {
     const MENU_SETTLE_MS = 4000;
     const SHELL_PREVIEW_MAX_MS = 8000;
     const GROUP_STATE_VERSION = 'seven-groups-v1';
+    const GROUP_OPEN_MS = 200; // .sbn-group-items opens in .18s
+    const MENU_REVEAL_GAP = 12;
     const EXTRA_MENU_HREFS = ['/', '/staff', '/chat', '/certificates'];
     const EXTRA_MENU_STORAGE_KEY = 'eg_sidebar_extra_menu_items_v3';
     const PRODUCTIVITY_MENU_STORAGE_KEY = 'eg_sidebar_productivity_menu_items_v1';
@@ -118,7 +120,7 @@ const Sidebar = (() => {
 
     // ═══ NAV_ITEMS ════════════════════════════════════════════════
     const NAV_ITEMS = [
-        { type: 'group', key: 'today', label: 'Сьогодні', icon: '🏠', priority: 1, defaultOpen: true },
+        { type: 'group', key: 'today', label: 'Сьогодні', icon: '🏠', priority: 1 },
         { href: '/tasks',        icon: '✅', label: 'Центр задач', access: 'tasks',          group: 'today', statusKey: 'tasks', visible: _isTaskCenterEntryVisible },
         { href: '/chat',         icon: '💬', label: 'Чат',           access: 'chat',           group: 'today', statusKey: 'chat' },
         { href: '/staff',        icon: '🗓️', label: 'Графік',        access: 'schedule_daily', group: 'today' },
@@ -127,7 +129,7 @@ const Sidebar = (() => {
         { href: '/?educationSchedule=today', icon: '🎓', label: 'Заняття', access: 'timeline', group: 'today', educationWorkspace: true, pageAccess: '/' },
         { href: '/maysternya-doli', icon: '◇', label: 'Таймлайн МД', access: 'maysternya_doli', group: 'today' },
 
-        { type: 'group', key: 'sales', label: 'Клієнти й продажі', icon: '🔥', priority: 2, defaultOpen: true },
+        { type: 'group', key: 'sales', label: 'Клієнти й продажі', icon: '🔥', priority: 2 },
         { href: '/sales-funnel', icon: '🔥', label: 'Ліди',          access: 'leads',          group: 'sales', statusKey: 'leads' },
         { href: '/omni',         icon: '✉', label: 'Комунікації',    access: 'omni',           group: 'sales', statusKey: 'omni' },
         { href: '/omni#accounts', icon: '🔌', label: 'Підключення чатів', access: 'omni', group: 'sales', businessModule: 'omni' },
@@ -136,13 +138,13 @@ const Sidebar = (() => {
         { href: '/certificates/new', icon: '🎫', label: 'Видати сертифікат або абонемент', access: 'certificates', group: 'sales', quickAccessOnly: true },
         { href: '/certificates/batch', icon: '📦', label: 'Пакет сертифікатів на одноразовий вхід', access: 'certificates', group: 'sales', quickAccessOnly: true },
 
-        { type: 'group', key: 'money', label: 'Гроші', icon: 'finance', priority: 3, defaultOpen: false },
+        { type: 'group', key: 'money', label: 'Гроші', icon: 'finance', priority: 3 },
         { href: '/cashier-payments', icon: 'finance', label: '\u041e\u043f\u043b\u0430\u0442\u0430 \u0442\u0430 \u0447\u0435\u043a', access: '/cashier-payments', group: 'money', businessModule: 'center' },
         { href: '/accounting-deposits', icon: 'finance', label: 'Перевірка завдатків', access: 'accounting_deposits', group: 'money' },
         { href: '/finance',      icon: '📊', label: 'Фінанси та аналітика', access: 'finance', group: 'money' },
         { href: '/reports',      icon: '📋', label: 'Фінзвіти команди', access: 'reports',        group: 'money' },
 
-        { type: 'group', key: 'product', label: 'Продукти й склад', icon: '📦', priority: 4, defaultOpen: false },
+        { type: 'group', key: 'product', label: 'Продукти й склад', icon: '📦', priority: 4 },
         { href: '/programs',     icon: '🧩', label: 'Продукти',       access: 'programs',       group: 'product' },
         { href: '/programs#kitchen-cakes', icon: '🎂', label: 'Торти', access: 'programs',       group: 'product' },
         { href: '/programs#kitchen-menu', icon: '🍽️', label: 'Меню',  access: 'programs',       group: 'product' },
@@ -151,7 +153,7 @@ const Sidebar = (() => {
         { href: '/warehouse',    icon: '📦', label: 'Склад',         access: 'warehouse',      group: 'product' },
         { href: '/kitchen-queue', icon: '🍽️', label: 'Черга видачі', access: '/kitchen-queue', group: 'product' },
 
-        { type: 'group', key: 'creative', label: 'Творчість', icon: '🎨', priority: 5, defaultOpen: false },
+        { type: 'group', key: 'creative', label: 'Творчість', icon: '🎨', priority: 5 },
         { href: '/afisha',       icon: '🎭', label: 'Афіша',         access: 'afisha',         group: 'creative' },
         { href: '/art',          icon: '🎨', label: 'Арт',           access: 'art',            group: 'creative' },
         { href: '/designs',      icon: '🖼️', label: 'Дизайн-борд',   access: 'art',            group: 'creative' },
@@ -162,7 +164,7 @@ const Sidebar = (() => {
         { href: '/graduation',   icon: '🎓', label: 'Випускний',     access: 'graduation',     group: 'creative' },
         { href: '/hermes-studio', icon: 'ai', label: 'Hermes Studio', access: 'hermes_studio', group: 'creative' },
 
-        { type: 'group', key: 'team', label: 'Команда', icon: '🤝', priority: 6, defaultOpen: false },
+        { type: 'group', key: 'team', label: 'Команда', icon: '🤝', priority: 6 },
         { href: '/hr',           icon: '🤝', label: 'Пульс компанії', access: 'hr_page',        group: 'team', capabilityActions: ['hr.today.view', 'hr.schedule.view', 'hr.reports.view'], description: 'сьогодні, звіти', activeHashes: ['today', 'schedule', 'reports'] },
         { href: '/hr#team',      icon: '👥', label: 'Працівники',       access: 'hr_page',        group: 'team', pageAccess: '/hr', capabilityActions: ['hr.staff.view'], description: 'робітники, стажери, резерв, чорний список, звільнені', activeHashes: ['team', 'workers', 'interns', 'reserve', 'blacklist', 'dismissed'] },
         { href: '/hr#structure', icon: 'center', label: 'Структура', access: 'hr_page',        group: 'team', pageAccess: '/hr', capabilityActions: ['hr.staff.view', 'manage_accounts'], description: 'структура, професії, чек-листи, акаунти', activeHashes: ['structure', 'professions', 'checklists', 'accounts'] },
@@ -171,7 +173,7 @@ const Sidebar = (() => {
         { href: '/training',     icon: '🎓', label: 'Навчання',      access: 'training',       group: 'team', description: 'матеріали, тести, онбординг', activeHashes: ['materials', 'tests', 'progress', 'leaderboard', 'onboarding'] },
         { href: '/checkin',      icon: '📸', label: 'Check-in',      access: 'hr_page',        group: 'team' },
 
-        { type: 'group', key: 'system', label: 'Система', icon: '⚙️', priority: 7, defaultOpen: false },
+        { type: 'group', key: 'system', label: 'Система', icon: '⚙️', priority: 7 },
         { href: '/center',       icon: '🎛️', label: 'Центр керування', access: 'center',       group: 'system' },
         { href: '#settings',     icon: '⚙️', label: 'Налаштування',  access: 'settings',       group: 'system',
           action: 'sidebarOpenSettings', isHashLink: true },
@@ -551,6 +553,7 @@ const Sidebar = (() => {
         } catch {}
     }
 
+    // The first of these groups that has pages is open until a person opens another one.
     function getRolePreferredGroups(role) {
         const map = {
             creator: ['today', 'sales'],
@@ -572,19 +575,25 @@ const Sidebar = (() => {
         return map[String(role || '').trim()] || ['today'];
     }
 
-    // Only the pressed group is a choice: the current page opens its group by itself.
+    // One group is open at a time, so one choice is kept: the group that was pressed last.
     function _saveGroupState(key, open) {
+        _state.openGroup = open ? key : '';
         try {
-            localStorage.setItem('pzp_sidebar_groups', JSON.stringify({ ..._getGroupState(), [key]: open }));
+            localStorage.setItem('pzp_sidebar_groups', JSON.stringify({ [key]: open }));
         } catch {}
     }
-    function _isGroupOpen(key, defaultOpen, role, hasActive = false) {
-        if (hasActive && _state.collapsedActiveGroup !== key) return true;
-        const s = _getGroupState();
-        if (key in s) return s[key];
-        const preferred = getRolePreferredGroups(role);
-        if (preferred.includes(key)) return true;
-        return !!defaultOpen && preferred.length === 0;
+    // A press on this page wins, then the group of the current page, then the saved choice.
+    function _pickOpenGroup(groups, role, activeRow) {
+        const listed = groups.filter(group => group.items.length);
+        const has = key => listed.some(group => group.key === key);
+        if (_state.openGroup === '' || has(_state.openGroup)) return _state.openGroup;
+        const active = listed.find(group => _groupHasActive(group.items, activeRow));
+        if (active) return active.key;
+        const saved = Object.entries(_getGroupState());
+        const opened = saved.find(([key, open]) => open && has(key));
+        if (opened) return opened[0];
+        if (saved.length && saved.every(([, open]) => !open)) return '';
+        return getRolePreferredGroups(role).find(has) || '';
     }
 
     function _isSidebarItemActive(item, currentPath, currentHash) {
@@ -1821,10 +1830,11 @@ const Sidebar = (() => {
         const favoriteRows = _state.favoritesEditing ? [] : extraMenu.items;
         const activeRow = _state.activeRow = _pickActiveRow(
             favoriteRows.concat(groups.flatMap(group => group.items)), { currentPath, currentHash });
+        const openGroup = _pickOpenGroup(groups, role, activeRow);
         const html = groups.map(({ items, ...group }) => {
             if (!items.length) return '';
             const hasActive = _groupHasActive(items, activeRow);
-            const open = _isGroupOpen(group.key, group.defaultOpen, role, hasActive);
+            const open = group.key === openGroup;
             const rows = items.map(item => _renderMenuRow(item, { user: savedUser, inGroup: true })).join('');
             return `<div class="sbn-group" data-group-key="${group.key}">
   <button type="button" class="sbn-group-head${hasActive ? ' has-active' : ''}" onclick="Sidebar.toggleGroup('${group.key}', this)" aria-expanded="${open ? 'true' : 'false'}" aria-controls="sidebarGroupItems-${group.key}">${_renderIcon(group.icon)}<span class="sbn-group-label">${group.label}</span><span class="sbn-group-signal" role="img" aria-label="є термінове" aria-hidden="true"></span><span class="sbn-group-line" aria-hidden="true"></span><span class="sbn-group-count" aria-label="сторінок: ${items.length}">${items.length}</span>${_glyph('chevron', 'sbn-icon sbn-chevron')}</button>
@@ -2016,9 +2026,24 @@ const Sidebar = (() => {
             return;
         }
         const open = !items.classList.contains('is-open');
+        btn.closest('#sidebarNav, .sidebar-links')?.querySelectorAll('.sbn-group-items.is-open').forEach(other => {
+            _setSidebarGroupPanelState(other.closest('.sbn-group').querySelector('.sbn-group-head'), other, false);
+        });
         _setSidebarGroupPanelState(btn, items, open);
-        _state.collapsedActiveGroup = !open && btn.classList.contains('has-active') ? key : null;
         _saveGroupState(key, open);
+        clearTimeout(_state.groupRevealTimer);
+        if (open) _state.groupRevealTimer = setTimeout(_revealGroup, GROUP_OPEN_MS, btn.closest('.sbn-group'));
+    }
+
+    // Brings the opened group into view; a group taller than the menu starts at its title.
+    function _revealGroup(group) {
+        const sidebar = document.getElementById('sidebarNav');
+        if (!group.isConnected || !sidebar?.contains(group)) return;
+        const { top, bottom } = _menuView(sidebar);
+        const box = group.getBoundingClientRect();
+        const toTop = box.top - top - MENU_REVEAL_GAP;
+        const move = toTop < 0 ? toTop : Math.min(toTop, Math.max(0, box.bottom - bottom + MENU_REVEAL_GAP));
+        if (move) _scrollMenuBy(sidebar, move);
     }
 
     // ═══ ACCESS CHECK ══════════════════════════════════════════════
@@ -4371,18 +4396,26 @@ const Sidebar = (() => {
         const sidebar = document.getElementById('sidebarNav');
         const rows = [...sidebar?.querySelectorAll('.sbn-row[aria-current="page"]') || []].filter(row => row.offsetParent && !row.closest('[inert]:not(#sidebarNav)'));
         if (!rows.length) return;
-        const view = sidebar.getBoundingClientRect();
-        const footer = sidebar.querySelector('.sbn-footer')?.getBoundingClientRect();
-        const bottom = footer?.height ? Math.min(view.bottom, footer.top) : view.bottom;
-        const gap = 12;
+        const { top: viewTop, bottom } = _menuView(sidebar);
         const moves = rows.map(row => {
             const box = row.getBoundingClientRect();
-            if (box.top < view.top) return box.top - view.top - gap;
-            return box.bottom > bottom ? box.bottom - bottom + gap : 0;
+            if (box.top < viewTop) return box.top - viewTop - MENU_REVEAL_GAP;
+            return box.bottom > bottom ? box.bottom - bottom + MENU_REVEAL_GAP : 0;
         });
         // A favourite page is listed twice: one visible row is enough.
         if (moves.includes(0)) return;
         const top = moves.reduce((best, move) => (Math.abs(move) < Math.abs(best) ? move : best));
+        _scrollMenuBy(sidebar, top, smooth);
+    }
+
+    // The part of the menu that is not covered by the profile row.
+    function _menuView(sidebar) {
+        const view = sidebar.getBoundingClientRect();
+        const footer = sidebar.querySelector('.sbn-footer')?.getBoundingClientRect();
+        return { top: view.top, bottom: footer?.height ? Math.min(view.bottom, footer.top) : view.bottom };
+    }
+
+    function _scrollMenuBy(sidebar, top, smooth = true) {
         const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
         _state.menuTop = Math.max(0, sidebar.scrollTop + top);
         sidebar.scrollBy({ top, behavior: calm || !smooth ? 'auto' : 'smooth' });

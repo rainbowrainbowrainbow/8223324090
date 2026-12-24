@@ -1467,7 +1467,23 @@ function customerChannelsForEdit(customer = {}) {
 }
 
 function setCustomerEditingChannels(rows = []) {
-    customerEditingChannels = rows.map(row => ({ channel: row.channel || 'other', handle: row.handle || '', original: row.original || null }));
+    customerEditingChannels = rows.map(row => ({ channel: row.channel || 'other', handle: row.handle || '', original: row.original || null, savedChannel: row.handle ? row.channel || 'other' : '', drafts: {} }));
+}
+
+// EG-C31: a new contact type starts empty; the replaced value stays in the form until the new one is saved.
+function switchCustomerChannelType(row, channel) {
+    row.drafts = { ...row.drafts, [row.channel]: row.handle };
+    row.channel = channel;
+    row.handle = row.drafts[channel] || '';
+}
+
+function customerUnfinishedChannelReplacement() {
+    const index = customerEditingChannels.findIndex(row => !String(row.handle || '').trim()
+        && row.channel !== row.savedChannel
+        && String(row.drafts?.[row.savedChannel] || '').trim());
+    if (index < 0) return null;
+    const previous = customerChannelType(customerEditingChannels[index].savedChannel).label;
+    return { index, message: `Введіть новий контакт або поверніть тип «${previous}» — попередній контакт збережено.` };
 }
 
 function customerChannelsStateSignature() {
@@ -1531,7 +1547,7 @@ function validateCustomerContacts({ focus = false, checkPhone = true } = {}) {
     const raw = primary?.value.trim() || '';
     const invalid = raw && raw !== customerInitialPhone && !customerPhoneInfo(raw).valid;
     if (checkPhone) setCustomerEditFieldError('editPhone', invalid ? 'Перевірте номер телефону з кодом оператора.' : '');
-    const issue = window.customerChannelIssue(customerEditingChannels, raw);
+    const issue = customerUnfinishedChannelReplacement() || window.customerChannelIssue(customerEditingChannels, raw);
     document.querySelectorAll('#editChannelsList .customer-channel-value').forEach((input, index) => {
         input.id = 'editChannel' + index;
         setCustomerEditFieldError(input.id, issue?.index === index ? issue.message : '');
@@ -1551,14 +1567,19 @@ function bindCustomerChannelTools() {
             if (!field || !row) return;
             const index = Number(row.dataset.channelIndex);
             if (!customerEditingChannels[index]) return;
-            customerEditingChannels[index][field] = event.target.value;
             if (field === 'channel') {
+                // The select fires both input and change: the second event changes nothing.
+                if (customerEditingChannels[index].channel === event.target.value) return;
+                switchCustomerChannelType(customerEditingChannels[index], event.target.value);
                 const type = customerChannelType(event.target.value);
                 const input = row.querySelector('[data-channel-field="handle"]');
                 if (input) {
+                    input.value = customerEditingChannels[index].handle;
                     input.placeholder = type.placeholder;
                     input.setAttribute('aria-label', `Канал ${index + 1}: ${type.label}`);
                 }
+            } else {
+                customerEditingChannels[index][field] = event.target.value;
             }
             if (event.type === 'change' || field === 'channel' || list.querySelector('[aria-invalid]')) {
                 validateCustomerContacts({ checkPhone: false });

@@ -53,6 +53,7 @@ const {
     normalizeLeadBulkIds,
     normalizeIsoDate
 } = require('../services/leadBoardFilters');
+const { loadLeadPathStats } = require('../services/leadPathStats');
 const {
     DEFAULT_BUSINESS_CONTEXT,
     normalizeBusinessContext,
@@ -3017,6 +3018,21 @@ async function fetchLeadBoardSignals(businessScope, { excludeTest = false } = {}
         }
     };
 }
+
+// GET /api/leads/path-stats — from a new lead to a booking, last 30 days vs the 30 before (read-only counters)
+router.get('/path-stats', async (req, res) => {
+    try {
+        const businessScope = ensureBusinessScope(req, res);
+        if (!businessScope) return;
+        const params = [];
+        const scopeSql = leadScopeCondition(params, businessScope, 'l');
+        const stats = await loadLeadPathStats(pool, { scopeSql, params });
+        res.json({ success: true, businessScope, ...stats });
+    } catch (err) {
+        log.error('GET /leads/path-stats error', err);
+        res.status(500).json({ success: false, error: 'Помилка завантаження статистики лідів' });
+    }
+});
 
 // GET /api/leads/stats — funnel statistics (by status + type + pipeline)
 router.get('/stats', async (req, res) => {

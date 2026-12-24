@@ -318,6 +318,32 @@ test('recommended dashboard layout previews changes before replacing the persona
     await settleWidgetRequests();
 });
 
+test('edits made after applying the recommended layout are saved (П4-08)', async t => {
+    const harness = await openWidgetWorkspace();
+    const { dom, requests } = harness;
+    t.after(() => dom.window.close());
+    const doc = dom.window.document;
+    const page = dom.window.DashboardPage;
+    const rows = () => [...doc.querySelectorAll('.settings-widget-item')].filter(item => item.querySelector('input').checked);
+
+    page.openWidgetManager();
+    page.applyRecommendedDashboardLayout();
+    const resized = rows().find(item => item.querySelector('[data-settings-size] option[value="full"]')
+        && item.querySelector('[data-settings-size]').value !== 'full');
+    const select = resized.querySelector('[data-settings-size]');
+    select.value = 'full';
+    page.resizeSettingsWidget(select);
+    const moved = rows()[1].dataset.widget;
+    page.moveSettingsWidget(rows()[1].querySelector('[aria-label^="Вище"]'), -1);
+    await page.saveSettings();
+
+    const { payload } = requests.filter(request => request.method === 'PUT').at(-1);
+    assert.equal(payload.layout.widgetSizes[resized.dataset.widget], 'full');
+    assert.equal(payload.widgets[0], moved);
+    assert.deepEqual(payload.layout.mobileOrder, payload.widgets, 'a deliberate reorder applies to phones too');
+    await settleWidgetRequests();
+});
+
 test('widget manager cannot overwrite a failed config load and recovers after retry', async t => {
     let failLoad = true;
     const harness = await openWidgetWorkspace({

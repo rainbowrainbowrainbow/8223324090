@@ -637,6 +637,13 @@ const CSS_SURFACE = [
         reason: 'Education schedule entry, Today list, filters, and responsive/dark presentation in the shared timeline shell.'
     },
     {
+        file: 'css/timeline-board.css',
+        owner: 'timeline',
+        category: 'shell',
+        status: 'active',
+        reason: 'Desktop presentation of the park animator timeline: heading, toolbar, grid frame, event cards and legend.'
+    },
+    {
         file: 'css/timeline.css',
         owner: 'timeline',
         category: 'shell',

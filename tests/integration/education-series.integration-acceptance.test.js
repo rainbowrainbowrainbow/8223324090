@@ -359,6 +359,9 @@ describe('EDU-QA-01 extended real PostgreSQL and actual-app browser', { skip: !e
       const editedResponse = page.waitForResponse(response => response.request().method() === 'PUT' && new URL(response.url()).pathname.includes(`/api/bookings/${id}`), { timeout: 20000 });
       await page.locator('#bookingSubmitBtn').click();
       assert.equal((await editedResponse).status(), 200, 'UI edit request succeeds');
+      // The success toast follows the post-save timeline render. Cancelling earlier lets that
+      // render supersede the cancel flow's bookings read, and no confirmation opens.
+      await page.getByText('Бронювання оновлено!').first().waitFor({ timeout: 20000 });
       const edited = await request('GET', `/api/bookings/detail/${id}?businessContext=dar`);
       assert.equal(edited.data.booking.extraData.educationLesson.title, 'QA UI lifecycle lesson edited');
       await page.evaluate(bookingId => { void deleteBooking(bookingId); }, id);

@@ -500,6 +500,82 @@ test('clock advances the nearest event within the day and refreshes all sources 
     h.dom.window.close();
 });
 
+test('future or still returned running events do not cause a request every minute (П4-28)', async () => {
+    const path = '/api/dashboard/widgets/nearest_event?businessContext=event_genix';
+    for (const [event, expected] of [
+        [{ id: 7, date: '2026-09-14', time: '10:00' }, 1],
+        [{ id: 8, date: '2026-09-13', time: '14:00' }, 2]
+    ]) {
+        const h = loadDashboardHarness();
+        addDayOrientationContainer(h);
+        h.setFetchImplementation(url => response(orientationFixture(new URL(url, 'http://localhost').pathname.split('/').pop(), {
+            nearest_event: { event, preparation: { totalCount: 0 } }
+        })));
+        await h.api.loadDayOrientationSources();
+        for (const minute of ['31', '32', '33']) {
+            await h.api.checkDashboardDayBoundary(new Date(`2026-09-13T11:${minute}:00Z`));
+        }
+        assert.equal(widgetRequestCounts(h.requests)[path], expected);
+        h.dom.window.close();
+    }
+});
+
+test('aged but successful signals are not reported as a failed refresh (П4-27)', async () => {
+    const h = loadDashboardHarness();
+    addDayOrientationContainer(h);
+    assert.match(h.api.buildDayOrientation().note, /^Ще не завантажено:/);
+    h.setFetchImplementation(url => response(orientationFixture(new URL(url, 'http://localhost').pathname.split('/').pop())));
+    await h.api.loadDayOrientationSources();
+    ['nearest_event', 'my_focus', 'funnel'].forEach(type => h.api.expireWidgetData(type));
+    assert.equal(h.api.buildDayOrientation().tone, 'calm');
+    assert.doesNotMatch(String(h.api.buildDayOrientation().note || ''), /Не вдалося/);
+    await h.api.loadDayOrientationSources();
+    assert.equal(widgetRequestCounts(h.requests)['/api/dashboard/widgets/my_focus?businessContext=event_genix'], 2, 'aged data is still refreshed');
+    h.dom.window.close();
+});
+
+test('KPI tiles tell loading from failure and retry only their own source (П4-35)', async () => {
+    const h = loadDashboardHarness();
+    addDayOrientationContainer(h);
+    const doc = h.dom.window.document;
+    const tile = key => doc.querySelector(`#dashboardKpiStrip [data-kpi="${key}"]`);
+    let failing = true;
+    h.setFetchImplementation(async url => {
+        const type = new URL(url, 'http://localhost').pathname.split('/').pop();
+        if (failing) return response({}, { ok: false, status: 503 });
+        if (type === 'quick_stats') return response({ bookingsToday: 5, unconfirmedBookings: 0 });
+        if (type === 'my_focus') return response({ tasks: [], overdueCount: 0, waitingCount: 0, actionableCount: 4 });
+        return response(orientationFixture(type));
+    });
+    h.api.setConfig({ widgets: ['quick_stats'], layout: {} });
+    h.api.renderWidgets();
+    assert.equal(tile('my_tasks').dataset.state, 'loading');
+    assert.match(tile('my_tasks').getAttribute('aria-label'), /завантаження/);
+    await flushHydration();
+    await flushHydration();
+    for (const key of ['bookings', 'my_tasks', 'leads_waiting']) {
+        assert.equal(tile(key).tagName, 'BUTTON', key);
+        assert.equal(tile(key).dataset.state, 'error', key);
+    }
+
+    failing = false;
+    const before = widgetRequestCounts(h.requests);
+    tile('my_tasks').focus();
+    const retry = h.dom.window.DashboardPage.retryKpiSource('my_focus');
+    assert.equal(tile('my_tasks').getAttribute('aria-busy'), 'true');
+    await retry;
+    await h.dom.window.DashboardPage.retryKpiSource('quick_stats');
+    const after = widgetRequestCounts(h.requests);
+    const added = type => (after[`/api/dashboard/widgets/${type}?businessContext=event_genix`] || 0) - (before[`/api/dashboard/widgets/${type}?businessContext=event_genix`] || 0);
+    assert.deepEqual([added('my_focus'), added('quick_stats'), added('funnel')], [1, 1, 0]);
+    assert.equal(tile('my_tasks').tagName, 'A');
+    assert.equal(tile('my_tasks').querySelector('strong').textContent, '4');
+    assert.equal(doc.activeElement, tile('my_tasks'), 'keyboard position survives the redraw');
+    assert.equal(tile('bookings').querySelector('strong').textContent, '5');
+    assert.equal(tile('leads_waiting').dataset.state, 'error');
+    h.dom.window.close();
+});
+
 test('confirmed completion refreshes quick stats and cannot be retried after a failed widget refresh', async () => {
     const h = loadDashboardHarness();
     h.dom.window.document.getElementById('dashboardGrid').innerHTML = '<div id="widget-my_focus"></div><div id="widget-quick_stats"></div>';

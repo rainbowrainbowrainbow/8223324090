@@ -100,6 +100,20 @@
         }).format(date).replace(' ', 'T');
     }
 
+    const PARK_TIME_ZONE = 'Europe/Kyiv';
+
+    // The park works by Kyiv time, whatever zone the device is set to: a form value is a Kyiv
+    // wall-clock time. The second pass settles the offset around the summer/winter switch.
+    function kyivDateTimeToIso(value) {
+        const wallClock = Date.parse(`${value}Z`);
+        let instant = wallClock;
+        for (let pass = 0; pass < 2; pass += 1) {
+            const shown = Date.parse(`${localDateTime(instant, PARK_TIME_ZONE)}Z`);
+            instant = wallClock - (shown - Math.floor(instant / 60000) * 60000);
+        }
+        return new Date(instant).toISOString();
+    }
+
     // Same rule as creation (KT-08): only a manual task without a deadline or exact time can span days.
     function taskPeriodEditable(task = {}) {
         const shared = global.TaskUiShared;
@@ -164,7 +178,7 @@
                 category: task.category || 'admin', subcategory: task.subcategory || '',
                 task_mode: shared.taskMode(task), task_kind: shared.taskKind(task), visibility: shared.taskVisibility(task),
                 activeUntil: shared.taskActiveUntil(task),
-                workflow_state: shared.taskWorkflow(task), deadline: datetime(task.deadline), remind_at: datetime(task.remindAt ?? task.remind_at),
+                workflow_state: shared.taskWorkflow(task), deadline: datetime(task.deadline, PARK_TIME_ZONE), remind_at: datetime(task.remindAt ?? task.remind_at, PARK_TIME_ZONE),
                 pack_status: task.packStatus ?? task.pack_status ?? '', owner_role: task.ownerRole ?? task.owner_role ?? '',
                 sla_minutes: task.slaMinutes ?? task.sla_minutes ?? ''
             };
@@ -187,16 +201,16 @@
                 ${select('visibility', 'Видимість', Object.entries(visibilityLabels))}
                 <p id="my-day-advanced-final-visibility" role="status"></p>
                 ${select('workflow_state', 'Стан процесу', Object.entries(shared.WORKFLOW_LABELS).filter(([key]) => key !== 'done'))}
-                ${task.drawer.actions.reschedule && !termsInEditor ? input('deadline', 'Дедлайн (місцевий час)', 'type="datetime-local"') : ''}
+                ${task.drawer.actions.reschedule && !termsInEditor ? input('deadline', 'Дедлайн (Київ)', 'type="datetime-local"') : ''}
                 ${canEditPeriod && !termsInEditor ? input('activeUntil', 'Останній день періоду включно', `type="date" min="${periodStart}"`) : ''}
-                ${input('remind_at', 'Нагадування (місцевий час)', 'type="datetime-local"')}
+                ${input('remind_at', 'Нагадування (Київ)', 'type="datetime-local"')}
                 ${select('pack_status', 'Стан пакета', [['', 'Без стану'], ...Object.entries(shared.PACK_STATUS_LABELS)])}
                 ${input('owner_role', 'Роль відповідального')}
                 ${input('sla_minutes', 'SLA, хв', 'type="number" min="1" step="1"')}
                 ${buttons}</form>`;
             const form = bindForm(fields => {
                 const patch = Object.fromEntries(Object.entries(fields).filter(([key, next]) => String(value[key]) !== next)
-                    .map(([key, next]) => [key, next && ['deadline', 'remind_at'].includes(key) ? new Date(next).toISOString() : next.trim() || null]));
+                    .map(([key, next]) => [key, next && ['deadline', 'remind_at'].includes(key) ? kyivDateTimeToIso(next) : next.trim() || null]));
                 if (Object.keys(patch).length) return api.advanced(patch, task.version);
             });
             const summary = form.querySelector('#my-day-advanced-final-visibility');
@@ -479,13 +493,13 @@
                 snapshot.date = global.TaskUiShared.taskDateKey(current.date);
                 snapshot.activeUntil = global.TaskUiShared.taskActiveUntil(current) || '';
             }
-            if (terms === 'deadline') snapshot.deadline = localDateTime(current.deadline);
+            if (terms === 'deadline') snapshot.deadline = localDateTime(current.deadline, PARK_TIME_ZONE);
             return snapshot;
         };
-        // The form keeps local values; the API takes an ISO deadline and the whole period.
+        // The form keeps Kyiv values; the API takes an ISO deadline and the whole period.
         function editorRequest(patch, values) {
             const body = { ...patch };
-            if (Object.hasOwn(body, 'deadline')) body.deadline = body.deadline ? new Date(body.deadline).toISOString() : null;
+            if (Object.hasOwn(body, 'deadline')) body.deadline = body.deadline ? kyivDateTimeToIso(body.deadline) : null;
             if (Object.hasOwn(body, 'date') || Object.hasOwn(body, 'activeUntil')) {
                 body.date = values.date;
                 body.activeUntil = values.activeUntil || null;
@@ -919,7 +933,7 @@
                         <label for="my-day-edit-date">З<input id="my-day-edit-date" name="date" type="date" required value="${escape(editorValue.date)}"></label>
                         <label for="my-day-edit-until">По<input id="my-day-edit-until" name="activeUntil" type="date" min="${escape(editorValue.date)}" value="${escape(editorValue.activeUntil)}"></label>
                     </div><p class="park-dialog-hint">Залиште «По» порожнім, якщо задачу треба виконати за один день.</p>` : ''}
-                    ${terms === 'deadline' ? `<label for="my-day-edit-deadline">Дедлайн</label><input id="my-day-edit-deadline" name="deadline" type="datetime-local" value="${escape(editorValue.deadline)}">` : ''}
+                    ${terms === 'deadline' ? `<label for="my-day-edit-deadline">Дедлайн (Київ)</label><input id="my-day-edit-deadline" name="deadline" type="datetime-local" value="${escape(editorValue.deadline)}">` : ''}
                     ${terms === 'slot' ? '<p class="park-dialog-hint">У задачі точний час. Змінити його можна в «Ще → Запланувати точний час».</p>' : ''}
                 </fieldset>` : ''}
                 ${extra.advanced ? `<button type="button" class="park-dialog-link" data-open-detail-action="advanced">${icon('advanced')}Категорія, режим і видимість</button>` : ''}
@@ -1275,6 +1289,6 @@
         menu.querySelector('summary')?.focus();
     }, true);
 
-    global.ProfileMyDay = Object.freeze({ preservePosition, renderCard, taskRole, roleLabel, openTaskDialog, transitionCompletion,
+    global.ProfileMyDay = Object.freeze({ preservePosition, renderCard, taskRole, roleLabel, openTaskDialog, transitionCompletion, kyivDateTimeToIso,
         clearSessionDrafts, sessionDraftKey, readSessionDraft, writeSessionDraft });
 }(window));

@@ -234,14 +234,16 @@
             .map(([label, value]) => `<li><span class="dw-chip" data-tone="warning">${escapeHtml(label)} <strong>${value}</strong></span></li>`)
             .join('');
         if (!alerts.length) {
-            container.innerHTML = ui.empty('Усе в порядку: термінових сигналів немає.');
+            container.innerHTML = ui.empty(data.meta?.partial
+                ? 'У доступних джерелах термінових сигналів немає.'
+                : 'Усе в порядку: термінових сигналів немає.');
             return;
         }
         const rows = alerts.slice(0, ALERT_ROW_LIMIT).map(item => signalRow(item, '/dashboard'));
-        const more = Math.max(0, alerts.length - rows.length);
+        const more = Math.max(0, Number(data.total ?? alerts.length) - rows.length);
         container.innerHTML = (chips ? `<ul class="dw-chips" aria-label="Лічильники уваги">${chips}</ul>` : '')
             + ui.list(rows, { label: 'Сповіщення' })
-            + (more ? ui.footer({ note: `Ще ${more} у центрі сповіщень` }) : '');
+            + (more ? ui.footer({ note: `Ще ${more} — усього ${rows.length + more}` }) : '');
     }
 
     const EXCEPTION_LABELS = Object.freeze({

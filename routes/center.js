@@ -13,6 +13,7 @@
  *   PUT  /api/center/prices/:code   — update price (admin only)
  *   GET  /api/center/workers        — all workers with live status
  *   GET  /api/center/tasks          — aggregated tasks across all workers
+ *   GET  /api/center/week-load      — booked share of room and animator hours, this week
  */
 const router = require('express').Router();
 const { pool } = require('../db');
@@ -21,7 +22,16 @@ const { canUseAction, requireAction, requirePageCapability, authenticateToken } 
 const { buildCustomerSearchQuery } = require('../services/customerSearchQuery');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const { businessBookingSql } = require('../services/financeQaReadScope');
-const { taskPeriodDeadlineSql, taskPeriodEndSql, taskPeriodStartSql, taskSafeDateSql } = require('../services/taskAutomationPolicy');
+const { PARK_CONTEXT, getParkWeekLoad } = require('../services/weekLoad');
+const { activeTaskSql, overdueTaskSql } = require('../services/dashboardSignals');
+const {
+    taskCompletedSql,
+    taskPeriodDeadlineSql,
+    taskPeriodEndSql,
+    taskPeriodStartSql,
+    taskSafeDateSql,
+    taskWorkloadDateSql
+} = require('../services/taskAutomationPolicy');
 const {
     resolveBusinessScope,
     requireBusinessScope,
@@ -317,12 +327,12 @@ router.get('/overview', async (req, res) => {
             pool.query('SELECT id, name, display_name, type, purpose, is_active, updated_at FROM worker_roles ORDER BY created_at').catch(err => { log.warn('Worker roles fetch failed', err.message); return { rows: [] }; }),
             // Tasks stats: open/overdue truth for the operational center.
             pool.query(`SELECT
-                COUNT(*) FILTER (WHERE status IN ('done', 'completed') AND COALESCE(completed_at, updated_at, created_at)::date >= $1::date) AS done,
-                COUNT(*) FILTER (WHERE status NOT IN ('done', 'completed') AND archived_at IS NULL) AS open,
-                COUNT(*) FILTER (WHERE status NOT IN ('done', 'completed') AND archived_at IS NULL AND deadline IS NOT NULL AND deadline::date < $2::date) AS overdue,
-                COUNT(*) FILTER (WHERE status NOT IN ('done', 'completed') AND archived_at IS NULL AND ((NULLIF(date, '')::date = $2::date) OR (deadline IS NOT NULL AND deadline::date = $2::date))) AS due_today,
+                COUNT(*) FILTER (WHERE ${taskCompletedSql('t')} AND COALESCE(t.completed_at, t.updated_at, t.created_at)::date >= $1::date) AS done,
+                COUNT(*) FILTER (WHERE ${activeTaskSql('t')}) AS open,
+                COUNT(*) FILTER (WHERE ${overdueTaskSql('t', '$2::date')}) AS overdue,
+                COUNT(*) FILTER (WHERE ${activeTaskSql('t')} AND (${taskWorkloadDateSql('t', '$2::date')}) = $2::date) AS due_today,
                 COUNT(*) AS total
-                FROM tasks`, [monthStart, today])
+                FROM tasks t`, [monthStart, today])
         ]);
 
         const kpi = {
@@ -363,8 +373,8 @@ router.get('/overview', async (req, res) => {
                 month: { label: 'Поточний місяць', from: monthStart, to: today }
             },
             source: {
-                bookings: 'bookings: status != cancelled, linked_to IS NULL, confirmed revenue for KPI, visibility-scoped',
-                tasks: 'tasks: open excludes done/completed/archived, overdue uses deadline before today'
+                bookings: 'Бронювання без скасованих, вартість за підтвердженими',
+                tasks: 'Відкриті задачі всієї команди, без виконаних, скасованих і архівних'
             },
             kpi,
             workers,
@@ -821,37 +831,42 @@ router.get('/tasks', async (req, res) => {
 
         if (assignee) {
             params.push(assignee);
-            conditions.push(`assigned_to = $${params.length}`);
+            conditions.push(`t.assigned_to = $${params.length}`);
         }
         if (status && status !== 'all') {
             params.push(status);
-            conditions.push(`status = $${params.length}`);
+            conditions.push(`t.status = $${params.length}`);
         } else {
-            conditions.push(`status NOT IN ('done', 'completed')`);
-            conditions.push(`archived_at IS NULL`);
+            conditions.push(activeTaskSql('t'));
         }
 
         const where = conditions.length > 0 ? 'WHERE ' + conditions.join(' AND ') : '';
         params.push(today);
-        const todayParam = `$${params.length}`;
+        const overdueSql = overdueTaskSql('t', `$${params.length}::date`);
         const result = await pool.query(
-            `SELECT id, title, description, status, priority, category, assigned_to, date, deadline, created_at, updated_at,
-                (status NOT IN ('done', 'completed') AND deadline IS NOT NULL AND deadline::date < ${todayParam}::date) AS is_overdue
-             FROM tasks ${where}
+            `SELECT t.id, t.title, t.description, t.status, t.priority, t.category, t.assigned_to, t.date, t.deadline,
+                t.created_at, t.updated_at, t.business_context,
+                u.name AS owner_name,
+                COUNT(*) OVER()::int AS total_count,
+                ${overdueSql} AS is_overdue
+             FROM tasks t
+             LEFT JOIN users u ON u.id = t.owner_user_id
+             ${where}
              ORDER BY
-                CASE WHEN status NOT IN ('done', 'completed') AND deadline IS NOT NULL AND deadline::date < ${todayParam}::date THEN 0 ELSE 1 END,
-                CASE WHEN status = 'in_progress' THEN 0 WHEN status = 'todo' THEN 1 ELSE 2 END,
-                CASE WHEN priority = 'high' THEN 0 WHEN priority = 'normal' THEN 1 ELSE 2 END,
-                deadline ASC NULLS LAST,
-                created_at DESC
+                CASE WHEN ${overdueSql} THEN 0 ELSE 1 END,
+                CASE WHEN t.status = 'in_progress' THEN 0 WHEN t.status = 'todo' THEN 1 ELSE 2 END,
+                CASE WHEN t.priority IN ('critical', 'urgent') THEN 0 WHEN t.priority = 'high' THEN 1 WHEN t.priority = 'normal' THEN 2 ELSE 3 END,
+                t.deadline ASC NULLS LAST,
+                t.created_at DESC
              LIMIT 100`,
             params
         );
         res.json({
             success: true,
             period: { today },
-            source: status && status !== 'all' ? 'tasks filtered by requested status' : 'open tasks only; done/completed/archived hidden by default',
-            tasks: result.rows
+            source: status && status !== 'all' ? 'Задачі з обраним статусом' : 'Відкриті задачі всієї команди, без виконаних, скасованих і архівних',
+            total: result.rows[0]?.total_count || 0,
+            tasks: result.rows.map(({ total_count: _total, ...task }) => task)
         });
     } catch (err) {
         log.error('GET /center/tasks error', err);
@@ -970,8 +985,12 @@ router.get('/briefing', async (req, res) => {
             pool.query(`
                 SELECT id, title, status, priority, assigned_to, date, deadline
                 FROM tasks
-                WHERE (date >= $1 AND date <= $2) OR (deadline >= $1::date AND deadline <= $2::date) OR (status IN ('todo', 'in_progress'))
-                ORDER BY priority DESC, date
+                WHERE archived_at IS NULL
+                  AND (
+                    ${activeTaskSql('tasks')}
+                    OR (${taskCompletedSql('tasks')} AND ((date >= $1 AND date <= $2) OR (deadline::date >= $1::date AND deadline::date <= $2::date)))
+                  )
+                ORDER BY CASE priority WHEN 'critical' THEN 0 WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, date
             `, [from, to]),
             pool.query(`
                 SELECT code, name, valid_until
@@ -984,6 +1003,7 @@ router.get('/briefing', async (req, res) => {
                 FROM staff_schedule ss
                 JOIN staff s ON ss.staff_id = s.id
                 WHERE ss.date::date >= $1::date AND ss.date::date <= $2::date AND s.department = 'animators'
+                  AND ss.status IN ('working', 'remote')
                 ORDER BY ss.date, ss.shift_start
             `, [from, to]).catch(() => ({ rows: [] }))
         ]);
@@ -1003,8 +1023,9 @@ router.get('/briefing', async (req, res) => {
         }
 
         const tasks = tasksRes.rows;
-        const openTasks = tasks.filter(t => t.status !== 'done').length;
-        const highPriorityTasks = tasks.filter(t => t.priority === 'high' && t.status !== 'done');
+        const activeTasks = tasks.filter(t => !['done', 'completed', 'complete'].includes(String(t.status || '').toLowerCase()));
+        const openTasks = activeTasks.length;
+        const highPriorityTasks = activeTasks.filter(t => ['critical', 'urgent', 'high'].includes(t.priority));
 
         res.json({
             success: true,
@@ -1323,7 +1344,7 @@ router.get('/operations/today', async (req, res) => {
             deadline: row.deadline || null,
             activeUntil: row.active_until || null,
             isOverdue: Boolean(row.period_overdue)
-                || Boolean(row.deadline && new Date(row.deadline).getTime() < now.getTime())
+                || Boolean(row.deadline && new Date(row.deadline).getTime() < Date.now())
         }));
         const pendingReports = reportsRes.rows.map(row => ({
             id: row.id,
@@ -1472,6 +1493,26 @@ router.get('/reconciliation', requireCenterRevenue, async (req, res) => {
 });
 
 // ==========================================
+// ROOM AND ANIMATOR LOAD, CURRENT WEEK
+// ==========================================
+
+router.get('/week-load', async (req, res) => {
+    try {
+        const scope = resolveBusinessScope(req);
+        if (!requireBusinessScope(req, res, scope)) return;
+        // Opening hours, rooms and animator shifts are kept for the park only.
+        if (!scope.selectedContexts.includes(PARK_CONTEXT)) return res.json({ success: true, available: false, reason: 'business' });
+        // A partial view of bookings would show busy rooms as free.
+        if (getVisibleBookingScope(req.user, [], 'b').condition !== 'TRUE') return res.json({ success: true, available: false, reason: 'visibility' });
+        const load = await getParkWeekLoad(pool, formatDateISO(getWeekStart(getKyivNow())));
+        res.json({ success: true, available: true, businessContext: PARK_CONTEXT, ...load });
+    } catch (err) {
+        log.error('GET /center/week-load error', err);
+        res.status(500).json({ success: false, error: 'Internal server error' });
+    }
+});
+
+// ==========================================
 // SEASONAL HEATMAP (v19.9)
 // ==========================================
 
@@ -1522,14 +1563,15 @@ router.get('/program-performance', async (req, res) => {
         const result = await pool.query(`
             SELECT
                 b.program_id, b.program_name, b.category,
-                COUNT(*)::int AS total,
+                COUNT(*) FILTER (WHERE b.status != 'cancelled')::int AS total,
                 COUNT(*) FILTER (WHERE b.status = 'confirmed')::int AS confirmed,
                 COUNT(*) FILTER (WHERE b.status = 'preliminary')::int AS preliminary,
+                COUNT(*) FILTER (WHERE b.status = 'cancelled')::int AS cancelled,
                 COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.price ELSE 0 END), 0)::int AS revenue,
                 COALESCE(ROUND(AVG(CASE WHEN b.status = 'confirmed' THEN b.price END)), 0)::int AS avg_price,
-                COALESCE(ROUND(AVG(b.kids_count)), 0)::int AS avg_kids
+                COALESCE(ROUND(AVG(b.kids_count) FILTER (WHERE b.status != 'cancelled')), 0)::int AS avg_kids
             FROM bookings b
-            WHERE ${businessBookingSql('b')} AND b.date::date >= $1::date AND b.date::date <= $2::date AND b.linked_to IS NULL AND b.status != 'cancelled'
+            WHERE ${businessBookingSql('b')} AND b.date::date >= $1::date AND b.date::date <= $2::date AND b.linked_to IS NULL
             ${scoped.sql}
             GROUP BY b.program_id, b.program_name, b.category
             ORDER BY ${performanceOrder}

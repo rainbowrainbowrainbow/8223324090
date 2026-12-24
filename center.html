@@ -14,14 +14,14 @@
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
-    <link rel="stylesheet" href="css/base.css?v=0.86.38">
-    <link rel="stylesheet" href="css/layout.css?v=0.86.38">
-    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.38">
-    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.38">
-    <link rel="stylesheet" href="css/pages-center-operations.css?v=0.86.38">
-    <link rel="stylesheet" href="css/modals.css?v=0.86.38">
-    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.38">
-    <link rel="stylesheet" href="css/responsive.css?v=0.86.38">
+    <link rel="stylesheet" href="css/base.css?v=0.86.41">
+    <link rel="stylesheet" href="css/layout.css?v=0.86.41">
+    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.41">
+    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.41">
+    <link rel="stylesheet" href="css/pages-center-operations.css?v=0.86.41">
+    <link rel="stylesheet" href="css/modals.css?v=0.86.41">
+    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.41">
+    <link rel="stylesheet" href="css/responsive.css?v=0.86.41">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -31,7 +31,7 @@
         .center-page h1 { font-size: 22px; font-weight: 900; margin-bottom: 12px; }
 
         /* v20.3.0: Center tabs */
-        .center-page-links { display: flex; gap: 8px; flex-wrap: wrap; }
+        .center-page-links { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
         .center-tabs { display: flex; gap: 4px; margin-bottom: 16px; overflow-x: auto; }
         .center-tab-btn {
             padding: 8px 16px; border: none; background: rgba(0,0,0,0.05);
@@ -285,7 +285,7 @@
         .center-task-status.todo { background: var(--gray-400); }
         .center-task-status.in_progress { background: #1565C0; }
         .center-task-status.done { background: #2E7D32; }
-        .center-task-title { flex: 1; font-weight: 600; }
+        .center-task-title { flex: 1; min-width: 0; font-weight: 600; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
         .center-task-assignee {
             font-size: 11px; padding: 2px 8px; border-radius: 6px;
             background: var(--gray-100); color: var(--gray-500); font-weight: 700;
@@ -453,6 +453,7 @@
         .goal-values strong { color: var(--gray-800); font-weight: 800; }
         .goals-form { display: grid; grid-template-columns: repeat(2,1fr); gap: 8px; margin-top: 10px; }
         .goals-form input {
+            width: 100%; box-sizing: border-box;
             padding: 8px 10px; border: 1.5px solid var(--gray-200); border-radius: 8px;
             font-family: inherit; font-size: 13px; background: rgba(255,255,255,0.6);
         }
@@ -1279,7 +1280,7 @@
 
                 <nav class="center-page-links" aria-label="Фінанси та звіти">
                     <a class="btn-page-secondary hidden" data-former-tab="finance" href="/finance">Фінанси</a>
-                    <a class="btn-page-secondary hidden" data-former-tab="reports" href="/reports">Звіти</a>
+                    <a class="btn-page-secondary hidden" data-former-tab="reports" href="/reports">Фінзвіти команди</a>
                     <a class="btn-page-secondary hidden" data-former-tab="analytics" href="/finance?mode=insights">Аналітика</a>
                 </nav>
 
@@ -1357,6 +1358,20 @@
                     </div>
                 </div>
 
+                <!-- Money: comparison with the same days of the previous period -->
+                <div class="center-section" id="moneySection">
+                    <div class="center-section-title" onclick="toggleSection(this)">
+                        <span class="collapse-arrow">▼</span> Гроші
+                    </div>
+                    <div class="section-body">
+                        <div class="kpi-period-tabs" role="group" aria-label="Період для грошей">
+                            <button type="button" class="kpi-period-tab active" data-money-period="week" aria-pressed="true">Тиждень</button>
+                            <button type="button" class="kpi-period-tab" data-money-period="month" aria-pressed="false">Місяць</button>
+                        </div>
+                        <div id="moneyContent"><div class="center-loading">Завантаження...</div></div>
+                    </div>
+                </div>
+
                 <!-- v32.1: Upcoming Birthdays (director/deputy_director/creator only) -->
                 <div class="center-section" id="birthdaysSection" style="display:none">
                     <div class="center-section-title" onclick="toggleSection(this)">
@@ -1372,6 +1387,25 @@
 
                 <!-- v32.1: Subscription reminder banner -->
                 <div id="subscriptionBanner" style="display:none"></div>
+
+                <!-- Leads: from a new lead to a booking, last 30 days -->
+                <div class="center-section" id="leadPathSection">
+                    <div class="center-section-title" onclick="toggleSection(this)">
+                        <span class="collapse-arrow">▼</span> Від ліда до броні
+                    </div>
+                    <div class="section-body">
+                        <div id="leadPathContent"><div class="center-loading">Завантаження...</div></div>
+                    </div>
+                </div>
+
+                <div class="center-section" id="weekLoadSection">
+                    <div class="center-section-title" onclick="toggleSection(this)">
+                        <span class="collapse-arrow">▼</span> Завантаження кімнат і людей
+                    </div>
+                    <div class="section-body">
+                        <div id="weekLoadContent"><div class="center-loading">Завантаження...</div></div>
+                    </div>
+                </div>
 
                 <!-- Block: Hot Leads (v20.7.0) -->
                 <div class="center-section" id="hotLeadsSection">
@@ -1407,11 +1441,11 @@
                     <div class="section-body">
                         <div class="charts-grid">
                             <div class="chart-card">
-                                <div class="chart-card-title">Виручка за тиждень</div>
+                                <div class="chart-card-title">Підтверджена виручка, останні 7 днів</div>
                                 <canvas id="revenueChart"></canvas>
                             </div>
                             <div class="chart-card">
-                                <div class="chart-card-title">Бронювання за тиждень</div>
+                                <div class="chart-card-title">Бронювання, останні 7 днів</div>
                                 <canvas id="bookingsChart"></canvas>
                             </div>
                             <div class="chart-card">
@@ -1430,7 +1464,7 @@
                 <div class="center-section" id="goalsSection">
                     <div class="center-section-title" onclick="toggleSection(this)">
                         <span class="collapse-arrow">▼</span> Цілі
-                        <button type="button" class="btn-center-action" onclick="event.stopPropagation();showGoalsForm()">Налаштувати</button>
+                        <button type="button" class="btn-center-action hidden" id="goalsSetupBtn" onclick="event.stopPropagation();showGoalsForm()">Налаштувати</button>
                     </div>
                     <div class="section-body">
                         <div id="goalsContent"><div class="center-empty" style="text-align:center;padding:20px;color:var(--gray-400);font-size:13px">📊 Дані з'являться коли буде активність</div></div>
@@ -1447,10 +1481,10 @@
                     </div>
                 </div>
 
-                <!-- Block 3: Digital Workers -->
+                <!-- Block 3: Digital workers -->
                 <div class="center-section" id="workersSection">
                     <div class="center-section-title" onclick="toggleSection(this)">
-                        <span class="collapse-arrow">▼</span> Digital Workers
+                        <span class="collapse-arrow">▼</span> Цифрові помічники
                     </div>
                     <div class="section-body">
                         <div class="workers-grid" id="workersGrid">
@@ -1522,7 +1556,7 @@
                 <!-- Block: Cross-sell Insights (v19.9) -->
                 <div class="center-section" id="crossSellSection">
                     <div class="center-section-title" onclick="toggleSection(this)">
-                        <span class="collapse-arrow">▼</span> Cross-sell аналітика
+                        <span class="collapse-arrow">▼</span> Що замовляють разом
                     </div>
                     <div class="section-body">
                         <div id="crossSellContent"><div class="center-empty" style="text-align:center;padding:20px;color:var(--gray-400);font-size:13px">📊 Дані з'являться коли буде активність</div></div>
@@ -1645,16 +1679,16 @@
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
-    <script src="js/ui.js?v=0.86.38"></script>
-    <script src="js/config.js?v=0.86.38"></script>
-    <script src="js/notification.js?v=0.86.38"></script>
-    <script src="js/api.js?v=0.86.38"></script>
-    <script src="js/auth.js?v=0.86.38"></script>
-    <script src="js/push-client.js?v=0.86.38" defer></script>
-    <script src="js/components/sidebar.js?v=0.86.38"></script>
+    <script src="js/ui.js?v=0.86.41"></script>
+    <script src="js/config.js?v=0.86.41"></script>
+    <script src="js/notification.js?v=0.86.41"></script>
+    <script src="js/api.js?v=0.86.41"></script>
+    <script src="js/auth.js?v=0.86.41"></script>
+    <script src="js/push-client.js?v=0.86.41" defer></script>
+    <script src="js/components/sidebar.js?v=0.86.41"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
-    <script src="js/task-links.js?v=0.86.38"></script>
-    <script src="js/center-page.js?v=0.86.38"></script>
+    <script src="js/task-links.js?v=0.86.41"></script>
+    <script src="js/center-page.js?v=0.86.41"></script>
     <script>
     // v20.3.0: Center tabs
     (function() {
@@ -1756,8 +1790,18 @@
                 && typeof canAccess === 'function'
                 && canAccess('view_revenue') === true;
         };
+        const daysText = days => {
+            const tens = days % 100;
+            const units = days % 10;
+            if (tens > 10 && tens < 20) return days + ' днів';
+            if (units === 1) return days + ' день';
+            return days + (units >= 2 && units <= 4 ? ' дні' : ' днів');
+        };
         const banner = document.getElementById('subscriptionBanner');
-        if (banner && subscriptionCanViewRevenue()) {
+        let subscriptionRequested = false;
+        const loadSubscriptionBanner = () => {
+            if (subscriptionRequested || !banner || !subscriptionCanViewRevenue()) return;
+            subscriptionRequested = true;
             fetch('/api/subscription/status', {
                 headers: { 'Authorization': 'Bearer ' + token }
             })
@@ -1770,18 +1814,21 @@
                 if (dismissed) return;
                 let bg, icon;
                 if (days < 0) { bg = '#FEE2E2'; icon = '❌ Підписка прострочена!'; }
-                else if (days <= 3) { bg = '#FEE2E2'; icon = '🚨 ТЕРМІНОВО: Оплата підписки через ' + days + ' дн.!'; }
-                else if (days <= 7) { bg = '#FFF7ED'; icon = '🔔 Через ' + days + ' днів оплата підписки'; }
-                else { bg = '#FFFBEB'; icon = '⚠️ Через ' + days + ' днів оплата підписки'; }
+                else if (days <= 3) { bg = '#FEE2E2'; icon = '🚨 ТЕРМІНОВО: Оплата підписки ' + (days === 0 ? 'сьогодні' : 'через ' + daysText(days)) + '!'; }
+                else if (days <= 7) { bg = '#FFF7ED'; icon = '🔔 Через ' + daysText(days) + ' оплата підписки'; }
+                else { bg = '#FFFBEB'; icon = '⚠️ Через ' + daysText(days) + ' оплата підписки'; }
                 banner.style.display = '';
                 banner.style.cssText = 'padding:12px 16px;border-radius:8px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;background:' + bg;
                 banner.innerHTML = '<span style="font-weight:600">' + icon + ': ' + (data.amount || 0) + ' грн</span>' +
                     '<button type="button" onclick="this.parentElement.style.display=\'none\';localStorage.setItem(\'subscription_dismissed_\'+new Date().toISOString().split(\'T\')[0],\'1\')" style="background:none;border:none;cursor:pointer;font-size:18px">✕</button>';
             })
-            .catch(() => {});
-        }
+            .catch(() => { subscriptionRequested = false; });
+        };
+        // Rights arrive after this script runs, so the banner waits for them.
+        window.addEventListener('permissions:lifecycle', loadSubscriptionBanner);
+        loadSubscriptionBanner();
     })();
     </script>
-    <script src="js/alerts.js?v=0.86.38"></script>
+    <script src="js/alerts.js?v=0.86.41"></script>
 </body>
 </html>

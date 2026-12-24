@@ -208,12 +208,31 @@ async function checkCrmMode(browser, baseUrl, size) {
     assert.equal(await page.evaluate(() => window.qaSameDocument), true, `${label}: no reload`);
     // The bell is in the CRM menu. On a phone the menu is a drawer, so only the counter is checked there.
     await page.waitForFunction(() => document.querySelector('#focusChipAlertsValue')?.textContent.trim() === '1', null, { polling: 50 });
-    if (size.width > 768) {
-        await page.locator('#focusChipAlerts').click();
+    const bells = ['#mobileBar .mobile-bar-icon:has(#alertBadge)'];
+    if (size.width > 768) bells.push('#focusChipAlerts');
+    for (const bell of bells) {
+        await page.locator(bell).click();
         await page.locator('#alertsPanel.open .ap-item-title', { hasText: 'Перевірка' }).waitFor();
         await page.locator('#alertsPanel .ap-close').click();
         await page.locator('#alertsPanel.open').waitFor({ state: 'detached' });
     }
+    assert.equal(await page.locator('#alertBadge').textContent(), '1', `${label}: the bell shows the count`);
+    assert.equal(await page.locator('#mobileBar strong').textContent(), USER.name, `${label}: whose account it is`);
+    const barBoxes = await page.$$eval('#mobileBar > *', (els) => els.map((el) => {
+        const box = el.getBoundingClientRect();
+        return { tag: el.tagName, left: box.left, right: box.right, width: box.width, height: box.height };
+    }));
+    assert.equal(barBoxes.filter((box) => box.tag === 'BUTTON').length, 4, `${label}: menu, search, bell, settings`);
+    barBoxes.forEach((box, i) => {
+        assert.ok(box.left >= 0 && box.right <= size.width + 0.5, `${label}: the second row fits ${JSON.stringify(barBoxes)}`);
+        assert.ok(i === 0 || box.left >= barBoxes[i - 1].right - 0.5, `${label}: the second row does not overlap`);
+        assert.ok(box.tag !== 'BUTTON' || (box.width >= 44 && box.height >= 44), `${label}: finger-sized buttons`);
+    });
+    await page.locator('#mobileBar').getByRole('button', { name: 'Пошук' }).click();
+    await page.locator('#searchInput').waitFor();
+    await shot(page, `shell-crm-mode-${size.name}-search`);
+    await page.keyboard.press('Escape');
+    await page.locator('#searchInput').waitFor({ state: 'hidden' });
     await page.waitForTimeout(500);
     await shot(page, `shell-crm-mode-${size.name}-myday`);
 
@@ -246,6 +265,7 @@ async function checkCrmMode(browser, baseUrl, size) {
     await crm.waitFor();
     await page.waitForTimeout(300);
     assert.deepEqual(await tabs(), [], `${label}: leaving is remembered too`);
+    assert.equal(await page.locator('#mobileBar, #alertBadge').count(), 0, `${label}: simplified mode has no second row`);
     await shot(page, `shell-crm-mode-${size.name}-off`);
     assert.deepEqual(state.errors, [], `${label}: no script errors`);
     await context.close();

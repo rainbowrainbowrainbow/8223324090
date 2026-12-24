@@ -61,7 +61,9 @@ test('constructor link is unique, graduation-only and requires ready allowed sin
 test('reopening cached catalogs rechecks constructor visibility without another catalog request', async () => {
     const h = setup('#catalogs');
     try {
-        h.w.eval("productCatalogs = [{id:'graduation',title:'Graduation'}]; catalogEntriesLoaded = true");
+        // Cached catalogs belong to an access context; loadCatalogEntries records it together with them.
+        h.w.getLegacyBusinessSurfaceContextKey = () => 'park';
+        h.w.eval("productCatalogs = [{id:'graduation',title:'Graduation'}]; productCatalogContext = 'park'; catalogEntriesLoaded = true");
         h.w.getPermissionLifecycle = () => ({ status: 'ready' });
         h.w.canAccessPage = () => true;
         h.w.renderCatalogEntries();
@@ -102,7 +104,7 @@ test('local overview exposes category links and navigation keeps query and histo
     try {
         h.w.renderProductIaTabs();
         h.w.bindProductRouteNavigation();
-        for (const hash of ['#animation', '#kitchen-cakes', '#kitchen-menu', '#catalogs']) {
+        for (const hash of ['#programs', '#kitchen-cakes', '#kitchen-menu', '#catalogs']) {
             assert.ok(h.w.document.querySelector(`[data-product-route="${hash}"]`));
         }
         await h.w.setProductTab('kitchen');

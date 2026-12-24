@@ -52,7 +52,7 @@ describe('Center', () => {
         assert.ok(res.data.success);
         assert.ok(Array.isArray(res.data.tasks));
         assert.ok(res.data.period);
-        assert.match(res.data.source, /open tasks|filtered/);
+        assert.match(res.data.source, /Відкриті задачі|Задачі з обраним статусом/);
     });
 
     it('GET /api/center/clients — client search', async () => {

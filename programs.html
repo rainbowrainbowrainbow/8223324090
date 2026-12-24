@@ -24,14 +24,14 @@
         try { if (window.self !== window.top) document.documentElement.classList.add('embed-mode'); } catch(e) { document.documentElement.classList.add('embed-mode'); }
     })();
     </script>
-    <link rel="stylesheet" href="css/base.css?v=0.86.38">
-    <link rel="stylesheet" href="css/layout.css?v=0.86.38">
-    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.38">
-    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.38">
-    <link rel="stylesheet" href="css/pages-products.css?v=0.86.38">
-    <link rel="stylesheet" href="css/modals.css?v=0.86.38">
-    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.38">
-    <link rel="stylesheet" href="css/responsive.css?v=0.86.38">
+    <link rel="stylesheet" href="css/base.css?v=0.86.41">
+    <link rel="stylesheet" href="css/layout.css?v=0.86.41">
+    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.41">
+    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.41">
+    <link rel="stylesheet" href="css/pages-products.css?v=0.86.41">
+    <link rel="stylesheet" href="css/modals.css?v=0.86.41">
+    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.41">
+    <link rel="stylesheet" href="css/responsive.css?v=0.86.41">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -84,13 +84,17 @@
         }
 
         .product-ia-tab {
-            min-height: 40px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 44px;
             padding: 0 16px;
             border: 1px solid transparent;
             border-radius: 12px;
             background: transparent;
             color: var(--gray-600, #64748b);
             font-weight: 800;
+            text-decoration: none;
             cursor: pointer;
         }
 
@@ -1370,8 +1374,6 @@
         @media (max-width: 720px) {
             .products-page-header,
             .products-header-actions,
-            .product-ia-tabs,
-            .kitchen-subtabs,
             .product-catalog-actions,
             .product-doc-actions {
                 align-items: stretch;
@@ -1383,8 +1385,6 @@
                 margin-left: 0;
             }
 
-            .product-ia-tab,
-            .kitchen-subtab,
             .product-catalog-actions a,
             .product-doc-actions a,
             .product-doc-actions button {
@@ -1494,7 +1494,7 @@
         <main id="main-content" class="page-container">
             <div class="page-header products-page-header">
                 <div class="products-header-copy">
-                    <h2 id="productsPageTitle">Products · Продукти Парку Закревського</h2>
+                    <h2 id="productsPageTitle">Продукти Парку Закревського</h2>
                     <p id="productsPageSubtitle" class="products-page-subtitle">Операційний продуктовий блок: послуги, кухня та каталоги парку.</p>
                 </div>
                 <div class="products-header-actions">
@@ -1503,7 +1503,20 @@
                 </div>
             </div>
 
-            <div id="productIaTabs" class="product-ia-tabs" aria-label="Products tabs"></div>
+            <div id="productIaTabs" class="product-ia-tabs" role="navigation" aria-label="Розділи продуктів"></div>
+
+                <div id="productToolbar" class="product-toolbar">
+                    <label class="product-search">
+                        <span class="sr-only">Пошук за назвою або кодом</span>
+                        <input type="search" id="productSearchInput" placeholder="Пошук за назвою або кодом" autocomplete="off">
+                    </label>
+                    <span id="productSearchCount" class="product-search-count" role="status" aria-live="polite"></span>
+                    <label class="product-inactive-toggle" hidden>
+                        <input type="checkbox" id="productInactiveToggle">
+                        <span>Показати неактивні</span>
+                    </label>
+                    <button type="button" id="productCategoriesBtn" class="btn-page-secondary" hidden>Категорії</button>
+                </div>
 
             <section id="programsPanel" class="product-tab-panel">
                 <!-- Category tabs -->
@@ -1542,7 +1555,7 @@
                             <option value="photo">Фото</option>
                             <option value="masterclass">Майстер-класи</option>
                             <option value="pinata">Піньяти</option>
-                            <option value="custom">Кастом</option>
+                            <option value="custom">Інше</option>
                             <option value="cake">Торти</option>
                             <option value="menu">Меню</option>
                         </select>
@@ -1688,7 +1701,7 @@
             </section>
 
             <section id="kitchenPanel" class="product-tab-panel hidden">
-                <div id="kitchenSubtabs" class="kitchen-subtabs" aria-label="Kitchen tabs"></div>
+                <div id="kitchenSubtabs" class="kitchen-subtabs" aria-label="Розділи кухні" hidden></div>
                 <div id="menuSectionFilter" class="menu-section-filter hidden" aria-label="Розділи меню"></div>
                 <div id="kitchenGrid" class="cards-grid"></div>
             </section>
@@ -1748,7 +1761,7 @@
         <div class="modal-content modal-medium product-doc-modal-card">
             <div class="product-doc-modal-head">
                 <div>
-                    <p class="product-doc-modal-eyebrow">Products · документ</p>
+                    <p class="product-doc-modal-eyebrow">Продукти · документ</p>
                     <h3 id="productDocModalTitle">Документ програми</h3>
                     <p id="productDocProductName" class="product-doc-product-name"></p>
                 </div>
@@ -1814,7 +1827,7 @@
         <div class="modal-content modal-medium product-doc-modal-card">
             <div class="product-doc-modal-head">
                 <div>
-                    <p class="product-doc-modal-eyebrow">Products · Menu AI</p>
+                    <p class="product-doc-modal-eyebrow">Продукти · меню</p>
                     <h3 id="productAiReviewTitle">AI-чернетка картки меню</h3>
                     <p id="productAiReviewProductName" class="product-doc-product-name"></p>
                 </div>
@@ -1841,30 +1854,49 @@
         </div>
     </div>
 
+    <div id="productCategoriesModal" class="modal hidden product-doc-modal product-categories-modal" role="dialog" aria-modal="true" aria-labelledby="productCategoriesTitle" aria-describedby="productCategoriesHint">
+        <div class="modal-content modal-medium product-doc-modal-card">
+            <div class="product-doc-modal-head">
+                <h3 id="productCategoriesTitle">Категорії програм</h3>
+                <button type="button" id="productCategoriesCloseBtn" class="product-doc-icon-close" aria-label="Закрити категорії">×</button>
+            </div>
+            <p id="productCategoriesHint" class="product-doc-mode-note">У вибір програм бронювання нова категорія ще не потрапляє: її продуктів там не буде видно. Вимкнена категорія зникає з фільтрів, а її продукти лишаються у «Всі».</p>
+            <form id="productCategoryAddForm" class="product-category-add">
+                <label for="productCategoryNewName">Нова категорія</label>
+                <div>
+                    <input type="text" id="productCategoryNewName" maxlength="60" autocomplete="off" placeholder="Наприклад, Дискотеки">
+                    <button type="submit" id="productCategoryAddBtn" class="btn-page-primary">Додати</button>
+                </div>
+            </form>
+            <p id="productCategoriesStatus" class="product-categories-status" role="status" aria-live="polite"></p>
+            <ul id="productCategoriesList" class="product-categories-list"></ul>
+        </div>
+    </div>
+
     <div id="programIconSettingsModal" class="modal hidden product-doc-modal" role="dialog" aria-modal="true" aria-labelledby="programIconSettingsTitle" aria-describedby="programIconSettingsStatus">
         <div class="modal-content modal-medium product-doc-modal-card">
             <div class="product-doc-modal-head">
                 <div>
-                    <p class="product-doc-modal-eyebrow">Products · AI-іконки</p>
+                    <p class="product-doc-modal-eyebrow">Продукти · AI-іконки</p>
                     <h3 id="programIconSettingsTitle">Налаштування AI-іконок програм</h3>
-                    <p id="programIconSettingsMeta" class="program-icon-settings-meta">cheap still-image path · без batch</p>
+                    <p id="programIconSettingsMeta" class="program-icon-settings-meta">Створюються вручну, по одній</p>
                 </div>
                 <button type="button" id="programIconSettingsCloseBtn" class="product-doc-icon-close" aria-label="Закрити налаштування AI-іконок">×</button>
             </div>
 
-            <p class="product-doc-mode-note">Це керує тільки prompt-guidance для маленьких іконок програм. Генерація запускається вручну на одній програмі, без масового backfill.</p>
+            <p class="product-doc-mode-note">Ці налаштування діють лише на маленькі іконки програм. Іконка створюється вручну, по одній програмі; кожне створення платне.</p>
             <div class="program-icon-settings-grid">
                 <div class="program-icon-provider-grid">
                     <label class="form-field" for="programIconImageProvider">
-                        <span>Image provider</span>
+                        <span>Сервіс зображень</span>
                         <select id="programIconImageProvider">
-                            <option value="auto">Auto: OpenRouter якщо ключ є</option>
+                            <option value="auto">Автоматично</option>
                             <option value="openrouter">OpenRouter</option>
-                            <option value="kie.ai">Kie.ai legacy</option>
+                            <option value="kie.ai">Kie.ai (старий)</option>
                         </select>
                     </label>
                     <label class="form-field" for="programIconImageModel">
-                        <span>Image model</span>
+                        <span>Модель для зображення</span>
                         <input id="programIconImageModel" list="programIconImageModelOptions" maxlength="160" placeholder="openai/gpt-5-image-mini">
                         <datalist id="programIconImageModelOptions">
                             <option value="openai/gpt-5-image-mini"></option>
@@ -1874,31 +1906,31 @@
                         </datalist>
                     </label>
                     <label class="form-field" for="programIconPromptModel">
-                        <span>Prompt model</span>
+                        <span>Модель для опису</span>
                         <input id="programIconPromptModel" maxlength="160" placeholder="openai/gpt-5.4-nano">
                     </label>
                 </div>
                 <label class="form-field" for="programIconSystemInstructions">
-                    <span>System instructions</span>
+                    <span>Загальні вказівки</span>
                     <textarea id="programIconSystemInstructions" maxlength="2400"></textarea>
                 </label>
                 <label class="form-field" for="programIconUserTemplate">
-                    <span>User template</span>
+                    <span>Шаблон запиту</span>
                     <textarea id="programIconUserTemplate" maxlength="2400"></textarea>
                 </label>
                 <label class="form-field" for="programIconStyleRules">
-                    <span>Style rules</span>
+                    <span>Правила стилю</span>
                     <textarea id="programIconStyleRules" maxlength="2400"></textarea>
                 </label>
                 <label class="form-field" for="programIconFallbackTemplate">
-                    <span>Fallback template</span>
+                    <span>Запасний шаблон</span>
                     <textarea id="programIconFallbackTemplate" maxlength="2400"></textarea>
                 </label>
             </div>
             <p id="programIconSettingsStatus" class="program-icon-settings-status" role="status" aria-live="polite"></p>
 
             <div class="product-doc-modal-actions">
-                <button type="button" id="programIconSettingsResetBtn" class="btn-page-secondary">Дефолти</button>
+                <button type="button" id="programIconSettingsResetBtn" class="btn-page-secondary">Початкові значення</button>
                 <div class="product-doc-modal-actions-main">
                     <button type="button" id="programIconSettingsCancelBtn" class="btn-page-secondary">Скасувати</button>
                     <button type="button" id="programIconSettingsSaveBtn" class="btn-page-primary">Зберегти</button>
@@ -1922,17 +1954,17 @@
         <span id="notificationText"></span>
     </div>
 
-    <script src="js/ui.js?v=0.86.38"></script>
-    <script src="js/config.js?v=0.86.38"></script>
-    <script src="js/notification.js?v=0.86.38"></script>
-    <script src="js/api.js?v=0.86.38"></script>
-    <script src="js/auth.js?v=0.86.38"></script>
-    <script src="js/push-client.js?v=0.86.38" defer></script>
-    <script src="js/components/sidebar.js?v=0.86.38"></script>
+    <script src="js/ui.js?v=0.86.41"></script>
+    <script src="js/config.js?v=0.86.41"></script>
+    <script src="js/notification.js?v=0.86.41"></script>
+    <script src="js/api.js?v=0.86.41"></script>
+    <script src="js/auth.js?v=0.86.41"></script>
+    <script src="js/push-client.js?v=0.86.41" defer></script>
+    <script src="js/components/sidebar.js?v=0.86.41"></script>
     <script>if (typeof Sidebar !== "undefined" && !document.documentElement.classList.contains('embed-mode')) Sidebar.init("#sidebarLinks");</script>
-    <script src="js/kitchen-menu-images.js?v=0.86.38"></script>
-    <script src="js/event-cards.js?v=0.86.38"></script>
-    <script src="js/programs-page.js?v=0.86.38"></script>
-    <script src="js/alerts.js?v=0.86.38"></script>
+    <script src="js/kitchen-menu-images.js?v=0.86.41"></script>
+    <script src="js/event-cards.js?v=0.86.41"></script>
+    <script src="js/programs-page.js?v=0.86.41"></script>
+    <script src="js/alerts.js?v=0.86.41"></script>
 </body>
 </html>

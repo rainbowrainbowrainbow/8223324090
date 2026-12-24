@@ -233,7 +233,7 @@ html.chat-app:not(.chat-with-menu) body .page-container {
 
 /* Ways into the full CRM that shared markup offers; the modules stay in the CRM app
    and in CRM mode (the «CRM» button). The bar itself has no room for more buttons in
-   either mode: in CRM mode these pages are in the ☰ menu. */
+   either mode: in CRM mode they are in the second row (js/mobile-navigation.js) and the ☰ menu. */
 html.chat-app:not(.chat-with-menu) #sidebarNav,
 html.chat-app #headerSettingsBtn,
 html.chat-app #globalHeaderSearchBtn,

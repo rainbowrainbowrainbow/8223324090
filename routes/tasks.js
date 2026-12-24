@@ -17,6 +17,12 @@ const {
     parseOptionalRevenueAmount
 } = require('../services/revenueAccessPolicy');
 const { buildTaskPaginationMetadata } = require('../services/taskPagination');
+const {
+    addTaskScopeFilter,
+    addTaskSourceFilter,
+    addTaskStatusFilter,
+    parseTaskStatusFilter
+} = require('../services/taskListFilters');
 const { taskKpiCanonicalOverdueSql } = require('../services/taskPerformancePolicy');
 const { buildAuthoredTeamTaskMatch, buildTaskPersonalQuery } = require('../services/taskPersonalScope');
 const { buildParkScheduleSupervisorMatch } = require('../services/parkScheduleTaskControl');
@@ -95,7 +101,10 @@ const { isParkScheduleTask, loadParkScheduleTaskProgress, assertParkScheduleTask
 const { completionEventKey, listControlCompletions, markControlCompletionsRead } = require('../services/taskControlCompletionInbox');
 const { TASK_SUBSTITUTION_SELECT } = require('../services/taskSubstitutionReadModel');
 const { buildTaskOverview } = require('../services/taskOverviewProjection');
-const { buildTaskTeamControlProjection } = require('../services/taskTeamControlProjection');
+const {
+    buildTaskTeamControlProjection,
+    compactTaskTeamControlProjection
+} = require('../services/taskTeamControlProjection');
 const { loadTaskOwnerCapacity, normalizeTaskPlanningRange } = require('../services/taskTeamCapacityReadModel');
 const { savedViewsPatchFromBody, taskSavedViewsFromPreferences } = require('../services/taskSavedViews');
 const {
@@ -160,6 +169,7 @@ const {
 const {
     buildTaskCabinetBucketPage,
     buildTaskCabinetProjection,
+    buildTaskCounters,
     ensureTaskPreferences,
     normalizeTaskCabinetBucket,
     normalizeTaskCabinetBucketLimit,
@@ -1346,17 +1356,8 @@ async function buildTaskAiDraftBundleCommit(req, res) {
 }
 
 function addTaskListTextFilters(conditions, params, { source, search, q }) {
+    addTaskSourceFilter(conditions, params, source, 't');
     let idx = params.length + 1;
-    const sourceFilter = String(source || '').trim().toLowerCase().slice(0, 80);
-    if (sourceFilter) {
-        conditions.push(`(
-            LOWER(COALESCE(t.source_module, '')) = $${idx}
-            OR LOWER(COALESCE(t.source_entity_type, '')) = $${idx}
-            OR LOWER(COALESCE(t.related_entity_type, '')) = $${idx}
-        )`);
-        params.push(sourceFilter);
-        idx += 1;
-    }
     const searchTerm = String(search || q || '').trim().slice(0, 120);
     if (searchTerm) {
         const like = `%${searchTerm.replace(/[\\%_]/g, '\\$&')}%`;
@@ -1403,16 +1404,10 @@ router.get('/', async (req, res) => {
         let hasOnlyTerminalStatuses = false;
 
         if (status) {
-            const statuses = String(status).split(',').map(s => s.trim()).filter(s => FILTERABLE_STATUSES.includes(s));
-            hasOnlyTerminalStatuses = statuses.length > 0
-                && statuses.every(value => ['done', 'archived', 'cancelled'].includes(value));
-            if (statuses.length === 1) {
-                conditions.push(`t.status = $${idx++}`);
-                params.push(statuses[0]);
-            } else if (statuses.length > 1) {
-                conditions.push(`t.status = ANY($${idx++}::text[])`);
-                params.push(statuses);
-            }
+            const statusFilter = parseTaskStatusFilter(status, FILTERABLE_STATUSES);
+            hasOnlyTerminalStatuses = statusFilter.onlyTerminal;
+            addTaskStatusFilter(conditions, params, statusFilter, 't');
+            idx = params.length + 1;
         }
         if (priority) {
             const priorities = String(priority).split(',').map(value => value.trim()).filter(value => VALID_PRIORITIES.includes(value));
@@ -1428,13 +1423,20 @@ router.get('/', async (req, res) => {
             idx++;
             params.push(date);
         }
-        if (date_from && /^\d{4}-\d{2}-\d{2}$/.test(date_from)) {
-            conditions.push(`(t.date >= $${idx}::text OR (${taskPeriodEndSql('t')})::text >= $${idx}::text)`);
+        // The page asks for a range by the day it shows on the card; other callers keep the stored date.
+        const rangeByWorkloadDate = Boolean(view) && isTruthy(pagination ?? paginated);
+        if (date_from && isCalendarDateText(date_from)) {
+            const startsInRange = rangeByWorkloadDate
+                ? `(${taskWorkloadDateSql('t')}) >= $${idx}::date`
+                : `t.date >= $${idx}::text`;
+            conditions.push(`(${startsInRange} OR (${taskPeriodEndSql('t')})::text >= $${idx}::text)`);
             idx++;
             params.push(date_from);
         }
-        if (date_to && /^\d{4}-\d{2}-\d{2}$/.test(date_to)) {
-            conditions.push(`t.date <= $${idx++}`);
+        if (date_to && isCalendarDateText(date_to)) {
+            conditions.push(rangeByWorkloadDate
+                ? `(${taskWorkloadDateSql('t')}) <= $${idx++}::date`
+                : `t.date <= $${idx++}`);
             params.push(date_to);
         }
         if (assigned_to) {
@@ -1473,6 +1475,7 @@ router.get('/', async (req, res) => {
         }
         const classFilter = ['work', 'personal'].includes(task_class) ? task_class : category === 'personal' ? 'personal' : null;
         if (classFilter) conditions.push(classFilter === 'personal' ? taskIsPersonalSql() : `NOT ${taskIsPersonalSql()}`);
+        addTaskScopeFilter(conditions, req.query.scope, 't');
         if (category && category !== 'personal' && VALID_CATEGORIES.includes(category)) {
             conditions.push(`t.category = $${idx++}`);
             params.push(category);
@@ -1618,6 +1621,9 @@ router.get('/', async (req, res) => {
             AND NULLIF(BTRIM(t.owner), '') IS NULL`);
         if (isTruthy(overdue_work)) conditions.push(activeTaskSql, notDeferredSql, `${workloadDateSql} < ${todaySql}`);
 
+        const viewerTasksRequested = Boolean(owner_user_id) && Number(owner_user_id) === normalizeUserId(req.user);
+        const newestCompletedFirst = taskView === 'done_today' || (taskView === 'team' && hasOnlyTerminalStatuses);
+
         // Apply the active view before LIMIT/OFFSET so populated views cannot be
         // hidden behind unrelated rows in the first legacy page.
         switch (taskView) {
@@ -1638,9 +1644,11 @@ router.get('/', async (req, res) => {
                 conditions.push(activeTaskSql, `(COALESCE(t.workflow_state, 'todo') = 'waiting' OR COALESCE(t.task_kind, 'action') = 'waiting')`);
                 break;
             case 'team':
-                conditions.push(activeTaskSql);
-                // An explicit personal filter uses the standard task visibility scope applied above.
-                if (classFilter !== 'personal') {
+                // An explicit «done» filter lists finished tasks instead of an always-empty page.
+                if (!hasOnlyTerminalStatuses) conditions.push(activeTaskSql);
+                // An explicit personal filter and the viewer's own tasks use the standard
+                // task visibility scope applied above.
+                if (classFilter !== 'personal' && !viewerTasksRequested) {
                     conditions.push(`COALESCE(t.visibility, 'team') = 'team'`, `COALESCE(t.task_mode, 'work') = 'work'`);
                 }
                 break;
@@ -1693,7 +1701,7 @@ router.get('/', async (req, res) => {
         const viewerUserIdParam = idx++;
         params.push(normalizeUserId(req.user) || 0);
         const orderViewParam = idx++;
-        params.push(view || '');
+        params.push(newestCompletedFirst);
         params.push(limit, offset);
 
         // Compute child summaries once for active lists; terminal/explicit
@@ -1742,7 +1750,7 @@ router.get('/', async (req, res) => {
              LEFT JOIN task_list_dependency_counts dep ON dep.task_id = t.id
              ${where}
              ORDER BY
-                 CASE WHEN $${orderViewParam} = 'done_today' THEN COALESCE(t.completed_at, t.updated_at, t.created_at) END DESC NULLS LAST,
+                 CASE WHEN $${orderViewParam}::boolean THEN COALESCE(t.completed_at, t.updated_at, t.created_at) END DESC NULLS LAST,
                  ${taskPriorityOrderSql('t')},
                  ${canonicalTaskOrderSql('t')},
                  CASE t.status WHEN 'in_progress' THEN 0 WHEN 'todo' THEN 1 WHEN 'done' THEN 2 END,
@@ -1838,8 +1846,7 @@ router.get('/team-control', async (req, res) => {
         const owner = String(req.query.ownerUserId || req.query.owner_user_id || '');
         const ownerUserId = /^\d+$/.test(owner) && Number(owner) > 0 && Number(owner) <= 2147483647 ? Number(owner) : null;
         const { category, priority, source, search, q, automatic, unassigned, overdue_work } = req.query;
-        const statuses = String(req.query.status || '').split(',').map(value => value.trim())
-            .filter(value => FILTERABLE_STATUSES.includes(value) && value !== 'overdue');
+        const statusFilter = parseTaskStatusFilter(req.query.status, FILTERABLE_STATUSES.filter(value => value !== 'overdue'));
         const mode = req.query.mode === 'planning' ? 'planning' : 'team';
         const department = String(req.query.department || '').trim();
         if (department && !capacityAvailable) {
@@ -1859,12 +1866,11 @@ router.get('/team-control', async (req, res) => {
         }
         if (ownerUserId) {
             params.push(ownerUserId);
+            // Main owner only: the drill-down must open exactly the tasks counted on the person's card.
             conditions.push(`t.owner_user_id = $${params.length}`);
         }
-        if (statuses.length) {
-            params.push(statuses);
-            conditions.push(`COALESCE(t.status, 'todo') = ANY($${params.length}::text[])`);
-        }
+        addTaskStatusFilter(conditions, params, statusFilter, 't');
+        addTaskScopeFilter(conditions, req.query.scope, 't');
         if (category !== 'personal' && VALID_CATEGORIES.includes(category)) {
             params.push(category);
             conditions.push(`t.category = $${params.length}`);
@@ -1897,7 +1903,8 @@ router.get('/team-control', async (req, res) => {
         const departmentField = capacityAvailable ? ', owner_staff.department AS owner_department' : '';
         const where = `WHERE ${conditions.join(' AND ')}`;
         const result = await pool.query(
-            `SELECT t.*, u.name AS owner_name, u.username AS owner_username
+            `SELECT t.*, u.name AS owner_name, u.username AS owner_username,
+                    (${taskWorkloadDateSql('t')})::text AS workload_date
                     ${departmentField},
                     COALESCE(dep.total, 0)::int AS dependency_count,
                     COALESCE(dep.open, 0)::int AS open_dependency_count,
@@ -1931,13 +1938,13 @@ router.get('/team-control', async (req, res) => {
         });
         res.json({
             success: true,
-            ...projection,
+            ...compactTaskTeamControlProjection(projection),
             meta: {
                 ...projection.meta,
                 paginationIndependent: true,
                 businessScope: taskBusinessScopeMeta(businessScope),
                 mode,
-                filters: { ownerUserId, department: department || null, status: statuses.join(',') || null }
+                filters: { ownerUserId, department: department || null, status: [...statusFilter.stored, ...statusFilter.workflow].join(',') || null }
             }
         });
     } catch (err) {
@@ -2433,6 +2440,18 @@ router.get('/my-cabinet/completions', async (req, res) => {
 });
 
 // GET /api/tasks/my-cabinet — personal task projection for Profile/My Cabinet
+router.get('/my-counters', async (req, res) => {
+    try {
+        const businessScope = requireTaskReadScope(req, res);
+        if (!businessScope) return;
+        const counters = await buildTaskCounters({ pool, user: req.user, businessScope });
+        res.json({ success: true, counters });
+    } catch (err) {
+        log.error('My counters error', err);
+        res.status(err.statusCode || 500).json({ success: false, error: 'Не вдалося порахувати задачі' });
+    }
+});
+
 router.get('/my-cabinet', async (req, res) => {
     try {
         const businessScope = requireTaskReadScope(req, res);

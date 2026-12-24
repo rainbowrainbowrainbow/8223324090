@@ -53,6 +53,7 @@ const {
     normalizeLeadBulkIds,
     normalizeIsoDate
 } = require('../services/leadBoardFilters');
+const { loadLeadPathStats } = require('../services/leadPathStats');
 const {
     DEFAULT_BUSINESS_CONTEXT,
     normalizeBusinessContext,
@@ -64,6 +65,7 @@ const {
     requireWritableBusinessScope
 } = require('../services/businessContext');
 const { normalizeCustomerSource, getCustomerSourceLabel } = require('../services/customerSource');
+const { leadTextSearchSql } = require('../services/customerSearchQuery');
 const { normalizePhone, normalizedPhoneSql } = require('../services/phone');
 const {
     createMaysternyaBotBooking,
@@ -1066,38 +1068,7 @@ function buildLeadListFilters(query, businessScope) {
         )`);
     }
     if (search) {
-        const pattern = `%${search}%`;
-        params.push(pattern);
-        const searchRef = `$${params.length}`;
-        const linkedCustomerSearchSql = `
-            (
-                COALESCE(c.name, '') ILIKE ${searchRef}
-                OR COALESCE(c.phone, '') ILIKE ${searchRef}
-                OR COALESCE(c.instagram, '') ILIKE ${searchRef}
-                OR COALESCE(c.child_name, '') ILIKE ${searchRef}
-                OR COALESCE(c.social_identities::text, '') ILIKE ${searchRef}
-            )`;
-        conditions.push(`(
-            l.client_name ILIKE ${searchRef}
-            OR l.phone ILIKE ${searchRef}
-            OR l.instagram ILIKE ${searchRef}
-            OR EXISTS (
-                SELECT 1
-                FROM customers c
-                WHERE c.lead_id = l.id
-                  AND COALESCE(c.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = COALESCE(l.business_context, '${DEFAULT_BUSINESS_CONTEXT}')
-                  AND ${linkedCustomerSearchSql}
-            )
-            OR EXISTS (
-                SELECT 1
-                FROM lead_customer_links lcl
-                JOIN customers c ON c.id = lcl.customer_id
-                WHERE lcl.lead_id = l.id
-                  AND COALESCE(lcl.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = COALESCE(l.business_context, '${DEFAULT_BUSINESS_CONTEXT}')
-                  AND COALESCE(c.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = COALESCE(l.business_context, '${DEFAULT_BUSINESS_CONTEXT}')
-                  AND ${linkedCustomerSearchSql}
-            )
-        )`);
+        conditions.push(leadTextSearchSql(search, params));
     }
     if (query.event_date) {
         params.push(query.event_date);
@@ -1112,7 +1083,7 @@ function buildLeadListFilters(query, businessScope) {
 
 function leadListOrderSql(order, sort) {
     return order === 'kanban'
-        ? `ORDER BY ${PIPELINE_STAGE_ORDER_SQL}, l.kanban_position ASC NULLS LAST, l.created_at DESC`
+        ? `ORDER BY ${PIPELINE_STAGE_ORDER_SQL}, l.kanban_position ASC NULLS FIRST, l.created_at DESC`
         : `ORDER BY ${leadListSortSql(sort)}`;
 }
 
@@ -2953,7 +2924,8 @@ router.get('/hot', shapeRevenueResponse, async (req, res) => {
         const scopeSql = leadScopeCondition(params, businessScope, 'l');
         const result = await pool.query(`
             SELECT l.*, u.name AS assigned_name, p.label AS program_name,
-                   EXTRACT(EPOCH FROM (NOW() - l.created_at)) / 3600 AS hours_waiting
+                   EXTRACT(EPOCH FROM (NOW() - l.created_at)) / 3600 AS hours_waiting,
+                   COUNT(*) OVER()::int AS total_count
             FROM leads l
             LEFT JOIN users u ON l.assigned_to = u.id
             LEFT JOIN products p ON l.program_id = p.id
@@ -2966,7 +2938,10 @@ router.get('/hot', shapeRevenueResponse, async (req, res) => {
             ORDER BY l.created_at ASC
             LIMIT 50
         `, params);
-        res.json({ success: true, leads: result.rows });
+        // The list is capped at 50, so the caller needs the real number too.
+        const total = result.rows[0]?.total_count || 0;
+        const leads = result.rows.map(({ total_count: _total, ...lead }) => lead);
+        res.json({ success: true, leads, total });
     } catch (err) {
         log.error('GET /leads/hot error', err);
         res.status(500).json({ success: false, error: 'Помилка' });
@@ -3017,6 +2992,21 @@ async function fetchLeadBoardSignals(businessScope, { excludeTest = false } = {}
         }
     };
 }
+
+// GET /api/leads/path-stats — from a new lead to a booking, last 30 days vs the 30 before (read-only counters)
+router.get('/path-stats', async (req, res) => {
+    try {
+        const businessScope = ensureBusinessScope(req, res);
+        if (!businessScope) return;
+        const params = [];
+        const scopeSql = leadScopeCondition(params, businessScope, 'l');
+        const stats = await loadLeadPathStats(pool, { scopeSql, params });
+        res.json({ success: true, businessScope, ...stats });
+    } catch (err) {
+        log.error('GET /leads/path-stats error', err);
+        res.status(500).json({ success: false, error: 'Помилка завантаження статистики лідів' });
+    }
+});
 
 // GET /api/leads/stats — funnel statistics (by status + type + pipeline)
 router.get('/stats', async (req, res) => {

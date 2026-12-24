@@ -11,7 +11,7 @@ const { createLogger } = require('../utils/logger');
 const { exportLimiter } = require('../middleware/rateLimit');
 const { authenticateToken, canUseAction, requireAction, requirePageCapability } = require('../middleware/auth');
 const { getCustomerCommunicationContext, getCustomerOmniSummaries } = require('../services/customerCommunicationHub');
-const { buildCustomerSearchQuery, customerPhoneSearchSql } = require('../services/customerSearchQuery');
+const { buildCustomerSearchQuery, customerTextSearchSql } = require('../services/customerSearchQuery');
 const { normalizePhone } = require('../services/phone');
 const { escapeCsvCell } = require('../services/csvCell');
 const validateCustomerChannels = require('../services/customerChannelValidation');
@@ -226,7 +226,11 @@ function normalizeCustomerChildrenPayload(body = {}) {
         if (childrenProvided) {
             if (!Array.isArray(body.children)) return { error: 'children must be an array' };
             children = body.children
-                .map((child, index) => normalizeChildInput(child, index, { requireName: true }))
+                .map((child, index) => {
+                    const row = normalizeChildInput(child, index, { requireName: true });
+                    // The row id lets an edit update the same record instead of recreating it.
+                    return row && { ...row, id: child.id };
+                })
                 .filter(Boolean);
         }
     } catch (err) {
@@ -236,6 +240,8 @@ function normalizeCustomerChildrenPayload(body = {}) {
         throw err;
     }
 
+    const childFieldsProvided = ['children', 'childName', 'child_name', 'childBirthday', 'child_birthday']
+        .some(field => Object.prototype.hasOwnProperty.call(body, field));
     const canonicalSnapshot = buildLegacyChildSnapshot(children);
     const legacySnapshot = buildLegacyChildSnapshot([], {
         childName: legacyChildName,
@@ -243,6 +249,7 @@ function normalizeCustomerChildrenPayload(body = {}) {
     });
     return {
         childrenProvided,
+        childFieldsProvided,
         children: childrenProvided
             ? children
             : buildCustomerChildrenProjection({
@@ -303,6 +310,7 @@ function normalizeCustomerPayload(body = {}, { businessContext = DEFAULT_BUSINES
         childName: childrenMeta.childNameSnapshot,
         childBirthday: childrenMeta.childBirthdaySnapshot,
         childrenProvided: childrenMeta.childrenProvided,
+        childFieldsProvided: childrenMeta.childFieldsProvided,
         children: childrenMeta.children,
         source: normalizeCustomerSource(body.source),
         notes: cleanText(body.notes),
@@ -316,6 +324,11 @@ function normalizeCustomerPayload(body = {}, { businessContext = DEFAULT_BUSINES
 }
 
 async function saveCustomerChildrenFromCustomerApi(customerId, input, businessContext, sourceAction, client) {
+    // A form without child fields (Maysternya) says nothing about children: keep them.
+    if (!input.childFieldsProvided) {
+        return listCustomerChildren(customerId, businessContext, { client });
+    }
+
     if (input.childrenProvided) {
         return replaceCustomerChildren(
             customerId,
@@ -553,12 +566,16 @@ async function updateCustomerPg(id, input, queryable = pool) {
         parseInt(id),
         input.businessContext || DEFAULT_BUSINESS_CONTEXT
     ];
+    // Without child fields in the request the stored child snapshot stays as it is.
+    const childSql = input.childFieldsProvided
+        ? 'child_name=$4, child_birthday=$5'
+        : 'child_name=COALESCE($4, child_name), child_birthday=COALESCE($5, child_birthday)';
 
     try {
         await ensureCustomerSocialIdentitiesColumn();
         return await queryable.query(
-            `UPDATE customers SET name=$1, phone=$2, instagram=$3, child_name=$4,
-             child_birthday=$5, source=$6, notes=$7, social_identities=$8::jsonb, updated_at=NOW()
+            `UPDATE customers SET name=$1, phone=$2, instagram=$3, ${childSql},
+             source=$6, notes=$7, social_identities=$8::jsonb, updated_at=NOW()
              WHERE id=$9 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $10
                AND archived_at IS NULL RETURNING *`,
             params
@@ -567,8 +584,8 @@ async function updateCustomerPg(id, input, queryable = pool) {
         if (!isCustomerSocialIdentitiesStorageError(err)) throw err;
         log.warn('customers.social_identities unavailable during update; retrying legacy customer update', { error: err.message });
         return queryable.query(
-            `UPDATE customers SET name=$1, phone=$2, instagram=$3, child_name=$4,
-             child_birthday=$5, source=$6, notes=$7, updated_at=NOW()
+            `UPDATE customers SET name=$1, phone=$2, instagram=$3, ${childSql},
+             source=$6, notes=$7, updated_at=NOW()
              WHERE id=$8 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $9
                AND archived_at IS NULL RETURNING *`,
             [...params.slice(0, 7), parseInt(id), input.businessContext || DEFAULT_BUSINESS_CONTEXT]
@@ -884,16 +901,6 @@ function customerChildrenReviewCsv(items = []) {
     return [headers, ...rows].map(row => row.map(csvCell).join(',')).join('\n') + '\n';
 }
 
-function customerChildrenSearchSql(patternRef, alias = 'c') {
-    return `EXISTS (
-        SELECT 1
-        FROM customer_children cc_search
-        WHERE cc_search.customer_id = ${alias}.id
-          AND cc_search.business_context = COALESCE(${alias}.business_context, '${DEFAULT_BUSINESS_CONTEXT}')
-          AND regexp_replace(cc_search.name, '[[:space:]]+', ' ', 'g') ILIKE ${patternRef}
-    )`;
-}
-
 async function queryUpcomingBirthdayRows(businessContext, days) {
     // C-20: filter in SQL (bounded integer, inlined) instead of loading every birthday.
     const windowDays = Math.min(366, Math.max(0, Number.parseInt(days, 10) || 0));
@@ -1009,10 +1016,28 @@ router.get('/children-review', requireAction('customers.children.review'), requi
             return res.send(customerChildrenReviewCsv(items));
         }
 
+        let total = items.length;
+        if (result.rows.length === limit) {
+            const totalResult = await pool.query(
+                `SELECT COUNT(DISTINCT c.id)::int AS total
+                 FROM customer_children cc
+                 JOIN customers c
+                   ON c.id = cc.customer_id
+                  AND COALESCE(c.business_context, $1) = cc.business_context
+                  AND c.archived_at IS NULL
+                 WHERE cc.business_context = $1
+                   AND ${customerChildReviewActiveSql('cc')}
+                   AND ${customerChildReviewCandidateSql('cc')}`,
+                [businessContext]
+            );
+            total = totalResult.rows[0].total;
+        }
+
         res.json({
             success: true,
             businessContext,
             count: items.length,
+            total,
             sourceRows: result.rows.length,
             items
         });
@@ -1101,29 +1126,7 @@ router.post('/children-review/:customerId/resolve', requireAction('customers.chi
         }
 
         const resolvedSourceIds = sourceResult.rows.map(row => Number(row.id));
-        const supersedePayload = {
-            status: 'superseded',
-            superseded: true,
-            superseded_at: reviewedAt,
-            superseded_by: reviewedBy,
-            reason: 'manual_review_replaced'
-        };
-        await client.query(
-            `UPDATE customer_children
-             SET source_payload = jsonb_set(
-                     source_payload,
-                     '{manual_review}',
-                     COALESCE(source_payload->'manual_review', '{}'::jsonb) || $3::jsonb,
-                     true
-                 ),
-                 updated_at = NOW()
-             WHERE customer_id = $1
-               AND business_context = $2
-               AND source_kind = 'manual_review'
-               AND ${customerChildReviewActiveSql('customer_children')}`,
-            [customerId, businessContext, JSON.stringify(supersedePayload)]
-        );
-
+        // Only the rows shown in this review are replaced; children confirmed earlier stay.
         const sourceReviewPayload = {
             status: 'resolved',
             superseded: true,
@@ -2407,13 +2410,9 @@ router.get('/', async (req, res) => {
         conditions.push(archiveViewSql(archiveView, 'c'));
 
         if (search) {
-            params.push(`%${search}%`);
-            const socialIdentitySearch = await canSearchCustomerSocialIdentities()
-                ? ` OR c.social_identities::text ILIKE $${params.length}`
-                : '';
-            const patternRef = `$${params.length}`;
-            const phoneSearch = customerPhoneSearchSql(search, params, 'c');
-            conditions.push(`(regexp_replace(c.name, '[[:space:]]+', ' ', 'g') ILIKE ${patternRef} OR c.phone ILIKE ${patternRef} OR c.instagram ILIKE ${patternRef} OR regexp_replace(c.child_name, '[[:space:]]+', ' ', 'g') ILIKE ${patternRef} OR ${customerChildrenSearchSql(patternRef, 'c')}${socialIdentitySearch}${phoneSearch})`);
+            conditions.push(customerTextSearchSql(search, params, 'c', {
+                includeSocialIdentities: await canSearchCustomerSocialIdentities()
+            }));
         }
         if (source) {
             const normalizedSource = normalizeCustomerSource(source, { unknownAsNull: false });

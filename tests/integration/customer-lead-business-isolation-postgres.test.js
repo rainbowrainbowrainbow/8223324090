@@ -121,7 +121,7 @@ test('customer and lead domains enforce business membership and related-record o
                 last_outbound_at TIMESTAMP, reply_expected BOOLEAN DEFAULT false, awaiting_reply_since TIMESTAMP,
                 reply_expected_message_id INT, reply_owner TEXT, reply_owner_user_id INT, reply_sla_at TIMESTAMP);
             CREATE TABLE conversation_messages (id SERIAL PRIMARY KEY, conversation_id INT REFERENCES conversations(id),
-                content TEXT, delivery_status TEXT, created_at TIMESTAMP DEFAULT NOW());
+                content TEXT, delivery_status TEXT, direction TEXT DEFAULT 'inbound', meta JSONB, created_at TIMESTAMP DEFAULT NOW());
         `);
         for (const migration of ['357_organizations_business_memberships.sql', '262_leads_customer_links_and_value.sql', '367_lead_conversation_links.sql']) {
             await pool.query(fs.readFileSync(path.join(__dirname, '../../db/migrations', migration), 'utf8'));
@@ -448,6 +448,61 @@ test('customer and lead domains enforce business membership and related-record o
                 await pool.query('DELETE FROM lead_customer_links WHERE id = ANY($1::int[])', [links.rows.map(item => item.id)]);
                 await pool.query('DELETE FROM lead_event_preferences WHERE id=$1', [preference.rows[0].id]);
                 await pool.query("UPDATE leads SET pipeline_stage='new' WHERE id=101");
+            }
+        });
+
+        await t.test('lead path stats count answers, offers and bookings of one business as of each period end', async () => {
+            await pool.query('UPDATE leads SET archived_at=NOW() WHERE id=101');
+            await pool.query(`INSERT INTO bookings(id,business_context,date) VALUES ('BK-PATH','dar','2099-01-01')`);
+            // 901 called after 10 min, 902 answered in chat after 2 h (the bot replied first),
+            // 903 booked, 904 waits 3 days, 905 lost unanswered, 906 typed in as already contacted,
+            // 911 (previous period) booked only 10 days ago, 912 contacted after 50 min.
+            await pool.query(`INSERT INTO leads(id,business_context,client_name,pipeline_stage,lead_type,source,booking_id,booked_at,created_at) VALUES
+                (901,'dar','Path 1','contacted','quality',NULL,NULL,NULL,NOW()-INTERVAL '5 days'),
+                (902,'dar','Path 2','info_sent','quality',NULL,NULL,NULL,NOW()-INTERVAL '5 days'),
+                (903,'dar','Path 3','waiting','quality',NULL,'BK-PATH',NOW()-INTERVAL '4 days',NOW()-INTERVAL '4 days'),
+                (904,'dar','Path 4','new','quality',NULL,NULL,NULL,NOW()-INTERVAL '3 days'),
+                (905,'dar','Path 5','lost','quality',NULL,NULL,NULL,NOW()-INTERVAL '3 days'),
+                (906,'dar','Path 6','contacted','quality',NULL,NULL,NULL,NOW()-INTERVAL '1 day'),
+                (907,'dar','Path 7','new','quality',NULL,NULL,NULL,NOW()-INTERVAL '1 hour'),
+                (908,'dar','Path QA','new','quality','qa_run',NULL,NULL,NOW()-INTERVAL '2 days'),
+                (909,'dar','Path other type','new','collaboration',NULL,NULL,NULL,NOW()-INTERVAL '2 days'),
+                (911,'dar','Path 8','completed','quality',NULL,NULL,NOW()-INTERVAL '10 days',NOW()-INTERVAL '40 days'),
+                (912,'dar','Path 9','contacted','quality',NULL,NULL,NULL,NOW()-INTERVAL '40 days')`);
+            await pool.query(`INSERT INTO lead_interactions(lead_id,type,details,created_at) VALUES
+                (901,'note','{}',NOW()-INTERVAL '5 days'+INTERVAL '1 minute'),
+                (901,'call','{}',NOW()-INTERVAL '5 days'+INTERVAL '10 minutes'),
+                (905,'status_change','{"oldStage":"new","newStage":"lost"}',NOW()-INTERVAL '2 days'),
+                (906,'status_change','{"newStage":"contacted","source":"leads.post"}',(SELECT created_at FROM leads WHERE id=906)),
+                (912,'status_change','{"oldStage":"new","newStage":"contacted"}',NOW()-INTERVAL '40 days'+INTERVAL '50 minutes')`);
+            await pool.query(`INSERT INTO lead_conversation_links(business_context,lead_id,conversation_id,is_origin,is_primary,source)
+                VALUES ('dar',902,201,true,true,'manual')`);
+            await pool.query(`INSERT INTO conversation_messages(conversation_id,content,direction,delivery_status,meta,created_at) VALUES
+                (201,'path bot','outbound','accepted','{"botEvent":true}',NOW()-INTERVAL '5 days'+INTERVAL '1 minute'),
+                (201,'path failed','outbound','failed',NULL,NOW()-INTERVAL '5 days'+INTERVAL '5 minutes'),
+                (201,'path reply','outbound','delivered',NULL,NOW()-INTERVAL '5 days'+INTERVAL '2 hours')`);
+            try {
+                const response = await request('GET', '/api/leads/path-stats');
+                assert.equal(response.status, 200, JSON.stringify(response.body));
+                const { current, previous, waiting, businessScope } = response.body;
+                assert.equal(businessScope.activeContext, 'dar');
+                assert.deepEqual(current, {
+                    created: 7, answered: 4, offered: 2, booked: 1, rate: 14, timed: 2, medianMinutes: 65,
+                    buckets: { upTo15m: 1, upTo1h: 0, upTo4h: 1, upTo24h: 0, over24h: 0 }
+                });
+                assert.deepEqual(previous, {
+                    created: 2, answered: 1, offered: 0, booked: 0, rate: 0, timed: 1, medianMinutes: 50,
+                    buckets: { upTo15m: 0, upTo1h: 1, upTo4h: 0, upTo24h: 0, over24h: 0 }
+                }, 'a booking made after the previous period ended is not credited to it');
+                assert.deepEqual(waiting, { total: 2, overDay: 1 });
+                assert.equal((await request('GET', '/api/leads/path-stats', undefined, 'fixture_other')).status, 403);
+            } finally {
+                await pool.query("DELETE FROM conversation_messages WHERE conversation_id=201 AND content LIKE 'path %'");
+                await pool.query('DELETE FROM lead_conversation_links WHERE lead_id=902');
+                await pool.query('DELETE FROM lead_interactions WHERE lead_id BETWEEN 901 AND 912');
+                await pool.query('DELETE FROM leads WHERE id BETWEEN 901 AND 912');
+                await pool.query("DELETE FROM bookings WHERE id='BK-PATH'");
+                await pool.query('UPDATE leads SET archived_at=NULL WHERE id=101');
             }
         });
 

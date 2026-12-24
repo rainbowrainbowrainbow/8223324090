@@ -819,6 +819,21 @@ body.dark-mode .dashboard-btn.danger {
     background: var(--dash-hover);
 }
 
+button.dashboard-kpi {
+    width: 100%;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.dashboard-kpi[data-state] strong {
+    color: var(--dash-muted);
+}
+
+.dashboard-kpi[data-state="error"] {
+    border-color: var(--dash-danger);
+}
+
 .dashboard-kpi[data-tone="warning"] strong {
     color: var(--dash-warning);
 }

@@ -91,13 +91,15 @@
             const minutes = Math.max(1, Math.floor(diffMs / 60000));
             return `був ${minutes} хв тому`;
         }
-        const time = seen.toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
-        const today = now.toLocaleDateString('uk-UA');
-        const yesterday = new Date(now);
-        yesterday.setDate(now.getDate() - 1);
-        if (seen.toLocaleDateString('uk-UA') === today) return `сьогодні о ${time}`;
-        if (seen.toLocaleDateString('uk-UA') === yesterday.toLocaleDateString('uk-UA')) return `вчора о ${time}`;
-        return `${seen.toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit' })} о ${time}`;
+        // Kyiv days and hours, whatever the clock zone of this computer is.
+        const timeZone = 'Europe/Kyiv';
+        const kyivDay = date => date.toLocaleDateString('en-CA', { timeZone });
+        const time = seen.toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit', timeZone });
+        const yesterday = new Date(`${kyivDay(now)}T12:00:00Z`);
+        yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+        if (kyivDay(seen) === kyivDay(now)) return `сьогодні о ${time}`;
+        if (kyivDay(seen) === yesterday.toISOString().slice(0, 10)) return `вчора о ${time}`;
+        return `${seen.toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit', timeZone })} о ${time}`;
     }
 
     function renderTeamOnline(container, data, options = {}) {
@@ -166,7 +168,7 @@
             return;
         }
         const summary = `<div class="dw-summary">
-                <span>Зараз: <strong>${nowCount}</strong></span>
+                <span>За графіком зараз: <strong>${nowCount}</strong></span>
                 <span>Пізніше сьогодні: <strong>${laterCount}</strong></span>
                 ${absent.length ? `<span>Відсутні: <strong>${absent.length}</strong></span>` : ''}
             </div>`;

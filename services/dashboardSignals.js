@@ -380,11 +380,23 @@ async function buildAlertCenter(user, businessScope, options = {}) {
     const { listHrPersonalReminders } = require('./hrPersonalReminders');
     const { listControlCompletions } = require('./taskControlCompletionInbox');
     const { getOmniAccountAlertsAsync } = require('./omni-accounts');
+    // One broken source must not hide the others: each failure is recorded and the rest is still shown.
+    const signalMeta = sourceMeta(businessScope);
+    const guarded = async (name, load, fallback) => {
+        try {
+            const value = await load();
+            signalMeta.sourceStates[name] = 'ready';
+            return value;
+        } catch (error) {
+            log.warn(`Alert center source unavailable: ${name}`, { code: error.code });
+            signalMeta.sourceStates[name] = 'error';
+            signalMeta.warnings.push({ source: name, code: 'source_unavailable', message: 'Не вдалося отримати дані джерела' });
+            signalMeta.partial = true;
+            return fallback;
+        }
+    };
 
-    const hrReminders = await listHrPersonalReminders(pool, user, businessScope, today).catch(error => {
-        log.warn('Alert center HR reminders unavailable', { code: error.code });
-        return [];
-    });
+    const hrReminders = await guarded('hr_reminders', () => listHrPersonalReminders(pool, user, businessScope, today), []);
     const overdueParams = [today];
     const overdueVisibility = buildTaskVisibilityScope(user, overdueParams, 't');
     const overdueBusinessCondition = scopeSql(overdueParams, businessScope, 't');
@@ -404,8 +416,8 @@ async function buildAlertCenter(user, businessScope, options = {}) {
     const shiftBookingBusinessCondition = scopeSql(shiftParams, businessScope, 'b');
 
     const [urgentAlerts, overdue, unconfirmed, lowStock, coldLeads, shiftCheck, controlCompletions, bookingReview] = await Promise.all([
-        buildUrgentTaskAlerts(user, businessScope, 5),
-        pool.query(`SELECT t.id, t.title, t.deadline, t.priority, t.status, t.owner_user_id, t.business_context,
+        guarded('urgent_tasks', () => buildUrgentTaskAlerts(user, businessScope, 5), []),
+        source(signalMeta, 'overdue_tasks', `SELECT t.id, t.title, t.deadline, t.priority, t.status, t.owner_user_id, t.business_context,
                            t.assigned_to, t.owner, t.updated_at, t.created_at,
                            u.name AS owner_name, u.username AS owner_username,
                            ${taskKpiWorkloadDateSql('t')}::text AS effective_date,
@@ -417,23 +429,20 @@ async function buildAlertCenter(user, businessScope, options = {}) {
                       ${overdueBusinessCondition}
                     ORDER BY ${taskKpiWorkloadDateSql('t')} ASC NULLS LAST, t.id
                     LIMIT 5`, overdueParams),
-        pool.query(`SELECT b.id, b.label, b.time, b.date, COUNT(*) OVER()::int AS total_count
+        source(signalMeta, 'unconfirmed_bookings', `SELECT b.id, b.label, b.time, b.date, COUNT(*) OVER()::int AS total_count
                     FROM bookings b
                     WHERE ${bookingDateSql('b')} = $1 AND ${unconfirmedBookingSql('b')}
                       ${unconfirmedVisibility.sql} ${unconfirmedBusinessCondition}
                     ORDER BY b.time LIMIT 5`, unconfirmedParams),
-        pool.query(`SELECT ws.id, ws.name, ws.quantity, ws.min_quantity, ws.unit, COUNT(*) OVER()::int AS total_count
+        source(signalMeta, 'low_stock', `SELECT ws.id, ws.name, ws.quantity, ws.min_quantity, ws.unit, COUNT(*) OVER()::int AS total_count
                     FROM warehouse_stock ws
                     WHERE ws.quantity <= ws.min_quantity AND ws.is_active = true ${lowStockBusinessCondition}
                     ORDER BY ws.name LIMIT 3`, lowStockParams),
-        pool.query(`SELECT COUNT(*)::int AS c FROM leads l WHERE ${coldLeadSql('l')} ${coldLeadBusinessCondition}`, coldLeadParams),
-        pool.query(`SELECT (SELECT COUNT(*) FROM cash_register_shifts cs WHERE cs.finance_qa_run_id IS NULL AND cs.status='open' ${openShiftBusinessCondition}) AS open_shifts,
+        source(signalMeta, 'cold_leads', `SELECT COUNT(*)::int AS c FROM leads l WHERE ${coldLeadSql('l')} ${coldLeadBusinessCondition}`, coldLeadParams),
+        source(signalMeta, 'cash_shift', `SELECT (SELECT COUNT(*) FROM cash_register_shifts cs WHERE cs.finance_qa_run_id IS NULL AND cs.status='open' ${openShiftBusinessCondition}) AS open_shifts,
                            (SELECT COUNT(*) FROM bookings b WHERE ${businessBookingSql('b')} AND b.date=$1 AND b.status='confirmed' ${shiftVisibility.sql} ${shiftBookingBusinessCondition}) AS today_bk`, shiftParams),
-        listControlCompletions(pool, user, businessScope).catch(error => {
-            log.warn('Alert center control completions unavailable', { code: error.code });
-            return { alerts: [], unread: null, nextCursor: null };
-        }),
-        pool.query(`SELECT t.id, t.title, t.business_context, t.archive_reason
+        guarded('control_completions', () => listControlCompletions(pool, user, businessScope), { alerts: [], unread: null, nextCursor: null }),
+        source(signalMeta, 'booking_task_review', `SELECT t.id, t.title, t.business_context, t.archive_reason
                     FROM tasks t
                     WHERE t.source_module = 'booking_task_rules'
                       AND t.control_meta #>> '{bookingRule,reviewUserId}' = $1
@@ -441,10 +450,7 @@ async function buildAlertCenter(user, businessScope, options = {}) {
                         OR (t.archive_reason = ANY($2::text[]) AND t.archived_at >= NOW() - INTERVAL '7 days'
                             AND t.control_meta #>> '{bookingRule,review,outcome}' IS NULL))
                       ${reviewVisibility} ${reviewBusinessCondition}
-                    ORDER BY t.updated_at DESC NULLS LAST, t.id DESC LIMIT 15`, reviewParams).catch(error => {
-            log.warn('Alert center booking task review unavailable', { code: error.code });
-            return { rows: [] };
-        })
+                    ORDER BY t.updated_at DESC NULLS LAST, t.id DESC LIMIT 15`, reviewParams)
     ]);
 
     const alerts = [];
@@ -480,7 +486,7 @@ async function buildAlertCenter(user, businessScope, options = {}) {
             action: { label: '📋 Замовити', prompt: `Замовити ${s.name} (залишок: ${s.quantity}/${s.min_quantity} ${s.unit})`, assignRole: 'manager' }
         });
     });
-    const coldCount = Number(coldLeads.rows[0]?.c || 0);
+    const coldCount = coldLeads.unavailable ? null : Number(coldLeads.rows[0]?.c || 0);
     if (coldCount > 0) {
         const href = leadStageHref('new', businessScope);
         alerts.push({ id: 'cold_leads', type: 'cold_leads', level: 'warning', icon: '🥶',
@@ -496,11 +502,15 @@ async function buildAlertCenter(user, businessScope, options = {}) {
             action: { label: '💰 Відкрити касу', prompt: 'Каса не відкрита — відкрити.', assignRole: 'admin' }
         });
     }
-    alerts.push(...await getOmniAccountAlertsAsync());
+    alerts.push(...await guarded('omni_account_alerts', () => getOmniAccountAlertsAsync(), []));
+    // Lists are capped (5 tasks, 5 bookings, 3 stock rows); the total also counts what is not listed.
+    const hidden = [overdue, unconfirmed, lowStock]
+        .reduce((sum, result) => sum + Math.max(0, (totalCount(result) || 0) - result.rows.length), 0);
 
     return {
         alerts,
         count: alerts.length,
+        total: alerts.length + hidden,
         counts: {
             overdueTasks: totalCount(overdue),
             unconfirmedBookings: totalCount(unconfirmed),
@@ -509,7 +519,7 @@ async function buildAlertCenter(user, businessScope, options = {}) {
         },
         controlCompletions: { unread: controlCompletions.unread ?? null, nextCursor: controlCompletions.nextCursor ?? null },
         meta: {
-            businessScope: businessScopeMeta(businessScope),
+            ...signalMeta,
             date: today,
             timeZone: 'Europe/Kyiv',
             scopedSignals: ['urgent_tasks', 'overdue_tasks', 'unconfirmed_bookings', 'low_stock', 'cold_leads', 'cash_shift',

@@ -63,11 +63,18 @@ async function run() {
                         if (view === 'animators') await page.locator('.afisha-all-day-card').first().waitFor();
                         for (const period of ['day', 'week']) {
                             if (period === 'week') {
-                                if (!await page.locator('#timelineViewPanel').isVisible()) await page.locator('#timelineViewPanelToggle').click();
-                                await page.locator('#periodSelector [data-schedule-view-mode="week"]').click();
+                                // On a computer the animator board keeps Day/Week in the toolbar;
+                                // everywhere else the control lives inside the filters panel.
+                                const onBoard = view === 'animators' && width >= 1025;
+                                if (onBoard) {
+                                    await page.locator('.tboard-period').getByRole('button', { name: 'Тиждень', exact: true }).click();
+                                } else {
+                                    if (!await page.locator('#timelineViewPanel').isVisible()) await page.locator('#timelineViewPanelToggle').click();
+                                    await page.locator('#periodSelector [data-schedule-view-mode="week"]').click();
+                                }
                                 await page.locator('.mini-timeline-line').first().waitFor();
                                 if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
-                                await page.locator('#timelineViewPanelToggle').click();
+                                if (!onBoard) await page.locator('#timelineViewPanelToggle').click();
                             }
                             await page.evaluate(() => {
                                 document.getElementById('timelineScroll').scrollTo(0, 0);

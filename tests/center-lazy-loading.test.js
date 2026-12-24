@@ -14,9 +14,9 @@ assert.ok(lifecycleStart >= 0 && lifecycleEnd > lifecycleStart, 'Center section 
 
 const loaderNames = [
     'loadOverview', 'loadHotLeads', 'loadConversion', 'loadCharts', 'loadGoals', 'loadBriefing',
-    'loadWorkers', 'loadWorkload', 'loadTasks', 'loadProgramPerformance', 'loadHeatmap',
+    'loadWorkers', 'loadWeekLoad', 'loadWorkload', 'loadTasks', 'loadProgramPerformance', 'loadHeatmap',
     'loadCrossSell', 'loadLoyalty', 'loadDiscounts', 'loadProposals', 'loadPrices',
-    'loadCatalog', 'loadReconciliation', 'loadEventLog', 'loadReport'
+    'loadCatalog', 'loadReconciliation', 'loadEventLog', 'loadReport', 'loadMoney', 'loadLeadPath'
 ];
 
 function centerSectionMarkup(id, label) {

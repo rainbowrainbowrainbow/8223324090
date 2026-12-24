@@ -5,6 +5,8 @@ const { randomBytes } = require('node:crypto');
 const { Client } = require('pg');
 const { assertSafeTestDatabaseUrl } = require('../../scripts/test-db-safety');
 const policy = require('../../services/taskDuplicatePolicy');
+// Same disposable full-schema database, so the CI job that loads this file covers both.
+require('./task-my-counters-postgres.test');
 
 // Preserve the pre-optimization predicate as an independent SQL equivalence oracle.
 function previousCanonicalFilter(alias = 't') {

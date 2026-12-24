@@ -19413,21 +19413,42 @@ document.addEventListener('DOMContentLoaded', () => {
 // v30.3: BULK OPERATIONS
 // ==========================================
 
+const BULK_CONFIRM_LIST_LIMIT = 8;
+
 const BulkOps = {
     selected: new Set(),
+    selectedDateKey: null,
+
+    currentDateKey() {
+        return typeof formatDate === 'function' ? formatDate(AppState.selectedDate) : '';
+    },
 
     toggle(bookingId) {
+        if (this._busy) return;
+        this.syncWithTimelineDate({ refresh: false });
         if (this.selected.has(bookingId)) {
             this.selected.delete(bookingId);
         } else {
             this.selected.add(bookingId);
         }
+        this.selectedDateKey = this.selected.size > 0 ? this.currentDateKey() : null;
         this.updateUI();
     },
 
     clear() {
         this.selected.clear();
+        this.selectedDateKey = null;
         this.updateUI();
+    },
+
+    // The selection belongs to one day: bookings that left the screen must not stay selected.
+    syncWithTimelineDate({ refresh = true } = {}) {
+        if (this.selected.size === 0) return;
+        if (this.selectedDateKey !== this.currentDateKey() || AppState.multiDayMode) {
+            this.clear();
+        } else if (refresh) {
+            this.updateUI();
+        }
     },
 
     updateUI() {
@@ -19448,24 +19469,90 @@ const BulkOps = {
                 bar = document.createElement('div');
                 bar.id = 'bulkActionBar';
                 bar.className = 'bulk-action-bar';
+                bar.setAttribute('role', 'region');
+                bar.setAttribute('aria-label', 'Дії з обраними бронюваннями');
                 document.body.appendChild(bar);
             }
             const deleteButton = canDeleteTimelineBooking()
-                ? '<button onclick="BulkOps.bulkDelete()">🗑 Скасувати</button>'
+                ? '<button type="button" onclick="BulkOps.bulkDelete()">🗑 Скасувати броні</button>'
                 : '';
             const statusButtons = canEditTimelineBooking()
-                ? `<button onclick="BulkOps.bulkStatus('confirmed')">✅ Підтвердити</button>
-                <button onclick="BulkOps.bulkStatus('preliminary')">⏳ Попередні</button>`
+                ? `<button type="button" onclick="BulkOps.bulkStatus('confirmed')">✅ Підтвердити</button>
+                <button type="button" onclick="BulkOps.bulkStatus('preliminary')">⏳ Попередні</button>`
                 : '';
             bar.innerHTML = `
                 <span class="bulk-count">${this.selected.size} обрано</span>
                 ${deleteButton}
                 ${statusButtons}
-                <button class="bulk-cancel" onclick="BulkOps.clear()">✕ Скасувати</button>
+                <button type="button" class="bulk-cancel" onclick="BulkOps.clear()">✕ Зняти вибір</button>
             `;
         } else if (bar) {
             bar.remove();
         }
+    },
+
+    describeBooking(booking) {
+        const time = String(booking?.time || '').slice(0, 5);
+        const name = booking?.label || booking?.programName || booking?.programCode || 'Бронювання';
+        const room = booking?.room ? ` (${booking.room})` : '';
+        return `${time ? `${time} ` : ''}${name}${room}`;
+    },
+
+    describeSelection(bookings) {
+        const labels = bookings
+            .slice()
+            .sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')))
+            .map(booking => this.describeBooking(booking));
+        const shown = labels.slice(0, BULK_CONFIRM_LIST_LIMIT).map(label => `• ${label}`).join('\n');
+        const hidden = labels.length - BULK_CONFIRM_LIST_LIMIT;
+        return hidden > 0 ? `${shown}\n• і ще ${hidden}` : shown;
+    },
+
+    // Resolves selected ids to the bookings of the visible day; ids that are gone go to `missing`.
+    async resolveSelection() {
+        const dayBookings = await getBookingsForDate(AppState.selectedDate);
+        const byId = new Map((dayBookings || []).map(booking => [String(booking.id), booking]));
+        const found = [];
+        const missing = [];
+        this.selected.forEach(id => {
+            const booking = byId.get(String(id));
+            if (booking) found.push(booking);
+            else missing.push(id);
+        });
+        return { found, missing };
+    },
+
+    async loadSelectionForAction() {
+        this.syncWithTimelineDate({ refresh: false });
+        if (this.selected.size === 0) return null;
+        let selection;
+        try {
+            selection = await this.resolveSelection();
+        } catch (error) {
+            console.error('[BulkOps] Failed to load selected bookings:', error);
+            showNotification('Не вдалося перевірити обрані бронювання. Нічого не змінено, спробуйте ще раз.', 'error');
+            return null;
+        }
+        if (selection.found.length === 0) {
+            showNotification('Обраних бронювань уже немає в цьому дні. Нічого не змінено.', 'warning');
+            this.clear();
+            return null;
+        }
+        return selection;
+    },
+
+    async finishAction({ verb, done, total, failures, successType }) {
+        if (done > 0) {
+            this.clear();
+            AppState.cachedBookings = {};
+            await renderTimeline();
+        }
+        if (failures.length === 0) {
+            showNotification(`${verb}: ${done}`, successType);
+            return;
+        }
+        const more = failures.length > 1 ? ` Ще не вдалося: ${failures.length - 1}.` : '';
+        showNotification(`${verb}: ${done} з ${total}. ${failures[0]}${more}`, done > 0 ? 'warning' : 'error');
     },
 
     async bulkDelete() {
@@ -19474,38 +19561,43 @@ const BulkOps = {
             showNotification('Недостатньо прав для скасування бронювань', 'error');
             return;
         }
-        if (!await customConfirm(`Скасувати ${this.selected.size} бронювань?`)) return;
-        if (this._busy) return;
         this._busy = true;
         try {
-            const ids = Array.from(this.selected);
-            const failures = [];
-
-            for (const id of ids) {
-                try {
-                    const bookings = await getBookingsForDate(AppState.selectedDate);
-                    const b = bookings.find(x => x.id === id);
-                    const result = await apiDeleteBooking(id);
-                    if (!result || result.success === false) {
-                        failures.push(result?.error || `Не вдалося видалити ${id}`);
-                        continue;
-                    }
-                } catch (e) {
-                    failures.push(e?.message || `Не вдалося скасувати ${id}`);
-                }
-            }
-
-            const successCount = ids.length - failures.length;
-            if (successCount > 0) {
-                this.clear();
-                AppState.cachedBookings = {};
-                await renderTimeline();
-            }
-            if (failures.length > 0) {
-                showNotification(`Скасовано ${successCount}/${ids.length}. ${failures[0]}`, successCount > 0 ? 'warning' : 'error');
+            const selection = await this.loadSelectionForAction();
+            if (!selection) return;
+            const { found, missing } = selection;
+            const dateKey = this.selectedDateKey;
+            const confirmed = await customConfirm(
+                `${found.length === 1 ? 'Буде скасовано бронювання' : `Буде скасовано бронювань: ${found.length}`} на ${dateKey.split('-').reverse().join('.')}:\n${this.describeSelection(found)}`,
+                'Скасувати обрані бронювання?',
+                'Скасувати броні',
+                'Залишити'
+            );
+            if (!confirmed) return;
+            if (this.selectedDateKey !== dateKey || this.currentDateKey() !== dateKey) {
+                showNotification('День або вибір змінився до підтвердження. Нічого не скасовано.', 'warning');
                 return;
             }
-            showNotification(`Скасовано ${ids.length} бронювань`, 'warning');
+
+            const failures = missing.map(() => 'Одного з обраних бронювань уже немає в цьому дні.');
+            let done = 0;
+            for (const booking of found) {
+                let reason = '';
+                try {
+                    const result = await apiDeleteBooking(booking.id);
+                    if (result && result.success !== false) {
+                        done += 1;
+                        continue;
+                    }
+                    reason = result?.error || '';
+                } catch (error) {
+                    reason = error?.message || '';
+                }
+                failures.push(`Не вдалося скасувати «${this.describeBooking(booking)}»${reason ? `: ${reason}` : '.'}`);
+            }
+            await this.finishAction({
+                verb: 'Скасовано бронювань', done, total: found.length + missing.length, failures, successType: 'warning'
+            });
         } finally {
             this._busy = false;
         }
@@ -19517,36 +19609,43 @@ const BulkOps = {
             showNotification('Недостатньо прав для зміни статусу бронювань', 'error');
             return;
         }
+        const request = {
+            confirmed: id => apiConfirmBooking(id, { source: 'booking_panel' }),
+            preliminary: id => apiMarkBookingPreliminary(id, { source: 'booking_panel' })
+        }[status];
+        if (!request) return;
         this._busy = true;
         try {
-            const ids = Array.from(this.selected);
-            let failed = 0;
-            for (const id of ids) {
-                try {
-                    const bookings = await getBookingsForDate(AppState.selectedDate);
-                    const b = bookings.find(x => x.id === id);
-                    if (b && status === 'confirmed' && b.status === 'preliminary' && typeof apiConfirmBooking === 'function') {
-                        const result = await apiConfirmBooking(id, { source: 'booking_panel' });
-                        if (result?.success === false) failed += 1;
-                    } else if (b && status === 'preliminary' && b.status !== 'preliminary' && typeof apiMarkBookingPreliminary === 'function') {
-                        const result = await apiMarkBookingPreliminary(id, { source: 'booking_panel' });
-                        if (result?.success === false) failed += 1;
-                    } else if (b && status !== 'confirmed' && status !== 'preliminary') {
-                        failed += 1;
-                    }
-                } catch (e) {
-                    failed += 1;
+            const selection = await this.loadSelectionForAction();
+            if (!selection) return;
+            const { found, missing } = selection;
+            const failures = missing.map(() => 'Одного з обраних бронювань уже немає в цьому дні.');
+            let done = 0;
+            for (const booking of found) {
+                const needsChange = status === 'confirmed'
+                    ? booking.status === 'preliminary'
+                    : booking.status !== 'preliminary';
+                if (!needsChange) {
+                    done += 1;
+                    continue;
                 }
+                let reason = '';
+                try {
+                    const result = await request(booking.id);
+                    if (result && result.success !== false) {
+                        done += 1;
+                        continue;
+                    }
+                    reason = result?.error || '';
+                } catch (error) {
+                    reason = error?.message || '';
+                }
+                failures.push(`Не вдалося змінити «${this.describeBooking(booking)}»${reason ? `: ${reason}` : '.'}`);
             }
-
-            this.clear();
-            AppState.cachedBookings = {};
-            await renderTimeline();
-            if (failed > 0) {
-                showNotification(`Статус змінено не для всіх: ${ids.length - failed}/${ids.length}`, 'warning');
-            } else {
-                showNotification(`Статус змінено для ${ids.length} бронювань`, 'success');
-            }
+            await this.finishAction({
+                verb: status === 'confirmed' ? 'Підтверджено бронювань' : 'Позначено попередніми',
+                done, total: found.length + missing.length, failures, successType: 'success'
+            });
         } finally {
             this._busy = false;
         }

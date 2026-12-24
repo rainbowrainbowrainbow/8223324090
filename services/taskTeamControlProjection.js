@@ -11,7 +11,8 @@ function isActive(task = {}) {
 
 function workloadDate(task = {}) {
     return dateOnly(
-        task.scheduledStartAt || task.scheduled_start_at || task.snoozedUntil || task.snoozed_until
+        task.workloadDate || task.workload_date
+        || task.scheduledStartAt || task.scheduled_start_at || task.snoozedUntil || task.snoozed_until
         || task.date || task.deadline || task.remindAt || task.remind_at
     );
 }
@@ -193,6 +194,36 @@ function buildTaskTeamControlProjection(tasks = [], options = {}) {
     };
 }
 
+// The page reads full rows only from owners[].tasks. The same rows repeated in the
+// day cells, the unscheduled list and the unassigned list tripled the response.
+function compactTaskTeamControlProjection(projection) {
+    const brief = item => ({
+        task: {
+            id: item.task.id,
+            title: item.task.title,
+            drawer: { actions: { reschedule: item.task.drawer?.actions?.reschedule } }
+        },
+        facts: item.facts
+    });
+    const { unassigned, ...rest } = projection;
+    return {
+        ...rest,
+        owners: projection.owners.map(owner => ({
+            ...owner,
+            days: owner.days.map(day => ({
+                ...day,
+                scheduledTasks: day.scheduledTasks.map(brief)
+            }))
+        })),
+        unscheduled: projection.unscheduled.map(item => ({
+            ...brief(item),
+            ownerUserId: item.ownerUserId,
+            ownerLabel: item.ownerLabel
+        }))
+    };
+}
+
 module.exports = {
+    compactTaskTeamControlProjection,
     buildTaskTeamControlProjection,
 };

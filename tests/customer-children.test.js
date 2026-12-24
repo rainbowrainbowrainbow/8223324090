@@ -564,11 +564,6 @@ test('replaceCustomerChildren replaces customer truth and returns all saved chil
     const db = {
         async query(text, params = []) {
             calls.push({ text, params });
-            if (/DELETE FROM customer_children[\s\S]*WHERE customer_id = \$1[\s\S]*AND business_context = \$2\s*$/i.test(text)) {
-                assert.deepEqual(params, [12, 'event_genix']);
-                savedRows.length = 0;
-                return { rows: [], rowCount: 0 };
-            }
             if (/INSERT INTO customer_children/i.test(text)) {
                 savedRows.push({
                     id: savedRows.length + 1,
@@ -617,7 +612,8 @@ test('replaceCustomerChildren replaces customer truth and returns all saved chil
 
     assert.equal(result.length, 3);
     assert.deepEqual(result.map(child => child.name), ['Anna', 'Bohdan', 'Sofia']);
-    assert.ok(calls.some(call => /DELETE FROM customer_children[\s\S]*AND business_context = \$2\s*$/i.test(call.text)));
+    // Rows are removed by id only; a blanket delete would erase review history.
+    assert.ok(!calls.some(call => /DELETE FROM customer_children/i.test(call.text)));
     assert.equal(calls.filter(call => /INSERT INTO customer_children/i.test(call.text)).length, 3);
 });
 

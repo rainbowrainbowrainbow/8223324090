@@ -6,7 +6,6 @@
     (function(){try{var s=localStorage.getItem('pzp_dark_mode');var d=s!=='false';document.documentElement.setAttribute('data-theme',d?'dark':'light');document.documentElement.style.colorScheme=d?'dark':'light';}catch(e){}})();
     </script>
 
-    <script type="text/javascript">(function(d){var m=function(e){if(e&&!e.hasAttribute("data-clarity-mask"))e.setAttribute("data-clarity-mask","True")};m(d.documentElement);if(d.body)m(d.body);else d.addEventListener("DOMContentLoaded",function(){m(d.body)})})(document);(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","w841e2emn0");</script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Check-in — Event Genix</title>
     <link rel="manifest" href="/manifest.json">
@@ -124,6 +123,7 @@
             cursor: pointer;
             transition: transform 0.15s;
         }
+        .btn { min-height: 44px; }
         .btn:active { transform: scale(0.95); }
         .btn-primary { background: #A78BFA; color: #fff; }
         .btn-secondary { background: rgba(255,255,255,0.1); color: #F3F4F6; }
@@ -228,13 +228,14 @@
 
     <div class="controls">
         <button type="button" class="btn btn-primary" onclick="toggleMode()">
-            <span id="modeLabel">Режим: Check-in</span>
+            <span id="modeLabel">Режим: Прихід</span>
         </button>
         <button type="button" class="btn btn-register" onclick="showRegister()">📸 Зареєструвати обличчя</button>
     </div>
 
     <div id="registerPanel" class="register-panel">
         <h3>Реєстрація обличчя співробітника</h3>
+        <p>Лише за письмової згоди працівника. У кадрі має бути одна людина. Поки ця панель відкрита, відмітки не записуються.</p>
         <div id="registerStaffState" role="status" aria-live="polite"></div>
         <select id="staffSelect"><option value="">Оберіть співробітника...</option></select>
         <button type="button" class="btn btn-primary" onclick="registerFace()">📸 Зафіксувати обличчя</button>
@@ -247,27 +248,49 @@
     </div>
 
     <!-- face-api.js CDN -->
-    <script src="/js/config.js?v=0.86.40"></script>
-    <script src="/js/api.js?v=0.86.40"></script>
-    <script src="/js/auth.js?v=0.86.40"></script>
-    <script src="/js/push-client.js?v=0.86.40" defer></script>
-    <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+    <script src="/js/config.js?v=0.86.41"></script>
+    <script src="/js/api.js?v=0.86.41"></script>
+    <script src="/js/auth.js?v=0.86.41"></script>
+    <script src="/js/push-client.js?v=0.86.41" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js" integrity="sha384-gzn2n++arkvyhdNLmUf1s6F5NZ8iAbZ7FhIt+Zw7Jlf1n/vNTmZ3+cYr7S4ogyco" crossorigin="anonymous"></script>
     <script>
     (function() {
         let token = null;
         let mode = 'checkin'; // 'checkin' or 'checkout'
         let knownDescriptors = [];
         let isProcessing = false;
-        let lastRecognizedId = null;
-        let lastRecognizedTime = 0;
+        let candidate = { staffId: null, frames: 0 };
+        let recentMarks = new Map(); // "mode:staffId" -> time when the person may be marked again
+        let nearFaces = 0;
+        let registering = false;
+        let statusHeldUntil = 0;
         let initializationInFlight = false;
         let recognitionEnabled = false;
         let recognitionGeneration = 0;
         const MODEL_LOAD_TIMEOUT_MS = 30000;
+        // Measured on public LFW photos, one photo per decision: the former 0.6 without a margin accepted
+        // 75 of 384 strangers; 0.48 with a 0.08 margin accepted 0 to 4, depending on the enrolment photos.
+        // When unsure, the page must not record anything.
+        const MAX_DISTANCE = 0.48;
+        const MIN_MARGIN = 0.08;
+        const MIN_FACE_SHARE = 0.15; // face width / frame width; people passing behind are ignored
+        const FRAMES_TO_CONFIRM = 3;
+        const REPEAT_AFTER_SUCCESS_MS = 5 * 60 * 1000;
+        const REPEAT_AFTER_FAILURE_MS = 30 * 1000;
+        const ENROL_SHOTS = 3;
+        const MAX_SHOT_DISTANCE = 0.4;
 
         function headers() {
             if (typeof getAuthHeaders === 'function') return getAuthHeaders(true);
             return { 'Authorization': 'Bearer ' + (token || ''), 'Content-Type': 'application/json' };
+        }
+
+        // api.js renews the short login session; plain fetch stops working after it expires.
+        async function request(path, options) {
+            var send = typeof apiNetworkFetch === 'function' ? apiNetworkFetch : fetch;
+            var resp = await send(API_BASE + path, Object.assign({ headers: headers() }, options));
+            if (!resp) throw new Error('Сесія недоступна');
+            return resp;
         }
 
         // Clock
@@ -284,8 +307,9 @@
         // Mode toggle
         window.toggleMode = function() {
             mode = mode === 'checkin' ? 'checkout' : 'checkin';
+            candidate = { staffId: null, frames: 0 };
             document.getElementById('modeLabel').textContent =
-                mode === 'checkin' ? 'Режим: Check-in' : 'Режим: Check-out';
+                mode === 'checkin' ? 'Режим: Прихід' : 'Режим: Вихід';
         };
 
         function setRetryVisible(visible) {
@@ -299,6 +323,17 @@
             el.className = 'status ' + (cls || '');
             el.setAttribute('role', cls === 'error' ? 'alert' : 'status');
             setRetryVisible(Boolean(options && options.retry));
+        }
+
+        // The recognition loop runs several times a second: do not overwrite a message people still read.
+        function setLoopStatus(msg, cls) {
+            if (Date.now() < statusHeldUntil || document.getElementById('statusMsg').textContent === msg) return;
+            setStatus(msg, cls);
+        }
+
+        function holdStatus(msg, cls) {
+            statusHeldUntil = Date.now() + 5000;
+            setStatus(msg, cls);
         }
 
         function withTimeout(promise, timeoutMs, message) {
@@ -360,7 +395,14 @@
         }
 
         // Camera
+        function stopCamera() {
+            var video = document.getElementById('video');
+            if (video.srcObject) video.srcObject.getTracks().forEach(function(track) { track.stop(); });
+            video.srcObject = null;
+        }
+
         async function startCamera() {
+            stopCamera();
             if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
                 setStatus('Цей браузер не підтримує доступ до камери.', 'error', { retry: true });
                 return false;
@@ -394,7 +436,7 @@
 
         // Load known face descriptors from server
         async function loadDescriptors() {
-            var resp = await fetch(API_BASE + '/staff/face-descriptors', { headers: headers() });
+            var resp = await request('/staff/face-descriptors');
             var data = await readArrayResponse(resp, 'даних облич');
             if (!data.every(d => d && Number.isSafeInteger(Number(d.staffId)) && Number(d.staffId) > 0
                 && typeof d.name === 'string' && d.name.trim()
@@ -407,143 +449,152 @@
             });
         }
 
+        function distance(a, b) {
+            var sum = 0;
+            for (var i = 0; i < a.length; i++) sum += (a[i] - b[i]) * (a[i] - b[i]);
+            return Math.sqrt(sum);
+        }
+
+        // Returns a person only when they are close enough and clearly closer than anyone else.
+        function findPerson(descriptor) {
+            var ranked = knownDescriptors.map(function(person) {
+                return { person: person, distance: distance(descriptor, person.descriptor) };
+            }).sort(function(a, b) { return a.distance - b.distance; });
+            if (!ranked.length || !(ranked[0].distance <= MAX_DISTANCE)) return null;
+            if (ranked[1] && ranked[1].distance - ranked[0].distance < MIN_MARGIN) return null;
+            return ranked[0].person;
+        }
+
         // Recognition loop
         async function detectLoop(generation) {
             if (!recognitionEnabled || generation !== recognitionGeneration) return;
             var video = document.getElementById('video');
-            var canvas = document.getElementById('overlay');
-
-            if (video.readyState < 2) {
-                requestAnimationFrame(function() { detectLoop(generation); });
-                return;
-            }
-
-            canvas.width = video.videoWidth;
-            canvas.height = video.videoHeight;
-
-            if (isProcessing) {
-                requestAnimationFrame(function() { detectLoop(generation); });
-                return;
-            }
-
-            isProcessing = true;
-            try {
-                var detections = await faceapi
-                    .detectAllFaces(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 }))
-                    .withFaceLandmarks(true)
-                    .withFaceDescriptors();
-                if (!recognitionEnabled || generation !== recognitionGeneration) {
+            if (video.readyState >= 2 && !isProcessing) {
+                isProcessing = true;
+                try {
+                    await processFrame(video, generation);
+                } catch (err) {
+                    candidate = { staffId: null, frames: 0 };
+                    console.error('Detection error', err);
+                } finally {
                     isProcessing = false;
-                    return;
                 }
-
-                var ctx = canvas.getContext('2d');
-                ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-                if (detections.length > 0 && knownDescriptors.length > 0) {
-                    setStatus('Розпізнавання...', 'ready');
-
-                    for (var i = 0; i < detections.length; i++) {
-                        var det = detections[i];
-                        var box = det.detection.box;
-
-                        // Draw box
-                        ctx.strokeStyle = '#A78BFA';
-                        ctx.lineWidth = 3;
-                        ctx.strokeRect(box.x, box.y, box.width, box.height);
-
-                        // Find match
-                        var bestMatch = null;
-                        var bestDist = 0.6; // threshold
-
-                        for (var j = 0; j < knownDescriptors.length; j++) {
-                            var dist = faceapi.euclideanDistance(det.descriptor, knownDescriptors[j].descriptor);
-                            if (dist < bestDist) {
-                                bestDist = dist;
-                                bestMatch = knownDescriptors[j];
-                            }
-                        }
-
-                        if (bestMatch) {
-                            // Draw name
-                            ctx.fillStyle = '#A78BFA';
-                            ctx.font = 'bold 18px Nunito';
-                            ctx.fillText(bestMatch.name, box.x, box.y - 8);
-
-                            // Debounce: don't checkin same person within 30s
-                            var now = Date.now();
-                            if (bestMatch.staffId !== lastRecognizedId || now - lastRecognizedTime > 30000) {
-                                lastRecognizedId = bestMatch.staffId;
-                                lastRecognizedTime = now;
-                                performCheckin(bestMatch.staffId, bestMatch.name, generation);
-                            }
-                        } else {
-                            ctx.fillStyle = '#F87171';
-                            ctx.font = 'bold 16px Nunito';
-                            ctx.fillText('Не впізнано', box.x, box.y - 8);
-                        }
-                    }
-                } else if (knownDescriptors.length === 0) {
-                    setStatus('Немає зареєстрованих облич. Зареєструйте спочатку.', 'loading');
-                } else {
-                    setStatus('Очікування обличчя...', 'ready');
-                }
-            } catch (err) {
-                console.error('Detection error', err);
             }
-            isProcessing = false;
-
             setTimeout(function() {
-                if (recognitionEnabled && generation === recognitionGeneration) {
-                    requestAnimationFrame(function() { detectLoop(generation); });
-                }
+                requestAnimationFrame(function() { detectLoop(generation); });
             }, 200);
         }
 
+        async function processFrame(video, generation) {
+            var faces = await faceapi
+                .detectAllFaces(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 }))
+                .withFaceLandmarks(true);
+            if (!recognitionEnabled || generation !== recognitionGeneration) return;
+            var near = faces.filter(function(face) { return face.detection.box.width >= video.videoWidth * MIN_FACE_SHARE; });
+            nearFaces = near.length;
+
+            var canvas = document.getElementById('overlay');
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            var ctx = canvas.getContext('2d');
+            ctx.strokeStyle = '#A78BFA';
+            ctx.lineWidth = 3;
+            near.forEach(function(face) {
+                var box = face.detection.box;
+                ctx.strokeRect(box.x, box.y, box.width, box.height);
+            });
+
+            if (registering || !knownDescriptors.length || near.length !== 1) {
+                candidate = { staffId: null, frames: 0 };
+                if (registering) return;
+                if (!knownDescriptors.length) setLoopStatus('Немає зареєстрованих облич. Зареєструйте спочатку.', 'loading');
+                else if (near.length) setLoopStatus('У кадрі кілька людей. Підходьте по одному.', 'camera');
+                else setLoopStatus('Очікування обличчя...', 'ready');
+                return;
+            }
+
+            // Only the one person standing close gets a face descriptor; passers-by never do.
+            var crops = await faceapi.extractFaces(video, [near[0].alignedRect]);
+            var descriptor = await faceapi.computeFaceDescriptor(crops[0]);
+            if (registering || !recognitionEnabled || generation !== recognitionGeneration) return;
+            var person = findPerson(descriptor);
+            if (!person) {
+                candidate = { staffId: null, frames: 0 };
+                setLoopStatus('Не впізнано, відмітку не записано. Дивіться прямо в камеру.', 'camera');
+                return;
+            }
+            candidate = {
+                staffId: person.staffId,
+                frames: candidate.staffId === person.staffId ? candidate.frames + 1 : 1
+            };
+            if (Date.now() < (recentMarks.get(mode + ':' + person.staffId) || 0)) return;
+            setLoopStatus('Розпізнавання...', 'ready');
+            if (candidate.frames >= FRAMES_TO_CONFIRM) await performCheckin(person, generation);
+        }
+
+        function showMark(name, badgeClass, label, time) {
+            var area = document.getElementById('resultArea');
+            area.replaceChildren();
+            [['name', name], ['time', time.toLocaleTimeString('uk-UA', {
+                hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Kyiv'
+            })], ['badge ' + badgeClass, label]].forEach(function(part) {
+                var line = document.createElement('div');
+                line.className = part[0];
+                line.textContent = part[1];
+                area.appendChild(line);
+            });
+            area.style.display = 'block';
+            clearTimeout(showMark.timer);
+            showMark.timer = setTimeout(function() { area.style.display = 'none'; }, 5000);
+        }
+
         // Perform check-in/out
-        async function performCheckin(staffId, name, generation) {
+        async function performCheckin(person, generation) {
+            var arriving = mode === 'checkin';
+            var key = mode + ':' + person.staffId;
+            candidate = { staffId: null, frames: 0 };
+            recentMarks.set(key, Date.now() + REPEAT_AFTER_FAILURE_MS);
+            var resp, data;
             try {
-                var endpoint = mode === 'checkin' ? '/staff/checkin' : '/staff/checkout';
-                var resp = await fetch(API_BASE + endpoint, {
+                resp = await request(arriving ? '/staff/checkin' : '/staff/checkout', {
                     method: 'POST',
-                    headers: headers(),
-                    body: JSON.stringify({ staffId: staffId, method: 'face' })
+                    body: JSON.stringify({ staffId: person.staffId, method: 'face' })
                 });
-                var data = await resp.json();
-                if (generation !== recognitionGeneration) return;
-                if (resp.ok && data && data.success === true) {
-                    var timeStr = new Date().toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
-                    var area = document.getElementById('resultArea');
-                    var badgeClass = mode === 'checkin' ? 'checkin' : 'checkout';
-                    var label = mode === 'checkin' ? '✅ Check-in' : '👋 Check-out';
-                    area.innerHTML = '<div class="name">' + name + '</div>'
-                        + '<div class="time">' + timeStr + '</div>'
-                        + '<div class="badge ' + badgeClass + '">' + label + '</div>';
-                    area.style.display = 'block';
-                    setStatus('Розпізнано: ' + name, 'recognized');
-                    loadLog().catch(function(err) {
-                        if (generation === recognitionGeneration) showInitializationError(err, 'log');
-                    });
-                    setTimeout(function() { if (generation === recognitionGeneration) area.style.display = 'none'; }, 5000);
-                } else {
-                    recognitionEnabled = false;
-                    recognitionGeneration += 1;
-                    setStatus(resp.status === 403
-                        ? 'Немає доступу до відмітки Check-in для цього бізнесу або вашої ролі.'
-                        : 'Не вдалося записати відмітку. Перевірте журнал перед повторною спробою.', 'error', { retry: true });
-                }
+                data = await resp.json();
             } catch (err) {
                 if (generation !== recognitionGeneration) return;
                 console.error('Checkin error', err);
+                holdStatus('Не вдалося підтвердити відмітку. Перевірте журнал; наступна спроба за пів хвилини.', 'error');
+                return;
+            }
+            if (generation !== recognitionGeneration) return;
+            if (resp.status === 401 || resp.status === 403) {
                 recognitionEnabled = false;
                 recognitionGeneration += 1;
-                setStatus('Не вдалося підтвердити відмітку. Перевірте журнал перед повторною спробою.', 'error', { retry: true });
+                setStatus('Немає доступу до відмітки Check-in для цього бізнесу або вашої ролі.', 'error', { retry: true });
+                return;
             }
+            if (!resp.ok || !data || data.success !== true) {
+                // One person's problem (for example, leaving without an arrival) must not stop the others.
+                holdStatus(data && data.code === 'STAFF_CHECKIN_REQUIRED'
+                    ? person.name + ': немає відмітки про прихід, тому вихід не записано.'
+                    : 'Не вдалося записати відмітку: ' + person.name + '. Зверніться до керівника.', 'error');
+                return;
+            }
+            recentMarks.set(key, Date.now() + REPEAT_AFTER_SUCCESS_MS);
+            var already = arriving ? data.alreadyClockedIn : data.alreadyClockedOut;
+            var saved = Date.parse(data.hrTimeRecord && (arriving ? data.hrTimeRecord.clock_in : data.hrTimeRecord.clock_out));
+            showMark(person.name, arriving ? 'checkin' : 'checkout',
+                already ? 'Уже відмічено раніше' : arriving ? '✅ Прихід' : '👋 Вихід',
+                Number.isFinite(saved) ? new Date(saved) : new Date());
+            holdStatus('Розпізнано: ' + person.name, 'recognized');
+            loadLog().catch(function(err) { console.error('Journal refresh failed', err); });
         }
 
         // Register face
         window.showRegister = async function() {
             document.getElementById('registerPanel').style.display = 'block';
+            registering = true;
             // Load staff list
             var select = document.getElementById('staffSelect');
             var state = document.getElementById('registerStaffState');
@@ -552,7 +603,7 @@
             state.textContent = 'Завантаження співробітників...';
             state.setAttribute('role', 'status');
             try {
-                var resp = await fetch(API_BASE + '/staff', { headers: headers() });
+                var resp = await request('/staff');
                 var arr = await readArrayResponse(resp, 'списку співробітників');
                 if (!arr.every(function(s) { return s && Number.isSafeInteger(Number(s.id)) && Number(s.id) > 0
                     && typeof s.name === 'string' && s.name.trim(); })) {
@@ -563,7 +614,8 @@
                     if (s.is_active !== false) {
                         var opt = document.createElement('option');
                         opt.value = s.id;
-                        opt.textContent = s.name + ' — ' + (s.position || s.department);
+                        opt.textContent = s.name + ' — ' + (s.position || s.department)
+                            + (isRegistered(s.id) ? ' · обличчя вже є' : '');
                         select.appendChild(opt);
                     }
                 });
@@ -580,36 +632,66 @@
 
         window.hideRegister = function() {
             document.getElementById('registerPanel').style.display = 'none';
+            registering = false;
         };
+
+        function isRegistered(staffId) {
+            return knownDescriptors.some(function(person) { return Number(person.staffId) === Number(staffId); });
+        }
+
+        // Several shots averaged into one descriptor; null when they do not show the same single face.
+        async function captureFace(video) {
+            var shots = [];
+            for (var i = 0; i < ENROL_SHOTS; i++) {
+                if (i) await new Promise(function(resolve) { setTimeout(resolve, 400); });
+                if (nearFaces > 1) return null;
+                var detection = await faceapi
+                    .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 320 }))
+                    .withFaceLandmarks(true)
+                    .withFaceDescriptor();
+                if (!detection) return null;
+                shots.push(Array.from(detection.descriptor));
+            }
+            if (shots.some(function(shot) { return distance(shot, shots[0]) > MAX_SHOT_DISTANCE; })) return null;
+            return shots[0].map(function(_, index) {
+                return shots.reduce(function(sum, shot) { return sum + shot[index]; }, 0) / shots.length;
+            });
+        }
 
         window.registerFace = async function() {
             var staffId = document.getElementById('staffSelect').value;
             if (!staffId) { setStatus('Оберіть співробітника', 'error'); return; }
+            if (isRegistered(staffId)
+                && !window.confirm('Для цього співробітника обличчя вже зареєстроване. Замінити попередній зліпок новим?')) return;
 
             setStatus('Фіксація обличчя... Дивіться в камеру', 'loading');
             var video = document.getElementById('video');
 
             try {
-                var detection = await faceapi
-                    .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 320 }))
-                    .withFaceLandmarks(true)
-                    .withFaceDescriptor();
-
-                if (!detection) {
-                    setStatus('Обличчя не знайдено. Спробуйте ще раз.', 'error');
+                var descriptor = await captureFace(video);
+                if (!descriptor) {
+                    setStatus('Не вдалося чітко зняти одне обличчя. Станьте перед камерою самі й спробуйте ще раз.', 'error');
+                    return;
+                }
+                var lookalike = knownDescriptors.find(function(person) {
+                    return Number(person.staffId) !== Number(staffId) && distance(descriptor, person.descriptor) <= MAX_DISTANCE;
+                });
+                if (lookalike) {
+                    setStatus('Це обличчя вже схоже на зареєстроване: ' + lookalike.name + '. Перевірте, кого обрано.', 'error');
                     return;
                 }
 
-                var descriptor = Array.from(detection.descriptor);
-
-                var resp = await fetch(API_BASE + '/staff/' + staffId + '/face-descriptor', {
+                var resp = await request('/staff/' + staffId + '/face-descriptor', {
                     method: 'POST',
-                    headers: headers(),
                     body: JSON.stringify({ descriptor: descriptor })
                 });
                 var data = await resp.json();
                 if (resp.ok && data && data.success === true) {
-                    setStatus('Обличчя зареєстровано!', 'recognized');
+                    // The new person still stands in front of the camera: enrolment alone is not an arrival.
+                    ['checkin', 'checkout'].forEach(function(action) {
+                        recentMarks.set(action + ':' + staffId, Date.now() + REPEAT_AFTER_FAILURE_MS);
+                    });
+                    holdStatus('Обличчя зареєстровано! Відмітка запрацює за 30 секунд.', 'recognized');
                     hideRegister();
                     try {
                         await loadDescriptors();
@@ -632,7 +714,7 @@
             el.textContent = 'Завантаження журналу...';
             el.setAttribute('role', 'status');
             try {
-                var resp = await fetch(API_BASE + '/staff/checkins', { headers: headers() });
+                var resp = await request('/staff/checkins');
                 var checkins = await readArrayResponse(resp, 'журналу');
                 if (!checkins.every(function(c) { return c && typeof c.staff_name === 'string' && c.staff_name.trim()
                     && /^\d{4}-\d{2}-\d{2}$/.test(c.date)
@@ -727,6 +809,7 @@
 
         async function initializeCheckin() {
             if (initializationInFlight) return;
+            statusHeldUntil = 0;
             initializationInFlight = true;
             recognitionEnabled = false;
             const generation = ++recognitionGeneration;

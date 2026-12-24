@@ -484,7 +484,7 @@ router.get('/tests-list', async (req, res) => {
         if (staffId) {
             staffParams.push(staffId);
             staffSelect = `, (SELECT MAX(score) FROM training_test_results WHERE test_id = t.id AND staff_id = $1) as best_score,
-                (SELECT passed FROM training_test_results WHERE test_id = t.id AND staff_id = $1 ORDER BY completed_at DESC LIMIT 1) as last_passed`;
+                (SELECT BOOL_OR(passed) FROM training_test_results WHERE test_id = t.id AND staff_id = $1) as ever_passed`;
         }
         const result = await pool.query(
             `SELECT t.id, t.article_id, t.title, t.description, t.passing_score, t.time_limit_seconds,
@@ -545,7 +545,8 @@ router.post('/tests/:testId/submit', async (req, res) => {
         // Check badges
         await checkTrainingBadges(staffId);
 
-        res.json({ score, passed, correct, total: questions.length, results, passingScore: test.passing_score });
+        // Correct answers are revealed only after a pass, otherwise a retry is a free 100%.
+        res.json({ score, passed, correct, total: questions.length, results: passed ? results : [], passingScore: test.passing_score });
     } catch (err) {
         log.error('test submit error', err);
         res.status(500).json({ error: 'Помилка' });
@@ -560,7 +561,7 @@ router.get('/progress', async (req, res) => {
 
         const [totalArticles, readArticles, testResults, badges] = await Promise.all([
             pool.query('SELECT COUNT(*) FROM knowledge_base WHERE is_active = true'),
-            pool.query('SELECT COUNT(*) FROM knowledge_base_progress WHERE staff_id = $1 AND completed_at IS NOT NULL', [staffId]),
+            pool.query('SELECT COUNT(*) FROM knowledge_base_progress p JOIN knowledge_base kb ON kb.id = p.article_id AND kb.is_active = true WHERE p.staff_id = $1 AND p.completed_at IS NOT NULL', [staffId]),
             pool.query(
                 `SELECT tr.*, t.title as test_title, t.passing_score
                  FROM training_test_results tr
@@ -635,7 +636,7 @@ router.get('/overview-stats', async (req, res) => {
         const [totalArticles, totalTests, readByUser, passedByUser] = await Promise.all([
             pool.query('SELECT COUNT(*) FROM knowledge_base WHERE is_active = true'),
             pool.query('SELECT COUNT(*) FROM training_tests WHERE is_active = true'),
-            staffId ? pool.query('SELECT COUNT(*) FROM knowledge_base_progress WHERE staff_id = $1 AND completed_at IS NOT NULL', [staffId]) : { rows: [{ count: 0 }] },
+            staffId ? pool.query('SELECT COUNT(*) FROM knowledge_base_progress p JOIN knowledge_base kb ON kb.id = p.article_id AND kb.is_active = true WHERE p.staff_id = $1 AND p.completed_at IS NOT NULL', [staffId]) : { rows: [{ count: 0 }] },
             staffId ? pool.query('SELECT COUNT(DISTINCT test_id) FROM training_test_results WHERE staff_id = $1 AND passed = true', [staffId]) : { rows: [{ count: 0 }] }
         ]);
 
@@ -656,7 +657,7 @@ async function checkTrainingBadges(staffId) {
     try {
         const [readCount, testResults] = await Promise.all([
             pool.query('SELECT COUNT(*) FROM knowledge_base_progress WHERE staff_id = $1 AND completed_at IS NOT NULL', [staffId]),
-            pool.query('SELECT score, passed FROM training_test_results WHERE staff_id = $1', [staffId])
+            pool.query('SELECT test_id, score, passed FROM training_test_results WHERE staff_id = $1', [staffId])
         ]);
 
         const reads = parseInt(readCount.rows[0].count);
@@ -666,7 +667,7 @@ async function checkTrainingBadges(staffId) {
         if (reads >= 5) badges.push({ type: 'speed_reader', name: 'Книжковий черв\'як', icon: '🐛' });
         if (reads >= 10) badges.push({ type: 'all_materials', name: 'Всезнайко', icon: '🧠' });
 
-        const passed = testResults.rows.filter(r => r.passed).length;
+        const passed = new Set(testResults.rows.filter(r => r.passed).map(r => r.test_id)).size;
         if (passed >= 1) badges.push({ type: 'quiz_master', name: 'Першій тест', icon: '✅' });
         if (passed >= 3) badges.push({ type: 'streak_3', name: 'Тест-страйк', icon: '🔥' });
 

@@ -438,34 +438,56 @@ body .sidebar-nav.sidebar-nav {
     transition: transform .16s ease;
 }
 
+/* Two by two: a large number with whose it is beside it, the name below. */
 .sidebar-nav .sbn-counters {
-    display: flex;
-    gap: 5px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
     margin: 0;
     padding: 0;
 }
 
+.sidebar-nav .sbn-counters[data-visible-count="1"] {
+    grid-template-columns: minmax(0, 1fr);
+}
+
 .sidebar-nav .sbn-counter {
-    display: flex;
-    flex-direction: column;
-    flex: 1 1 auto;
-    align-items: center;
+    display: grid;
+    grid-template-areas: "value scope" "label label";
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    column-gap: 6px;
     min-width: 0;
-    padding: 6px 4px 7px;
+    padding: 6px 10px 8px;
     border-radius: 10px;
     background: var(--sbn-fill);
     color: var(--sbn-muted);
-    font-size: 11.5px;
+    font-size: 12.5px;
     line-height: 1.3;
-    text-align: center;
+    text-align: left;
 }
 
 .sidebar-nav .sbn-counter-value {
+    grid-area: value;
     color: var(--sbn-text);
-    font-size: 17px;
+    font-size: 22px;
     font-variant-numeric: tabular-nums;
-    font-weight: 800;
-    line-height: 1.3;
+    font-weight: 700;
+    line-height: 28px;
+}
+
+.sidebar-nav .sbn-counter-label {
+    display: block;
+    grid-area: label;
+}
+
+/* «уся команда» is too long to stand beside the number. */
+.sidebar-nav .sbn-counter[data-metric-kind="leads"] {
+    grid-template-areas: "value value" "label scope";
+}
+
+.sidebar-nav .sbn-counter-label::first-letter {
+    text-transform: uppercase;
 }
 
 /* Until the first answers come every counter shows a dash, then all numbers appear together. */
@@ -475,7 +497,7 @@ body:not(.sbn-counts-ready) .sidebar-nav .sbn-counter-value {
 
 body:not(.sbn-counts-ready) .sidebar-nav .sbn-counter-value::after {
     content: "–";
-    font-size: 17px;
+    font-size: 22px;
 }
 
 body:not(.sbn-counts-ready) :is(.sidebar-nav .sbn-badge, .sidebar-nav .sbn-group-signal, .crm-tabbar-badge) {
@@ -483,7 +505,9 @@ body:not(.sbn-counts-ready) :is(.sidebar-nav .sbn-badge, .sidebar-nav .sbn-group
 }
 
 .sidebar-nav .sbn-counter-scope {
+    grid-area: scope;
     font-size: 10.5px;
+    text-align: right;
 }
 
 .sidebar-nav :is(.sbn-counter-label, .sbn-counter-scope) {
@@ -511,16 +535,17 @@ body:not(.sbn-counts-ready) :is(.sidebar-nav .sbn-badge, .sidebar-nav .sbn-group
     background: var(--sbn-amber-soft);
 }
 
-/* The 232px column of small laptops: four captions fit only when set tighter. */
+/* The 232px column of small laptops. */
 @media (min-width: 769px) and (max-width: 1500px) {
-    .sidebar-nav .sbn-counters {
-        gap: 3px;
+    .sidebar-nav .sbn-counter {
+        column-gap: 4px;
+        padding-inline: 8px;
+        font-size: 12px;
     }
 
-    .sidebar-nav .sbn-counter {
-        padding-inline: 2px;
-        font-size: 10.5px;
-        letter-spacing: -.01em;
+    .sidebar-nav .sbn-counter-scope {
+        font-size: 10px;
+        letter-spacing: -.02em;
     }
 }
 

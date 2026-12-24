@@ -55,6 +55,15 @@ describe('chat manifest', () => {
         assert.match(read('index.html'), /href="\/?manifest\.json/);
     });
 
+    it('is the only app offered, and the installed CRM icon keeps its identity', () => {
+        // Changing any of these would make phones treat the installed icon as another app.
+        assert.deepEqual([crmManifest.id, crmManifest.scope, crmManifest.start_url], ['/', '/', '/?source=crm-app']);
+        for (const file of ['install.html', 'js/mobile-navigation.js', 'js/install-hint.js']) {
+            assert.doesNotMatch(read(file), /встановити CRM|Встановіть CRM|\/profile\?install=crm/i, file);
+        }
+        assert.match(installHint.ANDROID_TEXT, /Genix Чат/);
+    });
+
     it('is in the service worker shell and cache allowlist', () => {
         const sw = read('sw.js');
         const shell = sw.match(/const APP_SHELL = \[([\s\S]*?)\];/)[1];

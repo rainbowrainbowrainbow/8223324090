@@ -1,6 +1,7 @@
 /* "Genix Чат" home-screen app: two sections, "Чати" and "Мої задачі", and an optional account-controlled sidebar.
- * The full CRM can be installed too and opens the same pages standalone, so the
- * chat app is told apart by the start_url marker from chat-manifest.json.
+ * It is the one app offered for a phone. The older "Event Genix" icon is still installed on some
+ * phones and is sent here on launch (js/mobile-navigation.js); on a computer it opens the full CRM.
+ * So the chat app is told apart by the start_url marker from chat-manifest.json.
  * Must load in <head>: it takes the CRM menu out while the page is being parsed, so
  * the menu stays dormant until an authorized user expands the toolbar.
  * This is not access control: the server still decides what each user may open. */

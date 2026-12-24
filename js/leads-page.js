@@ -1205,8 +1205,6 @@ function syncLeadQueueUi() {
         btn.classList.toggle('is-active', active);
         btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
-    const select = document.getElementById('leadQueueSelect');
-    if (select && select.value !== activeKey) select.value = activeKey;
 }
 
 function setLeadQueue(queue, { replace = true } = {}) {
@@ -1457,36 +1455,42 @@ function renderStats() {
         { key: LEAD_RETURN_LATER_QUEUE, label: 'Повернути пізніше' }
     ];
     const returnDue = normalizeLeadCount(leadStatsData?.returnLater?.due);
-    const items = queueEntries.map(({ key, label }) => {
+    const tabs = queueEntries.map(({ key, label }) => {
         const isActive = key === activeKey;
         const count = leadQueueCount(key, counts);
         const dueBadge = key === LEAD_RETURN_LATER_QUEUE && returnDue
             ? `<span class="lead-queue-summary-due">сьогодні ${returnDue}</span>`
             : '';
-        return `<button type="button" class="lead-queue-summary-chip${isActive ? ' is-active' : ''}${key === LEAD_RETURN_LATER_QUEUE ? ' lead-queue-summary-chip--return' : ''}" data-lead-queue-summary-item="${key}" onclick="setLeadQueue('${key}')" aria-pressed="${isActive ? 'true' : 'false'}">
+        const separator = key === LEAD_RETURN_LATER_QUEUE ? '<span class="std-tabs-sep" aria-hidden="true"></span>' : '';
+        return `${separator}<button type="button" class="std-tab lead-queue-summary-chip${isActive ? ' is-active' : ''}${key === LEAD_RETURN_LATER_QUEUE ? ' lead-queue-summary-chip--return' : ''}" data-lead-queue-summary-item="${key}" onclick="setLeadQueue('${key}')" aria-pressed="${isActive ? 'true' : 'false'}">
             <span class="lead-queue-summary-label">${escapeHtml(label)}</span>
             <strong class="lead-queue-summary-count">${count}</strong>${dueBadge}
         </button>`;
     }).join('');
-    const options = queueEntries.map(({ key, label }) => {
-        const count = leadQueueCount(key, counts);
-        return `<option value="${key}"${key === activeKey ? ' selected' : ''}>${escapeHtml(label)} · ${count}</option>`;
-    }).join('');
 
     container.innerHTML = `
         <div class="lead-queue-summary-row">
-            <div class="lead-queue-summary" role="group" aria-label="Черги лідів з кількістю записів">
-                ${items}
+            <div class="std-tabs lead-queue-summary" role="group" aria-label="Черги лідів з кількістю записів">
+                ${tabs}
             </div>
-            <label class="lead-queue-select-wrap">
-                <span class="leads-sr-only">Черга лідів</span>
-                <select id="leadQueueSelect" class="lead-queue-select">${options}</select>
-            </label>
             <button type="button" class="lead-workflow-info-btn" id="leadWorkflowInfoBtn" aria-label="Пояснення типів ліда й етапів" aria-haspopup="dialog" aria-controls="leadWorkflowInfoModal">i</button>
         </div>
-        ${leadConversionSummaryHtml()}
     `;
+    const headLine = document.getElementById('leadsHeadSub');
+    if (headLine) headLine.innerHTML = leadConversionSummaryHtml();
     bindLeadWorkflowInfoButton();
+    revealActiveLeadQueueTab();
+}
+
+// The tab row scrolls on narrow screens; keep the chosen queue on screen.
+function revealActiveLeadQueueTab() {
+    const strip = document.querySelector('#leadsStats .lead-queue-summary');
+    const tab = strip?.querySelector('.lead-queue-summary-chip.is-active');
+    if (!tab || strip.scrollWidth <= strip.clientWidth) return;
+    const stripBox = strip.getBoundingClientRect();
+    const tabBox = tab.getBoundingClientRect();
+    if (tabBox.left >= stripBox.left && tabBox.right <= stripBox.right) return;
+    strip.scrollLeft += tabBox.left - stripBox.left - (stripBox.width - tabBox.width) / 2;
 }
 
 function leadPotentialValue(lead) {
@@ -2607,7 +2611,6 @@ function setupLeadBoardControls() {
             toggleLeadSelection(rowSelect.dataset.leadSelect, rowSelect.checked);
             return;
         }
-        if (event.target.id === 'leadQueueSelect') setLeadQueue(event.target.value);
     });
     // Capture phase: kanban cards stop click propagation for their inner controls.
     document.addEventListener('click', event => {

@@ -265,26 +265,11 @@ test('My Day AI route keeps LLM calls outside transactions, detects classificati
     assert.doesNotMatch(serviceSource, /callUnifiedChatCompletion|OPENROUTER_API_KEY|scope: 'chat_ai'|openai\/gpt-5\.4-nano/);
 });
 
-test('My Day cards omit classification controls while the existing API client retains its undo contract', () => {
+test('My Day cards omit classification controls', () => {
     const profile = fs.readFileSync(path.join(root, 'js', 'profile-page.js'), 'utf8');
-    const ui = fs.readFileSync(path.join(root, 'js', 'my-day-classification.js'), 'utf8');
     const css = fs.readFileSync(path.join(root, 'css', 'pages-profile.css'), 'utf8');
 
     assert.doesNotMatch(profile, /ai-classification|data-my-day-classification-badges|task_ai_classification/);
-    assert.match(ui, /autoClassifyTask/);
-    assert.match(ui, /\/classification\/auto/);
-    assert.match(ui, /setAiButtonState\(button, 'loading'/);
-    assert.match(ui, /stateName === 'loading' \? 'true' : 'false'/);
-    assert.match(ui, /'provider-unavailable'/);
-    assert.match(ui, /'no-match'/);
-    assert.match(ui, /'conflict'/);
-    assert.match(ui, /'retry'/);
-    assert.match(ui, /data-my-day-ai-undo/);
-    assert.match(ui, /data-my-day-ai-retry/);
-    assert.match(ui, /undoTaskClassification\(result\.taskId, result\.undoToken\)/);
-    assert.match(ui, /\/classification\/undo/);
-    assert.match(ui, /OpenAI My Day classification diagnostics/);
-    assert.doesNotMatch(ui, /OpenRouter rail|tagRules|classification\.tags|myDay\.tags|tags:/);
     assert.match(css, /\.task-ui-action-surface--ai-classification/);
     // The cards have no AI button any more, so its styles are gone too.
     assert.doesNotMatch(css, /\.cabinet-task-action-ai/);

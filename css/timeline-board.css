@@ -104,6 +104,9 @@ body.timeline-board #mainApp .control-panel.schedule-command-center {
     box-shadow: none !important;
     overflow: visible !important;
 }
+/* Eight animators fit a 1440x900 window (decision 38), so the day keeps its head compact. */
+body.timeline-board-day #mainApp > .main-content { padding-top: 12px; }
+body.timeline-board-day #mainApp .control-panel.schedule-command-center { row-gap: 5px !important; margin-bottom: 10px !important; }
 body.timeline-board #mainApp .control-panel::before,
 body.timeline-board #mainApp .control-panel::after { content: none !important; }
 
@@ -769,6 +772,7 @@ body.timeline-board-day #mainApp .afisha-type-birthday > .afisha-birthday-icon {
 body.timeline-board-day .afisha-birthday-icon svg { width: 18px; height: 18px; }
 body.timeline-board-day #mainApp .afisha-birthday-note:not(:empty) { font-size: 0; }
 body.timeline-board-day #mainApp .afisha-birthday-note::after { content: attr(data-board-note); font-size: 12px; }
+body.timeline-board-day #mainApp .booking-block:is(.afisha-birthday--joined-next, .afisha-birthday--joined-previous):not(:focus-visible) { outline: none; }
 body.timeline-board-day #mainApp .booking-block.afisha-birthday--joined-next { border-start-end-radius: 0 !important; border-end-end-radius: 0 !important; }
 body.timeline-board-day #mainApp .booking-block.afisha-birthday--joined-previous { border-start-start-radius: 0 !important; border-end-start-radius: 0 !important; }
 /* Neighbours stand 4px apart; the first part covers the gap. */
@@ -793,9 +797,10 @@ body.timeline-board-day .afisha-birthday-run {
     font-weight: 700;
 }
 body.timeline-board-day .afisha-birthday-run-times { max-width: none; color: var(--tb-text); font-weight: 700; }
+body.timeline-board-day .afisha-birthday-run-times > span + span::before { content: "і "; }
 /* The time stands beside the tile only where the row is free. */
 body.timeline-board-day #mainApp .afisha-type-birthday:not(.dragging, .afisha-birthday--captioned) :is(.afisha-birthday-label, .afisha-birthday-run-times) { display: none; }
-body.timeline-board-day #mainApp .booking-block.afisha-type-birthday.afisha-birthday--captioned:not(.dragging) .afisha-birthday-label {
+body.timeline-board-day #mainApp .booking-block.afisha-type-birthday.afisha-birthday--captioned:not(.dragging, .afisha-birthday--joined-next, .afisha-birthday--joined-previous) .afisha-birthday-label {
     position: absolute;
     top: 50%;
     left: calc(100% + 7px);
@@ -817,16 +822,21 @@ body.timeline-board-day #mainApp .afisha-type-birthday.afisha-birthday--conflict
 
 body.timeline-board-day #mainApp .afisha-timeline-line { min-height: 62px !important; --timeline-line-min-h: 62px; }
 body.timeline-board-day #mainApp .afisha-timeline-line .line-grid { --afisha-flag-step: 54px; --tb-row-height: 61px; }
+body.timeline-board-day #mainApp .timeline-line:not(.afisha-timeline-line) .line-grid { --afisha-flag-step: 55px; }
 body.timeline-board-day #mainApp .afisha-timeline-line .booking-block.afisha-type-birthday { height: 50px; }
 body.timeline-board-day #mainApp .afisha-flag {
-    height: 30px;
     border: 1px solid color-mix(in srgb, var(--category-event) var(--tb-edge), var(--tb-card));
     border-radius: 10px;
     background: color-mix(in srgb, var(--category-event) var(--tb-mix), var(--tb-card));
     color: var(--tb-text);
 }
+/* A dashed edge means a preliminary booking here, so an event on an animator's row has a plain one. */
+body.timeline-board-day #mainApp .afisha-flag.afisha-on-line {
+    border: 1px solid color-mix(in srgb, var(--category-event) var(--tb-edge), var(--tb-card)) !important;
+    opacity: 1;
+}
 body.timeline-board-day #mainApp .afisha-flag:hover { border-color: var(--category-event); box-shadow: 0 0 0 1px var(--category-event); }
-body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag {
+body.timeline-board-day #mainApp .line-grid .afisha-flag {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     align-content: center;
@@ -837,11 +847,11 @@ body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag {
     height: 50px;
     padding: 4px 6px;
 }
-body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag > [aria-hidden="true"] { display: none; }
-body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag-title { order: 1; font-size: 14px; font-weight: 700; }
-body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag:not(.dragging) .afisha-flag-time { display: none; }
-body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag.dragging .afisha-flag-time { order: 2; font-size: 12px; }
-body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag:not(.dragging)::after {
+body.timeline-board-day #mainApp .line-grid .afisha-flag > [aria-hidden="true"] { display: none; }
+body.timeline-board-day #mainApp .line-grid .afisha-flag-title { order: 1; font-size: 14px; font-weight: 700; }
+body.timeline-board-day #mainApp .line-grid .afisha-flag:not(.dragging) .afisha-flag-time { display: none; }
+body.timeline-board-day #mainApp .line-grid .afisha-flag.dragging .afisha-flag-time { order: 2; font-size: 12px; }
+body.timeline-board-day #mainApp .line-grid .afisha-flag:not(.dragging)::after {
     content: attr(data-time-range);
     order: 2;
     overflow: hidden;
@@ -852,11 +862,11 @@ body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag:not(.draggin
     text-align: left;
     white-space: nowrap;
 }
-body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag--start-only:not(.dragging)::after { content: attr(data-start-time); }
+body.timeline-board-day #mainApp .line-grid .afisha-flag--start-only:not(.dragging)::after { content: attr(data-start-time); }
 /* Free space beside: the tile keeps the time, the name stands next to it. */
-body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag--captioned:not(.dragging) { overflow: visible; }
-body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag--captioned:not(.dragging)::after { text-align: center; }
-body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag--captioned:not(.dragging) .afisha-flag-title {
+body.timeline-board-day #mainApp .line-grid .afisha-flag--captioned:not(.dragging) { overflow: visible; }
+body.timeline-board-day #mainApp .line-grid .afisha-flag--captioned:not(.dragging)::after { text-align: center; }
+body.timeline-board-day #mainApp .line-grid .afisha-flag--captioned:not(.dragging) .afisha-flag-title {
     position: absolute;
     top: 50%;
     left: calc(100% + 7px);
@@ -874,10 +884,12 @@ body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag--captioned:n
     transform: translateY(-50%);
 }
 /* A tile too short even for its start: the time goes under the name. */
-body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag--time-beside:not(.dragging)::after { content: none; }
-body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag--time-beside:not(.afisha-flag--captioned, .dragging) .afisha-flag-title { display: none; }
-body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag--time-beside.afisha-flag--captioned:not(.dragging) .afisha-flag-title { -webkit-line-clamp: 3; }
-body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag--time-beside.afisha-flag--captioned:not(.dragging) .afisha-flag-title::after {
+body.timeline-board-day #mainApp .line-grid .afisha-flag--time-beside.afisha-flag--captioned:not(.dragging)::after { content: none; }
+body.timeline-board-day #mainApp .line-grid .afisha-flag--time-beside:not(.afisha-flag--captioned, .dragging) { justify-content: center; padding-inline: 0; }
+body.timeline-board-day #mainApp .line-grid .afisha-flag--time-beside:not(.afisha-flag--captioned, .dragging)::after { overflow: visible; font-size: 10px; letter-spacing: -.02em; text-align: center; }
+body.timeline-board-day #mainApp .line-grid .afisha-flag--time-beside:not(.afisha-flag--captioned, .dragging) .afisha-flag-title { display: none; }
+body.timeline-board-day #mainApp .line-grid .afisha-flag--time-beside.afisha-flag--captioned:not(.dragging) .afisha-flag-title { -webkit-line-clamp: 3; }
+body.timeline-board-day #mainApp .line-grid .afisha-flag--time-beside.afisha-flag--captioned:not(.dragging) .afisha-flag-title::after {
     content: attr(data-start-time);
     display: block;
     color: var(--tb-soft);

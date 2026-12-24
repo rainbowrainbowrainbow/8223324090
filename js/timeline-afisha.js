@@ -119,6 +119,26 @@
         grid.closest('.timeline-line')?.classList.add('has-afisha-flags');
     }
 
+    // On an animator's row of the board an event goes under a card only when they share the time.
+    function placeFlagsBetweenCards(flags, grid, top, step) {
+        const row = Number.parseFloat(getComputedStyle(grid).getPropertyValue('--tb-animator-row')) || 0;
+        const gridTop = grid.getBoundingClientRect().top + grid.clientTop;
+        const taken = [...grid.querySelectorAll('.booking-block:not(.afisha-flag)')].map(block => {
+            const rect = block.getBoundingClientRect();
+            return { left: rect.left, right: rect.right, bottom: rect.bottom - gridTop };
+        });
+        let bottom = Math.max(top, ...taken.map(item => item.bottom));
+        flags.forEach(flag => {
+            const { left, right, height } = flag.getBoundingClientRect();
+            const under = taken.filter(item => item.left < right && item.right > left);
+            const place = under.length ? Math.max(...under.map(item => item.bottom)) + 5 : Math.max(top, (row - 1 - height) / 2);
+            flag.style.top = `${place}px`;
+            taken.push({ left, right, bottom: place + step - 5 });
+            if (under.length) bottom = Math.max(bottom, place + step - 5);
+        });
+        return Math.ceil(bottom) + 5;
+    }
+
     function layout(grid) {
         if (isBoardDay() && grid.dataset.lineId === 'afisha') { layoutBoardRow(grid); return; }
         const flags = [...grid.querySelectorAll('.afisha-flag')].sort((a, b) => parseFloat(a.style.left) - parseFloat(b.style.left));
@@ -133,7 +153,7 @@
         grid.querySelectorAll('.booking-block:not(.afisha-flag), .mini-booking-block').forEach(block => {
             const bookingRect = block.getBoundingClientRect();
             const birthday = block.classList.contains('afisha-type-birthday');
-            const top = birthday ? eventBaseline + (greetings.lanes.get(block) || 0) * (bookingRect.height + 6) : bookingRect.top - rect.top - grid.clientTop;
+            const top = birthday && !isBoardDay() ? eventBaseline + (greetings.lanes.get(block) || 0) * (bookingRect.height + 6) : bookingRect.top - rect.top - grid.clientTop;
             baseline = Math.max(baseline, birthday ? top + bookingRect.height + 5 : bookingRect.bottom - rect.top + 5);
             // Preserve the existing booking height while adding annotation lanes below it.
             block.style.setProperty('--afisha-neighbor-height', `${bookingRect.height}px`);
@@ -141,6 +161,12 @@
             block.classList.add('afisha-neighbor-booking');
         });
         const flagStep = Number.parseFloat(getComputedStyle(grid).getPropertyValue('--afisha-flag-step')) || 34;
+        const setHeight = height => {
+            grid.style.minHeight = `${height}px`;
+            grid.style.setProperty('--afisha-row-height', `${height}px`);
+            grid.closest('.timeline-line, .mini-timeline-line')?.classList.add('has-afisha-flags');
+        };
+        if (isBoardDay()) { setHeight(placeFlagsBetweenCards(flags, grid, eventBaseline, flagStep)); return; }
         const ends = [];
         for (const flag of flags) {
             const left = parseFloat(flag.style.left);
@@ -149,10 +175,7 @@
             ends[lane] = left + (flag.offsetWidth || 170);
             flag.style.top = `${baseline + lane * flagStep}px`;
         }
-        const rowHeight = `${baseline + ends.length * flagStep + 5}px`;
-        grid.style.minHeight = rowHeight;
-        grid.style.setProperty('--afisha-row-height', rowHeight);
-        grid.closest('.timeline-line, .mini-timeline-line')?.classList.add('has-afisha-flags');
+        setHeight(baseline + ends.length * flagStep + 5);
     }
 
     // Cards look for free space beside them, so they are fitted when everything in the row stands still.

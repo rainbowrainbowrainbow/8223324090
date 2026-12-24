@@ -112,7 +112,6 @@
                 return () => el.classList.toggle('afisha-birthday--captioned', free >= GREETING_CAPTION_FREE_WIDTH);
             }
             if (el.classList.contains('afisha-flag')) {
-                if (grid.dataset.lineId !== 'afisha') return () => {};
                 const free = freeWidth(item, items, gridRight);
                 const range = textWidth(el.dataset.timeRange || '', 12.5, 600, family);
                 const start = textWidth(el.dataset.startTime || '', 12.5, 600, family);

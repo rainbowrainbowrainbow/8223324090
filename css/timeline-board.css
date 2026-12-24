@@ -1,5 +1,5 @@
 /**
- * Park animator timeline on a computer (body.timeline-board, set by js/timeline-board.js).
+ * Park timeline on a computer, «Свята» and «Кімнати» (body.timeline-board, set by js/timeline-board.js).
  *
  * Loaded last. Presentation only: canonical controls stay where they are in the
  * document and are placed with flex order. body.timeline-board-day adds the day grid.
@@ -10,7 +10,6 @@ body:not(.timeline-board) .tboard-head,
 body:not(.timeline-board) .tboard-btn,
 body:not(.timeline-board) .tboard-break,
 body:not(.timeline-board) .tboard-segmented,
-body:not(.timeline-board) .tboard-zoom,
 body:not(.timeline-board) .tboard-date-text,
 body:not(.timeline-board) .tboard-legend-title,
 body:not(.timeline-board) .tboard-legend-more,
@@ -51,6 +50,7 @@ body.timeline-board {
     --tb-masterclass: #5c9410;
     --tb-pinata: #db2777;
     --tb-custom: #64748b;
+    --tb-banquet: #d97706;
     --tb-afisha: #8b5cf6;
 }
 
@@ -87,6 +87,7 @@ html[data-theme="dark"] body.timeline-board {
     --tb-masterclass: #8bc53f;
     --tb-pinata: #f472b6;
     --tb-custom: #94a3b8;
+    --tb-banquet: #f59e0b;
     --tb-afisha: #a78bfa;
 }
 
@@ -134,21 +135,22 @@ body.timeline-board .tboard-counts {
     font-size: 14px;
     line-height: 20px;
 }
+body.timeline-board .tboard-scale { order: 2; }
 body.timeline-board .tboard-print { order: 3; }
 body.timeline-board #mainApp #timelineViewPanelToggle { order: 4; }
 body.timeline-board #timelineCreateBookingBtn { order: 5; }
 body.timeline-board .tboard-break { order: 6; flex: 0 0 100%; height: 0; }
-body.timeline-board #prevDay { order: 7; }
-body.timeline-board .date-button-shell { order: 8; }
-body.timeline-board #nextDay { order: 9; }
-body.timeline-board #todayBtn { order: 10; }
-body.timeline-board .tboard-period { order: 11; }
-body.timeline-board #undoBtn { order: 12; }
-body.timeline-board .tboard-status { order: 13; margin-left: auto; }
-body.timeline-board .tboard-zoom { order: 14; }
-body.timeline-board #timelineViewPanel { order: 15; }
-body.timeline-board #adminDropdown { order: 16; }
-body.timeline-board #productSalesBtn { order: 17; }
+body.timeline-board .tboard-view { order: 7; }
+body.timeline-board .tboard-period { order: 8; }
+body.timeline-board #prevDay { order: 9; }
+body.timeline-board .date-button-shell { order: 10; }
+body.timeline-board #nextDay { order: 11; }
+body.timeline-board #todayBtn { order: 12; }
+body.timeline-board #undoBtn { order: 13; }
+body.timeline-board .tboard-status { order: 14; margin-left: auto; }
+body.timeline-board #timelineViewPanel { order: 16; }
+body.timeline-board #adminDropdown { order: 17; }
+body.timeline-board #productSalesBtn { order: 18; }
 
 body.timeline-board #mainApp .control-panel :is(.tboard-btn, #timelineViewPanelToggle, #prevDay, #nextDay, #todayBtn, #undoBtn:not(.hidden), #productSalesBtn) {
     display: inline-flex !important;
@@ -244,8 +246,7 @@ body.timeline-board #mainApp #timelineDate::-webkit-calendar-picker-indicator {
     cursor: pointer;
 }
 
-body.timeline-board .tboard-segmented,
-body.timeline-board .tboard-zoom {
+body.timeline-board .tboard-segmented {
     display: inline-flex;
     align-items: center;
     gap: 2px;
@@ -255,7 +256,7 @@ body.timeline-board .tboard-zoom {
     border-radius: 10px;
     background: var(--tb-btn);
 }
-body.timeline-board :is(.tboard-segment, .tboard-zoom-step) {
+body.timeline-board .tboard-segment {
     height: 32px;
     min-width: 32px;
     padding: 0 12px;
@@ -269,17 +270,14 @@ body.timeline-board :is(.tboard-segment, .tboard-zoom-step) {
     white-space: nowrap;
     cursor: pointer;
 }
-body.timeline-board :is(.tboard-segment, .tboard-zoom-step):hover { background: var(--tb-btn-hover); }
-body.timeline-board .tboard-segment[aria-pressed="true"] { background: var(--tb-active); color: var(--tb-active-text); }
-body.timeline-board .tboard-zoom-step { padding: 0; font-size: 18px; }
-body.timeline-board .tboard-zoom-step:disabled { opacity: .4; cursor: default; }
-body.timeline-board .tboard-zoom-value {
-    min-width: 48px;
-    color: var(--tb-soft);
-    font-size: 14px;
-    font-weight: 600;
-    text-align: center;
+body.timeline-board .tboard-segment:hover { background: var(--tb-btn-hover); }
+body.timeline-board .tboard-segmented[hidden] { display: none; }
+/* A small laptop keeps all the switches in one row. */
+@media (max-width: 1360px) {
+    body.timeline-board #mainApp .control-panel { column-gap: 8px !important; }
+    body.timeline-board .tboard-segment { padding: 0 10px; }
 }
+body.timeline-board .tboard-segment[aria-pressed="true"] { background: var(--tb-active); color: var(--tb-active-text); }
 
 body.timeline-board #mainApp .control-panel :is(button, input):focus-visible,
 body.timeline-board #mainApp .date-button-shell:focus-within,
@@ -340,6 +338,7 @@ body.timeline-board-day #mainApp #timelineScroll {
     display: flex !important;
     flex-direction: column !important;
     padding: 0 !important;
+    scrollbar-gutter: auto !important;
     background: var(--tb-frame) !important;
 }
 body.timeline-board-day #mainApp #timelineScroll > * { flex: 0 0 auto; }
@@ -376,6 +375,8 @@ body.timeline-board-day #mainApp #timeScale::before {
     border-radius: 0 !important;
     background: var(--tb-frame) !important;
 }
+/* The base rule draws a border here that sticks out of the grid by 10 px. */
+body.timeline-board-day #mainApp #timeScale::after { content: none !important; }
 body.timeline-board-day #mainApp .time-mark:not(.hour) { display: none !important; }
 body.timeline-board-day #mainApp .time-mark.hour {
     top: 11px !important;
@@ -395,6 +396,8 @@ body.timeline-board-day #mainApp .time-mark.hour {
     transform: none !important;
     opacity: 1 !important;
 }
+/* The closing hour stands to the left of its line, inside the grid. */
+body.timeline-board-day #mainApp .time-mark.end-mark { padding: 0 !important; }
 body.timeline-board-day #mainApp .time-mark.hour::before,
 body.timeline-board-day #mainApp .time-mark.hour::after { content: none !important; }
 
@@ -493,12 +496,12 @@ body.timeline-board-day #mainApp .booking-block.pinata { --tb-stripe: var(--tb-p
 body.timeline-board-day #mainApp .booking-block.booking-block--time-overrun { --tb-stripe: var(--tb-now); }
 
 /* Graduation, banquet, lesson and closed-slot blocks carry their own inner layout and keep it. */
-body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .photo, .masterclass, .pinata, .custom):not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) {
+body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .photo, .masterclass, .pinata, .custom, .is-room-timeline-activity-card):not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) {
     container-type: inline-size;
     top: 5px !important;
     bottom: 5px !important;
     justify-content: center !important;
-    padding: 6px 10px !important;
+    padding: 4px 6px 4px 8px !important;
     border: 1px solid var(--tb-card-border) !important;
     border-left: 5px solid var(--tb-stripe) !important;
     border-radius: 9px !important;
@@ -507,7 +510,7 @@ body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .p
     color: var(--tb-text) !important;
     text-shadow: none !important;
 }
-body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .photo, .masterclass, .pinata, .custom):not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block):hover {
+body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .photo, .masterclass, .pinata, .custom, .is-room-timeline-activity-card):not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block):hover {
     background: var(--tb-card-hover) !important;
     border-color: var(--tb-stripe) !important;
 }
@@ -522,25 +525,29 @@ body.timeline-board-day #mainApp .booking-block.booking-block--time-overrun:not(
 body.timeline-board-day #mainApp .booking-block.booking-block--time-overrun .timeline-phone-booking-title { color: var(--tb-text); }
 body.timeline-board-day #mainApp .booking-block.booking-block--time-overrun .timeline-phone-booking-meta,
 body.timeline-board-day #mainApp .booking-block.booking-block--time-overrun .timeline-phone-booking-meta > * { color: var(--tb-now); }
-body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .photo, .masterclass, .pinata, .custom):not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) > :not(.timeline-phone-booking-summary, .resize-handle, .booking-banquet-link-handle) {
+body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .photo, .masterclass, .pinata, .custom, .is-room-timeline-activity-card):not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) > :not(.timeline-phone-booking-summary, .resize-handle, .booking-banquet-link-handle) {
     display: none !important;
 }
-body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .photo, .masterclass, .pinata, .custom):not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) > .timeline-phone-booking-summary {
+body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .photo, .masterclass, .pinata, .custom, .is-room-timeline-activity-card):not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) > .timeline-phone-booking-summary {
     display: flex !important;
     flex-direction: column;
-    gap: 3px;
+    gap: 1px;
     width: 100%;
     min-width: 0;
     overflow: hidden;
 }
+/* An hour is about 100 px wide, so a long name takes two lines. */
 body.timeline-board-day .timeline-phone-booking-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
     overflow: hidden;
     font-size: 14px;
     font-weight: 700;
     line-height: 1.25;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
 }
+body.timeline-board-day .timeline-phone-booking-code { display: none; }
 body.timeline-board-day .timeline-phone-booking-meta {
     display: flex;
     flex-wrap: wrap;
@@ -587,11 +594,109 @@ body.timeline-board-day .booking-block.linked-ghost .timeline-phone-booking-titl
     body.timeline-board-day .timeline-phone-booking-status { font-size: 0; }
     body.timeline-board-day .timeline-phone-booking-status::before { margin: 0; }
 }
+/* 45 minutes on a small laptop: one name line leaves space for the time in two lines. */
+@container (max-width: 64px) {
+    body.timeline-board-day .timeline-phone-booking-title { -webkit-line-clamp: 1; flex: 0 0 auto; }
+}
 @container (max-width: 50px) {
     body.timeline-board-day #mainApp .timeline-phone-booking-meta > :not(.timeline-phone-booking-status) { display: none; }
+    /* The name does not fit: the code («П» over «528») takes its place and most of the side padding. */
+    body.timeline-board-day #mainApp .booking-block > .timeline-phone-booking-summary {
+        align-items: center;
+        width: calc(100% + 16px) !important;
+        margin-inline: -8px;
+    }
+    body.timeline-board-day .timeline-phone-booking-title { display: none; }
+    body.timeline-board-day .timeline-phone-booking-code {
+        display: flex;
+        flex-direction: column;
+        max-width: 100%;
+        color: var(--tb-text);
+        font-size: 12px;
+        font-weight: 700;
+        line-height: 1.25;
+        text-align: center;
+        overflow-wrap: anywhere;
+        font-variant-numeric: tabular-nums;
+    }
+    body.timeline-board-day .timeline-phone-booking-code[data-max-token-length="4"] { font-size: 11px; }
+    body.timeline-board-day .timeline-phone-booking-code:is([data-max-token-length="5"], [data-max-token-length="6"]) { font-size: 10px; }
+    body.timeline-board-day .timeline-phone-booking-meta { justify-content: center; }
+    body.timeline-board-day .timeline-phone-booking-status { flex: 0 0 auto; }
+    body.timeline-board-day .booking-block.linked-ghost .timeline-phone-booking-meta::before { content: "↔"; margin-right: 4px; }
+}
+@container (max-width: 12px) {
+    body.timeline-board-day #mainApp .timeline-phone-booking-code { font-size: 10px; }
 }
 
+/* ---------- «Кімнати»: the same cards, one name line, a row per lane ---------- */
+
+body.timeline-board-day.timeline-view-rooms #mainApp .timeline-line:not(.afisha-timeline-line) {
+    --tb-lane-step: 52px;
+    --timeline-line-min-h: 57px;
+}
+body.timeline-board-day.timeline-view-rooms #mainApp .timeline-line:not(.afisha-timeline-line),
+body.timeline-board-day.timeline-view-rooms #mainApp .timeline-line:not(.afisha-timeline-line) > :is(.line-header, .line-grid) {
+    min-height: calc(var(--timeline-room-lane-count, 1) * var(--tb-lane-step) + 5px) !important;
+}
+body.timeline-board-day.timeline-view-rooms #mainApp .line-header { gap: 0 !important; padding-block: 4px !important; }
+body.timeline-board-day.timeline-view-rooms #mainApp .line-header .line-name {
+    display: block !important;
+    overflow: hidden !important;
+    font-size: 14px !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+}
+body.timeline-board-day.timeline-view-rooms #mainApp .line-grid > :is(.booking-block.is-room-timeline-activity-card, .timeline-room-service-marker) {
+    top: calc(5px + var(--timeline-room-lane, 0) * var(--tb-lane-step)) !important;
+    bottom: auto !important;
+    height: 46px !important;
+    min-height: 0 !important;
+    max-height: none !important;
+}
+/* A banquet is the frame behind its room's cards, so it spans every lane and keeps its name on top. */
+body.timeline-board-day.timeline-view-rooms #mainApp .booking-block.banquet-block {
+    justify-content: flex-start !important;
+    padding: 8px 28px 8px 10px !important;
+    border: 1px solid var(--tb-banquet) !important;
+    border-left-width: 5px !important;
+    border-radius: 9px !important;
+    background: color-mix(in srgb, var(--tb-banquet) 16%, var(--tb-card)) !important;
+    color: var(--tb-text) !important;
+    text-shadow: none !important;
+    box-shadow: none !important;
+}
+body.timeline-board-day.timeline-view-rooms .timeline-phone-booking-title { -webkit-line-clamp: 1; overflow-wrap: normal; word-break: break-all; }
+body.timeline-board-day.timeline-view-rooms .timeline-phone-booking-meta { flex-wrap: nowrap; gap: 5px; }
+body.timeline-board-day.timeline-view-rooms .timeline-phone-booking-meta > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The row already names the room; the status stays as a coloured dot. */
+body.timeline-board-day.timeline-view-rooms .timeline-board-booking-room { display: none; }
+body.timeline-board-day.timeline-view-rooms .timeline-phone-booking-status { flex: 0 0 auto; order: -1; margin: 0; font-size: 0; }
+body.timeline-board-day.timeline-view-rooms .timeline-phone-booking-status::before { margin: 0; }
+body.timeline-board-day.timeline-view-rooms #mainApp .timeline-room-service-marker {
+    gap: 1px;
+    padding: 4px 8px;
+    border: 1px solid var(--tb-card-border);
+    border-left: 5px solid var(--timeline-service-card-accent);
+    border-radius: 9px;
+    background: var(--tb-card);
+    box-shadow: none;
+    color: var(--tb-text);
+}
+body.timeline-board-day.timeline-view-rooms #mainApp .timeline-room-service-marker > :is(.timeline-room-service-marker-main, .timeline-room-service-marker-detail) { color: inherit; }
+
 /* ---------- Афіша ---------- */
+
+body.timeline-board-day #mainApp .afisha-type-birthday:not(.afisha-on-line) .afisha-birthday-label {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--tb-soft);
+    font-size: 12px;
+    font-weight: 600;
+}
+body.timeline-board-day #mainApp .afisha-type-birthday:not(.afisha-on-line) .afisha-birthday-time { color: var(--tb-text); font-size: 13px; font-weight: 700; text-shadow: none; }
+body.timeline-board-day #mainApp .afisha-type-birthday.afisha-birthday--conflict:not(.afisha-on-line) .afisha-birthday-note { color: var(--tb-now); }
 
 body.timeline-board-day #mainApp .afisha-timeline-line { min-height: 62px !important; --timeline-line-min-h: 62px; }
 body.timeline-board-day #mainApp .afisha-timeline-line .line-grid { --afisha-flag-step: 54px; --tb-row-height: 61px; }

@@ -2026,6 +2026,8 @@ router.get('/dedup-report', requireAction('tasks.ai_tools.use'), async (req, res
         if (!businessScope) return;
         const params = [];
         const businessCondition = pushTaskBusinessScopeCondition(params, businessScope, 't');
+        // The report counts only tasks this user can already see.
+        const visibility = buildTaskVisibilityScope(req.user, params, 't');
         const signature = duplicateSignatureSql('t');
         const result = await pool.query(
             `WITH active AS (
@@ -2034,6 +2036,7 @@ router.get('/dedup-report', requireAction('tasks.ai_tools.use'), async (req, res
                 WHERE COALESCE(t.status, 'todo') NOT IN ('done','archived','cancelled')
                   AND COALESCE(trim(t.title), '') <> ''
                   AND ${businessCondition}
+                  ${visibility}
              ),
              ranked AS (
                 SELECT *,

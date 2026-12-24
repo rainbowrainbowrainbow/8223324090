@@ -18,6 +18,7 @@ const {
     ensureWritableTaskBusinessScope,
     pushTaskBusinessScopeCondition
 } = require('../services/taskBusinessScope');
+const { canUseTaskRouteCapability } = require('../services/taskPolicy');
 
 const log = createLogger('TaskTemplates');
 
@@ -29,7 +30,29 @@ const VALID_PRIORITIES = ['low', 'normal', 'high', 'urgent'];
 const VALID_CATEGORIES = VALID_TASK_CATEGORIES;
 const VALID_TASK_KINDS = ['action', 'reminder', 'followup', 'deep_work', 'routine', 'waiting', 'idea', 'decision'];
 
-function mapTemplateRow(row) {
+// Owner decision 2026-12-24: only the author and management roles (tasks.delete)
+// may change or delete a template. Creating one stays as it was.
+function canManageTemplate(user, row) {
+    const username = String(user?.username || '');
+    return Boolean(username && row.created_by === username) || canUseTaskRouteCapability(user, 'delete');
+}
+
+async function findManageableTemplate(req, res, businessScope) {
+    const params = [req.params.id];
+    const businessCondition = pushTaskBusinessScopeCondition(params, businessScope, '');
+    const { rows } = await pool.query(`SELECT * FROM task_templates WHERE id = $1 AND ${businessCondition}`, params);
+    if (!rows.length) {
+        res.status(404).json({ error: 'Template not found' });
+        return null;
+    }
+    if (!canManageTemplate(req.user, rows[0])) {
+        res.status(403).json({ error: 'Змінити або видалити шаблон може лише автор чи керівник.', code: 'TASK_TEMPLATE_FORBIDDEN' });
+        return null;
+    }
+    return rows[0];
+}
+
+function mapTemplateRow(row, user) {
     return {
         id: row.id,
         title: row.title,
@@ -46,7 +69,8 @@ function mapTemplateRow(row) {
         isActive: row.is_active,
         businessContext: row.business_context || 'event_genix',
         createdBy: row.created_by,
-        createdAt: row.created_at
+        createdAt: row.created_at,
+        canManage: canManageTemplate(user, row)
     };
 }
 
@@ -63,7 +87,7 @@ router.get('/', async (req, res) => {
         }
         const query = `SELECT * FROM task_templates WHERE ${conditions.join(' AND ')} ORDER BY created_at DESC`;
         const result = await pool.query(query, params);
-        res.json(result.rows.map(mapTemplateRow));
+        res.json(result.rows.map(row => mapTemplateRow(row, req.user)));
     } catch (err) {
         log.error('Get error', err);
         res.status(500).json({ error: 'Internal server error' });
@@ -102,7 +126,7 @@ router.post('/', async (req, res) => {
             [businessContext, title.trim(), description || null, templatePriority, templateCategory, templateSubcategory, assignedTo || null,
              recurrencePattern, recurrenceDays || null, username, defaultTaskKind, ownerRole, slaMinutes]
         );
-        res.json({ success: true, template: mapTemplateRow(result.rows[0]) });
+        res.json({ success: true, template: mapTemplateRow(result.rows[0], req.user) });
     } catch (err) {
         log.error('Create error', err);
         res.status(500).json({ error: 'Internal server error' });
@@ -121,6 +145,7 @@ router.put('/:id', async (req, res) => {
             return res.status(400).json({ error: 'Invalid recurrence pattern' });
         }
 
+        if (!await findManageableTemplate(req, res, businessScope)) return;
         const templatePriority = VALID_PRIORITIES.includes(priority) ? priority : 'normal';
         const templateCategory = normalizeTaskCategory(category === 'personal' ? 'admin' : category, 'admin');
         const templateSubcategory = normalizeTaskSubcategory(templateCategory, subcategory);
@@ -144,7 +169,7 @@ router.put('/:id', async (req, res) => {
         const readBusinessCondition = pushTaskBusinessScopeCondition(readParams, businessScope, '');
         const updated = await pool.query(`SELECT * FROM task_templates WHERE id = $1 AND ${readBusinessCondition}`, readParams);
         if (updated.rows.length === 0) return res.status(404).json({ error: 'Template not found' });
-        res.json({ success: true, template: mapTemplateRow(updated.rows[0]) });
+        res.json({ success: true, template: mapTemplateRow(updated.rows[0], req.user) });
     } catch (err) {
         log.error('Update error', err);
         res.status(500).json({ error: 'Internal server error' });
@@ -156,6 +181,7 @@ router.delete('/:id', async (req, res) => {
     try {
         const businessScope = ensureWritableTaskBusinessScope(req, res);
         if (!businessScope) return;
+        if (!await findManageableTemplate(req, res, businessScope)) return;
         const { id } = req.params;
         const params = [id];
         const businessCondition = pushTaskBusinessScopeCondition(params, businessScope, '');

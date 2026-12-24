@@ -12,7 +12,7 @@ const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(resol
 const response = (status, body) => ({ ok: status === 200, status, json: async () => body });
 // AC-20: the badge mirrors the server gate on /api/chat: Park membership mode,
 // chat module enabled for the active business, and the /chat page capability.
-function harness(mode = 'membership') {
+function harness(mode = 'membership', prepare = () => {}) {
     const dom = new JSDOM('<span id="chatUnreadBadge"></span>', { url: 'https://fixture.local/hr', runScripts: 'outside-only' });
     const w = dom.window;
     let socket;
@@ -39,13 +39,15 @@ function harness(mode = 'membership') {
     const state = { calls: [], transport: async () => response(200, { total: 3 }) };
     w.fetch = async (url, options) => { state.calls.push({ url, options }); return state.transport(); };
     Object.defineProperty(w.navigator, 'serviceWorker', { value: new w.EventTarget(), configurable: true });
+    prepare(w);
     w.eval(availability); w.eval(headers); w.eval(read('js/ws.js'));
     w.ParkWS.connect();
     const auth = () => socket.onmessage({ data: JSON.stringify({ type: 'auth:success', payload: { username: 'synthetic' } }) });
     const emit = name => w.dispatchEvent(new w.CustomEvent(name));
     const badge = w.document.getElementById('chatUnreadBadge');
     const receive = message => socket.onmessage({ data: JSON.stringify(message) });
-    return { w, state, auth, emit, receive, badge, close: () => { w.ParkWS.disconnect(); w.close(); } };
+    const drop = () => { socket.readyState = 3; socket.onclose({ code: 1006 }); };
+    return { w, state, auth, emit, receive, badge, drop, close: () => { w.ParkWS.disconnect(); w.close(); } };
 }
 
 test('compatibility mode or a disabled chat module never sends a forbidden unread request', async () => {
@@ -215,5 +217,92 @@ test('a suspended visible tab leaves sound to push until audio is ready', async 
         Object.defineProperty(h.w.document, 'visibilityState', { value: 'hidden' });
         ask();
         assert.deepEqual(answers, [false, true, true, false]);
+    } finally { h.close(); }
+});
+
+// A hand-driven clock: the message about a lost connection waits for half a minute.
+function connectionHarness() {
+    const clock = { now: 0, next: 1, timers: new Map(), online: true };
+    clock.advance = ms => {
+        const end = clock.now + ms;
+        for (;;) {
+            const due = [...clock.timers].filter(([, timer]) => timer.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+            if (!due) break;
+            clock.timers.delete(due[0]);
+            clock.now = due[1].at;
+            due[1].run();
+        }
+        clock.now = end;
+    };
+    const h = harness('membership', w => {
+        w.requestAnimationFrame = () => 0;
+        w.eval(read('js/ui.js'));
+        w.setTimeout = (run, delay = 0) => { clock.timers.set(clock.next, { run, at: clock.now + delay }); return clock.next++; };
+        w.clearTimeout = id => clock.timers.delete(id);
+        Object.defineProperty(w.navigator, 'onLine', { get: () => clock.online, configurable: true });
+        const Socket = w.WebSocket;
+        w.sockets = 0;
+        w.WebSocket = class extends Socket { constructor(...args) { super(...args); w.sockets += 1; this.readyState = clock.refuse ? 3 : 1; if (clock.refuse) w.setTimeout(() => this.onclose({ code: 1006 }), 1); } };
+    });
+    return { h, clock, bar: () => h.w.document.getElementById('crmConnectionLost') };
+}
+
+test('a lost network is shown at once with a retry button and goes away by itself', async () => {
+    const { h, clock, bar } = connectionHarness();
+    try {
+        h.auth(); await settle();
+        assert.equal(bar(), null);
+        clock.online = false;
+        h.emit('offline');
+        assert.match(bar().textContent, /Ви офлайн/);
+        assert.match(bar().textContent, /не збережуться/);
+        const retry = bar().querySelector('[data-crm-ui-retry]');
+        retry.click();
+        assert.equal(retry.getAttribute('aria-disabled'), 'true', 'a second press waits for the first one');
+        clock.advance(3000);
+        assert.equal(retry.getAttribute('aria-disabled'), null);
+        assert.ok(bar(), 'an unsuccessful retry keeps the message');
+        clock.online = true;
+        h.emit('online');
+        clock.advance(2000);
+        h.auth(); await settle();
+        assert.equal(bar(), null);
+        assert.equal(h.w.document.querySelectorAll('.crm-connection-lost').length, 0);
+    } finally { h.close(); }
+});
+
+test('a silent server is reported only after half a minute and one more failed try', async () => {
+    const { h, clock, bar } = connectionHarness();
+    try {
+        h.auth(); await settle();
+        clock.refuse = true;
+        h.drop();
+        clock.advance(29000);
+        assert.equal(bar(), null, 'short breaks stay silent');
+        const tries = h.w.sockets;
+        clock.advance(1500);
+        assert.ok(h.w.sockets > tries, 'one more try goes first');
+        assert.equal(bar(), null);
+        clock.advance(6000);
+        assert.match(bar().textContent, /Немає зв’язку з сервером/);
+        clock.refuse = false;
+        bar().querySelector('[data-crm-ui-retry]').click();
+        h.auth(); await settle();
+        assert.equal(bar(), null);
+    } finally { h.close(); }
+});
+
+test('a server that answers the last try never shows the message', async () => {
+    const { h, clock, bar } = connectionHarness();
+    try {
+        h.auth(); await settle();
+        clock.refuse = true;
+        h.drop();
+        clock.advance(29900);
+        clock.refuse = false;
+        clock.advance(200);
+        h.auth(); await settle();
+        clock.advance(20000);
+        assert.equal(bar(), null);
     } finally { h.close(); }
 });

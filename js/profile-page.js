@@ -5740,8 +5740,12 @@ function syncProfileControlCount() {
     if (!badge) return;
     const state = profileControlBadge();
     badge.hidden = !state;
-    badge.textContent = state?.text || '';
     badge.title = state?.title || '';
+    const text = state?.text || '';
+    if (badge.textContent === text) return;
+    badge.textContent = text;
+    // The number widens its tab and can push the open section out of the narrow strip.
+    revealActiveProfileTab();
 }
 
 // PRF-03: automatic task titles carry ISO dates (2026-12-01 – 2026-12-15); show them as dd.mm.

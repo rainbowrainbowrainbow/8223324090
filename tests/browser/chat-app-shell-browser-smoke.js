@@ -247,8 +247,15 @@ async function checkCrmMode(browser, baseUrl, size) {
     await assertTabs('salary', 'opened by address');
     await page.reload({ waitUntil: 'domcontentloaded' });
     await assertTabs('salary', 'after a reload');
+    // The «control» counter arrives after the strip was scrolled to the open tab and widens a tab.
+    await context.route(/\/api\/tasks\/my-cabinet\?bucket=control&/, async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        return reply({ success: true, tasks: [], meta: { bucketPage: { total: 128 } } })(route);
+    });
     await page.goto(`${baseUrl}/profile#sound-settings`, { waitUntil: 'domcontentloaded' });
     await assertTabs('settings', 'sound settings link');
+    await page.waitForFunction(() => document.querySelector('[data-profile-control-count]')?.textContent === '128', null, { polling: 50 });
+    await assertTabs('settings', 'after the control counter');
 
     await openChat(page, `${baseUrl}/chat`);
     await page.waitForSelector('#mobileBar');

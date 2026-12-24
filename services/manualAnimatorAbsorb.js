@@ -408,7 +408,10 @@ async function absorbInTransaction(db, date, options = {}) {
                     SELECT 1 FROM bookings b
                      WHERE b.date = l.date AND b.line_id = l.line_id AND ${parkSql('b')} AND ${activeSql('b')}
                 )
-                AND NOT EXISTS (SELECT 1 FROM afisha a WHERE a.date = l.date AND a.line_id::text = l.line_id)
+                AND NOT EXISTS (
+                    SELECT 1 FROM afisha a
+                     WHERE a.date = l.date AND (a.line_id::text = l.line_id OR a.second_line_id::text = l.line_id)
+                )
               RETURNING l.line_id, l.name, l.color`,
             [date, emptiedIds]
         ));

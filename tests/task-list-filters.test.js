@@ -122,3 +122,24 @@ test('GET /api/tasks/my-counters counts the same tasks as the cabinet in one que
     assert.equal(where(counters[0].sql), where(cabinetOpen.sql), 'open total uses the cabinet rule');
     assert.match(counters[0].sql, /snoozed_until <= CURRENT_TIMESTAMP/, 'snoozed tasks are not overdue');
 });
+
+test('the team list shows finished tasks for the done filter, newest first', async () => {
+    const done = await callRoute('/', { pagination: '1', view: 'team', status: 'done' });
+    const active = await callRoute('/', { pagination: '1', view: 'team' });
+    const activeRule = /t\.archived_at IS NULL\s+AND LOWER\(COALESCE\(t\.status, 'todo'\)\) NOT IN \('done'/;
+    const where = sql => sql.slice(0, sql.indexOf('ORDER BY'));
+    assert.match(where(active.list.sql), activeRule);
+    assert.doesNotMatch(where(done.list.sql), activeRule);
+    // The page query, unlike the count, carries the «newest completed first» switch.
+    const newestFirst = result => result.calls.some(call => /ORDER BY/.test(call.sql) && call.params.includes(true));
+    assert.equal(newestFirst(done), true);
+    assert.equal(newestFirst(active), false);
+});
+
+test('only the viewer sees own personal tasks in the team list', async () => {
+    const teamOnly = /COALESCE\(t\.visibility, 'team'\) = 'team'\s+AND COALESCE\(t\.task_mode, 'work'\) = 'work'/;
+    const own = await callRoute('/', { pagination: '1', view: 'team', owner_user_id: '7' });
+    const other = await callRoute('/', { pagination: '1', view: 'team', owner_user_id: '9' });
+    assert.doesNotMatch(own.list.sql, teamOnly);
+    assert.match(other.list.sql, teamOnly);
+});

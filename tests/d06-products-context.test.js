@@ -63,7 +63,7 @@ for (const context of ['dar', 'custom_studio']) {
             await h.w.loadProducts();
             assert.deepEqual(requested, [context]);
             assert.equal(h.w.ProductBusinessContext.getApiContext(), context);
-            assert.equal(h.w.document.querySelector('#productsPageTitle').textContent, `Products · ${h.profiles[context].label}`);
+            assert.equal(h.w.document.querySelector('#productsPageTitle').textContent, `Продукти · ${h.profiles[context].label}`);
             const panel = h.w.document.querySelector('#maysternyaPanel');
             assert.ok(panel.textContent.includes(h.profiles[context].label));
             assert.doesNotMatch(panel.querySelector('.business-variant-head').textContent, /Майстерн|консультаці|парку/i);
@@ -95,11 +95,11 @@ test('Park title follows fresh registry branding while preserving existing kitch
     const h = setup();
     try {
         h.w.updateProductTabPanels();
-        assert.equal(h.w.document.querySelector('#productsPageTitle').textContent, 'Products · Fixture Park');
+        assert.equal(h.w.document.querySelector('#productsPageTitle').textContent, 'Продукти · Fixture Park');
         h.profiles.event_genix.label = 'Updated Park';
         await h.w.setProductTab('kitchen');
         h.w.setKitchenTab('menu');
-        assert.equal(h.w.document.querySelector('#productsPageTitle').textContent, 'Products · Updated Park · Кухня · Меню');
+        assert.equal(h.w.document.querySelector('#productsPageTitle').textContent, 'Продукти · Updated Park · Меню');
         assert.equal(h.w.getBusinessHash(), '#kitchen-menu');
     } finally { h.close(); }
 });

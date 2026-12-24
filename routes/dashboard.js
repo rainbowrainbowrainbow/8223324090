@@ -6,7 +6,7 @@ const express = require('express');
 const router = express.Router();
 const { pool } = require('../db');
 const { authenticateToken, canUseAction } = require('../middleware/auth');
-const { DEFAULT_WIDGETS, getDefaultWidgets } = require('../config/roles');
+const { DEFAULT_WIDGETS, DEFAULT_PANEL_WIDGETS, getDefaultWidgets } = require('../config/roles');
 const { canAccessDashboardWidget, accessibleDashboardWidgets } = require('../services/dashboardWidgetAccess');
 const { canReadStaffSchedule } = require('../services/parkStaffScheduleAccess');
 const { createLogger } = require('../utils/logger');
@@ -795,7 +795,18 @@ function normalizeDashboardMode() {
     return DASHBOARD_WORKSPACE_MODE;
 }
 
-function normalizeDashboardLayoutPreferences(input) {
+// «Мої віджети» side panel (js/crm-day-panel.js): at most this many widgets.
+const PANEL_WIDGETS_MAX = 4;
+
+function normalizePanelWidgets(input, viewer) {
+    return [...new Set(input)]
+        .filter(type => typeof type === 'string'
+            && canAccessDashboardWidget(viewer, type) === true
+            && !dashboardSignals.isRetiredDashboardWidget(type))
+        .slice(0, PANEL_WIDGETS_MAX);
+}
+
+function normalizeDashboardLayoutPreferences(input, viewer) {
     const layout = { ...parseJsonObject(input, {}) };
     const validWidgetKey = key => typeof key === 'string' && /^[a-z][a-z0-9_]{0,79}$/.test(key);
     if (Object.prototype.hasOwnProperty.call(layout, 'widgetSizes')) {
@@ -808,11 +819,16 @@ function normalizeDashboardLayoutPreferences(input) {
     if (Object.prototype.hasOwnProperty.call(layout, 'mobileOrder')) {
         layout.mobileOrder = [...new Set((Array.isArray(layout.mobileOrder) ? layout.mobileOrder : []).filter(validWidgetKey))];
     }
+    if (Object.prototype.hasOwnProperty.call(layout, 'panelWidgets')) {
+        // A list is the person's own set (it may be empty); anything else returns the panel to the role set.
+        if (Array.isArray(layout.panelWidgets)) layout.panelWidgets = normalizePanelWidgets(layout.panelWidgets, viewer);
+        else delete layout.panelWidgets;
+    }
     return layout;
 }
 
 function normalizeDashboardConfig(raw, viewer) {
-    const layout = normalizeDashboardLayoutPreferences(raw?.layout);
+    const layout = normalizeDashboardLayoutPreferences(raw?.layout, viewer);
     const mode = normalizeDashboardMode(raw?.mode || layout.mode);
     const boardMeta = defaultBoardMeta(parseJsonObject(raw?.boardMeta || layout.boardMeta, {}));
     const boardState = sanitizeBoardState(raw?.boardState || layout.boardState, viewer);
@@ -859,7 +875,9 @@ function buildPersistedDashboardConfig(existingRaw, body, viewer) {
         mode,
         boardMeta,
         boardState
-    });
+    }, viewer);
+    // The dashboard page always sends its widgets; from then on the row holds the person's own dashboard.
+    if (Array.isArray(body?.widgets)) delete layout.widgetsFollowRole;
 
     return {
         layout,
@@ -890,7 +908,18 @@ router.get('/config', async (req, res) => {
         const widgetCatalog = dashboardWidgetCatalog(req.user);
 
         if (result.rows.length > 0) {
-            return res.json({ success: true, config: normalizeDashboardConfig(result.rows[0], req.user), widgetCatalog, widgetAccess: accessibleDashboardWidgets(req.user) });
+            const config = normalizeDashboardConfig(result.rows[0], req.user);
+            // The row was created by the side panel only: the dashboard itself still follows the role.
+            const followsRole = config.layout.widgetsFollowRole === true;
+            if (followsRole) config.widgets = widgetCatalog.defaults;
+            return res.json({
+                success: true,
+                config,
+                widgetCatalog,
+                widgetAccess: accessibleDashboardWidgets(req.user),
+                panelRoleDefaults: DEFAULT_PANEL_WIDGETS,
+                ...(followsRole ? { isDefault: true } : {})
+            });
         }
 
         // Return defaults based on role (retired widgets are never defaults)
@@ -906,7 +935,8 @@ router.get('/config', async (req, res) => {
             config: defaultConfig,
             widgetAccess: accessibleDashboardWidgets(req.user),
             isDefault: true,
-            widgetCatalog
+            widgetCatalog,
+            panelRoleDefaults: DEFAULT_PANEL_WIDGETS
         });
     } catch (err) {
         log.error('Failed to get dashboard config', err);
@@ -932,7 +962,8 @@ router.put('/config', async (req, res) => {
             return res.status(409).json(dashboardConfigConflictPayload(null, req.user, 'missing_server_config'));
         }
         const sourceRaw = existingRaw || {
-            layout: {},
+            // Cleared below when the request brings its own dashboard widgets.
+            layout: { widgetsFollowRole: true },
             widgets: getDefaultWidgets(req.user.role),
             theme: 'default'
         };

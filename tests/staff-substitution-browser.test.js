@@ -43,7 +43,7 @@ test('shared substitution form: desktop/mobile clicks, explicit pay choice and s
             const dar = url.searchParams.has('dar');
             return res.end(`<!doctype html><html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
                 <link rel="stylesheet" href="/css/base.css"><link rel="stylesheet" href="/css/modals.css"><link rel="stylesheet" href="/css/responsive.css"><link rel="stylesheet" href="/css/education-schedule.css">
-                <body><main style="padding:24px"><h1>Синтетична перевірка підміни</h1>${dar ? darActions : '<div id="staffSubstitutionActions"><button data-substitution-action="create">Людина на заміну</button><button data-substitution-action="list">Підміни</button><button data-substitution-action="register-work">Призначити роботу</button></div>'}</main>
+                <body><main style="padding:24px"><h1>Синтетична перевірка підміни</h1>${dar ? darActions : '<div id="scheduleMoreMenu"><button data-substitution-action="create">Людина на заміну</button><button data-substitution-action="list">Журнал підмін</button><button data-substitution-action="register-work">Призначити роботу</button></div><div id="staffSubstitutionActions"><button data-substitution-action="list">Підміни</button></div>'}</main>
                 <script>if (${dar}) window.TimelineBusinessContext={current:()=>({apiValue:'dar'}),presentation:()=>({mode:'education'})};
                 window.canUseAction=()=>true;window.escapeHtml=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
                 window.apiCall=async(method,url,body)=>{try{return await (await fetch('/fixture'+url,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined})).json()}catch{return null}};</script>
@@ -393,7 +393,7 @@ test('shared substitution form: desktop/mobile clicks, explicit pay choice and s
                 assert.equal(await page.getByRole('button', { name: 'Повторити запит', exact: true }).count(), 0);
                 assert.equal(commands.length, before + 1, 'the Park write is not replayed in DAR');
                 await active().getByRole('button', { name: 'Скасувати', exact: true }).click();
-                await page.waitForFunction(() => !document.querySelector('[data-substitution-action="list"]').disabled);
+                await page.waitForFunction(() => !document.querySelector('#staffSubstitutionActions [data-substitution-action="list"]').disabled);
                 await page.evaluate(() => {
                     delete document.getElementById('staffSubstitutionActions').dataset.substitutionBusiness;
                     window.CrmBusinessContext = { current: () => 'event_genix' };
@@ -430,7 +430,7 @@ test('shared substitution form: desktop/mobile clicks, explicit pay choice and s
         const journal = await browser.newPage({ viewport:{width:390,height:844} });
         await journal.goto(`http://127.0.0.1:${server.address().port}`);
         await journal.evaluate(() => { window.canUseAction = action => action !== 'manage_payroll_accrual'; });
-        const journalButton=journal.getByRole('button',{name:'Підміни',exact:true});
+        const journalButton=journal.getByRole('button',{name:'Журнал підмін',exact:true});
         const dialog = journal.getByRole('dialog', { name: 'Підміна #21 · Виконано' });
         const closeButton = dialog.getByRole('button', { name: 'Закрити', exact: true });
         const openHistory = async () => {

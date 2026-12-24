@@ -1540,3 +1540,9 @@ test('booking customer selection hydrates compact lead context through canonical
     assert.match(endpointBlock, /source/);
     assert.doesNotMatch(endpointBlock, /notes|celebrants|client_name|phone|instagram/i);
 });
+
+test('booking panel and its backdrop stay above the sidebar layers', () => {
+    const panelCss = read('css', 'panel.css');
+    assert.match(panelCss, /\.booking-panel \{[^}]*z-index: calc\(var\(--z-sidebar-overlay\) \+ 2\)/);
+    assert.match(panelCss, /#panelBackdrop\.panel-backdrop \{[^}]*z-index: calc\(var\(--z-sidebar-overlay\) \+ 1\)/);
+});

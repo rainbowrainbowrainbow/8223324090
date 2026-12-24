@@ -180,7 +180,7 @@ async function verifySalary(page, origin, evidence) {
     });
     assert.equal(await choice.getAttribute('open'), null, 'choosing a month closes the window');
     await panel.getByRole('alert').waitFor();
-    await panel.getByRole('button', { name: 'Спробувати ще раз' }).press('Enter');
+    await panel.getByRole('button', { name: 'Спробувати знову' }).press('Enter');
     await panel.locator('.profile-pay-status').filter({ hasText: /Погоджено[\s\S]*Період закрито/ }).waitFor();
     await panel.getByText('Нараховано', { exact: true }).waitFor();
     await panel.getByText('Виплачено', { exact: true }).waitFor();

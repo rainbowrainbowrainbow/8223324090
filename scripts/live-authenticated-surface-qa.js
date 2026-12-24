@@ -292,7 +292,7 @@ async function runBrowserChecks(base, config, report) {
         await expectVisible(page, '.hr-pulse-card[data-nav-id="reports"]', 'qa_hr_reports_missing');
         const hrFalseEmpty = await page.locator('body').innerText().then(text => text.includes('Немає доступних HR-розділів'));
         assert(!hrFalseEmpty, 'qa_hr_false_empty_state');
-        for (const navId of ['today', 'schedule', 'reports']) {
+        for (const navId of ['today', 'reports']) {
             await page.locator(`.hr-pulse-card[data-nav-id="${navId}"]`).click();
         }
         report.routes.hr = { ok: true, pulseCards: 3, falseEmptyState: false };

@@ -2379,7 +2379,7 @@ body.dark-mode .task-card-subtask-item.is-blocked-attention {
 .task-overview-counts, .booking-run-history { padding: 0; list-style: none; }
 .task-overview-counts { margin: 0; }
 .booking-run-history > li { min-inline-size: 0; overflow-wrap: anywhere; }
-.task-center-quick-filters [aria-pressed="true"] {
+.task-center-shell .task-center-quick-filters [aria-pressed="true"] {
     border-color: var(--primary);
     box-shadow: inset 0 0 0 1px var(--primary);
     font-weight: 700;
@@ -2450,6 +2450,7 @@ body.dark-mode .task-card-subtask-item.is-blocked-attention {
     background: var(--primary-700);
     color: white;
     text-decoration: none;
+    font: inherit;
     font-weight: 700;
 }
 .task-center-header #taskCenterCreateSchedule {
@@ -2470,6 +2471,40 @@ body.dark-mode .task-card-subtask-item.is-blocked-attention {
 @media (max-width: 760px) {
     .task-center-header #taskCenterCreateLink { align-self: start; }
     .task-center-shell .task-center-query-controls { margin-top: .65rem; }
+    .task-center-header .task-center-create-actions > * { flex: 1 1 auto; padding-inline: .6rem; }
+    .task-center-query-controls:not(.is-phone-filters-open) > :is(.task-center-quick-filters, details) { display: none; }
+    .task-center-query-controls > .task-center-query-row { flex-wrap: nowrap; }
+    .task-center-query-controls > .task-center-query-row > label:first-child { width: auto; min-width: 0; flex: 1 1 0; }
+}
+
+#tasksFilterShell[hidden] { display: none; }
+
+/* Plain buttons and fields of the shell share one look */
+:is(.task-center-shell, .task-center-context-zone) .btn-secondary {
+    min-block-size: 44px;
+    padding-inline: .9rem;
+    border: 1px solid var(--border-color, var(--gray-300));
+    border-radius: .6rem;
+    background: var(--bg-card, white);
+    color: var(--text-primary, var(--gray-900));
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+:is(.task-center-shell, .task-center-context-zone) .btn-secondary:hover:not(:disabled) { border-color: var(--primary); }
+:is(.task-center-shell, .task-center-context-zone) .btn-secondary:disabled { opacity: .55; cursor: not-allowed; }
+.task-center-shell .task-center-query-row :is(input, select),
+.task-center-shell .task-center-saved-views-row select { min-block-size: 44px; box-sizing: border-box; }
+.task-center-query-controls details .task-center-query-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
+}
+.task-center-query-controls details .task-center-query-row label { min-width: 0; width: auto; }
+.task-center-query-controls details .task-center-query-row[hidden] { display: none; }
+.task-center-query-controls details .task-center-saved-views-row { margin-top: 10px; }
+.task-center-query-controls .task-center-phone-filters.has-active-filters { border-color: var(--primary); }
+@media (min-width: 761px) {
+    .task-center-query-controls .task-center-phone-filters { display: none; }
 }
 
 html[data-theme="dark"] .tasks-page .task-team-row,
@@ -2541,7 +2576,7 @@ body.dark-mode .task-ai-created-marker {
     display: grid;
     gap: 8px;
     padding: 12px;
-    background: #fff;
+    background: var(--bg-card, #fff);
     border: 1px solid var(--gray-200);
     border-radius: 10px;
 }

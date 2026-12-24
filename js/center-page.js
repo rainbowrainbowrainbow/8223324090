@@ -27,7 +27,7 @@ let canEditAdmissionTicketTariffs = false;
 let canViewCenterRevenue = false;
 let canManageCenterSettings = false;
 const CENTER_FINANCIAL_ONLY_SECTIONS = new Set([
-    'chartsSection', 'conversionSection', 'goalsSection', 'pricesSection',
+    'moneySection', 'chartsSection', 'conversionSection', 'goalsSection', 'pricesSection',
     'discountsSection', 'proposalsSection', 'reconciliationSection'
 ]);
 
@@ -82,7 +82,7 @@ const BANQUET_TERMS_PRICE_RULES = Object.freeze([
     },
     {
         code: 'banquet_cork_fee',
-        label: 'Cork Fee',
+        label: 'Свої напої (Cork Fee)',
         description: 'Плата за власні напої у стандартних умовах банкету.',
         unit: 'грн'
     },
@@ -286,7 +286,7 @@ async function apiLoyaltyTiers() {
         return await response.json();
     } catch (err) {
         console.error('API loyalty tiers error:', err);
-        return [];
+        return null;
     }
 }
 
@@ -298,7 +298,7 @@ async function apiLoyaltyCustomers(segment) {
         return await response.json();
     } catch (err) {
         console.error('API loyalty customers error:', err);
-        return { items: [], total: 0 };
+        return null;
     }
 }
 
@@ -322,7 +322,7 @@ async function apiGetDiscounts() {
         return await response.json();
     } catch (err) {
         console.error('API get discounts error:', err);
-        return [];
+        return null;
     }
 }
 
@@ -360,7 +360,7 @@ async function apiGetProposals() {
         return await response.json();
     } catch (err) {
         console.error('API get proposals error:', err);
-        return [];
+        return null;
     }
 }
 
@@ -395,13 +395,27 @@ async function apiDeleteProposal(id) {
 // API CALLS — Charts (v19.8)
 // ==========================================
 
+// Seven Kyiv days ending today, as YYYY-MM-DD strings.
+function centerLastSevenDays(now = new Date()) {
+    const today = now.toLocaleDateString('en-CA', { timeZone: 'Europe/Kyiv' });
+    return Array.from({ length: 7 }, (_, index) => {
+        const day = new Date(`${today}T12:00:00Z`);
+        day.setUTCDate(day.getUTCDate() - (6 - index));
+        return day.toISOString().slice(0, 10);
+    });
+}
+
+// Days without bookings are absent in the response; on a chart they must be zero, not a gap.
+function centerFillDays(days, rows) {
+    const byDate = new Map((rows || []).map(row => [String(row.date || '').slice(0, 10), row]));
+    return days.map(date => byDate.get(date) || { date, count: 0, revenue: 0, confirmedRevenue: 0 });
+}
+
 async function apiChartsData() {
     try {
-        const today = new Date();
-        const weekAgo = new Date(today);
-        weekAgo.setDate(weekAgo.getDate() - 7);
-        const from = weekAgo.toISOString().split('T')[0];
-        const to = today.toISOString().split('T')[0];
+        const days = centerLastSevenDays();
+        const from = days[0];
+        const to = days[days.length - 1];
 
         const [revenueResp, programsResp] = await Promise.all([
             fetch(`${API_BASE}/stats/revenue?from=${from}&to=${to}`, { headers: getAuthHeaders(false) }),
@@ -413,7 +427,7 @@ async function apiChartsData() {
         const programs = await programsResp.json();
 
         return {
-            daily: revenue.daily || [],
+            daily: centerFillDays(days, revenue.daily),
             programs: (programs.byCount || []).map(p => ({ name: p.programName, count: p.count }))
         };
     } catch (err) {
@@ -425,6 +439,20 @@ async function apiChartsData() {
 // ==========================================
 // TIME HELPERS
 // ==========================================
+
+// Ukrainian plural: 1 бронювання, 2 бронювання, 5 бронювань.
+function centerPlural(count, one, few, many) {
+    const n = Math.abs(Math.trunc(Number(count) || 0));
+    const tens = n % 100;
+    const units = n % 10;
+    if (tens > 10 && tens < 20) return many;
+    if (units === 1) return one;
+    return units >= 2 && units <= 4 ? few : many;
+}
+
+function centerCount(count, one, few, many) {
+    return `${Number(count) || 0} ${centerPlural(count, one, few, many)}`;
+}
 
 function timeAgo(dateStr) {
     if (!dateStr) return 'невідомо';
@@ -461,6 +489,10 @@ function formatDateShort(value) {
     return new Date(`${value}T12:00:00`).toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit' });
 }
 
+function formatPeriod(from, to) {
+    return from === to ? formatDateShort(from) : `${formatDateShort(from)}–${formatDateShort(to)}`;
+}
+
 function formatDateTime(value) {
     if (!value) return '—';
     return new Date(value).toLocaleString('uk-UA', {
@@ -483,13 +515,13 @@ function setContainerState(id, title, detail = '', type = 'empty') {
 }
 
 function setContainerLoading(id, label = 'Завантаження актуальних даних...') {
-    setContainerState(id, label, 'CRM оновлює цей блок з реального джерела.', 'loading');
+    setContainerState(id, label, 'Зачекайте, дані завантажуються.', 'loading');
 }
 
 function setBadgeCount(id, count) {
     const badge = document.getElementById(id);
     if (!badge) return;
-    const visible = Number(count || 0) > 0;
+    const visible = parseInt(count, 10) > 0;
     badge.textContent = visible ? String(count) : '';
     badge.style.display = visible ? '' : 'none';
 }
@@ -514,33 +546,33 @@ function renderCenterTruth(data) {
     const dueToday = Number(tasks.dueToday || 0);
     const taskClass = overdue > 0 ? ' is-danger' : dueToday > 0 ? ' is-warning' : '';
     const periodText = periodMeta
-        ? `${periodMeta.label}: ${formatDateShort(periodMeta.from)}-${formatDateShort(periodMeta.to)}`
-        : 'Період KPI';
+        ? `${periodMeta.label}: ${formatPeriod(periodMeta.from, periodMeta.to)}`
+        : 'Обраний період';
 
     strip.innerHTML = `
         <div class="center-truth-card">
-            <span>Актуальність</span>
+            <span>Пораховано</span>
             <strong>${data.generatedAt ? formatDateTime(data.generatedAt) : 'оновлюється'}</strong>
-            <small>${escapeHtml(data.source?.bookings || 'CRM-джерела')}</small>
+            <small>${escapeHtml(data.source?.bookings || 'Дані CRM')}</small>
         </div>
         <div class="center-truth-card${taskClass}">
-            <span>Задачі зараз</span>
-            <strong>${Number(tasks.open || 0)} відкритих</strong>
-            <small>${overdue} прострочених · ${dueToday} на сьогодні</small>
+            <span>Задачі всієї команди</span>
+            <strong>${centerCount(tasks.open, 'відкрита', 'відкриті', 'відкритих')}</strong>
+            <small>${centerCount(overdue, 'прострочена', 'прострочені', 'прострочених')} · ${dueToday} на сьогодні</small>
         </div>
         <div class="center-truth-card">
             <span>${escapeHtml(periodText)}</span>
             <strong>${formatPrice(current.revenue || 0)}</strong>
-            <small>${Number(current.confirmedBookings || 0)} підтверджених · ${Number(current.preliminaryBookings || 0)} попередніх</small>
+            <small>${centerCount(current.confirmedBookings, 'підтверджене', 'підтверджені', 'підтверджених')} · ${centerCount(current.preliminaryBookings, 'попереднє', 'попередні', 'попередніх')}</small>
         </div>
     `;
 }
 
 function setInitialLoadingStates() {
     [
-        ['kpiGrid', 'Завантаження KPI...'],
-        ['workersGrid', 'Оновлюємо digital workers...'],
-        ['pricesContent', 'Оновлюємо централізовані ціни...'],
+        ['kpiGrid', 'Рахуємо показники...'],
+        ['workersGrid', 'Перевіряємо цифрових помічників...'],
+        ['pricesContent', 'Оновлюємо ціни...'],
         ['tasksList', 'Оновлюємо відкриті задачі...'],
         ['reportContent', 'Перевіряємо щоденний звіт...'],
         ['goalsContent', 'Перевіряємо цілі...'],
@@ -548,7 +580,7 @@ function setInitialLoadingStates() {
         ['workloadContent', 'Рахуємо навантаження...'],
         ['perfContent', 'Рахуємо ефективність програм...'],
         ['heatmapContent', 'Будуємо сезонну карту...'],
-        ['crossSellContent', 'Перевіряємо cross-sell дані...'],
+        ['crossSellContent', 'Перевіряємо, що замовляють разом...'],
         ['catalogContent', 'Оновлюємо каталог...'],
         ['reconciliationContent', 'Звіряємо фінанси...'],
         ['eventLogContent', 'Оновлюємо стрічку подій...'],
@@ -566,7 +598,7 @@ function renderWorkers(workers) {
     if (!grid) return;
 
     if (!workers || workers.length === 0) {
-        grid.innerHTML = '<div class="center-empty">Немає зареєстрованих воркерів</div>';
+        grid.innerHTML = '<div class="center-empty">Немає цифрових помічників</div>';
         return;
     }
 
@@ -585,7 +617,7 @@ function renderWorkers(workers) {
             <div class="worker-card-details">
                 <div class="worker-detail-row">
                     <span class="worker-detail-label">Тип</span>
-                    <span class="worker-detail-value">${w.type || 'bot'}</span>
+                    <span class="worker-detail-value">${!w.type || w.type === 'bot' ? 'Бот' : escapeHtml(w.type)}</span>
                 </div>
                 <div class="worker-detail-row">
                     <span class="worker-detail-label">Статус</span>
@@ -593,7 +625,7 @@ function renderWorkers(workers) {
                 </div>
                 <div class="worker-detail-row">
                     <span class="worker-detail-label">Призначення</span>
-                    <span class="worker-detail-value" style="text-align:right;max-width:60%">${w.purpose || '—'}</span>
+                    <span class="worker-detail-value" style="text-align:right;max-width:60%">${escapeHtml(w.purpose || '—')}</span>
                 </div>
             </div>
         </div>`;
@@ -614,11 +646,11 @@ function renderKPI(kpi, period) {
 
     const data = kpi[period];
     if (!data) {
-        grid.innerHTML = centerStateHtml('Немає KPI-даних', 'Для цього періоду немає доступних бронювань або джерело ще оновлюється.');
+        grid.innerHTML = centerStateHtml('Немає показників', 'Для цього періоду ще немає бронювань.');
         return;
     }
     const periodMeta = centerData?.periods?.[period];
-    const periodText = periodMeta ? `${formatDateShort(periodMeta.from)}-${formatDateShort(periodMeta.to)}` : '';
+    const periodText = periodMeta ? formatPeriod(periodMeta.from, periodMeta.to) : '';
     const projectedNote = Number(data.projectedRevenue || 0) > Number(data.revenue || 0)
         ? `Планово з попередніми: ${formatPrice(data.projectedRevenue)}`
         : 'Тільки підтверджені бронювання';
@@ -632,17 +664,17 @@ function renderKPI(kpi, period) {
         <div class="kpi-card">
             <div class="kpi-card-label">Бронювань у періоді</div>
             <div class="kpi-card-value">${data.bookings}</div>
-            <div class="kpi-card-meta">${Number(data.confirmedBookings || 0)} підтверджених · ${Number(data.preliminaryBookings || 0)} попередніх</div>
+            <div class="kpi-card-meta">${centerCount(data.confirmedBookings, 'підтверджене', 'підтверджені', 'підтверджених')} · ${centerCount(data.preliminaryBookings, 'попереднє', 'попередні', 'попередніх')}</div>
         </div>
         <div class="kpi-card">
-            <div class="kpi-card-label">Сер. чек</div>
+            <div class="kpi-card-label">Середній чек</div>
             <div class="kpi-card-value">${data.avgCheck > 0 ? formatPrice(data.avgCheck) : '—'}</div>
             <div class="kpi-card-meta">За підтвердженими бронюваннями</div>
         </div>
         <div class="kpi-card">
-            <div class="kpi-card-label">Топ програма</div>
+            <div class="kpi-card-label">Найчастіша програма</div>
             <div class="kpi-card-value" style="font-size:13px">${escapeHtml(data.topProgram)}</div>
-            <div class="kpi-card-meta">${periodText || 'Поточний період'} · main bookings</div>
+            <div class="kpi-card-meta">${periodText || 'Поточний період'} · без дублів для другого ведучого</div>
         </div>
     `;
     renderCenterTruth(centerData);
@@ -658,7 +690,7 @@ function renderPrices(prices) {
     if (!container) return;
 
     if (!prices || prices.length === 0) {
-        container.innerHTML = `${renderBanquetTermsPriceBlock([])}<div class="center-empty">Немає цінових правил</div>`;
+        container.innerHTML = `${renderBanquetTermsPriceBlock([])}<div class="center-empty">Правил ціни ще немає</div>`;
         appendPriceAddRow(container);
         return;
     }
@@ -678,20 +710,17 @@ function renderPrices(prices) {
         <tbody>`;
 
     for (const p of prices) {
-        const updatedInfo = p.updated_by
-            ? `${escapeHtml(p.updated_by)}, ${new Date(p.updated_at).toLocaleDateString('uk-UA')}`
-            : '';
+        const updatedInfo = centerPriceUpdatedInfo(p);
         const linkedBadge = p.product_id
-            ? `<span class="price-linked-badge" title="Прив'язано до ${p.product_id}">🔗 ${p.product_id}</span>`
+            ? `<span class="price-linked-badge" title="Ціна змінюється разом із програмою в каталозі">🔗 Прив'язано</span>`
             : (isAdminUser ? `<button class="price-link-btn" onclick="linkPriceToProduct('${escapeHtml(p.code)}')" title="Прив'язати до програми">🔗 Прив'язати</button>` : `<span class="price-unlinked-badge">—</span>`);
         const effectiveDate = p.effective_from
             ? new Date(p.effective_from).toLocaleDateString('uk-UA')
             : 'зараз';
 
-        html += `<tr data-code="${p.code}">
+        html += `<tr data-code="${escapeHtml(p.code)}">
             <td>
                 <div style="font-weight:700">${escapeHtml(p.name)}</div>
-                <div style="font-size:10px;color:var(--gray-400)">${escapeHtml(p.code)}</div>
             </td>
             <td><span class="price-category-badge">${escapeHtml(p.category) || '—'}</span></td>
             <td>
@@ -721,6 +750,15 @@ function renderPrices(prices) {
     if (isAdminUser) {
         appendPriceAddRow(container);
     }
+}
+
+// Rows seeded by a database migration carry its technical name instead of a person.
+function centerPriceUpdatedInfo(rule) {
+    if (!rule?.updated_by) return '';
+    const author = String(rule.updated_by).trim();
+    const technical = /migration|seed|system|^\d+_/i.test(author);
+    const date = rule.updated_at ? new Date(rule.updated_at).toLocaleDateString('uk-UA') : '';
+    return [technical ? 'початкове значення' : escapeHtml(author), date].filter(Boolean).join(', ');
 }
 
 function priceRuleByCode(prices = []) {
@@ -760,16 +798,13 @@ function renderBanquetTermsPriceBlock(prices = []) {
     const missing = [];
     const rows = BANQUET_TERMS_PRICE_RULES.map(config => {
         const rule = byCode.get(config.code);
-        if (!rule) missing.push(config.code);
-        const updatedInfo = rule?.updated_by
-            ? `${escapeHtml(rule.updated_by)}, ${new Date(rule.updated_at).toLocaleDateString('uk-UA')}`
-            : '';
+        if (!rule) missing.push(config.label);
+        const updatedInfo = centerPriceUpdatedInfo(rule);
         return `
             <div class="banquet-terms-price-row ${rule ? '' : 'is-missing'}">
                 <div class="banquet-terms-price-main">
                     <strong>${escapeHtml(config.label)}</strong>
                     <span>${escapeHtml(config.description)}</span>
-                    <code>${escapeHtml(config.code)}</code>
                 </div>
                 <div class="banquet-terms-price-control">
                     ${renderBanquetTermsPriceInput(rule, config)}
@@ -784,11 +819,10 @@ function renderBanquetTermsPriceBlock(prices = []) {
             <div class="banquet-terms-price-header">
                 <div>
                     <strong>Умови банкету</strong>
-                    <span>Ці значення підставляються в Банкетний лист через price_rules.</span>
+                    <span>Ці значення автоматично потрапляють у банкетний лист.</span>
                 </div>
-                <span class="banquet-terms-price-badge">price_rules</span>
             </div>
-            ${missing.length ? `<div class="banquet-terms-price-warning">Не знайдено правила: ${missing.map(code => `<code>${escapeHtml(code)}</code>`).join(', ')}. Додайте його через форму нижче або перевірте seed migration 267.</div>` : ''}
+            ${missing.length ? `<div class="banquet-terms-price-warning">Не знайдено правила: ${missing.map(label => escapeHtml(label)).join(', ')}. У банкетному листі ці рядки будуть порожні.</div>` : ''}
             <div class="banquet-terms-price-grid">
                 ${rows}
             </div>
@@ -830,11 +864,11 @@ function appendPricePositionsPanel(container) {
         <div class="price-position-panel">
             <div class="price-position-header">
                 <strong>Позиції каталогу</strong>
-                <span>${linkedCount}/${pricePositionsData.length} привʼязані до price_rules</span>
+                <span>${linkedCount}/${pricePositionsData.length} мають правило ціни</span>
             </div>
             ${unlinked.length
-                ? `<div class="price-position-note">Ці програми беруть базову ціну з products і ще не мають централізованого правила.</div>${rows}${hiddenCount ? `<div class="price-position-note">+${hiddenCount} позицій приховано у короткому списку.</div>` : ''}`
-                : '<div class="price-position-note">Усі активні product-позиції мають price rule linkage.</div>'
+                ? `<div class="price-position-note">Для цих програм ціна береться з каталогу: окремого правила ще немає.</div>${rows}${hiddenCount ? `<div class="price-position-note">+${hiddenCount} позицій не показано в короткому списку.</div>` : ''}`
+                : '<div class="price-position-note">Усі активні позиції каталогу мають правило ціни.</div>'
             }
         </div>
     `);
@@ -881,7 +915,7 @@ function confirmPriceChange(input) {
     const linkedText = productId ? `\n\nЦіна автоматично оновиться в каталозі програм (${productId}).` : '\n\n⚠ Ціна НЕ прив\'язана до програми — бронювання не зміниться.';
 
     // Build confirmation dialog
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Kyiv' });
     const overlay = document.createElement('div');
     overlay.className = 'price-confirm-overlay';
     overlay.innerHTML = `
@@ -910,7 +944,7 @@ function confirmPriceChange(input) {
         </div>
     `;
 
-    document.body.appendChild(overlay);
+    openCenterPriceDialog(overlay, () => { input.value = original; overlay.remove(); });
 
     const dateInput = overlay.querySelector('.price-date-input');
     const timeInput = overlay.querySelector('.price-time-input');
@@ -973,8 +1007,34 @@ function confirmPriceChange(input) {
     });
 }
 
-// Legacy compat
-async function savePriceInline(input) { confirmPriceChange(input); }
+// Price dialogs: announced as a dialog, focus goes inside, Escape cancels, focus returns.
+function openCenterPriceDialog(overlay, cancel) {
+    const trigger = document.activeElement;
+    const dialog = overlay.querySelector('.price-confirm-dialog');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-label', dialog.querySelector('h3').textContent);
+    document.body.appendChild(overlay);
+    const onKey = event => {
+        if (!overlay.isConnected) return document.removeEventListener('keydown', onKey);
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            cancel();
+            document.removeEventListener('keydown', onKey);
+            trigger?.focus?.();
+            return;
+        }
+        if (event.key !== 'Tab') return;
+        const items = [...dialog.querySelectorAll('button, input, select')].filter(item => item.offsetParent && !item.disabled);
+        const edge = event.shiftKey ? items[0] : items[items.length - 1];
+        if (document.activeElement === edge) {
+            event.preventDefault();
+            (event.shiftKey ? items[items.length - 1] : items[0]).focus();
+        }
+    };
+    document.addEventListener('keydown', onKey);
+    dialog.querySelector('button, input, select')?.focus();
+}
 
 // v20.9.25: Link price_rule to a product
 async function linkPriceToProduct(code) {
@@ -1002,7 +1062,7 @@ async function linkPriceToProduct(code) {
                 </div>
             </div>
         `;
-        document.body.appendChild(overlay);
+        openCenterPriceDialog(overlay, () => overlay.remove());
 
         overlay.querySelector('.btn-confirm-cancel').addEventListener('click', () => overlay.remove());
         overlay.querySelector('.btn-confirm-save').addEventListener('click', async () => {
@@ -1059,28 +1119,44 @@ async function deletePrice(code) {
 // RENDER: TASKS
 // ==========================================
 
-function renderTasks(tasks) {
+const CENTER_TASK_STATUS = Object.freeze({ todo: 'очікує', in_progress: 'в роботі', done: 'виконано' });
+const CENTER_TASK_ROW_LIMIT = 30;
+
+function centerTaskHref(task) {
+    if (typeof TaskLinks !== 'undefined' && TaskLinks.taskUrl) {
+        return TaskLinks.taskUrl(task.id, { businessContext: task.business_context });
+    }
+    return '/tasks';
+}
+
+function renderTasks(tasks, total) {
     const container = document.getElementById('tasksList');
     if (!container) return;
 
     if (!tasks || tasks.length === 0) {
-        container.innerHTML = centerStateHtml('Немає активних задач', 'У центрі показуються відкриті задачі; виконані й архівні не змішуються з операційним списком.');
+        container.innerHTML = centerStateHtml('Немає активних задач', 'Тут з’являються відкриті задачі всієї команди. Виконані й архівні сюди не потрапляють.');
         return;
     }
 
-    container.innerHTML = tasks.slice(0, 30).map(t => {
-        const priorityClass = t.priority === 'high' ? ' center-task-priority-high' : '';
+    const visible = tasks.slice(0, CENTER_TASK_ROW_LIMIT);
+    const all = Math.max(Number(total) || 0, tasks.length);
+    const more = all > visible.length
+        ? `<a class="center-task-more" href="/tasks">Показано ${visible.length} з ${all}. Відкрити всі задачі →</a>`
+        : '';
+    container.innerHTML = visible.map(t => {
+        const urgent = ['critical', 'urgent', 'high'].includes(String(t.priority || '').toLowerCase());
+        const priorityClass = urgent ? ' center-task-priority-high' : '';
         const overdueClass = t.is_overdue ? ' is-overdue' : '';
-        const statusIcon = t.status === 'done' ? '✅' : t.status === 'in_progress' ? '🔄' : '⬜';
+        const owner = t.owner_name || t.assigned_to;
         return `
         <div class="center-task-row${priorityClass}${overdueClass}">
-            <div class="center-task-status ${t.status}"></div>
-            <div class="center-task-title">${escapeHtml(t.title)}</div>
-            ${t.assigned_to ? `<span class="center-task-assignee">${escapeHtml(t.assigned_to)}</span>` : ''}
+            <div class="center-task-status ${escapeHtml(t.status)}"></div>
+            <a class="center-task-title" href="${escapeHtml(centerTaskHref(t))}">${escapeHtml(t.title || 'Задача без назви')}</a>
+            <span class="center-task-assignee">${escapeHtml(owner || 'без відповідального')}</span>
             ${t.is_overdue ? '<span class="center-task-overdue">прострочено</span>' : ''}
-            <span style="font-size:11px;color:var(--gray-400)">${statusIcon}</span>
+            <span class="center-task-state">${CENTER_TASK_STATUS[t.status] || 'відкрита'}</span>
         </div>`;
-    }).join('');
+    }).join('') + more;
 }
 
 // ==========================================
@@ -1112,12 +1188,21 @@ function renderReport(report) {
 // RENDER: CHARTS (v19.8)
 // ==========================================
 
+// The canvases stay in the page, so the charts can be drawn again after «Повторити».
+function setChartsError(title, detail) {
+    const grid = document.getElementById('chartsSection')?.querySelector('.charts-grid');
+    if (!grid) return;
+    grid.parentElement.querySelector('.charts-error')?.remove();
+    grid.style.display = title ? 'none' : '';
+    if (title) grid.insertAdjacentHTML('beforebegin', `<div class="charts-error">${centerStateHtml(title, detail, 'error')}</div>`);
+}
+
 function renderCharts(statsData) {
     if (!statsData || typeof Chart === 'undefined') {
-        const chartsGrid = document.getElementById('chartsSection')?.querySelector('.charts-grid');
-        if (chartsGrid) chartsGrid.innerHTML = '<div class="center-empty">Дані для графіків недоступні</div>';
+        setChartsError('Графіки не завантажились', 'Перевірте зв’язок і натисніть «Повторити».');
         return;
     }
+    setChartsError('');
 
     const isDark = document.body.classList.contains('dark-mode');
     const textColor = isDark ? '#9CA3AF' : '#6B7280';
@@ -1138,11 +1223,8 @@ function renderCharts(statsData) {
 
     // Prepare data from stats
     const dailyData = statsData.daily || [];
-    const labels = dailyData.map(d => {
-        const date = new Date(d.date);
-        return `${date.getDate()}.${String(date.getMonth() + 1).padStart(2, '0')}`;
-    });
-    const revenues = dailyData.map(d => d.revenue || 0);
+    const labels = dailyData.map(d => formatDateShort(String(d.date).slice(0, 10)));
+    const revenues = dailyData.map(d => d.confirmedRevenue || 0);
     const bookingCounts = dailyData.map(d => d.count || 0);
 
     // 1. Revenue chart
@@ -1232,8 +1314,8 @@ function renderCharts(statsData) {
         const dayNames = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'];
         const loadByDay = new Array(7).fill(0);
         for (const d of dailyData) {
-            const date = new Date(d.date);
-            const dayIdx = (date.getDay() + 6) % 7; // Monday=0
+            const date = new Date(`${String(d.date).slice(0, 10)}T12:00:00Z`);
+            const dayIdx = (date.getUTCDay() + 6) % 7; // Monday=0
             loadByDay[dayIdx] += d.count || 0;
         }
 
@@ -1256,7 +1338,7 @@ function renderCharts(statsData) {
 // RENDER: LOYALTY (v19.7)
 // ==========================================
 
-function renderLoyaltyTiers(tiers, customerCounts) {
+function renderLoyaltyTiers(tiers, customerCounts, totalCustomers) {
     const grid = document.getElementById('loyaltyTiersGrid');
     if (!grid) return;
 
@@ -1266,24 +1348,25 @@ function renderLoyaltyTiers(tiers, customerCounts) {
     }
 
     grid.innerHTML = tiers.map(t => {
-        const count = customerCounts ? (customerCounts[t.name] || 0) : 0;
+        const bookingsNeeded = centerCount(t.min_bookings, 'бронювання', 'бронювань', 'бронювань');
         const financialDetails = canViewCenterRevenue
             ? `<div class="loyalty-tier-discount" style="color: ${t.color}">${t.discount_percent}%</div>
-            <div class="loyalty-tier-reqs">від ${t.min_bookings} броней / ${formatPrice(t.min_spent)}</div>`
-            : `<div class="loyalty-tier-reqs">від ${t.min_bookings} броней</div>`;
+            <div class="loyalty-tier-reqs">від ${bookingsNeeded} / ${formatPrice(t.min_spent)}</div>`
+            : `<div class="loyalty-tier-reqs">від ${bookingsNeeded}</div>`;
         return `
         <div class="loyalty-tier-card" style="background: ${t.color}15; border-color: ${t.color}40">
             <div class="loyalty-tier-name" style="color: ${t.color}">${escapeHtml(t.name)}</div>
             ${financialDetails}
-            <div class="loyalty-tier-count">${count} клієнтів</div>
+            ${customerCounts ? `<div class="loyalty-tier-count">${centerCount(customerCounts[t.name], 'клієнт', 'клієнти', 'клієнтів')}</div>` : ''}
         </div>`;
     }).join('');
 
     // Stats
     const statsEl = document.getElementById('loyaltyStats');
-    if (statsEl && customerCounts) {
-        const total = Object.values(customerCounts).reduce((s, v) => s + v, 0);
-        statsEl.innerHTML = `<span>Всього клієнтів: <strong>${total}</strong></span>`;
+    if (statsEl) {
+        statsEl.innerHTML = Number.isFinite(totalCustomers)
+            ? `<span>Усього клієнтів: <strong>${totalCustomers}</strong></span>`
+            : '<span>Кількість клієнтів зараз недоступна</span>';
     }
 }
 
@@ -1292,7 +1375,7 @@ async function recalculateLoyalty() {
     showNotification('Перерахунок лояльності...', '');
     const result = await apiRecalculateLoyalty();
     if (result.success) {
-        showNotification(`Оновлено ${result.updated} клієнтів`, 'success');
+        showNotification(`Оновлено: ${centerCount(result.updated, 'клієнт', 'клієнти', 'клієнтів')}`, 'success');
         loadLoyalty();
     } else {
         showNotification(result.error || 'Помилка перерахунку', 'error');
@@ -1655,7 +1738,7 @@ async function apiProducts() {
         if (!r.ok) throw new Error('API error');
         const data = await r.json();
         return Array.isArray(data) ? data : (data.products || data.data || []);
-    } catch (err) { console.error('API products error:', err); return []; }
+    } catch (err) { console.error('API products error:', err); return null; }
 }
 
 async function apiReconciliation() {
@@ -1678,12 +1761,19 @@ async function apiEventLog() {
 // RENDER: REVENUE GOALS (v19.9)
 // ==========================================
 
+let centerGoals = null;
+
 function renderGoals(goals, kpi) {
     const el = document.getElementById('goalsContent');
     if (!el) return;
+    centerGoals = goals || null;
 
-    if (!goals) {
-        el.innerHTML = '<div class="center-empty">Цілі не налаштовано. Натисніть "Налаштувати".</div>';
+    const hasGoals = ['weeklyRevenue', 'weeklyBookings', 'monthlyRevenue', 'monthlyBookings']
+        .some(key => Number(goals?.[key]) > 0);
+    if (!hasGoals) {
+        el.innerHTML = centerStateHtml('Цілі не задано', canManageCenterSettings
+            ? 'Натисніть «Налаштувати», щоб поставити план на тиждень і місяць.'
+            : 'План на тиждень і місяць задає керівник.');
         return;
     }
 
@@ -1699,7 +1789,7 @@ function renderGoals(goals, kpi) {
 
     el.innerHTML = '<div class="goals-grid">' + items.map(item => {
         if (!item.target || item.target <= 0) return '';
-        const pct = Math.min(Math.round(item.current / item.target * 100), 100);
+        const pct = Math.round((Number(item.current) || 0) / item.target * 100);
         const color = pct >= 80 ? 'green' : pct >= 50 ? 'yellow' : 'red';
         const currentFmt = item.format === 'money' ? formatPrice(item.current) : item.current;
         const targetFmt = item.format === 'money' ? formatPrice(item.target) : item.target;
@@ -1707,7 +1797,7 @@ function renderGoals(goals, kpi) {
         <div class="goal-card">
             <div class="goal-card-label">${item.label}</div>
             <div class="goal-progress-bar">
-                <div class="goal-progress-fill ${color}" style="width:${pct}%"></div>
+                <div class="goal-progress-fill ${color}" style="width:${Math.min(pct, 100)}%"></div>
                 <div class="goal-progress-text">${pct}%</div>
             </div>
             <div class="goal-values"><span>${currentFmt}</span><strong>${targetFmt}</strong></div>
@@ -1715,9 +1805,9 @@ function renderGoals(goals, kpi) {
     }).filter(Boolean).join('') + '</div>';
 }
 
-function showGoalsForm() {
+async function showGoalsForm() {
     const el = document.getElementById('goalsContent');
-    if (!el) return;
+    if (!el || !canManageCenterSettings) return;
     // Ensure section is expanded so the form is visible
     const section = el.closest('.center-section');
     if (section && section.classList.contains('collapsed')) {
@@ -1727,12 +1817,17 @@ function showGoalsForm() {
         document.getElementById('goalsFormInline')?.remove();
         return;
     }
+    // Loading replaces the block, so the stored goals must arrive before the form is drawn.
+    await loadCenterSection('goalsSection');
+    if (document.getElementById('goalsFormInline')) return;
+    if (el.querySelector('.center-state.is-error')) return;
+    const stored = key => Number(centerGoals?.[key]) > 0 ? Number(centerGoals[key]) : '';
     const html = `
     <div id="goalsFormInline" class="goals-form" style="margin-top:12px">
-        <input type="number" id="goalWeekRev" placeholder="Виручка/тиждень (₴)">
-        <input type="number" id="goalWeekBook" placeholder="Бронювань/тиждень">
-        <input type="number" id="goalMonthRev" placeholder="Виручка/місяць (₴)">
-        <input type="number" id="goalMonthBook" placeholder="Бронювань/місяць">
+        <label>Виручка за тиждень, ₴<input type="number" min="0" id="goalWeekRev" value="${stored('weeklyRevenue')}"></label>
+        <label>Бронювань за тиждень<input type="number" min="0" id="goalWeekBook" value="${stored('weeklyBookings')}"></label>
+        <label>Виручка за місяць, ₴<input type="number" min="0" id="goalMonthRev" value="${stored('monthlyRevenue')}"></label>
+        <label>Бронювань за місяць<input type="number" min="0" id="goalMonthBook" value="${stored('monthlyBookings')}"></label>
         <div class="goals-form-actions">
             <button onclick="saveGoals()" style="background:var(--primary);color:#fff">Зберегти</button>
             <button onclick="document.getElementById('goalsFormInline')?.remove()" style="background:var(--gray-100);color:var(--gray-600)">Скасувати</button>
@@ -1786,7 +1881,7 @@ function renderBriefing(briefing) {
             scheduleHtml += `
             <div class="briefing-day-row">
                 <span class="briefing-day-name">${dayName} ${dayNum}</span>
-                <span>${bookings.length} бронювань</span>
+                <span>${centerCount(bookings.length, 'бронювання', 'бронювання', 'бронювань')}</span>
                 <span class="briefing-day-count">${formatPrice(rev)}</span>
             </div>`;
         }
@@ -1795,13 +1890,13 @@ function renderBriefing(briefing) {
     // Alerts
     let alertsHtml = '';
     if (t.highPriority && t.highPriority.length > 0) {
-        alertsHtml += `<div class="briefing-alert warning">&#9888; ${t.highPriority.length} терміново${t.highPriority.length > 1 ? 'х задач' : 'а задача'}</div>`;
+        alertsHtml += `<div class="briefing-alert warning">&#9888; ${centerCount(t.highPriority.length, 'термінова задача', 'термінові задачі', 'термінових задач')}</div>`;
     }
     if (briefing.expiringDiscounts && briefing.expiringDiscounts.length > 0) {
-        alertsHtml += `<div class="briefing-alert info">&#128276; ${briefing.expiringDiscounts.length} промокод${briefing.expiringDiscounts.length > 1 ? 'ів закінчуються' : ' закінчується'} цього тижня</div>`;
+        alertsHtml += `<div class="briefing-alert info">&#128276; ${centerCount(briefing.expiringDiscounts.length, 'промокод закінчується', 'промокоди закінчуються', 'промокодів закінчуються')} цього тижня</div>`;
     }
     if (b.preliminary > 0) {
-        alertsHtml += `<div class="briefing-alert warning">&#128221; ${b.preliminary} попередн${b.preliminary > 1 ? 'іх бронювань' : 'є бронювання'} очікує підтвердження</div>`;
+        alertsHtml += `<div class="briefing-alert warning">&#128221; ${centerCount(b.preliminary, 'попереднє бронювання очікує', 'попередні бронювання очікують', 'попередніх бронювань очікують')} підтвердження</div>`;
     }
 
     // Staff schedule
@@ -1818,7 +1913,7 @@ function renderBriefing(briefing) {
             const dayName = dayNames[d.getDay()];
             staffHtml += `<div class="briefing-staff-row">
                 <span style="font-weight:700">${dayName} ${d.getDate()}</span>
-                <span>${staff.map(s => s.name).join(', ')}</span>
+                <span>${staff.map(s => escapeHtml(s.name)).join(', ')}</span>
             </div>`;
         }
     }
@@ -1828,16 +1923,16 @@ function renderBriefing(briefing) {
         <div class="briefing-card">
             <div class="briefing-card-title">Бронювання тижня</div>
             <div style="display:flex;gap:16px;margin-bottom:8px;font-size:13px">
-                <span><strong style="font-size:18px;color:#2E7D32">${b.total}</strong> бронювань</span>
+                <span><strong style="font-size:18px;color:#2E7D32">${b.total}</strong> ${centerPlural(b.total, 'бронювання', 'бронювання', 'бронювань')}</span>
                 <span><strong style="font-size:18px;color:#2E7D32">${formatPrice(b.revenue)}</strong></span>
             </div>
             ${scheduleHtml || '<div style="color:var(--gray-400);font-size:12px">Немає бронювань</div>'}
         </div>
         <div class="briefing-card">
             <div class="briefing-card-title">Сповіщення</div>
-            ${alertsHtml || '<div style="color:var(--gray-400);font-size:12px">Все добре!</div>'}
+            ${alertsHtml || '<div style="color:var(--gray-400);font-size:12px">Нічого термінового</div>'}
             <div style="margin-top:10px;font-size:12px;color:var(--gray-500)">
-                Задачі: <strong>${t.open}</strong> відкритих з <strong>${t.total}</strong>
+                Задачі команди на тиждень: відкритих <strong>${t.open}</strong> з <strong>${t.total}</strong>
             </div>
         </div>
         ${staffHtml ? `<div class="briefing-card">
@@ -1856,7 +1951,7 @@ function renderWorkload(loadData) {
     if (!el) return;
 
     if (!loadData) {
-        el.innerHTML = centerStateHtml('Помилка навантаження аніматорів', 'Дані /api/stats/load зараз недоступні.', 'error');
+        el.innerHTML = centerStateHtml('Навантаження не завантажилось', 'Перевірте зв’язок і натисніть «Повторити».', 'error');
         return;
     }
 
@@ -1868,16 +1963,16 @@ function renderWorkload(loadData) {
 
     const maxMins = Math.max(...animators.map(a => a.totalMinutes), 1);
 
-    el.innerHTML = '<div class="workload-grid">' + animators.map(a => {
+    el.innerHTML = '<p class="center-block-note">За весь поточний місяць, разом із запланованими бронюваннями. Смужка порівнює з найзавантаженішим аніматором.</p><div class="workload-grid">' + animators.map(a => {
         const hours = Math.round(a.totalMinutes / 60 * 10) / 10;
         const pct = Math.round(a.totalMinutes / maxMins * 100);
-        const color = pct >= 80 ? '#EF4444' : pct >= 50 ? '#F59E0B' : '#10B981';
+        const color = '#3B82F6';
         return `
         <div class="workload-card" style="border-left-color:${color}">
             <div class="workload-card-name">${escapeHtml(a.animatorName)}</div>
             <div class="workload-card-stats">
-                <div><strong>${a.bookingCount}</strong> бронювань</div>
-                <div><strong>${hours}</strong> годин</div>
+                <div><strong>${a.bookingCount}</strong> ${centerPlural(a.bookingCount, 'бронювання', 'бронювання', 'бронювань')}</div>
+                <div><strong>${hours.toLocaleString('uk-UA')}</strong> год</div>
             </div>
             <div class="workload-bar">
                 <div class="workload-bar-fill" style="width:${pct}%;background:${color}"></div>
@@ -1896,11 +1991,11 @@ function renderProgramPerformance(data) {
 
     const programs = data?.programs || [];
     if (!programs.length) {
-        el.innerHTML = '<div class="center-empty">Немає даних</div>';
+        el.innerHTML = centerStateHtml('Немає бронювань', 'З початку місяця ще не було бронювань із програмами.');
         return;
     }
 
-    const catNames = { quest: 'Квест', animation: 'Анімація', show: 'Шоу', photo: 'Фото', masterclass: 'МК', pinata: 'Піньята', custom: 'Інше' };
+    const catNames = { quest: 'Квест', animation: 'Анімація', show: 'Шоу', photo: 'Фото', masterclass: 'МК', pinata: 'Піньята', cake: 'Торт', menu: 'Меню', custom: 'Інше' };
 
     el.innerHTML = `<table class="perf-table">
         <thead><tr>
@@ -1908,21 +2003,23 @@ function renderProgramPerformance(data) {
             <th>Категорія</th>
             <th>Бронювань</th>
             <th>Виручка</th>
-            <th>Сер. чек</th>
-            <th>Сер. дітей</th>
-            <th>Конверсія</th>
+            <th>Середній чек</th>
+            <th>Дітей у середньому</th>
+            <th>Підтверджено</th>
+            <th>Скасовано</th>
         </tr></thead>
         <tbody>${programs.map(p => {
             const conversionPct = p.total > 0 ? Math.round(p.confirmed / p.total * 100) : 0;
             const convClass = conversionPct >= 80 ? 'high' : conversionPct >= 50 ? 'medium' : 'low';
             return `<tr>
                 <td style="font-weight:700">${escapeHtml(p.program_name)}</td>
-                <td><span class="price-category-badge">${catNames[p.category] || p.category || '—'}</span></td>
+                <td><span class="price-category-badge">${catNames[p.category] || escapeHtml(p.category) || '—'}</span></td>
                 <td>${p.total} <span style="font-size:10px;color:var(--gray-400)">(${p.confirmed}✓)</span></td>
                 <td style="font-weight:800;color:#2E7D32">${formatPrice(p.revenue)}</td>
                 <td>${formatPrice(p.avg_price)}</td>
                 <td>${p.avg_kids || '—'}</td>
-                <td><span class="perf-conversion ${convClass}">${conversionPct}%</span></td>
+                <td><span class="perf-conversion ${convClass}">${p.total > 0 ? `${conversionPct}%` : '—'}</span></td>
+                <td>${Number(p.cancelled) || 0}</td>
             </tr>`;
         }).join('')}</tbody>
     </table>`;
@@ -1938,7 +2035,7 @@ function renderHeatmap(data) {
 
     const entries = data?.heatmap || [];
     if (!entries.length) {
-        el.innerHTML = '<div class="center-empty">Немає даних</div>';
+        el.innerHTML = centerStateHtml('Немає бронювань', 'За цей період бронювань ще не було.');
         return;
     }
 
@@ -1991,7 +2088,7 @@ function renderHeatmap(data) {
         const revStr = canViewCenterRevenue && rev ? ` | ${formatPrice(rev.revenue)}` : '';
 
         currentWeek.push(inRange
-            ? `<div class="heatmap-cell level-${level}" title="${dateStr}: ${count} бронювань${revStr}"></div>`
+            ? `<div class="heatmap-cell level-${level}" title="${formatDateShort(dateStr)}: ${centerCount(count, 'бронювання', 'бронювання', 'бронювань')}${revStr}"></div>`
             : `<div class="heatmap-cell" style="opacity:0.15"></div>`
         );
         d.setDate(d.getDate() + 1);
@@ -2060,12 +2157,14 @@ function initCenterClientLookup() {
     sync();
 }
 
-function renderClients(clients) {
+function renderClients(clients, query = '') {
     const el = document.getElementById('clientsContent');
     if (!el) return;
 
     if (!clients || !clients.length) {
-        el.innerHTML = '<div class="center-empty" style="padding:20px">Введіть ім\'я або телефон для пошуку</div>';
+        el.innerHTML = query
+            ? centerStateHtml('Нікого не знайдено', 'Перевірте ім’я або спробуйте частину номера телефону.')
+            : '<div class="center-empty" style="padding:20px">Введіть ім\'я або телефон для пошуку</div>';
         return;
     }
 
@@ -2081,8 +2180,8 @@ function renderClients(clients) {
             </div>
             <div class="client-card-stats">
                 ${canAccess('view_revenue') ? `<div class="revenue">${formatPrice(c.total_spent)}</div>` : ''}
-                <div>${c.total_bookings || 0} бронювань</div>
-                <div style="font-size:10px;color:var(--gray-400)">Останній: ${lastVisit}</div>
+                <div>${centerCount(c.total_bookings, 'бронювання', 'бронювання', 'бронювань')}</div>
+                <div style="font-size:10px;color:var(--gray-400)">Останній візит: ${lastVisit}</div>
             </div>
         </div>`;
     }).join('');
@@ -2099,8 +2198,12 @@ async function searchClients() {
     const query = document.getElementById('clientSearchInput')?.value.trim() || '';
     const data = await apiSearchClients(query);
     if (request !== centerClientRequest) return;
+    if (!data || data.success === false) {
+        setContainerState('clientsContent', 'Пошук не спрацював', 'Перевірте зв’язок і натисніть «Знайти» ще раз.', 'error');
+        return;
+    }
     centerClientRows = data.clients || [];
-    renderClients(centerClientRows);
+    renderClients(centerClientRows, query);
 }
 
 async function showClientProfile(clientId) {
@@ -2112,7 +2215,8 @@ async function showClientProfile(clientId) {
     el.innerHTML = '<div class="center-loading">Завантаження...</div>';
     const bookingsData = await apiClientBookings(clientId);
     if (request !== centerClientRequest) return;
-    const bookings = bookingsData.bookings || [];
+    const bookingsFailed = !bookingsData || bookingsData.success === false;
+    const bookings = bookingsData?.bookings || [];
     const viewRevenue = canAccess('view_revenue');
 
     const tierColor = { 'VIP': '#8B5CF6', 'Premium': '#F59E0B', 'Standard': '#3B82F6' };
@@ -2161,9 +2265,11 @@ async function showClientProfile(clientId) {
                 <span class="client-booking-date">${escapeHtml(dateTimeText)}</span>
                 <span class="client-booking-program">${escapeHtml(b.program_name)}</span>
                 ${viewRevenue ? `<span class="client-booking-price">${formatPrice(b.price)}</span>` : ''}
-                <span class="client-booking-status ${b.status}">${b.status === 'confirmed' ? '✓' : '~'}</span>
+                <span class="client-booking-status ${escapeHtml(b.status)}">${escapeHtml(centerBookingStatusLabel(b.status))}</span>
             </div>`;
         }).join('');
+    } else if (bookingsFailed) {
+        html += centerStateHtml('Історія бронювань не завантажилась', 'Натисніть на клієнта ще раз.', 'error');
     } else {
         html += '<div class="center-empty" style="padding:12px">Немає бронювань</div>';
     }
@@ -2180,10 +2286,9 @@ function renderCrossSell(data) {
     if (!el) return;
 
     const combos = data?.combos || [];
-    const addons = data?.addons || [];
 
-    if (!combos.length && !addons.length) {
-        el.innerHTML = '<div class="center-empty">Недостатньо даних для аналізу</div>';
+    if (!combos.length) {
+        el.innerHTML = centerStateHtml('Пар поки немає', 'Блок з’явиться, коли клієнти замовлять кілька програм на один день.');
         return;
     }
 
@@ -2199,17 +2304,6 @@ function renderCrossSell(data) {
                 <span class="combo-plus">+</span>
                 <span style="font-weight:700">${escapeHtml(c.program_b)}</span>
             </div>
-        </div>`).join('');
-        html += '</div>';
-    }
-
-    if (addons.length) {
-        html += '<div><div style="font-size:12px;font-weight:700;margin-bottom:8px;color:var(--gray-600)">Топ додаткові послуги</div>';
-        html += addons.map(a => `
-        <div class="addon-row">
-            <span class="addon-row-name">${escapeHtml(a.program_name)}</span>
-            <span class="addon-row-stats">${a.count} разів</span>
-            <span class="addon-row-revenue">${formatPrice(a.revenue)}</span>
         </div>`).join('');
         html += '</div>';
     }
@@ -2235,12 +2329,12 @@ function renderCatalog(products) {
 
     // Build category tabs
     const categories = [...new Set(catalogProducts.map(p => p.category))].filter(Boolean);
-    const catNames = { quest: 'Квести', animation: 'Анімація', show: 'Шоу', photo: 'Фото', masterclass: 'Майстер-класи', pinata: 'Піньяти', custom: 'Інше' };
+    const catNames = { quest: 'Квести', animation: 'Анімація', show: 'Шоу', photo: 'Фото', masterclass: 'Майстер-класи', pinata: 'Піньяти', cake: 'Торти', menu: 'Меню', custom: 'Інше' };
 
     if (tabsEl) {
         tabsEl.innerHTML = `
             <button class="catalog-filter-tab ${catalogFilter === 'all' ? 'active' : ''}" onclick="filterCatalog('all')">Всі</button>
-            ${categories.map(c => `<button class="catalog-filter-tab ${catalogFilter === c ? 'active' : ''}" onclick="filterCatalog('${c}')">${catNames[c] || c}</button>`).join('')}
+            ${categories.map(c => `<button class="catalog-filter-tab ${catalogFilter === c ? 'active' : ''}" onclick="filterCatalog('${c}')">${catNames[c] || escapeHtml(c)}</button>`).join('')}
         `;
     }
 
@@ -2295,17 +2389,17 @@ function renderReconciliation(data) {
         <div class="recon-card">
             <div class="recon-card-label">Бронювання (підтверджені)</div>
             <div class="recon-card-value positive">${formatPrice(b.confirmed_revenue)}</div>
-            <div class="recon-card-sub">${b.confirmed} з ${b.total_bookings} бронювань</div>
+            <div class="recon-card-sub">підтверджено ${b.confirmed} з ${b.total_bookings}</div>
         </div>
         <div class="recon-card">
             <div class="recon-card-label">Фактичні надходження</div>
             <div class="recon-card-value positive">${formatPrice(p.total_income)}</div>
-            <div class="recon-card-sub">${p.income_count} транзакцій</div>
+            <div class="recon-card-sub">${centerCount(p.income_count, 'операція', 'операції', 'операцій')}</div>
         </div>
         <div class="recon-card">
             <div class="recon-card-label">Витрати</div>
             <div class="recon-card-value negative">${formatPrice(p.total_expense)}</div>
-            <div class="recon-card-sub">${p.expense_count} транзакцій</div>
+            <div class="recon-card-sub">${centerCount(p.expense_count, 'операція', 'операції', 'операцій')}</div>
         </div>
     </div>
     <div class="recon-gap-bar ${gapClass}">
@@ -2318,17 +2412,11 @@ function renderReconciliation(data) {
 // RENDER: EVENT TIMELINE (v19.9)
 // ==========================================
 
-function renderEventLog(data) {
-    const el = document.getElementById('eventLogContent');
-    if (!el) return;
+function centerBookingStatusLabel(status) {
+    return { confirmed: 'підтверджено', preliminary: 'попереднє', cancelled: 'скасовано' }[status] || 'статус невідомий';
+}
 
-    const events = data?.events || [];
-    if (!events.length) {
-        el.innerHTML = '<div class="center-empty">Немає записів</div>';
-        return;
-    }
-
-    const actionLabels = {
+const CENTER_EVENT_LABELS = Object.freeze({
         create: '📅 Створено бронювання', edit: '✏️ Змінено бронювання',
         delete: '🗑️ Видалено', permanent_delete: '💥 Видалено назавжди',
         shift: '🔄 Перенесено', status_change: '📊 Статус змінено',
@@ -2344,8 +2432,36 @@ function renderEventLog(data) {
         certificate_expired: '⏰ Сертифікат прострочено',
         contractor_response: '🤝 Відповідь підрядника',
         line_create: '➕ Аніматор доданий', line_delete: '➖ Аніматор видалений',
-        line_rename: '✏️ Аніматор перейменований'
-    };
+        line_rename: '✏️ Аніматор перейменований',
+        afisha_import: '🎭 Афіша завантажена списком', afisha_birthday_slot: '🎂 Слот привітання в афіші',
+        afisha_month_cleanup: '🎭 Афіша місяця очищена', afisha_move_line: '🎭 Подія афіші на іншому ведучому',
+        afisha_tl_update: '🎭 Подія афіші змінена на таймлайні',
+        afisha_material_create: '🎭 Матеріал афіші додано', afisha_material_upload: '🎭 Файл афіші завантажено',
+        afisha_material_delete: '🎭 Матеріал афіші видалено',
+        booking_substitution_assigned: '👥 Призначено заміну ведучого', booking_substitution_restored: '👥 Повернуто основного ведучого',
+        inbox_substitution_assigned: '💬 Призначено заміну у вхідних', inbox_substitution_restored: '💬 Заміну у вхідних завершено',
+        timeline_promotion_create: '🏷️ Акцію створено', timeline_promotion_edit: '🏷️ Акцію змінено'
+});
+
+// An action without a translation is still readable: no raw code is shown as if it were a name.
+function centerEventLabel(action) {
+    const code = String(action || '');
+    if (CENTER_EVENT_LABELS[code]) return CENTER_EVENT_LABELS[code];
+    if (/delete|remove/.test(code)) return '🗑️ Запис видалено';
+    if (/create|add|upload/.test(code)) return '➕ Запис створено';
+    if (/edit|update|change|move/.test(code)) return '✏️ Запис змінено';
+    return 'Інша дія в CRM';
+}
+
+function renderEventLog(data) {
+    const el = document.getElementById('eventLogContent');
+    if (!el) return;
+
+    const events = data?.events || [];
+    if (!events.length) {
+        el.innerHTML = centerStateHtml('Записів немає', 'Тут з’являються дії працівників у CRM.');
+        return;
+    }
     const actionClasses = {
         create: 'create', edit: 'edit', delete: 'delete', permanent_delete: 'delete',
         shift: 'edit', status_change: 'edit',
@@ -2356,7 +2472,7 @@ function renderEventLog(data) {
     };
 
     el.innerHTML = '<div class="event-timeline">' + events.slice(0, 50).map(e => {
-        const label = actionLabels[e.action] || e.action;
+        const label = centerEventLabel(e.action);
         const cls = actionClasses[e.action] || 'edit';
         const time = e.timestamp ? new Date(e.timestamp).toLocaleString('uk-UA', { timeZone: 'Europe/Kyiv', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
 
@@ -2366,7 +2482,7 @@ function renderEventLog(data) {
         <div class="event-row">
             <div class="event-dot ${cls}"></div>
             <div class="event-info">
-                <div class="event-info-action">${label} <span style="font-weight:400;opacity:0.7">— ${escapeHtml(e.user || 'система')}</span></div>
+                <div class="event-info-action">${label} <span style="font-weight:400;opacity:0.7">— ${escapeHtml(!e.user || e.user === 'system' ? 'система' : e.user)}</span></div>
                 ${details ? `<div class="event-info-details">${details}</div>` : ''}
             </div>
             <div class="event-time">${time}</div>
@@ -2376,7 +2492,7 @@ function renderEventLog(data) {
 
 function buildEventDetails(e) {
     const d = e.data || {};
-    const action = e.action;
+    const action = String(e.action || '');
 
     // Booking actions
     if (['create', 'edit', 'delete', 'permanent_delete', 'shift', 'status_change',
@@ -2386,12 +2502,10 @@ function buildEventDetails(e) {
         if (d.id) parts.push(`<b>${escapeHtml(d.id)}</b>`);
         if (name) parts.push(escapeHtml(name));
         if (d.room) parts.push(escapeHtml(d.room));
-        if (d.date && d.time) parts.push(`${d.date} ${d.time}`);
-        else if (d.date) parts.push(d.date);
-        if (action === 'status_change' && d.status) {
-            parts.push(d.status === 'confirmed' ? '→ Підтверджено' : '→ Попереднє');
-        }
-        if (action === 'shift' && d.newDate) parts.push(`→ ${d.newDate} ${d.newTime || ''}`);
+        if (d.date && d.time) parts.push(escapeHtml(`${d.date} ${d.time}`));
+        else if (d.date) parts.push(escapeHtml(d.date));
+        if (action === 'status_change' && d.status) parts.push(`→ ${centerBookingStatusLabel(d.status)}`);
+        if (action === 'shift' && d.newDate) parts.push(escapeHtml(`→ ${d.newDate} ${d.newTime || ''}`));
         return parts.join(' · ');
     }
 
@@ -2399,9 +2513,10 @@ function buildEventDetails(e) {
     if (action.startsWith('afisha_')) {
         const parts = [];
         if (d.title) parts.push(`<b>${escapeHtml(d.title)}</b>`);
-        if (d.type) parts.push(d.type);
-        if (d.date && d.time) parts.push(`${d.date} ${d.time}`);
-        else if (d.date) parts.push(d.date);
+        const type = { event: 'подія', birthday: 'день народження', regular: 'регулярна подія' }[d.type];
+        if (type) parts.push(type);
+        if (d.date && d.time) parts.push(escapeHtml(`${d.date} ${d.time}`));
+        else if (d.date) parts.push(escapeHtml(d.date));
         if (action === 'afisha_move' && d.from && d.to) {
             parts.push(`${escapeHtml(d.from)} → ${escapeHtml(d.to)}`);
         }
@@ -2423,7 +2538,7 @@ function buildEventDetails(e) {
         return `${escapeHtml(d.rule_name || '')} → ${escapeHtml(d.booking_id || '')}`;
     }
     if (action === 'tasks_generated') {
-        return `${escapeHtml(d.title || '')} — ${d.count || 0} завдань`;
+        return `${escapeHtml(d.title || '')} — ${centerCount(d.count, 'завдання', 'завдання', 'завдань')}`;
     }
 
     // Fallback — show all meaningful fields
@@ -2474,7 +2589,7 @@ function opsMoney(value) {
 }
 
 function opsBadge(label, tone = 'info') {
-    return `<span class="center-ops-badge is-${escapeHtml(tone)}">${escapeHtml(label || 'info')}</span>`;
+    return `<span class="center-ops-badge is-${escapeHtml(tone)}">${escapeHtml(label || '—')}</span>`;
 }
 
 function opsRowMeta(parts) {
@@ -2494,6 +2609,16 @@ function renderOpsSummaryTile(label, value, detail = '', tone = 'info') {
     </div>`;
 }
 
+function opsBookingHref(bookingId) {
+    return `/?open=booking-details&booking=${encodeURIComponent(bookingId)}`;
+}
+
+const OPS_REPORT_STATUS = Object.freeze({
+    new: 'новий', draft: 'чернетка', submitted: 'подано', in_review: 'на перевірці', processed: 'опрацьовано',
+    approved: 'погоджено', rejected: 'відхилено', pending: 'чекає рішення', none: 'без рішення', archived: 'в архіві'
+});
+const OPS_TASK_PRIORITY = Object.freeze({ critical: 'критична', urgent: 'термінова', high: 'важлива' });
+
 function renderOpsIssue(issue = {}) {
     const ref = issue.ref || {};
     const action = ref.staffId
@@ -2501,13 +2626,13 @@ function renderOpsIssue(issue = {}) {
         : ref.reportId
             ? `<a href="/reports?reportId=${encodeURIComponent(ref.reportId)}" class="center-ops-link">Звіт</a>`
             : ref.bookingId
-                ? `<a href="/?bookingId=${encodeURIComponent(ref.bookingId)}" class="center-ops-link">Бронювання</a>`
+                ? `<a href="${opsBookingHref(ref.bookingId)}" class="center-ops-link">Бронювання</a>`
                 : ref.taskId
                     ? `<a href="${TaskLinks.taskUrl(ref.taskId, ref)}" class="center-ops-link">Задача</a>`
                     : '';
     return `<div class="center-ops-row center-ops-row--issue is-${escapeHtml(issue.severity || 'info')}">
         <div class="center-ops-row-main">
-            <strong>${escapeHtml(issue.title || 'Issue')}</strong>
+            <strong>${escapeHtml(issue.title || 'Питання без назви')}</strong>
             ${opsRowMeta([issue.detail])}
         </div>
         ${action}
@@ -2522,7 +2647,7 @@ function renderOpsBooking(booking = {}) {
         <div class="center-ops-time">${escapeHtml(booking.time || '—')}</div>
         <div class="center-ops-row-main">
             <strong>${escapeHtml(booking.programName || booking.label || booking.id)}</strong>
-            ${opsRowMeta([booking.room, booking.clientName, booking.status])}
+            ${opsRowMeta([booking.room, booking.clientName])}
         </div>
         <div class="center-ops-row-tags">
             ${paymentLabel ? opsBadge(paymentLabel, paymentTone) : ''}
@@ -2531,7 +2656,7 @@ function renderOpsBooking(booking = {}) {
         <div class="center-ops-actions">
             ${booking.customerPhone ? `<a href="tel:${escapeHtml(booking.customerPhone)}" class="center-ops-link">Дзвінок</a>` : ''}
             ${isPreliminary ? `<button type="button" class="center-ops-link center-ops-link--button" onclick="confirmOperationsBooking('${escapeHtml(booking.id)}', this)">Підтвердити</button>` : ''}
-            <a href="/staff?date=${encodeURIComponent(booking.date || '')}" class="center-ops-link">Графік</a>
+            <a href="/staff?scheduleDate=${encodeURIComponent(booking.date || '')}" class="center-ops-link">Графік</a>
         </div>
     </div>`;
 }
@@ -2546,7 +2671,7 @@ function renderOpsShift(shift = {}) {
             ${opsRowMeta([shift.position || shift.roleType, `${shift.plannedStart || '—'}-${shift.plannedEnd || '—'}`, actual ? `факт ${actual}` : 'факт ще не зафіксовано'])}
         </div>
         <div class="center-ops-row-tags">
-            ${opsBadge(attendance.label || attendance.status || 'planned', attendance.severity || 'info')}
+            ${opsBadge(attendance.label || 'заплановано', attendance.severity || 'info')}
         </div>
         <a href="/hr?employee=${encodeURIComponent(shift.staffId || '')}" class="center-ops-link">HR</a>
     </div>`;
@@ -2556,9 +2681,9 @@ function renderOpsTask(task = {}) {
     return `<div class="center-ops-row ${task.isOverdue ? 'is-critical' : ''}">
         <div class="center-ops-row-main">
             <strong>${escapeHtml(task.title || 'Задача')}</strong>
-            ${opsRowMeta([task.priority, task.assignedTo || 'без відповідального', task.deadline ? formatDateTime(task.deadline) : task.date])}
+            ${opsRowMeta([OPS_TASK_PRIORITY[task.priority], task.assignedTo || 'без відповідального', task.deadline ? formatDateTime(task.deadline) : (task.date ? formatDateShort(task.date) : '')])}
         </div>
-        ${opsBadge(task.status || 'todo', task.isOverdue ? 'critical' : 'info')}
+        ${opsBadge(task.isOverdue ? 'прострочена' : (CENTER_TASK_STATUS[task.status] || 'відкрита'), task.isOverdue ? 'critical' : 'info')}
         <a href="${TaskLinks.taskUrl(task.id, { businessContext: task.businessContext || task.business_context })}" class="center-ops-link">Відкрити</a>
     </div>`;
 }
@@ -2571,21 +2696,24 @@ function renderOpsReport(report = {}) {
             ${opsRowMeta([report.category || report.type, report.submittedBy, report.createdAt ? formatDateTime(report.createdAt) : ''])}
         </div>
         <div class="center-ops-row-tags">
-            ${opsBadge(report.status || 'new', 'info')}
-            ${opsBadge(report.approvalStatus || 'none', tone)}
+            ${opsBadge(OPS_REPORT_STATUS[report.status || 'new'] || 'в роботі', 'info')}
+            ${opsBadge(OPS_REPORT_STATUS[report.approvalStatus || 'none'] || 'без рішення', tone)}
         </div>
         <a href="/reports?reportId=${encodeURIComponent(report.id || '')}" class="center-ops-link">Звіт</a>
     </div>`;
 }
 
 function renderOpsTimelineEvent(event = {}) {
+    const isHistory = event.type === 'history';
+    const title = isHistory ? centerEventLabel(event.title) : (event.title || 'Подія');
+    const detail = isHistory && event.detail === 'system' ? 'система' : event.detail;
     return `<div class="center-ops-row center-ops-row--timeline">
         <div class="center-ops-time">${escapeHtml(event.time || '—')}</div>
         <div class="center-ops-row-main">
-            <strong>${escapeHtml(event.title || event.type || 'Подія')}</strong>
-            ${opsRowMeta([event.detail, event.status])}
+            <strong>${escapeHtml(title)}</strong>
+            ${opsRowMeta([detail, isHistory ? '' : centerBookingStatusLabel(event.status)])}
         </div>
-        ${event.bookingId ? `<a href="/?bookingId=${encodeURIComponent(event.bookingId)}" class="center-ops-link">Timeline</a>` : ''}
+        ${event.bookingId ? `<a href="${opsBookingHref(event.bookingId)}" class="center-ops-link">Бронювання</a>` : ''}
     </div>`;
 }
 
@@ -2603,11 +2731,25 @@ function renderOpsList(items, renderer, emptyTitle, emptyDetail = '') {
     return list.length ? list.map(renderer).join('') : renderOpsEmpty(emptyTitle, emptyDetail);
 }
 
+// A quiet morning can list a no-show for the whole team: keep the rest of the shift on screen.
+const CENTER_OPS_VISIBLE_ISSUES = 8;
+
+function renderOpsIssues(items) {
+    const list = opsItems(items);
+    if (list.length <= CENTER_OPS_VISIBLE_ISSUES + 2) return renderOpsList(list, renderOpsIssue, 'Критичних питань немає');
+    const rest = list.slice(CENTER_OPS_VISIBLE_ISSUES);
+    return `${list.slice(0, CENTER_OPS_VISIBLE_ISSUES).map(renderOpsIssue).join('')}
+        <details class="center-ops-more">
+            <summary>Показати ще ${rest.length}</summary>
+            ${rest.map(renderOpsIssue).join('')}
+        </details>`;
+}
+
 function renderOperationsCenter(data) {
     const container = document.getElementById('operationsCenter');
     if (!container) return;
     if (!data?.success) {
-        setContainerState('operationsCenter', 'Не вдалося завантажити зміну', 'Перевірте /api/center/operations/today або повторіть пізніше.', 'error');
+        setContainerState('operationsCenter', 'Не вдалося завантажити зміну', 'Перевірте зв’язок і натисніть «Повторити».', 'error');
         return;
     }
     const counts = data.counts || {};
@@ -2619,12 +2761,12 @@ function renderOperationsCenter(data) {
         <div class="center-ops-head">
             <div>
                 <h2>Зміна сьогодні</h2>
-                <p>${escapeHtml(data.date || '')} · оновлено ${escapeHtml(generated)}</p>
+                <p>${escapeHtml(data.date ? formatDateShort(data.date) : '')} · оновлено ${escapeHtml(generated)}</p>
             </div>
             <div class="center-ops-head-actions">
                 <a href="/staff" class="center-ops-link">Графік</a>
                 <a href="${window.CrmTaskEntry?.href?.('/tasks?source=center-ops') || '/tasks?source=center-ops'}" class="center-ops-link">Інцидент</a>
-                <a href="/reports" class="center-ops-link">Звіти</a>
+                <a href="/reports" class="center-ops-link">Фінзвіти команди</a>
                 <button type="button" class="center-ops-link center-ops-link--button" onclick="loadOperationsCenter({ force: true })">Оновити</button>
             </div>
         </div>
@@ -2635,7 +2777,7 @@ function renderOperationsCenter(data) {
             ${renderOpsSummaryTile('Запізнення', counts.lateStaff, 'потрібна реакція', counts.lateStaff ? 'warning' : 'ok')}
             ${renderOpsSummaryTile('Невихід', counts.noShowStaff, 'критично', counts.noShowStaff ? 'critical' : 'ok')}
             ${renderOpsSummaryTile('Оплати', counts.pendingPayments, 'до контролю', counts.pendingPayments ? 'warning' : 'ok')}
-            ${renderOpsSummaryTile('Блокери', counts.incidents, 'issues', blockerTone)}
+            ${renderOpsSummaryTile('Потребує уваги', counts.incidents, 'критичні питання', blockerTone)}
         </div>
 
         <div class="center-ops-grid">
@@ -2644,7 +2786,7 @@ function renderOperationsCenter(data) {
                     <strong>Критичні питання</strong>
                     ${opsBadge(`${incidents.length}`, blockerTone)}
                 </div>
-                <div class="center-ops-list">${renderOpsList(incidents, renderOpsIssue, 'Критичних питань немає')}</div>
+                <div class="center-ops-list">${renderOpsIssues(incidents)}</div>
             </section>
 
             <section class="center-ops-panel">
@@ -2658,8 +2800,8 @@ function renderOperationsCenter(data) {
             </section>
 
             <section class="center-ops-panel">
-                <div class="center-ops-panel-title"><strong>Таймлайн</strong></div>
-                <div class="center-ops-list">${renderOpsList(data.timelineEvents, renderOpsTimelineEvent, 'Подій timeline ще немає')}</div>
+                <div class="center-ops-panel-title"><strong>Що відбувалося сьогодні</strong></div>
+                <div class="center-ops-list">${renderOpsList(data.timelineEvents, renderOpsTimelineEvent, 'Подій ще немає')}</div>
             </section>
 
             <section class="center-ops-panel">
@@ -2669,7 +2811,7 @@ function renderOperationsCenter(data) {
 
             <section class="center-ops-panel">
                 <div class="center-ops-panel-title"><strong>Звіти на перевірку</strong></div>
-                <div class="center-ops-list">${renderOpsList(data.pendingReports, renderOpsReport, 'Немає звітів на ревʼю')}</div>
+                <div class="center-ops-list">${renderOpsList(data.pendingReports, renderOpsReport, 'Немає звітів на перевірку')}</div>
             </section>
 
             <section class="center-ops-panel center-ops-panel--wide">
@@ -2696,7 +2838,8 @@ async function loadOperationsCenter(options = {}) {
     const data = await apiCenterOperationsToday();
     operationsLoading = false;
     if (!data || !data.success) {
-        setContainerState('operationsCenter', 'Не вдалося завантажити зміну', 'API /api/center/operations/today не повернув актуальний стан.', 'error');
+        setContainerState('operationsCenter', 'Не вдалося завантажити зміну', 'Перевірте зв’язок і натисніть «Повторити».', 'error');
+        container.insertAdjacentHTML('beforeend', '<button type="button" class="btn-center-action" onclick="loadOperationsCenter({ force: true })">Повторити</button>');
         return;
     }
     operationsData = data;
@@ -2734,6 +2877,8 @@ window.loadOperationsCenter = loadOperationsCenter;
 window.confirmOperationsBooking = confirmOperationsBooking;
 window.addEventListener('center:tab-change', event => {
     if (event.detail?.tab === 'operations') loadOperationsCenter();
+    // Opened straight on another tab, the overview was hidden at start and never loaded.
+    if (event.detail?.tab === 'overview' && canOpenCenterPage) void loadInitiallyVisibleCenterSections();
 });
 
 // ==========================================
@@ -2741,10 +2886,10 @@ window.addEventListener('center:tab-change', event => {
 // ==========================================
 
 async function loadOverview() {
-    setContainerLoading('kpiGrid', 'Завантаження KPI...');
+    setContainerLoading('kpiGrid', 'Рахуємо показники...');
     const data = await apiCenterOverview();
     if (!data || !data.success) {
-        setContainerState('kpiGrid', 'Помилка завантаження KPI', 'Дані не залишено як старі: оновіть сторінку або перевірте API /api/center/overview.', 'error');
+        setContainerState('kpiGrid', 'Показники не завантажились', 'Натисніть «Повторити».', 'error');
         renderCenterFreshness(null);
         return;
     }
@@ -2755,7 +2900,7 @@ async function loadOverview() {
 }
 
 async function loadWorkers() {
-    setContainerLoading('workersGrid', 'Оновлюємо digital workers...');
+    setContainerLoading('workersGrid', 'Перевіряємо цифрових помічників...');
     try {
         const response = await fetch(`${API_BASE}/center/workers`, { headers: getAuthHeaders(false) });
         if (handleAuthError(response)) return;
@@ -2764,22 +2909,22 @@ async function loadWorkers() {
         if (data.success) {
             renderWorkers(data.workers);
         } else {
-            setContainerState('workersGrid', 'Помилка завантаження воркерів', 'Статус digital workers не оновився.', 'error');
+            setContainerState('workersGrid', 'Помічники не завантажились', 'Натисніть «Повторити».', 'error');
         }
     } catch (err) {
         console.error('Load workers error:', err);
-        setContainerState('workersGrid', 'Помилка завантаження воркерів', 'Статус digital workers не оновився.', 'error');
+        setContainerState('workersGrid', 'Помічники не завантажились', 'Натисніть «Повторити».', 'error');
     }
 }
 
 async function loadPrices() {
-    setContainerLoading('pricesContent', 'Оновлюємо централізовані ціни...');
+    setContainerLoading('pricesContent', 'Оновлюємо ціни...');
     const [data, positionsData] = await Promise.all([
         apiCenterPrices(),
         apiCenterPricePositions()
     ]);
     if (!data || !data.success) {
-        setContainerState('pricesContent', 'Помилка завантаження цін', 'Централізовані правила price_rules зараз недоступні.', 'error');
+        setContainerState('pricesContent', 'Ціни не завантажились', 'Натисніть «Повторити».', 'error');
         return;
     }
     pricesData = data.prices || [];
@@ -2792,31 +2937,417 @@ async function loadTasks() {
     setContainerLoading('tasksList', 'Оновлюємо відкриті задачі...');
     const data = await apiCenterTasks();
     if (!data || !data.success) {
-        setContainerState('tasksList', 'Помилка завантаження задач', 'Операційний список очищено від старого стану, повторіть пізніше.', 'error');
+        setContainerState('tasksList', 'Задачі не завантажились', 'Натисніть «Повторити».', 'error');
         return;
     }
     tasksData = data.tasks || [];
-    renderTasks(tasksData);
+    renderTasks(tasksData, data.total);
 }
 
 async function loadReport() {
     setContainerLoading('reportContent', 'Перевіряємо щоденний звіт...');
     const data = await apiCenterReport();
     if (!data || !data.success) {
-        setContainerState('reportContent', 'Помилка завантаження звіту', 'Останній звіт не підтягнувся з settings.', 'error');
+        setContainerState('reportContent', 'Звіт не завантажився', 'Натисніть «Повторити».', 'error');
         return;
     }
     renderReport(data.report);
 }
 
-async function loadCharts() {
-    const data = await apiChartsData();
-    if (data) {
-        renderCharts(data);
-    } else {
-        const section = document.getElementById('chartsSection');
-        if (section) section.querySelector('.charts-grid').innerHTML = centerStateHtml('Немає даних для графіків', 'Графіки використовують /api/stats/revenue і /api/stats/programs за останні 7 днів.');
+// ==========================================
+// MONEY: confirmed bookings against the same days of the previous period
+// ==========================================
+
+const CENTER_WEEKDAYS = ['нд', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+const CENTER_MONTHS = ['січень', 'лютий', 'березень', 'квітень', 'травень', 'червень',
+    'липень', 'серпень', 'вересень', 'жовтень', 'листопад', 'грудень'];
+const CENTER_MONTHS_GENITIVE = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня',
+    'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
+let centerMoneyPeriod = 'week';
+let centerMoneyData = null;
+
+function centerMoneyDate(value) {
+    return new Date(`${value}T12:00:00Z`);
+}
+
+function centerMoneyIso(year, month, day) {
+    return new Date(Date.UTC(year, month, day, 12)).toISOString().slice(0, 10);
+}
+
+// All ranges end no later than today; the previous range has the same number of days.
+function centerMoneyRanges(now = new Date()) {
+    const today = now.toLocaleDateString('en-CA', { timeZone: 'Europe/Kyiv' });
+    const date = centerMoneyDate(today);
+    const [year, month, day] = [date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()];
+    const sinceMonday = (date.getUTCDay() + 6) % 7;
+    const previousMonthEnd = centerMoneyIso(year, month, 0);
+    const previousMonthDays = Number(previousMonthEnd.slice(8));
+    const previousMonthStart = centerMoneyIso(year, month - 1, 1);
+    return {
+        today,
+        week: {
+            current: { from: centerMoneyIso(year, month, day - sinceMonday), to: today },
+            previous: { from: centerMoneyIso(year, month, day - sinceMonday - 7), to: centerMoneyIso(year, month, day - 7) }
+        },
+        month: {
+            current: { from: centerMoneyIso(year, month, 1), to: today },
+            previous: { from: previousMonthStart, to: centerMoneyIso(year, month - 1, Math.min(day, previousMonthDays)) }
+        },
+        previousMonth: { from: previousMonthStart, to: previousMonthEnd }
+    };
+}
+
+function centerMoneySum(daily, { from, to }) {
+    const sum = { value: 0, count: 0 };
+    for (const row of daily) {
+        const date = String(row.date || '').slice(0, 10);
+        if (date < from || date > to) continue;
+        sum.value += Number(row.confirmedRevenue) || 0;
+        sum.count += Number(row.confirmedCount) || 0;
     }
+    sum.average = sum.count ? Math.round(sum.value / sum.count) : null;
+    return sum;
+}
+
+// Running total for every day of the range, index 0 = first day.
+function centerMoneyCumulative(daily, { from, to }) {
+    const byDate = new Map(daily.map(row => [String(row.date || '').slice(0, 10), Number(row.confirmedRevenue) || 0]));
+    const totals = [];
+    let total = 0;
+    for (const day = centerMoneyDate(from); day.toISOString().slice(0, 10) <= to; day.setUTCDate(day.getUTCDate() + 1)) {
+        total += byDate.get(day.toISOString().slice(0, 10)) || 0;
+        totals.push(total);
+    }
+    return totals;
+}
+
+function centerMoneyDays({ from, to }) {
+    const [start, end] = [centerMoneyDate(from), centerMoneyDate(to)];
+    const last = `${end.getUTCDate()} ${CENTER_MONTHS_GENITIVE[end.getUTCMonth()]}`;
+    if (from === to) return last;
+    if (start.getUTCMonth() === end.getUTCMonth()) return `${start.getUTCDate()}–${last}`;
+    return `${start.getUTCDate()} ${CENTER_MONTHS_GENITIVE[start.getUTCMonth()]} – ${last}`;
+}
+
+function centerMoneyWeekdays({ from, to }) {
+    const [start, end] = [from, to].map(value => CENTER_WEEKDAYS[centerMoneyDate(value).getUTCDay()]);
+    return start === end ? start : `${start}–${end}`;
+}
+
+function centerMoneyBusinessLabel(scope) {
+    if (scope?.mode === 'all') return 'Усі бізнеси';
+    const keys = scope?.selectedContexts?.length ? scope.selectedContexts : [scope?.activeContext];
+    return keys.filter(Boolean)
+        .map(key => (typeof CRM_BUSINESS_CONTEXTS !== 'undefined' && CRM_BUSINESS_CONTEXTS[key]?.label) || key)
+        .join(', ');
+}
+
+function centerMoneySubtitle(data, period) {
+    const { current, previous } = data.ranges[period];
+    const parts = [centerMoneyBusinessLabel(data.businessScope), data.visibility === 'own' ? 'лише мої броні' : 'уся команда'];
+    parts.push(period === 'week'
+        ? `${centerMoneyWeekdays(current)}, ${centerMoneyDays(current)}, порівняно з ${centerMoneyDays(previous)}`
+        : `${centerMoneyDays(current)}, порівняно з ${centerMoneyDays(previous)}`);
+    return parts.filter(Boolean).join(' · ');
+}
+
+// No percentage when there is nothing to divide by.
+function centerMoneyDelta(current, previous, { percent = true, format = formatPrice } = {}) {
+    if (current === null) return { tone: 'flat', text: previous === null ? 'не було і раніше' : `було ${format(previous)}` };
+    if (previous === null) return { tone: 'flat', text: 'раніше не було з чим порівняти' };
+    const difference = current - previous;
+    if (!difference) return { tone: 'flat', text: `без змін (було ${format(previous)})` };
+    const tone = difference > 0 ? 'up' : 'down';
+    const sign = difference > 0 ? '+' : '−';
+    if (percent && !previous) return { tone, text: `було ${format(previous)}` };
+    const share = Math.round(Math.abs(difference) / Math.abs(previous || 1) * 100);
+    if (percent && share < 1) return { tone, text: `майже без змін (було ${format(previous)})` };
+    const change = percent ? `${share} %` : String(Math.abs(difference));
+    return { tone, text: `${sign}${change} (було ${format(previous)})` };
+}
+
+function centerMoneyCard(label, value, delta, note) {
+    return `<div class="kpi-card center-money-card">
+        <div class="kpi-card-label">${escapeHtml(label)}</div>
+        <div class="kpi-card-value">${escapeHtml(value)}</div>
+        <div class="center-money-delta is-${delta.tone}">${escapeHtml(delta.text)}</div>
+        <div class="kpi-card-meta">${escapeHtml(note)}</div>
+    </div>`;
+}
+
+function centerMoneyScale(max) {
+    if (!(max > 0)) return { top: 1, ticks: [0] };
+    const rough = max / 4;
+    const base = 10 ** Math.floor(Math.log10(rough));
+    const step = [1, 2, 2.5, 5, 10].map(factor => factor * base).find(value => value >= rough);
+    const count = Math.ceil(max / step);
+    return { top: count * step, ticks: Array.from({ length: count + 1 }, (_, index) => index * step) };
+}
+
+function centerMoneyShort(value) {
+    if (value >= 1000000) return `${(value / 1000000).toLocaleString('uk-UA', { maximumFractionDigits: 2 })} млн`;
+    if (value >= 1000) return `${(value / 1000).toLocaleString('uk-UA', { maximumFractionDigits: 1 })} тис.`;
+    return Math.round(value).toLocaleString('uk-UA');
+}
+
+function centerMoneyChartModel(data, width) {
+    const current = centerMoneyCumulative(data.daily, data.ranges.month.current);
+    const previous = centerMoneyCumulative(data.daily, data.ranges.previousMonth);
+    const box = { left: 62, right: Math.max(width - 14, 120), top: 16, bottom: 198, width, height: 226 };
+    const days = Math.max(31, current.length, previous.length);
+    const scale = centerMoneyScale(Math.max(current.at(-1) || 0, previous.at(-1) || 0));
+    const x = day => box.left + (day - 1) * (box.right - box.left) / (days - 1);
+    const y = value => box.bottom - value / scale.top * (box.bottom - box.top);
+    return { current, previous, box, scale, days, x, y };
+}
+
+function centerMoneyChartSvg(data, width) {
+    const { current, previous, box, scale, x, y } = centerMoneyChartModel(data, width);
+    const path = values => values.map((value, index) => `${index ? 'L' : 'M'}${x(index + 1).toFixed(1)} ${y(value).toFixed(1)}`).join('');
+    const dot = (values, name) => `<circle class="center-money-dot is-${name}" cx="${x(values.length).toFixed(1)}" cy="${y(values.at(-1)).toFixed(1)}" r="5"/>`;
+    const grid = scale.ticks.map(value => `<line x1="${box.left}" x2="${box.right}" y1="${y(value)}" y2="${y(value)}"/>
+        <text x="${box.left - 8}" y="${y(value) + 4}" text-anchor="end">${centerMoneyShort(value)}</text>`).join('');
+    const days = [1, 8, 15, 22, 29].map(day => `<text x="${x(day)}" y="${box.bottom + 20}" text-anchor="middle">${day}</text>`).join('');
+    return `<svg viewBox="0 0 ${box.width} ${box.height}" width="${box.width}" height="${box.height}" aria-hidden="true">
+        <g class="center-money-grid">${grid}${days}</g>
+        <path class="center-money-line is-previous" d="${path(previous)}"/>
+        <path class="center-money-line is-current" d="${path(current)}"/>
+        ${dot(previous, 'previous')}${dot(current, 'current')}
+        <line class="center-money-cursor" y1="${box.top}" y2="${box.bottom}" visibility="hidden"/>
+    </svg>`;
+}
+
+function centerMoneyChartHtml(data) {
+    const { month, previousMonth } = data.ranges;
+    const current = centerMoneyCumulative(data.daily, month.current);
+    const previous = centerMoneyCumulative(data.daily, previousMonth);
+    const name = CENTER_MONTHS[centerMoneyDate(month.current.from).getUTCMonth()];
+    const previousName = CENTER_MONTHS[centerMoneyDate(previousMonth.from).getUTCMonth()];
+    const rows = Array.from({ length: Math.max(current.length, previous.length) }, (_, index) => `<tr><th scope="row">${index + 1}</th>
+        <td>${index in current ? formatPrice(current[index]) : '—'}</td><td>${index in previous ? formatPrice(previous[index]) : '—'}</td></tr>`).join('');
+    return `<div class="chart-card center-money-chart">
+        <h3>Місяць проти минулого місяця</h3>
+        <p class="center-block-note">Вартість підтверджених броней наростаючим підсумком, за днем місяця, ₴</p>
+        <div class="center-money-legend">
+            <span><i class="is-current"></i>${name}, ${current.length}-й день: <b>${formatPrice(current.at(-1))}</b></span>
+            <span><i class="is-previous"></i>${previousName}, весь місяць: <b>${formatPrice(previous.at(-1))}</b></span>
+        </div>
+        <div class="center-money-plot" tabindex="0" role="group" aria-label="Графік за днями місяця. Стрілки ліворуч і праворуч показують суму на день.">
+            <div class="center-money-canvas"></div>
+            <div class="center-money-tip" role="status" hidden></div>
+        </div>
+        <details class="center-money-table"><summary>Показати числа таблицею</summary>
+            <div><table><thead><tr><th scope="col">День</th><th scope="col">${name}</th><th scope="col">${previousName}</th></tr></thead><tbody>${rows}</tbody></table></div>
+        </details>
+    </div>`;
+}
+
+function mountCenterMoneyChart(container, data) {
+    const plot = container.querySelector('.center-money-plot');
+    const canvas = plot?.querySelector('.center-money-canvas');
+    const tip = plot?.querySelector('.center-money-tip');
+    if (!plot || !canvas || !tip) return;
+    const names = [data.ranges.month.current, data.ranges.previousMonth].map(range => CENTER_MONTHS[centerMoneyDate(range.from).getUTCMonth()]);
+    let model = null;
+    let activeDay = null;
+
+    const hide = () => {
+        activeDay = null;
+        tip.hidden = true;
+        canvas.querySelector('.center-money-cursor')?.setAttribute('visibility', 'hidden');
+    };
+    const show = day => {
+        activeDay = Math.min(Math.max(day, 1), Math.max(model.current.length, model.previous.length));
+        const x = model.x(activeDay);
+        const cursor = canvas.querySelector('.center-money-cursor');
+        cursor.setAttribute('x1', x);
+        cursor.setAttribute('x2', x);
+        cursor.setAttribute('visibility', 'visible');
+        const line = (values, name) => values.length >= activeDay ? `<div>${name}: <b>${formatPrice(values[activeDay - 1])}</b></div>` : '';
+        tip.innerHTML = `<div>${activeDay}-й день</div>${line(model.current, names[0])}${line(model.previous, names[1])}`;
+        tip.hidden = false;
+        tip.style.left = `${Math.min(Math.max(x - tip.offsetWidth / 2, 0), Math.max(model.box.width - tip.offsetWidth, 0))}px`;
+    };
+    const draw = () => {
+        const width = Math.floor(plot.clientWidth);
+        if (!width || model?.box.width === width) return;
+        model = centerMoneyChartModel(data, width);
+        canvas.innerHTML = centerMoneyChartSvg(data, width);
+        hide();
+    };
+    draw();
+    // The section can be collapsed (zero width) or resized after the data arrives.
+    if (typeof ResizeObserver === 'function') new ResizeObserver(draw).observe(plot);
+    const onPointer = event => {
+        if (!model) return;
+        const { box, days } = model;
+        const offset = event.clientX - plot.getBoundingClientRect().left;
+        show(Math.round((offset - box.left) / (box.right - box.left) * (days - 1)) + 1);
+    };
+    plot.addEventListener('pointermove', onPointer);
+    plot.addEventListener('pointerdown', onPointer);
+    plot.addEventListener('pointerleave', hide);
+    plot.addEventListener('blur', hide);
+    plot.addEventListener('keydown', event => {
+        if (!model) return;
+        if (event.key === 'Escape') return hide();
+        const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+        if (!step) return;
+        event.preventDefault();
+        show(activeDay === null ? model.current.length : activeDay + step);
+    });
+}
+
+function renderMoneySummary() {
+    const container = document.getElementById('moneySummary');
+    if (!container || !centerMoneyData) return;
+    const data = centerMoneyData;
+    const { current, previous } = data.ranges[centerMoneyPeriod];
+    const now = centerMoneySum(data.daily, current);
+    const before = centerMoneySum(data.daily, previous);
+    const price = value => value === null ? '—' : formatPrice(value);
+    container.innerHTML = `<p class="center-block-note">${escapeHtml(centerMoneySubtitle(data, centerMoneyPeriod))}</p>
+        <div class="center-money-cards">
+            ${centerMoneyCard('Вартість підтверджених броней', price(now.value), centerMoneyDelta(now.value, before.value), 'Сума цін, це ще не гроші в касі')}
+            ${centerMoneyCard('Підтверджених броней', String(now.count), centerMoneyDelta(now.count, before.count, { percent: false, format: String }), 'За датою свята')}
+            ${centerMoneyCard('Середня бронь', price(now.average), centerMoneyDelta(now.average, before.average), 'Вартість ÷ кількість')}
+        </div>`;
+}
+
+function renderMoney() {
+    const container = document.getElementById('moneyContent');
+    if (!container || !centerMoneyData) return;
+    const data = centerMoneyData;
+    container.innerHTML = `<div id="moneySummary" aria-live="polite"></div>
+        ${data.daily.some(row => Number(row.confirmedCount) > 0) ? centerMoneyChartHtml(data) : centerStateHtml('Порівнювати ще нічого', 'Цього й минулого місяця немає підтверджених броней.')}`;
+    renderMoneySummary();
+    mountCenterMoneyChart(container, data);
+}
+
+async function loadMoney() {
+    centerMoneyData = null;
+    setContainerLoading('moneyContent', 'Рахуємо гроші...');
+    const ranges = centerMoneyRanges();
+    try {
+        const response = await fetch(`${API_BASE}/stats/revenue?from=${ranges.previousMonth.from}&to=${ranges.today}`, { headers: getAuthHeaders(false) });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const { daily, businessScope, visibility } = await response.json();
+        if (!Array.isArray(daily)) throw new Error('Unexpected revenue response');
+        centerMoneyData = { ranges, daily, businessScope, visibility };
+    } catch (err) {
+        console.error('Center money load failed', err);
+        setContainerState('moneyContent', 'Гроші не завантажились', 'Перевірте зв’язок і натисніть «Повторити».', 'error');
+        return;
+    }
+    renderMoney();
+}
+
+function bindCenterMoney() {
+    const tabs = [...document.querySelectorAll('[data-money-period]')];
+    tabs.forEach(tab => tab.addEventListener('click', () => {
+        centerMoneyPeriod = tab.dataset.moneyPeriod;
+        tabs.forEach(item => {
+            item.classList.toggle('active', item === tab);
+            item.setAttribute('aria-pressed', String(item === tab));
+        });
+        renderMoneySummary();
+    }));
+}
+
+// ==========================================
+// FROM A LEAD TO A BOOKING (last 30 days)
+// ==========================================
+
+function centerLeadMinutes(minutes) {
+    if (minutes < 1) return 'до 1 хв';
+    if (minutes < 60) return `${Math.round(minutes)} хв`;
+    if (minutes < 1440) {
+        const hours = Math.floor(minutes / 60);
+        const rest = Math.round(minutes % 60);
+        return rest ? `${hours} год ${rest} хв` : `${hours} год`;
+    }
+    return `${(minutes / 1440).toLocaleString('uk-UA', { maximumFractionDigits: 1 })} дн.`;
+}
+
+function centerLeadRateDelta(current, previous) {
+    if (current === null || previous === null) return { tone: 'flat', text: 'немає з чим порівняти' };
+    const difference = current - previous;
+    if (!difference) return { tone: 'flat', text: `без змін (було ${previous} %)` };
+    return { tone: difference > 0 ? 'up' : 'down', text: `${difference > 0 ? '+' : '−'}${Math.abs(difference)} в. п. (було ${previous} %)` };
+}
+
+function centerLeadResponseDelta(current, previous) {
+    if (current === null || previous === null) return { tone: 'flat', text: 'немає з чим порівняти' };
+    const difference = current - previous;
+    if (!difference) return { tone: 'flat', text: `без змін (було ${centerLeadMinutes(previous)})` };
+    return {
+        tone: difference < 0 ? 'up' : 'down',
+        text: `на ${centerLeadMinutes(Math.abs(difference))} ${difference < 0 ? 'швидше' : 'довше'} (було ${centerLeadMinutes(previous)})`
+    };
+}
+
+function centerLeadBars(title, note, rows) {
+    const max = Math.max(...rows.map(row => row.value), 1);
+    return `<div class="chart-card center-lead-chart">
+        <h3>${escapeHtml(title)}</h3>
+        <p class="center-block-note">${escapeHtml(note)}</p>
+        <dl class="center-lead-bars">${rows.map(row => `<div>
+            <dt>${escapeHtml(row.label)}</dt>
+            <dd><span class="center-lead-track" aria-hidden="true"><i style="width:${(row.value / max * 100).toFixed(1)}%"></i></span><b>${row.value}</b><small>${escapeHtml(row.share)}</small></dd>
+        </div>`).join('')}</dl>
+    </div>`;
+}
+
+function renderLeadPath(data) {
+    const { current, previous, waiting, days } = data;
+    const share = (value, total) => (total ? `${Math.round(value / total * 100)} %` : '');
+    const subtitle = [
+        centerMoneyBusinessLabel(data.businessScope),
+        'уся команда',
+        `ліди, створені за останні ${days} днів, порівняно з попередніми ${days} днями`
+    ].filter(Boolean).join(' · ');
+    const steps = [['Створено', current.created], ['Відповіли', current.answered],
+        ['Надіслали пропозицію', current.offered], ['Забронювали', current.booked]];
+    const speeds = [['до 15 хв', 'upTo15m'], ['15–60 хв', 'upTo1h'], ['1–4 год', 'upTo4h'], ['4–24 год', 'upTo24h'], ['понад добу', 'over24h']];
+    const waitingCard = centerMoneyCard('Ще без відповіді', String(waiting.total),
+        { tone: waiting.overDay ? 'down' : 'flat', text: waiting.overDay ? `${waiting.overDay} з них довше доби` : 'довше доби ніхто не чекає' },
+        'Усі ліди на етапі «Новий», за весь час');
+    return `<p class="center-block-note">${escapeHtml(subtitle)}</p>
+        <div class="center-money-cards">
+            ${centerMoneyCard('Лідів стало бронями', current.rate === null ? '—' : `${current.rate} %`, centerLeadRateDelta(current.rate, previous.rate), `${current.booked} з ${current.created}`)}
+            ${centerMoneyCard('Перша відповідь', current.medianMinutes === null ? '—' : centerLeadMinutes(current.medianMinutes), centerLeadResponseDelta(current.medianMinutes, previous.medianMinutes), current.timed ? 'Половина лідів чекала менше' : 'Немає записаних відповідей')}
+            <a class="center-lead-link" href="/sales-funnel?pipeline_stage=new">${waitingCard}<span>Відкрити список</span></a>
+        </div>
+        <div class="center-lead-charts">
+            ${centerLeadBars('Де губляться ліди', 'Скільки лідів дійшло до кожного кроку', steps.map(([label, value]) => ({ label, value, share: share(value, current.created) })))}
+            ${centerLeadBars('Як швидко відповідаємо', `Лідів із записаним часом відповіді: ${current.timed} з ${current.created}`, speeds.map(([label, key]) => ({ label, value: current.buckets[key], share: share(current.buckets[key], current.timed) })))}
+        </div>
+        <p class="center-block-note">Бронь видно, лише якщо її прив’язали до ліда. Час відповіді — це перший записаний дзвінок, повідомлення з CRM або перехід на етап після «Нового». Попередній період показано таким, яким він був ${days} днів тому.</p>`;
+}
+
+async function loadLeadPath() {
+    const container = document.getElementById('leadPathContent');
+    if (!container) return;
+    setContainerLoading('leadPathContent', 'Рахуємо ліди...');
+    try {
+        const response = await fetch(centerScopedApiUrl('/api/leads/path-stats'), { headers: getAuthHeaders(false) });
+        if (response.status === 403) {
+            container.innerHTML = centerStateHtml('Ліди вам не відкриті', 'Цей блок бачать ті, хто має доступ до сторінки «Ліди».');
+            return;
+        }
+        const data = await response.json();
+        if (!response.ok || !data.success || !data.current || !data.previous || !data.waiting) throw new Error(`HTTP ${response.status}`);
+        container.innerHTML = data.current.created || data.previous.created || data.waiting.total
+            ? renderLeadPath(data)
+            : centerStateHtml('Лідів поки немає', 'За останні 60 днів не створили жодного ліда.');
+    } catch (err) {
+        console.error('Center lead path load failed', err);
+        setContainerState('leadPathContent', 'Статистика лідів не завантажилась', 'Перевірте зв’язок і натисніть «Повторити».', 'error');
+    }
+}
+
+async function loadCharts() {
+    renderCharts(await apiChartsData());
 }
 
 async function loadLoyalty() {
@@ -2825,27 +3356,44 @@ async function loadLoyalty() {
         apiLoyaltyCustomers()
     ]);
 
-    loyaltyTiers = tiers || [];
+    if (!tiers) {
+        setContainerState('loyaltyTiersGrid', 'Рівні лояльності не завантажились', 'Натисніть «Повторити».', 'error');
+        return;
+    }
+    loyaltyTiers = tiers;
 
-    // Count customers per tier
-    const customerCounts = {};
-    if (customersData && customersData.items) {
-        for (const c of customersData.items) {
+    // The list is capped at 100 customers: a per-tier count is shown only when the list is complete.
+    const items = customersData?.items || null;
+    const total = customersData ? Number(customersData.total ?? items?.length) : NaN;
+    let customerCounts = null;
+    if (items && items.length >= total) {
+        customerCounts = {};
+        for (const c of items) {
             const tierName = c.tier_name || 'Без рівня';
             customerCounts[tierName] = (customerCounts[tierName] || 0) + 1;
         }
     }
 
-    renderLoyaltyTiers(loyaltyTiers, customerCounts);
+    renderLoyaltyTiers(loyaltyTiers, customerCounts, total);
 }
 
 async function loadDiscounts() {
-    discountCodes = await apiGetDiscounts();
+    const codes = await apiGetDiscounts();
+    if (!codes) {
+        setContainerState('discountsList', 'Промокоди не завантажились', 'Натисніть «Повторити».', 'error');
+        return;
+    }
+    discountCodes = codes;
     renderDiscounts(discountCodes);
 }
 
 async function loadProposals() {
-    proposals = await apiGetProposals();
+    const loaded = await apiGetProposals();
+    if (!loaded) {
+        setContainerState('proposalsList', 'Пропозиції не завантажились', 'Натисніть «Повторити».', 'error');
+        return;
+    }
+    proposals = loaded;
     renderProposals(proposals);
 }
 
@@ -2859,7 +3407,7 @@ async function loadGoals() {
     if (data.success) {
         renderGoals(data.goals, centerData?.kpi);
     } else {
-        setContainerState('goalsContent', 'Помилка завантаження цілей', 'Налаштування center_revenue_goals зараз недоступне.', 'error');
+        setContainerState('goalsContent', 'Цілі не завантажились', 'Натисніть «Повторити».', 'error');
     }
 }
 
@@ -2869,7 +3417,7 @@ async function loadBriefing() {
     if (data.success) {
         renderBriefing(data.briefing);
     } else {
-        setContainerState('briefingContent', 'Помилка брифінгу', 'Не вдалося зібрати бронювання, задачі й персонал на тиждень.', 'error');
+        setContainerState('briefingContent', 'Огляд тижня не завантажився', 'Натисніть «Повторити».', 'error');
     }
 }
 
@@ -2885,7 +3433,7 @@ async function loadProgramPerformance() {
     if (data.success) {
         renderProgramPerformance(data);
     } else {
-        setContainerState('perfContent', 'Помилка ефективності програм', 'Матриця програм не отримала актуальні booking-дані.', 'error');
+        setContainerState('perfContent', 'Дані про програми не завантажились', 'Натисніть «Повторити».', 'error');
     }
 }
 
@@ -2895,35 +3443,47 @@ async function loadHeatmap() {
     if (data.success) {
         renderHeatmap(data);
     } else {
-        setContainerState('heatmapContent', 'Помилка сезонної карти', 'Heatmap не отримав booking-дані за останні місяці.', 'error');
+        setContainerState('heatmapContent', 'Сезонна карта не завантажилась', 'Натисніть «Повторити».', 'error');
     }
 }
 
 async function loadCrossSell() {
-    setContainerLoading('crossSellContent', 'Перевіряємо cross-sell дані...');
+    setContainerLoading('crossSellContent', 'Перевіряємо, що замовляють разом...');
     const data = await apiCrossSell();
     if (data.success) {
         renderCrossSell(data);
     } else {
-        setContainerState('crossSellContent', 'Помилка cross-sell аналізу', 'Комбінації й add-ons не підтягнулись з бронювань.', 'error');
+        setContainerState('crossSellContent', 'Дані про пари програм не завантажились', 'Натисніть «Повторити».', 'error');
     }
 }
 
 async function loadCatalog() {
     setContainerLoading('catalogContent', 'Оновлюємо каталог програм...');
     const data = await apiProducts();
+    if (!data) {
+        setContainerState('catalogContent', 'Каталог не завантажився', 'Натисніть «Повторити».', 'error');
+        return;
+    }
     renderCatalog(data);
 }
 
 async function loadReconciliation() {
     setContainerLoading('reconciliationContent', 'Звіряємо фінансові дані...');
     const data = await apiReconciliation();
+    if (!data?.success) {
+        setContainerState('reconciliationContent', 'Звірка не завантажилась', 'Натисніть «Повторити».', 'error');
+        return;
+    }
     renderReconciliation(data);
 }
 
 async function loadEventLog() {
     setContainerLoading('eventLogContent', 'Оновлюємо стрічку подій...');
     const data = await apiEventLog();
+    if (!data?.success) {
+        setContainerState('eventLogContent', 'Журнал дій не завантажився', 'Натисніть «Повторити».', 'error');
+        return;
+    }
     renderEventLog(data);
 }
 
@@ -2934,6 +3494,12 @@ async function loadEventLog() {
 // Lead fields reach this block from public forms, so nothing from a lead is
 // trusted as HTML: ids and counters are coerced to numbers, the phone is
 // reduced to "+" and digits for the tel: link, and text is escaped.
+function hotLeadWaitingText(hours) {
+    if (hours < 1) return 'менше години';
+    if (hours <= 48) return centerCount(hours, 'година', 'години', 'годин');
+    return centerCount(Math.floor(hours / 24), 'день', 'дні', 'днів');
+}
+
 function hotLeadCardHtml(l) {
     const lead = l || {};
     const leadId = Number(lead.id) || 0;
@@ -2946,15 +3512,15 @@ function hotLeadCardHtml(l) {
                 <div class="hot-lead-info">
                     <strong>${escapeHtml(lead.client_name || 'Без імені')}</strong>
                     ${lead.program_name ? ' • ' + escapeHtml(lead.program_name) : ''}
-                    ${childrenCount > 0 ? ' • ' + childrenCount + ' дітей' : ''}
+                    ${childrenCount > 0 ? ' • ' + centerCount(childrenCount, 'дитина', 'дитини', 'дітей') : ''}
                     <div class="hot-lead-meta">
                         Запит: ${escapeHtml(createdAt)}
-                        • Без відповіді ${hoursWaiting} год
+                        • Без відповіді ${hotLeadWaitingText(hoursWaiting)}
                     </div>
                 </div>
                 <div class="hot-lead-actions">
-                    ${phoneTel ? `<a href="tel:${escapeHtml(phoneTel)}" class="btn-lead-action">📞</a>` : ''}
-                    <button class="btn-lead-action" onclick="updateLeadStatus(${leadId}, 'contacted')" title="Зв'язались">✅</button>
+                    ${phoneTel ? `<a href="tel:${escapeHtml(phoneTel)}" class="btn-lead-action" title="Подзвонити" aria-label="Подзвонити клієнту">📞</a>` : ''}
+                    <button type="button" class="btn-lead-action" onclick="updateLeadStatus(${leadId}, 'contacted')" title="Зв'язались" aria-label="Позначити: з клієнтом зв'язались">✅</button>
                     <button type="button" class="btn-lead-action" onclick="closeHotLeadAsLost(${leadId})" title="Закрити як втрачений" aria-label="Закрити лід як втрачений">✖</button>
                 </div>
             </div>
@@ -2969,15 +3535,17 @@ async function loadHotLeads() {
     try {
         const resp = await fetch(centerScopedApiUrl('/api/leads/hot'), { headers: getAuthHeaders(false) });
         const data = await resp.json();
-        if (!data.success || !data.leads.length) {
-            container.innerHTML = centerStateHtml('Немає гарячих лідів', 'Ліди без відповіді або з високим ризиком не знайдені.');
+        if (!resp.ok || !data.success || !Array.isArray(data.leads)) throw new Error('Hot leads are unavailable');
+        if (!data.leads.length) {
+            container.innerHTML = centerStateHtml('Немає гарячих лідів', 'Усім новим клієнтам уже відповіли.');
             return;
         }
-        setBadgeCount('hotLeadsCount', data.leads.length);
+        // The server returns at most 50 rows, so a full page means "50 or more".
+        setBadgeCount('hotLeadsCount', data.leads.length >= 50 ? '50+' : data.leads.length);
 
         container.innerHTML = data.leads.map(hotLeadCardHtml).join('');
     } catch {
-        container.innerHTML = centerStateHtml('Помилка завантаження лідів', 'Не вдалося прочитати /api/leads/hot.', 'error');
+        container.innerHTML = centerStateHtml('Ліди не завантажились', 'Натисніть «Повторити».', 'error');
     }
 }
 
@@ -3040,20 +3608,29 @@ function initAddLeadBtn() {
     const btn = document.getElementById('addLeadBtn');
     if (!btn) return;
     btn.addEventListener('click', async () => {
-        const result = await formModal('Новий лід', [
-            { key: 'name', label: 'Ім\'я клієнта', required: true, placeholder: 'Іван Петренко' },
-            { key: 'phone', label: 'Телефон', placeholder: '+380...' }
-        ], { icon: '👤' });
-        if (!result) return;
-        try {
-            const token = localStorage.getItem('pzp_token') || localStorage.getItem('token');
-            await fetch('/api/leads', {
-                method: 'POST',
-                headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ client_name: result.name, phone: result.phone || null })
-            });
-            loadHotLeads();
-        } catch { /* silent */ }
+        // On a failure the form opens again with what was typed, so nothing is lost.
+        let entered = { name: '', phone: '' };
+        for (;;) {
+            const result = await formModal('Новий лід', [
+                { key: 'name', label: 'Ім\'я клієнта', required: true, placeholder: 'Іван Петренко', value: entered.name },
+                { key: 'phone', label: 'Телефон', placeholder: '+380...', value: entered.phone }
+            ], { icon: '👤' });
+            if (!result) return;
+            entered = { name: result.name || '', phone: result.phone || '' };
+            try {
+                const response = await fetch(centerScopedApiUrl('/api/leads'), {
+                    method: 'POST',
+                    headers: getAuthHeaders(),
+                    body: JSON.stringify({ client_name: entered.name, phone: entered.phone || null })
+                });
+                await centerMutationJson(response, 'Не вдалося додати лід');
+                showNotification('Лід додано', 'success');
+                await loadCenterSection('hotLeadsSection', { force: true });
+                return;
+            } catch (err) {
+                showNotification(err.message || 'Не вдалося додати лід', 'error');
+            }
+        }
     });
 }
 
@@ -3066,20 +3643,20 @@ async function loadConversion() {
     if (!container) return;
     setContainerLoading('conversionGrid', 'Рахуємо ефективність менеджерів...');
     try {
-        const now = new Date();
-        const token = localStorage.getItem('pzp_token') || localStorage.getItem('token');
-        const resp = await fetch(`/api/analytics/conversion?period=month&year=${now.getFullYear()}&month=${now.getMonth() + 1}`, {
-            headers: { 'Authorization': 'Bearer ' + token }
+        const [year, month] = centerLastSevenDays()[6].split('-').map(Number);
+        const resp = await fetch(`/api/analytics/conversion?period=month&year=${year}&month=${month}`, {
+            headers: getAuthHeaders(false)
         });
         const data = await resp.json();
-        if (!data.success || !data.managers.length) {
-            container.innerHTML = centerStateHtml('Немає даних за цей місяць', 'Конверсія менеджерів рахується з бронювань поточного місяця.');
+        if (!resp.ok || !data.success || !Array.isArray(data.managers)) throw new Error('Conversion is unavailable');
+        if (!data.managers.length) {
+            container.innerHTML = centerStateHtml('Немає даних за цей місяць', 'Таблиця рахується з бронювань поточного місяця.');
             return;
         }
         container.innerHTML = `
             <table class="conversion-table">
                 <thead><tr>
-                    <th>Менеджер</th><th>Бронювань</th><th>Підтверджено</th><th>Конверсія</th><th>Середній чек</th><th>Виручка</th>
+                    <th>Менеджер</th><th>Бронювань</th><th>Підтверджено</th><th>Частка підтверджених</th><th>Середній чек</th><th>Виручка</th>
                 </tr></thead>
                 <tbody>${data.managers.map(m => `
                     <tr>
@@ -3098,7 +3675,7 @@ async function loadConversion() {
                 `).join('')}</tbody>
             </table>`;
     } catch {
-        container.innerHTML = centerStateHtml('Помилка завантаження конверсії', 'Не вдалося прочитати /api/analytics/conversion.', 'error');
+        container.innerHTML = centerStateHtml('Дані про менеджерів не завантажились', 'Натисніть «Повторити».', 'error');
     }
 }
 
@@ -3150,6 +3727,7 @@ async function initAuth() {
     canOpenCenterPage = typeof canAccessPage === 'function' && canAccessPage('/center');
     canViewCenterRevenue = typeof canAccess === 'function' && canAccess('view_revenue');
     canManageCenterSettings = typeof canAccess === 'function' && canAccess('manage_settings');
+    document.getElementById('goalsSetupBtn')?.classList.toggle('hidden', !canManageCenterSettings);
     isAdminUser = canViewCenterRevenue && typeof canAccess === 'function' && canAccess('center.prices.manage');
     canEditAdmissionTicketTariffs = isAdminUser;
 
@@ -3368,10 +3946,11 @@ function openAdmissionTicketTariffDialog({ code, context, dayType, errorMessage 
     const type = admissionTicketCatalog?.ticketTypes?.find(item => item.code === code);
     const tariff = admissionTicketTariffFor(type, context, dayType);
     const latestTariff = admissionTicketLatestTariffFor(type, context, dayType);
+    const column = ADMISSION_TARIFF_COLUMNS.find(item => item.context === context && item.dayType === dayType);
     const dialog = document.getElementById('ticketTariffDialog');
     if (!type || !dialog) return;
     document.getElementById('ticketTariffDialogTitle').textContent = `Нова ревізія: ${type.name}`;
-    document.getElementById('ticketTariffDialogMeta').textContent = `${context} · ${dayType} · поточна rev ${tariff?.revision ?? 0} · остання rev ${latestTariff?.revision ?? 0}`;
+    document.getElementById('ticketTariffDialogMeta').textContent = `${column?.label || context} · поточна ревізія ${tariff?.revision ?? 0} · остання ${latestTariff?.revision ?? 0}`;
     document.getElementById('ticketTariffCode').value = code;
     document.getElementById('ticketTariffContext').value = context;
     document.getElementById('ticketTariffDay').value = dayType;
@@ -3524,15 +4103,16 @@ async function initCenterPage() {
     restoreCollapsedState();
 
     // KPI period tabs
-    document.querySelectorAll('.kpi-period-tab').forEach(tab => {
+    document.querySelectorAll('#kpiTabs .kpi-period-tab').forEach(tab => {
         tab.addEventListener('click', () => {
-            document.querySelectorAll('.kpi-period-tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('#kpiTabs .kpi-period-tab').forEach(t => t.classList.remove('active'));
             tab.classList.add('active');
             currentPeriod = tab.dataset.period;
             if (centerData) renderKPI(centerData.kpi, currentPeriod);
         });
     });
 
+    bindCenterMoney();
     bindCenterSectionLoading();
     await loadInitiallyVisibleCenterSections();
     initAddLeadBtn();
@@ -3571,9 +4151,9 @@ function toggleSection(titleEl) {
 
 function restoreCollapsedState() {
     const saved = JSON.parse(localStorage.getItem('center_collapsed') || '{}');
-    // Keep the first screen focused on KPI. Sections explicitly left open by a
+    // Keep the first screen focused on KPI and money. Sections explicitly left open by a
     // user are restored and loaded once during startup below.
-    const defaultOpen = ['kpiSection'];
+    const defaultOpen = ['kpiSection', 'moneySection'];
     document.querySelectorAll('.center-section').forEach(section => {
         const id = section.id;
         if (!id) return;
@@ -3611,6 +4191,8 @@ function centerSectionLoader(sectionId) {
     if (!canViewCenterRevenue && CENTER_FINANCIAL_ONLY_SECTIONS.has(sectionId)) return null;
     const loaders = {
         kpiSection: loadOverview,
+        moneySection: loadMoney,
+        leadPathSection: loadLeadPath,
         hotLeadsSection: loadHotLeads,
         conversionSection: loadConversion,
         chartsSection: loadCharts,

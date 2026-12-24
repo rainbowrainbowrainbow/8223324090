@@ -1,0 +1,728 @@
+/**
+ * Park animator timeline on a computer (body.timeline-board, set by js/timeline-board.js).
+ *
+ * Loaded last. Presentation only: canonical controls stay where they are in the
+ * document and are placed with flex order. body.timeline-board-day adds the day grid.
+ */
+
+/* Everything built for the board stays out of the other layouts. */
+body:not(.timeline-board) .tboard-head,
+body:not(.timeline-board) .tboard-btn,
+body:not(.timeline-board) .tboard-break,
+body:not(.timeline-board) .tboard-segmented,
+body:not(.timeline-board) .tboard-zoom,
+body:not(.timeline-board) .tboard-date-text,
+body:not(.timeline-board) .tboard-legend-title,
+body:not(.timeline-board) .tboard-legend-more,
+body:not(.timeline-board-day) .timeline-board-line-count,
+body:not(.timeline-board-day) .timeline-board-booking-room {
+    display: none !important;
+}
+
+body.timeline-board {
+    --tb-page: #f3f6fa;
+    --tb-frame: #ffffff;
+    --tb-head: #f8fafc;
+    --tb-line: #d5dde8;
+    --tb-line-soft: #e8edf4;
+    --tb-text: #14202f;
+    --tb-soft: #3d4c61;
+    --tb-muted: #596980;
+    --tb-btn: #ffffff;
+    --tb-btn-hover: #eef3f8;
+    --tb-btn-border: #c5d0de;
+    --tb-active: #cdeee4;
+    --tb-active-text: #07503f;
+    --tb-primary: #0b7a5f;
+    --tb-primary-hover: #096650;
+    --tb-primary-text: #ffffff;
+    --tb-card: #f7f9fc;
+    --tb-card-hover: #ffffff;
+    --tb-card-border: #bccadb;
+    --tb-ok: #08704f;
+    --tb-wait: #8f5200;
+    --tb-now: #d8283c;
+    --tb-now-text: #ffffff;
+    --tb-focus: #0b7a5f;
+    --tb-quest: #7c3aed;
+    --tb-animation: #2563eb;
+    --tb-show: #e0621b;
+    --tb-photo: #0891b2;
+    --tb-masterclass: #5c9410;
+    --tb-pinata: #db2777;
+    --tb-custom: #64748b;
+    --tb-afisha: #8b5cf6;
+}
+
+body.timeline-board.dark-mode,
+html[data-theme="dark"] body.timeline-board {
+    --tb-page: #0b1322;
+    --tb-frame: #0d1526;
+    --tb-head: #111b30;
+    --tb-line: #26324a;
+    --tb-line-soft: #1a2438;
+    --tb-text: #e8edf7;
+    --tb-soft: #b8c4d8;
+    --tb-muted: #9aa8c0;
+    --tb-btn: #141f35;
+    --tb-btn-hover: #1c2a46;
+    --tb-btn-border: #2c3a55;
+    --tb-active: #1d4d49;
+    --tb-active-text: #dffaf3;
+    --tb-primary: #12b886;
+    --tb-primary-hover: #27cc9a;
+    --tb-primary-text: #04150f;
+    --tb-card: #17233b;
+    --tb-card-hover: #1d2c4a;
+    --tb-card-border: #33435f;
+    --tb-ok: #5be3b0;
+    --tb-wait: #ffc65c;
+    --tb-now: #ff6b7a;
+    --tb-now-text: #22060a;
+    --tb-focus: #5be3b0;
+    --tb-quest: #8b5cf6;
+    --tb-animation: #60a5fa;
+    --tb-show: #f0813c;
+    --tb-photo: #22d3ee;
+    --tb-masterclass: #8bc53f;
+    --tb-pinata: #f472b6;
+    --tb-custom: #94a3b8;
+    --tb-afisha: #a78bfa;
+}
+
+/* ---------- Heading and toolbar ---------- */
+
+body.timeline-board #mainApp .control-panel.schedule-command-center {
+    display: flex !important;
+    flex-flow: row wrap !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 10px !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 0 14px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: none !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+}
+body.timeline-board #mainApp .control-panel::before,
+body.timeline-board #mainApp .control-panel::after { content: none !important; }
+
+body.timeline-board #mainApp .control-panel :is(
+    .schedule-command-row--utility, .schedule-command-zone--date, .date-controls,
+    .schedule-command-row--actions, .schedule-command-zone--actions, .action-buttons) {
+    display: contents !important;
+}
+
+body.timeline-board .tboard-head { order: 1; margin-right: auto; min-width: 0; }
+body.timeline-board .tboard-title {
+    margin: 0;
+    color: var(--tb-text);
+    font-size: 24px;
+    font-weight: 800;
+    line-height: 1.2;
+    letter-spacing: -.01em;
+}
+body.timeline-board .tboard-counts {
+    min-height: 20px;
+    margin: 2px 0 0;
+    color: var(--tb-muted);
+    font-size: 14px;
+    line-height: 20px;
+}
+body.timeline-board .tboard-print { order: 3; }
+body.timeline-board #mainApp #timelineViewPanelToggle { order: 4; }
+body.timeline-board #timelineCreateBookingBtn { order: 5; }
+body.timeline-board .tboard-break { order: 6; flex: 0 0 100%; height: 0; }
+body.timeline-board #prevDay { order: 7; }
+body.timeline-board .date-button-shell { order: 8; }
+body.timeline-board #nextDay { order: 9; }
+body.timeline-board #todayBtn { order: 10; }
+body.timeline-board .tboard-period { order: 11; }
+body.timeline-board #undoBtn { order: 12; }
+body.timeline-board .tboard-status { order: 13; margin-left: auto; }
+body.timeline-board .tboard-zoom { order: 14; }
+body.timeline-board #timelineViewPanel { order: 15; }
+body.timeline-board #adminDropdown { order: 16; }
+body.timeline-board #productSalesBtn { order: 17; }
+
+body.timeline-board #mainApp .control-panel :is(.tboard-btn, #timelineViewPanelToggle, #prevDay, #nextDay, #todayBtn, #undoBtn:not(.hidden), #productSalesBtn) {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 6px !important;
+    width: auto !important;
+    min-width: 40px !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    margin: 0 !important;
+    padding: 0 14px !important;
+    border: 1px solid var(--tb-btn-border) !important;
+    border-radius: 10px !important;
+    background: var(--tb-btn) !important;
+    box-shadow: none !important;
+    color: var(--tb-text) !important;
+    font-size: 14px !important;
+    font-weight: 600 !important;
+    line-height: 1 !important;
+    white-space: nowrap;
+    cursor: pointer;
+}
+body.timeline-board #mainApp .control-panel :is(#prevDay, #nextDay) { width: 40px !important; padding: 0 !important; }
+body.timeline-board #mainApp .control-panel :is(.tboard-btn, #timelineViewPanelToggle, #prevDay, #nextDay, #todayBtn, #undoBtn, #productSalesBtn):hover {
+    background: var(--tb-btn-hover) !important;
+}
+body.timeline-board #mainApp .control-panel #timelineCreateBookingBtn.tboard-btn {
+    border-color: transparent !important;
+    background: var(--tb-primary) !important;
+    color: var(--tb-primary-text) !important;
+    font-weight: 700 !important;
+}
+body.timeline-board #mainApp .control-panel #timelineCreateBookingBtn.tboard-btn:hover { background: var(--tb-primary-hover) !important; }
+body.timeline-board #mainApp .control-panel #timelineCreateBookingBtn.tboard-btn[hidden] { display: none !important; }
+
+/* The canonical «Фільтри» button reads «Ще» here; its label text stays in the markup. */
+body.timeline-board #mainApp #timelineViewPanelToggle > * { display: none !important; }
+body.timeline-board #mainApp #timelineViewPanelToggle::before { content: "Ще ▾"; position: static; display: inline; }
+body.timeline-board #mainApp #timelineViewPanelToggle::after { content: none; }
+body.timeline-board #mainApp #timelineViewPanelToggle.is-view-panel-open {
+    background: var(--tb-active) !important;
+    color: var(--tb-active-text) !important;
+}
+body.timeline-board #mainApp #timelineViewPanelToggle.is-view-panel-open::before { content: "Ще ▴"; }
+
+body.timeline-board #mainApp .date-button-shell {
+    position: relative;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    margin: 0 !important;
+    padding: 0 14px !important;
+    border: 1px solid var(--tb-btn-border) !important;
+    border-radius: 10px !important;
+    background: var(--tb-btn) !important;
+    box-shadow: none !important;
+    cursor: pointer;
+}
+body.timeline-board #mainApp .date-button-shell > *:not(.tboard-date-text):not(#timelineDate) { display: none !important; }
+body.timeline-board #mainApp .date-button-shell::before,
+body.timeline-board #mainApp .date-button-shell::after { content: none !important; }
+body.timeline-board .tboard-date-text {
+    color: var(--tb-text);
+    font-size: 16px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+body.timeline-board .tboard-date-text::after { content: " ▾"; font-size: 13px; }
+/* The real date field covers the readable date, so a click or a key still reaches it. */
+body.timeline-board #mainApp .date-button-shell #timelineDate {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    opacity: 0 !important;
+    cursor: pointer;
+}
+body.timeline-board #mainApp #timelineDate::-webkit-calendar-picker-indicator {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    cursor: pointer;
+}
+
+body.timeline-board .tboard-segmented,
+body.timeline-board .tboard-zoom {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 40px;
+    padding: 3px;
+    border: 1px solid var(--tb-btn-border);
+    border-radius: 10px;
+    background: var(--tb-btn);
+}
+body.timeline-board :is(.tboard-segment, .tboard-zoom-step) {
+    height: 32px;
+    min-width: 32px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    color: var(--tb-soft);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+}
+body.timeline-board :is(.tboard-segment, .tboard-zoom-step):hover { background: var(--tb-btn-hover); }
+body.timeline-board .tboard-segment[aria-pressed="true"] { background: var(--tb-active); color: var(--tb-active-text); }
+body.timeline-board .tboard-zoom-step { padding: 0; font-size: 18px; }
+body.timeline-board .tboard-zoom-step:disabled { opacity: .4; cursor: default; }
+body.timeline-board .tboard-zoom-value {
+    min-width: 48px;
+    color: var(--tb-soft);
+    font-size: 14px;
+    font-weight: 600;
+    text-align: center;
+}
+
+body.timeline-board #mainApp .control-panel :is(button, input):focus-visible,
+body.timeline-board #mainApp .date-button-shell:focus-within,
+body.timeline-board #mainApp :is(.tboard-legend-more, .booking-block, .afisha-flag, .afisha-undist-btn, .timeline-marketing-toggle, #addLineBtn):focus-visible {
+    outline: 2px solid var(--tb-focus) !important;
+    outline-offset: 2px !important;
+}
+
+/* Rare actions open as their own line; the filters are already in the toolbar. */
+body.timeline-board #mainApp .control-panel > #timelineViewPanel:not([hidden]) {
+    position: static !important;
+    display: block !important;
+    flex: 0 0 auto !important;
+    width: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: none !important;
+    box-shadow: none !important;
+}
+body.timeline-board #mainApp #timelineViewPanel .timeline-header-filters { display: none !important; }
+body.timeline-board #mainApp #timelineViewPanel .timeline-view-panel-actions {
+    display: flex !important;
+    gap: 10px !important;
+    width: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+}
+body.timeline-board #mainApp #timelineViewPanel .timeline-view-panel-actions :is(#exportTimelineBtn, .timeline-header-history-btn):not(.hidden) {
+    opacity: 1 !important;
+    width: auto !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    padding: 0 14px !important;
+    border: 1px solid var(--tb-btn-border) !important;
+    border-radius: 10px !important;
+    background: var(--tb-btn) !important;
+    color: var(--tb-text) !important;
+    font-size: 14px !important;
+    font-weight: 600 !important;
+}
+body.timeline-board #mainApp #timelineViewPanel #exportPdfBtn { display: none !important; }
+body.timeline-board:not(.timeline-view-panel-open) #mainApp .control-panel :is(#adminDropdown, #productSalesBtn) { display: none !important; }
+
+/* ---------- One framed grid ---------- */
+
+body.timeline-board #mainApp .timeline-container {
+    border: 1px solid var(--tb-line) !important;
+    border-radius: 14px !important;
+    background: var(--tb-frame) !important;
+    box-shadow: none !important;
+}
+
+body.timeline-board-day { --timeline-line-header-w: 138px; }
+body.timeline-board-day #mainApp #timelineScroll {
+    --timeline-scroll-pad: 0px;
+    display: flex !important;
+    flex-direction: column !important;
+    padding: 0 !important;
+    background: var(--tb-frame) !important;
+}
+body.timeline-board-day #mainApp #timelineScroll > * { flex: 0 0 auto; }
+body.timeline-board-day #mainApp #timeScale { order: 1; }
+body.timeline-board-day #mainApp #timelineLines { order: 2; }
+body.timeline-board-day #mainApp #addLineBtn { order: 3; }
+body.timeline-board-day #mainApp .timeline-promotions { order: 4; }
+body.timeline-board #mainApp #minimapContainer { display: none !important; }
+
+body.timeline-board-day #mainApp #timeScale {
+    border-width: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    top: 0 !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    margin-bottom: 0 !important;
+    padding: 0 !important;
+    border-bottom: 1px solid var(--tb-line) !important;
+    background: var(--tb-frame) !important;
+    backdrop-filter: none !important;
+}
+/* Empty corner above the names: hour labels slide under it, as rows slide under the names. */
+body.timeline-board-day #mainApp #timeScale::before {
+    content: "" !important;
+    position: sticky !important;
+    left: 0 !important;
+    z-index: 6;
+    display: block !important;
+    width: 138px !important;
+    height: 39px !important;
+    margin-left: -138px !important;
+    border-right: 1px solid var(--tb-line);
+    border-radius: 0 !important;
+    background: var(--tb-frame) !important;
+}
+body.timeline-board-day #mainApp .time-mark:not(.hour) { display: none !important; }
+body.timeline-board-day #mainApp .time-mark.hour {
+    top: 11px !important;
+    bottom: auto !important;
+    height: auto !important;
+    margin: 0 !important;
+    /* The script centres a label on its line; here it stands to the right of the line. */
+    padding: 0 0 0 27px !important;
+    width: auto !important;
+    border: 0 !important;
+    background: none !important;
+    color: var(--tb-soft) !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    line-height: 18px !important;
+    text-align: left !important;
+    transform: none !important;
+    opacity: 1 !important;
+}
+body.timeline-board-day #mainApp .time-mark.hour::before,
+body.timeline-board-day #mainApp .time-mark.hour::after { content: none !important; }
+
+body.timeline-board-day #mainApp #timelineLines {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 0 !important;
+    padding: 0 !important;
+}
+body.timeline-board-day #mainApp .timeline-line {
+    --timeline-line-min-h: 92px;
+    min-height: 92px !important;
+    min-width: 100% !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-bottom: 1px solid var(--tb-line) !important;
+    border-radius: 0 !important;
+    background: var(--tb-frame) !important;
+    box-shadow: none !important;
+}
+body.timeline-board-day #mainApp .line-header {
+    align-items: flex-start !important;
+    justify-content: center !important;
+    flex-direction: column !important;
+    gap: 2px !important;
+    min-height: 0 !important;
+    padding: 8px 10px 8px 14px !important;
+    border: 0 !important;
+    border-right: 1px solid var(--tb-line) !important;
+    border-radius: 0 !important;
+    background: var(--tb-frame) !important;
+    box-shadow: none !important;
+    text-align: left !important;
+}
+body.timeline-board-day #mainApp .line-header .line-name {
+    width: 100%;
+    color: var(--tb-text) !important;
+    font-size: 15px !important;
+    font-weight: 700 !important;
+    line-height: 1.25 !important;
+    text-align: left !important;
+}
+body.timeline-board-day .timeline-board-line-count { color: var(--tb-muted); font-size: 12px; line-height: 16px; }
+
+body.timeline-board-day #mainApp .line-grid {
+    /* Rows with afisha flags under the bookings grow by the height the script measured. */
+    min-height: max(var(--tb-row-height, 91px), var(--afisha-row-height, 0px)) !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: none !important;
+}
+body.timeline-board-day #mainApp .grid-cell {
+    border: 0 !important;
+    border-left: 1px solid transparent !important;
+    background-image: none !important;
+}
+body.timeline-board-day #mainApp .grid-cell.hour { border-left-color: var(--tb-line) !important; }
+body.timeline-board-day #mainApp .grid-cell.half { border-left-color: var(--tb-line-soft) !important; }
+
+body.timeline-board-day #mainApp .now-line-global {
+    --timeline-now-line-width: 2px;
+    background: var(--tb-now) !important;
+    box-shadow: none !important;
+}
+body.timeline-board-day #mainApp .now-line-global::before { content: none !important; }
+/* The label stands in the sticky hour header, so rows never cover it. */
+.tboard-now { display: none; }
+body.timeline-board-day #mainApp .tboard-now {
+    position: absolute;
+    top: 8px;
+    z-index: 4;
+    display: block;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: var(--tb-now);
+    color: var(--tb-now-text);
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 16px;
+    white-space: nowrap;
+    pointer-events: none;
+    transform: translateX(-50%);
+}
+
+/* ---------- Booking cards ---------- */
+
+body.timeline-board-day #mainApp .booking-block {
+    --tb-stripe: var(--tb-custom);
+}
+body.timeline-board-day #mainApp .booking-block.quest { --tb-stripe: var(--tb-quest); }
+body.timeline-board-day #mainApp .booking-block.animation { --tb-stripe: var(--tb-animation); }
+body.timeline-board-day #mainApp .booking-block.show { --tb-stripe: var(--tb-show); }
+body.timeline-board-day #mainApp .booking-block.photo { --tb-stripe: var(--tb-photo); }
+body.timeline-board-day #mainApp .booking-block.masterclass { --tb-stripe: var(--tb-masterclass); }
+body.timeline-board-day #mainApp .booking-block.pinata { --tb-stripe: var(--tb-pinata); }
+body.timeline-board-day #mainApp .booking-block.booking-block--time-overrun { --tb-stripe: var(--tb-now); }
+
+/* Graduation, banquet, lesson and closed-slot blocks carry their own inner layout and keep it. */
+body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .photo, .masterclass, .pinata, .custom):not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) {
+    container-type: inline-size;
+    top: 5px !important;
+    bottom: 5px !important;
+    justify-content: center !important;
+    padding: 6px 10px !important;
+    border: 1px solid var(--tb-card-border) !important;
+    border-left: 5px solid var(--tb-stripe) !important;
+    border-radius: 9px !important;
+    background: var(--tb-card) !important;
+    box-shadow: none !important;
+    color: var(--tb-text) !important;
+    text-shadow: none !important;
+}
+body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .photo, .masterclass, .pinata, .custom):not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block):hover {
+    background: var(--tb-card-hover) !important;
+    border-color: var(--tb-stripe) !important;
+}
+body.timeline-board-day #mainApp .booking-block.preliminary:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) {
+    border-style: dashed dashed dashed solid !important;
+    opacity: 1;
+}
+body.timeline-board-day #mainApp .booking-block.booking-block--time-overrun:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) {
+    border-color: var(--tb-now) !important;
+}
+/* The old solid red card forced white text on everything inside; this card keeps a light background. */
+body.timeline-board-day #mainApp .booking-block.booking-block--time-overrun .timeline-phone-booking-title { color: var(--tb-text); }
+body.timeline-board-day #mainApp .booking-block.booking-block--time-overrun .timeline-phone-booking-meta,
+body.timeline-board-day #mainApp .booking-block.booking-block--time-overrun .timeline-phone-booking-meta > * { color: var(--tb-now); }
+body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .photo, .masterclass, .pinata, .custom):not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) > :not(.timeline-phone-booking-summary, .resize-handle, .booking-banquet-link-handle) {
+    display: none !important;
+}
+body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .photo, .masterclass, .pinata, .custom):not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) > .timeline-phone-booking-summary {
+    display: flex !important;
+    flex-direction: column;
+    gap: 3px;
+    width: 100%;
+    min-width: 0;
+    overflow: hidden;
+}
+body.timeline-board-day .timeline-phone-booking-title {
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.25;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+body.timeline-board-day .timeline-phone-booking-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    color: var(--tb-soft);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    font-variant-numeric: tabular-nums;
+}
+body.timeline-board-day .timeline-board-booking-room {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+body.timeline-board-day .timeline-board-booking-room::before { content: "·"; margin: 0 4px; }
+body.timeline-board-day .timeline-phone-booking-status {
+    flex: 0 0 100%;
+    margin-top: 2px;
+    color: var(--tb-ok);
+    font-weight: 700;
+}
+body.timeline-board-day .timeline-phone-booking-status::before {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: currentColor;
+}
+body.timeline-board-day .booking-block.preliminary .timeline-phone-booking-status { color: var(--tb-wait); }
+body.timeline-board-day .booking-block.linked-ghost .timeline-phone-booking-title::before { content: "↔ "; }
+
+/* 45 minutes and shorter: no space for the room; 15 minutes keeps only the name. */
+@container (max-width: 150px) {
+    body.timeline-board-day .timeline-board-booking-room { display: none; }
+}
+@container (max-width: 100px) {
+    body.timeline-board-day .timeline-phone-booking-meta { font-size: 11px; }
+    body.timeline-board-day .timeline-phone-booking-title { font-size: 12px; }
+    body.timeline-board-day .timeline-phone-booking-status { font-size: 0; }
+    body.timeline-board-day .timeline-phone-booking-status::before { margin: 0; }
+}
+@container (max-width: 50px) {
+    body.timeline-board-day #mainApp .timeline-phone-booking-meta > :not(.timeline-phone-booking-status) { display: none; }
+}
+
+/* ---------- Афіша ---------- */
+
+body.timeline-board-day #mainApp .afisha-timeline-line { min-height: 62px !important; --timeline-line-min-h: 62px; }
+body.timeline-board-day #mainApp .afisha-timeline-line .line-grid { --afisha-flag-step: 54px; --tb-row-height: 61px; }
+body.timeline-board-day #mainApp .afisha-flag {
+    height: 30px;
+    border: 1px solid var(--tb-card-border);
+    border-left: 5px solid var(--tb-afisha);
+    border-radius: 9px;
+    background: var(--tb-card);
+    color: var(--tb-text);
+}
+body.timeline-board-day #mainApp .afisha-flag:hover { background: var(--tb-card-hover); }
+body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    gap: 1px;
+    height: 50px;
+    padding: 4px 10px;
+}
+body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag > [aria-hidden="true"] { display: none; }
+body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag-title { order: 1; font-size: 14px; font-weight: 700; }
+body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag:not(.dragging) .afisha-flag-time { display: none; }
+body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag.dragging .afisha-flag-time { order: 2; font-size: 12px; }
+body.timeline-board-day #mainApp .afisha-timeline-line .afisha-flag:not(.dragging)::after {
+    content: attr(data-time-range);
+    order: 2;
+    overflow: hidden;
+    color: var(--tb-soft);
+    font-size: 12px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    text-align: left;
+}
+
+body.timeline-board-day #mainApp :is(.afisha-dist-btn, .afisha-undist-btn) {
+    width: auto !important;
+    min-height: 24px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: none !important;
+    box-shadow: none !important;
+    color: var(--tb-muted) !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    text-decoration: underline;
+}
+
+/* ---------- Under the rows ---------- */
+
+body.timeline-board-day #mainApp #addLineBtn {
+    position: sticky;
+    left: 0;
+    justify-content: flex-start !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    margin: 0 !important;
+    padding: 0 14px !important;
+    border: 0 !important;
+    border-bottom: 1px solid var(--tb-line) !important;
+    border-radius: 0 !important;
+    background: var(--tb-head) !important;
+    box-shadow: none !important;
+    color: var(--tb-soft) !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    text-align: left !important;
+}
+body.timeline-board-day #mainApp #addLineBtn:hover { background: var(--tb-btn-hover) !important; color: var(--tb-text) !important; }
+
+body.timeline-board #mainApp .legend {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 6px 18px !important;
+    height: auto !important;
+    margin: 12px 0 0 !important;
+    padding: 0 2px !important;
+    border: 0 !important;
+    background: none !important;
+    box-shadow: none !important;
+    color: var(--tb-soft) !important;
+    font-size: 13px !important;
+}
+body.timeline-board .tboard-legend-title { color: var(--tb-muted); }
+body.timeline-board .tboard-legend-more {
+    min-height: 32px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--tb-soft);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+body.timeline-board .tboard-legend-more:hover { background: var(--tb-btn-hover); }
+body.timeline-board #mainApp .legend .tboard-legend-extra { display: none !important; }
+body.timeline-board #mainApp .legend .legend-item:not(.tboard-legend-extra) {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 7px !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: none !important;
+    box-shadow: none !important;
+    color: var(--tb-soft) !important;
+    font-size: 13px !important;
+    font-weight: 500 !important;
+}
+body.timeline-board #mainApp .legend .legend-item::before { content: none !important; }
+
+/* Rounded frame: the scroll area itself clips its corners, menus above it stay whole. */
+body.timeline-board-day #mainApp #timelineScroll { border-radius: 13px !important; }
+
+body.timeline-board-day #mainApp .afisha-line-header { justify-content: center !important; gap: 0 !important; padding-block: 2px !important; }
+body.timeline-board-day #mainApp .afisha-line-header .line-name { font-size: 15px !important; letter-spacing: 0 !important; text-transform: none !important; }
+body.timeline-board-day #mainApp .afisha-line-header .line-sub { flex-flow: row wrap !important; gap: 0 8px !important; color: var(--tb-muted) !important; font-size: 12px !important; font-weight: 500 !important; line-height: 16px !important; }
+body.timeline-board-day #mainApp .afisha-line-header .afisha-line-count { color: inherit !important; font: inherit !important; }
+body.timeline-board-day #mainApp :is(.afisha-dist-btn, .afisha-undist-btn) { min-height: 20px !important; height: 20px !important; line-height: 20px !important; }
+
+body.timeline-board-day #mainApp .timeline-promotions {
+    padding: 4px 14px;
+    border: 0;
+    border-radius: 0;
+    background: var(--tb-frame);
+    box-shadow: none;
+}

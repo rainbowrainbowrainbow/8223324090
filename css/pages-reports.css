@@ -1418,10 +1418,6 @@ body[data-page-group="mgmt"] .page-container .rpt-header {
     gap: 12px;
 }
 
-body[data-page-group="mgmt"] .page-container > .staff-pulse-nav {
-    margin-bottom: 12px;
-}
-
 body[data-page-group="mgmt"] .page-container .rpt-header.workspace-hero {
     display: flex;
     align-items: center;

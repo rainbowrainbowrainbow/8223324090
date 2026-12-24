@@ -28,10 +28,10 @@ const manualEducationBrowserEntries = [...manualEducation.matchAll(/\bbrowser\('
 module.exports = {
     entry: [...new Set([
         ...browserEntries,
-        // Browser-dispatched scripts in auth.js, profile-page.js, hr-page.js and staff-schedule-loader.js.
+        // Browser-dispatched scripts in auth.js, profile-page.js and hr-page.js.
         'sw.js',
         'js/{account-access-editor,assistant-foundation,assistant-output-format,assistant-rail,crm-feature-registry,global-task-timer,search,sidebar-smart-menu,telegram-crm-profile}.js',
-        'js/{business-cabinet-manager,business-membership-manager,hr-structure-page,profile-employee-views,staff-page,staff-schedule-shell}.js',
+        'js/{business-cabinet-manager,business-membership-manager,hr-structure-page,profile-employee-views}.js',
         // Runtime worker fork in services/catalogImageThumbnails.js.
         'scripts/catalog-thumbnail-worker.js',
         // Computed require in scripts/check-access-matrix.js.

@@ -3771,6 +3771,7 @@ function bindScheduleMoreMenu() {
     if (!trigger || !menu || menu.dataset.scheduleMoreBound === 'true') return;
     menu.dataset.scheduleMoreBound = 'true';
     menu.addEventListener('schedule-popover-open', () => {
+        menu.scrollTop = 0;
         syncScheduleMoreMenuItems();
         syncScheduleBulkActionLabels();
         alignScheduleMoreMenu(menu);

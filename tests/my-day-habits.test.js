@@ -4,26 +4,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
-const vm = require('node:vm');
 
 const habits = require('../services/myDayHabits');
 
 const root = path.resolve(__dirname, '..');
-
-function loadHabitsUi() {
-    const sandbox = {
-        console,
-        fetch: async () => ({ ok: true, status: 200, json: async () => ({ success: true, habits: [] }) }),
-        setTimeout,
-        clearTimeout,
-        document: { querySelector() { return null; } },
-        window: null
-    };
-    sandbox.window = sandbox;
-    vm.createContext(sandbox);
-    vm.runInContext(fs.readFileSync(path.join(root, 'js', 'my-day-habits.js'), 'utf8'), sandbox);
-    return sandbox.MyDayHabits;
-}
 
 test('habit payload validates all metrics, all cadences, weekdays, and max impacts', () => {
     assert.equal(habits.normalizeHabitPayload({ name: 'Stretch', metric: 'boolean', cadence: 'daily', targetValue: 1 }).metric, 'boolean');
@@ -69,37 +53,6 @@ test('check-in upsert is idempotent and count/minutes completion is threshold-ba
     assert.equal(calls.filter(call => /INSERT INTO my_day_habit_checkins/.test(call.sql)).length, 2);
 });
 
-test('minutes UI validates integer bounds without coercing blank values to zero', () => {
-    const ui = loadHabitsUi();
-    assert.deepEqual({ ...ui.parseHabitNumericValue('45', 'minutes') }, { valid: true, value: 45, error: '' });
-    for (const invalid of ['', '   ', 'NaN', '1.5', '-1', '1441']) {
-        const result = ui.parseHabitNumericValue(invalid, 'minutes');
-        assert.equal(result.valid, false, `${JSON.stringify(invalid)} must be rejected`);
-        assert.ok(result.error);
-    }
-    assert.equal(ui.parseHabitNumericValue('0', 'minutes').valid, true);
-    assert.equal(ui.parseHabitNumericValue('1440', 'minutes').valid, true);
-    assert.equal(ui.parseHabitNumericValue('5000', 'count').valid, true, 'count habits keep their existing unbounded integer contract');
-});
-
-test('minutes UI renders a stable stepper, visible unit, inline status, and persisted zero', () => {
-    const ui = loadHabitsUi();
-    const html = ui.renderHabitControl({
-        id: 15,
-        name: 'Читання',
-        metric: 'minutes',
-        progress: { value: 0, target: 30 }
-    });
-    assert.match(html, /data-my-day-habit-entry="15"/);
-    assert.match(html, /data-my-day-habit-step="-1"/);
-    assert.match(html, /data-my-day-habit-step="1"/);
-    assert.match(html, /max="1440"/);
-    assert.match(html, /value="0"/);
-    assert.match(html, /class="my-day-habit-unit"[^>]*>хв</);
-    assert.match(html, /data-my-day-habit-save="15"/);
-    assert.match(html, /data-my-day-habit-status[^>]*role="status"[^>]*aria-live="polite"/);
-});
-
 test('skip, undo route, archive restore, and history retention contracts are explicit', () => {
     const route = fs.readFileSync(path.join(root, 'routes', 'my-day-habits.js'), 'utf8');
     const migration = fs.readFileSync(path.join(root, 'db', 'migrations', '315_my_day_habits.sql'), 'utf8');
@@ -127,22 +80,11 @@ test('habit service is private to taxonomy and does not create tasks, dependenci
     assert.doesNotMatch(service, /INSERT INTO tasks|UPDATE tasks|overdue|recurring/i);
 });
 
-test('legacy habits and time controls remain in source and are not loaded by the park profile', () => {
+test('park profile does not load the removed habits and time browser modules', () => {
     const profile = fs.readFileSync(path.join(root, 'js', 'profile-page.js'), 'utf8');
-    const habitsUi = fs.readFileSync(path.join(root, 'js', 'my-day-habits.js'), 'utf8');
-    const timeUi = fs.readFileSync(path.join(root, 'js', 'my-day-time-tracking.js'), 'utf8');
     const html = fs.readFileSync(path.join(root, 'profile.html'), 'utf8');
     const profileCss = fs.readFileSync(path.join(root, 'css', 'pages-profile.css'), 'utf8');
     assert.doesNotMatch(profile, /MyDayHabits/);
-    assert.match(habitsUi, /role="tablist"/);
-    assert.match(habitsUi, /data-my-day-habit-skip/);
-    assert.match(habitsUi, /data-my-day-habit-undo/);
-    assert.match(habitsUi, /aria-busy/);
-    assert.match(habitsUi, /loadSettings/);
-    assert.match(timeUi, /data-cabinet-task-action="time-menu"/);
-    assert.match(timeUi, /data-my-day-time-menu-action="time-entries"/);
-    assert.match(timeUi, /data-my-day-time-edit/);
-    assert.match(timeUi, /data-my-day-time-delete/);
     assert.doesNotMatch(html, /js\/my-day-(?:habits|time-tracking)\.js/);
     assert.match(profileCss, /my-day-life-tabs/);
 });

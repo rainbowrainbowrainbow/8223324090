@@ -40,7 +40,7 @@
         if (target) target.classList.add('active');
 
         // Update header
-        const titles = { library: '🎵 Бібліотека звуків', announcements: '📢 Оголошення', projects: '🎬 Звукові проєкти', log: '📊 Лог подій' };
+        const titles = { library: '🎵 Бібліотека звуку', announcements: '📢 Оголошення', projects: '🔊 Звук', log: '📊 Лог подій' };
         const subtitles = { library: 'Звукові файли за категоріями', announcements: 'Тексти оголошень для відвідувачів', projects: 'Звукові проєкти для програм та квестів', log: 'Історія всіх звукових подій' };
         const h1 = document.getElementById('soundPageTitle');
         const sub = document.getElementById('soundPageSubtitle');

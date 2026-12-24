@@ -1842,6 +1842,7 @@ ${renderProfileAvatarPanel(avatar, currentColor)}
                     </dl>
                 </div>
                 <section id="telegram-crm" data-telegram-crm-profile aria-labelledby="telegramCrmHeading"></section>
+                <section id="menu-counters" class="profile-security-panel" data-menu-counters hidden aria-labelledby="menuCountersHeading"></section>
                 <section id="sound-settings" class="profile-security-panel" data-sound-settings></section>
                 ${renderProfileSecurityPanel()}
                 <details class="profile-work-access" id="profileWorkAccess">
@@ -1855,6 +1856,48 @@ ${renderProfileAvatarPanel(avatar, currentColor)}
             </section>
         </div>`;
 }
+
+function getMenuCounterOptions() {
+    return typeof Sidebar !== 'undefined' ? Sidebar.tileOptions?.() || [] : [];
+}
+
+// Counters above the menu: each one is switched on separately and kept in the account.
+function mountProfileMenuCounters(section) {
+    const options = getMenuCounterOptions();
+    section.hidden = !options.length;
+    if (!options.length) return;
+    section.innerHTML = `
+        <div class="profile-panel-head"><h3 id="menuCountersHeading">Лічильники в меню</h3></div>
+        <p>Плитки з числами під іменем у лівому меню. Вибір однаковий на всіх ваших пристроях.</p>
+        ${options.map(option => `<label class="snd-switch"><input type="checkbox" data-menu-counter="${escapeHtml(option.key)}"${option.enabled ? ' checked' : ''}><span class="snd-switch-track" aria-hidden="true"></span><span class="snd-sound-text"><b>${escapeHtml(option.label)}</b><small>${escapeHtml(option.hint)}</small></span></label>`).join('')}
+        <p role="status" data-menu-counter-status></p>`;
+    const inputs = [...section.querySelectorAll('[data-menu-counter]')];
+    const status = section.querySelector('[data-menu-counter-status]');
+    section.onchange = async event => {
+        const input = event.target.closest('[data-menu-counter]');
+        if (!input) return;
+        inputs.forEach(item => { item.disabled = true; });
+        status.textContent = 'Зберігаємо…';
+        try {
+            await Sidebar.saveTile(input.dataset.menuCounter, input.checked);
+            status.textContent = 'Збережено.';
+        } catch {
+            input.checked = !input.checked;
+            status.textContent = 'Не вдалося зберегти. Перевірте звʼязок і спробуйте ще раз.';
+        } finally {
+            inputs.forEach(item => { item.disabled = false; });
+            input.focus();
+        }
+    };
+}
+
+// The choice made on another device arrives after the page has opened.
+window.addEventListener('sidebar:tiles-changed', () => {
+    const chosen = new Map(getMenuCounterOptions().map(option => [option.key, option.enabled]));
+    document.querySelectorAll('[data-menu-counter]').forEach(input => {
+        if (chosen.has(input.dataset.menuCounter)) input.checked = chosen.get(input.dataset.menuCounter);
+    });
+});
 
 function renderProfileSecurityPanel() {
     const actions = `<div class="profile-security-actions">
@@ -7363,6 +7406,8 @@ function attachProfileListeners() {
     bindProfileControlTabs();
     const soundSection = isOwnProfile ? document.querySelector('[data-sound-settings]') : null;
     if (soundSection) window.SoundSettingsUI?.mount(soundSection);
+    const menuCounters = isOwnProfile ? document.querySelector('[data-menu-counters]') : null;
+    if (menuCounters) mountProfileMenuCounters(menuCounters);
     const telegramSection = isOwnProfile ? document.querySelector('[data-telegram-crm-profile]') : null;
     if (telegramSection) {
         void window.TelegramCrmProfile?.mount(telegramSection)?.then(() => {

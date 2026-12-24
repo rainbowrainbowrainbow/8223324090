@@ -122,7 +122,9 @@ async function markControlCompletionsRead() {
 
 function _emitAlertsUpdated() {
     try {
-        window.dispatchEvent(new CustomEvent('crm:alerts-updated', { detail: { alerts: _alertsData } }));
+        window.dispatchEvent(new CustomEvent('crm:alerts-updated', {
+            detail: { alerts: _alertsData, controlCompletions: { unread: _controlCompletionUnread } }
+        }));
     } catch {}
 }
 
@@ -168,7 +170,6 @@ async function _renderPanel() {
         if (!_alertsData.length) {
             p.innerHTML = `<div class="ap-header">
                     <div class="ap-header-main">
-                        <span class="ap-kicker">Центр подій</span>
                         <span class="ap-title">Сповіщення</span>
                         <span class="ap-subtitle">Активні попередження, задачі й операційні сигнали</span>
                     </div>
@@ -188,9 +189,8 @@ async function _renderPanel() {
 
         const header = `<div class="ap-header">
             <div class="ap-header-main">
-                <span class="ap-kicker">Центр подій</span>
                 <span class="ap-title">Сповіщення</span>
-                <span class="ap-subtitle">Працюй зі сповіщеннями тут, без прив'язки до верхнього дзвіночка</span>
+                <span class="ap-subtitle">Активні попередження, задачі й операційні сигнали</span>
             </div>
             <span class="ap-count">${unreadCount ? unreadCount + ' нових' : 'Все прочитано'}</span>
             ${_alertsData.length > 0 ? `<button type="button" class="ap-mark-all" onclick="_markAllRead()" aria-label="Позначити все як прочитане" title="Позначити все як прочитане">✓</button>` : ''}
@@ -211,7 +211,6 @@ async function _renderPanel() {
     } catch {
         p.innerHTML = `<div class="ap-header">
             <div class="ap-header-main">
-                <span class="ap-kicker">Центр подій</span>
                 <span class="ap-title">Сповіщення</span>
             </div>
             <button class="ap-close" type="button" onclick="_closeAlertsPanel()" aria-label="Закрити">×</button>

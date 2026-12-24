@@ -35,7 +35,8 @@ const Sidebar = (() => {
         menuTop: null,
         menuHeight: 0,
         menuTouched: false,
-        collapsedActiveGroup: null,
+        openGroup: null, // the group pressed on this page, '' when it was closed
+        activeRow: { exact: '', near: '' },
         navItems: new Map(),
         menuPreview: null,
         menuConfirmed: false,
@@ -47,7 +48,9 @@ const Sidebar = (() => {
     const LAST_MENU_KEY = 'pzp_sidebar_last_menu';
     const MENU_SETTLE_MS = 4000;
     const SHELL_PREVIEW_MAX_MS = 8000;
-    const GROUP_STATE_VERSION = 'ai-cockpit-v2';
+    const GROUP_STATE_VERSION = 'seven-groups-v1';
+    const GROUP_OPEN_MS = 200; // .sbn-group-items opens in .18s
+    const MENU_REVEAL_GAP = 12;
     const EXTRA_MENU_HREFS = ['/', '/staff', '/chat', '/certificates'];
     const EXTRA_MENU_STORAGE_KEY = 'eg_sidebar_extra_menu_items_v3';
     const PRODUCTIVITY_MENU_STORAGE_KEY = 'eg_sidebar_productivity_menu_items_v1';
@@ -58,9 +61,12 @@ const Sidebar = (() => {
     const PRODUCTIVITY_QUICK_ITEMS = Object.freeze([
         { href: MY_DAY_FAVORITE_HREF, icon: 'sun', label: 'Мій день', description: 'сьогодні' },
         { href: '/tasks?view=my', icon: 'task', label: 'Мої задачі', description: 'повний список', access: 'tasks', businessModule: 'tasks', visible: _isTaskCenterEntryVisible },
-        { href: '/tasks?view=today', icon: 'calendar', label: 'Сьогодні', description: 'план на день', access: 'tasks', businessModule: 'tasks', visible: _isTaskCenterEntryVisible },
-        { href: '/tasks?view=waiting', icon: 'alert', label: 'Очікування', description: 'завислі задачі', access: 'tasks', businessModule: 'tasks', visible: _isTaskCenterEntryVisible }
+        { href: '/tasks?view=today', icon: 'calendar', label: 'Задачі: сьогодні', description: 'план на день', access: 'tasks', businessModule: 'tasks', visible: _isTaskCenterEntryVisible },
+        { href: '/tasks?view=waiting', icon: 'alert', label: 'Задачі: очікують', description: 'завислі задачі', access: 'tasks', businessModule: 'tasks', visible: _isTaskCenterEntryVisible }
     ]);
+    // A longer list stops being a shortcut. Lists that were longer before keep their pages.
+    const FAVORITES_LIMIT = 7;
+    const KITCHEN_ROLES = ['head_chef', 'cook', 'head_pastry', 'pastry_chef'];
     const MAYSTERNYA_QUICK_ACCESS_HREFS = ['/maysternya-doli', '/sales-funnel', '/customers', '/omni#accounts', '/tasks', '/chat'];
     const MAYSTERNYA_SIDEBAR_HREFS = new Set([
         '/maysternya-doli',
@@ -88,13 +94,13 @@ const Sidebar = (() => {
     const EXTRA_MENU_ICON_FALLBACK = 'crm';
     const COMMAND_DEFAULT_STATE = {
         tasksActive: 0,
-        tasksCompleted: 0,
         tasksOverdue: 0,
         alertsActive: 0,
         alertsUnread: 0,
         alertsCritical: 0,
         hotLeads: 0,
-        newLeads: 0
+        newLeads: 0,
+        omniNeedsReply: 0
     };
 
     function _isAuthenticatedSidebarRuntimeReady() {
@@ -117,64 +123,67 @@ const Sidebar = (() => {
 
     // ═══ NAV_ITEMS ════════════════════════════════════════════════
     const NAV_ITEMS = [
-        { type: 'group', key: 'today', label: 'Сьогодні', icon: '🏠', priority: 1, defaultOpen: true },
-        { href: '/dashboard',    icon: '🏠', label: 'Дашборд',       access: 'all',            group: 'today' },
-        { href: '/',             icon: '📅', label: 'Таймлайн', access: 'timeline',       group: 'today' },
-        { href: '/?educationSchedule=today', icon: '🎓', label: 'Заняття', access: 'timeline', group: 'today', educationWorkspace: true, pageAccess: '/' },
-        { href: '/maysternya-doli', icon: '◇', label: 'Таймлайн МД', access: 'maysternya_doli', group: 'today' },
+        { type: 'group', key: 'today', label: 'Сьогодні', icon: '🏠', priority: 1 },
         { href: '/tasks',        icon: '✅', label: 'Центр задач', access: 'tasks',          group: 'today', statusKey: 'tasks', visible: _isTaskCenterEntryVisible },
         { href: '/chat',         icon: '💬', label: 'Чат',           access: 'chat',           group: 'today', statusKey: 'chat' },
         { href: '/staff',        icon: '🗓️', label: 'Графік',        access: 'schedule_daily', group: 'today' },
+        { href: '/',             icon: '📅', label: 'Таймлайн', access: 'timeline',       group: 'today' },
+        { href: '/dashboard',    icon: '🏠', label: 'Дашборд',       access: 'all',            group: 'today' },
+        { href: '/?educationSchedule=today', icon: '🎓', label: 'Заняття', access: 'timeline', group: 'today', educationWorkspace: true, pageAccess: '/' },
+        { href: '/maysternya-doli', icon: '◇', label: 'Таймлайн МД', access: 'maysternya_doli', group: 'today' },
 
-        { type: 'group', key: 'sales', label: 'Продажі', icon: '🔥', priority: 2, defaultOpen: true },
-        { href: '/',             icon: '📅', label: 'Таймлайн', access: 'timeline',       group: 'sales' },
-        { href: '/customers',    icon: '👥', label: 'Клієнти',       access: 'customers',      group: 'sales' },
+        { type: 'group', key: 'sales', label: 'Клієнти й продажі', icon: '🔥', priority: 2 },
         { href: '/sales-funnel', icon: '🔥', label: 'Ліди',          access: 'leads',          group: 'sales', statusKey: 'leads' },
         { href: '/omni',         icon: '✉', label: 'Комунікації',    access: 'omni',           group: 'sales', statusKey: 'omni' },
-        { href: '/omni#accounts', icon: '🔌', label: 'Підключення чатів', access: 'omni', group: 'sales', businessModule: 'omni' },
-        { href: '/finance',      icon: '📊', label: 'Фінанси та аналітика', access: 'finance', group: 'sales' },
-        { href: '/reports',      icon: '📋', label: 'Фінзвіти команди', access: 'reports',        group: 'sales' },
-        { href: '/cashier-payments', icon: 'finance', label: '\u041e\u043f\u043b\u0430\u0442\u0430 \u0442\u0430 \u0447\u0435\u043a', access: '/cashier-payments', group: 'sales', businessModule: 'center' },
-        { href: '/accounting-deposits', icon: 'finance', label: 'Перевірка завдатків', access: 'accounting_deposits', group: 'sales' },
+        { href: '/omni#accounts', icon: '🔌', label: 'Підключення чатів', access: 'omni', group: 'sales', businessModule: 'omni', tabOf: '/omni' },
+        { href: '/customers',    icon: '👥', label: 'Клієнти',       access: 'customers',      group: 'sales' },
+        { href: '/certificates', icon: '🎫', label: 'Сертифікати',   access: 'certificates',   group: 'sales' },
+        { href: '/certificates/new', icon: '🎫', label: 'Видати сертифікат або абонемент', access: 'certificates', group: 'sales', quickAccessOnly: true },
+        { href: '/certificates/batch', icon: '📦', label: 'Пакет сертифікатів на одноразовий вхід', access: 'certificates', group: 'sales', quickAccessOnly: true },
 
-        { type: 'group', key: 'team', label: 'HR', icon: '🤝', priority: 3, defaultOpen: false },
+        { type: 'group', key: 'money', label: 'Гроші', icon: 'finance', priority: 3 },
+        { href: '/cashier-payments', icon: 'finance', label: '\u041e\u043f\u043b\u0430\u0442\u0430 \u0442\u0430 \u0447\u0435\u043a', access: '/cashier-payments', group: 'money', businessModule: 'center' },
+        { href: '/accounting-deposits', icon: 'finance', label: 'Перевірка завдатків', access: 'accounting_deposits', group: 'money' },
+        { href: '/finance',      icon: '📊', label: 'Фінанси та аналітика', access: 'finance', group: 'money' },
+        { href: '/reports',      icon: '📋', label: 'Фінзвіти команди', access: 'reports',        group: 'money' },
+
+        { type: 'group', key: 'product', label: 'Продукти й склад', icon: '📦', priority: 4 },
+        { href: '/programs',     icon: '🧩', label: 'Продукти',       access: 'programs',       group: 'product' },
+        { href: '/programs#kitchen-cakes', icon: '🎂', label: 'Торти', access: 'programs',       group: 'product', tabOf: '/programs' },
+        { href: '/programs#kitchen-menu', icon: '🍽️', label: 'Меню страв', access: 'programs',       group: 'product', tabOf: '/programs' },
+        { href: '/programs#catalogs', icon: '📚', label: 'Каталоги продуктів', access: 'programs', group: 'product', tabOf: '/programs' },
+        { href: '/center?tab=tickets', icon: '🎟️', label: 'Квитки', access: 'center', group: 'product', pageAccess: '/center' },
+        { href: '/warehouse',    icon: '📦', label: 'Склад',         access: 'warehouse',      group: 'product' },
+        { href: '/kitchen-queue', icon: '🍽️', label: 'Черга видачі', access: '/kitchen-queue', group: 'product' },
+
+        { type: 'group', key: 'creative', label: 'Творчість', icon: '🎨', priority: 5 },
+        { href: '/afisha',       icon: '🎭', label: 'Афіша',         access: 'afisha',         group: 'creative' },
+        { href: '/art',          icon: '🎨', label: 'Арт',           access: 'art',            group: 'creative' },
+        { href: '/designs',      icon: '🖼️', label: 'Дизайн-борд',   access: 'art',            group: 'creative' },
+        { href: '/content',      icon: '📱', label: 'Контент',       access: 'content',        group: 'creative' },
+        { href: '/sound#projects',      icon: '🎬', label: 'Звук',   access: 'sound',          group: 'creative' },
+        { href: '/sound#library',       icon: '🎵', label: 'Бібліотека звуку', access: 'sound', group: 'creative', tabOf: '/sound#projects' },
+        { href: '/sound#announcements', icon: '📢', label: 'Оголошення', access: 'sound',      group: 'creative', tabOf: '/sound#projects' },
+        { href: '/graduation',   icon: '🎓', label: 'Випускний',     access: 'graduation',     group: 'creative' },
+        { href: '/hermes-studio', icon: 'ai', label: 'Hermes Studio', access: 'hermes_studio', group: 'creative' },
+
+        { type: 'group', key: 'team', label: 'Команда', icon: '🤝', priority: 6 },
         { href: '/hr',           icon: '🤝', label: 'Пульс компанії', access: 'hr_page',        group: 'team', capabilityActions: ['hr.today.view', 'hr.schedule.view', 'hr.reports.view'], description: 'сьогодні, звіти', activeHashes: ['today', 'schedule', 'reports'] },
-        { href: '/hr#team',      icon: '👥', label: 'Команда',       access: 'hr_page',        group: 'team', pageAccess: '/hr', capabilityActions: ['hr.staff.view'], description: 'робітники, стажери, резерв, чорний список, звільнені', activeHashes: ['team', 'workers', 'interns', 'reserve', 'blacklist', 'dismissed'] },
+        { href: '/hr#team',      icon: '👥', label: 'Працівники',       access: 'hr_page',        group: 'team', pageAccess: '/hr', capabilityActions: ['hr.staff.view'], description: 'робітники, стажери, резерв, чорний список, звільнені', activeHashes: ['team', 'workers', 'interns', 'reserve', 'blacklist', 'dismissed'] },
         { href: '/hr#structure', icon: 'center', label: 'Структура', access: 'hr_page',        group: 'team', pageAccess: '/hr', capabilityActions: ['hr.staff.view', 'manage_accounts'], description: 'структура, професії, чек-листи, акаунти', activeHashes: ['structure', 'professions', 'checklists', 'accounts'] },
         { href: '/hr#payroll',   icon: '📊', label: 'ЗП та KPI',     access: 'hr_page',        group: 'team', pageAccess: '/hr', capabilityActions: ['hr.payroll.view'], description: 'зарплата, ЗРС, KPI', activeHashes: ['payroll', 'salary', 'zrs', 'kpi', 'profiles'] },
-        { href: '/checkin',      icon: '📸', label: 'Check-in',      access: 'hr_page',        group: 'team' },
         { href: '/hr#other',     icon: '🧭', label: 'Вакансії',     access: 'hr_page',        group: 'team', pageAccess: '/hr', capabilityActions: ['hr.staff.view'], description: 'вакансії, відгуки, співбесіди, шаблони', activeHashes: ['other', 'vacancies'] },
         { href: '/training',     icon: '🎓', label: 'Навчання',      access: 'training',       group: 'team', description: 'матеріали, тести, онбординг', activeHashes: ['materials', 'tests', 'progress', 'leaderboard', 'onboarding'] },
+        { href: '/checkin',      icon: '📸', label: 'Check-in',      access: 'hr_page',        group: 'team' },
 
-        { type: 'group', key: 'product', label: 'Продукт', icon: '🎨', priority: 4, defaultOpen: false },
-        { href: '/programs',     icon: '🧩', label: 'Продукти',       access: 'programs',       group: 'product' },
-        { href: '/programs#kitchen-cakes', icon: '🎂', label: 'Торти', access: 'programs',       group: 'product' },
-        { href: '/programs#kitchen-menu', icon: '🍽️', label: 'Меню',  access: 'programs',       group: 'product' },
-        { href: '/kitchen-queue', icon: '🍽️', label: 'Черга видачі', access: '/kitchen-queue', group: 'product' },
-        { href: '/programs#catalogs', icon: '📚', label: 'Каталоги продуктів', access: 'programs', group: 'product' },
-        { href: '/content',      icon: '📱', label: 'Контент',       access: 'content',        group: 'product' },
-        { href: '/art',          icon: '🎨', label: 'Арт',           access: 'art',            group: 'product' },
-        { href: '/hermes-studio', icon: 'ai', label: 'Hermes Studio', access: 'hermes_studio', group: 'product' },
-        { href: '/graduation',   icon: '🎓', label: 'Випускний',     access: 'graduation',     group: 'product' },
-        { href: '/designs',      icon: '🖼️', label: 'Дизайн-борд',   access: 'art',            group: 'product' },
-        { href: '/sound#projects',      icon: '🎬', label: 'Звук',   access: 'sound',          group: 'product' },
-        { href: '/sound#library',       icon: '🎵', label: 'Бібліотека звуку', access: 'sound', group: 'product' },
-        { href: '/sound#announcements', icon: '📢', label: 'Оголошення', access: 'sound',      group: 'product' },
-        { href: '/afisha',       icon: '🎭', label: 'Афіша',         access: 'afisha',         group: 'product' },
-        { href: '/certificates', icon: '🎫', label: 'Сертифікати',   access: 'certificates',   group: 'product' },
-        { href: '/certificates/new', icon: '🎫', label: 'Видати сертифікат або абонемент', access: 'certificates', group: 'product', quickAccessOnly: true },
-        { href: '/certificates/batch', icon: '📦', label: 'Пакет сертифікатів на одноразовий вхід', access: 'certificates', group: 'product', quickAccessOnly: true },
-
-        { type: 'group', key: 'system', label: 'Система', icon: '⚙️', priority: 5, defaultOpen: false },
-        { href: '/guardian-ops', icon: '🛡️', label: 'Guardian Ops',  access: 'guardian_ops',   group: 'system' },
+        { type: 'group', key: 'system', label: 'Система', icon: '⚙️', priority: 7 },
         { href: '/center',       icon: '🎛️', label: 'Центр керування', access: 'center',       group: 'system' },
-        { href: '/center?tab=tickets', icon: '🎟️', label: 'Квитки', access: 'center', group: 'system', pageAccess: '/center' },
-        { href: '/timeline-settings', icon: '📅', label: 'Налаштування таймлайну', access: 'settings', group: 'system' },
-        { href: '/warehouse',    icon: '📦', label: 'Склад',         access: 'warehouse',      group: 'system' },
-        { href: '/game',         icon: '🎮', label: 'Гра',           access: 'all',            group: 'system' },
-        { href: '/demo',         icon: '🎬', label: 'Demo',          access: 'demo',           group: 'system' },
-        { href: '#settings',     icon: '⚙️', label: 'Налаштування',  access: 'settings',       group: 'system',
+        { href: '#settings',     icon: '⚙️', label: 'Налаштування організації', access: 'settings',       group: 'system',
           action: 'sidebarOpenSettings', isHashLink: true },
+        { href: '/timeline-settings', icon: '📅', label: 'Налаштування таймлайну', access: 'settings', group: 'system' },
+        { href: '/guardian-ops', icon: '🛡️', label: 'Guardian Ops',  access: 'guardian_ops',   group: 'system' },
+        { href: '/demo',         icon: '🎬', label: 'Demo',          access: 'demo',           group: 'system' },
+        { href: '/game',         icon: '🎮', label: 'Гра',           access: 'all',            group: 'system' },
     ];
 
     // ═══ ACCESS MATRIX ════════════════════════════════════════════
@@ -198,7 +207,7 @@ const Sidebar = (() => {
             icon: '📖',
             label: 'Стайлгайд',
             access: 'art',
-            group: 'product',
+            group: 'creative',
             description: 'внутрішній розділ Дизайн-борду'
         })
     ]);
@@ -498,10 +507,19 @@ const Sidebar = (() => {
     const FAVORITES_STORAGE_PREFIX = 'eg_sidebar_favorites_v4';
     const FAVORITES_PUSH_DELAY_MS = 400;
     const FAVORITES_SYNC_INTERVAL_MS = 60 * 1000;
+    const TILES_STORAGE_PREFIX = 'eg_sidebar_tiles_v1';
+    // Counters above the menu. Each one is off until the person switches it on in the profile.
+    const SIDEBAR_TILES = [
+        { key: 'tasks', id: 'focusChipTasks', label: 'Мої задачі', hint: 'Скільки ваших задач відкрито' },
+        { key: 'overdue', id: 'focusChipOverdue', label: 'Прострочені', hint: 'Скільки ваших задач прострочено' },
+        { key: 'alerts', id: 'focusChipAlerts', label: 'Сповіщення', hint: 'Те саме число, що й на дзвіночку' },
+        { key: 'leads', id: 'focusChipFunnel', label: 'Ліди', hint: 'Ліди всієї команди, на які варто відповісти' }
+    ];
     const RAIL_STORAGE_KEY = 'eg_sidebar_rail_v1';
     const GLYPHS = {
         search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
         chevron: '<path d="M9 6l6 6-6 6"/>',
+        bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z"/><path d="M10 20.5h4"/>',
         fold: '<path d="M4 5h16v14H4z"/><path d="M9 5v14"/><path d="M16 9.5L13.5 12l2.5 2.5"/>',
         moon: '<path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/>',
         sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/>',
@@ -538,6 +556,7 @@ const Sidebar = (() => {
         } catch {}
     }
 
+    // The first of these groups that has pages is open until a person opens another one.
     function getRolePreferredGroups(role) {
         const map = {
             creator: ['today', 'sales'],
@@ -547,9 +566,9 @@ const Sidebar = (() => {
             senior_manager: ['today', 'sales'],
             admin: ['today', 'team'],
             hr: ['team'],
-            accountant: ['sales'],
-            marketer: ['sales', 'product'],
-            art_director: ['product'],
+            accountant: ['money'],
+            marketer: ['sales', 'creative'],
+            art_director: ['creative'],
             instructor: ['today', 'team'],
             senior_instructor: ['today', 'team'],
             security: ['today', 'system'],
@@ -559,19 +578,25 @@ const Sidebar = (() => {
         return map[String(role || '').trim()] || ['today'];
     }
 
-    // Only the pressed group is a choice: the current page opens its group by itself.
+    // One group is open at a time, so one choice is kept: the group that was pressed last.
     function _saveGroupState(key, open) {
+        _state.openGroup = open ? key : '';
         try {
-            localStorage.setItem('pzp_sidebar_groups', JSON.stringify({ ..._getGroupState(), [key]: open }));
+            localStorage.setItem('pzp_sidebar_groups', JSON.stringify({ [key]: open }));
         } catch {}
     }
-    function _isGroupOpen(key, defaultOpen, role, hasActive = false) {
-        if (hasActive && _state.collapsedActiveGroup !== key) return true;
-        const s = _getGroupState();
-        if (key in s) return s[key];
-        const preferred = getRolePreferredGroups(role);
-        if (preferred.includes(key)) return true;
-        return !!defaultOpen && preferred.length === 0;
+    // A press on this page wins, then the group of the current page, then the saved choice.
+    function _pickOpenGroup(groups, role, activeRow) {
+        const listed = groups.filter(group => group.items.length);
+        const has = key => listed.some(group => group.key === key);
+        if (_state.openGroup === '' || has(_state.openGroup)) return _state.openGroup;
+        const active = listed.find(group => _groupHasActive(group.items, activeRow));
+        if (active) return active.key;
+        const saved = Object.entries(_getGroupState());
+        const opened = saved.find(([key, open]) => open && has(key));
+        if (opened) return opened[0];
+        if (saved.length && saved.every(([, open]) => !open)) return '';
+        return getRolePreferredGroups(role).find(has) || '';
     }
 
     function _isSidebarItemActive(item, currentPath, currentHash) {
@@ -755,17 +780,35 @@ const Sidebar = (() => {
         } catch {}
     }
 
-    function _getSelectedExtraMenuHrefs(role, selectable) {
-        const defaults = _getRoleQuickAccessHrefs(role);
-        if (!_useRoleQuickAccessDefaults()) _mergeLegacyProductivityFavorites(defaults);
-        const saved = !_useRoleQuickAccessDefaults() && _hasSavedExtraMenuSelection()
-            ? _getSavedExtraMenuHrefs()
-            : defaults;
-        const available = new Set(selectable.map(item => item.href));
+    // Cakes are a tab of the products page; the kitchen still opens them in one tap.
+    function _kitchenFavoriteHrefs(role) {
+        return KITCHEN_ROLES.includes(role) ? ['/kitchen-queue', '/programs#kitchen-cakes'] : ['/kitchen-queue'];
+    }
+
+    // Daily pages, then the pages of the role; the rest only fills the free places.
+    function _getStandardFavorites(role, selectable) {
+        const hrefs = [MY_DAY_FAVORITE_HREF, '/tasks', '/staff', ..._kitchenFavoriteHrefs(role), '/chat',
+            ..._getRoleQuickAccessHrefs(role), '/afisha', '/training'];
+        return _orderStartingFavorites([...new Set(hrefs)], selectable).slice(0, FAVORITES_LIMIT);
+    }
+
+    // The first list starts with the page people work in all day.
+    function _orderStartingFavorites(hrefs, selectable) {
+        const byHref = new Map(selectable.map(item => [item.href, item]));
+        const selected = hrefs.map(href => byHref.get(href)).filter(item => item && !item.hidden);
+        const first = selected.concat(selectable).find(item => item.educationWorkspace)
+            || selected.find(item => _isSidebarTimelineItem(item));
+        return first ? [first, ...selected.filter(item => item !== first)] : selected;
+    }
+
+    function _getStartingFavorites(role, selectable) {
+        if (_useRoleQuickAccessDefaults()) return _getStandardFavorites(role, selectable);
+        _mergeLegacyProductivityFavorites(_getRoleQuickAccessHrefs(role));
+        if (!_hasSavedExtraMenuSelection()) return _getStandardFavorites(role, selectable);
         // Working sections remain discoverable after importing older favorites.
         // Availability still comes from the effective page and business policy.
-        const required = [MY_DAY_FAVORITE_HREF, '/tasks', '/staff', '/kitchen-queue', '/chat', '/afisha', '/training'];
-        return [...new Set([...required, ...saved])].filter(href => available.has(href));
+        const required = [MY_DAY_FAVORITE_HREF, '/tasks', '/staff', ..._kitchenFavoriteHrefs(role), '/chat', '/afisha', '/training'];
+        return _orderStartingFavorites([...new Set([...required, ..._getSavedExtraMenuHrefs()])], selectable);
     }
 
     // Browser copy of the favorites: one list per person and business.
@@ -803,19 +846,12 @@ const Sidebar = (() => {
 
     function _getExtraMenuModel(role) {
         const selectable = _getSelectableExtraMenuItems(role);
-        const byHref = new Map(selectable.map(item => [item.href, item]));
         const own = _canEditFavorites() ? _readFavorites() : null;
-        if (own) {
-            const items = own.hrefs.map(href => byHref.get(href)).filter(Boolean);
-            return { selectable, selectedHrefs: items.map(item => item.href), items };
-        }
-        const selectedHrefs = _getSelectedExtraMenuHrefs(role, selectable);
-        const selected = selectedHrefs.map(href => byHref.get(href)).filter(item => item && !item.hidden);
-        // The first list starts with the page people work in all day.
-        const first = selected.concat(selectable).find(item => item.educationWorkspace)
-            || selected.find(item => _isSidebarTimelineItem(item));
-        const items = first ? [first, ...selected.filter(item => item !== first)] : selected;
-        return { selectable, selectedHrefs, items };
+        const byHref = new Map(selectable.map(item => [item.href, item]));
+        const items = own
+            ? own.hrefs.map(href => byHref.get(href)).filter(Boolean)
+            : _getStartingFavorites(role, selectable);
+        return { selectable, selectedHrefs: items.map(item => item.href), items };
     }
 
     // Pages that are closed for this person right now stay in the saved list,
@@ -840,12 +876,17 @@ const Sidebar = (() => {
         if (links?.id) render('#' + links.id, { refreshOperational: false, refreshTimelineSummary: false });
     }
 
+    function _favoritesLimitNote(count) {
+        return count < FAVORITES_LIMIT ? '' : `В обраному вже ${count}, а межа ${FAVORITES_LIMIT} сторінок. Приберіть зайву, щоб додати іншу.`;
+    }
+
+    // Returns the reason when the page was not added.
     function _toggleFavorite(href) {
-        const { selectedHrefs, items } = _getExtraMenuModel(_getSidebarActiveRole(_getCurrentSidebarUser()));
-        const current = items.map(item => item.href);
-        _saveFavorites(selectedHrefs.includes(href) || current.includes(href)
-            ? current.filter(entry => entry !== href)
-            : [...current, href]);
+        const current = _getExtraMenuModel(_getSidebarActiveRole(_getCurrentSidebarUser())).selectedHrefs;
+        const isRemoval = current.includes(href);
+        const refusal = isRemoval ? '' : _favoritesLimitNote(current.length);
+        if (!refusal) _saveFavorites(isRemoval ? current.filter(entry => entry !== href) : [...current, href]);
+        return refusal;
     }
 
     // The server keeps the list, so it is the same on the phone and the computer.
@@ -856,10 +897,10 @@ const Sidebar = (() => {
         _state.favoritesPushTimer = setTimeout(() => { _pushFavorites(); }, FAVORITES_PUSH_DELAY_MS);
     }
 
-    function _favoritesRequest(options = {}) {
+    function _favoritesRequest(options = {}, path = '') {
         const business = window.CrmBusinessContext?.current?.(_getCurrentSidebarUser());
         const query = business ? `?businessContext=${encodeURIComponent(business)}` : '';
-        return fetch(`/api/sidebar-favorites${query}`, {
+        return fetch(`/api/sidebar-favorites${path}${query}`, {
             ...options,
             headers: { ..._sidebarAuthHeaders(), ...(options.body ? { 'Content-Type': 'application/json' } : {}) }
         });
@@ -901,9 +942,12 @@ const Sidebar = (() => {
         if (known?.pending) { await _pushFavorites(); return; }
         if (Date.now() - Number(known?.checkedAt || 0) < FAVORITES_SYNC_INTERVAL_MS) return;
         _state.favoritesSyncing = true;
+        const knownTiles = _state.tilesSaving ? null : _readTiles().join();
         try {
             const response = await _favoritesRequest();
             const payload = response.ok ? await response.json() : null;
+            // The same answer carries the counters chosen on another device.
+            if (payload?.success && Array.isArray(payload.tiles) && !_state.tilesSaving && knownTiles === _readTiles().join()) _applyTiles(payload.tiles);
             // The person may have edited the list or changed the business meanwhile.
             const isStale = () => key !== _favoritesKey() || _state.favoritesEditing || _readFavorites()?.pending;
             if (!payload?.success || isStale()) return;
@@ -920,6 +964,48 @@ const Sidebar = (() => {
             else _writeFavorites({ ...(known || {}), checkedAt: Date.now() });
         } catch {} finally {
             _state.favoritesSyncing = false;
+        }
+    }
+
+    // Browser copy of the switched on counters, so they stand in place at the first paint.
+    function _tilesKey() {
+        const user = _getCurrentSidebarUser();
+        const userId = Number(user?.id || user?.userId || 0);
+        return userId ? `${TILES_STORAGE_PREFIX}:${userId}` : '';
+    }
+
+    function _readTiles() {
+        try {
+            const tiles = JSON.parse(localStorage.getItem(_tilesKey()) || '[]');
+            return Array.isArray(tiles) ? tiles : [];
+        } catch {
+            return [];
+        }
+    }
+
+    function _applyTiles(tiles) {
+        const key = _tilesKey();
+        if (!key || _readTiles().join() === tiles.join()) return;
+        try { localStorage.setItem(key, JSON.stringify(tiles)); } catch {}
+        _syncFocusDeckAccess();
+        window.dispatchEvent(new CustomEvent('sidebar:tiles-changed'));
+    }
+
+    async function saveTile(tileKey, enabled) {
+        const before = _readTiles();
+        const next = SIDEBAR_TILES.map(tile => tile.key)
+            .filter(key => key === tileKey ? enabled : before.includes(key));
+        const owner = _tilesKey();
+        _state.tilesSaving = true;
+        _applyTiles(next);
+        try {
+            const response = await _favoritesRequest({ method: 'PUT', body: JSON.stringify({ tiles: next }) }, '/tiles');
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        } catch (error) {
+            if (owner === _tilesKey()) _applyTiles(before);
+            throw error;
+        } finally {
+            _state.tilesSaving = false;
         }
     }
 
@@ -966,25 +1052,43 @@ const Sidebar = (() => {
         else link.removeAttribute('aria-current');
     }
 
-    function _groupHasActive(items, { currentPath }) {
-        return items.some(item => {
-            if (item.noActive || item.isHashLink) return false;
-            const base = item.href.split('#')[0];
-            return currentPath === base || (base !== '/' && currentPath.startsWith(base));
-        });
+    // Several rows can fit one address (a page, its tab, a parent section). The menu marks one:
+    // the most exact of them. `near` is the section of a page that has no row of its own.
+    function _pickActiveRow(items, { currentPath, currentHash }) {
+        const weight = href => (href.includes('?') ? 2 : href.includes('#') ? 1 : 0) * 1000 + href.length;
+        const heaviest = rows => rows.reduce((best, item) => (!best || weight(item.href) > weight(best.href) ? item : best), null);
+        const exact = heaviest(items.filter(item => _isSidebarItemActive(item, currentPath, currentHash)));
+        if (exact) return { exact: exact.href, near: exact.href };
+        const page = items.find(item => item.href.split(/[?#]/)[0] === currentPath && NAV_ITEMS.some(tab => tab.tabOf === item.href));
+        if (page) return { exact: page.href, near: page.href };
+        const section = heaviest(items.filter(item => {
+            if (item.noActive || item.isHashLink || item.educationWorkspace) return false;
+            const base = item.href.split(/[?#]/)[0];
+            return currentPath === base || (base !== '/' && currentPath.startsWith(base + '/'));
+        }));
+        return { exact: '', near: section?.href || '' };
+    }
+
+    function _groupHasActive(items, activeRow) {
+        return Boolean(activeRow.near) && items.some(item => item.href === activeRow.near);
     }
 
     // The address can change without a new page: tabs, "Back" and "Forward".
     function _syncActiveLinks() {
         const location = _currentSidebarLocation();
+        const itemsIn = root => [...root.querySelectorAll('[data-nav-item]')]
+            .map(link => _state.navItems.get(link.dataset.navItem)).filter(Boolean);
+        const menu = document.getElementById('sidebarNav');
+        const activeRow = _state.activeRow = _pickActiveRow(menu ? itemsIn(menu) : [], location);
         document.querySelectorAll('[data-nav-item]').forEach(link => {
             const item = _state.navItems.get(link.dataset.navItem);
-            if (item) _setLinkActive(link, _isSidebarItemActive(item, location.currentPath, location.currentHash));
+            if (!item) return;
+            _setLinkActive(link, menu?.contains(link)
+                ? item.href === activeRow.exact
+                : _isSidebarItemActive(item, location.currentPath, location.currentHash));
         });
-        document.querySelectorAll('#sidebarNav .sbn-group').forEach(group => {
-            const items = [...group.querySelectorAll('[data-nav-item]')]
-                .map(link => _state.navItems.get(link.dataset.navItem)).filter(Boolean);
-            group.querySelector('.sbn-group-head')?.classList.toggle('has-active', _groupHasActive(items, location));
+        menu?.querySelectorAll('.sbn-group').forEach(group => {
+            group.querySelector('.sbn-group-head')?.classList.toggle('has-active', _groupHasActive(itemsIn(group), activeRow));
         });
         // The timeline switch lives under the active timeline row.
         if (location.currentPath === '/') _rerenderMenu();
@@ -1006,11 +1110,10 @@ const Sidebar = (() => {
         window.navigation?.addEventListener?.('currententrychange', follow);
     }
 
-    function _renderMenuRow(item, { currentPath, currentHash, user, starred = null }) {
+    function _renderMenuRow(item, { user, inGroup = false }) {
         const timelineCard = _sidebarTimelineCardModel(item);
         if (timelineCard && timelineCard.modeCount === 0) return '';
-        const inGroup = starred !== null;
-        const isActive = _isSidebarItemActive(item, currentPath, currentHash);
+        const isActive = item.href === _state.activeRow.exact;
         const href = timelineCard?.href || _sidebarNavigationHrefForBusinessItem(item, user);
         const label = _escHtml(item.label);
         const attrs = [
@@ -1025,10 +1128,9 @@ const Sidebar = (() => {
         ].filter(Boolean).join(' ');
         const favoriteHref = _normalizeExtraHref(item.href);
         const star = inGroup && _canEditFavorites() && favoriteHref.startsWith('/')
-            ? `<button type="button" class="sbn-star" data-sidebar-favorite-star="${_escAttr(favoriteHref)}" aria-pressed="${starred ? 'true' : 'false'}" aria-label="${label}: ${starred ? 'прибрати з обраного' : 'додати в обране'}" title="${starred ? 'Прибрати з обраного' : 'Додати в обране'}">${_glyph('star', 'sbn-star-icon')}</button>`
+            ? `<button type="button" class="sbn-star" data-sidebar-favorite-star="${_escAttr(favoriteHref)}" aria-pressed="false" aria-label="${label}: додати в обране" title="Додати в обране">${_glyph('star', 'sbn-star-icon')}</button>`
             : '';
-        // A favorite timeline shows the switch once, under its row in favorites.
-        const modes = timelineCard?.variant === 'launcher' && isActive && starred !== true ? _renderTimelineModes(item, timelineCard) : '';
+        const modes = timelineCard?.variant === 'launcher' && isActive ? _renderTimelineModes(item, timelineCard) : '';
         return `<div class="sbn-row-wrap"><a class="sbn-row${isActive ? ' is-active' : ''}" ${attrs}>${_renderIcon(item.icon)}<span class="sbn-row-label">${label}</span>${_renderRowBadges(item)}</a>${star}</div>${modes}`;
     }
 
@@ -1040,10 +1142,9 @@ const Sidebar = (() => {
             ? '<button type="button" class="sbn-done" data-sidebar-favorites-edit="done">Готово</button>'
             : (canEdit ? '<button type="button" class="sbn-text-button" data-sidebar-favorites-edit="start" aria-label="Змінити обране">Змінити</button>' : '')}</div>`;
         if (!editing) {
-            const { currentPath, currentHash } = _currentSidebarLocation();
             const user = _getCurrentSidebarUser();
             return `${head}<div data-sidebar-favorites role="group" aria-labelledby="sidebarFavoritesTitle">${extraMenu.items
-                .map(item => _renderMenuRow(item, { currentPath, currentHash, user })).join('')}</div>`;
+                .map(item => _renderMenuRow(item, { user })).join('')}</div>`;
         }
         const rows = extraMenu.items.map(item => {
             const label = _escHtml(item.label);
@@ -1130,21 +1231,45 @@ const Sidebar = (() => {
 
     function _openAddFavorite(anchor) {
         const pop = _popElement('sidebarAddFavorite', 'Додати сторінку в обране');
-        pop.innerHTML = `<label class="sbn-find">${_glyph('search')}<input type="search" placeholder="Знайти сторінку" aria-label="Знайти сторінку" autocomplete="off"></label><div class="sbn-add-list"></div>`;
+        pop.innerHTML = `<label class="sbn-find">${_glyph('search')}<input type="search" placeholder="Знайти сторінку" aria-label="Знайти сторінку" autocomplete="off"></label><p class="sbn-pop-note" data-sidebar-favorites-count role="status"></p><div class="sbn-add-list"></div><button type="button" class="sbn-menu-item sbn-restore" data-sidebar-favorites-restore></button>`;
         const input = pop.querySelector('input');
         const list = pop.querySelector('.sbn-add-list');
+        const count = pop.querySelector('[data-sidebar-favorites-count]');
+        const restore = pop.querySelector('[data-sidebar-favorites-restore]');
+        // The list before «Повернути стандартне», while the restored one is still untouched.
+        let replaced = null;
+        const model = () => {
+            const role = _getSidebarActiveRole(_getCurrentSidebarUser());
+            const { selectable, selectedHrefs } = _getExtraMenuModel(role);
+            return { selectable, selectedHrefs, standard: _getStandardFavorites(role, selectable).map(item => item.href) };
+        };
         const paint = () => {
-            const { selectable, items } = _getExtraMenuModel(_getSidebarActiveRole(_getCurrentSidebarUser()));
-            const taken = new Set(items.map(item => item.href));
+            const { selectable, selectedHrefs, standard } = model();
+            const refusal = _favoritesLimitNote(selectedHrefs.length);
             const query = input.value.trim().toLocaleLowerCase('uk');
-            const found = selectable.filter(item => !taken.has(item.href) && item.label.toLocaleLowerCase('uk').includes(query));
-            list.innerHTML = found.map(item => `<button type="button" class="sbn-menu-item" data-sidebar-add-href="${_escAttr(item.href)}">${_renderIcon(item.icon)}<span>${_escHtml(item.label)}</span>${_glyph('plus', 'sbn-icon sbn-plus')}</button>`).join('')
-                || `<p class="sbn-pop-note">${query ? 'Такої сторінки не знайдено.' : 'Усі доступні сторінки вже в обраному.'}</p>`;
+            const matches = selectable.filter(item => `${item.label} ${_getExtraGroupLabel(item.group || 'today')}`.toLocaleLowerCase('uk').includes(query));
+            const found = matches.filter(item => !selectedHrefs.includes(item.href));
+            count.textContent = refusal || `В обраному ${selectedHrefs.length} з ${FAVORITES_LIMIT} сторінок.`;
+            count.classList.toggle('is-limit', Boolean(refusal));
+            list.innerHTML = NAV_ITEMS.filter(item => item.type === 'group').map(group => {
+                const rows = found.filter(item => (item.group || 'today') === group.key);
+                return rows.length ? `<div role="group" aria-label="${_escAttr(group.label)}"><p class="sbn-pop-title">${_escHtml(group.label)}</p>${rows.map(item => `<button type="button" class="sbn-menu-item" data-sidebar-add-href="${_escAttr(item.href)}"${refusal ? ' disabled' : ''}>${_renderIcon(item.icon)}<span>${_escHtml(item.label)}</span>${_glyph('plus', 'sbn-icon sbn-plus')}</button>`).join('')}</div>` : '';
+            }).join('') || `<p class="sbn-pop-note">${matches.length ? (query ? 'Ця сторінка вже в обраному.' : 'Усі доступні сторінки вже в обраному.') : 'Такої сторінки не знайдено.'}</p>`;
+            restore.textContent = replaced ? 'Скасувати повернення' : 'Повернути стандартне';
+            restore.disabled = !replaced && selectedHrefs.join() === standard.join();
+        };
+        restore.onclick = () => {
+            const { selectedHrefs, standard } = model();
+            const next = replaced || standard;
+            replaced = replaced ? null : selectedHrefs;
+            _saveFavorites(next);
+            paint();
         };
         input.oninput = paint;
         list.onclick = event => {
             const button = event.target.closest('[data-sidebar-add-href]');
             if (!button) return;
+            replaced = null;
             _toggleFavorite(button.dataset.sidebarAddHref);
             paint();
             input.focus();
@@ -1510,7 +1635,8 @@ const Sidebar = (() => {
                 const star = event.target.closest('[data-sidebar-favorite-star]');
                 if (!star) return;
                 const href = star.dataset.sidebarFavoriteStar;
-                _toggleFavorite(href);
+                const refusal = _toggleFavorite(href);
+                if (refusal && typeof showNotification === 'function') showNotification(refusal, 'warning');
                 sidebar.querySelector(`[data-sidebar-favorite-star="${CSS.escape(href)}"]`)?.focus();
             });
             _bindRailTips(sidebar);
@@ -1545,7 +1671,9 @@ const Sidebar = (() => {
         }
         if (target.matches('.sbn-profile')) return document.getElementById('sidebarIdentityName')?.textContent || 'Профіль';
         if (target.matches('.sbn-business')) return target.querySelector('.sbn-business-name')?.textContent || '';
-        const label = target.querySelector('.sbn-row-label, .sbn-search-label, .sbn-foot-label')?.textContent || '';
+        const label = target.matches('.sbn-bell')
+            ? 'Сповіщення'
+            : target.querySelector('.sbn-row-label, .sbn-search-label, .sbn-foot-label')?.textContent || '';
         const badge = [...target.querySelectorAll('.sbn-badge')]
             .find(item => !item.hidden && item.style.display !== 'none' && item.textContent);
         return badge ? `${label} · ${badge.textContent}` : label;
@@ -1566,7 +1694,7 @@ const Sidebar = (() => {
 
     function _bindRailTips(sidebar) {
         const show = event => {
-            const target = event.target.closest?.('.sbn-row, .sbn-group-head, .sbn-search, .sbn-profile, .sbn-foot-button, .sbn-business');
+            const target = event.target.closest?.('.sbn-row, .sbn-group-head, .sbn-search, .sbn-bell, .sbn-profile, .sbn-foot-button, .sbn-business');
             if (!_isSidebarRail() || !target || openPop || target.closest('.sbn-pop')) {
                 _hideTip();
                 return;
@@ -1631,7 +1759,8 @@ const Sidebar = (() => {
         try {
             const owner = _menuOwnerKey();
             if (!owner) return;
-            const counters = ['focusChipTasks', 'focusChipFunnel'].filter(id => document.getElementById(id)?.hidden === false);
+            const allowed = _allowedTiles();
+            const counters = [allowed.tasks && 'focusChipTasks', allowed.leads && 'focusChipFunnel'].filter(Boolean);
             const menu = JSON.stringify({
                 owner,
                 pages: Object.fromEntries(NAV_ITEMS.filter(item => item.type === 'group')
@@ -1679,15 +1808,14 @@ const Sidebar = (() => {
         document.body?.classList.add('sbn-counts-ready');
     }
 
-    // Items of one group this person may open here, in menu order.
-    function _visibleGroupItems(groupKey, { savedUser, role, businessContext, favorites, preview }) {
+    // Items of one group this person may open here, in menu order. Tabs of a page have no
+    // row of their own: they open from the page, from search and from favourites.
+    function _visibleGroupItems(groupKey, { savedUser, role, businessContext, preview }) {
         if (preview) {
-            return NAV_ITEMS.filter(item => item.type !== 'group' && item.group === groupKey && !item.quickAccessOnly
+            return NAV_ITEMS.filter(item => item.type !== 'group' && item.group === groupKey && !item.quickAccessOnly && !item.tabOf
                 && preview.pages[groupKey]?.includes(_menuItemKey(item)));
         }
-        return NAV_ITEMS.filter(item => item.type !== 'group' && item.group === groupKey && !item.quickAccessOnly)
-            // A pinned company pulse is already one click away in the favorites.
-            .filter(item => !(item.href === '/hr' && favorites.has('/hr')))
+        return NAV_ITEMS.filter(item => item.type !== 'group' && item.group === groupKey && !item.quickAccessOnly && !item.tabOf)
             .filter(item => _businessAllowsSidebarItem(item, savedUser, businessContext))
             .filter(item => _isNavItemVisible(item, savedUser, role))
             .filter(item => _sidebarItemHasAvailableTimelineMode(item, savedUser))
@@ -1735,23 +1863,26 @@ const Sidebar = (() => {
         const preview = _state.menuPreview = _isMenuConfirmed(savedUser, businessContext) ? null : _readLastMenu();
         const extraMenu = preview ? _previewExtraMenu(preview) : _getExtraMenuModel(role);
         const favorites = new Set(extraMenu.items.map(item => item.href));
-        const scope = { savedUser, role, businessContext, favorites, preview };
+        const scope = { savedUser, role, businessContext, preview };
 
         const listed = new Set(); // a page shared by two groups is listed in the first one only
-        const html = NAV_ITEMS.filter(item => item.type === 'group').map(group => {
-            // "Today" holds the everyday pages that are not in the favorites right now.
-            const items = (group.key === 'today'
-                ? PRODUCTIVITY_QUICK_ITEMS.filter(item => item.href === MY_DAY_FAVORITE_HREF)
-                    .concat(_visibleGroupItems('today', scope))
-                    .filter(item => !favorites.has(_normalizeExtraHref(item.href)))
-                : _visibleGroupItems(group.key, scope)
-            ).filter(item => !listed.has(item.href) && listed.add(item.href));
+        const groups = NAV_ITEMS.filter(item => item.type === 'group').map(group => {
+            const items = (group.key === 'today' ? PRODUCTIVITY_QUICK_ITEMS.filter(item => item.href === MY_DAY_FAVORITE_HREF) : [])
+                .concat(_visibleGroupItems(group.key, scope))
+                // A page stands in one place: in the favorites or in its group.
+                .filter(item => !favorites.has(_normalizeExtraHref(item.href)))
+                .filter(item => !listed.has(item.href) && listed.add(item.href));
+            return { ...group, items };
+        });
+        const favoriteRows = _state.favoritesEditing ? [] : extraMenu.items;
+        const activeRow = _state.activeRow = _pickActiveRow(
+            favoriteRows.concat(groups.flatMap(group => group.items)), { currentPath, currentHash });
+        const openGroup = _pickOpenGroup(groups, role, activeRow);
+        const html = groups.map(({ items, ...group }) => {
             if (!items.length) return '';
-            const hasActive = _groupHasActive(items, { currentPath });
-            const open = _isGroupOpen(group.key, group.defaultOpen, role, hasActive);
-            const rows = items.map(item => _renderMenuRow(item, {
-                currentPath, currentHash, user: savedUser, starred: favorites.has(_normalizeExtraHref(item.href))
-            })).join('');
+            const hasActive = _groupHasActive(items, activeRow);
+            const open = group.key === openGroup;
+            const rows = items.map(item => _renderMenuRow(item, { user: savedUser, inGroup: true })).join('');
             return `<div class="sbn-group" data-group-key="${group.key}">
   <button type="button" class="sbn-group-head${hasActive ? ' has-active' : ''}" onclick="Sidebar.toggleGroup('${group.key}', this)" aria-expanded="${open ? 'true' : 'false'}" aria-controls="sidebarGroupItems-${group.key}">${_renderIcon(group.icon)}<span class="sbn-group-label">${group.label}</span><span class="sbn-group-signal" role="img" aria-label="є термінове" aria-hidden="true"></span><span class="sbn-group-line" aria-hidden="true"></span><span class="sbn-group-count" aria-label="сторінок: ${items.length}">${items.length}</span>${_glyph('chevron', 'sbn-icon sbn-chevron')}</button>
   <div class="sbn-group-items${open ? ' is-open' : ''}" id="sidebarGroupItems-${group.key}"${open ? '' : ' inert'}><div class="sbn-group-inner">${rows}</div></div>
@@ -1942,9 +2073,24 @@ const Sidebar = (() => {
             return;
         }
         const open = !items.classList.contains('is-open');
+        btn.closest('#sidebarNav, .sidebar-links')?.querySelectorAll('.sbn-group-items.is-open').forEach(other => {
+            _setSidebarGroupPanelState(other.closest('.sbn-group').querySelector('.sbn-group-head'), other, false);
+        });
         _setSidebarGroupPanelState(btn, items, open);
-        _state.collapsedActiveGroup = !open && btn.classList.contains('has-active') ? key : null;
         _saveGroupState(key, open);
+        clearTimeout(_state.groupRevealTimer);
+        if (open) _state.groupRevealTimer = setTimeout(_revealGroup, GROUP_OPEN_MS, btn.closest('.sbn-group'));
+    }
+
+    // Brings the opened group into view; a group taller than the menu starts at its title.
+    function _revealGroup(group) {
+        const sidebar = document.getElementById('sidebarNav');
+        if (!group.isConnected || !sidebar?.contains(group)) return;
+        const { top, bottom } = _menuView(sidebar);
+        const box = group.getBoundingClientRect();
+        const toTop = box.top - top - MENU_REVEAL_GAP;
+        const move = toTop < 0 ? toTop : Math.min(toTop, Math.max(0, box.bottom - bottom + MENU_REVEAL_GAP));
+        if (move) _scrollMenuBy(sidebar, move);
     }
 
     // ═══ ACCESS CHECK ══════════════════════════════════════════════
@@ -1997,6 +2143,12 @@ const Sidebar = (() => {
         if (!pageAllowed) return false;
         const actions = Array.isArray(item?.capabilityActions) ? item.capabilityActions : [];
         return !actions.length || actions.some(action => _sidebarCapabilityAllowed(user, action));
+    }
+
+    // May this person open the item in the current business: the phone list and the search ask here.
+    function _canOpenNavItem(item, user, role, context) {
+        return hasAccess(item, role) && _businessAllowsSidebarItem(item, user, context)
+            && _isNavItemVisible(item, user, role) && _sidebarItemHasAvailableTimelineMode(item, user);
     }
 
     const BUSINESS_MODULE_ACCESS_MAP = Object.freeze({
@@ -2438,17 +2590,17 @@ const Sidebar = (() => {
 
     // The number beside a menu row; its words stay in the tooltip and for screen readers.
     function _navStatusFor(statusKey) {
-        const { tasksOverdue, tasksActive, hotLeads, newLeads, alertsCritical } = _commandState;
+        const { tasksOverdue, tasksActive, hotLeads, newLeads, omniNeedsReply } = _commandState;
         if (statusKey === 'tasks') {
-            if (tasksOverdue > 0) return { text: _formatSignalCount(tasksOverdue), label: `Прострочені задачі: ${tasksOverdue}`, tone: 'critical' };
-            if (tasksActive > 0) return { text: _formatSignalCount(tasksActive), label: `Активні задачі: ${tasksActive}`, tone: 'neutral' };
+            if (tasksOverdue > 0) return { text: _formatSignalCount(tasksOverdue), label: `Мої прострочені задачі: ${tasksOverdue}`, tone: 'critical' };
+            if (tasksActive > 0) return { text: _formatSignalCount(tasksActive), label: `Мої відкриті задачі: ${tasksActive}`, tone: 'neutral' };
         }
         if (statusKey === 'leads') {
-            if (hotLeads > 0) return { text: _formatSignalCount(hotLeads), label: `Гарячі ліди: ${hotLeads}`, tone: 'critical' };
-            if (newLeads > 0) return { text: _formatSignalCount(newLeads), label: `Нові ліди: ${newLeads}`, tone: 'neutral' };
+            if (hotLeads > 0) return { text: _formatSignalCount(hotLeads), label: `Ліди, що чекають понад добу: ${hotLeads} (уся команда)`, tone: 'critical' };
+            if (newLeads > 0) return { text: _formatSignalCount(newLeads), label: `Нові ліди: ${newLeads} (уся команда)`, tone: 'neutral' };
         }
-        if (statusKey === 'omni' && alertsCritical > 0) {
-            return { text: '!', label: 'Є ризики', tone: 'critical' };
+        if (statusKey === 'omni' && omniNeedsReply > 0) {
+            return { text: _formatSignalCount(omniNeedsReply), label: `Розмови, що чекають відповіді: ${omniNeedsReply} (уся команда)`, tone: 'critical' };
         }
         return null;
     }
@@ -2971,6 +3123,9 @@ const Sidebar = (() => {
             _setSidebarTimelineSummary({ ...requested, status: 'loading' });
             return;
         }
+        // The counts live on the mode switch of the timeline page. Without the switch
+        // there is nothing to paint, so the bookings of the day are not downloaded.
+        if (!document.querySelector('[data-sidebar-timeline-mode]')) return;
         void _fetchSidebarTimelineSummary(requested, options);
     }
 
@@ -2995,6 +3150,11 @@ const Sidebar = (() => {
         const mode = _sidebarNormalizeTimelineMode(detail.timelineView || detail.timelineMode || detail.mode || detail.view || _sidebarCurrentTimelineView('', _sidebarTimelineAvailableModeKeysFromDom()));
         const availableModes = _sidebarTimelineAvailableModeKeysFromDom();
         const seq = ++_state.timelineSummaryRequestSeq;
+        if (detail.status === 'loading') {
+            // The page is reading the same bookings and will publish them itself.
+            _setSidebarTimelineSummary({ ...requested, status: 'loading' });
+            return;
+        }
         const hasCount = Number.isFinite(Number(detail.count)) || Array.isArray(detail.bookings) || Array.isArray(detail?.data?.bookings) || Array.isArray(detail?.data);
         if (!mode || !hasCount) {
             _setSidebarTimelineSummary({ ...requested, status: 'loading' });
@@ -3030,16 +3190,9 @@ const Sidebar = (() => {
         return !['done', 'cancelled', 'archived'].includes(String(task.status || 'todo').toLowerCase());
     }
 
-    function _isSidebarTaskCompletedToday(task = {}, today = _sidebarKyivToday()) {
-        if (task.status !== 'done') return false;
-        const completedDate = _sidebarTaskDateOnly(task.completedAt || task.completed_at);
-        return Boolean(completedDate && completedDate === today);
-    }
-
     function _sidebarTaskQuickCountsFromCabinet(cabinet = {}) {
         const stats = cabinet?.stats || {};
         const quick = stats.taskQuick || stats.tasksQuick || {};
-        const completed = Number(quick.completedToday ?? stats.todayDone ?? quick.completed ?? stats.completedCount ?? stats.doneCount ?? 0);
         const allOpen = Array.isArray(cabinet?.all) ? cabinet.all.filter(_isSidebarTaskOpen).length : null;
         const open = Number(
             quick.sidebarOpenWorkload ??
@@ -3056,7 +3209,6 @@ const Sidebar = (() => {
         const overdue = Number(stats.overdueCount ?? quick.overdueCarryover ?? 0)
             || (Array.isArray(cabinet?.overdue) ? cabinet.overdue.filter(_isSidebarTaskOpen).length : 0);
         return {
-            completed: Number.isFinite(completed) && completed > 0 ? Math.floor(completed) : 0,
             open: Number.isFinite(open) && open > 0 ? Math.floor(open) : 0,
             remaining: Number.isFinite(open) && open > 0 ? Math.floor(open) : 0,
             overdue: Number.isFinite(overdue) && overdue > 0 ? Math.floor(overdue) : 0
@@ -3108,6 +3260,23 @@ const Sidebar = (() => {
             .then(response => response.ok ? response.json() : null), options);
     }
 
+    // The same number as «Чекають відповіді» on the conversations page.
+    async function _fetchOmniNeedsReply(authHeaders, options = {}) {
+        const user = _getCurrentSidebarUser();
+        const role = _getSidebarActiveRole(user);
+        const item = { href: '/omni', access: 'omni' };
+        if (!role || !hasAccess(item, role) || !_businessAllowsSidebarItem(item, user)) return 0;
+        const url = _sidebarScopedApiUrl('/api/omni/stats');
+        const payload = await _coalesceSidebarRequest('omni-stats', url, () => fetch(url, { headers: authHeaders })
+            .then(response => response.ok ? response.json() : null), options);
+        return payload?.success ? _toSidebarCounterValue(payload.data?.needsReply) : null;
+    }
+
+    function _setOmniNeedsReply(count) {
+        _commandState.omniNeedsReply = _toSidebarCounterValue(count);
+        _syncNavStatusLabels();
+    }
+
     async function _fetchLiveBadges(options = {}) {
         if (!_isAuthenticatedSidebarRuntimeReady()) return;
         _cancelOperationalPoll(_fetchLiveBadges);
@@ -3116,9 +3285,10 @@ const Sidebar = (() => {
         const requestScope = _sidebarRequestScopeKey('operational-badges');
         try {
             const authHeaders = _sidebarAuthHeaders(token);
-            const [alertsR, countersR] = await Promise.allSettled([
+            const [alertsR, countersR, omniR] = await Promise.allSettled([
                 _fetchSidebarAlerts(authHeaders, options),
                 _fetchBusinessLiveCounters(authHeaders, options),
+                _fetchOmniNeedsReply(authHeaders, options),
             ]);
             if (requestScope !== _sidebarRequestScopeKey('operational-badges')) return;
             const alerts = alertsR.status === 'fulfilled' ? alertsR.value : null;
@@ -3131,8 +3301,10 @@ const Sidebar = (() => {
                 _setBadge('alerts', alertCount > 0 ? alertCount : null);
                 _renderSidebarAlerts(alerts);
             }
+            // An unanswered request keeps the last number instead of showing a false empty badge.
+            if (omniR.status === 'fulfilled' && omniR.value !== null) _commandState.omniNeedsReply = omniR.value;
             if (liveCounters) {
-                _setBadge('leads_new', leadsNew > 0 ? leadsNew : null, `Нові ліди: ${leadsNew}. ${scopeLabel}.`);
+                _setBadge('leads_new', leadsNew > 0 ? leadsNew : null, `Нові ліди: ${leadsNew} (уся команда). ${scopeLabel}.`);
             }
         } catch {}
         _syncChatBadges();
@@ -3144,6 +3316,22 @@ const Sidebar = (() => {
     window.addEventListener('chat:unread-changed', () => {
         _syncChatBadges();
         _syncNavStatusLabels();
+    });
+
+    window.addEventListener('omni:needs-reply', event => _setOmniNeedsReply(event.detail?.count));
+
+    // A new customer message updates the number without waiting for the next poll.
+    let _omniNeedsReplyTimer = 0;
+    document.addEventListener('ws:omni', () => {
+        if (location.pathname.replace(/\.html$/, '') === '/omni') return; // the page reports the number itself
+        clearTimeout(_omniNeedsReplyTimer);
+        _omniNeedsReplyTimer = setTimeout(async () => {
+            const token = localStorage.getItem('pzp_token');
+            if (!token || document.visibilityState === 'hidden') return;
+            const requestScope = _sidebarRequestScopeKey('omni-needs-reply');
+            const count = await _fetchOmniNeedsReply(_sidebarAuthHeaders(token), { force: true }).catch(() => null);
+            if (count !== null && requestScope === _sidebarRequestScopeKey('omni-needs-reply')) _setOmniNeedsReply(count);
+        }, 2000);
     });
 
     function _setBadge(type, value, accessibleLabel = '') {
@@ -3225,13 +3413,13 @@ const Sidebar = (() => {
             deck.id = 'sidebarCommandDeck';
             deck.className = 'sidebar-command-deck';
             deck.innerHTML = `<div class="sbn-business" id="sidebarBusinessContextHost" hidden></div>
-<button type="button" class="sbn-search" id="sidebarSearchButton" aria-keyshortcuts="Control+K">${_glyph('search')}<span class="sbn-search-label">Пошук</span><kbd class="sbn-kbd" aria-hidden="true">Ctrl K</kbd></button>
+<div class="sbn-tools"><button type="button" class="sbn-search" id="sidebarSearchButton" aria-keyshortcuts="Control+K">${_glyph('search')}<span class="sbn-search-label">Пошук</span><kbd class="sbn-kbd" aria-hidden="true">Ctrl K</kbd></button><button type="button" class="sbn-bell" id="sidebarAlertsButton" title="Сповіщення" aria-label="Сповіщення">${_glyph('bell')}<span class="sbn-badge" id="sidebarAlertsBadge" hidden></span></button></div>
 <button type="button" class="sbn-profile" id="sidebarIdentityCard" aria-haspopup="menu" aria-expanded="false" aria-controls="sidebarProfileMenu"><span class="sbn-avatar" id="sidebarIdentityAvatar">?</span><span class="sbn-profile-copy"><span class="sbn-profile-name" id="sidebarIdentityName"></span><span class="sbn-profile-role" id="sidebarIdentityRole"></span></span>${_glyph('chevron', 'sbn-icon sbn-chevron')}</button>
-<div class="sbn-counters" id="sidebarFocusDeck" role="group" aria-label="Лічильники">
-  <a class="sbn-counter" id="focusChipTasks" href="${_escAttr(_taskEntryHref('/tasks?view=my'))}" data-metric-kind="tasks"><span class="sbn-counter-value" id="focusChipTasksValue">–</span><span class="sbn-counter-label">задачі</span></a>
-  <a class="sbn-counter" id="focusChipOverdue" href="${_escAttr(_taskEntryHref('/tasks?view=my&overdue_work=1'))}" data-metric-kind="overdue"><span class="sbn-counter-value" id="focusChipOverdueValue">–</span><span class="sbn-counter-label">прострочені</span></a>
-  <button type="button" class="sbn-counter" id="focusChipAlerts" data-metric-kind="alerts"><span class="sbn-counter-value" id="focusChipAlertsValue">–</span><span class="sbn-counter-label">алерти</span></button>
-  <a class="sbn-counter" id="focusChipFunnel" href="/sales-funnel" data-metric-kind="leads" hidden><span class="sbn-counter-value" id="focusChipFunnelValue">–</span><span class="sbn-counter-label" id="focusChipFunnelLabel">ліди</span></a>
+<div class="sbn-counters" id="sidebarFocusDeck" role="group" aria-label="Лічильники" hidden>
+  <a class="sbn-counter" id="focusChipTasks" href="${_escAttr(_taskEntryHref('/tasks?view=my'))}" data-metric-kind="tasks" hidden><span class="sbn-counter-value" id="focusChipTasksValue">–</span><span class="sbn-counter-label">задачі</span><span class="sbn-counter-scope">мої</span></a>
+  <a class="sbn-counter" id="focusChipOverdue" href="${_escAttr(_taskEntryHref('/tasks?view=my&overdue_work=1'))}" data-metric-kind="overdue" hidden><span class="sbn-counter-value" id="focusChipOverdueValue">–</span><span class="sbn-counter-label">прострочені</span><span class="sbn-counter-scope">мої</span></a>
+  <button type="button" class="sbn-counter" id="focusChipAlerts" data-metric-kind="alerts" hidden><span class="sbn-counter-value" id="focusChipAlertsValue">–</span><span class="sbn-counter-label">сповіщення</span><span class="sbn-counter-scope">мої</span></button>
+  <a class="sbn-counter" id="focusChipFunnel" href="/sales-funnel" data-metric-kind="leads" hidden><span class="sbn-counter-value" id="focusChipFunnelValue">–</span><span class="sbn-counter-label" id="focusChipFunnelLabel">ліди</span><span class="sbn-counter-scope">уся команда</span></a>
 </div>`;
             sidebar.insertBefore(deck, links);
             deck.querySelector('#sidebarSearchButton').addEventListener('click', () => {
@@ -3239,6 +3427,7 @@ const Sidebar = (() => {
             });
             deck.querySelector('#sidebarIdentityCard').addEventListener('click', event => _toggleProfileMenu(event.currentTarget));
             deck.querySelector('#focusChipAlerts').addEventListener('click', openAlerts);
+            deck.querySelector('#sidebarAlertsButton').addEventListener('click', openAlerts);
         }
         deck.querySelector('#sidebarSearchButton').hidden = typeof openGlobalHeaderSearch !== 'function';
 
@@ -3589,20 +3778,30 @@ const Sidebar = (() => {
         const read = _alertSetFromStorage('crm_alerts_read_v2');
         const active = alerts.filter(alert => !dismissed.has(alert.id));
         const unread = active.filter(alert => !read.has(alert.id));
-        const count = unread.length;
+        // Finished checks are marked as read on the server, so the panel and the bell take their number from there.
+        const serverUnread = data?.controlCompletions?.unread;
+        const count = Number.isInteger(serverUnread)
+            ? serverUnread + unread.filter(alert => alert.type !== 'control_completion').length
+            : unread.length;
+        const countText = count > 99 ? '99+' : String(count);
         const countEl = document.getElementById('focusChipAlertsValue');
-        if (countEl) {
-            countEl.textContent = count > 99 ? '99+' : String(count);
-        }
+        if (countEl) countEl.textContent = countText;
         const critical = unread.filter(alert => alert.level === 'critical').length;
         const alertTitle = !active.length
-            ? 'Алерти: усе спокійно. Натисніть, щоб відкрити.'
-            : `Алерти: ${count} нових${critical ? `, з них критичних ${critical}` : ''}, усього активних ${active.length}. Натисніть, щоб відкрити.`;
+            ? 'Сповіщення: усе спокійно. Натисніть, щоб відкрити.'
+            : `Сповіщення: ${count} нових${critical ? `, з них критичних ${critical}` : ''}, усього активних ${active.length}. Натисніть, щоб відкрити.`;
         _commandState.alertsActive = active.length;
         _commandState.alertsUnread = count;
         _commandState.alertsCritical = critical;
         _setCommandDescription(widget, alertTitle);
         _setFocusChipOperationalState(widget, count, { red: critical > 0, amber: count > 0 });
+        _setCommandDescription(document.getElementById('sidebarAlertsButton'), alertTitle);
+        const badge = document.getElementById('sidebarAlertsBadge');
+        if (badge) {
+            badge.textContent = count ? countText : '';
+            badge.hidden = !count;
+            badge.classList.toggle('is-red', critical > 0);
+        }
     }
 
     function openAlerts(event) {
@@ -3620,6 +3819,26 @@ const Sidebar = (() => {
         window.location.href = '/dashboard';
     }
 
+    // «Мої» open and overdue tasks. The light route answers with the same two numbers
+    // as the cabinet of «Мій день»; the cabinet stays the source until it is available.
+    async function _readSidebarTaskCounts(headers, options = {}, isCurrentRead = () => true) {
+        const read = (kind, path) => {
+            const url = _sidebarScopedApiUrl(path);
+            return _coalesceSidebarRequest(kind, url, () => fetch(url, { headers, keepalive: true })
+                .then(response => response.ok ? response.json() : null), options);
+        };
+        const light = await read('task-counters', '/api/tasks/my-counters');
+        if (light?.success && light.counters) {
+            return {
+                open: _toSidebarCounterValue(light.counters.open),
+                overdue: _toSidebarCounterValue(light.counters.overdue)
+            };
+        }
+        if (!isCurrentRead()) return null;
+        const cabinet = await read('task-cabinet', '/api/tasks/my-cabinet');
+        return cabinet?.success ? _sidebarTaskQuickCountsFromCabinet(cabinet) : null;
+    }
+
     async function _refreshTaskMiniWidget(options = {}) {
         if (globalThis.CrmChatApp?.active && !globalThis.CrmChatApp.menuEnabled) return;
         if (!_isAuthenticatedSidebarRuntimeReady()) return;
@@ -3629,12 +3848,11 @@ const Sidebar = (() => {
         if (!_canSeeSidebarTaskSurface()) {
             widget.hidden = true;
             _commandState.tasksActive = 0;
-            _commandState.tasksCompleted = 0;
             _commandState.tasksOverdue = 0;
             _syncFocusDeckAccess();
             return;
         }
-        widget.hidden = false;
+        _syncFocusDeckAccess();
         const token = localStorage.getItem('pzp_token');
         if (!token) return;
         void _ensureTaskEntryScope();
@@ -3659,40 +3877,14 @@ const Sidebar = (() => {
             const authHeaders = typeof getAuthHeaders === 'function'
                 ? getAuthHeaders(false)
                 : { 'Authorization': 'Bearer ' + token };
-            const scopedApiUrl = window.CrmBusinessContext?.apiUrl || (url => url);
-            const cabinetUrl = scopedApiUrl('/api/tasks/my-cabinet');
-            const cabinet = await _coalesceSidebarRequest('task-cabinet', cabinetUrl, () => fetch(cabinetUrl, {
-                headers: authHeaders, keepalive: true
-            }).then(r => r.ok ? r.json() : null), options);
+            const counts = await _readSidebarTaskCounts(authHeaders, options, isCurrentRead);
             if (!isCurrentRead()) return;
-            let completedCount = 0;
-            let activeCount = 0;
-            let overdueCount = 0;
-            if (cabinet?.success) {
-                const quick = _sidebarTaskQuickCountsFromCabinet(cabinet);
-                completedCount = quick.completed;
-                activeCount = quick.open;
-                overdueCount = quick.overdue;
-            } else {
-                const rows = await fetch(scopedApiUrl('/api/tasks?limit=200'), {
-                    headers: authHeaders, keepalive: true
-                }).then(r => r.ok ? r.json() : []).catch(() => []);
-                if (!isCurrentRead()) return;
-                const user = _getCurrentSidebarUser();
-                const userId = Number(user?.id || user?.userId || 0);
-                const tokens = new Set([user?.username, user?.name].map(v => String(v || '').trim()).filter(Boolean));
-                const mine = Array.isArray(rows) ? rows.filter(task => {
-                    const ownerId = Number(task.owner_user_id || task.ownerUserId || 0);
-                    if (userId && ownerId && userId === ownerId) return true;
-                    if (ownerId) return false;
-                    return tokens.has(String(task.assigned_to || task.assignedTo || '').trim()) || tokens.has(String(task.owner || '').trim());
-                }) : [];
-                const today = _sidebarKyivToday();
-                const openMine = mine.filter(_isSidebarTaskOpen);
-                completedCount = mine.filter(task => _isSidebarTaskCompletedToday(task, today)).length;
-                activeCount = openMine.length;
-                overdueCount = openMine.filter(task => task.deadline && new Date(task.deadline) < new Date()).length;
+            if (!counts) {
+                _scheduleOperationalPoll(_refreshTaskMiniWidget);
+                return;
             }
+            const activeCount = counts.open;
+            const overdueCount = counts.overdue;
             const countEl = document.getElementById('focusChipTasksValue');
             const overdueEl = document.getElementById('focusChipOverdueValue');
             const overdueWidget = document.getElementById('focusChipOverdue');
@@ -3701,10 +3893,9 @@ const Sidebar = (() => {
             const openHint = myDayTarget ? 'відкрити «Мій день»' : 'відкрити всі задачі';
             _state.taskWidgetLoaded = true;
             _commandState.tasksActive = activeCount;
-            _commandState.tasksCompleted = completedCount;
             _commandState.tasksOverdue = overdueCount;
-            _setCommandDescription(widget, `Задачі: відкритих ${activeCount}, виконано сьогодні ${completedCount}. Натисніть, щоб ${openHint}.`);
-            _setCommandDescription(overdueWidget, `Прострочені задачі: ${overdueCount}. Натисніть, щоб відкрити їх.`);
+            _setCommandDescription(widget, `Мої відкриті задачі: ${activeCount}. Натисніть, щоб ${openHint}.`);
+            _setCommandDescription(overdueWidget, `Мої прострочені задачі: ${overdueCount}. Натисніть, щоб відкрити їх.`);
             _setFocusChipOperationalState(widget, activeCount);
             _setFocusChipOperationalState(overdueWidget, overdueCount, { red: overdueCount > 0 });
         } catch {}
@@ -3714,7 +3905,7 @@ const Sidebar = (() => {
     function _renderFunnelWidgetUnavailable(widget) {
         const countEl = document.getElementById('focusChipFunnelValue');
         if (countEl) countEl.textContent = '–';
-        _setCommandDescription(widget, 'Ліди: не вдалося оновити лічильник. Натисніть, щоб відкрити воронку.');
+        _setCommandDescription(widget, 'Ліди: не вдалося оновити лічильник. Натисніть, щоб відкрити ліди.');
         widget.classList.remove('is-red', 'is-amber');
     }
 
@@ -3727,9 +3918,11 @@ const Sidebar = (() => {
         const role = _getSidebarActiveRole(user);
         const leadItem = { href: '/sales-funnel', access: 'leads' };
         const canSeeFunnel = (role ? hasAccess(leadItem, role) : true) && _businessAllowsSidebarItem(leadItem, user);
-        widget.hidden = !canSeeFunnel;
         _syncFocusDeckAccess(canSeeFunnel);
-        if (!canSeeFunnel) return;
+        if (!canSeeFunnel) {
+            widget.hidden = true;
+            return;
+        }
 
         const token = localStorage.getItem('pzp_token');
         if (!token) return;
@@ -3751,8 +3944,8 @@ const Sidebar = (() => {
             if (countEl) countEl.textContent = displayCount > 99 ? '99+' : String(displayCount);
             if (labelEl) labelEl.textContent = _pluralUk(displayCount, 'лід', 'ліди', 'лідів');
             const funnelTitle = actionCount > 0
-                ? `Воронка: чекають дії — ${actionCount}, нових — ${newCount}. Натисніть, щоб відкрити повну воронку.`
-                : `Воронка: нових лідів — ${newCount}. Натисніть, щоб відкрити повну воронку.`;
+                ? `Ліди: чекають понад добу — ${actionCount}, усього нових — ${newCount}, уся команда. Натисніть, щоб відкрити ліди.`
+                : `Ліди: нових лідів — ${newCount}, уся команда. Натисніть, щоб відкрити ліди.`;
             _commandState.hotLeads = actionCount;
             _commandState.newLeads = newCount;
             _setCommandDescription(widget, `${funnelTitle} ${scopeLabel}.`);
@@ -3876,12 +4069,8 @@ const Sidebar = (() => {
         return (role ? hasAccess(taskItem, role) : true) && _businessAllowsSidebarItem(taskItem, user);
     }
 
-    function _syncFocusDeckAccess(forceFunnelAccess = null) {
-        const deck = document.getElementById('sidebarFocusDeck');
-        const tasks = document.getElementById('focusChipTasks');
-        const overdue = document.getElementById('focusChipOverdue');
-        const funnel = document.getElementById('focusChipFunnel');
-        if (!deck || !tasks || !funnel) return;
+    // Which counters the person may see at all; the choice in the profile comes on top.
+    function _allowedTiles(forceFunnelAccess = null) {
         const user = _getCurrentSidebarUser();
         const role = _getSidebarActiveRole(user);
         const leadItem = { href: '/sales-funnel', access: 'leads' };
@@ -3890,10 +4079,31 @@ const Sidebar = (() => {
         const canSeeFunnel = preview ? preview.counters?.includes('focusChipFunnel') === true : forceFunnelAccess === null
             ? ((role ? hasAccess(leadItem, role) : true) && _businessAllowsSidebarItem(leadItem, user))
             : !!forceFunnelAccess;
-        tasks.hidden = !canSeeTasks;
-        overdue.hidden = !canSeeTasks;
-        funnel.hidden = !canSeeFunnel;
-        deck.dataset.visibleCount = String(1 + (canSeeTasks ? 2 : 0) + (canSeeFunnel ? 1 : 0));
+        return { tasks: canSeeTasks, overdue: canSeeTasks, alerts: true, leads: canSeeFunnel };
+    }
+
+    function _syncFocusDeckAccess(forceFunnelAccess = null) {
+        const deck = document.getElementById('sidebarFocusDeck');
+        if (!deck) return;
+        const allowed = _allowedTiles(forceFunnelAccess);
+        const chosen = _readTiles();
+        let shown = 0;
+        for (const tile of SIDEBAR_TILES) {
+            const visible = allowed[tile.key] && chosen.includes(tile.key);
+            const element = document.getElementById(tile.id);
+            if (element) element.hidden = !visible;
+            if (visible) shown += 1;
+        }
+        deck.hidden = shown === 0;
+        deck.dataset.visibleCount = String(shown);
+    }
+
+    // The switches of the profile page: only counters this person may see.
+    function tileOptions() {
+        const allowed = _allowedTiles();
+        const chosen = _readTiles();
+        return SIDEBAR_TILES.filter(tile => allowed[tile.key])
+            .map(({ key, label, hint }) => ({ key, label, hint, enabled: chosen.includes(key) }));
     }
 
     // Set before the first paint of the menu, so a narrow column does not jump.
@@ -4239,18 +4449,26 @@ const Sidebar = (() => {
         const sidebar = document.getElementById('sidebarNav');
         const rows = [...sidebar?.querySelectorAll('.sbn-row[aria-current="page"]') || []].filter(row => row.offsetParent && !row.closest('[inert]:not(#sidebarNav)'));
         if (!rows.length) return;
-        const view = sidebar.getBoundingClientRect();
-        const footer = sidebar.querySelector('.sbn-footer')?.getBoundingClientRect();
-        const bottom = footer?.height ? Math.min(view.bottom, footer.top) : view.bottom;
-        const gap = 12;
+        const { top: viewTop, bottom } = _menuView(sidebar);
         const moves = rows.map(row => {
             const box = row.getBoundingClientRect();
-            if (box.top < view.top) return box.top - view.top - gap;
-            return box.bottom > bottom ? box.bottom - bottom + gap : 0;
+            if (box.top < viewTop) return box.top - viewTop - MENU_REVEAL_GAP;
+            return box.bottom > bottom ? box.bottom - bottom + MENU_REVEAL_GAP : 0;
         });
         // A favourite page is listed twice: one visible row is enough.
         if (moves.includes(0)) return;
         const top = moves.reduce((best, move) => (Math.abs(move) < Math.abs(best) ? move : best));
+        _scrollMenuBy(sidebar, top, smooth);
+    }
+
+    // The part of the menu that is not covered by the profile row.
+    function _menuView(sidebar) {
+        const view = sidebar.getBoundingClientRect();
+        const footer = sidebar.querySelector('.sbn-footer')?.getBoundingClientRect();
+        return { top: view.top, bottom: footer?.height ? Math.min(view.bottom, footer.top) : view.bottom };
+    }
+
+    function _scrollMenuBy(sidebar, top, smooth = true) {
         const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
         _state.menuTop = Math.max(0, sidebar.scrollTop + top);
         sidebar.scrollBy({ top, behavior: calm || !smooth ? 'auto' : 'smooth' });
@@ -4509,6 +4727,8 @@ const Sidebar = (() => {
         checkPageAccess,
         toggleGroup,
         openAlerts,
+        tileOptions,
+        saveTile,
         async initialAlertData() {
             const scope = _sidebarRequestScopeKey('alerts');
             const data = await _fetchSidebarAlerts(_sidebarAuthHeaders());
@@ -4528,8 +4748,7 @@ const Sidebar = (() => {
             const links = new Map();
             for (const item of NAV_ITEMS) {
                 if (!item.href?.startsWith('/') || item.quickAccessOnly || item.action
-                    || !hasAccess(item, role) || !_businessAllowsSidebarItem(item, user, context)
-                    || !_isNavItemVisible(item, user, role) || !_sidebarItemHasAvailableTimelineMode(item, user)) continue;
+                    || !_canOpenNavItem(item, user, role, context)) continue;
                 const href = _sidebarNavigationHrefForBusinessItem(item, user);
                 if (href && !links.has(href)) links.set(href, { href, key: item.href, label: item.label });
             }
@@ -4544,6 +4763,12 @@ const Sidebar = (() => {
         taskEntryScope: _taskEntryScope,
         isTaskManagerPermissions: _isTaskManagerPermissions,
         allowsBusinessNavigation: _businessAllowsSidebarItem,
+        canOpenItem(item) {
+            const user = _getCurrentSidebarUser();
+            const role = _getSidebarActiveRole(user);
+            return Boolean(user && role)
+                && _canOpenNavItem(item, user, role, window.CrmBusinessContext?.current?.(user));
+        },
         canSeeHrTeamBucket: _canSeeHrTeamBucket,
         canManageHrTeamBucketVisibility: _canManageHrTeamBucketVisibility,
         getMetricTone,

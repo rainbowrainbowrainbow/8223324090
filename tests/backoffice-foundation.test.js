@@ -91,7 +91,7 @@ describe('backoffice foundation v1 contracts', () => {
     it('wires HR navigation and profile deep-links to existing HR page semantics', () => {
         assert.match(sidebar, /href: '\/hr'[\s\S]*label: 'Пульс компанії'[\s\S]*access: 'hr_page'/);
         assert.match(sidebar, /activeHashes: \['today', 'schedule', 'reports'\]/);
-        assert.match(sidebar, /href: '\/hr#team',\s+icon: '👥', label: 'Команда'/);
+        assert.match(sidebar, /href: '\/hr#team',\s+icon: '👥', label: 'Працівники'/);
         assert.match(sidebar, /activeHashes: \['team', 'workers', 'interns', 'reserve', 'blacklist', 'dismissed'\]/);
         assert.match(sidebar, /href: '\/hr#payroll'[\s\S]*label: 'ЗП та KPI'[\s\S]*activeHashes: \['payroll', 'salary', 'zrs', 'kpi', 'profiles'\]/);
         assert.doesNotMatch(sidebar, /href: '\/hr#workers'/);

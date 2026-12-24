@@ -47,9 +47,6 @@ describe('backoffice foundation v1 contracts', () => {
         assert.match(hrRoute, /router\.post\('\/shifts\/:id\/replace'/);
         assert.match(hrRoute, /replacement_staff_id/);
         assert.match(hrRoute, /original_staff_id = COALESCE\(original_staff_id, staff_id\)/);
-        assert.match(hrPage, /async function replaceShift/);
-        assert.match(hrPage, /function bindHrAttendanceModal[\s\S]*modal\.querySelector\('#shiftReplace'\)\?\.addEventListener\('click', replaceShift\)/);
-        assert.match(hrHtml, /id="shiftReplace"/);
         assert.match(staffRoute, /router\.post\('\/schedule\/:id\/replace'/);
         assert.match(staffRoute, /router\.post\('\/schedule\/:id\/replacement-clear'/);
         assert.match(staffRoute, /original_staff\.name AS original_staff_name/);

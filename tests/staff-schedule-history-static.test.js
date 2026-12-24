@@ -263,8 +263,6 @@ function loadStaffScheduleRangeBehaviorApi() {
     const instrumented = staffPage.replace(marker, `
 renderWeekLabel = function () { syncScheduleRangeControls(); };
 renderSchedule = function () {};
-renderLoadView = function () {};
-syncScheduleViewSwitch = function () {};
 syncScheduleBulkActionLabels = function () {};
 updateScheduleHeaderMetrics = function () {};
 showNotification = function () {};
@@ -290,9 +288,6 @@ window.__staffScheduleRangeBehaviorApi = {
             attendance: options.attendance || {},
             attendanceSummary: options.attendanceSummary || null,
             attendanceUnavailable: false,
-            hoursData: options.hoursData || null,
-            showHours: Boolean(options.showHours),
-            showLoadView: false,
             canExportSchedule: options.canExportSchedule !== false,
             displayGroups: options.displayGroups || [],
             staff: []
@@ -323,7 +318,6 @@ window.__staffScheduleRangeBehaviorApi = {
             scheduleLoadedRange: StaffState.scheduleLoadedRange,
             attendance: StaffState.attendance,
             attendanceSummary: StaffState.attendanceSummary,
-            hoursData: StaffState.hoursData,
             displayGroups: StaffState.displayGroups
         });
     }
@@ -577,7 +571,6 @@ describe('staff schedule safety guards', () => {
         assert.match(goToRangeBlock, /StaffState\.scheduleRawEntries\s*=/);
         assert.match(goToRangeBlock, /StaffState\.attendance\s*=/);
         assert.match(goToRangeBlock, /StaffState\.attendanceSummary\s*=/);
-        assert.match(goToRangeBlock, /StaffState\.hoursData\s*=/);
         assert.match(goToRangeBlock, /setScheduleRangeState\(/);
         assert.match(goToRangeBlock, /StaffState\.scheduleLoadedRange\s*=\s*\{/);
         assert.match(goToRangeBlock, /setScheduleRangeLoadState\('loading'/);
@@ -628,8 +621,6 @@ describe('staff schedule safety guards', () => {
         api.reset({
             from: '2026-06-01',
             to: '2026-06-15',
-            showHours: true,
-            hoursData: { 7: { totalHours: 80 } },
             schedule: {
                 '7_2026-06-01': { staff_id: 7, date: '2026-06-01', status: 'working' }
             },
@@ -638,7 +629,7 @@ describe('staff schedule safety guards', () => {
 
         const requestA = api.goToScheduleRange('2026-07-01', '2026-07-15', 'first-half');
         const requestB = api.goToScheduleRange('2026-07-16', '2026-07-31', 'second-half');
-        assert.equal(pendingReads.length, 6, 'all three required reads start for both navigations');
+        assert.equal(pendingReads.length, 4, 'both required reads start for both navigations');
         assert.equal(elements.scheduleDataRegion.dataset.scheduleState, 'loading');
         assert.equal(elements.scheduleDataRegion.getAttribute('aria-busy'), 'true');
 
@@ -657,10 +648,6 @@ describe('staff schedule safety guards', () => {
             data: [{ staff_id: 22, date: '2026-07-16', status: 'checked_in' }],
             summary: { checked_in: 1 }
         });
-        takeRead('/api/staff/schedule/hours?', '2026-07-16').respond({
-            success: true,
-            data: { 22: { totalHours: 96 } }
-        });
         assert.equal(await requestB, true);
 
         let snapshot = JSON.parse(api.snapshot());
@@ -668,7 +655,6 @@ describe('staff schedule safety guards', () => {
         assert.equal(snapshot.rangeEnd, '2026-07-31');
         assert.deepEqual(Object.keys(snapshot.schedule), ['22_2026-07-16']);
         assert.deepEqual(Object.keys(snapshot.attendance), ['22_2026-07-16']);
-        assert.deepEqual(snapshot.hoursData, { 22: { totalHours: 96 } });
         assert.deepEqual(snapshot.scheduleLoadedRange, { from: '2026-07-16', to: '2026-07-31' });
         assert.equal(snapshot.rangeLoadState, 'ready');
 
@@ -682,10 +668,6 @@ describe('staff schedule safety guards', () => {
             data: [{ staff_id: 11, date: '2026-07-01', status: 'absent' }],
             summary: { absent: 1 }
         });
-        takeRead('/api/staff/schedule/hours?', '2026-07-01').respond({
-            success: true,
-            data: { 11: { totalHours: 40 } }
-        });
         assert.equal(await requestA, false, 'late A is stale after B commits');
 
         snapshot = JSON.parse(api.snapshot());
@@ -694,7 +676,6 @@ describe('staff schedule safety guards', () => {
         assert.deepEqual(Object.keys(snapshot.schedule), ['22_2026-07-16']);
         assert.deepEqual(Object.keys(snapshot.attendance), ['22_2026-07-16']);
         assert.deepEqual(snapshot.attendanceSummary, { checked_in: 1 });
-        assert.deepEqual(snapshot.hoursData, { 22: { totalHours: 96 } });
         assert.deepEqual(snapshot.displayGroups.map(group => group.key), ['reception']);
         assert.equal(elements.scheduleDateFrom.value, '2026-07-16');
         assert.equal(elements.scheduleDateTo.value, '2026-07-31');
@@ -852,14 +833,7 @@ describe('staff schedule safety guards', () => {
             staffPage.indexOf('function renderSchedule()'),
             staffPage.indexOf('// Group staff by department')
         );
-        const scheduleViewModeBlock = staffPage.slice(
-            staffPage.indexOf('async function setScheduleViewMode'),
-            staffPage.indexOf('function bindScheduleViewSwitchControls')
-        );
-        const healthBadgeBlock = staffPage.slice(
-            staffPage.indexOf('function renderScheduleHealthBadges'),
-            staffPage.indexOf('function renderScheduleHealthIssueList')
-        );
+        const healthBadgeBlock = namedFunctionBlock(staffPage, 'renderScheduleHealthBadges');
         const renderEmpRowBlock = staffPage.slice(
             staffPage.indexOf('function renderEmpRow'),
             staffPage.indexOf('function scheduleCellFromEvent')
@@ -870,7 +844,6 @@ describe('staff schedule safety guards', () => {
         const shiftDepartmentBlock = namedFunctionBlock(staffPage, 'scheduleHealthShiftDepartment');
         const summaryIndex = staffScheduleShell.indexOf('id="scheduleSummary"');
         const tableIndex = staffScheduleShell.indexOf('id="scheduleWrapper"');
-        const healthPanelIndex = staffScheduleShell.indexOf('id="scheduleHealthPanel"');
 
         assert.match(staffPage, /healthFilter:\s*'all'/);
         assert.match(staffPage, /scheduleRawEntries:\s*\[\]/);
@@ -878,7 +851,6 @@ describe('staff schedule safety guards', () => {
         assert.match(staffPage, /const SCHEDULE_HEALTH_DEPARTMENT_MIN_WORKING/);
         assert.match(staffPage, /function buildScheduleHealth/);
         assert.match(staffPage, /function scheduleHealthScore/);
-        assert.match(staffPage, /function renderScheduleHealthPanel/);
         assert.match(staffPage, /function renderScheduleHealthBadges/);
         assert.match(healthBadgeBlock, /const counts = scheduleHealthCounts\(sorted\)/);
         assert.match(healthBadgeBlock, /const severity = scheduleHealthSeverity\(sorted\)/);
@@ -902,7 +874,6 @@ describe('staff schedule safety guards', () => {
             'long_segment',
             'long_total_day',
             'overlapping_segments',
-            'booking_outside_availability',
             'planned_off_conflict',
             'department_understaffed',
             'no_responsible_manager'
@@ -924,15 +895,12 @@ describe('staff schedule safety guards', () => {
         assert.match(staffPage, /const visibleSnapshot = scheduleFinalVisibleStaffSnapshot\(StaffState\.staff, dates\)/);
         assert.match(staffPage, /const health = visibleSnapshot\.health/);
         assert.match(staffPage, /const filtered = visibleSnapshot\.visible/);
-        assert.match(staffPage, /tbody\.classList\.toggle\('show-hours', Boolean\(StaffState\.showHours\)\)/);
-        assert.doesNotMatch(scheduleViewModeBlock, /classList\.add\('show-hours'\)/);
         assert.match(staffPage, /function scheduleCellAriaLabel/);
         assert.match(staffPage, /role="button" tabindex="0" aria-label="\$\{escapeHtml\(cellAriaLabel\)\}"/);
         assert.match(staffPage, /function bindScheduleCellActivation/);
         assert.match(staffPage, /event\.key !== 'Enter' && event\.key !== ' '/);
         assert.match(staffPage, /event\.preventDefault\(\)/);
         assert.match(staffPage, /openScheduleCell\(cell\)/);
-        assert.doesNotMatch(renderSchedulePrimaryBlock, /renderScheduleHealthPanel\(health\)/);
         assert.match(staffPage, /renderSummary\(filtered, dates\)/);
         assert.match(staffPage, /renderEmpRow\(emp, dates, today, health, \{ subGroup: sg, department: dept \}\)/);
         assert.match(staffPage, /class="sch-cell status-\$\{status\} \$\{loadClass\}[\s\S]*\$\{cellHealthClass\}"/);
@@ -941,13 +909,8 @@ describe('staff schedule safety guards', () => {
         assert.doesNotMatch(renderEmpRowBlock, /attendanceClass|has-attendance-/);
         assert.match(staffPage, /bindScheduleHealthDetailButtons\(tbody\)/);
         assert.match(staffPage, /event\.stopPropagation\(\)/);
-        assert.ok(summaryIndex > -1 && tableIndex > summaryIndex && healthPanelIndex > tableIndex);
-        assert.match(staffScheduleShell, /id="scheduleHealthPanel"/);
-        assert.match(staffScheduleShell, /id="scheduleHealthPanel"[^>]*hidden/);
+        assert.ok(summaryIndex > -1 && tableIndex > summaryIndex);
         assert.match(staffCss, /body\[data-page-group="hr"\] \.schedule-secondary-diagnostics > \[hidden\]\s*\{[\s\S]*display:\s*none\s*!important;[\s\S]*margin:\s*0\s*!important;[\s\S]*padding:\s*0\s*!important;[\s\S]*box-shadow:\s*none\s*!important;[\s\S]*\}/);
-        assert.match(staffCss, /\.schedule-health-panel/);
-        assert.match(staffCss, /\.schedule-health-score/);
-        assert.match(staffCss, /\.schedule-health-filter/);
         assert.match(staffCss, /\.schedule-health-badge/);
         assert.match(staffCss, /\.schedule-health-badges\s*\{[\s\S]*flex-wrap:\s*nowrap;[\s\S]*\}/);
         assert.match(staffCss, /\.schedule-health-badge-compact\s*\{[\s\S]*border-radius:\s*999px;[\s\S]*white-space:\s*nowrap;[\s\S]*\}/);
@@ -959,7 +922,6 @@ describe('staff schedule safety guards', () => {
         assert.match(staffCss, /tr\.is-schedule-focus td\s*\{[\s\S]*box-shadow:\s*inset 0 -2px 0 #2563EB;/);
         assert.match(staffPage, /const focusAttributes = focusClass \? ' aria-current="true"' : '';/);
         assert.match(staffCss, /\.sch-cell:focus-visible/);
-        assert.match(staffCss, /body\.dark-mode\[data-page-group="hr"\] \.schedule-health-panel/);
     });
 
     it('keeps hidden section matches discoverable without reordering visible segments', () => {
@@ -1258,104 +1220,19 @@ describe('staff schedule safety guards', () => {
         assert.equal(rowsByStaffId.get(929)?.subGroupLabel, 'Інші');
         assert.match(api.buildScheduleWorkbookHtml({ print: true }), /data-schedule-subgroup-label="Інші"/);
     });
-    it('adds passive staffing demand forecast from bookings without auto-scheduling', () => {
-        const renderSchedulePrimaryBlock = staffPage.slice(
-            staffPage.indexOf('function renderSchedule()'),
-            staffPage.indexOf('// Group staff by department')
-        );
-        const weekNavigationBlock = staffPage.slice(
-            staffPage.indexOf('async function goToWeek'),
-            staffPage.indexOf('function prevWeek')
-        );
-        const initPrimaryLoadBlock = staffPage.slice(
-            staffPage.indexOf('async function initStaffSchedulePage'),
-            staffPage.indexOf('// Event listeners')
-        );
-
-        assert.match(staffPage, /staffingForecast:\s*null/);
-        assert.match(staffPage, /staffingForecastBookings:\s*\{\}/);
-        assert.match(staffPage, /staffingForecastAvailable:\s*false/);
-        assert.match(staffPage, /const STAFFING_FORECAST_DEPARTMENTS = \['animators', 'trampoline', 'reception', 'managers', 'tech', 'cafe', 'cleaning'\]/);
-        ['emptyDay', 'animators', 'trampoline', 'reception', 'managers', 'tech', 'cafe', 'cleaning']
-            .forEach(rule => assert.match(staffPage, new RegExp(rule)));
-        assert.match(staffPage, /function staffingForecastExpectedGuests/);
-        assert.match(staffPage, /function staffingForecastDayRecommendation/);
-        assert.match(staffPage, /function staffingForecastScheduledCounts/);
-        assert.match(staffPage, /function buildStaffingDemandForecast/);
-        assert.match(staffPage, /function renderStaffingForecastPanel/);
-        assert.match(staffPage, /function fetchStaffingForecastBookings/);
-        assert.match(staffPage, /\/api\/bookings\/\$\{encodeURIComponent\(date\)\}/);
-        assert.match(staffPage, /source:\s*'bookings_timeline_heuristics_v1'/);
-        assert.match(staffPage, /recommended\.animators/);
-        assert.match(staffPage, /recommended\.trampoline/);
-        assert.match(staffPage, /recommended\.reception = 1/);
-        assert.match(staffPage, /recommended\.managers = 1/);
-        assert.match(staffPage, /recommended\.tech = 1/);
-        assert.match(staffPage, /recommended\.cafe = cafeGuests/);
-        assert.match(staffPage, /recommended\.cleaning = 1/);
-        assert.doesNotMatch(renderSchedulePrimaryBlock, /const forecast = buildStaffingDemandForecast\(dates, baseFiltered\)/);
-        assert.doesNotMatch(renderSchedulePrimaryBlock, /StaffState\.staffingForecast = forecast/);
-        assert.doesNotMatch(renderSchedulePrimaryBlock, /renderStaffingForecastPanel\(forecast\)/);
-        assert.doesNotMatch(weekNavigationBlock, /await fetchStaffingForecastBookings\(from, to\)/);
-        assert.doesNotMatch(initPrimaryLoadBlock, /await fetchStaffingForecastBookings\(from, to\)/);
-        const forecastFetchBlock = staffPage.match(/async function fetchStaffingForecastBookings[\s\S]*?async function postAttendanceAction/)?.[0] || '';
-        assert.doesNotMatch(forecastFetchBlock, /method:\s*['"`](POST|PUT|PATCH|DELETE)['"`]/);
-        assert.doesNotMatch(forecastFetchBlock, /\/api\/staff\/schedule/);
-        assert.match(staffScheduleShell, /id="scheduleForecastPanel"/);
-        assert.match(staffScheduleShell, /id="scheduleForecastPanel"[^>]*hidden/);
-        assert.match(staffCss, /\.schedule-forecast-panel/);
-        assert.match(staffCss, /\.forecast-day-card/);
-        assert.match(staffCss, /\.forecast-gap-chip\.is-missing/);
-        assert.match(staffCss, /\.forecast-rules/);
-        assert.match(staffCss, /body\.dark-mode\[data-page-group="hr"\] \.schedule-forecast-panel/);
-    });
-
-    it('adds read-only manager accountability without fake unavailable metrics or new protected surfaces', () => {
-        const renderSchedulePrimaryBlock = staffPage.slice(
-            staffPage.indexOf('function renderSchedule()'),
-            staffPage.indexOf('// Group staff by department')
-        );
-
-        assert.match(staffPage, /managerAccountability:\s*null/);
-        assert.match(staffPage, /accountabilityDeptFilter:\s*'all'/);
-        assert.match(staffPage, /accountabilityManagerFilter:\s*'all'/);
-        assert.match(staffPage, /const MANAGER_ACCOUNTABILITY_ROLES = new Set\(\['manager', 'senior_manager', 'admin', 'vice_director', 'art_director'\]\)/);
-        assert.match(staffPage, /const MANAGER_ACCOUNTABILITY_UNAVAILABLE_METRICS = \{/);
+    it('keeps the unreachable schedule views and panels removed', () => {
+        // Nothing opened these any more: no button, no key, no call from another file.
         [
-            'late_reports_source_missing',
-            'payroll_reconciliation_source_missing',
-            'shift_approval_source_missing',
-            'historical_accountability_snapshot_missing',
-            'manager_action_log_source_missing'
-        ].forEach(source => assert.match(staffPage, new RegExp(source)));
-        assert.match(staffPage, /function buildManagerAccountability/);
-        assert.match(staffPage, /function managerAccountabilityAttendanceCounts/);
-        assert.match(staffPage, /function managerAccountabilityLowReadiness/);
-        assert.match(staffPage, /readiness\.hasData && readiness\.total > 0 && readiness\.percent < 45/);
-        assert.match(staffPage, /function renderManagerAccountabilityPanel/);
-        assert.match(staffPage, /Explicit manager→department mapping is missing/);
-        assert.match(staffPage, /not counted as zero/);
-        assert.match(staffPage, /renderManagerAccountabilityMetric\(row\.lateReports, 'late reports'\)/);
-        assert.match(staffPage, /renderManagerAccountabilityMetric\(row\.payrollDiscrepancies, 'payroll'\)/);
-        assert.match(staffPage, /renderManagerAccountabilityMetric\(row\.unapprovedShifts, 'unapproved'\)/);
-        assert.match(staffPage, /renderManagerAccountabilityMetric\(row\.lowReadiness, 'low readiness'\)/);
-        assert.doesNotMatch(renderSchedulePrimaryBlock, /const accountability = buildManagerAccountability\(dates, baseFiltered, health\)/);
-        assert.doesNotMatch(renderSchedulePrimaryBlock, /StaffState\.managerAccountability = accountability/);
-        assert.doesNotMatch(renderSchedulePrimaryBlock, /renderManagerAccountabilityPanel\(accountability\)/);
-        assert.match(staffPage, /data-accountability-filter="department"/);
-        assert.match(staffPage, /data-accountability-filter="manager"/);
-        assert.match(staffPage, /data-accountability-dept/);
-        assert.match(staffPage, /href="\/reports\.html"/);
-        assert.match(staffPage, /href="\/hr\.html"/);
-        assert.doesNotMatch(staffPage, /\/api\/manager-accountability|\/api\/accountability/);
-        assert.doesNotMatch(staffPage, /CREATE TABLE|ALTER TABLE|INSERT INTO manager|UPDATE manager/);
-        assert.match(staffScheduleShell, /id="managerAccountabilityPanel"/);
-        assert.match(staffScheduleShell, /id="managerAccountabilityPanel"[^>]*hidden/);
-        assert.match(staffCss, /\.manager-accountability-panel/);
-        assert.match(staffCss, /\.accountability-table/);
-        assert.match(staffCss, /\.accountability-metric\.is-unavailable/);
-        assert.match(staffCss, /\.accountability-manager-row/);
-        assert.match(staffCss, /body\.dark-mode\[data-page-group="hr"\] \.manager-accountability-panel/);
+            'setScheduleViewMode', 'renderLoadView', 'fetchScheduleHours', 'openFillWeekModal', 'handleFillWeekSave',
+            'renderScheduleHealthPanel', 'renderScheduleHealthIssueList', 'renderStaffingForecastPanel',
+            'fetchStaffingForecastBookings', 'renderManagerAccountabilityPanel', 'buildManagerAccountability'
+        ].forEach(name => assert.doesNotMatch(staffPage, new RegExp(`\\b${name}\\b`), name));
+        ['loadViewWrapper', 'fillWeekOverlay', 'scheduleHealthPanel', 'scheduleForecastPanel', 'managerAccountabilityPanel'].forEach(id => {
+            assert.doesNotMatch(staffScheduleShell, new RegExp(`id="${id}"`), id);
+            assert.doesNotMatch(staffPage, new RegExp(`\\b${id}\\b`), id);
+        });
+        assert.match(staffScheduleShell, /id="scheduleAttendanceSummary"/);
+        assert.match(staffScheduleShell, /id="linkModalOverlay"/);
     });
 
     it('links schedule plans to payroll-ready attendance without adding a new data model', () => {
@@ -1650,7 +1527,7 @@ describe('staff schedule safety guards', () => {
         assert.match(goToRangeBlock, /StaffState\.displayGroups\s*=/);
     });
 
-    it('uses schedule display groups in filters, fill-week, load view, export, and copy-week safety', () => {
+    it('uses schedule display groups in filters, export, and copy-week safety', () => {
         assert.match(staffPage, /function scheduleStaffVisibleWithoutSearch\(staffList = StaffState\.staff\) \{[\s\S]*uniqueScheduleStaffById\([\s\S]*staffMatchesScheduleDepartment\(staff, StaffState\.activeDept\)[\s\S]*\}/);
         assert.match(staffPage, /function scheduleVisibleStaff\(staffList = StaffState\.staff\) \{[\s\S]*const visible = scheduleStaffVisibleWithoutSearch\(staffList\);[\s\S]*const query = normalizeScheduleSearchText\(StaffState\.searchQuery\);[\s\S]*scheduleStaffSearchHaystack\(staff\)\.includes\(query\)[\s\S]*\}/);
         assert.match(staffPage, /function legacyScheduleDisplayDepartmentKey\(staff = \{\}\)/);
@@ -1663,13 +1540,6 @@ describe('staff schedule safety guards', () => {
         assert.match(staffPage, /return staffMatchesScheduleDepartment\(staff, activeDepartment\) \? \[activeDepartment\] : \[\]/);
         assert.match(staffPage, /function scheduleDepartmentRenderOrder\(grouped = \{\}\) \{[\s\S]*scheduleDisplayGroupOrder\(\)\.filter\(key => grouped\[key\]\)/);
         assert.match(staffPage, /if \(StaffState\.activeDept !== 'all' && !options\.some\(option => option\.value === StaffState\.activeDept\)\) \{[\s\S]*StaffState\.activeDept = 'all'/);
-        assert.match(staffPage, /function openFillWeekModal\(\) \{[\s\S]*const filtered = scheduleVisibleStaff\(\)[\s\S]*normalizeScheduleStaffId\(emp\.id\)/);
-        assert.match(staffPage, /if \(staffValue === 'all'\) \{[\s\S]*targetStaff = scheduleVisibleStaff\(\)[\s\S]*uniqueScheduleStaffById\(scheduleableStaffForUi\(targetStaff\)\)/);
-        assert.match(staffPage, /function handleFillWeekSave\(\) \{[\s\S]*const dates = getScheduleDates\(\)[\s\S]*checkedDays\.includes\(d\.getDay\(\)\)/);
-        assert.match(staffPage, /const needsConfirmation = dates\.length > STAFF_SCHEDULE_WINDOW_DAYS[\s\S]*entries\.length >= STAFF_SCHEDULE_BULK_CONFIRM_ENTRY_THRESHOLD/);
-        assert.match(staffPage, /confirmModal\(confirmLines\.join\('\\n'\), \{ type: 'warning', okText: 'Заповнити' \}\)/);
-        assert.match(staffPage, /await goToScheduleRange\(currentRange\.start, currentRange\.end, currentMode\)/);
-        assert.match(staffPage, /function renderLoadView\(\) \{[\s\S]*const filtered = scheduleVisibleStaff\(\)/);
         assert.match(staffPage, /function scheduleExportVisibleStaff\(\) \{[\s\S]*scheduleFinalVisibleStaffSnapshot\(/);
         assert.match(staffPage, /const visibleSnapshot = scheduleFinalVisibleStaffSnapshot\(StaffState\.staff, dates\)/);
         assert.match(staffPage, /const grouped = groupStaffByScheduleDepartment\(filtered, \{[\s\S]*department: StaffState\.activeDept[\s\S]*\}\)/);
@@ -1708,8 +1578,6 @@ describe('staff schedule safety guards', () => {
         const groupStaffBlock = namedFunctionBlock(staffPage, 'groupStaffByScheduleDepartment');
         const finalVisibleBlock = namedFunctionBlock(staffPage, 'scheduleFinalVisibleStaffSnapshot');
         const renderBlock = namedFunctionBlock(staffPage, 'renderSchedule');
-        const fillModalBlock = namedFunctionBlock(staffPage, 'openFillWeekModal');
-        const fillSaveBlock = namedFunctionBlock(staffPage, 'handleFillWeekSave');
         const copyIdsBlock = namedFunctionBlock(staffPage, 'scheduleCopyWeekVisibleStaffIds');
         const exportVisibleBlock = namedFunctionBlock(staffPage, 'scheduleExportVisibleStaff');
         const workbookModelBlock = namedFunctionBlock(staffPage, 'buildScheduleWorkbookModel');
@@ -1750,9 +1618,6 @@ describe('staff schedule safety guards', () => {
         assert.ok((finalVisibleBlock.match(/uniqueScheduleStaffById\(/g) || []).length >= 2);
         assert.match(renderBlock, /scheduleFinalVisibleStaffSnapshot\(/);
         assert.match(exportVisibleBlock, /scheduleFinalVisibleStaffSnapshot\(/);
-        assert.match(fillModalBlock, /scheduleVisibleStaff\(\)/);
-        assert.match(fillModalBlock, /normalizeScheduleStaffId\(emp\.id\)/);
-        assert.match(fillSaveBlock, /uniqueScheduleStaffById\(/);
         assert.match(copyIdsBlock, /uniqueScheduleStaffById\(/);
         assert.match(copyIdsBlock, /normalizeScheduleStaffId/);
 
@@ -2361,8 +2226,8 @@ describe('staff schedule safety guards', () => {
 
     it('keeps the schedule shift modal viewport-safe and dark-theme readable', () => {
         const modalStart = staffScheduleShell.indexOf('id="schModalOverlay"');
-        const fillStart = staffScheduleShell.indexOf('id="fillWeekOverlay"');
-        const scheduleModal = staffScheduleShell.slice(modalStart, fillStart);
+        const nextModalStart = staffScheduleShell.indexOf('id="linkModalOverlay"');
+        const scheduleModal = staffScheduleShell.slice(modalStart, nextModalStart);
         const modalCssBlock = staffCss.slice(
             staffCss.indexOf('/* Edit modal */'),
             staffCss.indexOf('/* Dark mode overrides */')
@@ -2372,7 +2237,7 @@ describe('staff schedule safety guards', () => {
             staffCss.indexOf('/* Extracted from staff.html presentation-only inline attrs. */')
         );
 
-        assert.ok(modalStart > -1 && fillStart > modalStart, 'schedule modal shell is present before fill modal');
+        assert.ok(modalStart > -1 && nextModalStart > modalStart, 'schedule modal shell is present before the account modal');
         assert.ok(modalCssBlock.length > 0, 'schedule modal layout CSS block is present');
         assert.ok(darkModalCssBlock.length > 0, 'schedule modal dark-theme CSS block is present');
         assert.match(scheduleModal, /class="sch-modal sch-modal--schedule"/);
@@ -2435,13 +2300,11 @@ describe('staff schedule safety guards', () => {
         assert.match(closeBlock, /if \(_staffScheduleClosePromise\) return _staffScheduleClosePromise/);
         assert.ok(escapeListener, 'staff schedule retains the legacy Escape listener for its non-canonical overlays');
         assert.doesNotMatch(escapeListener, /closeEditModal|schModalOverlay/);
-        assert.match(escapeListener, /fillWeekOverlay/);
     });
 
     it('keeps schedule semantics zoom-safe and stacks date controls at 340px', () => {
         const viewportTag = staffHtml.match(/<meta\s+name="viewport"[^>]*>/i)?.[0] || '';
         const renderBlock = namedFunctionBlock(staffPage, 'renderSchedule');
-        const loadViewBlock = namedFunctionBlock(staffPage, 'renderLoadView');
         const workbookBlock = namedFunctionBlock(staffPage, 'buildScheduleWorkbookHtml');
         const narrowStart = staffCss.indexOf('@media (max-width: 340px)');
         const narrowEnd = staffCss.indexOf('/* Print styles */', narrowStart);
@@ -2463,15 +2326,13 @@ describe('staff schedule safety guards', () => {
         assert.match(staffScheduleShell, /id="schHistoryList"[^>]*aria-live="polite"[^>]*aria-busy="false"/);
         assert.equal(
             (staffScheduleShell.match(/<caption class="staff-schedule-table-caption">/g) || []).length,
-            2,
-            'both schedule tables expose a caption'
+            1,
+            'the schedule table exposes a caption'
         );
         assert.match(staffCss, /\.staff-schedule-table-caption\s*\{[\s\S]*position:\s*absolute;[\s\S]*clip-path:\s*inset\(50%\);/);
 
         assert.match(renderBlock, /<tr><th scope="col">/);
         assert.match(renderBlock, /<th scope="col" class=/);
-        assert.match(loadViewBlock, /<tr><th scope="col">/);
-        assert.match(loadViewBlock, /<th scope="col" class=/);
         assert.match(workbookBlock, /<th scope="col" class="date-col">/);
         ['Відділ', 'Підгрупа', 'Співробітник', 'Посада'].forEach(label => {
             assert.match(workbookBlock, new RegExp(`<th scope="col">${label}<\\/th>`));

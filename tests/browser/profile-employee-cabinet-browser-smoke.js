@@ -205,7 +205,7 @@ async function main() {
         await page.locator('#tabContent').screenshot({ path: path.join(evidence, 'salary-mobile.png') });
         await chooseMonth('2024-04');
         await page.getByRole('alert').waitFor();
-        await page.getByRole('button', { name: 'Спробувати ще раз' }).click();
+        await page.getByRole('button', { name: 'Спробувати знову' }).click();
         await page.getByText(/3\s450/).waitFor();
         await page.goBack();
         await page.waitForFunction(() => document.querySelector('#profileEmployeeMonthInput')?.value === '2024-03');

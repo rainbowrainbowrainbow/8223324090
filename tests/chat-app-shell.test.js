@@ -342,3 +342,27 @@ test('chat settings that did not load are never saved over the real ones', async
     await settle();
     assert.ok(controls().some((control) => !control.disabled), 'a good answer unlocks the form');
 });
+
+test('coming back to the app looks for a new release, at most once in five minutes', async (t) => {
+    let updates = 0;
+    const registration = { active: { postMessage() {} }, update: async () => { updates += 1; } };
+    const worker = { ready: Promise.resolve(registration), addEventListener() {} };
+    const window = openPage(t, 'chat.html', '/chat?source=chat-app', { worker });
+    await ready(window);
+    let now = Date.now();
+    window.Date.now = () => now;
+    let visibility = 'visible';
+    Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => visibility });
+    const change = async (state, minutes) => {
+        visibility = state;
+        now += minutes * 60000;
+        window.document.dispatchEvent(new window.Event('visibilitychange'));
+        await new Promise((resolve) => setImmediate(resolve));
+        return updates;
+    };
+    assert.equal(await change('visible', 1), 0, 'just opened');
+    assert.equal(await change('hidden', 10), 0, 'not while hidden');
+    assert.equal(await change('visible', 0), 1);
+    assert.equal(await change('visible', 1), 1, 'not again right away');
+    assert.equal(await change('visible', 6), 2);
+});

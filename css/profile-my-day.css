@@ -93,7 +93,6 @@ body.profile-workspace-page.shell-ready[data-page-group="system"] #main-content 
 .park-my-day .park-composer-options .cabinet-task-composer-main-advanced {
     grid-template-columns: repeat(3, minmax(0, 1fr));
 }
-.park-composer-options .cabinet-task-report-toggle { grid-column: 1 / -1; }
 .park-my-day .park-task-mode { min-inline-size: 0; }
 .park-my-day-views button,
 .park-task-secondary,
@@ -113,11 +112,7 @@ body.profile-workspace-page.shell-ready[data-page-group="system"] #main-content 
 
 .park-my-day .park-task-card {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: .15rem .75rem;
     align-items: center;
-    padding: .65rem .8rem;
-    border-radius: .75rem;
 }
 .park-my-day .park-task-title {
     grid-column: 1;
@@ -127,7 +122,6 @@ body.profile-workspace-page.shell-ready[data-page-group="system"] #main-content 
     border: 0;
     color: inherit;
     font: inherit;
-    font-weight: 650;
     padding: 0;
     cursor: pointer;
 }
@@ -260,7 +254,7 @@ body.dark-mode.profile-workspace-page:has(.park-my-day) {
     background: var(--park-card-surface);
     color: var(--park-ink);
 }
-/* Dark profile rows paint every border grey (profile-page.css, body.dark-mode .profile-task-row):
+/* Dark profile rows paint every border grey (profile-page.css, body.dark-mode .cabinet-task-card):
    the card keeps its own outline and priority rail. */
 .park-my-day .cabinet-task-card.park-task-card {
     border-color: var(--park-card-line);
@@ -450,10 +444,14 @@ body.dark-mode.profile-workspace-page:has(.park-my-day) {
     }
 }
 @media (max-width: 48rem) {
-    .profile-control-tasks li { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 23rem) {
     .profile-park-nav .profile-secondary-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* Long names such as «Налаштування» must fit their own cell, or the active line is shorter than the text. */
+@media (min-width: 23.01rem) and (max-width: 30rem) {
+    .profile-park-nav .profile-secondary-tabs { grid-template-columns: repeat(3, minmax(max-content, 1fr)); gap: .25rem; }
+    .profile-park-nav .profile-secondary-tabs .profile-primary-tab { padding-inline: .2rem; }
 }
 /* Phones: a compact own header so the tabs and the list start on the first screen. */
 @media (max-width: 30rem) {
@@ -1278,17 +1276,15 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
 
 /* MD-01 / MD-02: counters that jump to each block while the board is one column. */
 .park-my-day-jump {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
     gap: .4rem;
     margin-block-end: .75rem;
-    padding-block-end: .15rem;
-    overflow-x: auto;
-    scrollbar-width: thin;
 }
 .park-my-day-jump button {
-    flex: none;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: .35rem;
     min-block-size: 44px;
     padding: .35rem .75rem;

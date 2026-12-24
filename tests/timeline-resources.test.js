@@ -6201,3 +6201,179 @@ test('CLOSE visibility makes no request without an authenticated timeline user',
  f.context.hasAuthenticatedTimelineUser=()=>false;assert.equal(await f.context.loadServerSettings(),null);assert.equal(calls,0);assert.equal(f.writes.length,0);assert.equal(f.state.serverLoadPromise,null);
  f.context.hasAuthenticatedTimelineUser=()=>true;await f.context.loadServerSettings();assert.equal(calls,1);assert.equal(f.writes.length,1);
 });
+
+function createLineEditorFixture(overrides = {}) {
+    const settings = fs.readFileSync(path.join(__dirname, '..', 'js', 'settings.js'), 'utf8');
+    const slice = (from, to) => {
+        const start = settings.indexOf(from);
+        const end = settings.indexOf(to, start);
+        assert.ok(start >= 0 && end > start, `source block ${from}`);
+        return settings.slice(start, end);
+    };
+    const roster = [
+        { id: 'line-1', name: 'Olena', color: '#111111' },
+        { id: 'line-2', name: 'Marko', color: '#222222' }
+    ];
+    const events = { saves: [], notices: [], confirms: [], renders: 0, closes: 0 };
+    const fields = { editLineId: { value: 'line-1' }, editLineName: { value: 'Olena K' }, editLineColor: { value: '#333333' } };
+    const context = vm.createContext({
+        console: { ...console, warn() {} },
+        AppState: { selectedDate: new Date('2026-12-23T12:00:00') },
+        document: { getElementById: id => fields[id] || null },
+        isRoomTimelineLineEditingBlocked: () => false,
+        notifyRoomTimelineLineEditingBlocked() {},
+        getLinesForDate: async () => roster,
+        getBookingsForDate: async () => [],
+        saveLinesForDate: async (date, lines) => { events.saves.push(lines.map(line => ({ ...line }))); return true; },
+        customConfirm: async (...args) => { events.confirms.push(args); return true; },
+        showNotification: (message, type) => events.notices.push({ message, type }),
+        closeAllModals: () => { events.closes += 1; },
+        renderTimeline: async () => { events.renders += 1; },
+        ...overrides
+    });
+    vm.runInContext(slice('async function loadLinesForLineEditing(', '// TELEGRAM СПОВІЩЕННЯ'), context);
+    return { context, events, roster, fields };
+}
+
+test('a refused line edit does not leave the new name in the cached roster', async () => {
+    const f = createLineEditorFixture({ saveLinesForDate: async () => false });
+    await f.context.handleEditLine({ preventDefault() {} });
+    assert.equal(f.roster[0].name, 'Olena');
+    assert.equal(f.roster[0].color, '#111111');
+    assert.equal(f.events.closes, 0, 'the editor stays open after a refusal');
+});
+
+test('a line with active bookings cannot be removed from the day', async () => {
+    const f = createLineEditorFixture({ getBookingsForDate: async () => [
+        { id: 'b2', lineId: 'line-1', time: '14:00', status: 'preliminary' },
+        { id: 'b1', lineId: 'line-1', time: '12:00', status: 'confirmed' }
+    ] });
+    await f.context.deleteLine();
+    assert.equal(f.events.saves.length, 0);
+    assert.equal(f.events.confirms.length, 0);
+    assert.match(f.events.notices.at(-1).message, /12:00, 14:00/);
+});
+
+test('an unknown booking state blocks line removal, cancelled bookings do not', async () => {
+    const failed = createLineEditorFixture({ getBookingsForDate: async () => { throw new Error('offline'); } });
+    await failed.context.deleteLine();
+    assert.equal(failed.events.saves.length, 0);
+    assert.match(failed.events.notices.at(-1).message, /Нічого не видалено/);
+
+    const free = createLineEditorFixture({ getBookingsForDate: async () => [
+        { id: 'b1', lineId: 'line-1', time: '12:00', status: 'cancelled' },
+        { id: 'b2', lineId: 'line-2', time: '12:00', status: 'confirmed' }
+    ] });
+    await free.context.deleteLine();
+    assert.equal(free.events.confirms.length, 1);
+    assert.deepEqual(free.events.saves[0].map(line => line.id), ['line-2']);
+});
+
+test('the note window answers its caller on OK, cancel and Escape', async () => {
+    const dom = new JSDOM('<div id="noteModal" class="modal hidden"><textarea id="noteModalInput"></textarea><button id="noteModalOk"></button><button id="noteModalCancel"></button></div>');
+    try {
+        const { document } = dom.window;
+        const settings = fs.readFileSync(path.join(__dirname, '..', 'js', 'settings.js'), 'utf8');
+        const start = settings.indexOf('function showNoteModal()');
+        const source = settings.slice(start, settings.indexOf('\n}\n', start) + 3);
+        let hide = null;
+        const context = vm.createContext({
+            document,
+            openModal: (modal, trigger, options) => { modal.classList.remove('hidden'); hide = options.hide; },
+            closeModal: () => hide()
+        });
+        vm.runInContext(source, context);
+        const modal = document.getElementById('noteModal');
+
+        let answer = context.showNoteModal();
+        document.getElementById('noteModalInput').value = 'second shift';
+        document.getElementById('noteModalOk').click();
+        assert.equal(await answer, 'second shift');
+
+        answer = context.showNoteModal();
+        document.getElementById('noteModalInput').value = 'ignored';
+        document.getElementById('noteModalCancel').click();
+        assert.equal(await answer, null);
+
+        answer = context.showNoteModal();
+        context.closeModal(modal); // Escape and closeAllModals use the same path
+        assert.equal(await answer, null);
+        assert.equal(modal.classList.contains('hidden'), true);
+    } finally { dom.window.close(); }
+});
+
+test('only filters that hide bookings raise the timeline filter badge', () => {
+    const app = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
+    const start = app.indexOf('function getTimelineViewPanelActiveFilterCount()');
+    const context = vm.createContext({ AppState: { statusFilter: 'all', multiDayMode: true, zoomLevel: 60 } });
+    vm.runInContext(app.slice(start, app.indexOf('\n}\n', start) + 3), context);
+    assert.equal(context.getTimelineViewPanelActiveFilterCount(), 0);
+    context.AppState.statusFilter = 'preliminary';
+    assert.equal(context.getTimelineViewPanelActiveFilterCount(), 1);
+});
+
+function createBulkOpsFixture(overrides = {}) {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'js', 'booking.js'), 'utf8');
+    const start = source.indexOf('const BULK_CONFIRM_LIST_LIMIT');
+    const end = source.indexOf('window.BulkOps = BulkOps;', start);
+    assert.ok(start >= 0 && end > start);
+    const dom = new JSDOM('<body></body>');
+    const events = { deleted: [], confirms: [], notices: [], renders: 0 };
+    const context = vm.createContext({
+        console: { ...console, error() {} },
+        document: dom.window.document,
+        window: {},
+        AppState: { selectedDate: '2026-12-23', multiDayMode: false, cachedBookings: {} },
+        formatDate: value => value,
+        canDeleteTimelineBooking: () => true,
+        canEditTimelineBooking: () => true,
+        getBookingsForDate: async () => [
+            { id: 'a', time: '14:00', label: 'Quest', room: 'Rock' },
+            { id: 'b', time: '12:00', label: 'Pinata' }
+        ],
+        customConfirm: async message => { events.confirms.push(message); return true; },
+        apiDeleteBooking: async id => { events.deleted.push(id); return { success: true }; },
+        showNotification: (message, type) => events.notices.push({ message, type }),
+        renderTimeline: async () => { events.renders += 1; },
+        ...overrides
+    });
+    vm.runInContext(`${source.slice(start, end)}\nwindow.BulkOps = BulkOps;`, context);
+    return { context, events, bulk: context.window.BulkOps, dom };
+}
+
+test('bulk cancel names every booking and asks before the first request', async () => {
+    const refused = createBulkOpsFixture({ customConfirm: async () => false });
+    refused.bulk.toggle('a');
+    await refused.bulk.bulkDelete();
+    assert.deepEqual(refused.events.deleted, []);
+    assert.equal(refused.bulk.selected.size, 1, 'a refused confirm keeps the selection');
+
+    const f = createBulkOpsFixture();
+    f.bulk.toggle('a');
+    f.bulk.toggle('b');
+    await f.bulk.bulkDelete();
+    assert.match(f.events.confirms[0], /23\.12\.2026/);
+    assert.ok(f.events.confirms[0].indexOf('12:00 Pinata') < f.events.confirms[0].indexOf('14:00 Quest (Rock)'));
+    assert.deepEqual(f.events.deleted, ['a', 'b']);
+    assert.equal(f.bulk.selected.size, 0);
+    refused.dom.window.close();
+    f.dom.window.close();
+});
+
+test('bulk selection never survives a change of day', async () => {
+    const f = createBulkOpsFixture();
+    f.bulk.toggle('a');
+    f.context.AppState.selectedDate = '2026-12-24';
+    await f.bulk.bulkDelete();
+    assert.deepEqual(f.events.deleted, []);
+    assert.equal(f.bulk.selected.size, 0);
+
+    const during = createBulkOpsFixture({
+        customConfirm: async () => { during.context.AppState.selectedDate = '2026-12-24'; return true; }
+    });
+    during.bulk.toggle('a');
+    await during.bulk.bulkDelete();
+    assert.deepEqual(during.events.deleted, [], 'a day changed under the open confirm cancels nothing');
+    f.dom.window.close();
+    during.dom.window.close();
+});

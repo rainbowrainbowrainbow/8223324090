@@ -753,8 +753,14 @@ async function verifyTeamControlTaskClass(page, baseUrl, state, engine) {
         const activeMetric = page.locator('.task-team-metric').filter({ hasText: 'активні' });
         const effortMetric = page.locator('.task-team-metric').filter({ hasText: 'оцінений час, хв' });
         await activeMetric.getByText('2', { exact: true }).waitFor();
+        // On a phone every extra filter waits behind one button next to the search field.
+        const phoneFilters = page.locator('[data-task-phone-filters]');
+        assert.equal(await extras.isVisible(), false);
+        await phoneFilters.click();
+        assert.equal(await phoneFilters.getAttribute('aria-expanded'), 'true');
         await extras.locator('summary').click();
         await selectClass('personal');
+        assert.equal(await phoneFilters.textContent(), 'Фільтри · 1');
         await effortMetric.getByText('25', { exact: true }).waitFor();
         assert.equal(await activeMetric.locator('strong').textContent(), '1');
         await assertNoHorizontalOverflow(page, '360px classified team capacity');
@@ -809,13 +815,13 @@ async function verifyArchiveExplanation(page, baseUrl) {
     await page.waitForSelector('.task-archive-controls');
     assert.equal(await page.locator('.task-archive-summary strong').textContent(), 'Робочий архів: 27');
     assert.match(await page.locator('.task-archive-mode-help').textContent(), /Робочий архів[\s\S]*Системний архів[\s\S]*Увесь архів/);
-    assert.match(await page.locator('.task-archive-summary').textContent(), /Системний cleanup-backlog тут прихований/);
+    assert.match(await page.locator('.task-archive-summary').textContent(), /система прибрала автоматично, тут приховано/);
     assert.equal(await page.locator('[data-task-archive-system-mode="hide"]').getAttribute('aria-pressed'), 'true');
 
     await page.locator('[data-task-archive-system-mode="only"]').click();
     await page.waitForFunction(() => document.querySelector('.task-archive-summary strong')?.textContent?.includes('1530'));
     assert.equal(await page.locator('.task-archive-summary strong').textContent(), 'Системний архів: 1530');
-    assert.match(await page.locator('.task-archive-summary').textContent(), /Автоматично створені або cleanup-archived tasks/);
+    assert.match(await page.locator('.task-archive-summary').textContent(), /система створила або прибрала в архів автоматично/);
     assert.match(await page.locator('[data-task-archive-system-mode="only"]').textContent(), /1530 · поточний системний архів/);
     assert.equal(await page.locator('[data-task-archive-system-mode="only"]').getAttribute('aria-pressed'), 'true');
 

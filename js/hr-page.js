@@ -34,7 +34,6 @@ const STATUS_LABELS = {
     auto_closed: 'Авто-закрито', unscheduled: 'Без розкладу'
 };
 
-const DAYS_UK = ['Нд', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
 const MONTHS_UK = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня',
     'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
 const MONTHS_SHORT = ['Січ', 'Лют', 'Бер', 'Кві', 'Тра', 'Чер', 'Лип', 'Сер', 'Вер', 'Жов', 'Лис', 'Гру'];
@@ -301,7 +300,7 @@ const HR_TAB_CAPABILITIES = Object.freeze({
     kpi: 'hr.payroll.view'
 });
 const HR_TAB_FALLBACK_ORDER = Object.freeze([
-    'today', 'schedule', 'team', 'structure', 'professions', 'checklists',
+    'today', 'team', 'structure', 'professions', 'checklists',
     'reports', 'salary', 'profiles', 'zrs', 'kpi', 'vacancies', 'accounts'
 ]);
 
@@ -520,12 +519,7 @@ const payrollProfilesState = {
 };
 let staffDisplayGroupsContract = [];
 let todayDisplayGroups = [];
-let scheduleWeekStart = null;
-let scheduleView = 'week'; // week | month
-let scheduleShifts = [];
-let scheduleStaff = [];
-let shiftTemplates = [];
-let editingShift = null; // { staffId, date, existing? }
+
 let pollTimer = null;
 let hrProfessions = [];
 let professionCatalogStructureNodes = [];
@@ -699,26 +693,6 @@ function staffProfessionKeys(staff = {}) {
         staff.role_type,
         ...staffSecondaryProfessions(staff)
     ]);
-}
-
-function staffHasProfession(staff = {}, key = '') {
-    const normalized = normalizeProfessionKey(key);
-    if (!normalized) return true;
-    return normalizeProfessionKey(staff.role_type) === normalized || staffSecondaryProfessions(staff).includes(normalized);
-}
-
-function staffProfessionOptions(staff = {}, current = '') {
-    const selected = normalizeProfessionKey(current);
-    const keys = normalizeProfessionList([
-        staff.role_type,
-        ...staffSecondaryProfessions(staff),
-        selected
-    ]);
-    return keys.map(key => ({
-        value: key,
-        label: professionTitle(key),
-        selected: selected ? key === selected : key === normalizeProfessionKey(staff.role_type)
-    }));
 }
 
 function normalizeSearchText(value) {
@@ -1106,11 +1080,6 @@ function isHrScheduleableStaffForDate(staff = {}, date = '') {
     return true;
 }
 
-function hrScheduleableStaffForUi(staffList = [], date = '') {
-    return (Array.isArray(staffList) ? staffList : [])
-        .filter(staff => isHrScheduleableStaffForDate(staff, date));
-}
-
 function hrScheduleableStaffErrorMessage(result = {}, fallback = 'Помилка') {
     const code = String(result?.code || '').trim();
     if (code === 'STAFF_INACTIVE') return 'Працівник неактивний і не може бути доданий в активний графік.';
@@ -1124,9 +1093,6 @@ function hrScheduleableStaffErrorMessage(result = {}, fallback = 'Помилка
 
 async function refreshHrOperationalViews() {
     const jobs = [];
-    if (!hasHrStaffScheduleModule() && scheduleWeekStart instanceof Date && !Number.isNaN(scheduleWeekStart.getTime())) {
-        jobs.push(loadSchedule().catch(err => console.warn('refresh schedule after staff lifecycle failed', err)));
-    }
     if (todayData) {
         jobs.push(loadToday().catch(err => console.warn('refresh today after staff lifecycle failed', err)));
     }
@@ -1226,35 +1192,6 @@ function onboardingStatusLabel(status) {
 
 function formatDate(d) {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-function getMonday(d) {
-    const date = new Date(d);
-    const day = date.getDay();
-    const diff = date.getDate() - day + (day === 0 ? -6 : 1);
-    date.setDate(diff);
-    date.setHours(0, 0, 0, 0);
-    return date;
-}
-
-function getWeekDates(monday) {
-    const dates = [];
-    for (let i = 0; i < 7; i++) {
-        const d = new Date(monday);
-        d.setDate(monday.getDate() + i);
-        dates.push(d);
-    }
-    return dates;
-}
-
-function getMonthDates(year, month) {
-    const dates = [];
-    const d = new Date(year, month, 1);
-    while (d.getMonth() === month) {
-        dates.push(new Date(d));
-        d.setDate(d.getDate() + 1);
-    }
-    return dates;
 }
 
 function todayStr() { return formatDate(new Date()); }
@@ -1435,7 +1372,7 @@ async function initPage() {
     bindHrNavClicks();
     initContextMenu();
     const initialTab = getInitialHrTab();
-    await activateHrTab(initialTab, { updateHash: false });
+    if (initialTab) await activateHrTab(initialTab, { updateHash: false });
     const organizationLink = document.getElementById('hrOrganizationMembersLink');
     if (organizationLink) organizationLink.hidden = !canOpenOrganizationSettings(user);
     if (new URLSearchParams(window.location.search).get('open') === 'organization-members' && canOpenOrganizationSettings(user)) {
@@ -1748,6 +1685,31 @@ function requestedHrTarget() {
     return queryTab || hashTab || 'today';
 }
 
+// The schedule lives on /staff. Old HR links keep the chosen person, date and draft.
+const STAFF_SCHEDULE_LINK_PARAMS = ['businessContext', 'scheduleStaff', 'scheduleDate', 'scheduleFreelanceStaff', 'scheduleSegment', 'scheduleDraft'];
+
+function staffScheduleHref(search = window.location.search) {
+    const source = new URLSearchParams(search || '');
+    const params = new URLSearchParams(STAFF_SCHEDULE_LINK_PARAMS
+        .filter(key => source.has(key))
+        .map(key => [key, source.get(key)]));
+    const query = params.toString();
+    return query ? `/staff?${query}` : '/staff';
+}
+
+// Opens the schedule for the «Графік» tab and for old /hr#schedule and /hr#leaves links.
+function loadHrScheduleModule({ replace = false } = {}) {
+    // Without access to /hr the shared page guard is already leaving; a second redirect would abort it.
+    if (!canAccessPage('/hr')) return;
+    if (replace) window.location.replace(staffScheduleHref());
+    else window.location.href = staffScheduleHref();
+}
+
+// The staff card calls this after saving work data. No schedule lives on this page, so nothing refreshes.
+async function refreshHrStaffScheduleAfterWorkSave() {
+    return { success: false, skipped: true, reason: 'refresh_unavailable' };
+}
+
 function resolveHrTabTarget(rawTarget) {
     const requested = String(rawTarget || 'today').trim() || 'today';
     if (requested === 'costumes') {
@@ -1759,6 +1721,10 @@ function resolveHrTabTarget(rawTarget) {
     const mapped = HR_TAB_ALIASES[requested] || { tab: requested };
     const target = mapped.tab || 'today';
     const fallback = firstAllowedHrTab();
+    // Roles that see nothing in HR but the schedule used to land on it here.
+    if (target === 'schedule' || (!fallback && canUseHrCapability('hr.schedule.view'))) {
+        return { tab: fallback, schedule: true, alias: true };
+    }
     if (!fallback) return { tab: null, alias: true, denied: true };
     if (!canViewHrTab(target) || !document.getElementById(`tab-${target}`)) {
         return { tab: fallback, alias: true, denied: true };
@@ -1781,6 +1747,10 @@ function getInitialHrTab() {
         return 'today';
     }
     const resolved = resolveHrTabTarget(target);
+    if (resolved.schedule) {
+        loadHrScheduleModule({ replace: true });
+        return null;
+    }
     if (resolved.bucket) {
         pendingPeopleBucket = normalizeVisiblePeopleBucket(resolved.bucket);
         if (pendingPeopleBucket !== resolved.bucket) {
@@ -1795,6 +1765,10 @@ async function activateHrTab(target, options = {}) {
     const resolved = resolveHrTabTarget(target);
     if (resolved.href) {
         window.location.href = resolved.href;
+        return;
+    }
+    if (resolved.schedule) {
+        loadHrScheduleModule();
         return;
     }
     target = resolved.tab;
@@ -1829,13 +1803,13 @@ async function activateHrTab(target, options = {}) {
         history.replaceState(null, '', next);
     }
     const loaders = {
-        today: loadToday, schedule: loadHrScheduleModule, team: loadTeam, structure: loadCompanyStructure,
+        today: loadToday, team: loadTeam, structure: loadCompanyStructure,
         professions: loadProfessions, checklists: loadProfessionChecklists,
         reports: loadReports, salary: loadSalary, profiles: loadPayrollProfilesCatalog, zrs: loadZrs, kpi: loadKpi, onboarding: loadOnboarding,
         vacancies: loadVacancies, accounts: loadAccountCenter
     };
     bindHrTabControls(target, panel);
-    return loaders[target]?.(target === 'schedule' ? options : undefined);
+    return loaders[target]?.();
 }
 
 // ==========================================
@@ -2407,20 +2381,14 @@ function todayStaffScheduleHref(staffId, freelanceDate = '') {
     const params = freelanceDate
         ? new URLSearchParams({ scheduleFreelanceStaff: id, scheduleDate: freelanceDate })
         : new URLSearchParams({ scheduleStaff: id });
-    return `/hr?${params.toString()}#schedule`;
+    return `/staff?${params.toString()}`;
 }
 
-async function openTodayStaffSchedule(staffId, freelanceDate = '') {
+function openTodayStaffSchedule(staffId, freelanceDate = '') {
     if (!canOpenTodayStaffSchedule()) return;
     const id = Number(staffId);
     if (!Number.isInteger(id) || id <= 0) return;
-    const opened = await activateHrTab('schedule', { updateHash: true, skipDraftRestore: Boolean(freelanceDate) });
-    if (!opened || !document.getElementById('tab-schedule')?.classList.contains('active')) return;
-    if (freelanceDate) {
-        await window.StaffSchedulePage?.focusFreelance(id, freelanceDate);
-    } else {
-        await window.StaffSchedulePage?.focusStaff?.(id);
-    }
+    window.location.href = todayStaffScheduleHref(id, freelanceDate);
 }
 
 function isTodayRecoveryReadOnly(data = todayData) {
@@ -4106,494 +4074,6 @@ async function deleteCorrectionBreak(staffId, interval, button) {
 }
 
 // ==========================================
-// TAB 2: SCHEDULE
-// ==========================================
-
-function hrStaffScheduleShell() {
-    return document.getElementById('hrStaffScheduleShell');
-}
-
-function hasHrStaffScheduleModule() {
-    return !!hrStaffScheduleShell();
-}
-
-async function loadHrScheduleModule({ skipDraftRestore = false } = {}) {
-    const shell = hrStaffScheduleShell();
-    if (!shell) return loadSchedule();
-    const panel = shell.closest('#tab-schedule');
-    const isActive = () => panel?.classList.contains('active') && canViewHrTab('schedule');
-    let context = null;
-    const isCurrent = () => isActive() && (context === null || context === teamAccessContext());
-    panel?.querySelector('[data-hr-schedule-load-error]')?.remove();
-    try {
-        if (typeof window.loadStaffSchedulePageModule === 'function') await window.loadStaffSchedulePageModule();
-        if (!isActive()) return false;
-        context = teamAccessContext();
-        await window.StaffSchedulePage.init({
-            mode: 'hr',
-            host: shell,
-            user: AppState.currentUser,
-            skipDraftRestore
-        });
-        return isCurrent();
-    } catch (error) {
-        if (!isCurrent() || panel.querySelector('[data-hr-schedule-load-error]')) return false;
-        console.warn('HR schedule could not load', error);
-        const state = document.createElement('div');
-        state.dataset.hrScheduleLoadError = '';
-        state.setAttribute('role', 'alert');
-        state.textContent = 'Не вдалося завантажити графік. ';
-        const retry = document.createElement('button');
-        retry.type = 'button';
-        retry.className = 'btn-page-secondary';
-        retry.textContent = 'Повторити';
-        retry.addEventListener('click', () => loadHrScheduleModule({ skipDraftRestore }));
-        state.appendChild(retry);
-        shell.before(state);
-        return false;
-    }
-}
-
-async function refreshHrStaffScheduleAfterWorkSave(staffId) {
-    const schedulePage = window.StaffSchedulePage;
-    if (!schedulePage || typeof schedulePage.refresh !== 'function') {
-        return { success: false, skipped: true, reason: 'refresh_unavailable' };
-    }
-    try {
-        const result = await schedulePage.refresh({ staffId });
-        if (result?.success === false && !result?.skipped) {
-            console.warn('Staff schedule refresh after work save was incomplete', result);
-        }
-        return result;
-    } catch (err) {
-        console.warn('Staff schedule refresh after work save failed', err);
-        return { success: false, error: err?.message || 'refresh_failed' };
-    }
-}
-
-function initScheduleControls() {
-    if (scheduleWeekStart) return;
-    scheduleWeekStart = getMonday(new Date());
-
-    document.getElementById('schedPrev')?.addEventListener('click', () => {
-        if (scheduleView === 'week') {
-            scheduleWeekStart.setDate(scheduleWeekStart.getDate() - 7);
-        } else {
-            scheduleWeekStart.setMonth(scheduleWeekStart.getMonth() - 1);
-            scheduleWeekStart.setDate(1);
-        }
-        loadSchedule();
-    });
-
-    document.getElementById('schedNext')?.addEventListener('click', () => {
-        if (scheduleView === 'week') {
-            scheduleWeekStart.setDate(scheduleWeekStart.getDate() + 7);
-        } else {
-            scheduleWeekStart.setMonth(scheduleWeekStart.getMonth() + 1);
-            scheduleWeekStart.setDate(1);
-        }
-        loadSchedule();
-    });
-
-    document.getElementById('schedToday')?.addEventListener('click', () => {
-        scheduleWeekStart = getMonday(new Date());
-        loadSchedule();
-    });
-
-    document.getElementById('schedCopy')?.addEventListener('click', copyWeek);
-
-    document.querySelectorAll('.hr-view-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-            document.querySelectorAll('.hr-view-btn').forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            scheduleView = btn.dataset.view;
-            if (scheduleView === 'month') {
-                scheduleWeekStart = new Date(scheduleWeekStart.getFullYear(), scheduleWeekStart.getMonth(), 1);
-            } else {
-                scheduleWeekStart = getMonday(scheduleWeekStart);
-            }
-            loadSchedule();
-        });
-    });
-}
-
-async function loadSchedule() {
-    if (hasHrStaffScheduleModule()) return loadHrScheduleModule();
-    initScheduleControls();
-    // Load staff and templates
-    const [staffData, tplData] = await Promise.all([
-        hrFetch('/staff?active=true'),
-        hrFetch('/shift-templates')
-    ]);
-    if (staffData && staffData.success) scheduleStaff = hrScheduleableStaffForUi(staffData.data || []);
-    if (tplData && tplData.success) {
-        shiftTemplates = tplData.data;
-        renderTemplateSelect();
-    }
-
-    let dates;
-    if (scheduleView === 'week') {
-        dates = getWeekDates(scheduleWeekStart);
-    } else {
-        dates = getMonthDates(scheduleWeekStart.getFullYear(), scheduleWeekStart.getMonth());
-    }
-
-    const from = formatDate(dates[0]);
-    const to = formatDate(dates[dates.length - 1]);
-
-    const shiftsData = await hrFetch(`/shifts?from=${from}&to=${to}`);
-    if (shiftsData && shiftsData.success) {
-        const scheduleableIds = new Set(scheduleStaff.map(staff => Number(staff.id)).filter(Number.isFinite));
-        scheduleShifts = (Array.isArray(shiftsData.data) ? shiftsData.data : [])
-            .filter(shift => scheduleableIds.has(Number(shift.staff_id)));
-    }
-
-    renderSchedule(dates);
-}
-
-function renderTemplateSelect() {
-    const sel = document.getElementById('templateSelect');
-    sel.innerHTML = shiftTemplates.map(t =>
-        `<option value="${t.id}">${escapeHtml(t.name)} (${fmtTime(t.planned_start)}–${fmtTime(t.planned_end)})</option>`
-    ).join('');
-}
-
-function legacyHrShiftSegments(shift = null) {
-    return Array.isArray(shift?.segments)
-        ? shift.segments.filter(segment => segment && (segment.shiftStart || segment.planned_start))
-        : [];
-}
-
-function legacyHrShiftHasMultipleSegments(shift = null) {
-    return legacyHrShiftSegments(shift).length > 1;
-}
-
-function legacyHrShiftSegmentLabel(segment = {}) {
-    const start = fmtTime(segment.shiftStart || segment.shift_start || segment.planned_start);
-    const end = fmtTime(segment.shiftEnd || segment.shift_end || segment.planned_end);
-    const profession = professionTitle(segment.professionKey || segment.profession_key) || 'Професія не задана';
-    const nextDay = ' (+1 день)';
-    return `${start}${(segment.startDayOffset ?? segment.start_day_offset) === 1 ? nextDay : ''}–${end}${(segment.endDayOffset ?? segment.end_day_offset) === 1 ? nextDay : ''} · ${profession}`;
-}
-
-function legacyHrShiftMutationErrorMessage(result = {}, fallback = 'Не вдалося зберегти зміну') {
-    if (result?.code === 'SUBSTITUTION_SOURCE_FROZEN') {
-        return result.error || 'Зміна має погоджену підміну.';
-    }
-    if (result?.status === 409 || result?.code === 'HR_SHIFT_PLAN_STALE') {
-        return 'План дня вже змінив інший менеджер. Відкрийте його у «Графіку команди» та оновіть дані.';
-    }
-    if (result?.code === 'HR_SHIFT_PLAN_AMBIGUOUS_POST_MIDNIGHT_SEGMENT') {
-        return 'Для нічного плану з кількома блоками явно оберіть день кожного блоку.';
-    }
-    if (result?.code === 'HR_SHIFT_SEGMENT_BREAK_EXCEEDS_DURATION') {
-        return 'Перерва має бути коротшою за тривалість сегмента';
-    }
-    return hrScheduleableStaffErrorMessage(result, result?.error || fallback);
-}
-
-async function openCanonicalShiftDayPlan() {
-    const context = editingShift ? { staffId: editingShift.staffId, date: editingShift.date } : null;
-    if (!context) return;
-    await closeHrEditableModal('shiftModal', true);
-    const scheduleReady = await activateHrTab('schedule', { updateHash: true });
-    if (!scheduleReady || !document.getElementById('tab-schedule')?.classList.contains('active')) return;
-    const opened = await window.StaffSchedulePage?.openDayPlan?.(context.staffId, context.date);
-    if (!opened) showNotification('Не вдалося відкрити план дня у «Графіку команди».', 'error');
-}
-
-function renderLegacyHrShiftPlanGuard(shift = null) {
-    const modal = document.querySelector('#shiftModal .hr-modal');
-    if (!modal) return false;
-    let guard = document.getElementById('legacyShiftMultiSegmentGuard');
-    if (!guard) {
-        guard = document.createElement('section');
-        guard.id = 'legacyShiftMultiSegmentGuard';
-        guard.className = 'hr-shift-multi-guard';
-        guard.hidden = true;
-        modal.querySelector('.form-group')?.before(guard);
-    }
-
-    const segments = legacyHrShiftSegments(shift);
-    const isMultiSegment = segments.length > 1;
-    const protectedFields = ['shiftProfession', 'shiftStart', 'shiftEnd', 'shiftType', 'shiftBreak', 'shiftNotes', 'shiftSave'];
-    protectedFields.forEach(id => {
-        const field = document.getElementById(id);
-        if (!field) return;
-        if (isMultiSegment) {
-            if (!field.hasAttribute('data-disabled-before-multi-guard')) {
-                field.setAttribute('data-disabled-before-multi-guard', field.disabled ? 'true' : 'false');
-            }
-            field.disabled = true;
-        } else if (field.hasAttribute('data-disabled-before-multi-guard')) {
-            field.disabled = field.getAttribute('data-disabled-before-multi-guard') === 'true';
-            field.removeAttribute('data-disabled-before-multi-guard');
-        }
-    });
-
-    guard.hidden = !isMultiSegment;
-    if (!isMultiSegment) {
-        guard.replaceChildren();
-        return false;
-    }
-
-    guard.innerHTML = `
-        <div class="hr-shift-multi-guard__title">Цей день має ${segments.length} часові блоки</div>
-        <p>Поля нижче показують лише compatibility envelope і не є фактичним робочим інтервалом. Редагування тут вимкнено, щоб не втратити блоки.</p>
-        <div class="hr-shift-multi-guard__segments">
-            ${segments.map(segment => `<span>${escapeHtml(legacyHrShiftSegmentLabel(segment))}</span>`).join('')}
-        </div>
-        <button type="button" class="btn-primary hr-shift-multi-guard__open">Відкрити план дня у Графіку команди</button>`;
-    guard.querySelector('.hr-shift-multi-guard__open')?.addEventListener('click', openCanonicalShiftDayPlan);
-    return true;
-}
-
-function renderSchedule(dates) {
-    const today = todayStr();
-
-    // Update label
-    if (scheduleView === 'week') {
-        const sun = dates[6];
-        document.getElementById('schedLabel').textContent =             `Тиждень ${dates[0].getDate()}–${sun.getDate()} ${MONTHS_UK[sun.getMonth()]} ${sun.getFullYear()}`;
-    } else {
-        document.getElementById('schedLabel').textContent =             `${MONTHS_SHORT[scheduleWeekStart.getMonth()]} ${scheduleWeekStart.getFullYear()}`;
-    }
-
-    // Build shift lookup: staffId_date → shift
-    const shiftMap = {};
-    for (const s of scheduleShifts) {
-        const d = typeof s.shift_date === 'string' ? s.shift_date.substring(0, 10) : s.shift_date;
-        shiftMap[`${s.staff_id}_${d}`] = s;
-    }
-
-    // Header
-    const head = document.getElementById('schedHead');
-    let headHtml = '<tr><th>Ім\'я</th>';
-    for (const d of dates) {
-        const ds = formatDate(d);
-        const isToday = ds === today;
-        const label = scheduleView === 'week'
-            ? `${DAYS_UK[d.getDay()]} ${d.getDate()}`
-            : `${d.getDate()}`;
-        headHtml += `<th class="${isToday ? 'today' : ''}">${label}</th>`;
-    }
-    headHtml += '</tr>';
-    head.innerHTML = headHtml;
-
-    // Body
-    const body = document.getElementById('schedBody');
-    const visibleStaff = hrScheduleableStaffForUi(scheduleStaff);
-    body.innerHTML = visibleStaff.map(staff => {
-        let row = `<tr><td>${escapeHtml(staff.name)}</td>`;
-        for (const d of dates) {
-            const ds = formatDate(d);
-            const isToday = ds === today;
-            const isPast = ds < today;
-            const shift = shiftMap[`${staff.id}_${ds}`];
-            let cellContent;
-            let cellExtra = '';
-            if (shift) {
-                const cls = isPast ? 'past ' + (shift.shift_type || 'regular') : (shift.shift_type || 'regular');
-                const professionLabel = professionTitle(shift.profession_key || staff.role_type);
-                cellExtra = professionLabel ? `<small class="hr-shift-profession">${escapeHtml(professionLabel)}</small>` : '';
-                const segments = legacyHrShiftSegments(shift);
-                cellContent = segments.length > 1
-                    ? `<span class="hr-shift-cell ${cls} is-multi"><strong>${segments.length} блоки</strong>${segments.slice(0, 2).map(segment => `<small>${escapeHtml(legacyHrShiftSegmentLabel(segment))}</small>`).join('')}${segments.length > 2 ? `<small>+${segments.length - 2}</small>` : ''}</span>`
-                    : `<span class="hr-shift-cell ${cls}">${fmtTime(shift.planned_start)}–${fmtTime(shift.planned_end)}</span>`;
-            } else {
-                cellContent = '<span class="hr-shift-cell empty">—</span>';
-            }
-            row += `<td class="${isToday ? 'today' : ''}" onclick="openShiftModal(${staff.id}, '${ds}')">${cellContent}${cellExtra}</td>`;
-        }
-        row += '</tr>';
-        return row;
-    }).join('');
-}
-
-function openShiftModal(staffId, date) {
-    if (!canManageHrSchedule()) return;
-    const shiftMap = {};
-    for (const s of scheduleShifts) {
-        const d = typeof s.shift_date === 'string' ? s.shift_date.substring(0, 10) : s.shift_date;
-        shiftMap[`${s.staff_id}_${d}`] = s;
-    }
-    const existing = shiftMap[`${staffId}_${date}`];
-
-    const staff = scheduleStaff.find(s => s.id === staffId);
-    if (!staff || !isHrScheduleableStaffForDate(staff, date)) {
-        showNotification(hrScheduleableStaffErrorMessage({ code: 'STAFF_NOT_SCHEDULEABLE' }), 'error');
-        return;
-    }
-    editingShift = { staffId, date, existing };
-    const professionSelect = document.getElementById('shiftProfession');
-    if (professionSelect) {
-        const selectedProfession = existing?.profession_key || staff?.role_type || '';
-        const options = staffProfessionOptions(staff || {}, selectedProfession);
-        professionSelect.innerHTML = options.length
-            ? options.map(option => `<option value="${escapeHtml(option.value)}" ${option.selected ? 'selected' : ''}>${escapeHtml(option.label)}</option>`).join('')
-            : '<option value="">Професія не задана</option>';
-        professionSelect.disabled = !options.length;
-    }
-    document.getElementById('shiftModalTitle').textContent = existing
-        ? `Редагувати зміну — ${staff?.name || ''}`
-        : `Додати зміну — ${staff?.name || ''}`;
-
-    if (existing) {
-        document.getElementById('shiftStart').value = fmtTime(existing.planned_start);
-        document.getElementById('shiftEnd').value = fmtTime(existing.planned_end);
-        document.getElementById('shiftType').value = existing.shift_type || 'regular';
-        document.getElementById('shiftBreak').value = existing.break_minutes || 30;
-        document.getElementById('shiftNotes').value = existing.notes || '';
-        document.getElementById('shiftDelete').style.display = '';
-        document.getElementById('shiftReplace').style.display = '';
-    } else {
-        // Use selected template
-        const tplId = document.getElementById('templateSelect')?.value;
-        const tpl = shiftTemplates.find(t => t.id === parseInt(tplId));
-        document.getElementById('shiftStart').value = tpl ? fmtTime(tpl.planned_start) : '12:00';
-        document.getElementById('shiftEnd').value = tpl ? fmtTime(tpl.planned_end) : '20:00';
-        document.getElementById('shiftType').value = tpl ? tpl.shift_type : 'regular';
-        document.getElementById('shiftBreak').value = tpl ? tpl.break_minutes : 30;
-        document.getElementById('shiftNotes').value = '';
-        document.getElementById('shiftDelete').style.display = 'none';
-        document.getElementById('shiftReplace').style.display = 'none';
-    }
-
-    renderLegacyHrShiftPlanGuard(existing);
-
-    showHrEditableModal('shiftModal');
-}
-
-async function saveShift() {
-    if (!editingShift) return;
-    if (legacyHrShiftHasMultipleSegments(editingShift.existing)) {
-        showNotification('Multi-segment план можна редагувати лише у «Графіку команди».', 'error');
-        return;
-    }
-    const btn = document.getElementById('shiftSave');
-    if (btn && btn.disabled) return;
-    const body = {
-        staff_id: editingShift.staffId,
-        shift_date: editingShift.date,
-        planned_start: document.getElementById('shiftStart')?.value,
-        planned_end: document.getElementById('shiftEnd')?.value,
-        shift_type: document.getElementById('shiftType')?.value,
-        break_minutes: parseInt(document.getElementById('shiftBreak')?.value) || 0,
-        notes: document.getElementById('shiftNotes')?.value,
-        profession_key: document.getElementById('shiftProfession')?.value || null
-    };
-    const staff = scheduleStaff.find(item => Number(item.id) === Number(editingShift.staffId));
-    if (!staff || !isHrScheduleableStaffForDate(staff, editingShift.date)) {
-        showNotification(hrScheduleableStaffErrorMessage({ code: 'STAFF_NOT_SCHEDULEABLE' }), 'error');
-        return;
-    }
-    const selectedProfession = normalizeProfessionKey(body.profession_key || staff?.role_type);
-    if (selectedProfession && !staffHasProfession(staff || {}, selectedProfession)) {
-        showNotification('Цієї професії немає в картці співробітника. Спочатку додайте її в HR → Команда.', 'error');
-        return;
-    }
-
-    if (!body.planned_start || !body.planned_end) {
-        showNotification('Вкажіть час початку і кінця', 'error');
-        return;
-    }
-
-    if (btn) btn.disabled = true;
-    try {
-        let data;
-        if (editingShift.existing) {
-            data = await hrFetch(`/shifts/${editingShift.existing.id}`, {
-                method: 'PUT',
-                body: JSON.stringify(body)
-            });
-        } else {
-            data = await hrFetch('/shifts', {
-                method: 'POST',
-                body: JSON.stringify(body)
-            });
-        }
-
-        if (data && data.success) {
-            showNotification('Зміну збережено', 'success');
-            await closeHrEditableModal('shiftModal', true);
-            await loadSchedule();
-        } else {
-            showNotification(legacyHrShiftMutationErrorMessage(data), 'error');
-        }
-    } finally {
-        if (btn) btn.disabled = false;
-    }
-}
-
-async function deleteShift() {
-    if (!editingShift || !editingShift.existing) return;
-    if (!await confirmModal('Видалити зміну?', { type: 'danger', okText: 'Видалити' })) return;
-    const data = await hrFetch(`/shifts/${editingShift.existing.id}`, { method: 'DELETE' });
-    if (data && data.success) {
-        showNotification('Зміну видалено', 'success');
-        await closeHrEditableModal('shiftModal', true);
-        await loadSchedule();
-    } else {
-        showNotification(data?.error || 'Помилка', 'error');
-    }
-}
-
-async function replaceShift() {
-    if (!editingShift?.existing) return;
-    const currentStaff = scheduleStaff.find(s => s.id === editingShift.staffId);
-    const requiredProfession = normalizeProfessionKey(editingShift.existing.profession_key || currentStaff?.role_type);
-    const candidates = scheduleStaff
-        .filter(s => s.id !== editingShift.staffId && isHrScheduleableStaffForDate(s, editingShift.existing.shift_date || editingShift.date))
-        .filter(s => staffHasProfession(s, requiredProfession))
-        .map(s => ({ value: String(s.id), label: `${s.name}${s.role_type ? ' · ' + (ROLE_LABELS[s.role_type] || s.role_type) : ''}` }));
-    if (!candidates.length) {
-        showNotification('Немає активних співробітників для підміни', 'error');
-        return;
-    }
-    const result = await formModal('Підміна зміни', [
-        { key: 'replacementStaffId', label: 'Хто замінює', type: 'select', options: candidates, required: true },
-        { key: 'reason', label: 'Причина', placeholder: 'Хвороба, прохання менеджера, термінова заміна...' }
-    ], { icon: '🔁', okText: 'Зберегти підміну' });
-    if (!result) return;
-    const data = await hrFetch(`/shifts/${editingShift.existing.id}/replace`, {
-        method: 'POST',
-        body: {
-            replacement_staff_id: parseInt(result.replacementStaffId, 10),
-            reason: result.reason || ''
-        }
-    });
-    if (data?.success) {
-        showNotification('Підміну збережено', 'success');
-        await closeHrEditableModal('shiftModal', true);
-        await loadSchedule();
-    } else {
-        showNotification(hrScheduleableStaffErrorMessage(data, 'Помилка підміни'), 'error');
-    }
-}
-
-async function copyWeek() {
-    if (!canManageHrSchedule()) return;
-    const sourceWeek = formatDate(scheduleWeekStart);
-    const nextWeek = new Date(scheduleWeekStart);
-    nextWeek.setDate(nextWeek.getDate() + 7);
-    const targetWeek = formatDate(nextWeek);
-
-    if (!await confirmModal(`Копіювати розклад тижня ${sourceWeek} → ${targetWeek}?`, { type: 'warning', okText: 'Копіювати' })) return;
-
-    const data = await hrFetch('/shifts/copy-week', {
-        method: 'POST',
-        body: JSON.stringify({ source_week: sourceWeek, target_week: targetWeek })
-    });
-    if (data && data.success) {
-        showNotification(`Скопійовано ${data.count} змін`, 'success');
-        scheduleWeekStart = nextWeek;
-        await loadSchedule();
-    } else {
-        showNotification(hrScheduleableStaffErrorMessage(data, 'Помилка'), 'error');
-    }
-}
-
-// ==========================================
 // TAB 3: TEAM
 // ==========================================
 
@@ -4745,6 +4225,7 @@ async function syncHrLocationState() {
     if (await syncProfessionWorkspaceFromLocation()) return;
     closeProfessionWorkspaceUi();
     const tab = getInitialHrTab();
+    if (!tab) return;
     await activateHrTab(tab, { updateHash: false });
     await restoreProfessionReturnContext(history.state?.professionReturnContext || {});
 }
@@ -10413,7 +9894,7 @@ function showHrEditableModal(id, options = {}) {
         target.setAttribute('aria-hidden', 'true');
     };
     if (id === 'staffEditModal') bindStaffProfileHydrationDirtyTracking(modal);
-    if (id === 'shiftModal' || id === 'correctionModal') bindHrAttendanceModal(modal);
+    if (id === 'correctionModal') bindHrAttendanceModal(modal);
     if (typeof openModal === 'function') {
         openModal(modal, options.trigger || document.activeElement, {
             show,
@@ -10484,15 +9965,8 @@ async function closeHrEditableModal(id, force = false, message = 'Є незбе�
 function bindHrAttendanceModal(modal) {
     if (modal.dataset.hrAttendanceBound === 'true') return;
     const { id } = modal;
-    if (id === 'shiftModal') {
-        modal.querySelector('#shiftSave')?.addEventListener('click', saveShift);
-        modal.querySelector('#shiftDelete')?.addEventListener('click', deleteShift);
-        modal.querySelector('#shiftReplace')?.addEventListener('click', replaceShift);
-        modal.querySelector('#shiftCancel')?.addEventListener('click', () => closeHrEditableModal(id, false, 'Є незбережені зміни у зміні. Закрити без збереження?'));
-    } else {
-        modal.querySelector('#corrSave')?.addEventListener('click', saveCorrection);
-        modal.querySelector('#corrCancel')?.addEventListener('click', () => closeHrEditableModal(id, false, 'Є незбережені зміни корекції. Закрити без збереження?'));
-    }
+    modal.querySelector('#corrSave')?.addEventListener('click', saveCorrection);
+    modal.querySelector('#corrCancel')?.addEventListener('click', () => closeHrEditableModal(id, false, 'Є незбережені зміни корекції. Закрити без збереження?'));
     modal.addEventListener('click', event => {
         if (event.target === modal) closeHrEditableModal(id);
     });

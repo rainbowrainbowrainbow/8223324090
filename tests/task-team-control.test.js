@@ -122,6 +122,11 @@ test('team control endpoint stays visibility-scoped, pagination-independent, and
         assert.equal(response.body.meta.paginationIndependent, true);
         assert.equal(response.body.owners[0].tasks[0].task.id, 71);
         assert.ok(response.body.owners[0].tasks[0].task.drawer, 'task actions come from the canonical drawer contract');
+        const [slot] = response.body.owners[0].days[0].scheduledTasks;
+        assert.deepEqual(Object.keys(slot.task).sort(), ['drawer', 'id', 'title'], 'full rows are sent once, day cells stay brief');
+        assert.equal(slot.task.id, 71);
+        assert.equal(typeof slot.task.drawer.actions.reschedule, 'boolean', 'the planning button still knows its permission');
+        assert.equal(response.body.unassigned, undefined, 'unused duplicate list is not sent');
         assert.doesNotMatch(queries[0].sql, /\bLIMIT\s+\$|\bOFFSET\s+\$/i, 'task projection itself is not paginated');
         assert.match(queries[0].sql, /owner_user_id|visibility/i);
         assert.equal(queries.some(call => /WITH owner_staff AS/i.test(call.sql)), true);

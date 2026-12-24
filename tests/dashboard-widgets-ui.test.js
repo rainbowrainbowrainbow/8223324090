@@ -258,7 +258,7 @@ test('D-09: «Хто на зміні» groups now and later today by department'
         groups: [{ department: 'cafe', label: 'Кафе', now: [{ id: 1, name: 'Іван', shift_start: '08:00', shift_end: '16:00', professionLabel: 'Бариста', is_online: true }], later: [{ id: 2, name: 'Оксана', shift_start: '15:00', shift_end: '22:00' }] }],
         counts: { now: 1, later: 1 }, absent: [{ name: 'Петро', status: 'vacation' }], href: '/staff?date=2026-12-14'
     });
-    assert.match(container.textContent, /Зараз: 1/);
+    assert.match(container.textContent, /За графіком зараз: 1/);
     assert.match(container.textContent, /Пізніше сьогодні: 1/);
     assert.match(container.textContent, /Кафе/);
     assert.match(container.textContent, /з 15:00/);

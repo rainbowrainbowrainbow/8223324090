@@ -2005,6 +2005,10 @@ body.dark-mode .cashier-cart-summary {
     gap: 10px;
 }
 
+#shiftCashForm {
+    margin-block: 14px;
+}
+
 .cashier-pin-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

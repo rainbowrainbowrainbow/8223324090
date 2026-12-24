@@ -1634,7 +1634,9 @@ async function run() {
         assert.equal(state.phase1CloseKeys.length, 1, 'Phase-1 close double click sends one request');
         assert.ok(state.phase1CloseKeys[0], 'Phase-1 close uses a stable Idempotency-Key');
         assert.deepEqual(state.phase1CloseBodies, [{ cashActualMinor: '45000', reason: 'Synthetic shortage' }]);
-        assert.equal(await page.evaluate(() => document.activeElement?.id), 'phase1ShiftStatus', 'focus moves to the confirmed CLOSED status');
+        // Any register refresh can render the closed status before the close poll moves focus to it.
+        await page.waitForFunction(() => document.activeElement?.id === 'phase1ShiftStatus', null, { timeout: 10000 })
+            .catch(async () => assert.equal(await page.evaluate(() => document.activeElement?.id), 'phase1ShiftStatus', 'focus moves to the confirmed CLOSED status'));
 
         const disabledContext = monitorBrowserContext(await browser.newContext({ timezoneId: 'UTC' }), browserErrors);
         await disabledContext.addInitScript(() => { localStorage.setItem('pzp_token', 'smoke-token'); localStorage.setItem('pzp_dark_mode', 'true'); });
@@ -1799,13 +1801,23 @@ async function run() {
         const deniedContext = monitorBrowserContext(await browser.newContext({ timezoneId: 'UTC' }), browserErrors);
         await deniedContext.addInitScript(() => { localStorage.setItem('pzp_token', 'smoke-token'); localStorage.setItem('pzp_dark_mode', 'false'); });
         await deniedContext.route('**/api/auth/permissions', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(permissionPayload(false)) }));
+        // The shared access guard redirects a denied user to "/" right after the page shows the denial,
+        // so record the denial when it appears instead of polling a page that may already be gone.
+        await deniedContext.addInitScript(() => {
+            new MutationObserver(() => {
+                const denied = document.getElementById('cashierAccessDenied');
+                const button = document.getElementById('createPaymentOrderBtn');
+                if (button && !button.disabled) sessionStorage.setItem('smokeDeniedCouldSell', '1');
+                if (denied && !denied.classList.contains('hidden') && denied.offsetParent !== null && button?.disabled === true) {
+                    sessionStorage.setItem('smokeDeniedSeen', '1');
+                }
+            }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'disabled'] });
+        });
         const deniedPage = await deniedContext.newPage();
         await deniedPage.goto(`${base}/cashier-payments?saleMode=admission`, { waitUntil: 'domcontentloaded' });
-        await deniedPage.waitForFunction(() => {
-            const denied = document.getElementById('cashierAccessDenied');
-            const button = document.getElementById('createPaymentOrderBtn');
-            return denied && !denied.classList.contains('hidden') && denied.offsetParent !== null && button && button.disabled === true;
-        });
+        // One predicate: a separate evaluate could land in the middle of that redirect.
+        await deniedPage.waitForFunction(() => sessionStorage.getItem('smokeDeniedSeen') === '1'
+            && sessionStorage.getItem('smokeDeniedCouldSell') === null);
         const actionableErrors = actionableBrowserErrors(browserErrors);
         assert.deepEqual(actionableErrors, [], `cashier browser emitted errors: ${actionableErrors.join(' | ')}`);
         await deniedContext.close();

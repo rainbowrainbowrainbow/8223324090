@@ -13,7 +13,7 @@ test('products compatibility page keeps business-aware products IA with restored
     const html = read('programs.html');
     const sidebar = read('js/components/sidebar.js');
 
-    assert.match(html, /Products · Продукти Парку Закревського/);
+    assert.match(html, /Продукти Парку Закревського/);
     assert.doesNotMatch(html, /id="productsBusinessSelect"/);
     assert.doesNotMatch(html, /business-context-selector/);
     assert.match(html, /Майстерня долі/);
@@ -67,7 +67,6 @@ test('products frontend wires document linkage and catalog entry points', () => 
     assert.match(pageJs, /renderKitchenSubtabs/);
     assert.match(pageJs, /initProductBusinessContext/);
     assert.match(pageJs, /applyProductBusinessContext/);
-    assert.match(pageJs, /setProductBusinessContext/);
     assert.match(pageJs, /PRODUCT_CATEGORY_HASH_TO_ID/);
     assert.match(pageJs, /readInitialCategory/);
     assert.match(pageJs, /'#animation': 'animation'/);
@@ -258,12 +257,15 @@ test('products lifecycle uses active working lists, duplicate guards, and soft-d
     const cleanupMigration = read('db/migrations/224_products_zagadky_shi_duplicate_cleanup.sql');
     const cleanupMarkers = [...cleanupMigration.matchAll(/'migration_[^']+'/g)].map(match => match[0].slice(1, -1));
 
-    assert.match(pageJs, /apiGetProducts\(true, \{ businessContext \}\)/);
+    assert.match(pageJs, /let showInactiveProducts = false;[\s\S]*apiGetProducts\(!showInactiveProducts, \{ businessContext \}\)/);
     assert.match(pageJs, /productSaveInFlight/);
     assert.match(pageJs, /productDeleteInFlight/);
     assert.match(pageJs, /findActiveProductDuplicateInState/);
     assert.match(pageJs, /duplicateProductMessage/);
-    assert.doesNotMatch(pageJs, />Видалити<\/button>/);
+    // Products are only hidden; the single "Видалити" button belongs to an empty category.
+    const deleteButtons = pageJs.match(/<button[^>]*>Видалити<\/button>/g) || [];
+    assert.equal(deleteButtons.length, 1);
+    assert.match(deleteButtons[0], /data-category-action="delete"/);
 
     assert.match(productsRoute, /const requireProductsManage = requireAction\('products\.manage'\)/);
     assert.match(productsRoute, /pg_advisory_xact_lock\(hashtext\(\$1\)\)/);

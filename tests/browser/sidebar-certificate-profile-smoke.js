@@ -95,13 +95,29 @@ async function main() {
         await page.locator('#sidebarFoldButton').click();
         assert.equal(await page.locator('html').getAttribute('data-crm-sidebar'), 'rail');
         assert.equal(await page.locator('#sidebarIdentityAvatar').isVisible(), true, 'the folded column keeps the profile');
-        assert.equal(await page.locator('#sidebarIdentityName').isVisible(), false);
+        // The name is clipped out of sight but still names the button for screen readers.
+        const nameBox = await page.locator('.sbn-profile-copy').evaluate(node => ({
+            width: node.getBoundingClientRect().width, height: node.getBoundingClientRect().height,
+            overflow: getComputedStyle(node).overflow, clip: getComputedStyle(node).clipPath
+        }));
+        assert.deepEqual(nameBox, { width: 1, height: 1, overflow: 'hidden', clip: 'inset(50%)' }, 'the folded column shows no name');
+        assert.equal(await page.getByRole('button', { name: /Тестовий працівник/ }).count(), 1, 'the folded profile keeps its spoken name');
         await page.locator('#sidebarFoldButton').click();
         assert.equal(await page.locator('#sidebarIdentityName').isVisible(), true);
         await page.setViewportSize({ width: 390, height: 844 });
         await page.evaluate(() => document.body.classList.add('dark-mode'));
         await page.locator('#crmTabbarMenu').click();
         assert.equal(await page.locator('#sidebarIdentityCard').isVisible(), true, 'the phone menu shows the same profile');
+        // A page may change its address while the menu is open (a timeline view does): closing must not bring the old one back.
+        await page.waitForFunction(() => history.state?.sidebarLayer === 1);
+        const entries = await page.evaluate(() => {
+            history.replaceState(history.state, '', '/certificates/check?checkOnly=1&view=changed');
+            return history.length;
+        });
+        await page.locator('#sidebarMobileClose').click();
+        await page.waitForFunction(() => history.state?.sidebarLayer === 0);
+        assert.equal(new URL(page.url()).searchParams.get('view'), 'changed', 'closing the menu keeps the new address');
+        assert.equal(await page.evaluate(() => history.length), entries);
         assert.deepEqual(errors, [], 'browser runtime errors');
         assert.deepEqual(fixture.mutations, [], 'fixture is read only');
         console.log('Sidebar certificate/profile browser smoke passed.');

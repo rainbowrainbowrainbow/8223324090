@@ -12,8 +12,7 @@
     const DISMISSED_KEY = 'crm:install-hint:dismissed-at';
     const SNOOZE_MS = 14 * 24 * 60 * 60 * 1000;
     const IOS_TEXT = 'Додайте Genix Чат на екран телефона. Сповіщення на iPhone працюють лише з цієї іконки, з iOS 16.4.';
-    const ANDROID_TEXT = 'Встановіть CRM як застосунок: вона відкриватиметься з екрана телефона, як звичайна програма.';
-    const ANDROID_CHAT_TEXT = 'Встановіть Genix Чат: чат і задачі відкриватимуться з екрана телефона, як звичайна програма.';
+    const ANDROID_TEXT = 'Встановіть Genix Чат: чат і задачі відкриватимуться з екрана телефона, як звичайна програма.';
 
     /** Which hint fits this browser: 'ios', 'android' (only after beforeinstallprompt) or null. */
     function installHintKind({ userAgent, platform, maxTouchPoints, standalone, hasInstallPrompt, dismissedAt, now }) {
@@ -56,8 +55,8 @@
             dismissedAt: storageGet(DISMISSED_KEY),
             now: Date.now()
         });
-        if (kind === 'android' && !document.querySelector('link[rel="manifest"][href^="/chat-manifest.json"]')
-            && !global.CrmMobile?.enabled) return;
+        // The prompt installs the manifest this page links, and only Genix Чат is offered.
+        if (kind === 'android' && !document.querySelector('link[rel="manifest"][href^="/chat-manifest.json"]')) return;
         if (!kind || !global.CrmPush || typeof global.CrmPush.showHint !== 'function') return;
         const remember = () => storageSet(DISMISSED_KEY, String(Date.now()));
         if (kind === 'ios') {
@@ -72,8 +71,7 @@
         }
         global.CrmPush.showHint({
             id: 'install',
-            // The prompt installs the manifest this page links: the chat app on /chat, the CRM elsewhere.
-            text: document.querySelector('link[rel="manifest"][href^="/chat-manifest.json"]') ? ANDROID_CHAT_TEXT : ANDROID_TEXT,
+            text: ANDROID_TEXT,
             actionLabel: 'Встановити',
             onAction: async () => {
                 const prompt = deferredPrompt;
@@ -101,11 +99,5 @@
     if (typeof global.isAuthenticatedRuntimeReady === 'function' && global.isAuthenticatedRuntimeReady()) onReady();
     else global.addEventListener('crm:authenticated-runtime-ready', onReady, { once: true });
 
-    return Object.freeze({ ...pure, show, promptInstall() {
-        if (!deferredPrompt) return false;
-        const prompt = deferredPrompt;
-        deferredPrompt = null;
-        prompt.prompt();
-        return true;
-    } });
+    return Object.freeze({ ...pure, show });
 }));

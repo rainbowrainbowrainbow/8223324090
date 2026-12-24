@@ -32,7 +32,8 @@ const Sidebar = (() => {
         favoritesEditing: false,
         popDismissBound: false,
         mobileMenuOpener: null,
-        setMobileMenuOpen: null
+        setMobileMenuOpen: null,
+        backStep: { depth: 0, href: '', leaving: false, unwinding: false, timer: null, bound: false }
     };
     const GROUP_STATE_VERSION = 'ai-cockpit-v2';
     const EXTRA_MENU_HREFS = ['/', '/staff', '/chat', '/certificates'];
@@ -1136,6 +1137,7 @@ const Sidebar = (() => {
         openPop = { pop, anchor, anchorId: anchor.id };
         anchor.setAttribute('aria-expanded', 'true');
         _placePop(pop, anchor);
+        _queueBackStep();
         if (_state.popDismissBound) return;
         _state.popDismissBound = true;
         document.addEventListener('pointerdown', event => {
@@ -1168,6 +1170,119 @@ const Sidebar = (() => {
         const button = anchor.isConnected ? anchor : document.getElementById(anchorId);
         button?.setAttribute('aria-expanded', 'false');
         if (restoreFocus) button?.focus();
+        _queueBackStep();
+    }
+
+    // ---------- "Back" closes the phone menu ----------
+    // Every open layer (the menu, then a window over it) holds one history entry of this
+    // page. "Back" spends that entry instead of leaving, so the page is never reloaded.
+    function _isMobileSidebar() {
+        return ['timeline-phone-layout', 'staff-schedule-compact', 'chat-phone-layout']
+            .some(name => document.body.classList.contains(name))
+            || (window.matchMedia ? window.matchMedia('(max-width: 768px)').matches : window.innerWidth <= 768);
+    }
+
+    function _openLayerCount() {
+        if (!_isMobileSidebar()) return 0;
+        return Number(document.getElementById('sidebarNav')?.classList.contains('open') === true) + Number(Boolean(openPop));
+    }
+
+    function _markedDepth(state) {
+        return Math.max(0, Number(state?.sidebarLayer) || 0);
+    }
+
+    // One click can close a layer and open the next one or leave the page: settle afterwards.
+    function _queueBackStep() {
+        const step = _state.backStep;
+        if (!step.bound || step.timer) return;
+        step.timer = setTimeout(() => {
+            step.timer = null;
+            _syncBackStep();
+        }, 0);
+    }
+
+    function _syncBackStep() {
+        const step = _state.backStep;
+        if (step.leaving || step.unwinding) return;
+        const wanted = _openLayerCount();
+        if (wanted > step.depth) {
+            while (step.depth < wanted) {
+                step.depth += 1;
+                history.pushState({ ...(history.state || {}), sidebarLayer: step.depth }, '', location.href);
+            }
+            step.href = location.href;
+        } else if (wanted < step.depth) {
+            _unwindBackStep(step.depth - wanted);
+        }
+    }
+
+    function _unwindBackStep(count) {
+        const step = _state.backStep;
+        step.unwinding = true;
+        history.go(-count);
+        // A browser that refuses the step sends no event.
+        setTimeout(() => {
+            if (!step.unwinding) return;
+            step.unwinding = false;
+            step.depth = _markedDepth(history.state);
+        }, 1000);
+    }
+
+    function _handleBackStep(event) {
+        const step = _state.backStep;
+        const depth = _markedDepth(event.state);
+        const previous = step.depth;
+        // Other listeners read the address on "popstate"; our own steps never change it.
+        const own = (previous > 0 || depth > 0) && location.href === (step.href || location.href);
+        step.depth = depth;
+        if (own) event.stopImmediatePropagation();
+        if (step.unwinding) {
+            step.unwinding = false;
+            _queueBackStep();
+            return;
+        }
+        for (let left = previous - depth; left > 0 && _openLayerCount(); left -= 1) {
+            if (openPop) _closePop({ restoreFocus: true });
+            else _state.setMobileMenuOpen?.(false, _state.mobileMenuOpener);
+        }
+        // "Forward" or a reload can land on an entry whose menu is already closed.
+        _queueBackStep();
+    }
+
+    function _bindBackStep() {
+        const step = _state.backStep;
+        if (step.bound || typeof window.history?.pushState !== 'function') return;
+        step.bound = true;
+        step.depth = _markedDepth(history.state);
+        window.addEventListener('popstate', _handleBackStep, true);
+        // A cancelled navigation leaves the page alive with its entry still in place.
+        const stay = () => {
+            if (!step.leaving) return;
+            step.leaving = false;
+            _queueBackStep();
+        };
+        window.addEventListener('pageshow', stay);
+        window.addEventListener('pointerdown', stay, true);
+        window.addEventListener('keydown', stay, true);
+        window.addEventListener('beforeunload', () => { step.leaving = true; });
+        // Any link leaves the page: going back at that moment would cancel the navigation.
+        window.addEventListener('click', event => {
+            const link = event.target.closest?.('a[href]');
+            if (!link || event.defaultPrevented || link.target === '_blank' || link.hasAttribute('download')) return;
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            if (link.origin === location.origin && link.href.split('#')[0] === location.href.split('#')[0]) return;
+            step.leaving = true;
+        });
+        _queueBackStep();
+    }
+
+    // The next page takes the place of the menu's entry, so "Back" returns here in one step.
+    function _openFromMenu(href) {
+        const step = _state.backStep;
+        const replace = step.depth > 0;
+        step.leaving = true;
+        if (replace) window.location.replace(href);
+        else window.location.assign(href);
     }
 
     // Moves the focus between menu items with the arrow keys.
@@ -1611,6 +1726,8 @@ const Sidebar = (() => {
         });
         document.body.classList.remove('shell-baseline', 'page-exiting');
         document.body.removeAttribute('aria-busy');
+        _state.backStep.leaving = false;
+        _queueBackStep();
         _shellVisibilityContainers().forEach(container => {
             container.classList.remove('hidden');
             if (container.style.display === 'none') container.style.display = '';
@@ -3743,10 +3860,7 @@ const Sidebar = (() => {
         const overlay = document.getElementById('sidebarOverlay');
         _ensureSidebarCollapseButton(sidebar);
         if (sidebar) sidebar.dataset.sidebarStateOwner = 'aurora';
-        const isMobileSidebar = () => document.body.classList.contains('timeline-phone-layout')
-            || document.body.classList.contains('staff-schedule-compact')
-            || document.body.classList.contains('chat-phone-layout')
-            || (window.matchMedia ? window.matchMedia('(max-width: 768px)').matches : window.innerWidth <= 768);
+        const isMobileSidebar = _isMobileSidebar;
         const background = new Set();
         const setBackgroundInert = () => {
             for (let branch = sidebar; branch && branch !== document.body; branch = branch.parentElement) {
@@ -3822,6 +3936,7 @@ const Sidebar = (() => {
                 const opener = _state.mobileMenuOpener?.isConnected ? _state.mobileMenuOpener : toggle;
                 opener?.focus({ preventScroll: true });
             }
+            _queueBackStep();
         };
         _state.setMobileMenuOpen = (open, opener) => {
             _state.mobileMenuOpener = opener;
@@ -3867,6 +3982,7 @@ const Sidebar = (() => {
             });
         }
         if (sidebar && !sidebar.classList.contains('open')) sidebar.inert = isMobileSidebar();
+        _bindBackStep();
         if (sidebar && sidebar.dataset.sidebarTimelineLauncherBound !== 'true') {
             sidebar.dataset.sidebarTimelineLauncherBound = 'true';
             sidebar.addEventListener('click', _handleSidebarTimelineModeClick);
@@ -3973,6 +4089,7 @@ const Sidebar = (() => {
             }
 
             e.preventDefault();
+            _state.backStep.leaving = true;
             _recordRedirectDiagnostic('navigation-click', {
                 stage: 'sidebar-click',
                 targetRoute: href
@@ -4000,7 +4117,7 @@ const Sidebar = (() => {
             const navigate = () => {
                 if (navigationStarted || attempt !== _state.navigationAttempt) return;
                 navigationStarted = true;
-                window.location.assign(href);
+                _openFromMenu(href);
             };
             if (typeof requestAnimationFrame === 'function') {
                 requestAnimationFrame(navigate);

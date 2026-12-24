@@ -1,7 +1,7 @@
 'use strict';
 
-// «Мій день» drawer (D-37, П-1 = A, D-32, П-8): request budget, session cache, keyboard and
-// the #bookingPanel rule, checked on three different CRM pages.
+// «Мої віджети» drawer (D-37, П-1 = A, D-32, П-8): request budget, session cache, keyboard, the
+// #bookingPanel rule and the «Змінити» editor, checked on three different CRM pages.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -39,15 +39,22 @@ const WIDGET_PAYLOADS = {
     funnel: {}
 };
 
-const CONFIG_WIDGETS = ['my_focus', 'team_tasks', 'nearest_event', 'weather', 'currency', 'funnel'];
+// The fifth one checks the limit of four.
+const PANEL_WIDGETS = ['my_focus', 'team_tasks', 'nearest_event', 'weather', 'currency'];
+const DASHBOARD_WIDGETS = ['funnel', 'currency', 'my_focus'];
 
 function configPayload(overrides = {}) {
     const registry = Object.keys(WIDGET_PAYLOADS).map(type => ({ type, title: `Віджет ${type}`, available: true }));
     registry.find(entry => entry.type === 'my_focus').title = 'Мої задачі';
     return {
         success: true,
-        config: { widgets: overrides.widgets || CONFIG_WIDGETS },
+        config: {
+            widgets: DASHBOARD_WIDGETS,
+            layout: overrides.panelWidgets === null ? {} : { panelWidgets: overrides.panelWidgets || PANEL_WIDGETS },
+            ...(overrides.serverRevision === null ? {} : { serverRevision: overrides.serverRevision || 'rev-1' })
+        },
         isDefault: overrides.isDefault === true,
+        panelRoleDefaults: { _default: ['weather'], manager: ['my_focus', 'funnel', 'unknown_widget'], animator: ['nearest_event'] },
         widgetCatalog: { registry, roleDefaults: { _default: ['my_focus', 'weather'] }, defaults: ['my_focus'], retired: [] },
         widgetAccess: overrides.widgetAccess || Object.keys(WIDGET_PAYLOADS)
     };
@@ -57,6 +64,15 @@ function pageHtml(page) {
     const bookingPanel = page.timeline ? '<aside id="bookingPanel" class="booking-panel hidden"></aside>' : '';
     return `<!DOCTYPE html><html><head></head><body data-page-group="crm" data-crm-page="${page.crmPage}">
         <main id="mainApp"><button id="pageButton">Кнопка сторінки</button></main>${bookingPanel}</body></html>`;
+}
+
+function jsonResponse(status, body) {
+    return { ok: status < 400, status, json: async () => body };
+}
+
+function saveConfig(body) {
+    const layout = body.layout.panelWidgets ? { panelWidgets: body.layout.panelWidgets } : {};
+    return jsonResponse(200, { success: true, config: { widgets: DASHBOARD_WIDGETS, layout, serverRevision: 'rev-2' } });
 }
 
 async function createPage(page, options = {}) {
@@ -80,6 +96,9 @@ async function createPage(page, options = {}) {
     win.fetch = async (url, init = {}) => {
         const href = String(url);
         apiCalls.push({ url: href, method: init.method || 'GET', body: init.body || null });
+        if (href === '/api/dashboard/config' && init.method === 'PUT') {
+            return (options.onSave || saveConfig)(JSON.parse(init.body));
+        }
         if (href === '/api/dashboard/config') {
             return { ok: true, status: 200, json: async () => configPayload(options.config) };
         }
@@ -161,7 +180,7 @@ for (const page of PAGES) {
             '/api/dashboard/widgets/team_tasks',
             '/api/dashboard/widgets/nearest_event',
             '/api/dashboard/widgets/weather'
-        ], 'first four widgets of the dashboard config, each once');
+        ], 'first four widgets of the saved panel set, each once');
         assert.equal(new Set(urls).size, urls.length, 'no duplicate request');
         assert.deepEqual(widgetBodies(ctx.doc).map(body => body.dataset.crmDayWidgetBody), ['my_focus', 'team_tasks', 'nearest_event', 'weather']);
         widgetBodies(ctx.doc).forEach(body => {
@@ -207,10 +226,10 @@ test('D-37: the session cache is keyed by user, business and session generation 
     assert.equal(newSession.apiCalls.length, 5, 'a new auth session refetches');
     newSession.dom.window.close();
 
-    const stale = JSON.parse(session.eg_crm_day_panel_v1);
+    const stale = JSON.parse(session.eg_crm_day_panel_v2);
     stale.config.fetchedAt -= 91 * 1000;
     Object.values(stale.widgets).forEach(entry => { entry.fetchedAt -= 91 * 1000; });
-    const expired = await createPage(PAGES[2], { session: { eg_crm_day_panel_v1: JSON.stringify(stale) } });
+    const expired = await createPage(PAGES[2], { session: { eg_crm_day_panel_v2: JSON.stringify(stale) } });
     await openAndSettle(expired);
     assert.equal(expired.apiCalls.length, 5, 'entries older than 90 s are refetched');
     expired.dom.window.close();
@@ -274,7 +293,7 @@ test('D-37: no edge tab over chat/omni composers or on the profile «Мій де
     }
     const ctx = await createPage(PAGES[0]);
     const tab = ctx.doc.querySelector('.crm-day-panel__tab');
-    assert.equal(tab.getAttribute('aria-label'), 'Панель «Мій день»', 'name differs from the profile «Мій день» tab');
+    assert.equal(tab.getAttribute('aria-label'), 'Панель «Мої віджети»', 'name differs from the profile «Мій день» tab');
     ctx.dom.window.close();
 });
 
@@ -303,15 +322,173 @@ test('D-32/П-8: «Виконати» uses the my_focus endpoint; focus and snoo
 
     const css = fs.readFileSync(path.join(ROOT, 'css', 'crm-day-panel.css'), 'utf8');
     assert.match(css, /\[data-dashboard-task-action="focus"\],\s*\.crm-day-panel \[data-dashboard-task-action="snooze"\] \{ display: none; \}/);
-    assert.equal((PANEL_SOURCE.match(/method: '/g) || []).length, 1, 'one mutation only: the task status PATCH');
+    assert.equal((PANEL_SOURCE.match(/method: '/g) || []).length, 2, 'two mutations only: the task status PATCH and the panel set PUT');
     assert.doesNotMatch(PANEL_SOURCE, /\/(focus|snooze)`|\/api\/[a-z-]*timer/i, 'no focus/snooze/timer endpoint in the panel');
 });
 
-test('D-37: config without dashboard widgets uses the server role defaults', async () => {
-    const ctx = await createPage(PAGES[2], { config: { widgets: [], isDefault: true } });
+const shownWidgets = ctx => widgetBodies(ctx.doc).map(body => body.dataset.crmDayWidgetBody);
+const editorRows = (ctx, checked) => [...ctx.doc.querySelectorAll(`[data-crm-day-panel-switch][aria-checked="${checked}"]`)].map(item => item.dataset.type);
+const press = (ctx, selector) => {
+    const element = ctx.doc.querySelector(selector);
+    assert.ok(element, selector);
+    assert.equal(element.disabled, false, `${selector} is enabled`);
+    element.click();
+};
+const savedBodies = ctx => ctx.apiCalls.filter(call => call.method === 'PUT').map(call => JSON.parse(call.body));
+
+test('card 41: a person without an own set sees the set of the role, not the dashboard widgets', async () => {
+    const ctx = await createPage(PAGES[2], { config: { panelWidgets: null } });
     await openAndSettle(ctx);
-    assert.deepEqual(widgetBodies(ctx.doc).map(body => body.dataset.crmDayWidgetBody), ['my_focus', 'weather']);
+    assert.deepEqual(shownWidgets(ctx), ['my_focus', 'funnel'], 'unknown widgets are skipped');
+    assert.equal(ctx.doc.querySelector('.crm-day-panel__tab-label').textContent, 'Мої віджети');
+    assert.equal(ctx.doc.getElementById('crmDayPanelTitle').textContent, 'Мої віджети');
     ctx.dom.window.close();
+});
+
+test('card 41: «Змінити» turns widgets on and off, reorders them and saves only the panel set', async () => {
+    const ctx = await createPage(PAGES[0]);
+    await openAndSettle(ctx);
+    press(ctx, '[data-crm-day-panel-edit]');
+    assert.deepEqual(editorRows(ctx, true), ['my_focus', 'team_tasks', 'nearest_event', 'weather']);
+    assert.deepEqual(editorRows(ctx, false), ['currency', 'funnel']);
+    assert.match(ctx.doc.querySelector('.crm-day-panel__date').textContent, /4 з 4/);
+    assert.equal(ctx.doc.activeElement.dataset.type, 'my_focus', 'the keyboard moves to the first switch');
+    ctx.doc.querySelectorAll('[data-crm-day-panel-switch][aria-checked="false"]').forEach(item => {
+        assert.equal(item.disabled, true, 'a fifth widget cannot be added');
+    });
+
+    press(ctx, '[data-crm-day-panel-switch][data-type="team_tasks"]');
+    assert.equal(ctx.doc.activeElement.dataset.type, 'team_tasks', 'focus follows the widget to the other list');
+    press(ctx, '[data-crm-day-panel-switch][data-type="funnel"]');
+    press(ctx, '[data-crm-day-panel-move="up"][data-type="funnel"]');
+    assert.equal(ctx.doc.activeElement.dataset.crmDayPanelMove, 'up', 'focus stays on the arrow');
+    assert.deepEqual(editorRows(ctx, true), ['my_focus', 'nearest_event', 'funnel', 'weather']);
+    assert.equal(ctx.doc.querySelector('[data-crm-day-panel-move="up"][data-type="my_focus"]').disabled, true);
+    assert.equal(ctx.doc.querySelector('[data-crm-day-panel-move="down"][data-type="weather"]').disabled, true);
+    assert.deepEqual(savedBodies(ctx), [], 'nothing is saved before «Готово»');
+
+    press(ctx, '[data-crm-day-panel-done]');
+    await settle(ctx.win, () => shownWidgets(ctx).includes('funnel'), 'the saved set');
+    assert.deepEqual(savedBodies(ctx), [{ baseRevision: 'rev-1', layout: { panelWidgets: ['my_focus', 'nearest_event', 'funnel', 'weather'] } }]);
+    assert.deepEqual(shownWidgets(ctx), ['my_focus', 'nearest_event', 'funnel', 'weather']);
+
+    // The next page of the same tab opens with the new set from the session cache.
+    const session = snapshotSession(ctx.win);
+    ctx.dom.window.close();
+    const next = await createPage(PAGES[2], { session });
+    await openAndSettle(next);
+    assert.deepEqual(shownWidgets(next), ['my_focus', 'nearest_event', 'funnel', 'weather']);
+    assert.equal(next.apiCalls.some(call => call.url === '/api/dashboard/config'), false);
+    next.dom.window.close();
+});
+
+test('card 41: «Повернути набір моєї ролі» saves null and is disabled while the role set is shown', async () => {
+    const ctx = await createPage(PAGES[0]);
+    await openAndSettle(ctx);
+    press(ctx, '[data-crm-day-panel-edit]');
+    press(ctx, '[data-crm-day-panel-restore]');
+    assert.deepEqual(editorRows(ctx, true), ['my_focus', 'funnel']);
+    assert.equal(ctx.doc.querySelector('[data-crm-day-panel-restore]').disabled, true);
+    press(ctx, '[data-crm-day-panel-done]');
+    await settle(ctx.win, () => shownWidgets(ctx).length === 2, 'the role set');
+    assert.deepEqual(savedBodies(ctx)[0].layout, { panelWidgets: null });
+    ctx.dom.window.close();
+});
+
+test('card 41: every widget can be turned off; the empty panel still offers «Змінити»', async () => {
+    const ctx = await createPage(PAGES[0], { config: { panelWidgets: ['weather'] } });
+    await openAndSettle(ctx);
+    press(ctx, '[data-crm-day-panel-edit]');
+    press(ctx, '[data-crm-day-panel-switch][data-type="weather"]');
+    press(ctx, '[data-crm-day-panel-done]');
+    await settle(ctx.win, () => /У панелі немає віджетів/.test(ctx.doc.querySelector('.crm-day-panel__content').textContent), 'the empty state');
+    assert.deepEqual(savedBodies(ctx)[0].layout, { panelWidgets: [] });
+    assert.equal(ctx.doc.querySelector('[data-crm-day-panel-edit]').hidden, false);
+    ctx.dom.window.close();
+});
+
+test('card 41: a dashboard saved in another tab does not lose the panel set (one repeat on the current revision)', async () => {
+    let attempts = 0;
+    const ctx = await createPage(PAGES[0], {
+        onSave: body => {
+            attempts += 1;
+            return attempts === 1 ? jsonResponse(409, { success: false, conflict: true, currentRevision: 'rev-7' }) : saveConfig(body);
+        }
+    });
+    await openAndSettle(ctx);
+    press(ctx, '[data-crm-day-panel-edit]');
+    press(ctx, '[data-crm-day-panel-switch][data-type="weather"]');
+    press(ctx, '[data-crm-day-panel-done]');
+    await settle(ctx.win, () => shownWidgets(ctx).length === 3, 'the saved set');
+    assert.deepEqual(savedBodies(ctx).map(body => body.baseRevision), ['rev-1', 'rev-7']);
+    ctx.dom.window.close();
+});
+
+test('card 41: a failed save keeps the editor open with the changes; Esc drops them and returns to the widgets', async () => {
+    const ctx = await createPage(PAGES[0], { onSave: () => jsonResponse(500, { success: false, error: 'db' }) });
+    ctx.win.console.warn = () => {};
+    await openAndSettle(ctx);
+    press(ctx, '[data-crm-day-panel-edit]');
+    press(ctx, '[data-crm-day-panel-switch][data-type="weather"]');
+    press(ctx, '[data-crm-day-panel-done]');
+    await settle(ctx.win, () => ctx.doc.querySelector('.crm-day-panel__error'), 'the error');
+    assert.deepEqual(editorRows(ctx, true), ['my_focus', 'team_tasks', 'nearest_event']);
+    ctx.doc.dispatchEvent(new ctx.win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle(ctx.win, () => shownWidgets(ctx).length === 4, 'the widgets');
+    assert.equal(ctx.win.CrmDayPanel.isOpen(), true, 'the first Esc closes only the editor');
+    assert.equal(ctx.doc.activeElement, ctx.doc.querySelector('[data-crm-day-panel-edit]'));
+    assert.equal(savedBodies(ctx).length, 1);
+    ctx.dom.window.close();
+});
+
+test('card 41: closing the panel with ✕ keeps the changes', async () => {
+    const ctx = await createPage(PAGES[0]);
+    await openAndSettle(ctx);
+    press(ctx, '[data-crm-day-panel-edit]');
+    press(ctx, '[data-crm-day-panel-switch][data-type="weather"]');
+    press(ctx, '.crm-day-panel__close');
+    await settle(ctx.win, () => savedBodies(ctx).length === 1, 'the save');
+    assert.deepEqual(savedBodies(ctx)[0].layout.panelWidgets, ['my_focus', 'team_tasks', 'nearest_event']);
+    ctx.dom.window.close();
+});
+
+test('card 41: a role preview shows the set of the previewed role without «Змінити»', async () => {
+    const ctx = await createPage(PAGES[0]);
+    ctx.win.RolePreview = { getPreviewRole: () => 'animator' };
+    ctx.win.getUserRole = () => 'animator';
+    await openAndSettle(ctx);
+    assert.deepEqual(shownWidgets(ctx), ['nearest_event']);
+    assert.equal(ctx.doc.querySelector('[data-crm-day-panel-edit]').hidden, true);
+    ctx.dom.window.close();
+});
+
+test('card 41: the phone menu opens the panel with CrmDayPanel.open() and gets the focus back', async () => {
+    const ctx = await createPage(PAGES[0]);
+    const menuRow = ctx.doc.getElementById('pageButton');
+    menuRow.focus();
+    assert.equal(ctx.win.CrmDayPanel.open(), true);
+    await settle(ctx.win, () => shownWidgets(ctx).length === 4, 'the widgets');
+    ctx.doc.dispatchEvent(new ctx.win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assert.equal(ctx.doc.activeElement, menuRow);
+    ctx.dom.window.close();
+
+    // Pages without the edge tab get the drawer alone; the dashboard has the widgets itself.
+    const profile = await createPage({ path: '/profile', crmPage: 'profile' });
+    assert.equal(profile.mounted, false);
+    assert.equal(profile.win.CrmDayPanel.open(), true);
+    assert.ok(profile.doc.getElementById('crmDayPanel').classList.contains('is-tabless'));
+    profile.dom.window.close();
+    const dashboard = await createPage({ path: '/dashboard', crmPage: 'dashboard' });
+    assert.equal(dashboard.win.CrmDayPanel.open(), false);
+    dashboard.dom.window.close();
+});
+
+test('card 41: the edge tab is a 20 px strip, 120 px high', () => {
+    const css = fs.readFileSync(path.join(ROOT, 'css', 'crm-day-panel.css'), 'utf8');
+    const tab = css.match(/\n\.crm-day-panel__tab \{[^}]*\}/)[0];
+    assert.match(tab, /\n\s+width: 20px;/);
+    assert.match(tab, /\n\s+height: 120px;/);
+    assert.match(css, /\.crm-day-panel\.is-tabless \.crm-day-panel__tab,/);
 });
 
 test('D-37: one mount hook in js/auth.js, the widget script list mirrors dashboard.html', () => {

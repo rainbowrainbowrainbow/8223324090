@@ -1,8 +1,12 @@
 /**
- * js/crm-day-panel.js — «Мій день» drawer on every CRM page (D-37, П-1 = A).
+ * js/crm-day-panel.js — «Мої віджети» drawer on every CRM page (D-37, П-1 = A; month card 41).
  *
- * A collapsed edge tab on the right; a click opens a 360 px overlay drawer (a bottom sheet up to 600 px)
- * with the first widgets of the user's dashboard config in compact density and «Відкрити дашборд».
+ * A collapsed 20 px edge tab on the right; a click opens a 360 px overlay drawer (a bottom sheet up to
+ * 600 px) with up to MAX_WIDGETS widgets in compact density and «Відкрити дашборд». A new user sees the
+ * set of the role (config/roles.js DEFAULT_PANEL_WIDGETS); «Змінити» turns widgets on and off, reorders
+ * them and returns the role set. The person's set is `layout.panelWidgets` of the dashboard config.
+ *
+ * On phones the tab is hidden by the bottom navigation: the menu calls `CrmDayPanel.open()`.
  *
  * Request budget:
  * - closed: no API request at all. The tab is plain DOM; the widget scripts and styles load on first open;
@@ -11,8 +15,8 @@
  * - navigation: config and widget payloads stay in a session cache for CACHE_TTL_MS, keyed by user,
  *   business scope and auth session generation, so the next page reopens without refetching.
  *
- * D-32 / П-8: widgets come from the dashboard config store only. The panel is an overview: the only
- * mutation is «Виконати» on a focus task, through the same endpoint the dashboard my_focus card uses.
+ * D-32 / П-8: the set lives in the dashboard config store only. The panel is an overview: its mutations
+ * are the set itself and «Виконати» on a focus task (the endpoint the dashboard my_focus card uses).
  * Focus/snooze and timers stay in profile «Мій день» (/profile#myday).
  *
  * Hidden on /dashboard. Never shown together with the timeline #bookingPanel: while that panel is open,
@@ -27,12 +31,16 @@
     const TITLE_ID = 'crmDayPanelTitle';
     const MAX_WIDGETS = 4;
     const CACHE_TTL_MS = 90 * 1000;
-    const CACHE_KEY = 'eg_crm_day_panel_v1';
+    const CACHE_KEY = 'eg_crm_day_panel_v2';
     const ACTIONS_NAME = 'CrmDayPanelActions';
     const DASHBOARD_HREF = '/dashboard';
     const MY_DAY_HREF = '/profile#myday';
     const TASK_COMPLETE_SURFACE = 'manager_queue_task_execution_v2';
     const TASK_RELATED_TYPES = Object.freeze(['tasks', 'my_focus', 'team_tasks', 'nearest_event', 'quick_stats']);
+
+    // Panel-only names: here «Мої задачі» is the list with «Виконати», so the plain list gets its own name.
+    const SAVE_ERROR = 'Не вдалося зберегти віджети. Спробуйте ще раз.';
+    const PANEL_TITLES = Object.freeze({ my_focus: 'Мої задачі', tasks: 'Список задач' });
 
     // Same order as dashboard.html (tests/helpers/dashboard-widget-scripts.js); a test keeps them equal.
     const WIDGET_SCRIPTS = Object.freeze([
@@ -64,6 +72,8 @@
         configPromise: null,
         config: null,
         renderToken: 0,
+        // «Змінити»: { types, followsRole, initial, saving, error } while the editor is open.
+        draft: null,
         returnFocus: null,
         bookingObserver: null,
         suppressed: false
@@ -271,6 +281,15 @@
         DW.registry.setWidgetAccess(Array.isArray(config.widgetAccess) ? config.widgetAccess : null);
     }
 
+    // `panelWidgets: null` means the person has not changed the set of the role.
+    function savedPanelConfig(config) {
+        const saved = config?.layout?.panelWidgets;
+        return {
+            panelWidgets: Array.isArray(saved) ? saved.map(String) : null,
+            serverRevision: config?.serverRevision || null
+        };
+    }
+
     async function fetchConfig() {
         const response = await global.fetch('/api/dashboard/config', {
             headers: { 'Authorization': 'Bearer ' + authToken() }
@@ -279,8 +298,8 @@
         const result = await response.json();
         if (!result || result.success === false) throw new Error(result?.error || 'Не вдалося завантажити налаштування дашборду');
         return {
-            widgets: Array.isArray(result.config?.widgets) ? result.config.widgets.map(String) : [],
-            isDefault: result.isDefault === true || result.config?.isDefault === true,
+            ...savedPanelConfig(result.config),
+            panelRoleDefaults: result.panelRoleDefaults || {},
             widgetCatalog: result.widgetCatalog || null,
             widgetAccess: Array.isArray(result.widgetAccess) ? result.widgetAccess : null,
             fetchedAt: Date.now()
@@ -310,17 +329,57 @@
         return state.configPromise;
     }
 
-    // The first widgets of the user's dashboard (or the server role defaults for a new user).
+    function sendPanelWidgets(panelWidgets, baseRevision) {
+        return global.fetch('/api/dashboard/config', {
+            method: 'PUT',
+            headers: { 'Authorization': 'Bearer ' + authToken(), 'Content-Type': 'application/json' },
+            body: JSON.stringify({ baseRevision, layout: { panelWidgets } })
+        });
+    }
+
+    // Saves only the panel set: the server merges it into the stored layout and keeps the dashboard as it is.
+    // `null` returns the panel to the set of the role.
+    async function savePanelWidgets(panelWidgets) {
+        const identity = cacheIdentity();
+        let response = await sendPanelWidgets(panelWidgets, state.config?.serverRevision || null);
+        let result = await response.json().catch(() => ({}));
+        if (response.status === 409 && result?.conflict) {
+            // The dashboard was saved elsewhere. The panel set does not overlap with it, so repeat once
+            // on top of the current revision.
+            response = await sendPanelWidgets(panelWidgets, result.currentRevision || null);
+            result = await response.json().catch(() => ({}));
+        }
+        if (!response.ok || !result?.success) throw new Error(result?.error || 'HTTP ' + response.status);
+        if (identity !== cacheIdentity() || !state.config) return;
+        state.config = { ...state.config, ...savedPanelConfig(result.config) };
+        const { identity: owner, ...config } = state.config;
+        writeCache(cache => { cache.config = config; });
+    }
+
+    function isRolePreview() {
+        return Boolean(global.RolePreview?.getPreviewRole?.());
+    }
+
+    function usableTypes(DW, source) {
+        return [...new Set(source)]
+            .filter(type => DW.registry.isKnown(type) && DW.registry.isAvailable(type))
+            .slice(0, MAX_WIDGETS);
+    }
+
+    function rolePanelTypes(DW, config) {
+        const sets = config.panelRoleDefaults || {};
+        return usableTypes(DW, sets[DW.access.effectiveRole()] || sets._default || []);
+    }
+
+    // The person's own set, otherwise the set of the role. A role preview always shows the previewed role.
     function panelWidgetTypes(DW, config) {
-        const source = config.isDefault || !config.widgets.length
-            ? DW.registry.roleDefaults(DW.access.effectiveRole())
-            : config.widgets;
-        const seen = new Set();
-        return source.filter(type => {
-            if (seen.has(type) || !DW.registry.isKnown(type) || !DW.registry.isAvailable(type)) return false;
-            seen.add(type);
-            return true;
-        }).slice(0, MAX_WIDGETS);
+        return Array.isArray(config.panelWidgets) && !isRolePreview()
+            ? usableTypes(DW, config.panelWidgets)
+            : rolePanelTypes(DW, config);
+    }
+
+    function panelTitle(DW, type) {
+        return PANEL_TITLES[type] || DW.registry.title(type);
     }
 
     // ── DOM ─────────────────────────────────────────────────────────────────
@@ -344,18 +403,19 @@
     function shellMarkup() {
         return `
             <button type="button" class="crm-day-panel__tab" aria-expanded="false" aria-controls="${DRAWER_ID}"
-                    aria-label="Панель «Мій день»" data-crm-day-panel-toggle>
-                <span class="crm-day-panel__tab-label">Мій день</span>
+                    aria-label="Панель «Мої віджети»" data-crm-day-panel-toggle>
+                <span class="crm-day-panel__tab-label">Мої віджети</span>
             </button>
             <div class="crm-day-panel__backdrop" data-crm-day-panel-close hidden></div>
             <section id="${DRAWER_ID}" class="crm-day-panel__drawer" role="dialog" aria-modal="false"
                      aria-labelledby="${TITLE_ID}" hidden tabindex="-1">
                 <header class="crm-day-panel__header">
                     <div class="crm-day-panel__heading">
-                        <h2 id="${TITLE_ID}" class="crm-day-panel__title">Мій день</h2>
-                        <p class="crm-day-panel__date"></p>
+                        <h2 id="${TITLE_ID}" class="crm-day-panel__title">Мої віджети</h2>
+                        <p class="crm-day-panel__date" aria-live="polite"></p>
                     </div>
-                    <button type="button" class="crm-day-panel__close" aria-label="Закрити «Мій день»" data-crm-day-panel-close>
+                    <button type="button" class="crm-day-panel__edit" data-crm-day-panel-edit hidden>Змінити</button>
+                    <button type="button" class="crm-day-panel__close" aria-label="Закрити «Мої віджети»" data-crm-day-panel-close>
                         <span aria-hidden="true">×</span>
                     </button>
                 </header>
@@ -384,7 +444,7 @@
     }
 
     function widgetSection(DW, type) {
-        const title = DW.registry.title(type);
+        const title = panelTitle(DW, type);
         return `
             <section class="crm-day-panel__widget" data-crm-day-widget="${escapeHtml(type)}" aria-label="${escapeHtml(title)}">
                 <h3 class="crm-day-panel__widget-title">${escapeHtml(title)}</h3>
@@ -439,14 +499,21 @@
         // `stale` means a newer request owns the container: leave it alone.
     }
 
+    function setHeader(subtitle, canEdit) {
+        const dateEl = root()?.querySelector('.crm-day-panel__date');
+        if (dateEl && dateEl.textContent !== subtitle) dateEl.textContent = subtitle;
+        const edit = editButton();
+        if (edit) edit.hidden = !canEdit;
+    }
+
     async function renderContent(options = {}) {
         const content = contentEl();
         if (!content) return;
         const token = ++state.renderToken;
-        const dateEl = root()?.querySelector('.crm-day-panel__date');
-        if (dateEl) dateEl.textContent = kyivDateLabel();
+        leaveEditor();
+        setHeader(kyivDateLabel(), false);
         if (!content.childElementCount) {
-            content.innerHTML = stateBlock('loading', 'Завантаження…', 'Отримую ваш день.');
+            content.innerHTML = stateBlock('loading', 'Завантаження…', 'Отримую ваші віджети.');
         }
         let DW;
         let config;
@@ -455,25 +522,208 @@
             config = await loadConfig({ force: options.forceConfig === true });
         } catch (err) {
             if (token !== state.renderToken) return;
-            content.innerHTML = stateBlock('error', 'Не вдалося відкрити «Мій день»',
+            content.innerHTML = stateBlock('error', 'Не вдалося відкрити «Мої віджети»',
                 err?.message || 'Повторіть спробу трохи пізніше.', `${ACTIONS_NAME}.reload()`);
             return;
         }
         if (token !== state.renderToken) return;
         applyCatalog(DW, config);
+        setHeader(kyivDateLabel(), !isRolePreview());
         const types = panelWidgetTypes(DW, config);
         if (!types.length) {
             content.innerHTML = `
                 <div class="dw">
                     <div class="dw-empty" role="status">
-                        <div><strong>На дашборді немає віджетів для цієї панелі.</strong>
-                        Додайте їх у налаштуваннях дашборду.</div>
+                        <div><strong>У панелі немає віджетів.</strong>
+                        Натисніть «Змінити» й увімкніть до чотирьох.</div>
                     </div>
                 </div>`;
             return;
         }
         content.innerHTML = types.map(type => widgetSection(DW, type)).join('');
         await Promise.allSettled(types.map(type => renderWidget(DW, type, token, { force: options.forceWidgets === true })));
+    }
+
+    // ── Editor («Змінити») ──────────────────────────────────────────────────
+
+    function editButton() {
+        return root()?.querySelector('[data-crm-day-panel-edit]') || null;
+    }
+
+    function setEditorMode(editing) {
+        const footer = root()?.querySelector('.crm-day-panel__footer');
+        if (footer) footer.hidden = editing;
+        // In the editor only the counter in the header is announced, not the redrawn list.
+        contentEl()?.setAttribute('aria-live', editing ? 'off' : 'polite');
+    }
+
+    function leaveEditor() {
+        if (!state.draft) return;
+        state.draft = null;
+        contentEl()?.replaceChildren();
+        setEditorMode(false);
+    }
+
+    function openEditor() {
+        const DW = global.DashboardWidgets;
+        if (state.draft || !state.config || !DW?.registry || isRolePreview()) return;
+        // Widget answers still on their way must not land in the editor.
+        state.renderToken += 1;
+        const types = panelWidgetTypes(DW, state.config);
+        const followsRole = !Array.isArray(state.config.panelWidgets);
+        state.draft = { types, followsRole, initial: JSON.stringify([followsRole, types]), saving: false, error: '' };
+        setEditorMode(true);
+        renderEditor(DW);
+        const content = contentEl();
+        if (content) content.scrollTop = 0;
+        content?.querySelector('[role="switch"]')?.focus();
+    }
+
+    function editorRow(DW, type, index) {
+        const { types, saving } = state.draft;
+        const shown = index >= 0;
+        const title = escapeHtml(panelTitle(DW, type));
+        const key = escapeHtml(type);
+        const off = condition => (saving || condition ? ' disabled' : '');
+        const order = shown ? `
+                <button type="button" class="crm-day-panel__move" data-crm-day-panel-move="up" data-type="${key}"
+                        aria-label="Підняти «${title}»"${off(index === 0)}><span aria-hidden="true">↑</span></button>
+                <button type="button" class="crm-day-panel__move" data-crm-day-panel-move="down" data-type="${key}"
+                        aria-label="Опустити «${title}»"${off(index === types.length - 1)}><span aria-hidden="true">↓</span></button>` : '';
+        return `
+            <li class="crm-day-panel__row">
+                <span class="crm-day-panel__row-title">${title}</span>${order}
+                <button type="button" class="crm-day-panel__switch" role="switch" aria-checked="${shown}" aria-label="${title}"
+                        data-crm-day-panel-switch data-type="${key}"${off(!shown && types.length >= MAX_WIDGETS)}><span aria-hidden="true"></span></button>
+            </li>`;
+    }
+
+    function renderEditor(DW = global.DashboardWidgets) {
+        const content = contentEl();
+        const draft = state.draft;
+        if (!content || !draft) return;
+        const rest = DW.registry.types().filter(type => !draft.types.includes(type) && DW.registry.isAvailable(type));
+        const full = draft.types.length >= MAX_WIDGETS;
+        setHeader(`Увімкнено ${draft.types.length} з ${MAX_WIDGETS}`, false);
+        content.innerHTML = `
+            <div class="crm-day-panel__editor" aria-busy="${draft.saving}">
+                <h3 class="crm-day-panel__group">У панелі</h3>
+                ${draft.types.length
+                    ? `<ul class="crm-day-panel__rows">${draft.types.map((type, index) => editorRow(DW, type, index)).join('')}</ul>`
+                    : '<p class="crm-day-panel__hint">Поки що нічого не увімкнено.</p>'}
+                <h3 class="crm-day-panel__group">Можна додати</h3>
+                ${full ? '<p class="crm-day-panel__hint">У панелі вже чотири віджети. Вимкніть один, щоб додати інший.</p>' : ''}
+                <ul class="crm-day-panel__rows">${rest.map(type => editorRow(DW, type, -1)).join('')}</ul>
+            </div>
+            <div class="crm-day-panel__editor-actions">
+                ${draft.error ? `<p class="crm-day-panel__error" role="alert">${escapeHtml(draft.error)}</p>` : ''}
+                <button type="button" class="crm-day-panel__primary" data-crm-day-panel-done${draft.saving ? ' disabled' : ''}>${draft.saving ? 'Зберігаю…' : 'Готово'}</button>
+                <button type="button" class="crm-day-panel__secondary" data-crm-day-panel-restore${draft.saving || draft.followsRole ? ' disabled' : ''}>Повернути набір моєї ролі</button>
+            </div>`;
+    }
+
+    // The list is redrawn after every change: keep the keyboard on the same control of the same widget.
+    function focusEditorControl(type, selector) {
+        const controls = Array.from(contentEl()?.querySelectorAll('[data-type]') || []).filter(element => element.dataset.type === type);
+        const target = controls.find(element => element.matches(selector) && !element.disabled)
+            || controls.find(element => !element.disabled);
+        target?.focus();
+    }
+
+    function changeDraft(change) {
+        const draft = state.draft;
+        if (!draft || draft.saving) return false;
+        draft.types = change(draft.types);
+        draft.followsRole = false;
+        draft.error = '';
+        renderEditor();
+        return true;
+    }
+
+    function toggleDraftWidget(type) {
+        const changed = changeDraft(types => (types.includes(type)
+            ? types.filter(item => item !== type)
+            : [...types, type].slice(0, MAX_WIDGETS)));
+        if (changed) focusEditorControl(type, '[data-crm-day-panel-switch]');
+    }
+
+    function moveDraftWidget(type, direction) {
+        const changed = changeDraft(types => {
+            const next = [...types];
+            const from = next.indexOf(type);
+            const to = from + (direction === 'up' ? -1 : 1);
+            if (from < 0 || to < 0 || to >= next.length) return next;
+            [next[from], next[to]] = [next[to], next[from]];
+            return next;
+        });
+        if (changed) focusEditorControl(type, `[data-crm-day-panel-move="${direction}"]`);
+    }
+
+    function restoreRoleSet() {
+        const DW = global.DashboardWidgets;
+        if (!state.draft || state.draft.saving || !DW?.registry) return;
+        Object.assign(state.draft, { types: rolePanelTypes(DW, state.config), followsRole: true, error: '' });
+        renderEditor(DW);
+        contentEl()?.querySelector('[data-crm-day-panel-done]')?.focus();
+    }
+
+    function isDraftChanged() {
+        const draft = state.draft;
+        return Boolean(draft) && draft.initial !== JSON.stringify([draft.followsRole, draft.types]);
+    }
+
+    async function finishEditing() {
+        const draft = state.draft;
+        if (!draft || draft.saving) return;
+        if (isDraftChanged()) {
+            Object.assign(draft, { saving: true, error: '' });
+            renderEditor();
+            drawer()?.focus();
+            try {
+                await savePanelWidgets(draft.followsRole ? null : draft.types);
+            } catch (err) {
+                console.warn('[crm-day-panel] save failed', err);
+                Object.assign(draft, { saving: false, error: SAVE_ERROR });
+                if (state.draft !== draft) {
+                    notifySaveError();
+                    return;
+                }
+                renderEditor();
+                contentEl()?.querySelector('[data-crm-day-panel-done]')?.focus();
+                return;
+            }
+            if (state.draft !== draft) return;
+        }
+        await showWidgets();
+    }
+
+    // Back from the editor to the widgets, with the keyboard on «Змінити».
+    function showWidgets() {
+        const rendered = renderContent();
+        drawer()?.focus();
+        return Promise.resolve(rendered).then(() => {
+            if (state.open && !state.draft && doc.activeElement === drawer()) editButton()?.focus();
+        });
+    }
+
+    // Closing the panel keeps what was switched, the same as «Готово»; only Esc drops the changes.
+    function saveDraftOnClose() {
+        const draft = state.draft;
+        if (draft && !draft.saving && isDraftChanged()) {
+            savePanelWidgets(draft.followsRole ? null : draft.types).then(() => {
+                // Opened again before the answer came: show the saved set.
+                if (state.open && !state.draft) return renderContent();
+                return undefined;
+            }).catch(err => {
+                console.warn('[crm-day-panel] save failed', err);
+                notifySaveError();
+            });
+        }
+        leaveEditor();
+    }
+
+    function notifySaveError() {
+        if (typeof global.showNotification === 'function') global.showNotification(SAVE_ERROR, 'error');
     }
 
     // ── Open / close ────────────────────────────────────────────────────────
@@ -495,20 +745,23 @@
         const backdrop = host.querySelector('.crm-day-panel__backdrop');
         if (backdrop) backdrop.hidden = !open;
         if (open) {
-            state.returnFocus = options.returnFocus || doc.activeElement || tab;
+            state.returnFocus = options.returnFocus || doc.activeElement;
             doc.addEventListener('keydown', onKeydown, true);
             doc.addEventListener('pointerdown', onOutsidePointer, true);
             panel.focus();
             renderContent().catch(err => console.warn('[crm-day-panel] render failed', err));
         } else {
             state.renderToken += 1;
+            saveDraftOnClose();
             doc.removeEventListener('keydown', onKeydown, true);
             doc.removeEventListener('pointerdown', onOutsidePointer, true);
             const target = state.returnFocus;
             state.returnFocus = null;
-            if (options.restoreFocus !== false) {
-                const focusTarget = target && doc.contains(target) && !target.closest?.('[hidden]') ? target : tab;
-                if (!state.suppressed) focusTarget?.focus?.();
+            if (options.restoreFocus !== false && !state.suppressed) {
+                const usable = target && target !== doc.body && doc.contains(target) && !target.closest?.('[hidden]');
+                if (usable) target.focus?.();
+                // A phone hides the tab and may have closed the menu the panel was opened from.
+                if (!usable || doc.activeElement !== target) tab.focus();
             }
         }
     }
@@ -522,7 +775,8 @@
         if (event.key === 'Escape') {
             event.preventDefault();
             event.stopPropagation();
-            setOpen(false);
+            if (state.draft && !state.draft.saving) showWidgets();
+            else setOpen(false);
             return;
         }
         if (event.key !== 'Tab') return;
@@ -668,7 +922,7 @@
     function onTasksUpdated(event) {
         if (event?.detail?.source === 'crm_day_panel') return;
         invalidateTaskWidgets();
-        if (state.open) renderContent().catch(() => {});
+        if (state.open && !state.draft) renderContent().catch(() => {});
     }
 
     function onContextChanged() {
@@ -684,9 +938,20 @@
     function onClick(event) {
         const target = event.target;
         if (!target?.closest) return;
+        const control = target.closest('[data-type]');
         if (target.closest('[data-crm-day-panel-toggle]')) {
             event.preventDefault();
             toggle();
+        } else if (target.closest('[data-crm-day-panel-edit]')) {
+            openEditor();
+        } else if (control?.matches('[data-crm-day-panel-switch]')) {
+            toggleDraftWidget(control.dataset.type);
+        } else if (control?.matches('[data-crm-day-panel-move]')) {
+            moveDraftWidget(control.dataset.type, control.dataset.crmDayPanelMove);
+        } else if (target.closest('[data-crm-day-panel-done]')) {
+            finishEditing().catch(err => console.warn('[crm-day-panel] render failed', err));
+        } else if (target.closest('[data-crm-day-panel-restore]')) {
+            restoreRoleSet();
         } else if (target.closest('[data-crm-day-panel-close]')) {
             event.preventDefault();
             setOpen(false);
@@ -694,8 +959,19 @@
     }
 
     function init() {
-        if (state.mounted || !doc?.body) return false;
-        if (isDashboardPage() || isExcludedPage()) return false;
+        return isExcludedPage() ? false : mount();
+    }
+
+    // The menu opens the panel on every page but the dashboard. Pages without the edge tab
+    // (EXCLUDED_PATHS) get the drawer alone.
+    function open(options = {}) {
+        if (!state.mounted) mount({ tab: false });
+        setOpen(true, { returnFocus: options?.returnFocus || null });
+        return state.open;
+    }
+
+    function mount({ tab = true } = {}) {
+        if (state.mounted || !doc?.body || isDashboardPage()) return false;
         if (doc.body.classList.contains('auth-screen')) return false;
         if (root()) return false;
         STYLES.forEach(ensureStylesheet);
@@ -703,6 +979,7 @@
         host.id = ROOT_ID;
         host.className = 'crm-day-panel';
         host.innerHTML = shellMarkup();
+        host.classList.toggle('is-tabless', !tab);
         host.addEventListener('click', onClick);
         doc.body.appendChild(host);
         state.mounted = true;
@@ -715,6 +992,7 @@
     }
 
     function destroy() {
+        leaveEditor();
         if (state.open) setOpen(false, { restoreFocus: false });
         state.bookingObserver?.disconnect?.();
         state.bookingObserver = null;
@@ -732,7 +1010,7 @@
     global.CrmDayPanel = Object.freeze({
         init,
         destroy,
-        open: () => setOpen(true, { returnFocus: tabButton() }),
+        open,
         close: () => setOpen(false),
         toggle,
         isOpen: () => state.open,

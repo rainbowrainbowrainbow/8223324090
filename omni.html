@@ -2197,6 +2197,7 @@
                                 <button type="button" class="omni-view-filter active" data-omni-view-filter="all">Усі</button>
                                 <button type="button" class="omni-view-filter" data-omni-view-filter="open">Відкриті</button>
                                 <button type="button" class="omni-view-filter" data-omni-view-filter="mine">Мої</button>
+                                <button type="button" class="omni-view-filter" data-omni-view-filter="reply" title="Чекають відповіді: клієнт написав останнім">Чекають<span class="sr-only"> відповіді</span> <b id="omniNeedsReplyCount">–</b></button>
                             </div>
                         </div>
                         <div class="omni-search-field">
@@ -2591,6 +2592,7 @@
             conversationsRequestSeq++;
             accountsRequestSeq++;
             statsRequestSeq++;
+            $('omniNeedsReplyCount').textContent = '–';
             conversationsLoading = false;
             conversations = [];
             conversationTotal = 0;
@@ -2975,6 +2977,7 @@
                 : (activeViewFilter === 'open' ? 'open' : '');
             if (requestedStatus) params.set('status', requestedStatus);
             if (activeViewFilter === 'mine') params.set('mine', 'true');
+            if (activeViewFilter === 'reply') params.set('needsReply', 'true');
             if (searchQuery) params.set('search', searchQuery);
             $('omniBusinessLabel').textContent = 'Бізнес: ' + ({ event_genix: 'Парк', dar: 'Дар', maysternya_doli: 'Майстерня долі', crm: 'CRM продажі' }[context] || context);
             if (!conversations.length) renderConversations();
@@ -3102,6 +3105,10 @@
             if (res.success && res.data) {
                 const d = res.data;
                 const byStatus = d.byStatus || {};
+                const needsReply = Number(d.needsReply) || 0;
+                $('omniNeedsReplyCount').textContent = String(needsReply);
+                // The menu shows the same number at once, without its own request.
+                window.dispatchEvent(new CustomEvent('omni:needs-reply', { detail: { count: needsReply } }));
                 statsEl.innerHTML =
                     '<span class="omni-stat">Усі <b>' + (d.total || 0) + '</b></span>' +
                     '<span class="omni-stat">Відкриті <b>' + (byStatus.open || 0) + '</b></span>' +
@@ -3929,6 +3936,7 @@
             if (options.includeChannel !== false && activeChannel !== 'all') filters.push({ label: 'Канал', value: CHANNEL_NAMES[activeChannel] || activeChannel });
             if (activeViewFilter === 'open' && activeStatus === 'open') filters.push({ label: 'Вид', value: 'Відкриті' });
             if (activeViewFilter === 'mine') filters.push({ label: 'Власник', value: 'Мої розмови' });
+            if (activeViewFilter === 'reply') filters.push({ label: 'Вид', value: 'Чекають відповіді' });
             if (activeStatus !== 'all' && !(activeViewFilter === 'open' && activeStatus === 'open')) {
                 const statusLabels = { open: 'Відкриті', pending: 'Очікують', closed: 'Закриті', spam: 'Спам' };
                 filters.push({ label: 'Статус', value: statusLabels[activeStatus] || activeStatus });
@@ -6363,7 +6371,7 @@
         document.querySelectorAll('[data-omni-view-filter]').forEach(btn => {
             btn.addEventListener('click', () => {
                 activeViewFilter = btn.dataset.omniViewFilter || 'all';
-                if (activeViewFilter === 'all') activeStatus = 'all';
+                if (['all', 'reply'].includes(activeViewFilter)) activeStatus = 'all';
                 if (activeViewFilter === 'open') activeStatus = 'open';
                 conversationQueryApplied = true;
                 renderOmniFilterControls();
@@ -6548,7 +6556,7 @@
                 statusSelect.value = activeStatus;
             }
             const queryView = (params.get('view') || '').trim().toLowerCase();
-            if (['all', 'open', 'mine'].includes(queryView)) activeViewFilter = queryView;
+            if (['all', 'open', 'mine', 'reply'].includes(queryView)) activeViewFilter = queryView;
             if (activeViewFilter === 'open') activeStatus = 'open';
             const querySearch = (params.get('search') || '').trim();
             if (!querySearch) return;

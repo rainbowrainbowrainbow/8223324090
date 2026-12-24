@@ -107,7 +107,7 @@ focused route tests in the same pack.
 | `/api/secret-santa` | `routes/secret-santa.js` | Authenticated exchange management, participation, and individual reveal. |
 | `/api/sound-settings` | `routes/soundSettings.js` | sound-settings |
 | `/api/sound-library` | `routes/sound-library.js` | sound-library |
-| `/api/sidebar-favorites` | `routes/sidebar-favorites.js` | the signed-in person's own menu favorites per business: `GET /`, `PUT /` (`source: import` merges a browser list, `manual` replaces it) |
+| `/api/sidebar-favorites` | `routes/sidebar-favorites.js` | the signed-in person's own menu favorites per business: `GET /`, `PUT /` (`source: import` merges a browser list, `manual` replaces it); `GET /` also returns `tiles`, the menu counters this account switched on, and `PUT /tiles` replaces them |
 | `/api/staff` | `routes/staff.js` | staff |
 | `/api/staff-substitutions` | `routes/staff-substitutions.js` | Shared substitution preview, history and audited commands. `POST /:id/corrections` posts a linked amount delta for a completed Park agreement under existing schedule and payroll capabilities. |
 | `/api/stats` | `routes/stats.js` | stats |

@@ -4413,6 +4413,7 @@ async function renderTimeline() {
 
         lineEl.innerHTML = `
             <div class="line-header line-header--title-only" style="border-left-color: ${escapeHtml(line.color)}" data-line-id="${escapeHtml(line.id)}" title="${escapeHtml(headerTitle)}">
+                ${isParkAnimatorTimelineView() ? `<span class="timeline-board-line-initial${lineBookings.length ? '' : ' timeline-board-line-initial--idle'}" aria-hidden="true">${escapeHtml([...String(line.name || '').trim()][0]?.toUpperCase() || '')}</span>` : ''}
                 <span class="line-name"${timelineLineNameHasLongWord(line.name) ? ' data-long-word="true"' : ''}>${escapeHtml(line.name)}</span>
                 <span class="timeline-board-line-count">${escapeHtml(formatTimelineBookingCount(lineBookings.length))}</span>
                 ${lineUnavailable ? `<span class="line-unavailable-warning" role="status">${escapeHtml(unavailableStatusText)}</span>` : ''}
@@ -4907,6 +4908,23 @@ async function openTimelineCreateBookingFromToolbar({ leadContext = null } = {})
 
 window.openTimelineCreateBookingFromToolbar = openTimelineCreateBookingFromToolbar;
 
+// Bookings up to this long are drawn as a small tile: the icon and the number.
+const TIMELINE_TILE_MAX_MINUTES = 20;
+
+// showTooltip keeps the markup of the same booking, so the line is updated in place.
+function showTimelineTooltipAnimator(name) {
+    const tooltip = document.getElementById('bookingTooltip');
+    if (!tooltip) return;
+    let row = tooltip.querySelector('.timeline-tooltip-animator');
+    if (!name) { row?.remove(); return; }
+    if (!row) {
+        row = document.createElement('div');
+        row.className = 'timeline-tooltip-animator';
+        tooltip.appendChild(row);
+    }
+    row.textContent = `Аніматор: ${name}`;
+}
+
 function createBookingBlock(booking, startHour, anchor, line = null) {
     const block = document.createElement('div');
     const graduationSegments = normalizeGraduationSegments(booking);
@@ -5140,11 +5158,28 @@ function createBookingBlock(booking, startHour, anchor, line = null) {
     // booking record or details renderer. Desktop/room content stays available.
     const phoneSummary = document.createElement('div');
     phoneSummary.className = 'timeline-phone-booking-summary';
-    const phoneTime = `${renderBooking.time}–${minutesToTime(timeToMinutes(renderBooking.time) + effectiveDuration)}`;
+    const phoneEndTime = minutesToTime(timeToMinutes(renderBooking.time) + effectiveDuration);
     const phoneStatus = { confirmed: 'Підтверджено', preliminary: 'Попереднє', cancelled: 'Скасовано' }[renderBooking.status] || renderBooking.status || '';
     // A short card has no room for the name: CSS swaps it for the category code and the product number.
-    phoneSummary.innerHTML = `<span class="timeline-phone-booking-code" aria-hidden="true" data-max-token-length="${compactLabelMetrics.maxTokenLength}">${compactLabelMetrics.tokens.map(part => `<span>${escapeHtml(part)}</span>`).join('')}</span><span class="timeline-phone-booking-title">${escapeHtml(normalizedBookingTitleText)}</span><span class="timeline-phone-booking-meta"><span>${escapeHtml(phoneTime)}</span>${bookingRoomName ? `<span class="timeline-board-booking-room">${escapeHtml(bookingRoomName)}</span>` : ''}<span class="timeline-phone-booking-status">${escapeHtml(phoneStatus)}</span></span>`;
+    const [firstToken, ...otherTokens] = compactLabelMetrics.tokens;
+    // The icon already names the category, so the board leaves «528» of «П 528»; «АН 60» keeps its letters.
+    const codePrefixRepeatsIcon = otherTokens.length > 0 && !/\d/.test(firstToken)
+        && (renderBooking.category === 'pinata' || otherTokens.some(part => /\D/.test(part)));
+    const categoryChip = isStandardActivityBlock ? (window.CategoryLook?.chip(renderBooking.category) || '') : '';
+    phoneSummary.innerHTML = `${categoryChip}<span class="timeline-phone-booking-code" aria-hidden="true" data-max-token-length="${compactLabelMetrics.maxTokenLength}">${compactLabelMetrics.tokens.map((part, index) => `<span${index === 0 && codePrefixRepeatsIcon ? ' class="timeline-booking-code-prefix"' : ''}>${escapeHtml(part)}</span>`).join('')}</span><span class="timeline-phone-booking-title">${escapeHtml(normalizedBookingTitleText)}</span><span class="timeline-phone-booking-meta"><span class="timeline-booking-time">${escapeHtml(renderBooking.time)}<span class="timeline-booking-end">–${escapeHtml(phoneEndTime)}</span></span>${bookingRoomName ? `<span class="timeline-board-booking-room">${escapeHtml(bookingRoomName)}</span>` : ''}<span class="timeline-phone-booking-status">${escapeHtml(phoneStatus)}</span></span>`;
     block.appendChild(phoneSummary);
+    if (isStandardActivityBlock && window.CategoryLook) {
+        window.CategoryLook.apply(block, renderBooking.category);
+        if (effectiveDuration <= TIMELINE_TILE_MAX_MINUTES) {
+            // A tile is too short for the name; the board shows it in the free space beside.
+            block.classList.add('booking-block--tile');
+            const caption = document.createElement('span');
+            caption.className = 'timeline-booking-caption';
+            caption.setAttribute('aria-hidden', 'true');
+            caption.innerHTML = `<b>${escapeHtml(activityPresentation.fullName || normalizedBookingTitleText)}</b><span>${escapeHtml(renderBooking.time)} · ${escapeHtml(String(effectiveDuration))} хв</span>`;
+            block.appendChild(caption);
+        }
+    }
 
     // v5.19: Linked bookings click → navigate to parent booking details
     // v30.3: Store booking ID on block for bulk operations
@@ -5208,6 +5243,7 @@ function createBookingBlock(booking, startHour, anchor, line = null) {
             return;
         }
         showTooltip(e, { ...renderBooking, label: activityPresentation.compactLabel || renderBooking.label, programName: activityPresentation.fullName || renderBooking.programName });
+        showTimelineTooltipAnimator(isParkAnimatorTimelineView() ? line?.name : '');
     });
     block.addEventListener('mousemove', (e) => {
         if (_bookingDragState || _resizeState || _graduationSegmentDragState || _graduationSegmentResizeState || _banquetLinkDraft) return;
@@ -5780,12 +5816,14 @@ function createAfishaBlock(event, startHour, anchor) {
             ? (slot.conflict_kind === 'no_available_slot' ? 'Немає вільного часу' : 'Конфлікт часу')
             : (slot.mode === 'auto' && slot.base_time && slot.base_time !== event.time ? `з ${slot.base_time}` : source);
         const status = slot.conflict ? note : `${event.time} · ${note}`;
+        window.CategoryLook?.apply(block, 'greeting');
         block.classList.add('afisha-birthday--micro', `afisha-birthday--${slot.mode}`);
         if (slot.conflict) block.classList.add('afisha-birthday--conflict');
         block.dataset.birthdaySlot = slot.key;
+        const boardNote = note.startsWith('з ') ? `було ${slot.base_time}` : (note === source ? 'вітання' : note);
         block.setAttribute('aria-label', `Вітання іменинників ${event.title || ''}, ${event.time}–${minutesToTime(timeToMinutes(event.time) + 15)}, 15 хв, ${status}${slot.reason ? `, ${slot.reason}` : ''}`);
         block.setAttribute('title', `Вітання іменинників · ${event.time}–${minutesToTime(timeToMinutes(event.time) + 15)} · ${source}${slot.reason ? ` · ${slot.reason}` : ''}`);
-        block.innerHTML = `<span class="afisha-birthday-badge">ІМ</span><span class="afisha-birthday-label"><span class="afisha-birthday-time">${escapeHtml(event.time)}</span><span class="afisha-birthday-note"><span class="afisha-birthday-dot"> · </span>${escapeHtml(note)}</span></span>`;
+        block.innerHTML = `<span class="afisha-birthday-badge">ІМ</span>${window.CategoryLook ? `<span class="afisha-birthday-icon" aria-hidden="true">${window.CategoryLook.icon('greeting')}</span>` : ''}<span class="afisha-birthday-label"><span class="afisha-birthday-time">${escapeHtml(event.time)}</span><span class="afisha-birthday-note" data-board-note="${escapeHtml(boardNote)}"><span class="afisha-birthday-dot"> · </span>${escapeHtml(note)}</span></span>`;
     } else {
         block.innerHTML = `
             <div class="title">${escapeHtml(event.title)}</div>

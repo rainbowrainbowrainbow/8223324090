@@ -45,9 +45,11 @@ const SEARCH_TYPE_COLORS = {
 
 const SEARCH_GROUP_TITLES = {
     today: 'Сьогодні',
-    sales: 'Продажі',
+    sales: 'Клієнти й продажі',
+    money: 'Гроші',
+    product: 'Продукти й склад',
+    creative: 'Творчість',
     team: 'Команда',
-    product: 'Продукт',
     system: 'Система'
 };
 
@@ -97,37 +99,62 @@ const SEARCH_NAV_ALIASES = {
     '/profile': ['профіль', 'profile', 'акаунт', 'мій профіль']
 };
 
+// A page has one name, the one in the menu. Names it used to have still find it.
+const SEARCH_FORMER_NAMES = {
+    '/dashboard': ['сьогодні'],
+    '/hr': ['сьогодні'],
+    '/hr#team': ['команда'],
+    '/tasks': ['задачі'],
+    '/chat': ['чат команди', 'командний чат'],
+    '/sales-funnel': ['ліди та продажі', 'воронка'],
+    '/customers': ['база клієнтів'],
+    '/certificates': ['реєстр сертифікатів'],
+    '/reports': ['звіти'],
+    '/programs#kitchen-menu': ['меню'],
+    '/center?tab=tickets': ['каталог квитків'],
+    '/designs': ['гайдбук і стайлгайд'],
+    '/sound#projects': ['звукові проєкти'],
+    '/sound#library': ['бібліотека звуків'],
+    '/afisha': ['афіша місяця', 'афіша подій'],
+    '/graduation': ['конструктор випускного'],
+    '/guardian-ops': ['пульт оператора'],
+    '/demo': ['демо й пакети', 'demo packages'],
+    '/game': ['3 в ряд']
+};
+
 const SEARCH_FALLBACK_NAV_ITEMS = [
     { href: '/dashboard', icon: '⌂', label: 'Дашборд', access: 'all', group: 'today' },
     { href: '/', icon: '◴', label: 'Таймлайн', access: 'timeline', group: 'today' },
     { href: '/maysternya-doli', icon: '◇', label: 'Таймлайн МД', access: 'maysternya_doli', group: 'today' },
-    { href: '/tasks', icon: '✓', label: 'Задачі', access: 'tasks', group: 'today' },
+    { href: '/tasks', icon: '✓', label: 'Центр задач', access: 'tasks', group: 'today' },
     { href: '/chat', icon: '⌁', label: 'Чат', access: 'chat', group: 'today' },
     { href: '/customers', icon: '◌', label: 'Клієнти', access: 'customers', group: 'sales' },
     { href: '/sales-funnel', icon: '◇', label: 'Ліди', access: 'leads', group: 'sales' },
     { href: '/omni', icon: '✉', label: 'Комунікації', access: 'omni', group: 'sales' },
     { href: '/omni?telView=all', icon: '☎', label: 'Телефонія', access: 'omni', group: 'sales' },
-    { href: '/reports', icon: '▤', label: 'Звіти', access: 'reports', group: 'sales' },
-    { href: '/finance', icon: '₴', label: 'Фінанси', access: 'finance', group: 'sales' },
-    { href: '/staff', icon: '◷', label: 'Графік', access: 'schedule_daily', group: 'team' },
-    { href: '/hr', icon: '☷', label: 'Кадри', access: 'hr_page', group: 'team' },
+    { href: '/reports', icon: '▤', label: 'Фінзвіти команди', access: 'reports', group: 'money' },
+    { href: '/finance', icon: '₴', label: 'Фінанси та аналітика', access: 'finance', group: 'money' },
+    { href: '/staff', icon: '◷', label: 'Графік', access: 'schedule_daily', group: 'today' },
+    { href: '/hr', icon: '☷', label: 'Пульс компанії', access: 'hr_page', group: 'team' },
     { href: '/programs', icon: '🧩', label: 'Продукти', access: 'programs', group: 'product' },
     { href: '/programs#animation', icon: '🎪', label: 'Анімації', access: 'programs', group: 'product' },
     { href: '/programs#kitchen-cakes', icon: '🎂', label: 'Торти', access: 'programs', group: 'product' },
-    { href: '/programs#kitchen-menu', icon: '🍽️', label: 'Меню', access: 'programs', group: 'product' },
+    { href: '/programs#kitchen-menu', icon: '🍽️', label: 'Меню страв', access: 'programs', group: 'product' },
     { href: '/programs#catalogs', icon: '📚', label: 'Каталоги продуктів', access: 'programs', group: 'product' },
-    { href: '/afisha', icon: '🎭', label: 'Афіша', access: 'afisha', group: 'product' },
-    { href: '/certificates', icon: '🎫', label: 'Сертифікати', access: 'certificates', group: 'product' },
-    { href: '/certificates/new', icon: '🎫', label: 'Видати сертифікат або абонемент', access: 'certificates', group: 'product' },
-    { href: '/warehouse', icon: '▣', label: 'Склад', access: 'warehouse', group: 'system' },
+    { href: '/afisha', icon: '🎭', label: 'Афіша', access: 'afisha', group: 'creative' },
+    { href: '/certificates', icon: '🎫', label: 'Сертифікати', access: 'certificates', group: 'sales' },
+    { href: '/certificates/new', icon: '🎫', label: 'Видати сертифікат або абонемент', access: 'certificates', group: 'sales' },
+    { href: '/warehouse', icon: '▣', label: 'Склад', access: 'warehouse', group: 'product' },
     { href: '/profile', icon: '●', label: 'Профіль', access: 'all', group: 'system' }
 ];
 
 const SEARCH_GROUP_SHORTCUTS = [
     { href: '/dashboard', icon: '⌂', label: 'Сьогодні', group: 'today', aliases: ['сьогодні', 'today', 'поточний день'] },
-    { href: '/sales-funnel', icon: '◇', label: 'Продажі', group: 'sales', aliases: ['продажі', 'sales', 'ліди', 'клієнти'] },
-    { href: '/staff', icon: '◷', label: 'Команда', group: 'team', aliases: ['команда', 'team', 'графік', 'кадри'] },
-    { href: '/programs', icon: '🧩', label: 'Продукт', group: 'product', aliases: ['продукт', 'продукти', 'products', 'торти', 'меню', 'анімації'] },
+    { href: '/sales-funnel', icon: '◇', label: 'Клієнти й продажі', group: 'sales', aliases: ['продажі', 'sales', 'ліди', 'клієнти'] },
+    { href: '/finance', icon: '₴', label: 'Гроші', group: 'money', aliases: ['гроші', 'money', 'фінанси', 'каса'] },
+    { href: '/hr', icon: '☷', label: 'Команда', group: 'team', aliases: ['команда', 'team', 'hr', 'кадри'] },
+    { href: '/programs', icon: '🧩', label: 'Продукти й склад', group: 'product', aliases: ['продукт', 'продукти', 'products', 'меню', 'анімації', 'склад'] },
+    { href: '/afisha', icon: '🎭', label: 'Творчість', group: 'creative', aliases: ['творчість', 'creative', 'афіша', 'дизайн', 'звук'] },
     { href: '/center', icon: '☷', label: 'Система', group: 'system', aliases: ['система', 'system', 'центр', 'налаштування'] }
 ];
 
@@ -176,12 +203,15 @@ function getSearchPageId() {
     return raw;
 }
 
+// The menu is a top-level const, so it is not a property of window.
+function getSearchSidebar() {
+    return typeof Sidebar !== 'undefined' ? Sidebar : null;
+}
+
 function canAccessSearchNavItem(item) {
     const role = getSearchRole();
-    const sidebar = typeof Sidebar !== 'undefined' ? Sidebar : window.Sidebar;
-    if (item.href === '/game' && sidebar?.allowsBusinessNavigation?.(item) === false) return false;
+    if (item.href === '/game' && getSearchSidebar()?.allowsBusinessNavigation?.(item) === false) return false;
     if (role === 'creator') return true;
-    if (window.Sidebar?.hasAccess && item.access) return window.Sidebar.hasAccess(item, role);
     const href = normalizeSearchHref(item.href);
     if (href.startsWith('#')) return true;
     const base = (href.split('#')[0] || '/').split('?')[0] || '/';
@@ -190,7 +220,7 @@ function canAccessSearchNavItem(item) {
 }
 
 function getSidebarGroupLabel(groupKey) {
-    const item = (window.Sidebar?.NAV_ITEMS || []).find(entry => entry.type === 'group' && entry.key === groupKey);
+    const item = (getSearchSidebar()?.NAV_ITEMS || []).find(entry => entry.type === 'group' && entry.key === groupKey);
     return item?.label || SEARCH_GROUP_TITLES[groupKey] || 'CRM';
 }
 
@@ -207,6 +237,7 @@ function navigationDescriptorFromItem(item, source = 'sidebar') {
     const aliases = [
         ...(SEARCH_NAV_ALIASES[href] || []),
         ...(SEARCH_NAV_ALIASES[href.split('#')[0]] || []),
+        ...(SEARCH_FORMER_NAMES[href] || []),
         ...(item.aliases || [])
     ];
     const isSection = href.includes('#') || href.startsWith('#') || Boolean(item.action);
@@ -241,31 +272,27 @@ function getFeatureRegistryNavigationItems() {
     }));
 }
 
+// The menu goes first, so its label names the page; other sources only add search words.
 function getNavigationIndex() {
     const map = new Map();
-    const add = (item, source) => {
+    const sidebar = getSearchSidebar();
+    const add = (item, source, canOpen = canAccessSearchNavItem) => {
         if (!item || item.type === 'group' || !item.href) return;
-        if (!canAccessSearchNavItem(item)) return;
+        if (!canOpen(item)) return;
         const descriptor = navigationDescriptorFromItem(item, source);
         if (!descriptor) return;
         const key = `${descriptor.href}|${descriptor.action || ''}`;
         if (map.has(key)) {
             const existing = map.get(key);
             existing.keywords = Array.from(new Set([...(existing.keywords || []), ...(descriptor.keywords || [])]));
-            if (source === 'feature-registry') {
-                existing.title = descriptor.title || existing.title;
-                existing.subtitle = descriptor.subtitle || existing.subtitle;
-                existing.badge = existing.badge || descriptor.badge;
-                existing.source = `${existing.source}+${source}`;
-            }
             return;
         }
         map.set(key, descriptor);
     };
 
+    (sidebar?.NAV_ITEMS || []).forEach(item => add(item, 'sidebar', sidebar.canOpenItem));
     getFeatureRegistryNavigationItems().forEach(item => add(item, 'feature-registry'));
-    (window.Sidebar?.NAV_ITEMS || []).forEach(item => add(item, 'sidebar'));
-    (window.Sidebar?.INTERNAL_SHORTCUT_ITEMS || []).forEach(item => add(item, 'internal-shortcut'));
+    (sidebar?.INTERNAL_SHORTCUT_ITEMS || []).forEach(item => add(item, 'internal-shortcut', sidebar.canOpenItem));
     SEARCH_FALLBACK_NAV_ITEMS.forEach(item => add(item, 'fallback'));
     SEARCH_GROUP_SHORTCUTS.forEach(item => add(item, 'group'));
 

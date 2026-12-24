@@ -106,8 +106,8 @@ body[data-page-group="system"] #mainContent { display: flex; min-height: 0; over
 .omni-search::-webkit-search-cancel-button { display: none; }
 #omniClearSearch { position: absolute; top: 0; right: 0; width: 38px; height: 38px; border: 0; background: transparent; color: var(--text-secondary); font-size: 22px; cursor: pointer; }
 .omni-view-filter-row { order: 2; }
-.omni-view-filters { display: flex; gap: 8px; }
-.omni-view-filter { min-height: 34px; padding: 6px 11px; border: 1px solid var(--border-color); border-radius: 8px; background: transparent; color: var(--text-secondary); font-size: 13px; font-weight: 600; cursor: pointer; }
+.omni-view-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.omni-view-filter { min-height: 34px; padding: 6px 8px; border: 1px solid var(--border-color); border-radius: 8px; background: transparent; color: var(--text-secondary); font-size: 13px; font-weight: 600; cursor: pointer; }
 .omni-view-filter.active { color: var(--text-primary); background: rgba(16,185,129,.12); border-color: rgba(16,185,129,.35); }
 .omni-filter-controls { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: 8px; order: 3; }
 .omni-filter-field { display: grid; min-width: 0; }

@@ -25,7 +25,7 @@
             href: '/certificates/new',
             icon: '🎫',
             access: 'certificates',
-            group: 'product',
+            group: 'sales',
             breadcrumb: 'Сертифікати -> Видати сертифікат або абонемент',
             summary: 'Окрема сторінка для видачі одного сертифіката або абонемента.',
             primaryAction: 'Відкрити видачу',
@@ -52,7 +52,7 @@
             href: '/certificates/batch',
             icon: '📦',
             access: 'certificates',
-            group: 'product',
+            group: 'sales',
             breadcrumb: 'Сертифікати -> Пакет сертифікатів на одноразовий вхід',
             summary: 'Пакетна видача кількох одноразових сертифікатів за один сценарій.',
             primaryAction: 'Відкрити пакет',
@@ -66,11 +66,11 @@
         },
         {
             id: 'certificates.registry',
-            title: 'Реєстр сертифікатів',
+            title: 'Сертифікати',
             href: '/certificates',
             icon: '🎫',
             access: 'certificates',
-            group: 'product',
+            group: 'sales',
             breadcrumb: 'Сертифікати',
             summary: 'Список, пошук, статуси і деталі вже виданих сертифікатів.',
             primaryAction: 'Відкрити реєстр',
@@ -78,12 +78,12 @@
         },
         {
             id: 'afisha.events',
-            title: 'Афіша подій',
+            title: 'Афіша',
             href: '/afisha',
             icon: '🎭',
             access: 'afisha',
-            group: 'product',
-            breadcrumb: 'Продукт -> Афіша',
+            group: 'creative',
+            breadcrumb: 'Творчість -> Афіша',
             summary: 'Окрема сторінка для подій афіші, імпорту, шаблонів і задач.',
             primaryAction: 'Відкрити афішу',
             aliases: [
@@ -91,6 +91,7 @@
                 'створити афішу',
                 'додати афішу',
                 'події афіші',
+                'афіша подій',
                 'подія афіші',
                 'додати подію',
                 'розклад подій',
@@ -105,7 +106,7 @@
             icon: '🧩',
             access: 'programs',
             group: 'product',
-            breadcrumb: 'Продукт -> Продукти',
+            breadcrumb: 'Продукти й склад -> Продукти',
             summary: 'Операційний продуктовий блок парку: програми, анімації, кухня, торти, меню та каталоги.',
             primaryAction: 'Відкрити продукти',
             aliases: ['продукти', 'продукт', 'programs', 'products', 'послуги', 'розважальні програми']
@@ -117,7 +118,7 @@
             icon: '🎪',
             access: 'programs',
             group: 'product',
-            breadcrumb: 'Продукт -> Продукти -> Анімації',
+            breadcrumb: 'Продукти й склад -> Продукти -> Анімації',
             summary: 'Швидкий перехід до категорії анімацій у продуктовому модулі.',
             primaryAction: 'Відкрити анімації',
             aliases: ['анімації', 'анімація', 'аніматори', 'animation', 'animations']
@@ -129,19 +130,19 @@
             icon: '🎂',
             access: 'programs',
             group: 'product',
-            breadcrumb: 'Продукт -> Кухня -> Торти',
+            breadcrumb: 'Продукти й склад -> Продукти -> Торти',
             summary: 'Швидкий перехід до каталогу тортів і кондитерських позицій.',
             primaryAction: 'Відкрити торти',
             aliases: ['торти', 'торт', 'кондитерка', 'кондитерські позиції', 'cakes', 'cake']
         },
         {
             id: 'products.menu',
-            title: 'Меню',
+            title: 'Меню страв',
             href: '/programs#kitchen-menu',
             icon: '🍽️',
             access: 'programs',
             group: 'product',
-            breadcrumb: 'Продукт -> Кухня -> Меню',
+            breadcrumb: 'Продукти й склад -> Продукти -> Меню страв',
             summary: 'Швидкий перехід до кухонного меню з розділами, складом, вагою та цінами.',
             primaryAction: 'Відкрити меню',
             aliases: ['меню', 'кухня', 'страви', 'напої', 'піца', 'бургери', 'menu', 'kitchen']
@@ -153,22 +154,22 @@
             icon: '📚',
             access: 'programs',
             group: 'product',
-            breadcrumb: 'Продукт -> Каталоги',
+            breadcrumb: 'Продукти й склад -> Продукти -> Каталоги',
             summary: 'Каталоги продуктів і повʼязані продуктові довідники.',
             primaryAction: 'Відкрити каталоги',
             aliases: ['каталоги продуктів', 'каталоги', 'catalogs', 'catalog']
         },
         {
             id: 'tasks.list',
-            title: 'Задачі',
+            title: 'Центр задач',
             href: '/tasks',
             icon: '✅',
             access: 'tasks',
             group: 'today',
-            breadcrumb: 'Задачі',
+            breadcrumb: 'Центр задач',
             summary: 'Список задач, фільтри, quick add і робочі статуси.',
             primaryAction: 'Відкрити задачі',
-            aliases: ['задачі', 'таски', 'мої задачі', 'поставлені мною задачі', 'завдання', 'task']
+            aliases: ['центр задач', 'задачі', 'таски', 'мої задачі', 'поставлені мною задачі', 'завдання', 'task']
         },
         {
             id: 'tasks.kanban',
@@ -177,7 +178,7 @@
             icon: '▦',
             access: 'tasks',
             group: 'today',
-            breadcrumb: 'Задачі -> Kanban',
+            breadcrumb: 'Центр задач -> Kanban',
             summary: 'Kanban-режим для руху задач між статусами.',
             primaryAction: 'Відкрити Kanban',
             aliases: ['канбан задач', 'kanban задач', 'дошка задач', 'статуси задач']
@@ -189,7 +190,7 @@
             icon: '👥',
             access: 'hr_page',
             group: 'team',
-            breadcrumb: 'HR -> Команда -> Архів',
+            breadcrumb: 'Команда -> Працівники -> Архів',
             summary: 'Архів людей, з якими завершено співпрацю: дата, причина і кнопка «Повернути в команду».',
             primaryAction: 'Відкрити архів',
             aliases: [
@@ -235,7 +236,7 @@
             href: '/graduation#diplomas',
             icon: '🎓',
             access: 'graduation',
-            group: 'product',
+            group: 'creative',
             breadcrumb: 'Випускний -> Дипломи',
             summary: 'Список дітей, побажання, preview, print/PDF і export дипломів.',
             primaryAction: 'Відкрити дипломи',
@@ -247,7 +248,7 @@
             href: '/finance',
             icon: '📈',
             access: 'finance',
-            group: 'sales',
+            group: 'money',
             breadcrumb: 'Фінанси та аналітика',
             summary: 'Control page для грошей, KPI, боргів, P&L і insights.',
             primaryAction: 'Відкрити фінанси',
@@ -255,19 +256,19 @@
         },
         {
             id: 'leads.sales',
-            title: 'Ліди та продажі',
+            title: 'Ліди',
             href: '/sales-funnel',
             icon: '◇',
             access: 'leads',
             group: 'sales',
-            breadcrumb: 'Продажі -> Ліди',
+            breadcrumb: 'Клієнти й продажі -> Ліди',
             summary: 'Воронка продажів, статуси лідів і наступні контакти.',
             primaryAction: 'Відкрити ліди',
-            aliases: ['ліди', 'воронка', 'продажі', 'гарячі ліди', 'leads', 'sales funnel']
+            aliases: ['ліди', 'ліди та продажі', 'воронка', 'продажі', 'гарячі ліди', 'leads', 'sales funnel']
         },
         {
             id: 'chat.team',
-            title: 'Чат команди',
+            title: 'Чат',
             href: '/chat',
             icon: '💬',
             access: 'chat',
@@ -275,7 +276,7 @@
             breadcrumb: 'Чат',
             summary: 'Командні діалоги, канали і помічник у chat surface.',
             primaryAction: 'Відкрити чат',
-            aliases: ['чат', 'повідомлення', 'діалоги', 'командний чат', 'chat']
+            aliases: ['чат', 'повідомлення', 'діалоги', 'чат команди', 'командний чат', 'chat']
         },
         {
             id: 'warehouse.stock',
@@ -283,8 +284,8 @@
             href: '/warehouse',
             icon: '▣',
             access: 'warehouse',
-            group: 'system',
-            breadcrumb: 'Система -> Склад',
+            group: 'product',
+            breadcrumb: 'Продукти й склад -> Склад',
             summary: 'Залишки, інвентар і рух товарів.',
             primaryAction: 'Відкрити склад',
             aliases: ['склад', 'залишки', 'інвентар', 'warehouse']
@@ -297,7 +298,7 @@
             access: 'all',
             group: 'system',
             breadcrumb: 'Профіль',
-            summary: 'Особистий кабінет, avatar, задачі, алерти і швидкий стан.',
+            summary: 'Особистий кабінет, avatar, задачі, сповіщення і швидкий стан.',
             primaryAction: 'Відкрити профіль',
             aliases: ['профіль', 'кабінет', 'мій профіль', 'акаунт', 'profile']
         }

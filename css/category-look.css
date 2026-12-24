@@ -1,0 +1,76 @@
+/**
+ * Colour and icon chip of a product category (decision 38).
+ * Which colour and icon a category has: js/category-look.js.
+ */
+:root {
+    --category-violet: #7c5cf0;
+    --category-blue: #2f7fe8;
+    --category-cyan: #0d9bb5;
+    --category-mint: #0d9c79;
+    --category-green: #6aa31a;
+    --category-yellow: #a87900;
+    --category-orange: #ea6a1f;
+    --category-red: #dc3f45;
+    --category-pink: #e0428f;
+    --category-lilac: #8f6df2;
+    --category-gray: #64748b;
+    /* Two colours read better on a card fill of their own than on the plain tint. */
+    --category-orange-fill: #ffdcc3;
+    --category-green-fill: #d9efc5;
+    --category-on-solid: #ffffff;
+    /* White text on a solid tile needs a slightly deeper shade than the card tint. */
+    --category-solid-shade: 82%;
+}
+html[data-theme="dark"],
+body.dark-mode {
+    --category-violet: #9b7bff;
+    --category-blue: #4f9dff;
+    --category-cyan: #22c7e0;
+    --category-mint: #2fd3a6;
+    --category-green: #8fce3e;
+    --category-yellow: #ecc94b;
+    --category-orange: #ff8f4a;
+    --category-red: #ff6f6f;
+    --category-pink: #ff6fb5;
+    --category-lilac: #b79bff;
+    --category-gray: #94a3b8;
+    --category-orange-fill: #8a4820;
+    --category-green-fill: #2f6b3b;
+    --category-on-solid: #1a0d18;
+    --category-solid-shade: 100%;
+}
+
+.category-look--violet { --category-color: var(--category-violet); }
+.category-look--blue { --category-color: var(--category-blue); }
+.category-look--cyan { --category-color: var(--category-cyan); }
+.category-look--mint { --category-color: var(--category-mint); }
+.category-look--green { --category-color: var(--category-green); }
+.category-look--yellow { --category-color: var(--category-yellow); }
+.category-look--orange { --category-color: var(--category-orange); }
+.category-look--red { --category-color: var(--category-red); }
+.category-look--pink { --category-color: var(--category-pink); }
+.category-look--lilac { --category-color: var(--category-lilac); }
+.category-look--gray { --category-color: var(--category-gray); }
+
+[class*="category-look--"] {
+    --category-solid: color-mix(in srgb, var(--category-color) var(--category-solid-shade), #000000);
+}
+
+.category-chip {
+    --category-cut: var(--category-solid);
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    background: var(--category-solid);
+    color: var(--category-on-solid);
+}
+.category-chip svg { display: block; width: 78%; height: 78%; }
+
+/* Parts that only the computer board shows (css/timeline-board.css). */
+.timeline-phone-booking-summary > .category-chip,
+.timeline-booking-caption,
+.afisha-birthday-icon,
+.afisha-birthday-run { display: none; }

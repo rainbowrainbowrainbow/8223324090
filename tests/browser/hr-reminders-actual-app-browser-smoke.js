@@ -68,11 +68,11 @@ async function run() {
                     ? route.continue() : route.fulfill({ status: 204, body: '' }));
                 const page = await context.newPage();
                 await page.goto(origin + '/staff', { waitUntil: 'commit', timeout: 60000 });
-                await page.locator('#focusChipAlerts').waitFor({ state: 'attached', timeout: 60000 });
-                if (width < 640 && !await page.locator('#focusChipAlerts').isVisible()) {
+                await page.locator('#sidebarAlertsButton').waitFor({ state: 'attached', timeout: 60000 });
+                if (width < 640 && !await page.locator('#sidebarAlertsButton').isVisible()) {
                     await page.locator('#sidebarToggle').click({ timeout: 30000 });
                 }
-                await page.locator('#focusChipAlerts').click({ timeout: 60000 });
+                await page.locator('#sidebarAlertsButton').click({ timeout: 60000 });
                 await page.locator('#alertsPanel.open .ap-item-main').filter({ hasText: title }).click({ timeout: 45000 });
                 const reminder = page.locator('#hr-personal-reminders').filter({ hasText: title });
                 await reminder.waitFor({ state: 'visible', timeout: 45000 });

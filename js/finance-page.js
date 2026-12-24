@@ -3886,6 +3886,7 @@ async function submitShift({ inputId, buttonId, question, okText, path, field, o
     if (button) button.disabled = true;
     try {
         const result = await apiRequest('POST', path, { [field]: cash });
+        if (!result) return;
         onDone(result);
         const input = document.getElementById(inputId);
         if (input) input.value = '';
@@ -4225,8 +4226,9 @@ async function submitDebtPayment(event) {
     submit.disabled = true;
     let finished = false;
     try {
-        await apiRequest('POST', `/api/finance/debts/${encodeURIComponent(payment.bookingId)}/mark-paid`,
+        const saved = await apiRequest('POST', `/api/finance/debts/${encodeURIComponent(payment.bookingId)}/mark-paid`,
             { amount, paymentMethod, date, expectedDebt: payment.debtAmount });
+        if (!saved) return;
         showNotification(`Оплату ${formatMoney(amount)} записано`);
         finished = true;
     } catch (err) {

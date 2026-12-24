@@ -763,6 +763,7 @@ router.get('/dashboard', async (req, res) => {
             GROUP BY date ORDER BY date
         `, [from, to, businessContext]);
 
+        // Payment methods breakdown
         const expenseMethods = await pool.query(`
             SELECT payment_method, COALESCE(SUM(amount), 0)::int AS total, COUNT(*)::int AS count
             FROM finance_transactions

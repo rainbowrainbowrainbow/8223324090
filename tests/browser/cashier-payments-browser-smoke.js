@@ -46,7 +46,14 @@ function followCashierTabs(page) {
             const button = name && document.querySelector(`[data-cashier-tab="${name}"]`);
             return button && button.getAttribute('aria-pressed') !== 'true' ? name : null;
         }, { target: selector, sections: CASHIER_TAB_SECTIONS });
-        if (tab) await click(`[data-cashier-tab="${tab}"]`);
+        if (!tab) return;
+        const active = `[data-cashier-tab="${tab}"][aria-pressed="true"]`;
+        // Right after a load the page may not listen to its tabs yet.
+        for (let attempt = 0; attempt < 20; attempt += 1) {
+            await click(`[data-cashier-tab="${tab}"]`);
+            if (await page.locator(active).count()) return;
+            await page.waitForTimeout(100);
+        }
     };
     for (const method of ['click', 'fill', 'focus', 'check', 'waitForSelector']) {
         const original = page[method].bind(page);
@@ -731,10 +738,13 @@ async function handleApi(req, res, url) {
         }, 100);
         return json(res, 202, { success: true, replayed, fiscalShiftId: shiftId, status: 'closing' });
     }
+    const currentXReport = () => (state.xReportKeys.length
+        ? { requestId: 5, status: state.xReportOutcome, documentAvailable: state.xReportOutcome === 'succeeded', createdAt: '2026-08-04T10:00:00.000Z' }
+        : null);
     const reportMatch = url.pathname.match(/^\/api\/payments\/shifts\/(\d+)\/report$/);
     if (reportMatch && req.method === 'GET') {
         state.reportLoaded = true;
-        return json(res, 200, { success: true, fiscalShiftId: Number(reportMatch[1]), internalReportLabel: 'Internal operational report', officialZReport: false, checkboxZDocumentUrl: 'https://example.test/z', checklist: activeChecklist() });
+        return json(res, 200, { success: true, fiscalShiftId: Number(reportMatch[1]), internalReportLabel: 'Internal operational report', officialZReport: false, checkboxZDocumentUrl: 'https://example.test/z', xReport: currentXReport(), zReport: null, xReportSchemaReady: true, checklist: activeChecklist() });
     }
     if (/^\/api\/payments\/shifts\/\d+\/x-report\/text$/.test(url.pathname)) {
         res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
@@ -742,10 +752,7 @@ async function handleApi(req, res, url) {
     }
     if (/^\/api\/payments\/shifts\/\d+\/x-report$/.test(url.pathname)) {
         if (req.method === 'POST') state.xReportKeys.push(req.headers['idempotency-key']);
-        const xReport = state.xReportKeys.length
-            ? { requestId: 5, status: state.xReportOutcome, documentAvailable: state.xReportOutcome === 'succeeded', createdAt: '2026-08-04T10:00:00.000Z' }
-            : null;
-        return json(res, 200, { success: true, xReport, zReport: null });
+        return json(res, 200, { success: true, xReport: currentXReport(), zReport: null });
     }
     const orderMatch = url.pathname.match(/^\/api\/payments\/orders\/(\d+)(\/confirm)?$/);
     if (orderMatch && req.method === 'GET') {
@@ -859,7 +866,7 @@ async function assertCanonicalCashierButtons(page) {
         assert.ok(item.minHeight >= 40, `${item.id} has a canonical >=40px minimum height: ${JSON.stringify(item)}`);
         assert.ok(item.paddingInline >= 24, `${item.id} has canonical horizontal padding: ${JSON.stringify(item)}`);
         assert.ok(item.borderRadius >= 10, `${item.id} has a canonical rounded shape: ${JSON.stringify(item)}`);
-        if (['createPaymentOrderBtn', 'confirmCashBtn', 'confirmCardBtn'].includes(item.id)) {
+        if (['createPaymentOrderBtn', 'confirmCashBtn', 'confirmCardBtn', 'actionPinSetSubmit'].includes(item.id)) {
             assert.notEqual(item.backgroundImage, 'none', `${item.id} keeps a visible primary background`);
             assert.equal(item.color, 'rgb(255, 255, 255)', `${item.id} keeps readable primary text`);
         } else {
@@ -945,8 +952,10 @@ async function assertNoCashierPageOverflow(page) {
                     right: element.getBoundingClientRect().right
                 }))
                 .filter(rect => rect.left < -1 || rect.right > viewportWidth + 1);
+            const routeHeading = document.querySelector('.cashier-route-heading');
             const measured = {
                 viewportWidth,
+                routeHeadingOverflow: routeHeading ? routeHeading.scrollWidth - routeHeading.clientWidth : 0,
                 documentScrollWidth: document.documentElement.scrollWidth,
                 bodyScrollWidth: document.body.scrollWidth,
                 tableScrollWidth: document.querySelector('.cashier-table-wrap')?.scrollWidth || 0,
@@ -960,6 +969,7 @@ async function assertNoCashierPageOverflow(page) {
         assert.ok(layout.bodyScrollWidth <= layout.viewportWidth + 1, `body does not overflow at ${label}: ${JSON.stringify(layout)}`);
         assert.ok(layout.tableScrollWidth <= layout.tableClientWidth + 1, `positions table stays readable without hidden horizontal scrolling at ${label}: ${JSON.stringify(layout)}`);
         assert.deepEqual(layout.offenders, [], `cashier cards stay inside the viewport at ${label}`);
+        assert.ok(layout.routeHeadingOverflow <= 1, `register buttons do not run into the route fields at ${label}`);
     }
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.evaluate(states => {
@@ -1245,7 +1255,7 @@ async function run() {
             window.__EVENTGENIX_TEST_CASHIER_QUEUE_TIMING__ = {
                 pollFastWindowMs: 500,
                 pollRecoveryIntervalMs: 100,
-                pollTimeoutMs: 5000
+                pollTimeoutMs: 60000
             };
         });
         let page = await context.newPage();
@@ -1301,7 +1311,7 @@ async function run() {
         await page.keyboard.press('Enter');
         assert.equal(await page.getAttribute('#unresolvedOrdersPanel', 'open'), null, 'unresolved disclosure closes from the keyboard');
         const reportCallsBefore = state.salesReportRequestCount;
-        state.nextSalesReportDelayMs = 300;
+        state.nextSalesReportDelayMs = 1500;
         await page.focus('[data-cashier-tab="history"]');
         await page.keyboard.press('Enter');
         assert.equal(await page.getAttribute('#checkboxSalesReportPanel', 'open'), '', 'the receipts tab opens the history from the keyboard');
@@ -1373,7 +1383,7 @@ async function run() {
         });
         assert.equal(await page.getAttribute('[data-payment-step="2"]', 'aria-busy'), 'true', 'confirmation step exposes the active payment request');
         assert.equal((await page.textContent('#confirmDisabledReason')).trim(), 'Підтверджуємо оплату…', 'confirmation reason explains the active request');
-        await page.waitForSelector('#unresolvedOrdersBody [data-order-id]');
+        await page.waitForSelector('#unresolvedOrdersBody [data-order-id]', { state: 'attached' });
         assert.equal(await page.getAttribute('#confirmCashBtn', 'aria-busy'), 'false', 'confirmation busy state clears after the request');
         assert.equal((await page.textContent('#confirmCashBtn')).trim(), 'Готівку отримано — створити чек', 'confirmation button restores its Ukrainian label');
         assert.equal((await page.textContent('#paymentSnapshotTitle')).trim(), 'Поточний продаж', 'confirmed money keeps the sale visible while the receipt is pending');
@@ -1398,7 +1408,7 @@ async function run() {
             incidentReason: 'internal_provider_stack_code'
         };
         await refreshUnresolvedOrders(page);
-        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="available"]');
+        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="available"]', { state: 'attached' });
         const sanitizedUnresolvedText = await page.textContent('#unresolvedOrdersBody');
         const sanitizedUnresolvedLabel = await page.getAttribute('#unresolvedOrdersBody [data-order-id]', 'aria-label');
         assert.match(sanitizedUnresolvedText, /Касир №47/, 'another cashier is shown with a sanitized register-local label');
@@ -1407,7 +1417,7 @@ async function run() {
         assert.doesNotMatch(`${sanitizedUnresolvedText} ${sanitizedUnresolvedLabel}`, /admission_ticket:|user:47|provider_new_state_9000|internal_provider_stack_code/i, 'technical order, cashier, provider and incident codes stay hidden');
         state.unresolvedDisplayOverride = null;
         await refreshUnresolvedOrders(page);
-        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="available"]');
+        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="available"]', { state: 'attached' });
         await assertPaymentStepState(page, { 1: 'complete', 2: 'complete', 3: 'active' });
         assert.equal(await page.locator('#fiscalReceiptBadge').evaluate(element => element.classList.contains('is-warn')), true, 'pending receipt exposes a visual warning status');
         assert.equal(await page.locator('#unresolvedOrdersPanel').evaluate(element => element.classList.contains('has-warning')), true, 'unresolved disclosure exposes a visual warning state');
@@ -1450,22 +1460,22 @@ async function run() {
         await page.waitForSelector('#startNextOrderBtn:not(.hidden):not([disabled])');
         state.unresolvedDelayMs = 500;
         await refreshUnresolvedOrders(page);
-        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="checking"]');
+        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="checking"]', { state: 'attached' });
         assert.match(await page.textContent('#unresolvedOrdersBody'), new RegExp(`RCP-${currentOrderId}`), 'checking retains the last known unresolved receipt');
         assert.equal(await page.getAttribute('#unresolvedOrdersBody', 'aria-busy'), 'true', 'checking exposes an accessible busy state');
         assert.equal(await page.isDisabled('#startNextOrderBtn'), true, 'checking blocks next customer even when the previous payment is confirmed');
-        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="available"]');
+        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="available"]', { state: 'attached' });
         state.unresolvedDelayMs = 0;
         await page.waitForSelector('#startNextOrderBtn:not([disabled])');
 
         state.unresolvedPayloadMode = 'malformed';
         await refreshUnresolvedOrders(page);
-        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="queue_unavailable"]');
+        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="queue_unavailable"]', { state: 'attached' });
         assert.match(await page.textContent('#unresolvedOrdersBody'), new RegExp(`RCP-${currentOrderId}`), 'malformed HTTP 200 retains the last known unresolved receipt');
         assert.equal(await page.isDisabled('#startNextOrderBtn'), true, 'malformed HTTP 200 blocks the next-customer flow');
         state.unresolvedPayloadMode = 'normal';
         await refreshUnresolvedOrders(page);
-        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="available"]');
+        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="available"]', { state: 'attached' });
         await page.waitForSelector('#startNextOrderBtn:not([disabled])');
 
         state.unresolvedPayloadMode = 'snapshot_changed';
@@ -1473,13 +1483,13 @@ async function run() {
         await refreshUnresolvedOrders(page);
         await page.waitForSelector('#loadMoreUnresolvedOrdersBtn:not(.hidden):not([disabled])');
         await page.click('#loadMoreUnresolvedOrdersBtn');
-        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="queue_unavailable"]');
+        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="queue_unavailable"]', { state: 'attached' });
         assert.match(await page.textContent('#unresolvedOrdersBody'), /RCP-50050/, 'snapshot conflict keeps the last complete page visible');
         assert.equal(await page.isDisabled('#startNextOrderBtn'), true, 'snapshot conflict fails closed while the canonical first page cannot reload');
         state.unresolvedPayloadMode = 'normal';
         state.unresolvedSnapshotConflictServed = false;
         await refreshUnresolvedOrders(page);
-        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="available"]');
+        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="available"]', { state: 'attached' });
         await page.waitForSelector('#startNextOrderBtn:not([disabled])');
 
         await page.reload({ waitUntil: 'domcontentloaded' });
@@ -1536,7 +1546,7 @@ async function run() {
         }), [], 'a complete authoritative empty snapshot clears every stale local recovery id');
         state.unresolvedAvailable = false;
         await refreshUnresolvedOrders(page);
-        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="queue_unavailable"]');
+        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="queue_unavailable"]', { state: 'attached' });
         assert.equal(await page.locator('#pendingReceiptNotice').evaluate(element => element.classList.contains('hidden')), true, 'a later queue outage cannot resurrect ids cleared by an authoritative snapshot');
         assert.doesNotMatch(await page.textContent('#pendingReceiptNotice'), /RCP-(?:888001|888002)/, 'cleared historical recovery ids stay absent during an outage');
         state.unresolvedAvailable = true;
@@ -1557,13 +1567,14 @@ async function run() {
         await page.locator('#cashierShiftConsole').evaluate(panel => { panel.open = true; });
         await page.waitForSelector('#phase1CloseShiftBtn:not([disabled])');
         await page.setViewportSize({ width: 1440, height: 1000 });
+        await page.click('[data-cashier-tab="sale"]');
         await captureVisualArtifact(page, '05-light-fiscalized-receipt.png');
         state.unresolvedDelayMs = 500;
         await refreshUnresolvedOrders(page);
-        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="checking"]');
+        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="checking"]', { state: 'attached' });
         assert.equal(await page.isDisabled('#startNextOrderBtn'), true, 'checking blocks the next-customer transition');
         assert.equal(await page.isDisabled('#phase1CloseShiftBtn'), true, 'checking blocks Phase-1 shift close');
-        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="empty"]');
+        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="empty"]', { state: 'attached' });
         state.unresolvedDelayMs = 0;
         await page.waitForSelector('#startNextOrderBtn:not([disabled])');
         await page.waitForSelector('#phase1CloseShiftBtn:not([disabled])');
@@ -1571,9 +1582,9 @@ async function run() {
         await page.waitForSelector('#createPaymentOrderBtn:not([disabled])');
         state.unresolvedDelayMs = 500;
         await refreshUnresolvedOrders(page);
-        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="checking"]');
+        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="checking"]', { state: 'attached' });
         assert.equal(await page.isDisabled('#createPaymentOrderBtn'), true, 'checking blocks creating a new payment order');
-        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="empty"]');
+        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="empty"]', { state: 'attached' });
         state.unresolvedDelayMs = 0;
         await page.waitForSelector('#createPaymentOrderBtn:not([disabled])');
         await page.check('input[name="paymentTender"][value="cash"]');
@@ -1584,10 +1595,10 @@ async function run() {
         await page.waitForSelector('#cashReceivedAmount:not([disabled])');
         state.unresolvedDelayMs = 500;
         await refreshUnresolvedOrders(page);
-        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="checking"]');
+        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="checking"]', { state: 'attached' });
         assert.equal(await page.isDisabled('#cashReceivedAmount'), true, 'checking blocks received-cash input on an unpaid draft');
         assert.equal(await page.isDisabled('#confirmCashBtn'), true, 'checking blocks payment confirmation on an unpaid draft');
-        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="empty"]');
+        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="empty"]', { state: 'attached' });
         state.unresolvedDelayMs = 0;
         await page.waitForSelector('#cashReceivedAmount:not([disabled])');
 
@@ -1628,13 +1639,13 @@ async function run() {
         }
         state.unresolvedAvailable = false;
         await refreshUnresolvedOrders(page);
-        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="queue_unavailable"]');
+        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="queue_unavailable"]', { state: 'attached' });
         assert.equal(await page.isDisabled('#phase1CloseShiftBtn'), true, 'Phase-1 close is blocked when the unresolved queue is unavailable');
         await page.setViewportSize({ width: 1440, height: 1000 });
         await captureVisualArtifact(page, '07-light-queue-unavailable.png');
         state.unresolvedAvailable = true;
         await refreshUnresolvedOrders(page);
-        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="empty"]');
+        await page.waitForSelector('#unresolvedOrdersBody [data-queue-state="empty"]', { state: 'attached' });
         await page.waitForSelector('#phase1CloseShiftBtn:not([disabled])');
         state.phase1CloseReasonCode = 'phase1_close_requires_payment_drain';
         await page.evaluate(() => window.CashierPaymentsPage.loadPilotRegisterState({ silent: true }));

@@ -1672,7 +1672,7 @@ body.dark-mode .cashier-cart-summary {
 
 .cashier-route-card {
     display: grid;
-    grid-template-columns: minmax(160px, .34fr) minmax(0, 1fr);
+    grid-template-columns: minmax(200px, .34fr) minmax(0, 1fr);
     gap: 6px 16px;
     align-items: end;
     padding: 10px 14px;
@@ -1680,6 +1680,7 @@ body.dark-mode .cashier-cart-summary {
 
 .cashier-route-heading {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 10px;

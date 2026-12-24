@@ -5463,6 +5463,75 @@ async function runFreelanceEntryFlow(browser, base) {
     }
 }
 
+async function runRowAccountLinkFlow(browser, base) {
+    for (const { mobile, canLink } of [{ mobile: false, canLink: true }, { mobile: true, canLink: true }, { mobile: false, canLink: false }]) {
+        const label = `account link ${mobile ? 'phone' : 'desktop'}${canLink ? '' : ' without the right'}`;
+        const writes = [];
+        const user = canLink ? SMOKE_USER : { ...SMOKE_USER, role: 'senior_manager' };
+        let linked = false;
+        const { context, page } = await openStaffPage(browser, base, mobile ? { width: 390, height: 844 } : { width: 1440, height: 1000 }, {
+            user,
+            hasTouch: mobile,
+            serviceWorkers: 'block',
+            preparePage: async target => {
+                await target.route('**/api/auth/verify', route => route.fulfill({ json: { success: true, user } }));
+                await target.route('**/api/auth/permissions', route => route.fulfill({ json: permissionsFor(user) }));
+                await target.route('**/api/users', route => route.fulfill({ json: [{ id: 902, name: 'Оля Тест', username: 'olya.test', role: 'user' }] }));
+                await target.route('**/api/staff/102/link', async route => {
+                    writes.push(route.request().postDataJSON());
+                    await new Promise(resolve => setTimeout(resolve, 150));
+                    linked = true;
+                    await route.fulfill({ json: { success: true } });
+                });
+                await target.route('**/api/staff/link-status', async route => {
+                    const response = await route.fetch();
+                    const body = await response.json();
+                    if (linked) Object.assign(body.data.find(row => row.id === 102), { user_id: 902, username: 'olya.test' });
+                    await route.fulfill({ json: body });
+                });
+            }
+        });
+        try {
+            await expandAllScheduleGroups(page);
+            const badge = page.locator('[data-schedule-staff-row="102"] .emp-readiness [data-health-detail]').first();
+            await badge.waitFor({ state: 'visible' });
+            if (mobile) {
+                const small = await page.locator('#scheduleBody .schedule-freelance-add:visible, #scheduleBody .hr-crosslink:visible').evaluateAll(items => items
+                    .map(item => ({ name: item.className, box: item.getBoundingClientRect(), opacity: getComputedStyle(item).opacity }))
+                    .filter(({ name, box, opacity }) => box.width < 44 || box.height < 44 || (name.includes('freelance-add') && opacity !== '1'))
+                    .map(({ name, box }) => `${name} ${box.width}x${box.height}`));
+                assert.deepEqual(small, [], `${label}: «+» and the profile link are visible and finger-sized`);
+                await page.screenshot({ path: path.join(OUTPUT_DIR, 'phone-row-targets.png') });
+            }
+            const modal = page.locator('#linkModalOverlay.visible [role="dialog"]');
+            if (!canLink) {
+                assert.equal(await page.locator('[data-health-link-staff]').count(), 0, `${label}: no way into the link window`);
+                await badge.click();
+                assert.equal(await modal.count(), 0, label);
+                continue;
+            }
+            assert.equal(await badge.getAttribute('data-health-link-staff'), '102', label);
+            await badge.click();
+            await modal.waitFor({ state: 'visible' });
+            assert.match(await page.locator('#linkModalTitle').textContent(), /Коваль Оля/, label);
+            await page.screenshot({ path: path.join(OUTPUT_DIR, `account-link-${mobile ? 'phone' : 'desktop'}.png`) });
+            await page.locator('#linkCancelBtn').click();
+            assert.equal(await badge.evaluate(element => element === document.activeElement), true, `${label}: focus returns to the badge`);
+
+            await badge.click();
+            await modal.waitFor({ state: 'visible' });
+            assert.equal(await page.locator('#linkConfirmBtn').isDisabled(), true, label);
+            await page.locator('#linkUsersList .user-radio').first().check({ force: true });
+            await page.locator('#linkConfirmBtn').evaluate(button => { button.click(); button.click(); });
+            await modal.waitFor({ state: 'hidden' });
+            await page.waitForFunction(() => !document.querySelector('[data-health-link-staff="102"]'));
+            assert.deepEqual(writes.map(body => Number(body.userId)), [902], `${label}: one request for a double tap`);
+        } finally {
+            await context.close();
+        }
+    }
+}
+
 async function runMyScheduleRowFlow(browser, base) {
     for (const mobile of [false, true]) {
         const viewport = mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 };
@@ -5751,7 +5820,7 @@ if (require.main === module) (async () => {
             const flows = { runInitialRangeFailureFlow, runPeriodReliabilityFlow, runScheduleHistoryIsolationFlow,
                 runScheduleKeyboardAccessibilityFlow, runShiftProvenanceFlow, runMembershipGroupingFlow,
                 runDeterministicSubgroupReadinessFlow, runSegmentCellPresentationFlow, runMultiSegmentPersistenceFlow,
-                runPaidAdditionalProfessionFlow, runRowProfessionFlow, runStickyScheduleDatesFlow, runDesktopFlow, runTabletMonthFlow };
+                runPaidAdditionalProfessionFlow, runRowProfessionFlow, runRowAccountLinkFlow, runStickyScheduleDatesFlow, runDesktopFlow, runTabletMonthFlow };
             const failed = [];
             for (const name of onlyFlows.slice('--flows='.length).split(',')) {
                 assert.ok(flows[name], `unknown flow ${name}`);
@@ -5798,6 +5867,7 @@ if (require.main === module) (async () => {
         await runMultiSegmentPersistenceFlow(browser, base);
         await runPaidAdditionalProfessionFlow(browser, base);
         await runRowProfessionFlow(browser, base);
+        await runRowAccountLinkFlow(browser, base);
         await runStickyScheduleDatesFlow(browser, base);
         await runDesktopFlow(browser, base);
         await runTabletMonthFlow(browser, base);

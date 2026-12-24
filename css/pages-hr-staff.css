@@ -7629,3 +7629,31 @@ body.staff-schedule-compact #scheduleWrapper .schedule-table .schedule-group-hea
         opacity: 1;
     }
 }
+
+/* Phone: no hover there, so «+» is always visible, and both it and the profile link are finger-sized. */
+body.staff-schedule-compact #scheduleWrapper .schedule-table .schedule-group-head .schedule-freelance-add {
+    position: static;
+    transform: none;
+    opacity: 1;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    font-size: 18px;
+}
+
+/* The side margins reach over the name, which opens the same profile, so the name keeps its width. */
+body.staff-schedule-compact #scheduleWrapper .schedule-table .hr-crosslink {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    margin: -8px -10px -8px -12px;
+}
+
+/* Three buttons do not fit one phone line: the main one takes its own. */
+body.staff-schedule-compact #linkModalOverlay .modal-actions {
+    flex-wrap: wrap;
+}
+
+body.staff-schedule-compact #linkModalOverlay #linkConfirmBtn {
+    flex: 1 1 100%;
+}

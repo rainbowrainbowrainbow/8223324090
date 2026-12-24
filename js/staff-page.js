@@ -86,7 +86,7 @@ const StaffState = {
     workModeFilter: 'all',
     includeFreelance: false,
     editingCell: null,  // { staffId, date }
-    showLinkView: false,    // account linking overlay; nothing turns it on until the owner approves account linking here
+    showLinkView: false,    // the full account overlay (badge in every row + counters) stays off; the row «!» opens the link window
     canViewSchedule: false,
     canManageSchedule: false,
     scheduleScope: null,
@@ -402,12 +402,8 @@ function staffCardTrainingReadiness(staff = {}) {
 
 function renderStaffCardReadinessBadge(staff = {}) {
     const readiness = staffCardTrainingReadiness(staff);
-    if (!readiness.hasData || !readiness.total) {
-        const title = readiness.hasData
-            ? 'Готовність: немає достовірних даних — чеклісти навчання не налаштовані'
-            : 'Готовність: немає даних';
-        return `<span class="staff-card-badge neutral" data-staff-readiness-state="unknown" title="${escapeHtml(title)}">Немає даних</span>`;
-    }
+    // No training data means no badge: the same grey label under every name told the reader nothing.
+    if (!readiness.hasData || !readiness.total) return '';
     const state = readiness.percent >= 85 ? 'ok' : (readiness.percent >= 45 ? 'neutral' : 'warn');
     const readinessState = readiness.percent >= 85 ? 'ready' : (readiness.percent >= 45 ? 'partial' : 'low');
     const title = `Готовність навчання: ${readiness.completed}/${readiness.total}`;
@@ -1350,6 +1346,15 @@ function scheduleHealthFilteredStaff(staffList = [], health = null) {
     });
 }
 
+// The row «!» about a missing CRM account opens the link window, but only for those who may manage accounts.
+function scheduleHealthLinkStaffId(issues = []) {
+    const staffId = Number(issues.find(issue => issue.code === 'missing_account')?.staffId);
+    if (!Number.isInteger(staffId) || staffId <= 0) return 0;
+    if (typeof canAccess !== 'function' || canAccess('manage_accounts') !== true) return 0;
+    const staff = StaffState.staff.find(item => Number(item.id) === staffId);
+    return staff && !staff.is_freelance ? staffId : 0;
+}
+
 function renderScheduleHealthBadges(issues = [], scope = 'cell') {
     if (!issues?.length) return '';
     const sorted = [...issues].sort((a, b) => (
@@ -1367,9 +1372,12 @@ function renderScheduleHealthBadges(issues = [], scope = 'cell') {
     ].filter(Boolean).join(', ');
     const details = sorted.map(scheduleHealthIssueDetail).filter(Boolean);
     const detail = [countSummary || `проблем: ${count}`, ...details].join(' | ');
-    const ariaLabel = `Стан графіка: ${({ critical: 'критично', warning: 'попередження', info: 'підказка' }[severity] || severity)}, проблем: ${count}. ${details.join('; ') || countSummary}`;
+    const linkStaffId = scope === 'row' ? scheduleHealthLinkStaffId(sorted) : 0;
+    const linkHint = linkStaffId ? ' Натисніть, щоб прив’язати акаунт CRM.' : '';
+    const title = detail + (linkHint && ' |' + linkHint);
+    const ariaLabel = `Стан графіка: ${({ critical: 'критично', warning: 'попередження', info: 'підказка' }[severity] || severity)}, проблем: ${count}. ${details.join('; ') || countSummary}${linkHint}`;
     return `<span class="schedule-health-badges schedule-health-badges-${scope}">
-        <button type="button" class="schedule-health-badge schedule-health-badge-compact is-${severity}" data-health-detail="${escapeHtml(detail)}" title="${escapeHtml(detail)}" aria-label="${escapeHtml(ariaLabel)}">
+        <button type="button" class="schedule-health-badge schedule-health-badge-compact is-${severity}" data-health-detail="${escapeHtml(detail)}"${linkStaffId ? ` data-health-link-staff="${linkStaffId}" data-health-only-link="${count === 1}" aria-haspopup="dialog"` : ''} title="${escapeHtml(title)}" aria-label="${escapeHtml(ariaLabel)}">
             <span class="schedule-health-badge-mark" aria-hidden="true">${mark}</span>
             <span class="schedule-health-badge-count" aria-hidden="true">${countLabel}</span>
         </button>
@@ -1382,6 +1390,11 @@ function bindScheduleHealthDetailButtons(root = document) {
             event.preventDefault();
             event.stopPropagation();
             const detail = button.dataset.healthDetail || button.getAttribute('title') || '';
+            const linkStaffId = Number(button.dataset.healthLinkStaff);
+            if (linkStaffId) {
+                void openLinkModal(linkStaffId);
+                if (button.dataset.healthOnlyLink === 'true') return;
+            }
             if (detail && typeof showNotification === 'function') {
                 showNotification(detail, 'warning');
             }
@@ -2324,7 +2337,7 @@ function syncScheduleRangeControls() {
     if (fromInput) fromInput.value = formatDateStr(range.start);
     if (toInput) toInput.value = formatDateStr(range.end);
     document.querySelectorAll('[data-schedule-range-preset]').forEach(button => {
-        // «Тиждень» is the rolling window (yesterday + the next days); the rest match their own mode.
+        // «Найближчі дні» is the rolling window (yesterday + the next days); the rest match their own mode.
         const active = schedulePresetMode(button.dataset.scheduleRangePreset) === activeMode;
         syncScheduleRangePresetLabel(button);
         button.classList.toggle('active', active);
@@ -10384,7 +10397,8 @@ const ScheduleMarkerState = {
     changed: 0,
     queue: Promise.resolve(),
     message: '',
-    locked: false
+    locked: false,
+    lockedDate: ''
 };
 
 // The version an undo step expects; an emptied cell has no entry, so it gets a fixed token.
@@ -10638,6 +10652,7 @@ function scheduleMarkerCellLabel(staffId, date) {
 function setScheduleMarkerMessage(message, options = {}) {
     ScheduleMarkerState.message = message || '';
     ScheduleMarkerState.locked = Boolean(options.locked);
+    ScheduleMarkerState.lockedDate = options.locked ? String(options.date || '') : '';
     renderScheduleMarkerStatus();
 }
 
@@ -10690,7 +10705,7 @@ async function applyScheduleMarkerToCell(cell) {
     const entry = StaffState.schedule[`${staffId}_${date}`] || null;
     const protection = scheduleMarkerProtection(staffId, date, entry);
     if (protection) {
-        setScheduleMarkerMessage(`${label}: не змінено — ${protection}.`, { locked: scheduleDayLockedForClient(date) });
+        setScheduleMarkerMessage(`${label}: не змінено — ${protection}.`, { locked: scheduleDayLockedForClient(date), date });
         return;
     }
     const target = await scheduleMarkerTargetEntry(marker, staffId, date, cell, entry);
@@ -10728,7 +10743,7 @@ async function applyScheduleMarkerToCell(cell) {
         cell.removeAttribute('aria-busy');
         // The server day lock (SCHEDULE_DAY_LOCKED / SCHEDULE_PERIOD_LOCKED) is only shown, never re-checked here.
         setScheduleMarkerMessage(`${label}: ${scheduleableStaffErrorMessage(result || {}, 'не вдалося зберегти')}`,
-            { locked: /LOCKED/.test(String(result?.code || '')) });
+            { locked: /LOCKED/.test(String(result?.code || '')), date });
         return;
     }
     const fresh = await refreshScheduleMarkerCell(staffId, date);
@@ -10846,6 +10861,9 @@ function bindScheduleMarkerBar() {
     const status = document.querySelector('[data-marker-status]');
     status?.querySelector('[data-marker-undo]')?.addEventListener('click', () => queueScheduleMarkerTask(undoScheduleMarker));
     status?.querySelector('[data-marker-exit]')?.addEventListener('click', exitScheduleMarkerMode);
+    status?.querySelector('[data-marker-unlock]')?.addEventListener('click', event => {
+        void requestScheduleDayUnlock(ScheduleMarkerState.lockedDate, event.currentTarget);
+    });
     document.getElementById('scheduleBrushBtn')?.addEventListener('click', () => toggleScheduleBrush());
     bindScheduleBrushStrip(document.querySelector('[data-brush-strip]'));
     // Capture phase: in marker mode a cell tap saves instead of opening the shift dialog.
@@ -11512,7 +11530,16 @@ function getLinkInfo(staffId) {
     return StaffState.linkData.find(r => r.id === staffId);
 }
 
+// The link status is fresher than the roster loaded with the page: the row «!» follows it.
+function syncStaffAccountFlags() {
+    const linked = new Set(StaffState.linkData.filter(row => row.user_id).map(row => Number(row.id)));
+    StaffState.staff.forEach(staff => {
+        if (linked.has(Number(staff.id))) staff.has_account = true;
+    });
+}
+
 function renderLinkStatsBar() {
+    if (!StaffState.showLinkView) return;
     let bar = document.getElementById('linkStatsBar');
     if (!bar) {
         bar = document.createElement('div');
@@ -11558,19 +11585,32 @@ function openHrProfile(staffId) {
 
 // Open link modal for a specific staff member
 async function openLinkModal(staffId) {
-    const info = getLinkInfo(staffId);
-    if (!info) return;
+    const context = staffScheduleRequestContext();
+    const [links] = await Promise.all([
+        fetchLinkStatus(),
+        StaffState.allUsers.length ? null : fetchAllUsers()
+    ]);
+    if (context !== staffScheduleRequestContext()) return;
+    const info = links?.success ? getLinkInfo(staffId) : null;
+    if (!info || !StaffState.allUsers.length) {
+        showNotification('Не вдалося відкрити прив’язку акаунта. Спробуйте ще раз.', 'error');
+        return;
+    }
+    if (info.user_id) {
+        // Somebody linked the account after this page was loaded.
+        showNotification('Акаунт уже прив’язано.');
+        syncStaffAccountFlags();
+        renderSchedule();
+        return;
+    }
 
     StaffState.linkingStaffId = staffId;
     StaffState.selectedUserId = null;
 
-    document.getElementById('linkModalTitle').textContent = `🔗 Зв'язати: ${info.name}`;
-    document.getElementById('linkModalSubtitle').textContent = `${info.department} — ${info.position}`;
+    document.getElementById('linkModalTitle').textContent = `Прив’язати акаунт: ${info.name}`;
+    document.getElementById('linkModalSubtitle').textContent = [scheduleDisplayDepartmentLabel(info.department), info.position].filter(Boolean).join(' — ');
     document.getElementById('linkConfirmBtn').disabled = true;
     document.getElementById('linkSearchInput').value = '';
-
-    // Fetch users if not loaded
-    if (StaffState.allUsers.length === 0) await fetchAllUsers();
 
     renderLinkUsersList('');
     document.getElementById('linkModalOverlay')?.classList.add('visible');
@@ -11578,7 +11618,10 @@ async function openLinkModal(staffId) {
 }
 
 function closeLinkModal() {
-    document.getElementById('linkModalOverlay')?.classList.remove('visible');
+    const overlay = document.getElementById('linkModalOverlay');
+    const staffId = overlay?.classList.contains('visible') ? StaffState.linkingStaffId : null;
+    overlay?.classList.remove('visible');
+    if (staffId) document.querySelector(`[data-health-link-staff="${staffId}"]`)?.focus({ preventScroll: true });
     StaffState.linkingStaffId = null;
     StaffState.selectedUserId = null;
 }
@@ -11631,32 +11674,41 @@ function renderLinkUsersList(searchTerm) {
             StaffState.selectedUserId = parseInt(item.dataset.userId);
             document.getElementById('linkConfirmBtn').disabled = false;
             renderLinkUsersList(document.getElementById('linkSearchInput')?.value || '');
+            // The list is drawn again; the arrows keep working from the chosen account.
+            document.querySelector('#linkUsersList .user-radio:checked')?.focus({ preventScroll: true });
         });
     });
 }
 
 async function confirmLinkAccount() {
-    if (!StaffState.linkingStaffId || !StaffState.selectedUserId) return;
+    const staffId = StaffState.linkingStaffId;
+    const confirm = document.getElementById('linkConfirmBtn');
+    if (!staffId || !StaffState.selectedUserId || confirm.disabled) return;
+    const context = staffScheduleRequestContext();
 
+    confirm.disabled = true;
     try {
-        const res = await staffApiFetch(`/api/staff/${StaffState.linkingStaffId}/link`, {
+        const res = await staffApiFetch(`/api/staff/${staffId}/link`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ userId: StaffState.selectedUserId })
         });
         const data = await res.json();
+        if (context !== staffScheduleRequestContext()) return;
 
         if (data.success) {
-            showNotification('Акаунт зв\'язано');
+            showNotification('Акаунт прив’язано');
             closeLinkModal();
-            await fetchLinkStatus();
-            renderLinkStatsBar();
-            renderSchedule();
+            const staff = StaffState.staff.find(item => Number(item.id) === Number(staffId));
+            if (staff) staff.has_account = true;
+            await refreshScheduleAccountLinks(context, `[data-hr-profile="${staffId}"]`, { focusRow: true });
         } else {
-            showNotification(data.error || 'Помилка зв\'язування', 'error');
+            showNotification(data.error || 'Не вдалося прив’язати акаунт', 'error');
         }
     } catch (err) {
-        showNotification('Помилка мережі', 'error');
+        showNotification('Немає з’єднання. Перевірте, чи акаунт прив’язано, перед повтором.', 'error');
+    } finally {
+        confirm.disabled = !StaffState.selectedUserId;
     }
 }
 
@@ -11829,10 +11881,11 @@ function closeScheduleAccountForm({ force = false } = {}) {
     }
 }
 
-async function refreshScheduleAccountLinks(context, rowSelector) {
-    await Promise.allSettled([fetchAllUsers(), fetchLinkStatus()]);
+async function refreshScheduleAccountLinks(context, rowSelector, { focusRow = false } = {}) {
+    const [, links] = await Promise.allSettled([fetchAllUsers(), fetchLinkStatus()]);
     if (context !== staffScheduleRequestContext()) return;
-    const restoreFocus = rowSelector && document.activeElement.matches(rowSelector);
+    if (links.value?.success) syncStaffAccountFlags();
+    const restoreFocus = rowSelector && (focusRow || document.activeElement.matches(rowSelector));
     renderLinkStatsBar();
     renderSchedule();
     if (restoreFocus) document.querySelector(rowSelector)?.focus({ preventScroll: true });

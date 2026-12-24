@@ -842,7 +842,8 @@ function scheduleFinanceTransactionForReport(report, req) {
                  WHERE description LIKE $1
                    AND COALESCE(business_context, $2) = $2
                  LIMIT 1`,
-                [`%#${reportId}%`, businessContext]
+                // The whole marker: «#12» alone also matched «#123» and the new record was skipped.
+                [`%(звіт #${reportId})%`, businessContext]
             );
             if (exists.rowCount) return;
 

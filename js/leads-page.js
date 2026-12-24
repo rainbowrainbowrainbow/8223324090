@@ -170,6 +170,7 @@ let kanbanBookingConversionTriggerOpenedLeadId = 0;
 let activeKanbanBookingConversionPopover = null;
 let leadTypeReasonRequest = null;
 let leadCreateStageReasonRequest = null;
+let leadBulkLostReasonRequest = null;
 let activeLeadCreateHandoffRequest = null;
 
 const LEAD_CREATE_ACTION_PARAM = 'action';
@@ -907,7 +908,6 @@ const LEAD_SORT_LABELS = Object.freeze({
     event_desc: 'Свято: від пізньої дати'
 });
 const DEFAULT_LEAD_SORT = 'created_desc';
-const LEAD_BULK_STAGE_EXCLUDED = new Set(['lost']);
 let currentLeadSort = DEFAULT_LEAD_SORT;
 let currentLeadMineOnly = false;
 let currentLeadShowTest = false;
@@ -2060,8 +2060,7 @@ function renderLeadBulkStageOptions() {
     const select = document.getElementById('leadsBulkStage');
     if (!select || select.dataset.ready === 'true') return;
     select.innerHTML = ['<option value="">Новий етап…</option>',
-        ...PIPELINE_STAGES.filter(stage => !LEAD_BULK_STAGE_EXCLUDED.has(stage.key))
-            .map(stage => `<option value="${stage.key}">${escapeHtml(stage.label)}</option>`)
+        ...PIPELINE_STAGES.map(stage => `<option value="${stage.key}">${escapeHtml(stage.label)}</option>`)
     ].join('');
     select.dataset.ready = 'true';
 }
@@ -2195,7 +2194,7 @@ function renderLeadBulkBar() {
         if (dateInput) dateInput.value = '';
         if (stage) stage.value = '';
     }
-    const canApplyStage = count > 0 && stage?.value && !LEAD_BULK_STAGE_EXCLUDED.has(stage.value);
+    const canApplyStage = count > 0 && Boolean(stage?.value);
     const hint = document.getElementById('leadsBulkStageHint');
     if (hint) hint.textContent = canApplyStage ? 'Вибрано для зміни: ' + count : 'Оберіть новий етап';
     bar?.querySelectorAll('button, select, input').forEach(control => {
@@ -2260,14 +2259,25 @@ async function finishLeadBulkAction(message, type = 'success', failedIds = []) {
 
 async function applyLeadBulkStage() {
     const stage = document.getElementById('leadsBulkStage')?.value || '';
-    if (!stage || LEAD_BULK_STAGE_EXCLUDED.has(stage)) {
+    if (!stage) {
         if (typeof showNotification === 'function') showNotification('Оберіть новий етап', 'warning');
         return;
     }
     if (!selectedLeadIds.size || leadBulkInFlight || !guardLeadWrite('змінювати етап лідів')) return;
+    const ids = [...selectedLeadIds];
+    let lostReason;
+    if (stage === 'lost') {
+        // EG-L61: the dialog names how many leads will be closed; cancelling changes nothing and keeps the selection.
+        const closing = ids.filter(id => (leadsData.find(item => Number(item.id) === id)?.pipeline_stage || 'new') !== 'lost').length;
+        if (!closing) {
+            if (typeof showNotification === 'function') showNotification('Вибрані ліди вже провалені', 'warning');
+            return;
+        }
+        lostReason = await requestLeadBulkLostReason(closing);
+        if (!lostReason || leadBulkInFlight) return;
+    }
     leadBulkInFlight = true;
     renderLeadBulkBar();
-    const ids = [...selectedLeadIds];
     const failed = new Set(ids);
     for (const id of ids) {
         const lead = leadsData.find(item => Number(item.id) === id);
@@ -2275,7 +2285,11 @@ async function applyLeadBulkStage() {
         try {
             const res = await apiFetch(`/api/leads/${id}/stage`, {
                 method: 'PATCH',
-                body: JSON.stringify({ pipeline_stage: stage, updated_at: leadUpdatedAtForStageMove(id) })
+                body: JSON.stringify({
+                    pipeline_stage: stage,
+                    updated_at: leadUpdatedAtForStageMove(id),
+                    ...(lostReason ? { lost_reason: lostReason } : {})
+                })
             });
             const data = res ? await readLeadStageMovePayload(res) : {};
             if (res?.ok && data.success) failed.delete(id);
@@ -5189,6 +5203,7 @@ function openLostReasonSurface({
     updatedAt = '',
     reasonMode = 'stage',
     title = 'Причина втрати',
+    saveLabel = 'Зберегти',
     options = LOSS_REASONS,
     detailsMode = 'always'
 } = {}) {
@@ -5204,6 +5219,8 @@ function openLostReasonSurface({
 
     const titleEl = document.getElementById('lostReasonTitle');
     if (titleEl) titleEl.textContent = title;
+    const saveBtn = overlay.querySelector('[data-lost-reason-save]');
+    if (saveBtn) saveBtn.textContent = saveLabel;
     populateLostReasonOptions(options);
     const select = document.getElementById('lostReasonSelect');
     const notes = document.getElementById('lostReasonNotes');
@@ -5258,6 +5275,27 @@ function requestLeadCreateStageLostReason() {
             detailsMode: 'always'
         });
         if (!opened) resetLeadCreateStageReasonRequest(null);
+    });
+}
+
+function resetLeadBulkLostReasonRequest(value = null) {
+    const request = leadBulkLostReasonRequest;
+    leadBulkLostReasonRequest = null;
+    if (request?.resolve) request.resolve(value);
+}
+
+function requestLeadBulkLostReason(count) {
+    resetLeadBulkLostReasonRequest(null);
+    return new Promise(resolve => {
+        leadBulkLostReasonRequest = { resolve };
+        const opened = openLostReasonSurface({
+            leadId: 0,
+            stage: 'lost',
+            reasonMode: 'bulk_stage',
+            title: `Перевести в «${leadPipelineStageLabel('lost')}» лідів: ${count}?`,
+            saveLabel: `Підтвердити: ${count}`
+        });
+        if (!opened) resetLeadBulkLostReasonRequest(null);
     });
 }
 
@@ -5970,6 +6008,7 @@ async function closeLostReasonModal(force = false) {
     if (closed && reasonMode === 'stage') syncWorkspaceStageSelect(leadId);
     if (closed && reasonMode === 'lead_type') resetLeadTypeReasonRequest(null);
     if (closed && reasonMode === 'create_stage') resetLeadCreateStageReasonRequest(null);
+    if (closed && reasonMode === 'bulk_stage') resetLeadBulkLostReasonRequest(null);
     return closed;
 }
 
@@ -6052,6 +6091,14 @@ async function saveLostReason() {
         if (window.UnsafeDismissGuard) window.UnsafeDismissGuard.markClean(overlay);
         await closeLeadSecondaryModal('lostReasonModal', true);
         leadTypeReasonRequest = null;
+        if (request?.resolve) request.resolve(lostReason);
+        return;
+    }
+    if (overlay.dataset.reasonMode === 'bulk_stage') {
+        const request = leadBulkLostReasonRequest;
+        leadBulkLostReasonRequest = null;
+        if (window.UnsafeDismissGuard) window.UnsafeDismissGuard.markClean(overlay);
+        await closeLeadSecondaryModal('lostReasonModal', true);
         if (request?.resolve) request.resolve(lostReason);
         return;
     }

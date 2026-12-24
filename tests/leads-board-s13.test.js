@@ -106,6 +106,59 @@ test('leads that failed in a bulk stage change stay selected (П7-27)', async t 
     assert.deepEqual(plain(h.run('[...selectedLeadIds]')), [2]);
 });
 
+function bulkLost(t) {
+    const h = board(t);
+    h.run(`leadsData = [1, 2, 3, 4].map(id => ({ id, pipeline_stage: id === 4 ? 'lost' : 'new', updated_at: 'v' + id }));
+        [1, 2, 3, 4].forEach(id => selectedLeadIds.add(id));
+        currentView = 'table';
+        window.sent = [];
+        apiFetch = async (url, options) => {
+            window.sent.push({ url, body: JSON.parse(options.body) });
+            const ok = !url.includes('/2/');
+            return { ok, json: async () => ({ success: ok }) };
+        };
+        renderLeadBulkStageOptions();
+        renderLeadBulkBar();
+        document.getElementById('leadsBulkStage').value = 'lost';
+        renderLeadBulkBar();`);
+    return h;
+}
+const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+
+test('bulk loss asks for the count and a reason, then keeps failed leads selected (EG-L61)', async t => {
+    const h = bulkLost(t);
+    assert.equal(h.document.getElementById('leadsBulkStage').value, 'lost');
+    assert.equal(h.document.getElementById('leadsBulkStageApply').disabled, false);
+    const done = h.run('applyLeadBulkStage()');
+    await settle();
+    assert.equal(plain(h.run('window.sent')).length, 0);
+    // One of the four is already lost, so three will change.
+    assert.match(h.document.getElementById('lostReasonTitle').textContent, /: 3\?$/);
+    await h.run('saveLostReason()');
+    assert.equal(plain(h.run('window.sent')).length, 0, 'nothing is sent without a reason');
+    h.document.getElementById('lostReasonSelect').value = 'Дорого';
+    await h.run('saveLostReason()');
+    await done;
+    const sent = plain(h.run('window.sent'));
+    assert.deepEqual(sent.map(item => item.url), [1, 2, 3].map(id => `/api/leads/${id}/stage`));
+    assert.deepEqual(sent[0].body, { pipeline_stage: 'lost', updated_at: 'v1', lost_reason: 'Дорого' });
+    assert.deepEqual(plain(h.run('[...selectedLeadIds]')), [2]);
+    assert.ok(h.notices.some(([text, type]) => /3 з 4/.test(text) && type === 'warning'));
+});
+
+test('cancelling a bulk loss sends nothing and keeps the selection (EG-L61)', async t => {
+    const h = bulkLost(t);
+    const done = h.run('applyLeadBulkStage()');
+    await settle();
+    await h.run('closeLostReasonModal(true)');
+    await done;
+    assert.equal(plain(h.run('window.sent')).length, 0);
+    assert.deepEqual(plain(h.run('[...selectedLeadIds]')), [1, 2, 3, 4]);
+    // The next single-lead dialog gets its usual button back.
+    h.run("showLostReasonModal(1, 'lost')");
+    assert.equal(h.document.querySelector('[data-lost-reason-save]').textContent, 'Зберегти');
+});
+
 test('a second click does not save the quick note twice (П7-23)', async t => {
     const h = board(t);
     h.document.body.insertAdjacentHTML('beforeend', '<textarea id="leadQuickNoteText">Тест</textarea>');

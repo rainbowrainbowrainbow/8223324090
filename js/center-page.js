@@ -3739,24 +3739,8 @@ async function loadConversion() {
 }
 
 // ==========================================
-// SIDEBAR + AUTH
+// AUTH
 // ==========================================
-
-function initSidebar() {
-    const toggle = document.getElementById('sidebarToggle');
-    const sidebar = document.getElementById('sidebarNav');
-    if (toggle && sidebar) {
-        toggle.addEventListener('click', () => {
-            sidebar.classList.toggle('open');
-        });
-        // Close on outside click (mobile)
-        document.addEventListener('click', (e) => {
-            if (sidebar.classList.contains('open') && !sidebar.contains(e.target) && e.target !== toggle) {
-                sidebar.classList.remove('open');
-            }
-        });
-    }
-}
 
 async function initAuth() {
     const hasStoredSession = typeof apiHasStoredAuthSession === 'function'
@@ -4131,8 +4115,6 @@ function bindAdmissionTicketCatalogUi() {
 async function initCenterPage() {
     // Dark mode
     if (typeof initDarkMode === 'function') initDarkMode();
-
-    initSidebar();
 
     const authed = await initAuth();
     if (!authed) return;

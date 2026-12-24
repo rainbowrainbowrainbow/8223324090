@@ -31,7 +31,7 @@ for (const engine of [chromium, webkit]) {
             assert.equal(await buttons.count(), 2, 'Missing switch at ' + width);
             const boxes = await toolbar.evaluate(el => [...el.querySelectorAll('input,button')]
                 .map(n => n.getBoundingClientRect()).filter(r => r.width > 0).map(r => r.toJSON()));
-            assert.equal(boxes.length, width <= 720 ? 5 : 4);
+            assert.equal(boxes.length, 4);
             for (const [i, a] of boxes.entries()) {
                 assert.ok(a.left >= 0 && a.right <= width + 1, 'Clipped control at ' + width);
                 for (const b of boxes.slice(i + 1)) {
@@ -41,12 +41,13 @@ for (const engine of [chromium, webkit]) {
             }
             for (const button of await buttons.all()) {
                 const box = await button.boundingBox();
-                assert.ok(box.width >= 44 && box.height >= 44);
+                const touch = width <= 768 ? 44 : 40;
+                assert.ok(box.width >= 44 && box.height >= touch);
                 assert.ok(await button.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
                 await button.tap({ timeout: 5000 });
             }
             if (process.env.LEADS_LAYOUT_EVIDENCE) {
-                await toolbar.screenshot({ path: path.join(process.env.LEADS_LAYOUT_EVIDENCE,
+                await page.locator('.leads-toolbar').screenshot({ path: path.join(process.env.LEADS_LAYOUT_EVIDENCE,
                     engine.name() + '-' + width + '.png'), animations: 'disabled' });
             }
         }

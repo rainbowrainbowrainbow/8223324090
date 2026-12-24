@@ -163,7 +163,7 @@ test('sidebar links are fully represented by page permission entries', () => {
     assert.ok(start >= 0 && end > start, 'unable to locate NAV_ITEMS block');
     const navBlock = source.slice(start, end);
     const navHrefs = Array.from(navBlock.matchAll(/href:\s*'([^']+)'/g), match => match[1]);
-    assert.equal(navHrefs.length, 48, 'sidebar link count drift');
+    assert.equal(navHrefs.length, 47, 'sidebar link count drift');
     assert.equal(navHrefs.filter(href => href === '/chat').length, 1, 'team chat must have exactly one sidebar entry');
     assert.deepEqual(registry.PAGE_PERMISSION_BY_KEY['/chat'].sidebarLinks, ['/chat']);
     assert.equal(navHrefs.includes('/copilot'), false);

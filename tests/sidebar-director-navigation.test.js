@@ -69,6 +69,7 @@ function renderSidebar(t, role, options = {}) {
         all: links('#sidebarLinks a.sbn-row'),
         system: links('[data-group-key="system"] a.sbn-row'),
         hr: links('[data-group-key="team"] a.sbn-row'),
+        product: links('[data-group-key="product"] a.sbn-row'),
         groups: [...window.document.querySelectorAll('#sidebarLinks [data-group-key]')].map(group => group.dataset.groupKey).sort(),
         user, profile, document: window.document, window
     };
@@ -124,9 +125,30 @@ test('alerts opened from the phone menu close the menu first, so the panel is no
     assert.equal(document.getElementById('sidebarNav').classList.contains('open'), false);
 });
 
+test('the menu has seven groups in the approved order and every page stands in one of them', t => {
+    const { document, window } = renderSidebar(t, 'creator');
+    const titles = [...document.querySelectorAll('#sidebarLinks [data-group-key]')].map(group => group.dataset.groupKey);
+    assert.deepEqual(titles, ['today', 'sales', 'money', 'product', 'creative', 'team', 'system']);
+    const nav = window.eval('Sidebar').NAV_ITEMS;
+    const labels = Object.fromEntries([...nav].filter(item => item.type === 'group').map(item => [item.key, item.label]));
+    assert.deepEqual({ ...labels }, {
+        today: 'Сьогодні', sales: 'Клієнти й продажі', money: 'Гроші', product: 'Продукти й склад',
+        creative: 'Творчість', team: 'Команда', system: 'Система'
+    });
+    const pages = [...nav].filter(item => item.href);
+    assert.equal(new Set(pages.map(item => item.href)).size, pages.length, 'no page is listed twice');
+    for (const page of pages) assert.ok(labels[page.group], `${page.href} belongs to a known group`);
+    const at = href => pages.find(item => item.href === href)?.group;
+    assert.deepEqual(['/', '/dashboard', '/maysternya-doli'].map(at), ['today', 'today', 'today']);
+    assert.deepEqual(['/certificates', '/customers'].map(at), ['sales', 'sales']);
+    assert.deepEqual(['/finance', '/cashier-payments', '/accounting-deposits'].map(at), ['money', 'money', 'money']);
+    assert.deepEqual(['/warehouse', '/center?tab=tickets', '/kitchen-queue'].map(at), ['product', 'product', 'product']);
+    assert.deepEqual(['/afisha', '/designs', '/graduation'].map(at), ['creative', 'creative', 'creative']);
+});
+
 test('team money reports sit right under finance with their own name', t => {
     const { document } = renderSidebar(t, 'creator');
-    const rows = [...document.querySelectorAll('[data-group-key="sales"] a.sbn-row')];
+    const rows = [...document.querySelectorAll('[data-group-key="money"] a.sbn-row')];
     const finance = rows.findIndex(row => row.getAttribute('href') === '/finance');
     assert.ok(finance >= 0);
     assert.equal(rows[finance + 1].getAttribute('href'), '/reports');
@@ -213,8 +235,11 @@ test('primary director renders the same complete business menu as creator after 
     assert.deepEqual(director.groups, creator.groups);
     assert.deepEqual(director.system, creator.system);
     assert.deepEqual(director.hr, creator.hr);
-    for (const href of ['/guardian-ops', '/center', '/center?tab=tickets', '/timeline-settings', '/warehouse', '/demo']) {
+    for (const href of ['/guardian-ops', '/center', '/timeline-settings', '/demo']) {
         assert.ok(director.system.includes(href), `System restores ${href}`);
+    }
+    for (const href of ['/center?tab=tickets', '/warehouse']) {
+        assert.ok(director.product.includes(href), `Products and stock restores ${href}`);
     }
     assert.equal(director.system.includes('/chat'), false, 'team chat is not duplicated as an assistant entry in System');
     for (const href of ['/hr', '/hr#team', '/hr#structure', '/hr#payroll', '/hr#other', '/checkin', '/training']) {
@@ -248,7 +273,7 @@ test('canonical explicit page denies still remove a director page and all its ha
     const director = renderSidebar(t, 'director', { pageDenylist: ['/hr', '/center', '/warehouse'] });
     assert.ok(!director.all.some(href => href === '/hr' || href.startsWith('/hr#')));
     assert.ok(!director.all.some(href => href === '/center' || href.startsWith('/center?')));
-    assert.ok(!director.system.includes('/warehouse'));
+    assert.ok(!director.all.includes('/warehouse'));
     assert.ok(director.system.includes('/guardian-ops'), 'unrelated director navigation remains available');
     assert.ok(director.hr.includes('/training'), 'unrelated HR links remain available');
 });
@@ -258,7 +283,7 @@ test('lower roles and an extra director role do not inherit primary-director mod
         for (const extraRoles of [[], ['director']]) {
             const rendered = renderSidebar(t, role, { extraRoles });
             assert.ok(!rendered.all.includes('/hr'), `${role}/${extraRoles} keeps HR hidden`);
-            assert.ok(!rendered.system.includes('/warehouse'), `${role}/${extraRoles} keeps disabled modules hidden`);
+            assert.ok(!rendered.all.includes('/warehouse'), `${role}/${extraRoles} keeps disabled modules hidden`);
             if (resolveCapability(rendered.user, '/programs', { type: 'page' }).allowed) {
                 assert.ok(rendered.all.includes('/programs'), 'supported and permitted modules continue to render');
             }
@@ -271,7 +296,7 @@ test('role preview cannot retain director navigation beyond the preview role bus
     const manager = renderSidebar(t, 'manager');
     assert.deepEqual(preview.all, manager.all);
     assert.ok(!preview.all.includes('/hr'));
-    assert.ok(!preview.system.includes('/warehouse'));
+    assert.ok(!preview.all.includes('/warehouse'));
 });
 
 test('director navigation remains business-scoped and preserves Maysternya restrictions', t => {
@@ -291,7 +316,7 @@ test('missing business selection or unavailable access cannot restore director m
     for (const options of [{ context: null }, { status: 'unavailable' }, { status: 'selection_required' }]) {
         const rendered = renderSidebar(t, 'director', options);
         assert.ok(!rendered.all.includes('/hr'));
-        assert.ok(!rendered.system.includes('/warehouse'));
+        assert.ok(!rendered.all.includes('/warehouse'));
         assert.ok(!rendered.system.includes('/guardian-ops'));
     }
 });
@@ -299,7 +324,7 @@ test('missing business selection or unavailable access cannot restore director m
 test('one Product certificate entry stays active on every certificate route', t => {
     for (const route of ['/certificates', '/certificates/check?code=TEST', '/certificates/new', '/certificates/batch']) {
         const rendered = renderSidebar(t, 'creator', { url: `https://sidebar.test${route}` });
-        const links = [...rendered.document.querySelectorAll('[data-group-key="product"] a.sbn-row')]
+        const links = [...rendered.document.querySelectorAll('[data-group-key="sales"] a.sbn-row')]
             .filter(link => link.dataset.pageAccess === '/certificates');
         assert.equal(links.length, 1, `${route}: one certificate entry`);
         assert.equal(links[0].getAttribute('href'), '/certificates');
@@ -312,7 +337,7 @@ test('certificate entry uses the allowed check route when the registry is denied
         url: 'https://sidebar.test/certificates/check?code=TEST',
         canAccessPage: page => page === '/certificates/check'
     });
-    const entry = checkOnly.document.querySelector('[data-group-key="product"] a.sbn-row[data-page-access="/certificates"]');
+    const entry = checkOnly.document.querySelector('[data-group-key="sales"] a.sbn-row[data-page-access="/certificates"]');
     assert.equal(entry?.getAttribute('href'), '/certificates/check');
     assert.equal(entry?.getAttribute('aria-current'), 'page');
 

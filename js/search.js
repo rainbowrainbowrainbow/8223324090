@@ -45,9 +45,11 @@ const SEARCH_TYPE_COLORS = {
 
 const SEARCH_GROUP_TITLES = {
     today: 'Сьогодні',
-    sales: 'Продажі',
+    sales: 'Клієнти й продажі',
+    money: 'Гроші',
+    product: 'Продукти й склад',
+    creative: 'Творчість',
     team: 'Команда',
-    product: 'Продукт',
     system: 'Система'
 };
 
@@ -107,27 +109,29 @@ const SEARCH_FALLBACK_NAV_ITEMS = [
     { href: '/sales-funnel', icon: '◇', label: 'Ліди', access: 'leads', group: 'sales' },
     { href: '/omni', icon: '✉', label: 'Комунікації', access: 'omni', group: 'sales' },
     { href: '/omni?telView=all', icon: '☎', label: 'Телефонія', access: 'omni', group: 'sales' },
-    { href: '/reports', icon: '▤', label: 'Звіти', access: 'reports', group: 'sales' },
-    { href: '/finance', icon: '₴', label: 'Фінанси', access: 'finance', group: 'sales' },
-    { href: '/staff', icon: '◷', label: 'Графік', access: 'schedule_daily', group: 'team' },
+    { href: '/reports', icon: '▤', label: 'Звіти', access: 'reports', group: 'money' },
+    { href: '/finance', icon: '₴', label: 'Фінанси', access: 'finance', group: 'money' },
+    { href: '/staff', icon: '◷', label: 'Графік', access: 'schedule_daily', group: 'today' },
     { href: '/hr', icon: '☷', label: 'Кадри', access: 'hr_page', group: 'team' },
     { href: '/programs', icon: '🧩', label: 'Продукти', access: 'programs', group: 'product' },
     { href: '/programs#animation', icon: '🎪', label: 'Анімації', access: 'programs', group: 'product' },
     { href: '/programs#kitchen-cakes', icon: '🎂', label: 'Торти', access: 'programs', group: 'product' },
     { href: '/programs#kitchen-menu', icon: '🍽️', label: 'Меню', access: 'programs', group: 'product' },
     { href: '/programs#catalogs', icon: '📚', label: 'Каталоги продуктів', access: 'programs', group: 'product' },
-    { href: '/afisha', icon: '🎭', label: 'Афіша', access: 'afisha', group: 'product' },
-    { href: '/certificates', icon: '🎫', label: 'Сертифікати', access: 'certificates', group: 'product' },
-    { href: '/certificates/new', icon: '🎫', label: 'Видати сертифікат або абонемент', access: 'certificates', group: 'product' },
-    { href: '/warehouse', icon: '▣', label: 'Склад', access: 'warehouse', group: 'system' },
+    { href: '/afisha', icon: '🎭', label: 'Афіша', access: 'afisha', group: 'creative' },
+    { href: '/certificates', icon: '🎫', label: 'Сертифікати', access: 'certificates', group: 'sales' },
+    { href: '/certificates/new', icon: '🎫', label: 'Видати сертифікат або абонемент', access: 'certificates', group: 'sales' },
+    { href: '/warehouse', icon: '▣', label: 'Склад', access: 'warehouse', group: 'product' },
     { href: '/profile', icon: '●', label: 'Профіль', access: 'all', group: 'system' }
 ];
 
 const SEARCH_GROUP_SHORTCUTS = [
     { href: '/dashboard', icon: '⌂', label: 'Сьогодні', group: 'today', aliases: ['сьогодні', 'today', 'поточний день'] },
-    { href: '/sales-funnel', icon: '◇', label: 'Продажі', group: 'sales', aliases: ['продажі', 'sales', 'ліди', 'клієнти'] },
-    { href: '/staff', icon: '◷', label: 'Команда', group: 'team', aliases: ['команда', 'team', 'графік', 'кадри'] },
-    { href: '/programs', icon: '🧩', label: 'Продукт', group: 'product', aliases: ['продукт', 'продукти', 'products', 'торти', 'меню', 'анімації'] },
+    { href: '/sales-funnel', icon: '◇', label: 'Клієнти й продажі', group: 'sales', aliases: ['продажі', 'sales', 'ліди', 'клієнти'] },
+    { href: '/finance', icon: '₴', label: 'Гроші', group: 'money', aliases: ['гроші', 'money', 'фінанси', 'каса'] },
+    { href: '/hr', icon: '☷', label: 'Команда', group: 'team', aliases: ['команда', 'team', 'hr', 'кадри'] },
+    { href: '/programs', icon: '🧩', label: 'Продукти й склад', group: 'product', aliases: ['продукт', 'продукти', 'products', 'торти', 'меню', 'анімації', 'склад'] },
+    { href: '/afisha', icon: '🎭', label: 'Творчість', group: 'creative', aliases: ['творчість', 'creative', 'афіша', 'дизайн', 'звук'] },
     { href: '/center', icon: '☷', label: 'Система', group: 'system', aliases: ['система', 'system', 'центр', 'налаштування'] }
 ];
 

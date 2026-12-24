@@ -105,27 +105,26 @@ router.get('/booking-upsells/:bookingId', requireSalesRevenue, async (req, res) 
     }
 });
 
-// GET /api/sales/program-reviews/:programName — last N reviews for a program
+// GET /api/sales/program-reviews/:programName — recent bookings of a program.
+// Booking notes and customer names are internal and never leave the server here (Т9-06).
 router.get('/program-reviews/:programName', async (req, res) => {
     try {
-        const limit = parseInt(req.query.limit) || 3;
+        const limit = Math.min(Math.max(1, parseInt(req.query.limit, 10) || 3), 20);
         const programName = decodeURIComponent(req.params.programName);
 
-        // Use bookings with notes as reviews — recent completed bookings
         const result = await pool.query(
-            `SELECT b.notes, b.label, b.date, b.kids_count, b.program_name,
-                    c.name as customer_name
+            `SELECT b.program_name, b.date, b.kids_count
              FROM bookings b
-             LEFT JOIN customers c ON c.id = b.customer_id
              WHERE b.program_name = $1
-               AND b.notes IS NOT NULL AND b.notes != ''
                AND b.status IN ('confirmed', 'completed')
              ORDER BY b.date DESC
              LIMIT $2`,
             [programName, limit]
         );
 
-        res.json({ reviews: result.rows });
+        res.json({
+            reviews: result.rows.map(({ program_name, date, kids_count }) => ({ program_name, date, kids_count }))
+        });
     } catch (err) {
         log.error('program-reviews error', err);
         res.status(500).json({ error: 'Помилка' });

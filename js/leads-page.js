@@ -7501,31 +7501,46 @@ async function saveLeadQuickNote(leadId) {
     }
 }
 
+// П7-25: success is shown only after the server explicitly confirmed the booking.
 async function confirmLeadWorkspaceBooking(leadId, bookingId) {
     if (!guardLeadWrite('підтверджувати бронювання ліда')) return;
-    if (!bookingId) return;
-    const ok = typeof confirmModal === 'function'
-        ? await confirmModal('Підтвердити попереднє бронювання?', { okText: 'Підтвердити', type: 'success' })
-        : true;
-    if (!ok) return;
-
+    if (!bookingId || leadWorkspaceSaving) return;
+    leadWorkspaceSaving = true;
     try {
+        const ok = typeof confirmModal === 'function'
+            ? await confirmModal('Підтвердити попереднє бронювання?', { okText: 'Підтвердити', type: 'success' })
+            : true;
+        if (!ok) return;
+
         const res = await apiFetch(`/api/bookings/${encodeURIComponent(bookingId)}/confirm`, {
             method: 'POST',
             body: JSON.stringify({ source: 'lead_workspace' })
         });
-        if (!res) return;
-        const data = await res.json();
-        if (data.success !== false) {
-            if (typeof showNotification === 'function') showNotification('Бронювання підтверджено', 'success');
-            await openLeadWorkspace(leadId, { pushState: false });
-        } else if (typeof showNotification === 'function') {
-            showNotification(data.error || 'Не вдалося підтвердити бронювання', 'error');
+        const data = await res.json().catch(() => null);
+        if (!res.ok || data?.success !== true) {
+            if (typeof showNotification === 'function') showNotification(leadBookingConfirmError(data), 'error');
+            return;
         }
+        if (typeof showNotification === 'function') showNotification('Бронювання підтверджено', 'success');
     } catch (err) {
         console.error('Confirm workspace booking error', err);
-        if (typeof showNotification === 'function') showNotification('Помилка підтвердження бронювання', 'error');
+        // apiFetch has already explained a 403.
+        if (err?.status !== 403 && typeof showNotification === 'function') {
+            showNotification('Відповіді від сервера немає. Перевірте статус бронювання, перш ніж повторювати.', 'error');
+        }
+        return;
+    } finally {
+        leadWorkspaceSaving = false;
     }
+    await openLeadWorkspace(leadId, { pushState: false });
+}
+
+function leadBookingConfirmError(data) {
+    if (data?.code === 'BANQUET_PACKAGE_OWNER_REQUIRES_ATOMIC_ENDPOINT') {
+        return 'Бронювання не підтверджено: воно входить до банкету. Підтвердьте банкет у розкладі.';
+    }
+    const reason = typeof data?.error === 'string' && /[а-яіїєґ]/i.test(data.error) ? `: ${data.error}` : '';
+    return `Бронювання не підтверджено${reason || '. Оновіть картку й перевірте його статус.'}`;
 }
 
 function ensureLeadCustomerLinkModal() {

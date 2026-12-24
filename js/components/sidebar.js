@@ -37,9 +37,16 @@ const Sidebar = (() => {
         menuTouched: false,
         collapsedActiveGroup: null,
         navItems: new Map(),
+        menuPreview: null,
+        menuConfirmed: false,
+        previewDrawn: false,
+        countsWaiting: false,
         backStep: { depth: 0, href: '', leaving: false, unwinding: false, timer: null, bound: false }
     };
     const MENU_SCROLL_KEY = 'pzp_sidebar_scroll';
+    const LAST_MENU_KEY = 'pzp_sidebar_last_menu';
+    const MENU_SETTLE_MS = 4000;
+    const SHELL_PREVIEW_MAX_MS = 8000;
     const GROUP_STATE_VERSION = 'ai-cockpit-v2';
     const EXTRA_MENU_HREFS = ['/', '/staff', '/chat', '/certificates'];
     const EXTRA_MENU_STORAGE_KEY = 'eg_sidebar_extra_menu_items_v3';
@@ -698,13 +705,17 @@ const Sidebar = (() => {
                 seen.add(href);
                 return true;
             })
-            .map(item => ({
-                ...item,
-                id: `crm_${_normalizeExtraHref(item.href).replace(/[^a-z0-9]+/gi, '_')}`,
-                href: _normalizeExtraHref(item.href),
-                description: item.statusKey ? '' : item.description || _getExtraGroupLabel(item.group),
-                custom: true
-            }));
+            .map(_toExtraMenuItem);
+    }
+
+    function _toExtraMenuItem(item) {
+        return {
+            ...item,
+            id: `crm_${_normalizeExtraHref(item.href).replace(/[^a-z0-9]+/gi, '_')}`,
+            href: _normalizeExtraHref(item.href),
+            description: item.statusKey ? '' : item.description || _getExtraGroupLabel(item.group),
+            custom: true
+        };
     }
 
     function _hasSavedExtraMenuSelection() {
@@ -1587,8 +1598,87 @@ const Sidebar = (() => {
         sidebarMarkup.set(root, { html, scopeKey });
     }
 
+    // ─── Last known menu ───────────────────────────────────────────
+    // Access and the business profile arrive after the page starts. Until then the menu is
+    // drawn from the list this same person saw last, so rows do not appear one by one.
+    // Only item keys are kept. Every page still checks access itself.
+    function _menuItemKey(item) {
+        return `${_normalizeExtraHref(item.href)}|${item.label}`;
+    }
+
+    function _menuOwnerKey() {
+        const { user, role, mode, activeContext, selectedContexts } = JSON.parse(_sidebarRequestScopeKey());
+        return user ? JSON.stringify([user, role, mode, activeContext, selectedContexts]) : '';
+    }
+
+    function _readLastMenu() {
+        try {
+            const menu = JSON.parse(localStorage.getItem(LAST_MENU_KEY));
+            const valid = menu?.owner && menu.owner === _menuOwnerKey() && menu.pages && Array.isArray(menu.favorites);
+            return valid ? menu : null;
+        } catch {
+            return null;
+        }
+    }
+
+    function _rememberMenu(scope, extraMenu) {
+        try {
+            const owner = _menuOwnerKey();
+            if (!owner) return;
+            const counters = ['focusChipTasks', 'focusChipFunnel'].filter(id => document.getElementById(id)?.hidden === false);
+            const menu = JSON.stringify({
+                owner,
+                pages: Object.fromEntries(NAV_ITEMS.filter(item => item.type === 'group')
+                    .map(group => [group.key, _visibleGroupItems(group.key, scope).map(_menuItemKey)])),
+                favorites: extraMenu.items.map(_menuItemKey),
+                counters,
+                modes: _getAvailableTimelineModes().length
+            });
+            if (localStorage.getItem(LAST_MENU_KEY) !== menu) localStorage.setItem(LAST_MENU_KEY, menu);
+        } catch {}
+    }
+
+    function _previewExtraMenu(preview) {
+        const items = preview.favorites
+            .map(key => NAV_ITEMS.concat(INTERNAL_SHORTCUT_ITEMS, PRODUCTIVITY_QUICK_ITEMS)
+                .find(item => item.href && item.type !== 'group' && _menuItemKey(item) === key))
+            .filter(Boolean)
+            .map(_toExtraMenuItem);
+        return { selectable: items, selectedHrefs: items.map(item => item.href), items };
+    }
+
+    function _menuContainer() {
+        return document.querySelector('#sidebarLinks') || document.querySelector('#sidebarNav .sidebar-links');
+    }
+
+    // The real list is final once the page has opened and the business profile is known.
+    function _isMenuConfirmed(user, businessContext) {
+        if (!_state.menuConfirmed) {
+            _state.menuConfirmed = document.body.classList.contains('shell-ready')
+                && Boolean(_sidebarBusinessProfileForContext(businessContext));
+        }
+        return _state.menuConfirmed;
+    }
+
+    // The profile did not come: show what access allows now instead of the remembered list.
+    function _confirmMenu() {
+        if (_state.menuConfirmed || !document.body.classList.contains('shell-ready')) return;
+        _state.menuConfirmed = true;
+        const container = _menuContainer();
+        if (container?.id) render('#' + container.id, { refreshOperational: false, refreshTimelineSummary: false });
+    }
+
+    // All numbers of the menu appear together, after the first answers have come.
+    function _showMenuCounts() {
+        document.body.classList.add('sbn-counts-ready');
+    }
+
     // Items of one group this person may open here, in menu order.
-    function _visibleGroupItems(groupKey, { savedUser, role, businessContext, favorites }) {
+    function _visibleGroupItems(groupKey, { savedUser, role, businessContext, favorites, preview }) {
+        if (preview) {
+            return NAV_ITEMS.filter(item => item.type !== 'group' && item.group === groupKey && !item.quickAccessOnly
+                && preview.pages[groupKey]?.includes(_menuItemKey(item)));
+        }
         return NAV_ITEMS.filter(item => item.type !== 'group' && item.group === groupKey && !item.quickAccessOnly)
             // A pinned company pulse is already one click away in the favorites.
             .filter(item => !(item.href === '/hr' && favorites.has('/hr')))
@@ -1636,9 +1726,10 @@ const Sidebar = (() => {
         const savedUser = _getCurrentSidebarUser();
         const role = _getSidebarActiveRole(savedUser);
         const businessContext = window.CrmBusinessContext?.current?.(savedUser);
-        const extraMenu = _getExtraMenuModel(role);
+        const preview = _state.menuPreview = _isMenuConfirmed(savedUser, businessContext) ? null : _readLastMenu();
+        const extraMenu = preview ? _previewExtraMenu(preview) : _getExtraMenuModel(role);
         const favorites = new Set(extraMenu.items.map(item => item.href));
-        const scope = { savedUser, role, businessContext, favorites };
+        const scope = { savedUser, role, businessContext, favorites, preview };
 
         const listed = new Set(); // a page shared by two groups is listed in the first one only
         const html = NAV_ITEMS.filter(item => item.type === 'group').map(group => {
@@ -1656,7 +1747,7 @@ const Sidebar = (() => {
                 currentPath, currentHash, user: savedUser, starred: favorites.has(_normalizeExtraHref(item.href))
             })).join('');
             return `<div class="sbn-group" data-group-key="${group.key}">
-  <button type="button" class="sbn-group-head${hasActive ? ' has-active' : ''}" onclick="Sidebar.toggleGroup('${group.key}', this)" aria-expanded="${open ? 'true' : 'false'}" aria-controls="sidebarGroupItems-${group.key}">${_renderIcon(group.icon)}<span class="sbn-group-label">${group.label}</span><span class="sbn-group-signal" aria-hidden="true"></span><span class="sbn-group-line" aria-hidden="true"></span><span class="sbn-group-count" aria-label="сторінок: ${items.length}">${items.length}</span>${_glyph('chevron', 'sbn-icon sbn-chevron')}</button>
+  <button type="button" class="sbn-group-head${hasActive ? ' has-active' : ''}" onclick="Sidebar.toggleGroup('${group.key}', this)" aria-expanded="${open ? 'true' : 'false'}" aria-controls="sidebarGroupItems-${group.key}">${_renderIcon(group.icon)}<span class="sbn-group-label">${group.label}</span><span class="sbn-group-signal" role="img" aria-label="є термінове" aria-hidden="true"></span><span class="sbn-group-line" aria-hidden="true"></span><span class="sbn-group-count" aria-label="сторінок: ${items.length}">${items.length}</span>${_glyph('chevron', 'sbn-icon sbn-chevron')}</button>
   <div class="sbn-group-items${open ? ' is-open' : ''}" id="sidebarGroupItems-${group.key}"${open ? '' : ' inert'}><div class="sbn-group-inner">${rows}</div></div>
 </div>`;
         }).join('');
@@ -1664,6 +1755,7 @@ const Sidebar = (() => {
         const scopeKey = _sidebarRequestScopeKey();
         renderSidebarMarkup(container, html, scopeKey);
         container.classList.add('rendered');
+        _state.previewDrawn = Boolean(preview);
 
         _ensureCommandDeck(extraMenu, scopeKey);
         _ensureSidebarFooter();
@@ -1674,6 +1766,7 @@ const Sidebar = (() => {
         _syncChatBadges();
         _applyRequiredWorkAvailability(document.getElementById('sidebarNav'), savedUser);
         _placeMenuScroll();
+        if (_state.menuConfirmed) _rememberMenu(scope, extraMenu);
         if (options.refreshOperational !== false) _refreshSidebarOperationalWidgets();
         if (options.refreshTimelineSummary !== false) _refreshSidebarTimelineSummary();
     }
@@ -1688,12 +1781,17 @@ const Sidebar = (() => {
     function _refreshSidebarOperationalWidgets(options = {}) {
         if (globalThis.CrmChatApp?.active && !globalThis.CrmChatApp.menuEnabled) return Promise.resolve([]);
         if (!_isAuthenticatedSidebarRuntimeReady()) return Promise.resolve([]);
-        return Promise.allSettled([
+        const refreshed = Promise.allSettled([
             _fetchLiveBadges(options),
             _refreshTaskMiniWidget(options),
             _refreshFunnelWidget(options),
             _syncFavorites()
         ]);
+        if (!_state.countsWaiting) {
+            _state.countsWaiting = true;
+            void refreshed.then(_showMenuCounts);
+        }
+        return refreshed;
     }
 
     function _cancelOperationalPoll(refresh) {
@@ -1725,7 +1823,7 @@ const Sidebar = (() => {
     function _markShellReady() {
         clearTimeout(_state.navigationRecoveryTimer);
         _state.navigationRecoveryTimer = null;
-        document.body.classList.remove('shell-baseline', 'page-exiting');
+        document.body.classList.remove('shell-baseline', 'page-exiting', 'shell-preview');
         document.body.classList.add('shell-ready');
         document.body.removeAttribute('aria-busy');
         document.documentElement.classList.add('shell-ready');
@@ -1735,9 +1833,13 @@ const Sidebar = (() => {
             _state.deferredInitialRenderSelector = null;
             // Scope hydration normally renders the sidebar during this same turn.
             queueMicrotask(() => {
-                if (!document.querySelector(selector)?.classList.contains('rendered')) render(selector);
+                if (_state.previewDrawn || !document.querySelector(selector)?.classList.contains('rendered')) render(selector);
             });
+        } else if (!_state.menuConfirmed) {
+            const container = _menuContainer();
+            if (container?.id) render('#' + container.id, { refreshOperational: false, refreshTimelineSummary: false });
         }
+        if (!_state.menuConfirmed) setTimeout(_confirmMenu, MENU_SETTLE_MS);
     }
 
     function _clearShellReady() {
@@ -1789,6 +1891,7 @@ const Sidebar = (() => {
         document.body.removeAttribute('aria-busy');
         _state.backStep.leaving = false;
         _queueBackStep();
+        _syncActiveLinks();
         _shellVisibilityContainers().forEach(container => {
             container.classList.remove('hidden');
             if (container.style.display === 'none') container.style.display = '';
@@ -2080,6 +2183,7 @@ const Sidebar = (() => {
             if (_state.businessProfileHydrationPromise === hydration) {
                 _state.businessProfileHydrationPromise = null;
             }
+            _confirmMenu();
         });
         _state.businessProfileHydrationPromise = hydration;
         return hydration;
@@ -2107,7 +2211,8 @@ const Sidebar = (() => {
 
     function _getAvailableTimelineModes(item = { href: '/', access: 'timeline' }, user = _getCurrentSidebarUser()) {
         if (!_isSidebarTimelineItem(item)) return [];
-        if (!_businessAllowsSidebarItem(item, user)) return [];
+        const preview = _state.menuPreview;
+        if (!preview && !_businessAllowsSidebarItem(item, user)) return [];
         const context = _sidebarTimelineContextForItem(item, user);
         const profile = _sidebarBusinessProfileForContext(context);
         const timeline = profile?.timeline;
@@ -2119,7 +2224,7 @@ const Sidebar = (() => {
             && Boolean(timeline)
             && timeline.mode === 'park'
             && timeline.roomTimelineEnabled !== false;
-        if (roomsAvailable) available.push(SIDEBAR_TIMELINE_MODES[1]);
+        if (roomsAvailable || (preview?.modes > 1 && context === 'event_genix')) available.push(SIDEBAR_TIMELINE_MODES[1]);
 
         return available.map(mode => ({
             ...mode,
@@ -2957,7 +3062,9 @@ const Sidebar = (() => {
         document.querySelectorAll('#sidebarNav .sbn-group').forEach(group => {
             const urgent = [...group.querySelectorAll('.sbn-badge.is-red')]
                 .some(badge => !badge.hidden && badge.style.display !== 'none' && badge.textContent);
-            group.querySelector('.sbn-group-signal')?.classList.toggle('is-on', urgent);
+            const signal = group.querySelector('.sbn-group-signal');
+            signal?.classList.toggle('is-on', urgent);
+            signal?.setAttribute('aria-hidden', String(!urgent));
         });
     }
 
@@ -3772,8 +3879,9 @@ const Sidebar = (() => {
         const user = _getCurrentSidebarUser();
         const role = _getSidebarActiveRole(user);
         const leadItem = { href: '/sales-funnel', access: 'leads' };
-        const canSeeTasks = _canSeeSidebarTaskSurface(user);
-        const canSeeFunnel = forceFunnelAccess === null
+        const preview = _state.menuPreview;
+        const canSeeTasks = preview ? preview.counters?.includes('focusChipTasks') === true : _canSeeSidebarTaskSurface(user);
+        const canSeeFunnel = preview ? preview.counters?.includes('focusChipFunnel') === true : forceFunnelAccess === null
             ? ((role ? hasAccess(leadItem, role) : true) && _businessAllowsSidebarItem(leadItem, user))
             : !!forceFunnelAccess;
         tasks.hidden = !canSeeTasks;
@@ -4076,6 +4184,7 @@ const Sidebar = (() => {
 
     function init(containerSelector, { deferInitialRender = false } = {}) {
         document.body.classList.add('shell-baseline');
+        setTimeout(_showMenuCounts, MENU_SETTLE_MS);
         if (globalThis.CrmChatApp?.active && !globalThis.CrmChatApp.menuEnabled) {
             void _ensureSidebarBusinessProfile();
             _bindShellLifecycleRecovery();
@@ -4083,9 +4192,10 @@ const Sidebar = (() => {
         }
         _ensureCollapsedGroupsBaseline();
         if (deferInitialRender) _state.deferredInitialRenderSelector = containerSelector || '#sidebarNav .sidebar-links';
-        else render(containerSelector);
+        if (!deferInitialRender || _readLastMenu()) render(containerSelector, deferInitialRender ? { refreshOperational: false, refreshTimelineSummary: false } : {});
         void _ensureSidebarBusinessProfile();
         _ensureProfileMenu();
+        _startShellPreview();
         initToggle();
         _initPageTransitions();
         _bindShellLifecycleRecovery();
@@ -4116,7 +4226,7 @@ const Sidebar = (() => {
             try { _state.menuTop = Number(sessionStorage.getItem(MENU_SCROLL_KEY)) || 0; } catch { _state.menuTop = 0; }
         }
         sidebar.scrollTop = _state.menuTop;
-        _revealActiveRow();
+        _revealActiveRow({ smooth: false });
     }
 
     function _revealActiveRow({ smooth = true } = {}) {
@@ -4151,6 +4261,46 @@ const Sidebar = (() => {
         window.addEventListener('pagehide', _saveMenuScroll);
     }
 
+    // ─── Page frame while a page opens ─────────────────────────────
+    // The menu stays in its place and grey blocks stand where the page will be.
+    function _ensureShellSkeleton() {
+        let skeleton = document.getElementById('crmShellSkeleton');
+        if (!skeleton) {
+            skeleton = document.createElement('div');
+            skeleton.id = 'crmShellSkeleton';
+            skeleton.className = 'crm-shell-skeleton';
+            skeleton.setAttribute('aria-hidden', 'true');
+            skeleton.innerHTML = `<div class="crm-shell-skeleton-bar"></div><div class="crm-shell-skeleton-title"></div><div class="crm-shell-skeleton-cards">${'<i></i>'.repeat(6)}</div>`;
+            document.body.append(skeleton);
+        }
+        const sidebar = document.getElementById('sidebarNav');
+        const left = sidebar && !_isMobileSidebar() ? Math.max(0, Math.round(sidebar.getBoundingClientRect().right)) : 0;
+        skeleton.style.setProperty('--crm-shell-left', `${left}px`);
+    }
+
+    // Shows the frame of the new page before its access check has finished. Pages keep their
+    // own content hidden until then, and the sign-in screen never gets the frame.
+    function _startShellPreview() {
+        const { classList } = document.body;
+        if (classList.contains('shell-ready') || classList.contains('auth-screen') || !document.getElementById('mainApp')) return;
+        if (typeof isEmbeddedShellMode === 'function' && isEmbeddedShellMode()) return;
+        try {
+            if (!localStorage.getItem('pzp_token') || !_getCurrentSidebarUser()) return;
+        } catch {
+            return;
+        }
+        classList.add('shell-preview');
+        _ensureShellSkeleton();
+        _placeMenuScroll();
+        setTimeout(() => classList.remove('shell-preview'), SHELL_PREVIEW_MAX_MS);
+    }
+
+    function _highlightPressed(link) {
+        const pressed = link.dataset.navItem;
+        if (!pressed) return;
+        document.querySelectorAll('[data-nav-item]').forEach(item => _setLinkActive(item, item.dataset.navItem === pressed));
+    }
+
     // ─── Page transition animations ────────────────────────────────
     function _initPageTransitions() {
         _bindActiveLinks();
@@ -4159,9 +4309,9 @@ const Sidebar = (() => {
         _state.transitionsBound = true;
 
         document.addEventListener('click', (e) => {
-            const link = e.target.closest('.sidebar-links .sbn-row[href]');
+            const link = e.target.closest('.sidebar-links .sbn-row[href], #sidebarDesignExtras .sbn-row[href], #sidebarGroupFlyout .sbn-row[href], .sbn-counter[href], #crmTabbar a[href]');
             if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-            if (!link || link.getAttribute('onclick')) return;
+            if (!link || link.getAttribute('onclick') || link.target === '_blank' || link.getAttribute('aria-disabled') === 'true') return;
             const href = link.getAttribute('href');
             if (!href || href.startsWith('#')) return;
 
@@ -4186,6 +4336,8 @@ const Sidebar = (() => {
                 targetRoute: href
             });
             _saveMenuScroll();
+            _ensureShellSkeleton();
+            _highlightPressed(link);
             document.body.classList.add('shell-baseline', 'page-exiting');
             document.body.classList.remove('shell-ready');
             document.body.setAttribute('aria-busy', 'true');
@@ -4210,7 +4362,8 @@ const Sidebar = (() => {
                 _openFromMenu(href);
             };
             if (typeof requestAnimationFrame === 'function') {
-                requestAnimationFrame(navigate);
+                // The second frame lets the pressed row and the grey blocks reach the screen first.
+                requestAnimationFrame(() => requestAnimationFrame(navigate));
                 setTimeout(navigate, 120);
             } else {
                 navigate();

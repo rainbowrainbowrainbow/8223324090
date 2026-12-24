@@ -36,6 +36,7 @@ const Sidebar = (() => {
         menuHeight: 0,
         menuTouched: false,
         collapsedActiveGroup: null,
+        activeRow: { exact: '', near: '' },
         navItems: new Map(),
         menuPreview: null,
         menuConfirmed: false,
@@ -969,25 +970,41 @@ const Sidebar = (() => {
         else link.removeAttribute('aria-current');
     }
 
-    function _groupHasActive(items, { currentPath }) {
-        return items.some(item => {
-            if (item.noActive || item.isHashLink) return false;
-            const base = item.href.split('#')[0];
-            return currentPath === base || (base !== '/' && currentPath.startsWith(base));
-        });
+    // Several rows can fit one address (a page, its tab, a parent section). The menu marks one:
+    // the most exact of them. `near` is the section of a page that has no row of its own.
+    function _pickActiveRow(items, { currentPath, currentHash }) {
+        const weight = href => (href.includes('?') ? 2 : href.includes('#') ? 1 : 0) * 1000 + href.length;
+        const heaviest = rows => rows.reduce((best, item) => (!best || weight(item.href) > weight(best.href) ? item : best), null);
+        const exact = heaviest(items.filter(item => _isSidebarItemActive(item, currentPath, currentHash)));
+        if (exact) return { exact: exact.href, near: exact.href };
+        const section = heaviest(items.filter(item => {
+            if (item.noActive || item.isHashLink || item.educationWorkspace) return false;
+            const base = item.href.split(/[?#]/)[0];
+            return currentPath === base || (base !== '/' && currentPath.startsWith(base + '/'));
+        }));
+        return { exact: '', near: section?.href || '' };
+    }
+
+    function _groupHasActive(items, activeRow) {
+        return Boolean(activeRow.near) && items.some(item => item.href === activeRow.near);
     }
 
     // The address can change without a new page: tabs, "Back" and "Forward".
     function _syncActiveLinks() {
         const location = _currentSidebarLocation();
+        const itemsIn = root => [...root.querySelectorAll('[data-nav-item]')]
+            .map(link => _state.navItems.get(link.dataset.navItem)).filter(Boolean);
+        const menu = document.getElementById('sidebarNav');
+        const activeRow = _state.activeRow = _pickActiveRow(menu ? itemsIn(menu) : [], location);
         document.querySelectorAll('[data-nav-item]').forEach(link => {
             const item = _state.navItems.get(link.dataset.navItem);
-            if (item) _setLinkActive(link, _isSidebarItemActive(item, location.currentPath, location.currentHash));
+            if (!item) return;
+            _setLinkActive(link, menu?.contains(link)
+                ? item.href === activeRow.exact
+                : _isSidebarItemActive(item, location.currentPath, location.currentHash));
         });
-        document.querySelectorAll('#sidebarNav .sbn-group').forEach(group => {
-            const items = [...group.querySelectorAll('[data-nav-item]')]
-                .map(link => _state.navItems.get(link.dataset.navItem)).filter(Boolean);
-            group.querySelector('.sbn-group-head')?.classList.toggle('has-active', _groupHasActive(items, location));
+        menu?.querySelectorAll('.sbn-group').forEach(group => {
+            group.querySelector('.sbn-group-head')?.classList.toggle('has-active', _groupHasActive(itemsIn(group), activeRow));
         });
         // The timeline switch lives under the active timeline row.
         if (location.currentPath === '/') _rerenderMenu();
@@ -1009,11 +1026,10 @@ const Sidebar = (() => {
         window.navigation?.addEventListener?.('currententrychange', follow);
     }
 
-    function _renderMenuRow(item, { currentPath, currentHash, user, starred = null }) {
+    function _renderMenuRow(item, { user, inGroup = false }) {
         const timelineCard = _sidebarTimelineCardModel(item);
         if (timelineCard && timelineCard.modeCount === 0) return '';
-        const inGroup = starred !== null;
-        const isActive = _isSidebarItemActive(item, currentPath, currentHash);
+        const isActive = item.href === _state.activeRow.exact;
         const href = timelineCard?.href || _sidebarNavigationHrefForBusinessItem(item, user);
         const label = _escHtml(item.label);
         const attrs = [
@@ -1028,10 +1044,9 @@ const Sidebar = (() => {
         ].filter(Boolean).join(' ');
         const favoriteHref = _normalizeExtraHref(item.href);
         const star = inGroup && _canEditFavorites() && favoriteHref.startsWith('/')
-            ? `<button type="button" class="sbn-star" data-sidebar-favorite-star="${_escAttr(favoriteHref)}" aria-pressed="${starred ? 'true' : 'false'}" aria-label="${label}: ${starred ? 'прибрати з обраного' : 'додати в обране'}" title="${starred ? 'Прибрати з обраного' : 'Додати в обране'}">${_glyph('star', 'sbn-star-icon')}</button>`
+            ? `<button type="button" class="sbn-star" data-sidebar-favorite-star="${_escAttr(favoriteHref)}" aria-pressed="false" aria-label="${label}: додати в обране" title="Додати в обране">${_glyph('star', 'sbn-star-icon')}</button>`
             : '';
-        // A favorite timeline shows the switch once, under its row in favorites.
-        const modes = timelineCard?.variant === 'launcher' && isActive && starred !== true ? _renderTimelineModes(item, timelineCard) : '';
+        const modes = timelineCard?.variant === 'launcher' && isActive ? _renderTimelineModes(item, timelineCard) : '';
         return `<div class="sbn-row-wrap"><a class="sbn-row${isActive ? ' is-active' : ''}" ${attrs}>${_renderIcon(item.icon)}<span class="sbn-row-label">${label}</span>${_renderRowBadges(item)}</a>${star}</div>${modes}`;
     }
 
@@ -1043,10 +1058,9 @@ const Sidebar = (() => {
             ? '<button type="button" class="sbn-done" data-sidebar-favorites-edit="done">Готово</button>'
             : (canEdit ? '<button type="button" class="sbn-text-button" data-sidebar-favorites-edit="start" aria-label="Змінити обране">Змінити</button>' : '')}</div>`;
         if (!editing) {
-            const { currentPath, currentHash } = _currentSidebarLocation();
             const user = _getCurrentSidebarUser();
             return `${head}<div data-sidebar-favorites role="group" aria-labelledby="sidebarFavoritesTitle">${extraMenu.items
-                .map(item => _renderMenuRow(item, { currentPath, currentHash, user })).join('')}</div>`;
+                .map(item => _renderMenuRow(item, { user })).join('')}</div>`;
         }
         const rows = extraMenu.items.map(item => {
             const label = _escHtml(item.label);
@@ -1683,14 +1697,12 @@ const Sidebar = (() => {
     }
 
     // Items of one group this person may open here, in menu order.
-    function _visibleGroupItems(groupKey, { savedUser, role, businessContext, favorites, preview }) {
+    function _visibleGroupItems(groupKey, { savedUser, role, businessContext, preview }) {
         if (preview) {
             return NAV_ITEMS.filter(item => item.type !== 'group' && item.group === groupKey && !item.quickAccessOnly
                 && preview.pages[groupKey]?.includes(_menuItemKey(item)));
         }
         return NAV_ITEMS.filter(item => item.type !== 'group' && item.group === groupKey && !item.quickAccessOnly)
-            // A pinned company pulse is already one click away in the favorites.
-            .filter(item => !(item.href === '/hr' && favorites.has('/hr')))
             .filter(item => _businessAllowsSidebarItem(item, savedUser, businessContext))
             .filter(item => _isNavItemVisible(item, savedUser, role))
             .filter(item => _sidebarItemHasAvailableTimelineMode(item, savedUser))
@@ -1738,23 +1750,25 @@ const Sidebar = (() => {
         const preview = _state.menuPreview = _isMenuConfirmed(savedUser, businessContext) ? null : _readLastMenu();
         const extraMenu = preview ? _previewExtraMenu(preview) : _getExtraMenuModel(role);
         const favorites = new Set(extraMenu.items.map(item => item.href));
-        const scope = { savedUser, role, businessContext, favorites, preview };
+        const scope = { savedUser, role, businessContext, preview };
 
         const listed = new Set(); // a page shared by two groups is listed in the first one only
-        const html = NAV_ITEMS.filter(item => item.type === 'group').map(group => {
-            // "Today" holds the everyday pages that are not in the favorites right now.
-            const items = (group.key === 'today'
-                ? PRODUCTIVITY_QUICK_ITEMS.filter(item => item.href === MY_DAY_FAVORITE_HREF)
-                    .concat(_visibleGroupItems('today', scope))
-                    .filter(item => !favorites.has(_normalizeExtraHref(item.href)))
-                : _visibleGroupItems(group.key, scope)
-            ).filter(item => !listed.has(item.href) && listed.add(item.href));
+        const groups = NAV_ITEMS.filter(item => item.type === 'group').map(group => {
+            const items = (group.key === 'today' ? PRODUCTIVITY_QUICK_ITEMS.filter(item => item.href === MY_DAY_FAVORITE_HREF) : [])
+                .concat(_visibleGroupItems(group.key, scope))
+                // A page stands in one place: in the favorites or in its group.
+                .filter(item => !favorites.has(_normalizeExtraHref(item.href)))
+                .filter(item => !listed.has(item.href) && listed.add(item.href));
+            return { ...group, items };
+        });
+        const favoriteRows = _state.favoritesEditing ? [] : extraMenu.items;
+        const activeRow = _state.activeRow = _pickActiveRow(
+            favoriteRows.concat(groups.flatMap(group => group.items)), { currentPath, currentHash });
+        const html = groups.map(({ items, ...group }) => {
             if (!items.length) return '';
-            const hasActive = _groupHasActive(items, { currentPath });
+            const hasActive = _groupHasActive(items, activeRow);
             const open = _isGroupOpen(group.key, group.defaultOpen, role, hasActive);
-            const rows = items.map(item => _renderMenuRow(item, {
-                currentPath, currentHash, user: savedUser, starred: favorites.has(_normalizeExtraHref(item.href))
-            })).join('');
+            const rows = items.map(item => _renderMenuRow(item, { user: savedUser, inGroup: true })).join('');
             return `<div class="sbn-group" data-group-key="${group.key}">
   <button type="button" class="sbn-group-head${hasActive ? ' has-active' : ''}" onclick="Sidebar.toggleGroup('${group.key}', this)" aria-expanded="${open ? 'true' : 'false'}" aria-controls="sidebarGroupItems-${group.key}">${_renderIcon(group.icon)}<span class="sbn-group-label">${group.label}</span><span class="sbn-group-signal" role="img" aria-label="є термінове" aria-hidden="true"></span><span class="sbn-group-line" aria-hidden="true"></span><span class="sbn-group-count" aria-label="сторінок: ${items.length}">${items.length}</span>${_glyph('chevron', 'sbn-icon sbn-chevron')}</button>
   <div class="sbn-group-items${open ? ' is-open' : ''}" id="sidebarGroupItems-${group.key}"${open ? '' : ' inert'}><div class="sbn-group-inner">${rows}</div></div>

@@ -66,7 +66,8 @@ function renderSidebar(t, role, options = {}) {
     vm.runInContext("Sidebar.render('#sidebarLinks', { refreshOperational: false })", dom.getInternalVMContext());
     const links = selector => [...window.document.querySelectorAll(selector)].map(link => link.getAttribute('href')).sort();
     return {
-        all: links('#sidebarLinks a.sbn-row'),
+        // A page stands in the favorites or in its group, never in both.
+        all: links('#sidebarLinks a.sbn-row, #sidebarDesignExtras a.sbn-row'),
         system: links('[data-group-key="system"] a.sbn-row'),
         hr: links('[data-group-key="team"] a.sbn-row'),
         product: links('[data-group-key="product"] a.sbn-row'),
@@ -203,7 +204,7 @@ test('education entry stays visible in default and saved menus only for an allow
         } else {
             assert.equal(favorites, null);
         }
-        assert.ok(rendered.all.includes('/training'), 'HR Training stays in its own menu');
+        assert.ok(rendered.all.includes('/training'), 'HR Training stays in the menu');
     }
     for (const options of [
         { context: 'event_genix', withShell: true },
@@ -227,8 +228,8 @@ test('education entry is active for all five tabs, including direct links withou
 });
 
 test('primary director renders the same complete business menu as creator after membership cutover', t => {
-    const creator = renderSidebar(t, 'creator');
-    const director = renderSidebar(t, 'director');
+    const creator = renderSidebar(t, 'creator', { withShell: true });
+    const director = renderSidebar(t, 'director', { withShell: true });
     assert.equal(director.profile.modules.enabled.hr, false, 'fixture reproduces the unmigrated HR module');
     assert.equal(director.profile.modules.enabled.warehouse, false, 'fixture reproduces the disabled System module');
     assert.deepEqual(director.all, creator.all);
@@ -242,9 +243,10 @@ test('primary director renders the same complete business menu as creator after 
         assert.ok(director.product.includes(href), `Products and stock restores ${href}`);
     }
     assert.equal(director.system.includes('/chat'), false, 'team chat is not duplicated as an assistant entry in System');
-    for (const href of ['/hr', '/hr#team', '/hr#structure', '/hr#payroll', '/hr#other', '/checkin', '/training']) {
-        assert.ok(director.hr.includes(href), `HR restores ${href}`);
+    for (const href of ['/hr', '/hr#team', '/hr#structure', '/hr#payroll', '/hr#other', '/checkin']) {
+        assert.ok(director.hr.includes(href), `Team restores ${href}`);
     }
+    assert.ok(director.all.includes('/training'), 'Training starts in the favorites');
     assert.equal(director.user.role, 'director');
     assert.deepEqual(director.user.extraRoles, []);
 });
@@ -260,7 +262,8 @@ test('game navigation follows the edition even for directors and saved favorites
         const park = renderSidebar(t, role, options);
         const full = renderSidebar(t, role, { ...options, gamificationAvailable: true });
         assert.equal(park.system.includes('/game'), false);
-        assert.equal(full.system.includes('/game'), true);
+        assert.equal(full.system.includes('/game'), false, 'a saved favorite is not repeated in its group');
+        assert.equal(renderSidebar(t, role, { gamificationAvailable: true }).system.includes('/game'), true);
         for (const { href } of savedExtras) {
             const selector = `#sidebarDesignExtras a[href="${href}"]`;
             assert.equal(Boolean(park.document.querySelector(selector)), false, href);
@@ -270,12 +273,12 @@ test('game navigation follows the edition even for directors and saved favorites
 });
 
 test('canonical explicit page denies still remove a director page and all its hash links', t => {
-    const director = renderSidebar(t, 'director', { pageDenylist: ['/hr', '/center', '/warehouse'] });
+    const director = renderSidebar(t, 'director', { withShell: true, pageDenylist: ['/hr', '/center', '/warehouse'] });
     assert.ok(!director.all.some(href => href === '/hr' || href.startsWith('/hr#')));
     assert.ok(!director.all.some(href => href === '/center' || href.startsWith('/center?')));
     assert.ok(!director.all.includes('/warehouse'));
     assert.ok(director.system.includes('/guardian-ops'), 'unrelated director navigation remains available');
-    assert.ok(director.hr.includes('/training'), 'unrelated HR links remain available');
+    assert.ok(director.all.includes('/training'), 'unrelated HR links remain available');
 });
 
 test('lower roles and an extra director role do not inherit primary-director module visibility', t => {
@@ -323,9 +326,9 @@ test('missing business selection or unavailable access cannot restore director m
 
 test('one Product certificate entry stays active on every certificate route', t => {
     for (const route of ['/certificates', '/certificates/check?code=TEST', '/certificates/new', '/certificates/batch']) {
-        const rendered = renderSidebar(t, 'creator', { url: `https://sidebar.test${route}` });
-        const links = [...rendered.document.querySelectorAll('[data-group-key="sales"] a.sbn-row')]
-            .filter(link => link.dataset.pageAccess === '/certificates');
+        const rendered = renderSidebar(t, 'creator', { withShell: true, url: `https://sidebar.test${route}` });
+        const links = [...rendered.document.querySelectorAll('#sidebarNav a.sbn-row')]
+            .filter(link => (link.dataset.pageAccess || link.dataset.sidebarFavorite) === '/certificates');
         assert.equal(links.length, 1, `${route}: one certificate entry`);
         assert.equal(links[0].getAttribute('href'), '/certificates');
         assert.equal(links[0].getAttribute('aria-current'), 'page', `${route}: active entry`);
@@ -334,15 +337,50 @@ test('one Product certificate entry stays active on every certificate route', t 
 
 test('certificate entry uses the allowed check route when the registry is denied', t => {
     const checkOnly = renderSidebar(t, 'creator', {
+        withShell: true,
         url: 'https://sidebar.test/certificates/check?code=TEST',
         canAccessPage: page => page === '/certificates/check'
     });
-    const entry = checkOnly.document.querySelector('[data-group-key="sales"] a.sbn-row[data-page-access="/certificates"]');
+    const entry = checkOnly.document.querySelector('#sidebarNav a.sbn-row[data-sidebar-favorite="/certificates"]');
     assert.equal(entry?.getAttribute('href'), '/certificates/check');
     assert.equal(entry?.getAttribute('aria-current'), 'page');
 
-    const denied = renderSidebar(t, 'creator', { canAccessPage: () => false });
-    assert.equal(denied.document.querySelector('a.sbn-row[data-page-access="/certificates"]'), null);
+    const denied = renderSidebar(t, 'creator', { withShell: true, canAccessPage: () => false });
+    assert.equal(denied.document.querySelector('a.sbn-row[href^="/certificates"]'), null);
+});
+
+test('a favorite is not repeated in its group and comes back to the same place', t => {
+    const { document, window } = renderSidebar(t, 'creator', {
+        withShell: true, url: 'https://sidebar.test/customers', savedExtras: [{ href: '/chat', label: 'Чат' }]
+    });
+    const sales = () => [...document.querySelectorAll('[data-group-key="sales"] a.sbn-row')].map(row => row.getAttribute('href'));
+    const favorites = () => [...document.querySelectorAll('#sidebarDesignExtras a.sbn-row')].map(row => row.getAttribute('href'));
+    const active = () => [...document.querySelectorAll('#sidebarNav a.sbn-row.is-active')].map(row => row.getAttribute('href'));
+    const before = sales();
+    assert.ok(before.includes('/customers') && !favorites().includes('/customers'));
+    assert.deepEqual(active(), ['/customers']);
+
+    document.querySelector('[data-group-key="sales"] [data-sidebar-favorite-star="/customers"]').click();
+    assert.ok(favorites().includes('/customers'));
+    assert.deepEqual(sales(), before.filter(href => href !== '/customers'));
+    assert.deepEqual(active(), ['/customers'], 'the row in the favorites is the only active one');
+
+    document.querySelector('[data-sidebar-favorites-edit="start"]').click();
+    document.querySelector('[data-sidebar-favorite-row="/customers"] [data-sidebar-favorite-remove]').click();
+    document.querySelector('[data-sidebar-favorites-edit="done"]').click();
+    assert.deepEqual(sales(), before, 'the page is back between the same neighbours');
+    assert.deepEqual(active(), ['/customers']);
+});
+
+test('one row is active on every address of the menu', t => {
+    const nav = [...renderSidebar(t, 'creator').window.eval('Sidebar').NAV_ITEMS]
+        .filter(item => item.href && !item.educationWorkspace && !item.quickAccessOnly).map(item => item.href);
+    for (const href of nav) {
+        const { document } = renderSidebar(t, 'creator', { withShell: true, url: `https://sidebar.test${href}` });
+        const active = document.querySelectorAll('#sidebarNav a.sbn-row.is-active');
+        assert.ok(active.length <= 1, `${href}: ${[...active].map(row => row.getAttribute('href'))}`);
+        assert.ok(document.querySelectorAll('#sidebarNav .sbn-group-head.has-active').length <= 1, href);
+    }
 });
 
 test('the profile row is a button that opens the account menu', t => {
@@ -457,7 +495,7 @@ test('the remembered menu belongs to one person and never widens access', t => {
     const own = animator.all;
     animator.window.localStorage.setItem(KEY, saved);
     animator.window.eval("Sidebar.render('#sidebarLinks', { refreshOperational: false });");
-    const shown = [...animator.document.querySelectorAll('#sidebarLinks a.sbn-row')].map(row => row.getAttribute('href')).sort();
+    const shown = [...animator.document.querySelectorAll('#sidebarNav a.sbn-row')].map(row => row.getAttribute('href')).sort();
     assert.deepEqual(shown, own, 'the list of another person is ignored');
 });
 

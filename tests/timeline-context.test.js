@@ -804,7 +804,10 @@ test('sidebar timeline launcher derives zero, one, or two modes from the hydrate
     window.__sidebarTimelineTestApi = {
         availableModes: _getAvailableTimelineModes,
         cardModel: _sidebarTimelineCardModel,
-        renderRow: (item, currentPath, currentHash) => _renderMenuRow(item, { currentPath, currentHash }),
+        renderRow: (item, currentPath, currentHash) => {
+            _state.activeRow = _pickActiveRow([item], { currentPath, currentHash });
+            return _renderMenuRow(item, {});
+        },
         handleModeClick: _handleSidebarTimelineModeClick,
         handleModeKeydown: _handleSidebarTimelineModeKeydown,
         syncLauncherState: _syncSidebarTimelineLauncherState,

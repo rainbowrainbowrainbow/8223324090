@@ -722,7 +722,7 @@ router.post('/library/generate-music', requireAction('sound.manage'), async (req
         const callBackUrl = _resolveKieSunoCallbackUrl(req);
         if (!callBackUrl) {
             return res.status(503).json({
-                error: 'Kie Suno callback is not configured',
+                error: 'Створення музики не налаштоване на сервері. Зверніться до адміністратора.',
                 requiredEnv: ['KIE_API_KEY', 'KIE_CALLBACK_SECRET', 'PUBLIC_BASE_URL or KIE_SUNO_CALLBACK_URL']
             });
         }

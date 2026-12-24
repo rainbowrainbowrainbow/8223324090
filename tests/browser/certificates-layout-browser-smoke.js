@@ -207,6 +207,7 @@ async function main() {
             await page.keyboard.press('Space');
             assert.equal(await printOption.isChecked(), true);
             await page.locator('#certBatchPageSubmitBtn').click();
+            await page.locator('.confirm-overlay .confirm-ok').click();
             await page.locator('#certBatchResultTitle').waitFor();
             await page.waitForFunction(() => document.activeElement === document.querySelector('#certBatchResultTitle'));
             await assertFits(page, '#certBatchCopyBtn', 'batch copy action');

@@ -73,6 +73,14 @@
                 </div>
 
                 <!-- ═══ Live status of the location audio PCs (read-only) ═══ -->
+                <nav class="sound-section-tabs" aria-label="Розділи звуку">
+                    <a class="sound-section-tab" href="#library">🎵 Бібліотека</a>
+                    <a class="sound-section-tab" href="#announcements">📢 Оголошення</a>
+                    <a class="sound-section-tab" href="#projects">🎬 Проєкти</a>
+                    <a class="sound-section-tab" href="#log">📊 Лог</a>
+                </nav>
+
+                <p class="sound-location-unavailable" id="soundLocationUnavailable" hidden>Керування колонками локації тут зараз недоступне.</p>
                 <section class="sound-location-status" id="soundLocationStatus" aria-labelledby="soundLocationName" aria-live="polite" hidden>
                     <div class="sls-head">
                         <div>
@@ -159,9 +167,9 @@
                         </div>
                     </div>
                     <div class="sound-create-bar">
-                        <button type="button" class="sound-create-btn tts" onclick="_openTTSModal()">🎙️ Створити голос (TTS)</button>
+                        <button type="button" class="sound-create-btn tts" onclick="_openTTSModal()">🎙️ Озвучити текст</button>
                         <button type="button" class="sound-create-btn upload" onclick="_openUploadModal()">📤 Завантажити аудіо</button>
-                        <button type="button" class="sound-create-btn music" onclick="_openMusicModal()" title="AI-музика через Kie.ai / Suno">🎶 Створити музику</button>
+                        <button type="button" class="sound-create-btn music" onclick="_openMusicModal()" title="Створити музику за описом">🎶 Створити музику</button>
                     </div>
                     <div class="sound-stats-row" id="libraryStats"></div>
                     <div id="libraryContainer" class="sound-grid">
@@ -201,7 +209,7 @@
                         <div class="sound-filter" role="group" aria-label="Фільтр за типом дії">
                             <button type="button" class="log-action-btn sound-filter-btn active" data-action="" aria-pressed="true">Всі</button>
                             <button type="button" class="log-action-btn sound-filter-btn" data-action="play" aria-pressed="false">▶ Програвання</button>
-                            <button type="button" class="log-action-btn sound-filter-btn" data-action="tts" aria-pressed="false">🎙️ TTS</button>
+                            <button type="button" class="log-action-btn sound-filter-btn" data-action="tts" aria-pressed="false">🎙️ Озвучення</button>
                             <button type="button" class="log-action-btn sound-filter-btn" data-action="create" aria-pressed="false">➕ Створення</button>
                             <button type="button" class="log-action-btn sound-filter-btn" data-action="update" aria-pressed="false">✏️ Зміни</button>
                             <button type="button" class="log-action-btn sound-filter-btn" data-action="delete" aria-pressed="false">🗑️ Видалення</button>
@@ -222,47 +230,6 @@
         </main>
     </div>
 
-    <!-- Modal: Create Announcement -->
-    <div class="modal-overlay hidden" id="announcementModal">
-        <div class="modal-container" style="max-width:520px">
-            <div class="modal-header">
-                <h3 id="announcementModalTitle">Нове оголошення</h3>
-                <button type="button" class="modal-close" id="announcementModalClose" aria-label="Закрити">&times;</button>
-            </div>
-            <div class="modal-body">
-                <div class="form-group">
-                    <label for="annTitle">Назва</label>
-                    <input type="text" id="annTitle" class="form-input" placeholder="Назва оголошення" required>
-                </div>
-                <div class="form-group">
-                    <label for="annText">Текст оголошення</label>
-                    <textarea id="annText" class="form-input" rows="3" placeholder="Текст для TTS або показу"></textarea>
-                </div>
-                <div class="form-group">
-                    <label for="annType">Тип</label>
-                    <select id="annType" class="form-input">
-                        <option value="general">Загальне</option>
-                        <option value="safety">Безпека</option>
-                        <option value="event">Подія</option>
-                        <option value="promo">Промо</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label for="annPriority">Пріоритет</label>
-                    <select id="annPriority" class="form-input">
-                        <option value="normal">Звичайний</option>
-                        <option value="high">Високий</option>
-                        <option value="urgent">Терміновий</option>
-                    </select>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn-outline" id="announcementModalCancel">Скасувати</button>
-                <button type="button" class="btn-primary-sm" id="announcementModalSave">Зберегти</button>
-            </div>
-        </div>
-    </div>
-
     <!-- Profile modal -->
     <div id="profileModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Особистий кабінет">
         <div class="modal-content modal-medium">
@@ -276,39 +243,6 @@
 
     <div id="notification" class="notification hidden">
         <span id="notificationText"></span>
-    </div>
-
-    <!-- Modal: Create Project -->
-    <div class="modal-overlay hidden" id="projectModal">
-        <div class="modal-container" style="max-width:520px">
-            <div class="modal-header">
-                <h3 id="projectModalTitle">Новий звуковий проєкт</h3>
-                <button type="button" class="modal-close" id="projectModalClose" aria-label="Закрити">&times;</button>
-            </div>
-            <div class="modal-body">
-                <div class="form-group">
-                    <label for="projName">Назва</label>
-                    <input type="text" id="projName" class="form-input" placeholder="Назва проєкту" required>
-                </div>
-                <div class="form-group">
-                    <label for="projType">Тип</label>
-                    <select id="projType" class="form-input">
-                        <option value="quest">Квест</option>
-                        <option value="program">Програма</option>
-                        <option value="event">Подія</option>
-                        <option value="background">Фон</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label for="projDesc">Опис</label>
-                    <textarea id="projDesc" class="form-input" rows="3" placeholder="Опис проєкту (необов'язково)"></textarea>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn-outline" id="projectModalCancel">Скасувати</button>
-                <button type="button" class="btn-primary-sm" id="projectModalSave">Зберегти</button>
-            </div>
-        </div>
     </div>
 
     <script src="js/config.js?v=0.86.40"></script>

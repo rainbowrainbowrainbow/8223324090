@@ -395,6 +395,11 @@ body[data-page-group="hr"] .schedule-health-badge.is-warning {
     color: #B45309;
 }
 
+body.dark-mode[data-page-group="hr"] .schedule-health-badge.is-warning,
+[data-theme="dark"] body[data-page-group="hr"] .schedule-health-badge.is-warning {
+    color: #FCD34D;
+}
+
 body[data-page-group="hr"] .schedule-health-badge.is-info {
     background: rgba(59, 130, 246, 0.12);
     border-color: rgba(59, 130, 246, 0.28);
@@ -7637,8 +7642,14 @@ body.staff-schedule-compact #scheduleWrapper .schedule-table .schedule-group-hea
     opacity: 1;
     min-width: 44px;
     min-height: 44px;
+    margin-inline: -6px -10px;
     padding: 0;
     font-size: 18px;
+}
+
+/* Room for the longest one-word department («Адміністрація») beside its count. */
+body.staff-schedule-compact #scheduleWrapper .schedule-table .schedule-group-head .dept-count {
+    margin-inline-start: 2px;
 }
 
 /* The side margins reach over the name, which opens the same profile, so the name keeps its width. */

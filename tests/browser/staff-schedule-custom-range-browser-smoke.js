@@ -5501,6 +5501,10 @@ async function runRowAccountLinkFlow(browser, base) {
                     .filter(({ name, box, opacity }) => box.width < 44 || box.height < 44 || (name.includes('freelance-add') && opacity !== '1'))
                     .map(({ name, box }) => `${name} ${box.width}x${box.height}`));
                 assert.deepEqual(small, [], `${label}: «+» and the profile link are visible and finger-sized`);
+                const clipped = await page.locator('#scheduleBody .schedule-group-label:visible').evaluateAll(items => items
+                    .filter(item => item.scrollWidth > item.clientWidth)
+                    .map(item => `${item.textContent.trim()} ${item.scrollWidth}>${item.clientWidth}`));
+                assert.deepEqual(clipped, [], `${label}: the people count does not cover the department name`);
                 await page.screenshot({ path: path.join(OUTPUT_DIR, 'phone-row-targets.png') });
             }
             const modal = page.locator('#linkModalOverlay.visible [role="dialog"]');

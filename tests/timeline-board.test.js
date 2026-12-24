@@ -36,6 +36,13 @@ test('an overrun card keeps readable text on its light background', () => {
     assert.match(css, /booking-block--time-overrun \.timeline-phone-booking-title \{ color: var\(--tb-text\); \}/);
 });
 
+test('a card too narrow for its name shows the short code instead', () => {
+    assert.match(css, /\.timeline-phone-booking-code \{ display: none; \}/);
+    const narrow = css.slice(css.indexOf('@container (max-width: 50px)'), css.indexOf('/* ---------- Афіша'));
+    assert.match(narrow, /\.timeline-phone-booking-title[^{]*\{ display: none/);
+    assert.match(narrow, /\.timeline-phone-booking-code \{\s*display: flex;/);
+});
+
 test('the board assets load after the files they build on', () => {
     assert.ok(html.indexOf('css/timeline-board.css') > html.indexOf('css/pages-shell.css'));
     assert.ok(html.indexOf('js/timeline-board.js') > html.indexOf('js/timeline.js'));

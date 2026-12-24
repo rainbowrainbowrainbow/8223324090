@@ -402,6 +402,13 @@ test('timeline activity presentation renders category plus product code in anima
         Array.from(pinataCompactCode?.querySelectorAll(':scope > span') || []).map(node => node.textContent),
         ['П', '5', '0', '1']
     );
+    // A 15-minute card has no room for its name, so it carries the short code as separate lines.
+    assert.deepEqual(
+        Array.from(pinata.querySelectorAll('.timeline-phone-booking-code > span')).map(node => node.textContent),
+        ['П', '501']
+    );
+    assert.equal(pinata.dataset.phoneCode, 'true');
+    assert.equal(wideAnimation.dataset.phoneCode, 'false');
     assert.match(pinata.getAttribute('aria-label'), /Піньята парку 501/);
     assert.doesNotMatch(masterclass.textContent, /МК\s*МК/u);
     assert.equal(wideAnimation.querySelector('.timeline-activity-identity')?.textContent, 'АН 120: Анімація');
@@ -427,6 +434,8 @@ test('day greeting block shows a red unavailable state and the auto shift inline
             key: 'single', time: '13:45', base_time: '14:00', mode: 'auto', conflict: false
         } }, 12, grid);
         assert.match(moved.querySelector('.afisha-birthday-label').textContent, /13:45 · з 14:00/);
+        assert.equal(moved.querySelector('.afisha-birthday-time').textContent, '13:45');
+        assert.equal(unavailable.querySelector('.afisha-birthday-time').textContent, '14:00');
     } finally { dom.window.close(); }
 });
 

@@ -113,7 +113,8 @@ test('money and KPI route aggregates exclude durable finance QA ownership in eve
             assert.equal(response.totals.revenue, 140);
             assert.equal(response.totals.confirmedRevenue, 100);
             assert.equal(response.totals.count, 2);
-            assert.deepEqual(JSON.parse(JSON.stringify(response.daily)), [{ date: today, revenue: 140, count: 2 }]);
+            assert.deepEqual(JSON.parse(JSON.stringify(response.daily)), [{ date: today, revenue: 140, confirmedRevenue: 100, confirmedCount: 1, count: 2 }]);
+            assert.equal(response.visibility, 'team');
         });
         await t.test('board operational revenue retains its existing preliminary semantics', async () => {
             const response = await routeFixture('board', client).get('/stats');

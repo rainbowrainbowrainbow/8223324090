@@ -61,7 +61,9 @@ test('constructor link is unique, graduation-only and requires ready allowed sin
 test('reopening cached catalogs rechecks constructor visibility without another catalog request', async () => {
     const h = setup('#catalogs');
     try {
-        h.w.eval("productCatalogs = [{id:'graduation',title:'Graduation'}]; catalogEntriesLoaded = true");
+        // Cached catalogs belong to an access context; loadCatalogEntries records it together with them.
+        h.w.getLegacyBusinessSurfaceContextKey = () => 'park';
+        h.w.eval("productCatalogs = [{id:'graduation',title:'Graduation'}]; productCatalogContext = 'park'; catalogEntriesLoaded = true");
         h.w.getPermissionLifecycle = () => ({ status: 'ready' });
         h.w.canAccessPage = () => true;
         h.w.renderCatalogEntries();

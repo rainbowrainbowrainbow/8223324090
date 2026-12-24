@@ -57,7 +57,17 @@ miss and a failed write is only logged.
 
 Navigations stay `network-first`. When offline, they fall back to the cached
 `/index.html` shell. Only `/` and `/index.html` network responses may refresh
-that canonical document key; authenticated page navigations are never retained.
+that canonical document key.
+
+`/chat` is the one other page kept for offline use. `chat.html` is a public
+static file, the same for everyone; messages and people come from `/api`, which
+stays network-only. A successful `/chat` or `/chat.html` navigation is stored
+under the single key `/chat`, so ids in the address are never written to the
+cache, and that copy answers any `/chat?...` address offline. A new release
+drops the previous cache, so its install stores the page again together with the
+scripts and styles named in its markup, but only on a device that has used the
+chat. That step has a time limit and cannot fail the install. Sign-out removes
+the copy with the other runtime caches. No other page navigation is retained.
 
 Runtime static caching is an explicit public allowlist: `/manifest.json`, `/chat-manifest.json`,
 `/css`, `/js`, `/images`, `/assets`, and `/landing`. These paths may use the

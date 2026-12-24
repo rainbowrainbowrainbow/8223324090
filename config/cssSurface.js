@@ -337,7 +337,7 @@ const CSS_SURFACE = [
         owner: 'staff-schedule',
         category: 'page-scoped',
         status: 'active',
-        reason: 'Staff schedule toolbar, period and filter popovers, department chips, days strip and phone day list for /hr#schedule and /staff.'
+        reason: 'Staff schedule toolbar, period and filter popovers, department chips, days strip and phone day list for /staff.'
     },
     {
         file: 'css/staff-account-form.css',
@@ -345,13 +345,6 @@ const CSS_SURFACE = [
         category: 'page-scoped',
         status: 'active',
         reason: 'Shared single-account form and receipt for the Park HR and staff schedule pages.'
-    },
-    {
-        file: 'css/hr-substitution-actions.css',
-        owner: 'hr',
-        category: 'page-scoped',
-        status: 'active',
-        reason: 'HR substitution action group and its menu on the Schedule tab.'
     },
     {
         file: 'css/hr-page.css',
@@ -642,6 +635,13 @@ const CSS_SURFACE = [
         category: 'shell',
         status: 'active',
         reason: 'Education schedule entry, Today list, filters, and responsive/dark presentation in the shared timeline shell.'
+    },
+    {
+        file: 'css/timeline-board.css',
+        owner: 'timeline',
+        category: 'shell',
+        status: 'active',
+        reason: 'Desktop presentation of the park animator timeline: heading, toolbar, grid frame, event cards and legend.'
     },
     {
         file: 'css/timeline.css',

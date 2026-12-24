@@ -1271,6 +1271,7 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
                 const statsBusinessCondition = appendDashboardBusinessScope(statsParams, businessScope, 't');
                 const stats = await pool.query(`
                     SELECT
+                        COUNT(*)::int AS total,
                         COUNT(*) FILTER (WHERE t.status = 'todo')::int AS todo,
                         COUNT(*) FILTER (WHERE t.status = 'in_progress')::int AS in_progress,
                         COUNT(*) FILTER (WHERE ${taskKpiCanonicalOverdueSql('t')})::int AS overdue
@@ -1278,7 +1279,8 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
                     WHERE ${dashboardActionableTaskSql('t')} ${statsVisibility} ${statsBusinessCondition}
                 `, statsParams);
                 const tasks = taskWidgetPayload(result.rows).map(row => dashboardFocusTask(row, getKyivDateStr()));
-                data = { tasks, stats: stats.rows[0], intelligence: buildTaskOperationsSummary(tasks) };
+                // The list is capped at 15; the total lets the widget say how many more there are.
+                data = { tasks, total: stats.rows[0]?.total ?? tasks.length, stats: stats.rows[0], intelligence: buildTaskOperationsSummary(tasks) };
                 break;
             }
 

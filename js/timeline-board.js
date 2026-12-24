@@ -276,11 +276,16 @@
         if (filters) observer.observe(filters, { attributes: true, attributeFilter: ['class'], subtree: true });
         const lines = byId('timelineLines');
         if (lines) new MutationObserver(syncNowLabel).observe(lines, { childList: true });
-        // The side menu and the scroll bar change the free width without a window resize.
+        // The side menu and the booking panel change the free width without a window resize.
         const scroll = byId('timelineScroll');
         if (scroll && typeof ResizeObserver === 'function') {
             let refitTimer = null;
+            let outerWidth = 0;
             new ResizeObserver(() => {
+                // A redraw shows and hides the board's own scroll bar. Reacting to that would
+                // redraw again without end, so only the outer width counts.
+                if (scroll.offsetWidth === outerWidth) return;
+                outerWidth = scroll.offsetWidth;
                 clearTimeout(refitTimer);
                 refitTimer = setTimeout(refit, REFIT_DELAY_MS);
             }).observe(scroll);

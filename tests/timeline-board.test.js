@@ -86,6 +86,43 @@ test('the day grid fits the whole day into the width until the larger scale is c
     } finally { dom.window.close(); }
 });
 
+test('the scroll bar that a redraw shows and hides never starts another redraw', async () => {
+    const dom = new JSDOM(`<body class="timeline-dashboard-page timeline-mode-park timeline-view-animators">
+        <div id="periodSelector"><button class="period-btn active" data-period="1"></button></div>
+        <div class="schedule-command-center"></div>
+        <div id="timelineScroll"><div id="timelineLines"><div></div></div></div></body>`, { url: 'https://timeline.test/', runScripts: 'outside-only' });
+    try {
+        const w = dom.window;
+        const scroll = w.document.getElementById('timelineScroll');
+        let outer = 1152;
+        let bar = 0;
+        let resized = null;
+        let redraws = 0;
+        Object.defineProperty(scroll, 'offsetWidth', { get: () => outer });
+        w.matchMedia = query => ({ matches: query.includes('1025'), addEventListener() {} });
+        w.ResizeObserver = class { constructor(callback) { resized = callback; } observe() {} };
+        w.setTimeout = callback => { callback(); return 0; };
+        let drawnWidth = 0;
+        w.applyTimelineResponsiveDensity = () => {
+            const changed = drawnWidth !== outer - bar;
+            drawnWidth = outer - bar;
+            return changed;
+        };
+        w.renderTimeline = () => { redraws += 1; };
+        w.eval(script);
+        if (w.document.readyState === 'loading') await new Promise(resolve => w.document.addEventListener('DOMContentLoaded', resolve, { once: true }));
+
+        resized();
+        assert.equal(redraws, 1);
+        for (const width of [6, 0, 6, 0]) { bar = width; resized(); }
+        assert.equal(redraws, 1, 'the bar alone must not redraw the day');
+        outer = 812; // the booking panel opened beside the board
+        resized();
+        assert.equal(redraws, 2, 'a new free width still redraws it');
+        await new Promise(resolve => setImmediate(resolve));
+    } finally { dom.window.close(); }
+});
+
 test('«Свята» and «Кімнати» are switched through the canonical view module', () => {
     for (const view of ['animators', 'rooms']) assert.ok(script.includes(`window.TimelineView?.set?.('${view}')`));
     assert.match(css, /timeline-view-rooms #mainApp \.line-grid > :is\(\.booking-block\.is-room-timeline-activity-card, \.timeline-room-service-marker\)/);

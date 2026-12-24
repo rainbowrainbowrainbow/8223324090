@@ -20,8 +20,9 @@ const KYIV_TODAY_SQL = "(NOW() AT TIME ZONE 'Europe/Kyiv')::date";
 const contextSql = (column, ref) => `COALESCE(${column}, '${DEFAULT_BUSINESS_CONTEXT}') = ANY(${ref}::text[])`;
 const kyivDateSql = expression => `(${expression} AT TIME ZONE 'Europe/Kyiv')::date`;
 
-// The row that the booking sync writes. Editing it by hand does not turn a price into a payment.
-const bookingValueRowSql = (ft, fc) => `(${ft}.booking_id IS NOT NULL AND ${fc}.name = 'Бронювання'
+// The row that the booking sync writes. Editing it by hand, its category included,
+// does not turn a price into a payment.
+const bookingValueRowSql = ft => `(${ft}.booking_id IS NOT NULL
     AND ${ft}.account_id IS NULL AND ${ft}.certificate_id IS NULL AND ${ft}.staff_id IS NULL
     AND COALESCE(${ft}.source, 'manual') IN ('manual', 'booking', 'booking_sync'))`;
 
@@ -51,9 +52,8 @@ function receivedMovementsSql(ref) {
             ft.date::date AS day, ft.payment_method AS method,
             ft.amount::numeric * 100 AS amount_minor, ft.created_at::timestamptz AS happened_at
         FROM finance_transactions ft
-        LEFT JOIN finance_categories fc ON fc.id = ft.category_id
         WHERE ft.type IN ('income', '${BOOKING_PAYMENT_TYPE}') AND ${contextSql('ft.business_context', ref)}
-          AND (ft.type = '${BOOKING_PAYMENT_TYPE}' OR ${bookingValueRowSql('ft', 'fc')} IS NOT TRUE)
+          AND (ft.type = '${BOOKING_PAYMENT_TYPE}' OR NOT ${bookingValueRowSql('ft')})
           AND (ft.booking_id IS NULL OR ${businessBookingIdSql('ft.booking_id')})
         UNION ALL
         SELECT 'deposit', COALESCE(

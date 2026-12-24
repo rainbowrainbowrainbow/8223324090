@@ -5565,11 +5565,12 @@ router.delete('/:id', requireAction('delete_booking'), async (req, res) => {
         }
         // v19.10: CRM aggregates now handled by DB trigger (trg_booking_customer_aggregates)
 
-        // v19.10: Remove auto-recorded finance transaction inside transaction
+        // v19.10: Remove auto-recorded finance transaction inside transaction.
+        // Only the booking price goes. Payments and expenses are real money and stay.
         if (!suppressTrustedQaSideEffects && parkSideEffectsAllowedForContext(businessContext) && booking.price > 0 && !booking.linked_to) {
             try {
                 await client.query(
-                    "DELETE FROM finance_transactions WHERE booking_id = $1 AND COALESCE(business_context, 'event_genix') = $2",
+                    "DELETE FROM finance_transactions WHERE booking_id = $1 AND COALESCE(business_context, 'event_genix') = $2 AND type = 'income' AND certificate_id IS NULL",
                     [id, businessContext]
                 );
             } catch (finErr) {

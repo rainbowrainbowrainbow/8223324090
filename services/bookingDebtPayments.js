@@ -5,7 +5,7 @@ const { confirmedDepositSql } = require('./depositMoneyState');
 const { assertLegacyBookingWritable } = require('./financeMoneyMovements');
 const { BOOKING_PAYMENT_TYPE } = require('./financeReceivedMoney');
 const { businessBookingSql } = require('./financeQaReadScope');
-const { collectedMinorSql } = require('./leadBookingPayment');
+const { collectedMinorSql, recordedPaymentsSql } = require('./leadBookingPayment');
 const { kyivCalendarDate } = require('../utils/financeReporting');
 
 const PAYMENT_METHODS = Object.freeze(['cash', 'card', 'transfer']);
@@ -23,14 +23,11 @@ const sameBusinessSql = (column, alias) => `COALESCE(${column}, '${DEFAULT_BUSIN
     = COALESCE(${alias}.business_context, '${DEFAULT_BUSINESS_CONTEXT}')`;
 
 // Whole hryvnias already received for booking `b`: recorded payments plus the cash
-// register or, without it, confirmed deposits. The older paid_amount is never lost.
+// register or, without it, confirmed deposits. What paid_amount held before the recorded
+// payments is never lost, but it may already include the deposit, so the larger one counts.
 const collectedSql = `GREATEST(
-    COALESCE(b.paid_amount, 0),
     FLOOR((${collectedMinorSql}) / 100.0),
-    COALESCE((SELECT SUM(ft.amount) FROM finance_transactions ft
-        WHERE ft.booking_id = b.id AND ft.type = '${BOOKING_PAYMENT_TYPE}'
-          AND ${sameBusinessSql('ft.business_context', 'b')}), 0)
-    + FLOOR(COALESCE(
+    ${recordedPaymentsSql} + GREATEST(COALESCE(b.paid_amount, 0) - ${recordedPaymentsSql}, FLOOR(COALESCE(
         (SELECT SUM(p.total_amount_minor - COALESCE((SELECT SUM(r.amount_minor) FROM payment_refunds r
                 WHERE r.payment_order_id = p.id AND r.money_refund_status = 'refunded'), 0)) / 100.0
            FROM payment_orders p
@@ -40,10 +37,11 @@ const collectedSql = `GREATEST(
         (SELECT SUM(d.paid_amount) FROM banquet_deposits d
           WHERE d.primary_booking_id = b.id AND ${confirmedDepositSql('d')}
             AND ${sameBusinessSql('d.business_context', 'b')}),
-        0))
+        0)))
 )`;
 
-// A booking once marked as paid stays settled even when its paid_amount is missing.
+// A booking marked as paid before payments were recorded stays settled even when its
+// paid_amount is missing. With recorded payments the real sums decide.
 const debtSourceSql = `
     SELECT b.*, collected.amount AS collected_amount, b.price - collected.amount AS debt_amount
       FROM bookings b
@@ -51,7 +49,7 @@ const debtSourceSql = `
      WHERE ${businessBookingSql('b')} AND b.status = 'confirmed' AND b.linked_to IS NULL AND b.price > 0
        AND COALESCE(b.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
        AND b.date::date <= $2::date
-       AND COALESCE(b.payment_status, '') <> 'paid'
+       AND (COALESCE(b.payment_status, '') <> 'paid' OR ${recordedPaymentsSql} > 0)
        AND collected.amount < b.price`;
 
 async function readDebtSummary(client, businessContext, today = kyivCalendarDate()) {
@@ -108,7 +106,7 @@ async function recordBookingPayment(client, { businessContext, bookingId, input,
     // Read after the lock, so a payment saved a moment ago is already counted.
     const { rows } = await client.query(
         `SELECT b.price, b.status, b.linked_to, b.label, b.program_name, b.payment_status,
-                (${collectedSql})::bigint AS collected_amount
+                ${recordedPaymentsSql} > 0 AS has_recorded_payments, (${collectedSql})::bigint AS collected_amount
            FROM bookings b WHERE b.id = $1`,
         [bookingId]
     );
@@ -118,7 +116,8 @@ async function recordBookingPayment(client, { businessContext, bookingId, input,
     }
     const price = Number(booking.price || 0);
     const collected = Number(booking.collected_amount || 0);
-    const debt = booking.payment_status === 'paid' ? 0 : Math.max(price - collected, 0);
+    const settledEarlier = booking.payment_status === 'paid' && !booking.has_recorded_payments;
+    const debt = settledEarlier ? 0 : Math.max(price - collected, 0);
     if (Number(input.expectedDebt) !== debt) {
         fail(409, 'BOOKING_DEBT_CHANGED', 'Борг за цим бронюванням змінився. Оновіть список і перевірте суму.');
     }
@@ -135,8 +134,10 @@ async function recordBookingPayment(client, { businessContext, bookingId, input,
         [businessContext, payment.amount, `Оплата бронювання ${bookingId}${title ? ` (${title})` : ''}`,
             payment.date, payment.paymentMethod, bookingId, createdBy || null]
     );
-    await client.query('UPDATE bookings SET paid_amount = $1, payment_status = $2 WHERE id = $3',
-        [paidAmount, paymentStatus, bookingId]);
+    // Only this payment goes into paid_amount. A deposit lives in its own row: copied here, it
+    // would stay "received" after the accountant takes the confirmation back.
+    await client.query('UPDATE bookings SET paid_amount = COALESCE(paid_amount, 0) + $1::int, payment_status = $2 WHERE id = $3',
+        [payment.amount, paymentStatus, bookingId]);
     return { transactionId: inserted.rows[0].id, amount: payment.amount, paidAmount, paymentStatus, debtAmount: price - paidAmount };
 }
 
@@ -144,13 +145,16 @@ async function recordBookingPayment(client, { businessContext, bookingId, input,
 async function reverseBookingPayment(client, transaction) {
     if (transaction.type !== BOOKING_PAYMENT_TYPE || !transaction.booking_id) return;
     await client.query(
-        `UPDATE bookings b
-            SET paid_amount = remaining.amount,
-                payment_status = CASE WHEN remaining.amount = 0 THEN 'pending'
-                    WHEN remaining.amount >= COALESCE(b.price, 0) THEN 'paid' ELSE 'partial' END
-           FROM (SELECT id, GREATEST(COALESCE(paid_amount, 0) - $2::int, 0) AS amount FROM bookings WHERE id = $1) remaining
-          WHERE b.id = remaining.id`,
+        'UPDATE bookings SET paid_amount = GREATEST(COALESCE(paid_amount, 0) - $2::int, 0) WHERE id = $1',
         [transaction.booking_id, transaction.amount]
+    );
+    // A second statement, so the status is read from the sums that are left.
+    await client.query(
+        `UPDATE bookings b
+            SET payment_status = CASE WHEN COALESCE(b.paid_amount, 0) = 0 THEN 'pending'
+                WHEN (${collectedSql}) >= COALESCE(b.price, 0) THEN 'paid' ELSE 'partial' END
+          WHERE b.id = $1`,
+        [transaction.booking_id]
     );
 }
 

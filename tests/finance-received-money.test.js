@@ -54,7 +54,8 @@ test('one sale is received once: the cash register replaces the deposit of the s
     const [, deposit] = receivedMovementsSql('$1').split('UNION ALL');
     assert.match(deposit, /FROM banquet_deposits d/);
     assert.match(deposit, /NOT EXISTS \(SELECT 1 FROM payment_orders p/);
-    assert.match(receivedMovementsSql('$1'), /fc\.name = 'Бронювання'[\s\S]*IS NOT TRUE/, 'a booking price is not a receipt');
+    assert.match(receivedMovementsSql('$1'), /NOT \(ft\.booking_id IS NOT NULL/, 'a booking price is not a receipt');
+    assert.doesNotMatch(receivedMovementsSql('$1'), /finance_categories/, 'a new category does not turn a price into a receipt');
 });
 
 test('shift cash counts from the opening moment of this shift', async () => {

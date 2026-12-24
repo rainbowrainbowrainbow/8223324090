@@ -52,7 +52,16 @@ test('a partial payment stores who, how and when, and leaves the rest as debt', 
     const insert = client.find(/INSERT INTO finance_transactions/);
     assert.match(insert.sql, /'payment', NULL/, 'never an income row, so reports do not double');
     assert.deepEqual(insert.params, ['event_genix', 2500, 'Оплата бронювання BK-1 (Свято)', TODAY, 'cash', 'BK-1', 'accountant']);
-    assert.deepEqual(client.find(/UPDATE bookings/).params, [3500, 'partial', 'BK-1']);
+    assert.deepEqual(client.find(/UPDATE bookings/).params, [2500, 'partial', 'BK-1'],
+        'the 1 000 received earlier stays where it was recorded');
+    assert.match(client.find(/UPDATE bookings/).sql, /paid_amount = COALESCE\(paid_amount, 0\) \+ \$1/);
+});
+
+test('a paid booking whose deposit was taken back can be paid again', async () => {
+    const client = fakeClient({ ...BOOKING, payment_status: 'paid', has_recorded_payments: true, collected_amount: '7900' });
+    const result = await record(client, { ...PAYMENT, amount: 1000, expectedDebt: 1000 });
+    assert.equal(result.paymentStatus, 'paid');
+    assert.match(client.find(/AS collected_amount/).sql, /AS has_recorded_payments/);
 });
 
 test('the last payment closes the debt', async () => {
@@ -80,7 +89,8 @@ test('a stale form, an overpayment and a wrong booking write nothing', async () 
 test('deleting a payment gives the same sum back to the debt', async () => {
     const client = fakeClient(BOOKING);
     await reverseBookingPayment(client, { type: 'payment', booking_id: 'BK-1', amount: 2500 });
-    assert.deepEqual(client.queries[0].params, ['BK-1', 2500]);
+    assert.deepEqual(client.queries.map(query => query.params), [['BK-1', 2500], ['BK-1']]);
+    assert.match(client.queries[1].sql, /SET payment_status = CASE/, 'the status is read after the sum has changed');
     const other = fakeClient(BOOKING);
     await reverseBookingPayment(other, { type: 'income', booking_id: 'BK-1', amount: 2500 });
     assert.equal(other.queries.length, 0, 'an ordinary income row never changes a booking');

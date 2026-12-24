@@ -461,6 +461,24 @@ for (const change of [{ amount: 1500 }, { paymentMethod: 'card' }, { note: 'Actu
     });
 }
 
+test('confirmDeposit records the moment of confirmation, not the midnight of the received day', async () => {
+    let update;
+    const fixture = fakeDb(async (text, params) => {
+        if (/FROM banquet_deposits/i.test(text) && /FOR UPDATE/i.test(text)) return { rows: [depositRow({ status: 'manager_reported', verified_at: null, verified_by: null })] };
+        if (/UPDATE banquet_deposits/i.test(text)) {
+            update = { text, params };
+            return { rows: [depositRow({ paid_amount: params[0], status: params[2] })] };
+        }
+        throw new Error('Unexpected query');
+    });
+    const started = Date.now();
+    await confirmDeposit({ depositId: 10, businessContext: 'event_genix', amount: 1000, paymentMethod: 'cash',
+        receivedDate: '2026-06-01', actor: { id: 12 } }, { pool: fixture.pool });
+    assert.ok(Date.parse(update.params[7]) >= started);
+    assert.match(update.text, /verified_at = CASE WHEN accounting_status = 'Підтверджено'\s+THEN COALESCE\(verified_at, \$8\) ELSE \$8 END/);
+    assert.equal(JSON.parse(update.params[9]).accountantConfirmation.receivedDate, '2026-06-01');
+});
+
 test('confirmDeposit validates an already verified replay before accepting it', async () => {
     const fixture = fakeDb(async text => {
         if (/FROM banquet_deposits/i.test(text) && /FOR UPDATE/i.test(text)) return { rows: [confirmedRetryRow()] };
@@ -529,6 +547,8 @@ function accountingFixture(row = {}) {
         if (/UPDATE banquet_deposits/i.test(text)) {
             params = values;
             assert.doesNotMatch(text, /COALESCE\(\$1, expected_amount/, 'the expected amount is not received money');
+            assert.match(text, /verified_at = CASE WHEN accounting_status = 'Підтверджено' AND \$4::varchar = 'Підтверджено'\s+THEN COALESCE\(verified_at, \$7\) ELSE \$7 END/,
+                'saving a confirmed deposit again keeps its day');
             return { rows: [depositRow({ ...row, paid_amount: values[0], amount: values[0] ?? row.amount, status: values[2], accounting_status: values[3] })] };
         }
         throw new Error(`Unexpected query: ${text}`);
@@ -576,6 +596,7 @@ test('one rule decides whether a deposit is collected money', () => {
     for (const [input, expected] of cases) assert.equal(depositMoneyState(input), expected, JSON.stringify(input));
     assert.match(collectedMinorSql, /d\.accounting_status = 'Підтверджено' AND d\.status <> 'cancelled' AND d\.paid_amount > 0/);
     assert.doesNotMatch(collectedMinorSql, /d\.amount/);
+    assert.match(collectedMinorSql, /ft\.type = 'payment'[\s\S]*\* 100 \+ COALESCE\(/, 'recorded payments are added to the deposit');
 });
 
 test('confirmed money needs a payment method, whole hryvnias and a decision', async () => {

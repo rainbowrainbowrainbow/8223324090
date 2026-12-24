@@ -1268,9 +1268,12 @@ async function confirmDeposit(input = {}, options = {}) {
         const amount = normalizeAmount(input.paidAmount ?? input.paid_amount ?? input.amount, { required: true, allowZero: false, whole: true });
         const paymentMethod = normalizePaymentMethod(input.paymentMethod || input.payment_method, { required: true });
         const receivedDate = normalizeDateOnly(input.receivedDate || input.received_date || input.depositReceivedDate || input.deposit_received_date, 'receivedDate');
-        const verifiedAt = normalizeTimestamp(
-            input.verifiedAt || input.verified_at || input.receivedAt || input.received_at || receivedDate
-        ) || new Date().toISOString();
+        // The day the money came in is receivedDate. This is the moment it was confirmed:
+        // midnight of that day would fall before the shift was opened.
+        const statedVerifiedAt = normalizeTimestamp(
+            input.verifiedAt || input.verified_at || input.receivedAt || input.received_at
+        );
+        const verifiedAt = statedVerifiedAt || new Date().toISOString();
         const actorId = actorUserId(input.verifiedBy || input.verified_by || input.actor || input.user);
         const eventDate = normalizeDateOnly(input.eventDate || input.event_date || current.eventDate, 'eventDate');
         const clientName = cleanText(input.clientNameSnapshot || input.client_name_snapshot || current.clientNameSnapshot, 500);
@@ -1299,6 +1302,9 @@ async function confirmDeposit(input = {}, options = {}) {
             : current.status === 'needs_booking_link';
         // The locked row is the source of truth for identical HTTP retries.
         // Keep the original verification/correction history when nothing changed.
+        // A moment the caller did not state is not a change.
+        const sameConfirmation = (stored, next) => isDeepStrictEqual(
+            statedVerifiedAt ? stored : { ...jsonObject(stored), verifiedAt }, next);
         if (alreadyConfirmed
             && current.accountingStatus === accountingStatusFromLegacyStatus('accountant_verified')
             && current.amount === amount && current.paidAmount === amount
@@ -1306,8 +1312,8 @@ async function confirmDeposit(input = {}, options = {}) {
             && current.clientNameSnapshot === clientName && current.eventDate === eventDate
             && current.banquetNumberSnapshot === banquetNumber
             && (accountingNote === null || current.accountingNote === accountingNote)
-            && isDeepStrictEqual(current.sourcePayload.accountantConfirmation, sourcePayload.accountantConfirmation)
-            && isDeepStrictEqual(current.meta.accountantConfirmation, meta.accountantConfirmation)) {
+            && sameConfirmation(current.sourcePayload.accountantConfirmation, sourcePayload.accountantConfirmation)
+            && sameConfirmation(current.meta.accountantConfirmation, meta.accountantConfirmation)) {
             return {
                 deposit: current,
                 projection: depositProjection(row, {
@@ -1335,7 +1341,8 @@ async function confirmDeposit(input = {}, options = {}) {
                     event_date = COALESCE($5::date, event_date),
                     banquet_number_snapshot = COALESCE($6, banquet_number_snapshot),
                     source_payload = $7::jsonb,
-                    verified_at = COALESCE(verified_at, $8),
+                    verified_at = CASE WHEN accounting_status = 'Підтверджено'
+                        THEN COALESCE(verified_at, $8) ELSE $8 END,
                     verified_by = COALESCE(verified_by, $9),
                     corrected_at = CASE WHEN $3 = 'corrected' THEN $8 ELSE corrected_at END,
                     corrected_by = CASE WHEN $3 = 'corrected' THEN $9 ELSE corrected_by END,
@@ -1576,11 +1583,12 @@ async function verifyDepositAccounting(input = {}, options = {}) {
                 SET paid_amount = $1,
                     amount = COALESCE($1, amount),
                     payment_method = COALESCE($2, payment_method),
-                    status = $3,
-                    accounting_status = $4,
+                    status = $3::varchar,
+                    accounting_status = $4::varchar,
                     accounting_note = $5,
                     source_payload = $6::jsonb,
-                    verified_at = $7,
+                    verified_at = CASE WHEN accounting_status = 'Підтверджено' AND $4::varchar = 'Підтверджено'
+                        THEN COALESCE(verified_at, $7) ELSE $7 END,
                     verified_by = COALESCE($8, verified_by),
                     corrected_at = CASE WHEN $3 = 'corrected' THEN $7 ELSE corrected_at END,
                     corrected_by = CASE WHEN $3 = 'corrected' THEN COALESCE($8, corrected_by) ELSE corrected_by END,

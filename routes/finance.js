@@ -21,6 +21,7 @@ const manualMoney = createFinanceMoneyService(pool);
 const { requestQaToken } = require('../services/trustedQaRuns');
 const { resolveFinanceQaAccess, createFinanceQaAccount, createFinanceQaCategory } = require('../services/financeMoneyQa');
 const { businessBookingSql } = require('../services/financeQaReadScope');
+const { readMoneySummary, mergeDailyMoney, readShiftCash } = require('../services/financeReceivedMoney');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
 const { classifyLegacyManualSalaryFinance } = require('../services/payrollSettlement');
 const {
@@ -682,30 +683,18 @@ router.get('/dashboard', async (req, res) => {
             to = range.to;
         }
 
-        // Totals
+        // Delivered value and received money are separate: a booking price is not a payment.
+        const money = await readMoneySummary(pool, { from, to, scope: businessContext });
+
         const totalsResult = await pool.query(`
-            SELECT
-                COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0)::int AS total_income,
-                COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)::int AS total_expense,
-                COUNT(*) FILTER (WHERE type = 'income')::int AS income_count,
-                COUNT(*) FILTER (WHERE type = 'expense')::int AS expense_count
+            SELECT COALESCE(SUM(amount), 0)::int AS total_expense, COUNT(*)::int AS expense_count
             FROM finance_transactions
-            WHERE ${financeRecognitionDateSql('')} >= $1::date
+            WHERE type = 'expense'
+              AND ${financeRecognitionDateSql('')} >= $1::date
               AND ${financeRecognitionDateSql('')} <= $2::date
               AND ${businessScopeSql('', '$3')}
         `, [from, to, businessContext]);
-
         const t = totalsResult.rows[0];
-        const profit = t.total_income - t.total_expense;
-
-        // Booking revenue (from bookings table, for cross-reference)
-        const bookingRevenue = await pool.query(`
-            SELECT COALESCE(SUM(price), 0)::int AS revenue, COUNT(*)::int AS count
-            FROM bookings
-            WHERE ${businessBookingSql()} AND date >= $1 AND date <= $2
-              AND COALESCE(business_context, ${BUSINESS_SQL_DEFAULT}) = $3
-              AND linked_to IS NULL AND status = 'confirmed'
-        `, [from, to, businessContext]);
 
         // Income by category
         const incomeByCategory = await pool.query(`
@@ -735,40 +724,42 @@ router.get('/dashboard', async (req, res) => {
             ORDER BY total DESC
         `, [from, to, businessContext]);
 
-        // Daily cash flow uses payment dates; P&L totals above use recognition dates.
+        // Daily expenses use payment dates; the expense total above uses recognition dates.
         const dailyResult = await pool.query(`
-            SELECT date,
-                COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0)::int AS income,
-                COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)::int AS expense
+            SELECT date, COALESCE(SUM(amount), 0)::int AS expense
             FROM finance_transactions
-            WHERE date >= $1 AND date <= $2
+            WHERE type = 'expense' AND date >= $1 AND date <= $2
               AND ${businessScopeSql('', '$3')}
             GROUP BY date ORDER BY date
         `, [from, to, businessContext]);
 
-        // Payment methods breakdown
-        const paymentMethods = await pool.query(`
-            SELECT payment_method, type,
-                COALESCE(SUM(amount), 0)::int AS total, COUNT(*)::int AS count
+        const expenseMethods = await pool.query(`
+            SELECT payment_method, COALESCE(SUM(amount), 0)::int AS total, COUNT(*)::int AS count
             FROM finance_transactions
-            WHERE date >= $1 AND date <= $2 AND payment_method IS NOT NULL
+            WHERE type = 'expense' AND date >= $1 AND date <= $2 AND payment_method IS NOT NULL
               AND ${businessScopeSql('', '$3')}
-            GROUP BY payment_method, type
+            GROUP BY payment_method
             ORDER BY total DESC
         `, [from, to, businessContext]);
 
         res.json({
             period: { from, to },
             totals: {
-                income: t.total_income,
+                income: money.held,
+                held: money.held,
+                otherIncome: money.otherIncome,
+                received: money.received,
+                receivedCount: money.receivedCount,
+                planned: money.planned,
+                plannedCount: money.plannedCount,
                 expense: t.total_expense,
-                profit,
-                incomeCount: t.income_count,
+                profit: money.held - t.total_expense,
+                incomeCount: money.heldCount,
                 expenseCount: t.expense_count
             },
             bookingRevenue: {
-                revenue: bookingRevenue.rows[0].revenue,
-                count: bookingRevenue.rows[0].count
+                revenue: money.bookingsHeld + money.planned,
+                count: money.bookingsHeldCount + money.plannedCount
             },
             incomeByCategory: incomeByCategory.rows.map(r => ({
                 name: r.name, icon: r.icon, color: r.color, total: r.total
@@ -776,12 +767,11 @@ router.get('/dashboard', async (req, res) => {
             expenseByCategory: expenseByCategory.rows.map(r => ({
                 name: r.name, icon: r.icon, color: r.color, total: r.total
             })),
-            daily: dailyResult.rows.map(r => ({
-                date: r.date, income: r.income, expense: r.expense
-            })),
-            paymentMethods: paymentMethods.rows.map(r => ({
-                method: r.payment_method, type: r.type, total: r.total, count: r.count
-            }))
+            daily: mergeDailyMoney(money.daily, dailyResult.rows),
+            paymentMethods: [
+                ...money.receivedMethods.map(r => ({ method: r.method, type: 'income', total: r.total, count: r.count })),
+                ...expenseMethods.rows.map(r => ({ method: r.payment_method, type: 'expense', total: r.total, count: r.count }))
+            ]
         });
     } catch (err) {
         log.error('GET /dashboard error', err);
@@ -1201,22 +1191,13 @@ router.get('/shift/current', async (req, res) => {
             return res.json({ shift: null, isOpen: false });
         }
         const s = result.rows[0];
-        // Calculate cash transactions during this shift
-        const cashTx = await pool.query(`
-            SELECT
-                COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0)::int AS cash_income,
-                COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)::int AS cash_expense
-            FROM finance_transactions
-            WHERE payment_method = 'cash' AND created_at >= $1
-              AND ${businessScopeSql('', '$2')}
-        `, [s.opened_at, businessContext]);
-        const ct = cashTx.rows[0];
+        const cash = await readShiftCash(pool, { openedAt: s.opened_at, scope: businessContext });
         res.json({
             shift: {
                 id: s.id, openedBy: s.opened_by, openedAt: s.opened_at,
                 openingCash: s.opening_cash, notes: s.notes,
-                cashIncome: ct.cash_income, cashExpense: ct.cash_expense,
-                expectedCash: s.opening_cash + ct.cash_income - ct.cash_expense
+                cashIncome: cash.income, cashExpense: cash.expense,
+                expectedCash: s.opening_cash + cash.income - cash.expense
             },
             isOpen: true
         });
@@ -1271,17 +1252,9 @@ router.post('/shift/close', async (req, res) => {
             return res.status(400).json({ error: 'Немає відкритої зміни' });
         }
         const shift = current.rows[0];
-        // Calculate expected cash
-        const cashTx = await pool.query(`
-            SELECT
-                COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0)::int AS cash_income,
-                COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)::int AS cash_expense
-            FROM finance_transactions
-            WHERE payment_method = 'cash' AND created_at >= $1
-              AND ${businessScopeSql('', '$2')}
-        `, [shift.opened_at, businessContext]);
-        const ct = cashTx.rows[0];
-        const expectedCash = shift.opening_cash + ct.cash_income - ct.cash_expense;
+        const cash = await readShiftCash(pool, { openedAt: shift.opened_at, scope: businessContext });
+        // Shift totals are stored in whole hryvnias.
+        const expectedCash = Math.round(shift.opening_cash + cash.income - cash.expense);
         const cashDiff = parseInt(closingCash) - expectedCash;
 
         await pool.query(
@@ -1294,8 +1267,8 @@ router.post('/shift/close', async (req, res) => {
             success: true,
             summary: {
                 openingCash: shift.opening_cash,
-                cashIncome: ct.cash_income,
-                cashExpense: ct.cash_expense,
+                cashIncome: cash.income,
+                cashExpense: cash.expense,
                 expectedCash,
                 closingCash: parseInt(closingCash),
                 difference: cashDiff

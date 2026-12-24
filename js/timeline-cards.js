@@ -8,7 +8,6 @@
 (() => {
     'use strict';
 
-    const NARROW_WIDTH = 66;
     const CAPTION_FREE_WIDTH = 96;
     const FLAG_CAPTION_FREE_WIDTH = 84;
     const GREETING_CAPTION_FREE_WIDTH = 60;
@@ -20,6 +19,8 @@
     const CHIP_SPACE = 26;
     const WIDE_SIZES = [13.5, 12.3, 11.6];
     const NARROW_SIZES = [13, 12, 11];
+    const TILE_SIZES = [11, 10, 9];
+    const CODE_GAP = 4;
     const canvas = document.createElement('canvas').getContext?.('2d');
 
     const isDay = () => document.body.classList.contains('timeline-board-day');
@@ -50,20 +51,27 @@
         return sizes.find(size => lineCount(text, width, size, family) <= maxLines) || 0;
     }
 
+    function codeTokens(block) {
+        return [...block.querySelectorAll('.timeline-phone-booking-code > span:not(.timeline-booking-code-prefix)')]
+            .map(token => token.textContent.trim());
+    }
+
     function cardLook(block, { width, height }, family, maxLines) {
         const title = block.querySelector('.timeline-phone-booking-title')?.textContent.trim() || '';
         const time = block.querySelector('.timeline-booking-time')?.textContent.trim() || '';
-        const code = [...block.querySelectorAll('.timeline-phone-booking-code > span:not(.timeline-booking-code-prefix)')]
-            .map(token => token.textContent.trim());
-        const inner = Math.max(0, width - (width < NARROW_WIDTH ? 8 : CARD_SIDE_SPACE));
-        const sizes = width < NARROW_WIDTH ? NARROW_SIZES : WIDE_SIZES;
-        const nameSize = fittingSize(title, inner, sizes, width < NARROW_WIDTH ? 1 : maxLines, family);
-        // The code tokens stand one under another, so the longest one decides.
-        const codeSize = nameSize ? 0 : (NARROW_SIZES.find(size =>
-            code.every(token => textWidth(token, size, 700, family) <= inner)) || NARROW_SIZES.at(-1));
+        const start = time.match(/\d{1,2}:\d{2}/)?.[0] || '';
+        // The start no longer fits beside the icon, so everything stands one under another.
+        const narrow = textWidth(start, 12.5, 600, family) + CHIP_SPACE > width - CARD_SIDE_SPACE;
+        const inner = Math.max(0, width - (narrow ? 8 : CARD_SIDE_SPACE));
+        const nameSize = fittingSize(title, inner, narrow ? NARROW_SIZES : WIDE_SIZES, narrow ? 1 : maxLines, family);
+        const code = codeTokens(block);
+        const oneLineSize = NARROW_SIZES.find(size => code.reduce((sum, token) =>
+            sum + textWidth(token, size, 700, family), CODE_GAP * (code.length - 1)) <= inner);
+        const codeSize = oneLineSize || NARROW_SIZES.at(-1);
         return {
-            narrow: width < NARROW_WIDTH,
+            narrow,
             code: !nameSize,
+            codeWrap: narrow && !nameSize && !oneLineSize,
             size: nameSize || codeSize,
             noRoom: FULL_CARD_HEIGHT + (nameSize ? lineCount(title, inner, nameSize, family) : 1) * (nameSize || codeSize) * NAME_LINE > height,
             startOnly: textWidth(time, 12.5, 600, family) + CHIP_SPACE > inner
@@ -73,6 +81,7 @@
     function applyCard(block, look) {
         block.classList.toggle('booking-block--narrow', look.narrow);
         block.classList.toggle('booking-block--code', look.code);
+        block.classList.toggle('booking-block--code-wrap', look.codeWrap);
         block.classList.toggle('booking-block--start-only', look.startOnly || look.narrow);
         block.classList.toggle('booking-block--no-room', look.noRoom);
         block.style.setProperty('--tb-title-size', `${look.size}px`);
@@ -102,14 +111,21 @@
             const { el, rect } = item;
             if (el.classList.contains('booking-block--tile')) {
                 const free = freeWidth(item, items, gridRight);
+                const size = TILE_SIZES.find(value => codeTokens(el).every(token => textWidth(token, value, 700, family) <= rect.width));
                 return () => {
+                    el.classList.toggle('booking-block--icon-only', !size);
+                    el.style.setProperty('--tb-title-size', `${size || TILE_SIZES.at(-1)}px`);
                     el.classList.toggle('booking-block--captioned', free >= CAPTION_FREE_WIDTH);
                     el.style.setProperty('--tb-caption-width', `${Math.max(0, free - CAPTION_GAP * 2)}px`);
                 };
             }
             if (el.classList.contains('afisha-type-birthday')) {
                 const free = freeWidth(item, items, gridRight);
-                return () => el.classList.toggle('afisha-birthday--captioned', free >= GREETING_CAPTION_FREE_WIDTH);
+                const runSize = Math.max(9, Math.min(13, (rect.width - 3) / 1.45));
+                return () => {
+                    el.classList.toggle('afisha-birthday--captioned', free >= GREETING_CAPTION_FREE_WIDTH);
+                    el.style.setProperty('--tb-run-size', `${runSize.toFixed(1)}px`);
+                };
             }
             if (el.classList.contains('afisha-flag')) {
                 const free = freeWidth(item, items, gridRight);
@@ -118,7 +134,7 @@
                 const title = el.querySelector('.afisha-flag-title');
                 return () => {
                     el.classList.toggle('afisha-flag--captioned', free >= FLAG_CAPTION_FREE_WIDTH);
-                    el.classList.toggle('afisha-flag--start-only', range + 14 > rect.width);
+                    el.classList.toggle('afisha-flag--start-only', range + 20 > rect.width);
                     el.classList.toggle('afisha-flag--time-beside', start + 4 > rect.width);
                     if (title) title.dataset.startTime = el.dataset.startTime || '';
                     el.style.setProperty('--tb-caption-width', `${Math.max(0, free - CAPTION_GAP * 2)}px`);

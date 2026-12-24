@@ -630,6 +630,10 @@ body.timeline-board-day #mainApp .booking-block--narrow .timeline-booking-time {
 body.timeline-board-day .booking-block--narrow .timeline-phone-booking-code { justify-content: center; }
 body.timeline-board-day #mainApp .booking-block--narrow .timeline-board-booking-room,
 body.timeline-board-day #mainApp .booking-block--narrow.booking-block--no-room .timeline-booking-time { display: none; }
+/* The code needs two lines: a smaller icon and tighter lines keep the start visible. */
+body.timeline-board-day #mainApp .booking-block--code-wrap .category-chip { width: 16px; height: 16px; }
+body.timeline-board-day .booking-block--code-wrap .timeline-phone-booking-code { margin-top: 1px; text-align: center; }
+body.timeline-board-day #mainApp .booking-block--code-wrap .timeline-booking-time { margin-top: 0; font-size: 10.5px; line-height: 14px; }
 
 /* Up to 20 minutes: the tile itself is the icon, the name stands beside it when there is space. */
 body.timeline-board-day #mainApp .booking-block.booking-block--tile:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) {
@@ -664,8 +668,9 @@ body.timeline-board-day .booking-block--tile .timeline-phone-booking-code {
     align-items: center;
     margin: 0;
     color: var(--category-on-solid);
-    font-size: 11px;
+    font-size: var(--tb-title-size, 11px);
 }
+body.timeline-board-day .booking-block--tile.booking-block--icon-only .timeline-phone-booking-code { display: none; }
 body.timeline-board-day .booking-block--tile.preliminary .timeline-phone-booking-code { color: var(--tb-text); }
 body.timeline-board-day .booking-block--captioned > .timeline-booking-caption,
 body.timeline-board-day .afisha-birthday-run-times {
@@ -793,7 +798,7 @@ body.timeline-board-day .afisha-birthday-run {
     display: grid;
     place-items: center;
     color: var(--category-on-solid);
-    font-size: 13px;
+    font-size: var(--tb-run-size, 13px);
     font-weight: 700;
 }
 body.timeline-board-day .afisha-birthday-run-times { max-width: none; color: var(--tb-text); font-weight: 700; }

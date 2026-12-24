@@ -38,6 +38,7 @@ var ParkWS = (function () {
     var _reconnectDelays = [1000, 2000, 4000, 8000, 16000, 30000]; // max 30s
     // №90 (schedule redesign): the toast appears only after 30 s without a link; the HR header dot shows shorter drops.
     var DISCONNECT_TOAST_DELAY_MS = 30000;
+    var LAST_TRY_MS = 5000;
     var _disconnectToastTimer = null;
     var _disconnectToastShown = false;
 
@@ -73,6 +74,7 @@ var ParkWS = (function () {
         // Don't connect when offline
         if (!navigator.onLine) {
             _debug('[WS] Browser is offline, deferring WebSocket connection');
+            _showConnectionLost(true);
             return;
         }
 
@@ -118,6 +120,7 @@ var ParkWS = (function () {
             // Don't reconnect if intentionally closed or auth rejected
             if (_intentionalClose || event.code === 4001) {
                 _reconnectAttempts = 0;
+                _hideConnectionLost();
                 return;
             }
 
@@ -163,6 +166,7 @@ var ParkWS = (function () {
             _ws = null;
         }
 
+        _hideConnectionLost();
         _dispatchStatus(false);
         _debug('[WS] Disconnected intentionally');
     }
@@ -416,6 +420,7 @@ var ParkWS = (function () {
                     clearTimeout(_disconnectToastTimer);
                     _disconnectToastTimer = null;
                 }
+                _hideConnectionLost();
                 if (wasReconnect && _disconnectToastShown) {
                     _showConnectionToast('Синхронізовано', 'success');
                 }
@@ -803,13 +808,18 @@ var ParkWS = (function () {
 
         _debug('[WS] Reconnecting in', delay / 1000, 's (attempt', _reconnectAttempts, ')');
 
-        // Short reconnects are silent; a toast appears only when the link has been down > 30 s.
+        // Short reconnects are silent. After 30 s the message appears, but only if one more try
+        // fails: the next planned try can be far away when the server is back already, and
+        // after the computer sleeps this timer is overdue before any try was made.
         if (_reconnectAttempts === 1 && !_disconnectToastTimer) {
             _disconnectToastTimer = setTimeout(function () {
-                _disconnectToastTimer = null;
-                if (_connected || _intentionalClose) return;
-                _disconnectToastShown = true;
-                _showConnectionToast('Немає зв’язку з сервером — перепідключаємось…', '');
+                _connectNow();
+                _disconnectToastTimer = setTimeout(function () {
+                    _disconnectToastTimer = null;
+                    if (_connected || _intentionalClose) return;
+                    _disconnectToastShown = true;
+                    _showConnectionLost(!navigator.onLine);
+                }, LAST_TRY_MS);
             }, DISCONNECT_TOAST_DELAY_MS);
         }
 
@@ -817,6 +827,14 @@ var ParkWS = (function () {
             _reconnectTimer = null;
             connect();
         }, delay);
+    }
+
+    function _connectNow() {
+        if (_reconnectTimer) {
+            clearTimeout(_reconnectTimer);
+            _reconnectTimer = null;
+        }
+        connect();
     }
 
     /**
@@ -893,10 +911,51 @@ var ParkWS = (function () {
             showNotification(message, type || '');
         }
     }
+
+    // The message about a lost connection stays at the bottom until the link is back,
+    // so it never covers the buttons at the top of the page.
+    function _hideConnectionLost() {
+        document.getElementById('crmConnectionLost')?.remove();
+    }
+
+    function _showConnectionLost(offline) {
+        if (!document.body || !window.CrmUiState?.renderError) return;
+        var bar = document.getElementById('crmConnectionLost');
+        var state = offline ? 'offline' : 'server';
+        if (bar?.dataset.state === state) return;
+        if (!bar) {
+            bar = document.createElement('div');
+            bar.id = 'crmConnectionLost';
+            bar.className = 'crm-connection-lost';
+            bar.addEventListener('click', function (event) {
+                var button = event.target.closest('[data-crm-ui-retry]');
+                if (!button || button.getAttribute('aria-disabled') === 'true') return;
+                button.setAttribute('aria-disabled', 'true');
+                button.textContent = 'Перевіряю…';
+                _connectNow();
+                setTimeout(function () {
+                    button.removeAttribute('aria-disabled');
+                    button.textContent = 'Повторити';
+                }, 3000);
+            });
+            document.body.appendChild(bar);
+        }
+        bar.dataset.state = state;
+        window.CrmUiState.apply(bar, window.CrmUiState.renderError(null, {
+            title: offline ? 'Ви офлайн' : 'Немає зв’язку з сервером',
+            message: offline ? 'Зміни в CRM не збережуться, доки немає зв’язку' : 'Перепідключаємось самі',
+            retryAction: 'connection',
+            retryLabel: 'Повторити'
+        }));
+    }
+
     // Resume reconnection when browser goes back online
     window.addEventListener('online', function () {
         _debug('[WS] Browser is online');
         _showConnectionToast('З\'єднання відновлено', 'success');
+        // Without a session nothing reconnects, so nothing else would take the message away.
+        if (_connected || _intentionalClose || !localStorage.getItem('pzp_token')) _hideConnectionLost();
+        else if (document.getElementById('crmConnectionLost')) _showConnectionLost(false);
         if (!_connected && !_intentionalClose && localStorage.getItem('pzp_token')) {
             // Wait for offline queue sync to complete first, then reconnect
             setTimeout(function () {
@@ -908,7 +967,7 @@ var ParkWS = (function () {
     // Pause reconnection when browser goes offline
     window.addEventListener('offline', function () {
         _debug('[WS] Browser is offline, pausing reconnection');
-        _showConnectionToast('Ви офлайн. Зміни в CRM не збережуться, доки немає зв’язку', 'error');
+        _showConnectionLost(true);
         if (_reconnectTimer) {
             clearTimeout(_reconnectTimer);
             _reconnectTimer = null;

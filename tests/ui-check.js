@@ -3113,8 +3113,8 @@ const standardHeaderShellActionDrift = standardHeaderShellPages.filter(page => {
         ));
 });
 const sharedHeaderActionsInitCode = sourceBlock(authCode, 'const HEADER_SETTINGS_PLACEHOLDER_TEXT', 'function clearAuthStorage');
-const runtimeHeaderActionsDom = new JSDOM('<header class="header"><div class="header-content"><div class="user-panel"><span id="currentUser"></span><button id="logoutBtn"></button></div></div></header>', { runScripts: 'outside-only' });
-runtimeHeaderActionsDom.window.eval(`${sharedHeaderActionsInitCode}\ninitSharedHeaderActions();\ninitSharedHeaderActions();`);
+const runtimeHeaderActionsDom = new JSDOM('<header class="header"><div class="header-content"><div class="user-panel"><span id="currentUser"></span><button id="logoutBtn"></button></div></div></header>', { url: 'http://localhost:3000/profile', runScripts: 'outside-only' });
+runtimeHeaderActionsDom.window.eval(`${sharedHeaderActionsInitCode}\nwindow.canOpenOrganizationSettings = () => false;\ninitSharedHeaderActions();\ninitSharedHeaderActions();`);
 const runtimeHeaderActions = runtimeHeaderActionsDom.window.document.querySelectorAll('.header .user-panel.header-actions');
 const runtimeHeaderSettings = runtimeHeaderActionsDom.window.document.querySelectorAll('.header .user-panel.header-actions > #headerSettingsBtn');
 const runtimeHeaderSettingsButton = runtimeHeaderSettings[0];
@@ -3127,7 +3127,7 @@ const runtimeHeaderFallbackAfterClick = runtimeHeaderActionsDom.window.document.
 const dashboardHeaderActionsDom = new JSDOM('<header class="header"><div class="header-content"><div class="user-panel"><span id="currentUser"></span><button id="logoutBtn"></button></div></div></header>', { url: 'http://localhost:3000/dashboard', runScripts: 'outside-only' });
 dashboardHeaderActionsDom.window.eval(`${sharedHeaderActionsInitCode}\nwindow.__dashboardSettingsOpened = 0;\nwindow.DashboardPage = { openSettings: function(){ window.__dashboardSettingsOpened += 1; } };\ninitSharedHeaderActions();\ndocument.getElementById('headerSettingsBtn').click();`);
 const chatHeaderActionsDom = new JSDOM('<header class="header"><div class="header-content"><div class="user-panel"><span id="currentUser"></span><button id="logoutBtn"></button></div></div></header>', { url: 'http://localhost:3000/chat', runScripts: 'outside-only' });
-chatHeaderActionsDom.window.eval(`${sharedHeaderActionsInitCode}\nwindow.__chatSettingsAllowed = false;\nwindow.canAccessPage = function(page){ window.__chatSettingsAllowed = page === '/chat-settings'; return false; };\ninitSharedHeaderActions();\ndocument.getElementById('headerSettingsBtn').click();`);
+chatHeaderActionsDom.window.eval(`${sharedHeaderActionsInitCode}\nwindow.__chatSettingsAllowed = false;\nwindow.canAccessPage = function(page){ window.__chatSettingsAllowed = page === '/chat-settings'; return false; };\nwindow.canOpenOrganizationSettings = () => true;\nwindow.openOrganizationSettings = ({ opener }) => { window.__organizationSettingsOpener = opener?.id; };\ninitSharedHeaderActions();\ndocument.getElementById('headerSettingsBtn').click();`);
 const omniHeaderActionsDom = new JSDOM('<header class="header"><div class="header-content"><div class="user-panel"><span id="currentUser"></span><button id="logoutBtn"></button></div></div></header>', { url: 'http://localhost:3000/omni', runScripts: 'outside-only' });
 omniHeaderActionsDom.window.eval(`${sharedHeaderActionsInitCode}\nwindow.__omniSettingsAllowed = false;\nwindow.canAccessPage = function(page){ window.__omniSettingsAllowed = page === '/chat-settings'; return page === '/chat-settings'; };\ninitSharedHeaderActions();\nwindow.__omniSettingsActionSource = String(resolveHeaderSettingsAction());`);
 const embedHeaderActionsDom = new JSDOM('<header class="header"><div class="header-content"><div class="user-panel"><span id="currentUser"></span><button id="logoutBtn"></button></div></div></header>', { url: 'http://localhost:3000/programs?embed=1', runScripts: 'outside-only' });
@@ -3182,7 +3182,7 @@ check('Shared header actions runtime init is idempotent',
     && runtimeHeaderSettingsOrderIds.indexOf('logoutBtn') >= 0
     && runtimeHeaderSettingsOrderIds.indexOf('headerSettingsBtn') < runtimeHeaderSettingsOrderIds.indexOf('logoutBtn')
     && !runtimeHeaderFallbackBeforeClick
-    && runtimeHeaderFallbackAfterClick?.textContent === 'Налаштування цього розділу ще не доступні');
+    && runtimeHeaderFallbackAfterClick?.textContent === 'Ви вже у своєму профілі: ваші налаштування на цій сторінці.');
 check('Shared header actions normalize settings/theme/logout order',
     runtimeHeaderReorderIds.join('>') === 'currentUser>headerSettingsBtn>headerThemeToggle>logoutBtn'
     && runtimeTimelineHeaderReorderIds.join('>') === 'currentUser>timelineConstructorBtn>headerThemeToggle>logoutBtn');
@@ -3191,7 +3191,7 @@ check('Shared header settings adapters keep real actions scoped',
     && chatHeaderActionsDom.window.__chatSettingsAllowed === true
     && omniHeaderActionsDom.window.__omniSettingsAllowed === true
     && omniHeaderActionsDom.window.__omniSettingsActionSource.includes('/chat-settings')
-    && chatHeaderActionsDom.window.document.getElementById('headerSettingsFallbackNotice')?.textContent === 'Налаштування цього розділу ще не доступні');
+    && chatHeaderActionsDom.window.__organizationSettingsOpener === 'headerSettingsBtn');
 check('Standard CRM shell pages keep settings and theme in the sidebar, not in the header',
     runtimeStandardHeaderSettingsPages.length === 0);
 check('Shared header controls skip embedded CRM shells and documented public surfaces',
@@ -3222,7 +3222,9 @@ check('Special CRM shells keep local settings separate from the shared header ge
     && authCode.includes("currentPath === '/chat' || currentPath === '/omni'")
     && omniHeaderActionsDom.window.document.querySelectorAll('.header .user-panel.header-actions > #headerSettingsBtn').length === 1);
 check('Shared header settings fallback does not mutate capability policy or bypass privileged routes',
-    sharedHeaderActionsInitCode.includes('return findHeaderSettingsAction() || (() => showHeaderSettingsFeedback());')
+    sharedHeaderActionsInitCode.includes('return findHeaderSettingsAction() || openFallbackSettings;')
+    && sharedHeaderActionsInitCode.includes('if (canOpenOrganizationSettings()) {')
+    && sharedHeaderActionsInitCode.includes("window.location.href = '/profile';")
     && !sharedHeaderActionsInitCode.includes('PAGE_ACCESS')
     && !/PAGE_ACCESS\s*\[[^\]]+\]\s*=/.test(authCode)
     && permissionRegistryCode.includes("key: '/timeline-settings'")
@@ -3335,7 +3337,9 @@ check('Sidebar profile menu owns profile, theme, settings, mobile app and sign o
     sidebarColumnHasInOrder(['data-sidebar-menu="profile"', "item('theme',", "item('settings',", "item('app',", "logout.id = 'logoutBtn'"])
     && sidebarCode.includes('bindLogoutButton()')
     && !sidebarCode.includes('clearAuthStorage')
-    && sidebarCode.includes('window.HeaderSettingsActions?.open?.()')
+    && sidebarCode.includes('window.HeaderSettingsActions?.open?.({ opener })')
+    && !sidebarCode.includes('settings.disabled')
+    && authCode.includes('return findHeaderSettingsAction() || openFallbackSettings;')
     && sidebarCode.includes('window.CrmMobile?.open?.()')
     && authCode.includes('function headerActionsLiveInSidebar()'));
 check('Sidebar column carries no clock, date or currency',

@@ -21,6 +21,7 @@ const manualMoney = createFinanceMoneyService(pool);
 const { requestQaToken } = require('../services/trustedQaRuns');
 const { resolveFinanceQaAccess, createFinanceQaAccount, createFinanceQaCategory } = require('../services/financeMoneyQa');
 const { businessBookingSql } = require('../services/financeQaReadScope');
+const { refreshAnalyticsAfterWrite } = require('../services/analyticsCache');
 const { BOOKING_PAYMENT_TYPE, readMoneySummary, mergeDailyMoney, readShiftCash } = require('../services/financeReceivedMoney');
 const { readDebts, readDebtSummary, recordBookingPayment, reverseBookingPayment } = require('../services/bookingDebtPayments');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
@@ -40,6 +41,7 @@ const FINANCE_MUTATION_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const requireFinanceRevenueView = requireAction('view_revenue');
 const requireFinanceExport = requireAction('finance.export');
 router.use(requireFinanceRevenueView);
+router.use(refreshAnalyticsAfterWrite);
 const requireFinanceManagement = requireAction('finance.manage');
 router.use((req, res, next) => {
     if (!FINANCE_MUTATION_METHODS.has(req.method)) return next();

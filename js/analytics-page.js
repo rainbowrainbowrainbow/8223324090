@@ -249,8 +249,17 @@ function renderDailyFinanceChart(daily) {
     }).join('');
     renderChartReadout(el, 'dailyFinance', daily.map(d => ({
         label: fmtDayMonth(d.date),
-        value: `+${fmtCompactMoney(d.income)} / -${fmtCompactMoney(d.expense)}`
+        value: fmtDayMoney(d)
     })));
+}
+
+// Only the parts that happened that day: a day with just a payment must not read as zero.
+function fmtDayMoney(day, format = fmtCompactMoney) {
+    const parts = [];
+    if (Number(day.income)) parts.push(`проведено ${format(day.income)}`);
+    if (Number(day.received)) parts.push(`отримано ${format(day.received)}`);
+    if (Number(day.expense)) parts.push(`витрати ${format(day.expense)}`);
+    return parts.join(' · ') || format(0);
 }
 
 function renderTopPrograms(programs) {
@@ -289,7 +298,8 @@ function renderWeekdayChart(weekday) {
         const name = String(row?.name || '').trim().toLocaleLowerCase('uk-UA').replace(/[’']/g, '');
         const hasDow = row?.dow !== undefined && row?.dow !== null && row.dow !== '';
         const day = hasDow
-            ? days.find(item => item.dow === Number(row.dow))
+            // The API counts Sunday as 7 (ISO), older data as 0.
+            ? days.find(item => item.dow === (Number(row.dow) === 7 ? 0 : Number(row.dow)))
             : days.find(item => [item.name, item.fullName].some(label => label.toLocaleLowerCase('uk-UA').replace(/[’']/g, '') === name));
         const rawCount = row?.count;
         const count = typeof rawCount === 'number' || (typeof rawCount === 'string' && rawCount.trim() !== '')
@@ -488,6 +498,7 @@ window.CrmAnalyticsWidgets = {
     renderComparison,
     growthBadge,
     fmtMoney,
+    fmtDayMoney,
     fmtDate,
     fmtNum,
     safeCssAccent

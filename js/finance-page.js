@@ -288,6 +288,7 @@ async function fetchDashboard() {
         renderStats(res);
         renderDailyChart(res.daily || []);
         renderCategoryBreakdown(res.incomeByCategory || [], res.expenseByCategory || []);
+        renderIncomeCategoryNote(res.totals);
     } catch (err) {
         console.error('Failed to fetch dashboard', err);
     }
@@ -625,9 +626,10 @@ function renderDailyChart(daily) {
             </div>
         `;
     }).join('');
+    const dayMoney = window.CrmAnalyticsWidgets?.fmtDayMoney;
     renderFinanceChartReadout(el, 'dailyFinanceLegacy', daily.map(d => ({
         label: formatDayMonth(d.date),
-        value: `+${formatCompactMoney(d.income)} / -${formatCompactMoney(d.expense)}`
+        value: dayMoney ? dayMoney(d, formatCompactMoney) : `+${formatCompactMoney(d.income)} / -${formatCompactMoney(d.expense)}`
     })));
 }
 
@@ -638,6 +640,15 @@ function renderDailyChart(daily) {
 function renderCategoryBreakdown(incomeData, expenseData) {
     renderCatSection('incomeCats', incomeData, '#10B981');
     renderCatSection('expenseCats', expenseData, '#EF4444');
+}
+
+// Categories list every booking of the period, so they exceed «Проведено» by the planned part.
+function renderIncomeCategoryNote(totals = {}) {
+    const el = document.getElementById('incomeCatsNote');
+    if (!el) return;
+    const planned = Number(totals.planned) || 0;
+    el.hidden = planned <= 0;
+    el.textContent = planned > 0 ? `Разом із запланованими бронюваннями на ${formatMoney(planned)}, яких немає в «Проведено».` : '';
 }
 
 function renderCatSection(elId, data, color) {
@@ -739,7 +750,7 @@ function renderOverviewWorkspace() {
                 <div class="an-legend">
                     <span class="an-legend-item"><span class="an-legend-dot an-legend-dot--success"></span>Проведено</span>
                     <span class="an-legend-item"><span class="an-legend-dot an-legend-dot--info"></span>Отримано</span>
-                    <span class="an-legend-item"><span class="an-legend-dot an-legend-dot--danger"></span>Витрата</span>
+                    <span class="an-legend-item"><span class="an-legend-dot an-legend-dot--danger"></span>Витрати</span>
                 </div>
             </section>
         </div>
@@ -768,10 +779,14 @@ function renderInsightsWorkspace() {
             </div>
         </section>
         <div class="fa-panel-grid">
-            <section class="an-chart-container"><h3 class="an-chart-title">Доходи бронювань по днях</h3><div id="dailyBookingsChart" class="an-bar-chart"></div></section>
+            <section class="an-chart-container"><h3 class="an-chart-title">Доходи бронювань по днях</h3><div id="dailyBookingsChart" class="an-bar-chart"></div>
+                <div class="an-legend">
+                    <span class="an-legend-item"><span class="an-legend-dot an-legend-dot--success"></span>Виручка</span>
+                    <span class="an-legend-item"><span class="an-legend-dot an-legend-dot--info"></span>Кількість бронювань</span>
+                </div></section>
             <section class="an-chart-container"><h3 class="an-chart-title">Топ програм за виручкою</h3><div id="topProgramsChart"></div></section>
         </div>
-        <section class="an-chart-container"><h3 class="an-chart-title">Фінансові категорії</h3><div id="finCatsChart"></div></section>
+        <section class="an-chart-container"><h3 class="an-chart-title">Фінансові категорії</h3><p class="fa-scope-note">Доходи тут разом із запланованими бронюваннями, тому можуть бути більші за «Проведено».</p><div id="finCatsChart"></div></section>
         <div id="comparisonContent"></div>
         <div id="dealsLifecycleContent"></div>
         <section class="an-section">

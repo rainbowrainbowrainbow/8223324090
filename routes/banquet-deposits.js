@@ -15,6 +15,7 @@ const {
     verifyDepositAccounting
 } = require('../services/banquetDeposits');
 const { createLogger } = require('../utils/logger');
+const { refreshAnalyticsAfterWrite } = require('../services/analyticsCache');
 
 const log = createLogger('BanquetDeposits');
 // AC-22: registry rights only, no role lists. Reads need view_revenue; the
@@ -24,6 +25,7 @@ const requireDepositReview = requireAction('finance.deposits.review');
 const requireDepositConfirm = requireAction('finance.deposits.confirm');
 
 router.use(authenticateToken);
+router.use(refreshAnalyticsAfterWrite);
 
 function parseDepositId(value) {
     const id = Number(value);

@@ -1326,15 +1326,21 @@
             <div id="tabDashboard">
                 <!-- Daily chart -->
                 <div class="fin-chart">
-                    <h4>Рух коштів за датою оплати</h4>
-                    <p class="fa-scope-note">Дати оплати можуть відрізнятися від дат визнання доходів і витрат у підсумкових показниках.</p>
+                    <h4>Гроші по днях</h4>
+                    <p class="fa-scope-note">«Проведено» стоїть у день свята, «Отримано» — у день оплати, витрати — у день витрати.</p>
                     <div id="dailyChart" class="fin-bar-chart"></div>
+                    <div class="an-legend">
+                        <span class="an-legend-item"><span class="an-legend-dot an-legend-dot--success"></span>Проведено</span>
+                        <span class="an-legend-item"><span class="an-legend-dot an-legend-dot--info"></span>Отримано</span>
+                        <span class="an-legend-item"><span class="an-legend-dot an-legend-dot--danger"></span>Витрати</span>
+                    </div>
                 </div>
 
                 <!-- Category breakdown -->
                 <div class="fin-categories">
                     <div class="fin-cat-section">
                         <h4 style="color:#10B981">Доходи по категоріях</h4>
+                        <p id="incomeCatsNote" class="fa-scope-note" hidden></p>
                         <div id="incomeCats"></div>
                     </div>
                     <div class="fin-cat-section">

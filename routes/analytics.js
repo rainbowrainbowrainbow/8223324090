@@ -43,7 +43,7 @@ router.use(requireAction('view_revenue'));
 // ==========================================
 
 const { businessBookingSql } = require('../services/financeQaReadScope');
-const cache = new Map();
+const { analyticsCache: cache } = require('../services/analyticsCache');
 const CACHE_TTL = 5 * 60 * 1000;
 
 function getCached(key) {

@@ -89,4 +89,5 @@ function buildHistoricalAverage(rows, period) {
         calendar_day_count: row.calendar_day_count }));
 }
 
-module.exports = { shiftCalendarDate, getForecastPeriod, buildForecastSummary, buildHistoricalAverage };
+module.exports = { shiftCalendarDate, kyivCalendarDate, weekStartDate, getTrendPeriods, getForecastPeriod,
+    buildForecastSummary, buildHistoricalAverage };

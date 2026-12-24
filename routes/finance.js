@@ -13,7 +13,7 @@ const { requireAction } = require('../middleware/auth');
 const { publish } = require('../services/eventBus');
 const { getSalaryReport } = require('../services/payroll');
 const { normalizeFinanceTransactionAmount } = require('../utils/financeAmounts');
-const { shiftCalendarDate, getForecastPeriod, buildForecastSummary,
+const { shiftCalendarDate, weekStartDate, getTrendPeriods, getForecastPeriod, buildForecastSummary,
     buildHistoricalAverage } = require('../utils/financeReporting');
 const { createFinanceMoneyService, isLocalManualMoneyEnabled,
     assertLegacyAccountWritable, assertLegacyBookingWritable } = require('../services/financeMoneyMovements');
@@ -1819,31 +1819,45 @@ router.get('/advanced-dashboard', async (req, res) => {
     try {
         const businessContext = requestFinanceBusinessContext(req, res);
         if (!businessContext) return;
-        // Revenue trend (last 6 months)
-        const revenueTrend = await pool.query(`
+        // Whole months and weeks: a bar never starts in the middle of its period.
+        const trend = getTrendPeriods();
+        const trendMoney = await readMoneySummary(pool, { from: trend.monthsFrom, to: trend.to, scope: businessContext });
+        const trendExpenses = await pool.query(`
             SELECT TO_CHAR(${financeRecognitionDateSql('')}, 'YYYY-MM') AS month,
-                COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0)::int AS income,
-                COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)::int AS expense
+                COALESCE(SUM(amount), 0)::int AS expense
             FROM finance_transactions
-            WHERE ${financeRecognitionDateSql('')} >= (CURRENT_DATE - INTERVAL '6 months')
-              AND ${businessScopeSql('', '$1')}
+            WHERE type = 'expense'
+              AND ${financeRecognitionDateSql('')} >= $1::date AND ${financeRecognitionDateSql('')} <= $2::date
+              AND ${businessScopeSql('', '$3')}
             GROUP BY month ORDER BY month
-        `, [businessContext]);
-
-        // Cash flow (income vs expense by week, last 8 weeks)
-        const cashFlow = await pool.query(`
-            SELECT DATE_TRUNC('week', date::date)::date AS week,
-                COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0)::int AS inflow,
-                COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)::int AS outflow
+        `, [trend.monthsFrom, trend.to, businessContext]);
+        const flowExpenses = await pool.query(`
+            SELECT date, COALESCE(SUM(amount), 0)::int AS expense
             FROM finance_transactions
-            WHERE date::date >= (CURRENT_DATE - INTERVAL '8 weeks')
-              AND ${businessScopeSql('', '$1')}
-            GROUP BY week ORDER BY week
-        `, [businessContext]);
+            WHERE type = 'expense' AND date >= $1 AND date <= $2
+              AND ${businessScopeSql('', '$3')}
+            GROUP BY date ORDER BY date
+        `, [trend.weeksFrom, trend.to, businessContext]);
+
+        const months = new Map();
+        const monthRow = month => months.get(month)
+            || months.set(month, { month, income: 0, received: 0, expense: 0 }).get(month);
+        const weeks = new Map();
+        const weekRow = date => {
+            const week = weekStartDate(date);
+            return weeks.get(week) || weeks.set(week, { week, inflow: 0, outflow: 0 }).get(week);
+        };
+        for (const day of trendMoney.daily) {
+            const month = monthRow(day.date.slice(0, 7));
+            month.income += day.held;
+            month.received += day.received;
+            if (day.received && day.date >= trend.weeksFrom) weekRow(day.date).inflow += day.received;
+        }
+        for (const row of trendExpenses.rows) monthRow(row.month).expense += row.expense;
+        for (const row of flowExpenses.rows) weekRow(row.date).outflow += row.expense;
 
         // Top 5 expenses (current month)
-        const now = new Date();
-        const range = getMonthRange(now.getFullYear(), now.getMonth() + 1);
+        const range = getMonthRange(Number(trend.to.slice(0, 4)), Number(trend.to.slice(5, 7)));
         const topExpenses = await pool.query(`
             SELECT ft.description, ft.amount, ft.date, fc.name AS category_name, fc.icon
             FROM finance_transactions ft
@@ -1855,22 +1869,12 @@ router.get('/advanced-dashboard', async (req, res) => {
             ORDER BY ft.amount DESC LIMIT 5
         `, [range.from, range.to, businessContext]);
 
-        // Payment method distribution (current month)
-        const paymentDist = await pool.query(`
-            SELECT payment_method,
-                COALESCE(SUM(amount), 0)::int AS total,
-                COUNT(*)::int AS count
-            FROM finance_transactions
-            WHERE date >= $1 AND date <= $2 AND payment_method IS NOT NULL
-              AND ${businessScopeSql('', '$3')}
-            GROUP BY payment_method ORDER BY total DESC
-        `, [range.from, range.to, businessContext]);
+        const monthMoney = await readMoneySummary(pool, { from: range.from, to: range.to, scope: businessContext });
 
         // Shared bounds are inferred as DATE by recognition metrics. Bookings
         // store ISO dates as VARCHAR, so preserve their text comparisons explicitly.
         const metrics = await pool.query(`
             SELECT
-                (SELECT COALESCE(SUM(amount), 0)::int FROM finance_transactions WHERE type = 'income' AND ${financeRecognitionDateSql('')} >= $1::date AND ${financeRecognitionDateSql('')} <= $2::date AND ${businessScopeSql('', '$3')}) AS month_income,
                 (SELECT COALESCE(SUM(amount), 0)::int FROM finance_transactions WHERE type = 'expense' AND ${financeRecognitionDateSql('')} >= $1::date AND ${financeRecognitionDateSql('')} <= $2::date AND ${businessScopeSql('', '$3')}) AS month_expense,
                 (SELECT COALESCE(SUM(price), 0)::int FROM bookings WHERE ${businessBookingSql()} AND date >= $1::text AND date <= $2::text AND status = 'confirmed' AND linked_to IS NULL AND COALESCE(business_context, ${BUSINESS_SQL_DEFAULT}) = $3) AS month_bookings_revenue,
                 (SELECT COUNT(*)::int FROM bookings WHERE ${businessBookingSql()} AND date >= $1::text AND date <= $2::text AND status = 'confirmed' AND linked_to IS NULL AND COALESCE(business_context, ${BUSINESS_SQL_DEFAULT}) = $3) AS month_bookings_count,
@@ -1892,24 +1896,24 @@ router.get('/advanced-dashboard', async (req, res) => {
         const m = metrics.rows[0];
 
         res.json({
-            revenueTrend: revenueTrend.rows,
-            cashFlow: cashFlow.rows.map(r => ({
-                week: r.week, inflow: r.inflow, outflow: r.outflow,
-                netFlow: r.inflow - r.outflow
-            })),
+            revenueTrend: [...months.values()].sort((a, b) => a.month.localeCompare(b.month)),
+            cashFlow: [...weeks.values()].sort((a, b) => a.week.localeCompare(b.week))
+                .map(r => ({ ...r, netFlow: r.inflow - r.outflow })),
             topExpenses: topExpenses.rows.map(r => ({
                 description: r.description, amount: r.amount,
                 date: r.date, category: r.category_name, icon: r.icon
             })),
-            paymentDistribution: paymentDist.rows,
+            paymentDistribution: monthMoney.receivedMethods.map(r => ({ payment_method: r.method, total: r.total, count: r.count })),
             metrics: {
-                monthIncome: m.month_income,
+                monthIncome: monthMoney.held,
+                monthReceived: monthMoney.received,
+                monthPlanned: monthMoney.planned,
                 monthExpense: m.month_expense,
-                monthProfit: m.month_income - m.month_expense,
+                monthProfit: monthMoney.held - m.month_expense,
                 bookingsRevenue: m.month_bookings_revenue,
                 bookingsCount: m.month_bookings_count,
                 avgBookingPrice: m.avg_booking_price,
-                margin: m.month_income > 0 ? Math.round(((m.month_income - m.month_expense) / m.month_income) * 100) : 0
+                margin: monthMoney.held > 0 ? Math.round(((monthMoney.held - m.month_expense) / monthMoney.held) * 100) : 0
             },
             debt: debtSummary.rows[0]
         });

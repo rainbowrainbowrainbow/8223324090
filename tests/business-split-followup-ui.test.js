@@ -58,26 +58,18 @@ function harness(t, page = 'staff') {
         win.getUserRole = () => 'director';
         evalDashboardWidgetScripts(win);
         win.eval(code('js/dashboard-page.js').replace(/    return \{\r?\n        init,/, `
-            window.__followup = { openTask, completeFocusTask, invalidateDashboardTaskDetails,
+            window.__followup = { completeFocusTask, taskFetch: dashboardTaskFetch,
                 context: dashboardTaskContext,
-                fallback: id => dashboardScopedApiUrl(dashboardHrefWithParams('/tasks', { open: id })),
-                stubPresentation() { showTaskModal = task => { const modal = document.createElement('div'); modal.id = 'dashTaskModal'; modal.dataset.taskId = task.id; document.body.appendChild(modal); }; } };
+                fallback: id => dashboardScopedApiUrl(dashboardHrefWithParams('/tasks', { open: id })) };
             return {\n        init,`));
-        win.__followup.stubPresentation();
     }
     return { win, api: win.__followup, requests, setTransport: fn => { transport = fn; },
         switchBusiness(context) { win.history.replaceState({}, '', `/${page}?businessContext=${context}`); win.CrmBusinessContext.set(context, { updateUrl: false, emit: false }); } };
 }
 
-test('task details and focus-task mutations use the selected business and canonical deep link', async t => {
+test('focus-task mutations use the selected business and canonical deep link', async t => {
     const h = harness(t, 'dashboard');
     h.setTransport(async () => response(200, { id: 501, success: true, task: { id: 501, status: 'done' } }));
-    await h.api.openTask(501);
-    assert.equal(h.win.document.getElementById('dashTaskModal').dataset.taskId, '501');
-    const read = h.requests[0];
-    assert.equal(read.options.headers['X-Business-Context'], 'event_genix');
-    assert.equal(new URL(read.url, h.win.location.origin).searchParams.get('businessContext'), 'event_genix');
-
     const result = await h.api.completeFocusTask(501);
     assert.equal(result.success, true);
     const mutation = h.requests.find(request => String(request.url).includes('/api/tasks/501/status'));
@@ -89,52 +81,25 @@ test('task details and focus-task mutations use the selected business and canoni
     assert.equal(fallback.searchParams.get('businessContext'), 'event_genix');
 });
 
-test('task details drop responses after a business switch, including a switch back', async t => {
+test('permission lifecycle changes make pending focus-task work stale', async t => {
     const h = harness(t, 'dashboard');
-    const pending = deferred();
-    h.setTransport(() => pending.promise);
-    const request = h.api.openTask(501);
-    h.switchBusiness('dar');
-    h.win.dispatchEvent(new h.win.Event('crmBusinessContextChanged'));
-    h.switchBusiness('event_genix');
-    pending.resolve(response(200, { id: 501 }));
-    await request;
-    assert.equal(h.win.document.getElementById('dashTaskModal'), null);
-    assert.equal(h.win.location.pathname, '/dashboard');
-});
-
-test('permission lifecycle changes close an already open task and invalidate pending opens', async t => {
-    const h = harness(t, 'dashboard');
-    h.setTransport(async () => response(200, { id: 501 }));
-    await h.api.openTask(501);
-    assert.ok(h.win.document.getElementById('dashTaskModal'));
+    const before = h.api.context();
     h.win.dispatchEvent(new h.win.Event('permissions:lifecycle'));
-    assert.equal(h.win.document.getElementById('dashTaskModal'), null);
+    assert.notEqual(h.api.context(), before);
 });
 
 for (const mode of ['all', 'multi']) {
-    test(`${mode} scope keeps task reads scoped`, async t => {
+    test(`${mode} scope keeps dashboard task requests scoped`, async t => {
         const h = harness(t, 'dashboard');
         h.win.CrmBusinessContext.setScope({ mode, activeContext: 'event_genix', selectedContexts: ['event_genix', 'dar'] }, { allowAggregate: true, emit: false });
         h.setTransport(async () => response(200, { id: 501 }));
-        await h.api.openTask(501);
+        await h.api.taskFetch('/api/tasks/501');
         const read = h.requests.at(-1);
         assert.equal(read.options.headers['X-Business-Scope'], mode);
         assert.equal(new URL(read.url, h.win.location.origin).searchParams.get('businessScope'), mode);
         assert.equal(h.requests.length, 1);
     });
 }
-
-test('only the latest task click can open its details', async t => {
-    const h = harness(t, 'dashboard');
-    const first = deferred();
-    h.setTransport(url => String(url).includes('/501?') ? first.promise : Promise.resolve(response(200, { id: 502 })));
-    const old = h.api.openTask(501);
-    await h.api.openTask(502);
-    first.resolve(response(200, { id: 501 }));
-    await old;
-    assert.equal(h.win.document.getElementById('dashTaskModal').dataset.taskId, '502');
-});
 
 test('a late focus-task mutation never refreshes the new business or dispatches its success event', async t => {
     const h = harness(t, 'dashboard');

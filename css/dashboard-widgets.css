@@ -1734,74 +1734,6 @@ a.dashboard-funnel-metric:focus-visible {
     box-shadow: 0 2px 8px rgba(128, 90, 213, 0.3);
 }
 
-/* Task detail modal */
-.task-modal-header {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin-bottom: 16px;
-}
-
-.task-modal-header h3 {
-    margin: 0;
-    font-size: 18px;
-    font-weight: 700;
-}
-
-.task-modal-priority {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    flex-shrink: 0;
-}
-
-.task-modal-priority.high { background: #DD6B20; }
-.task-modal-priority.medium { background: #D69E2E; }
-.task-modal-priority.low { background: #38A169; }
-
-.task-modal-body {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-
-.task-modal-row {
-    font-size: 14px;
-    line-height: 1.5;
-}
-
-.task-modal-label {
-    font-weight: 600;
-    color: var(--gray-600, #718096);
-    margin-right: 4px;
-}
-
-.task-modal-description {
-    margin-top: 8px;
-}
-
-.task-modal-description p {
-    margin: 4px 0 0;
-    font-size: 14px;
-    line-height: 1.6;
-    white-space: pre-wrap;
-    color: var(--gray-700, #4A5568);
-}
-
-.task-modal-footer {
-    display: flex;
-    gap: 8px;
-    justify-content: flex-end;
-    margin-top: 20px;
-    padding-top: 16px;
-    border-top: 1px solid rgba(0,0,0,0.08);
-}
-
-.text-danger {
-    color: #E53E3E;
-    font-weight: 600;
-}
-
 /* Dark mode */
 .dark-mode .dashboard-page h1 {
     color: #E2E8F0;
@@ -2046,18 +1978,6 @@ a.dashboard-funnel-metric:focus-visible {
 .dark-mode .personal-tasker-fullscreen {
     background: linear-gradient(135deg, rgba(15,23,42,0.98), rgba(30,41,59,0.96));
     border-color: rgba(148,163,184,0.22);
-}
-
-.dark-mode .task-modal-label {
-    color: #A0AEC0;
-}
-
-.dark-mode .task-modal-description p {
-    color: #CBD5E0;
-}
-
-.dark-mode .task-modal-footer {
-    border-top-color: rgba(255,255,255,0.1);
 }
 
 .dark-mode .nearest-event-hero,

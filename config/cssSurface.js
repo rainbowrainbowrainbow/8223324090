@@ -560,6 +560,13 @@ const CSS_SURFACE = [
         reason: 'Reports workspace payroll reconciliation, discrepancy badges, and dark-mode report table review styles imported by pages.css.'
     },
     {
+        file: 'css/warehouse-standard.css',
+        owner: 'warehouse',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Warehouse rules for the shared page standard: tab actions, filters, table and cards.'
+    },
+    {
         file: 'css/pages-center-operations.css',
         owner: 'center',
         category: 'page-scoped',

@@ -77,6 +77,17 @@ test('the header and the card show the shift, and a person without a card has no
     assert.equal(mark.classList.contains('on-shift'), false);
 });
 
+test('the shift stands before the last visit, so a narrow phone does not cut it off', async () => {
+    const chat = await openDm();
+    const desc = chat.doc.getElementById('chatHeaderDesc');
+    desc.dataset.text = 'був 2 години тому';
+    chat.route('GET', /\/api\/chat\/on-shift$/, { onShift: { 9: false } });
+    chat.window.Date.now = () => Date.now() + 10 * 60 * 1000;
+    chat.doc.dispatchEvent(new chat.window.Event('visibilitychange'));
+    await chat.flush();
+    assert.equal(desc.textContent, 'не на зміні · був 2 години тому');
+});
+
 test('the chat app leads to CRM pages only in CRM mode and never through a new window', async () => {
     const app = { active: true, crmMode: false };
     const opened = [];

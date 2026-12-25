@@ -8,6 +8,7 @@ const { chromium } = require(process.env.EDU_QA_PLAYWRIGHT);
 const viewport = process.env.EDU_READY_PHONE === 'true' ? { width: 390, height: 844 } : { width: 1440, height: 1000 };
 const { DATABASES, assertLocalTarget, seedDataset, buildPlan, expectedReport } = require('../../scripts/lib/education-ready-dataset');
 const { createResults, FixtureBlocked } = require('../helpers/education-ready-results');
+const { chooseSidebarBusiness } = require('../helpers/sidebar-shell');
 assertLocalTarget('fixed');
 assert.equal(process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER, 'true');
 const base = process.env.TEST_URL; assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -96,7 +97,7 @@ async function reportReady(page) {
 async function switchBusiness(page, business) {
     const view=await page.evaluate(()=>window.EducationScheduleWorkspace.state.activeView);
     const date=await page.locator('#educationAttendanceDate').inputValue();
-    await page.locator('#sidebarBusinessContextSelect').selectOption(business);
+    await chooseSidebarBusiness(page, business);
     await page.waitForFunction(business => window.CrmBusinessContext?.current?.() === business && window.TimelineBusinessContext?.current?.().apiValue===business && window.EducationAttendance?.state.business===business
         && document.getElementById('sidebarBusinessContextSelect')?.disabled===false && window.TimelineBusinessContext?.presentation?.().mode==='education', business);
     await page.locator('#mainApp').waitFor({state:'visible'});

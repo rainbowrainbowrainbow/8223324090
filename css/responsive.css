@@ -6467,8 +6467,7 @@ body.timeline-phone-layout .line-name { font-size: 12px !important; }
         padding: 6px 8px !important;
     }
 
-    .header .header-content > .sidebar-toggle,
-    .header .header-content > .crm-dashboard-shortcut {
+    .header .header-content > .sidebar-toggle {
         flex: 0 0 auto !important;
     }
 

@@ -19,6 +19,12 @@ async function openProfileMenu(page) {
     await page.locator('#sidebarProfileMenu').waitFor({ state: 'visible' });
 }
 
+/** The business is chosen in the profile menu. */
+async function chooseSidebarBusiness(page, business) {
+    await openProfileMenu(page);
+    await page.locator('#sidebarBusinessContextSelect').selectOption(business);
+}
+
 async function signOut(page) {
     await openProfileMenu(page);
     await page.locator('#sidebarProfileMenu #logoutBtn').click();
@@ -43,4 +49,4 @@ async function revealMenuLink(page, selector) {
     return link;
 }
 
-module.exports = { openProfileMenu, revealMenuLink, setTheme, signOut };
+module.exports = { chooseSidebarBusiness, openProfileMenu, revealMenuLink, setTheme, signOut };

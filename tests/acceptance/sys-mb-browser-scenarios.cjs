@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { chooseSidebarBusiness } = require('../helpers/sidebar-shell');
 
 // The caller creates and verifies the disposable database and actual server.js.
 // This runner never creates API responses, seeds a browser principal, or prints credentials.
@@ -216,9 +217,7 @@ async function runBrowserAcceptance({ baseUrl, fixture, outputDir, playwrightMod
     }
     async function switchBusiness(page, businessContext) {
         evidencePage = page;
-        const select = page.locator('#sidebarBusinessContextSelect');
-        // The shared sidebar may be collapsed on narrow screens; desktop tests use its real control.
-        await select.selectOption(businessContext);
+        await chooseSidebarBusiness(page, businessContext);
         await page.waitForFunction(context => window.CrmBusinessContext?.current?.() === context
             && window.AppState?.currentUser?.activeBusinessContext === context
             && document.querySelector('#sidebarBusinessContextSelect')?.value === context, businessContext);
@@ -521,7 +520,7 @@ async function runBrowserAcceptance({ baseUrl, fixture, outputDir, playwrightMod
                 clearTimeout(timeout);
                 const navigation = session.page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 15000 })
                     .then(() => ({ navigated: true }), () => ({ navigated: false }));
-                await session.page.locator('#sidebarBusinessContextSelect').selectOption('dar');
+                await chooseSidebarBusiness(session.page, 'dar');
                 const inPlace = session.page.waitForFunction(() => window.CrmBusinessContext?.current?.() === 'dar'
                     && window.AppState?.currentUser?.activeBusinessContext === 'dar', null, { timeout: 15000 })
                     .then(() => ({ inPlace: true }), () => ({ inPlace: false }));

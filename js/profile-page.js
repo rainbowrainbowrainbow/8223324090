@@ -223,7 +223,7 @@ function profileRole(data = profileData) {
 
 function profileRoleLabel(role) {
     const labels = {
-        creator: 'Creator',
+        creator: 'Творець',
         director: 'Директор',
         vice_director: 'Заступник директора',
         senior_manager: 'Старший менеджер',
@@ -1302,7 +1302,8 @@ function renderProfile() {
     const p = profileData;
     const name = profileDisplayName(p);
     const username = profileUsername(p);
-    const roleLabel = profileRoleLabel(profileRole(p));
+    const accessRole = profileRole(p);
+    const roleLabel = window.RoleShell?.getRoleLabel?.(accessRole) || profileRoleLabel(accessRole);
     const workingRoleState = profileWorkingRoleState(p);
     const workingRoleLabel = workingRoleState.activeLabel || workingRoleState.workingLabel || roleLabel;
     const canSwitchRole = isOwnProfile && profileWorkingRoleOptions(workingRoleState).length > 1;
@@ -1326,7 +1327,7 @@ function renderProfile() {
                             </button>
                             ${renderProfileWorkingRoleControl(workingRoleState)}
                         </div>` : ''}
-                        ${isOwnProfile ? '' : `<span class="profile-role-pill">Доступ: ${escapeHtml(roleLabel)}</span>`}
+                        <span class="profile-role-pill">Доступ: ${escapeHtml(roleLabel)}</span>
                         ${username ? `<span>@${escapeHtml(username)}</span>` : ''}
                         ${isOwnProfile ? `<span class="${telegramConnected ? 'is-ok' : ''}">${telegramConnected ? 'Telegram-сповіщення підключено' : 'Telegram-сповіщення не підключено'}</span>` : ''}
                     </div>

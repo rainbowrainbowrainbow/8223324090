@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { openProfileMenu } = require('../helpers/sidebar-shell');
 const {
     DISPOSABLE_QA_SOURCE: QA_CLEANUP_SOURCE,
     attachDisposableQaMarker: attachSharedDisposableQaMarker,
@@ -3357,16 +3358,12 @@ async function assertTimelineHeaderAnd15MinuteGeometry(page, date, bookingId) {
         assert.ok(metrics.uncontrolledOverflowX <= TIMELINE_SHELL_OVERFLOW_TOLERANCE_PX, `timeline page does not create uncontrolled horizontal overflow at ${label}: uncontrolled=${metrics.uncontrolledOverflowX}; body=${metrics.bodyOverflowX}; pageScroll=${metrics.pageScrollableX}; offenders=${JSON.stringify(metrics.uncontrolledOverflowOffenders)}; controlledTimelineScroll=${JSON.stringify(metrics.controlledTimelineScrollOffenders)}; controlledOffCanvasSidebar=${JSON.stringify(metrics.controlledOffCanvasSidebarOffenders)}`);
         assert.ok(metrics.actionsOverflowX <= 2, `timeline topbar action group does not overflow on desktop at ${label}: ${metrics.actionsOverflowX}`);
         assert.ok(metrics.headerOverflowX <= 2, `timeline header does not overflow on desktop at ${label}: ${metrics.headerOverflowX}`);
-        assert.ok(metrics.actionsBorderLeftWidth >= 1, `main right control panel divider remains at ${label}: ${metrics.actionsBorderLeftWidth}px`);
-        assert.ok(metrics.actionsRightGap >= 0 && metrics.actionsRightGap <= 96, `topbar action zone stays pinned to the right at ${label}: ${metrics.actionsRightGap}px`);
-        if (metrics.settingsAllowed) {
-            assert.equal(metrics.settingsVisible, true, `settings gear is visible for settings-capable user at ${label}`);
-            assert.equal(metrics.settingsDividerVisible, false, `settings gear has no local divider at ${label}`);
-            assert.equal(metrics.visibleTimelineControlIds, 'timelineConstructorBtn', `timeline topbar keeps only the settings gear at ${label}`);
-            assert.ok(metrics.settingsWidth >= 32, `settings gear keeps usable hit target at ${label}: ${metrics.settingsWidth}px`);
-        } else {
-            assert.equal(metrics.settingsDividerVisible, false, `settings divider is not visible without settings access at ${label}`);
-        }
+        assert.equal(await page.locator('#mainApp > .header, body > .header').first().isVisible(), false, `no strip above the timeline at ${label}`);
+        assert.equal(metrics.visibleTimelineControlIds, '', `settings open from the profile menu, not from a strip, at ${label}`);
+        await openProfileMenu(page);
+        await page.locator('#sidebarProfileMenu [data-sidebar-menu="settings"]').waitFor({ state: 'visible' });
+        await page.keyboard.press('Escape');
+        await page.locator('#sidebarProfileMenu').waitFor({ state: 'hidden' });
         await assertHiddenSettingsDividerIsAbsent(label);
         assert.equal(metrics.configCellMinutes, 15, `15-minute zoom updates CONFIG.TIMELINE.CELL_MINUTES at ${label}`);
         assert.equal(metrics.activeZoom, '15', `15-minute zoom button is active after click at ${label}`);

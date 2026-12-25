@@ -2826,7 +2826,7 @@ body.dark-mode .cashier-report-body.is-error:not(.is-stale) {
     gap: 8px;
     padding: 8px;
     position: sticky;
-    top: 70px;
+    top: var(--crm-page-top, 70px);
     z-index: 5;
 }
 

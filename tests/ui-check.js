@@ -846,7 +846,7 @@ checkPage('index.html', (doc, html) => {
         && timelineBrowserSmokeCode.includes("page.reload({ waitUntil: 'domcontentloaded' })")
         && timelineBrowserSmokeCode.includes('saved 15-minute zoom survives reload in CONFIG')
         && timelineBrowserSmokeCode.includes('saved 15-minute zoom remains in localStorage after reload')
-        && timelineBrowserSmokeCode.includes('metrics.actionsRightGap >= 0')
+        && timelineBrowserSmokeCode.includes('no strip above the timeline at')
         && timelineBrowserSmokeCode.includes('metrics.searchVisible')
         && timelineBrowserSmokeCode.includes('metrics.digestVisible')
         && timelineBrowserSmokeCode.includes('metrics.compactToggleVisible')
@@ -2711,7 +2711,7 @@ check('Profile dark mode uses text tokens for primary work content', profilePage
 check('Profile dark mode covers primary tabs and cabinet cards', profilePageHtml.includes('body.dark-mode .profile-primary-tab.active') && profilePageHtml.includes('body.dark-mode .cabinet-task-section') && profilePageHtml.includes('body.dark-mode .cabinet-capture input'));
 check('Profile header is one compact identity block on every tab', profileCode.includes('profile-identity-meta-row') && profilePageHtml.includes('.profile-identity-meta-row') && !profileCode.includes('profile-friendly-shell') && !profileCode.includes('Назад до CRM') && !profileCode.includes('profile-bio') && !profileCode.includes('title-badge') && !profileCode.includes('Telegram для задач CRM'));
 check('Profile My Day uses the same header as every other tab', !profileCode.includes('renderProfileMyDayCapsule') && !profileCode.includes('data-profile-my-day-capsule') && !profileCode.includes('isMyDayTab') && !profilePagesCss.includes('.profile-my-day-capsule') && !profilePageHtml.includes('.profile-my-day-capsule'));
-check('Another user profile shows identity only, without profession panels or Telegram status', !profileCode.includes('renderProfileProfessionSwitcher') && !profileCode.includes('renderProfileProfessionHeaderPanel') && !profileCode.includes('renderProfileProfessionsTab') && profileCode.includes("if (!isOwnProfile) return '';") && profileCode.includes("${isOwnProfile ? '' : `<span class=\"profile-role-pill\">Доступ:") && profileCode.includes('function renderProfileWorkBase'));
+check('Another user profile shows identity only, without profession panels or Telegram status', !profileCode.includes('renderProfileProfessionSwitcher') && !profileCode.includes('renderProfileProfessionHeaderPanel') && !profileCode.includes('renderProfileProfessionsTab') && profileCode.includes("if (!isOwnProfile) return '';") && profileCode.includes('<span class="profile-role-pill">Доступ:') && profileCode.includes('function renderProfileWorkBase'));
 check('Profile work shell behaves as a full-width CRM module', profilePageHtml.includes('width: min(100%, 1760px);') && profilePageHtml.includes('min-height: calc(100vh - 64px);') && profilePageHtml.includes('margin: 0 auto;') && !profilePageHtml.includes('max-width: min(1360px, calc(100vw - 320px));'));
 check('Profile snapped desktop layout is guarded by content-width container queries', profilePageHtml.includes('container-name: profile-work;') && profilePageHtml.includes('@container profile-work (max-width: 1040px)') && profilePageHtml.includes('@container profile-work (max-width: 860px)') && profilePageHtml.includes('@media (min-width: 769px) and (max-width: 1180px)') && profilePageHtml.includes('#main-content.page-container') && profilePageHtml.includes('profile-secondary-work-menu .profile-secondary-tabs'));
 check('Profile professions hub styles are removed with the hub', !profilePageHtml.includes('.profile-professions-hub') && !profilePageHtml.includes('.profile-profession-hero'));
@@ -3328,10 +3328,10 @@ const sidebarColumnHasInOrder = markers => {
     const positions = markers.map(marker => sidebarCode.indexOf(marker));
     return positions.every((position, index) => position >= 0 && (index === 0 || position > positions[index - 1]));
 };
-check('Sidebar column starts with business, search, profile and counters in the approved order',
-    sidebarColumnHasInOrder(['id="sidebarBusinessContextHost"', 'id="sidebarSearchButton"', 'id="sidebarIdentityCard"', 'id="sidebarFocusDeck"', 'id="focusChipTasks"', 'id="focusChipOverdue"', 'id="focusChipAlerts"', 'id="focusChipFunnel"']));
-check('Sidebar profile menu owns profile, theme, settings, mobile app and sign out',
-    sidebarColumnHasInOrder(['data-sidebar-menu="profile"', "item('theme',", "item('settings',", "item('app',", "logout.id = 'logoutBtn'"])
+check('Sidebar column starts with search, profile and counters in the approved order',
+    sidebarColumnHasInOrder(['id="sidebarSearchButton"', 'id="sidebarIdentityCard"', 'id="sidebarIdentityRole"', 'id="sidebarIdentityBusiness"', 'id="sidebarFocusDeck"', 'id="focusChipTasks"', 'id="focusChipOverdue"', 'id="focusChipAlerts"', 'id="focusChipFunnel"']));
+check('Sidebar profile menu owns profile, theme, settings, mobile app, business and sign out',
+    sidebarColumnHasInOrder(['data-sidebar-menu="profile"', "item('theme',", "item('settings',", "item('app',", 'id="sidebarBusinessContextHost"', "logout.id = 'logoutBtn'"])
     && sidebarCode.includes('bindLogoutButton()')
     && !sidebarCode.includes('clearAuthStorage')
     && sidebarCode.includes('window.HeaderSettingsActions?.open?.({ opener })')
@@ -3401,21 +3401,22 @@ check('Sidebar business switcher uses clean display labels without half-word wra
     && sidebarCode.includes('const firstWord = _firstSidebarBusinessWord(fullLabel)')
     && sidebarCode.includes('data-full-label')
     && sidebarCode.includes('Поточний бізнес CRM: ${businessFullLabelFor(currentContext)}'));
-check('Sidebar business switcher keeps the multi/all overview in one settings popover',
+check('Sidebar business switcher keeps the multi/all overview in the profile menu',
     htmlContains('js/api.js', 'function resolveCrmBusinessScopeState')
     && htmlContains('js/api.js', 'allowsAggregate: crmBusinessPageAllowsAggregate')
     && htmlContains('js/api.js', 'hasPageBinding: crmBusinessPageHasBinding')
     && htmlContains('js/api.js', "const CRM_BUSINESS_AGGREGATE_PAGE_IDS = new Set(['dashboard', 'products', 'leads', 'customers', 'reports'])")
-    && sidebarCode.includes('data-sidebar-business-settings-toggle')
+    && !sidebarCode.includes('data-sidebar-business-settings-toggle')
     && !sidebarCode.includes('sidebar-business-settings-btn')
-    && sidebarCode.includes('sidebarBusinessSettingsPanel')
-    && sidebarCode.includes('businessSettingsOpen')
-    && sidebarCode.includes("' inert'")
     && sidebarCode.includes('data-sidebar-business-scope="true"')
     && sidebarCode.includes("['single', 'multi', 'all']")
     && sidebarCode.includes('data-business-scope-mode="${mode}"')
     && sidebarCode.includes('api.switchScope(nextScope')
     && !htmlContains('js/api.js', 'id="globalBusinessContextSelect"'));
+check('Computer pages have no strip above them and the search is in the menu once',
+    !sidebarCode.includes('crm-dashboard-shortcut')
+    && /@media \(min-width: 769px\) \{[^@]*\.sidebar-nav ~ \.header:not\(:has\(\.assistant-rail-mounted\)\) \{\s*display: none;/.test(fs.readFileSync(path.join(ROOT, 'css', 'sidebar-column.css'), 'utf8'))
+    && (sidebarCode.match(/id="sidebarSearchButton"/g) || []).length === 1);
 check('Aggregate business scope has explicit read-only UX guards on scoped CRM modules', htmlContains('js/api.js', 'function guardCrmBusinessWrite') && htmlContains('js/api.js', 'guardWrite: guardCrmBusinessWrite') && htmlContains('js/customers-page.js', 'function guardCustomerWrite') && htmlContains('js/customers-page.js', 'customerBusinessReadOnlyNotice') && htmlContains('js/leads-page.js', 'function guardLeadWrite') && htmlContains('js/leads-page.js', 'leadBusinessReadOnlyNotice') && htmlContains('js/programs-page.js', 'function guardProductWrite') && htmlContains('js/programs-page.js', 'productBusinessReadOnlyNotice') && reportsPageCode.includes('function guardReportsWrite') && reportsPageCode.includes('reportsBusinessReadOnlyNotice') && layoutCss.includes('.crm-business-readonly-banner'));
 check('Timeline has sidebar-owned business switch and visual element visibility constructor', htmlContains('index.html', 'js/timeline-visibility.js') && timelineVisibilityCode.includes('TIMELINE_VISIBILITY_ELEMENTS') && !timelineVisibilityCode.includes('timelineBusinessSelect') && timelineVisibilityCode.includes('removeBusinessSwitcher') && timelineVisibilityCode.includes('timelineConstructorBtn') && timelineVisibilityCode.includes('bindConstructorButton') && timelineVisibilityCode.includes("canUseAction('settings'") && timelineVisibilityCode.includes("const STORAGE_NAME = 'timeline_element_visibility'") && timelineVisibilityCode.includes('localStorage.getItem(storageKey())') && timelineVisibilityCode.includes("/settings/timeline-visibility") && timelineVisibilityCode.includes('timelineScale') && timelineVisibilityCode.includes('bookingClose') && timelineVisibilityCode.includes('timeline-hidden-by-config') && timelineConstructorCss.includes('.timeline-permission-hidden') && htmlContains('js/timeline-context.js', 'defaultHiddenElements') && authCode.includes('TimelineVisibility.refreshAccess') && fs.readFileSync(path.join(ROOT, 'js/config.js'), 'utf8').includes("app:user-changed") && timelineConstructorCss.includes('.timeline-constructor-panel') && timelineConstructorCss.includes('.timeline-constructor-btn') && timelineConstructorCss.includes('.timeline-visibility-chip'));
 check('Timeline visibility server settings wait for an authenticated AppState user',

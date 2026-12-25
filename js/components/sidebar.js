@@ -15,8 +15,6 @@ const Sidebar = (() => {
         requestCache: new Map(),
         roleRenderApplied: false,
         businessSwitching: false,
-        businessSettingsOpen: false,
-        businessSettingsDocumentBound: false,
         businessProfileHydrationContext: '',
         businessProfileHydrationPromise: null,
         timelineSummaryCache: new Map(),
@@ -510,6 +508,7 @@ const Sidebar = (() => {
     const FAVORITES_PUSH_DELAY_MS = 400;
     const FAVORITES_SYNC_INTERVAL_MS = 60 * 1000;
     const TILES_STORAGE_PREFIX = 'eg_sidebar_tiles_v1';
+    const POSITION_STORAGE_PREFIX = 'eg_sidebar_position_v1';
     // Counters above the menu. Each one is off until the person switches it on in the profile.
     const SIDEBAR_TILES = [
         { key: 'tasks', id: 'focusChipTasks', label: 'Мої задачі', hint: 'Скільки ваших задач відкрито' },
@@ -939,17 +938,20 @@ const Sidebar = (() => {
     }
 
     async function _syncFavorites() {
-        if (!_isAuthenticatedSidebarRuntimeReady() || !_canEditFavorites() || _state.favoritesSyncing || !localStorage.getItem('pzp_token')) return;
+        if (!_isAuthenticatedSidebarRuntimeReady() || _state.favoritesSyncing || !localStorage.getItem('pzp_token')) return;
+        if (!_canEditFavorites()) { await _syncPosition(); return; }
         const key = _favoritesKey();
         const known = _readFavoritesRecord();
         if (known?.pending) { await _pushFavorites(); return; }
-        if (Date.now() - Number(known?.checkedAt || 0) < FAVORITES_SYNC_INTERVAL_MS) return;
+        if (_readPosition() && Date.now() - Number(known?.checkedAt || 0) < FAVORITES_SYNC_INTERVAL_MS) return;
         _state.favoritesSyncing = true;
         const knownTiles = _state.tilesSaving ? null : _readTiles().join();
+        const positionKey = _positionKey();
         try {
             const response = await _favoritesRequest();
             const payload = response.ok ? await response.json() : null;
-            // The same answer carries the counters chosen on another device.
+            // The same answer carries the position and the counters chosen on another device.
+            _applyPosition(payload, positionKey);
             if (payload?.success && Array.isArray(payload.tiles) && !_state.tilesSaving && knownTiles === _readTiles().join()) _applyTiles(payload.tiles);
             // The person may have edited the list or changed the business meanwhile.
             const isStale = () => key !== _favoritesKey() || _state.favoritesEditing || _readFavorites()?.pending;
@@ -965,6 +967,43 @@ const Sidebar = (() => {
             if (favorites) _applyRemoteFavorites(favorites);
             // Nothing stored anywhere: the default list stays until the first edit.
             else _writeFavorites({ ...(known || {}), checkedAt: Date.now() });
+        } catch {} finally {
+            _state.favoritesSyncing = false;
+        }
+    }
+
+    // Browser copy of the position from the employee card, for the first paint.
+    function _positionKey() {
+        const user = _getCurrentSidebarUser();
+        const userId = Number(user?.id || user?.userId || 0);
+        return userId ? `${POSITION_STORAGE_PREFIX}:${userId}` : '';
+    }
+
+    function _readPosition() {
+        try {
+            return JSON.parse(localStorage.getItem(_positionKey()) || 'null');
+        } catch {
+            return null;
+        }
+    }
+
+    function _applyPosition(payload, key) {
+        if (!key || !payload?.success) return;
+        const before = _readPosition()?.position || '';
+        // An answer without the field (the server could not read it) keeps the known caption.
+        const position = payload.position === undefined ? before : String(payload.position || '');
+        try { localStorage.setItem(key, JSON.stringify({ position, checkedAt: Date.now() })); } catch {}
+        if (position !== before) _hydrateCommandDeckUser();
+    }
+
+    // People with a fixed menu do not load favourites, but their caption is the same.
+    async function _syncPosition() {
+        const key = _positionKey();
+        if (!key || Date.now() - Number(_readPosition()?.checkedAt || 0) < FAVORITES_SYNC_INTERVAL_MS) return;
+        _state.favoritesSyncing = true;
+        try {
+            const response = await _favoritesRequest();
+            if (response.ok) _applyPosition(await response.json(), key);
         } catch {} finally {
             _state.favoritesSyncing = false;
         }
@@ -1497,7 +1536,8 @@ const Sidebar = (() => {
     function _bindMenuArrows(menu) {
         menu.addEventListener('keydown', event => {
             const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-            if (!step) return;
+            // In the list of businesses the arrows choose a business.
+            if (!step || event.target.matches('select')) return;
             event.preventDefault();
             const items = [...menu.querySelectorAll('.sbn-menu-item, .sbn-row')].filter(item => !item.hidden);
             const index = items.indexOf(document.activeElement);
@@ -1535,6 +1575,7 @@ const Sidebar = (() => {
             + item('theme', 'moon', 'Тема', '<span class="sbn-menu-value"></span>')
             + item('settings', 'sliders', 'Налаштування')
             + item('app', 'phone', 'Мобільний застосунок')
+            + '<div class="sbn-business" id="sidebarBusinessContextHost" hidden></div>'
             + '<div class="sbn-menu-line" role="separator"></div>';
         // The page's own sign-out button moves here together with its handler.
         let logout = document.getElementById('logoutBtn');
@@ -1672,8 +1713,9 @@ const Sidebar = (() => {
             const count = Number(target.querySelector('.sbn-group-count')?.textContent || 0);
             return `${target.querySelector('.sbn-group-label')?.textContent} · ${count} ${_pluralUk(count, 'пункт', 'пункти', 'пунктів')}`;
         }
-        if (target.matches('.sbn-profile')) return document.getElementById('sidebarIdentityName')?.textContent || 'Профіль';
-        if (target.matches('.sbn-business')) return target.querySelector('.sbn-business-name')?.textContent || '';
+        if (target.matches('.sbn-profile')) {
+            return ['sidebarIdentityName', 'sidebarIdentityBusiness'].map(id => document.getElementById(id)?.textContent).filter(Boolean).join(' · ') || 'Профіль';
+        }
         const label = target.matches('.sbn-bell')
             ? 'Сповіщення'
             : target.querySelector('.sbn-row-label, .sbn-search-label, .sbn-foot-label')?.textContent || '';
@@ -1697,7 +1739,7 @@ const Sidebar = (() => {
 
     function _bindRailTips(sidebar) {
         const show = event => {
-            const target = event.target.closest?.('.sbn-row, .sbn-group-head, .sbn-search, .sbn-bell, .sbn-profile, .sbn-foot-button, .sbn-business');
+            const target = event.target.closest?.('.sbn-row, .sbn-group-head, .sbn-search, .sbn-bell, .sbn-profile, .sbn-foot-button');
             if (!_isSidebarRail() || !target || openPop || target.closest('.sbn-pop')) {
                 _hideTip();
                 return;
@@ -1899,7 +1941,6 @@ const Sidebar = (() => {
 
         _ensureCommandDeck(extraMenu, scopeKey);
         _ensureSidebarFooter();
-        _ensureDashboardShortcut(role, currentPath, savedUser);
         _renderTabbar(scope, { currentPath, currentHash });
         _syncSidebarGroupPanelStates(container);
         _syncNavStatusLabels();
@@ -3356,7 +3397,7 @@ const Sidebar = (() => {
 
     function _sidebarRoleLabel(role) {
         const labels = {
-            creator: 'Creator',
+            creator: 'Творець',
             director: 'Директор',
             vice_director: 'Заст. директора',
             senior_manager: 'Ст. менеджер',
@@ -3385,7 +3426,9 @@ const Sidebar = (() => {
             warehouse: 'Склад'
         };
         const key = String(role || '').trim();
-        return labels[key] || key;
+        // One name of the access level everywhere: the shared list first.
+        const shared = window.RoleShell?.getRoleLabel?.(key);
+        return (key && shared !== key && shared) || labels[key] || key;
     }
 
     function _sidebarRoleLine(user) {
@@ -3415,9 +3458,8 @@ const Sidebar = (() => {
             deck = document.createElement('div');
             deck.id = 'sidebarCommandDeck';
             deck.className = 'sidebar-command-deck';
-            deck.innerHTML = `<div class="sbn-business" id="sidebarBusinessContextHost" hidden></div>
-<div class="sbn-tools"><button type="button" class="sbn-search" id="sidebarSearchButton" aria-keyshortcuts="Control+K">${_glyph('search')}<span class="sbn-search-label">Пошук</span><kbd class="sbn-kbd" aria-hidden="true">Ctrl K</kbd></button><button type="button" class="sbn-bell" id="sidebarAlertsButton" title="Сповіщення" aria-label="Сповіщення">${_glyph('bell')}<span class="sbn-badge" id="sidebarAlertsBadge" hidden></span></button></div>
-<button type="button" class="sbn-profile" id="sidebarIdentityCard" aria-haspopup="menu" aria-expanded="false" aria-controls="sidebarProfileMenu"><span class="sbn-avatar" id="sidebarIdentityAvatar">?</span><span class="sbn-profile-copy"><span class="sbn-profile-name" id="sidebarIdentityName"></span><span class="sbn-profile-role" id="sidebarIdentityRole"></span></span>${_glyph('chevron', 'sbn-icon sbn-chevron')}</button>
+            deck.innerHTML = `<div class="sbn-tools"><button type="button" class="sbn-search" id="sidebarSearchButton" aria-keyshortcuts="Control+K">${_glyph('search')}<span class="sbn-search-label">Пошук</span><kbd class="sbn-kbd" aria-hidden="true">${/Mac|iPhone|iPad/.test(navigator.platform || '') ? '⌘K' : 'Ctrl K'}</kbd></button><button type="button" class="sbn-bell" id="sidebarAlertsButton" title="Сповіщення" aria-label="Сповіщення">${_glyph('bell')}<span class="sbn-badge" id="sidebarAlertsBadge" hidden></span></button></div>
+<button type="button" class="sbn-profile" id="sidebarIdentityCard" aria-haspopup="menu" aria-expanded="false" aria-controls="sidebarProfileMenu"><span class="sbn-avatar" id="sidebarIdentityAvatar">?</span><span class="sbn-profile-copy"><span class="sbn-profile-name" id="sidebarIdentityName"></span><span class="sbn-profile-role" id="sidebarIdentityRole"></span><span class="sbn-profile-business" id="sidebarIdentityBusiness" hidden></span></span>${_glyph('chevron', 'sbn-icon sbn-chevron')}</button>
 <div class="sbn-counters" id="sidebarFocusDeck" role="group" aria-label="Лічильники" hidden>
   <a class="sbn-counter" id="focusChipTasks" href="${_escAttr(_taskEntryHref('/tasks?view=my'))}" data-metric-kind="tasks" hidden><span class="sbn-counter-value" id="focusChipTasksValue">–</span><span class="sbn-counter-label">задачі</span><span class="sbn-counter-scope">мої</span></a>
   <a class="sbn-counter" id="focusChipOverdue" href="${_escAttr(_taskEntryHref('/tasks?view=my&overdue_work=1'))}" data-metric-kind="overdue" hidden><span class="sbn-counter-value" id="focusChipOverdueValue">–</span><span class="sbn-counter-label">прострочені</span><span class="sbn-counter-scope">мої</span></a>
@@ -3462,10 +3504,11 @@ const Sidebar = (() => {
         const name = user.name || user.username || 'Event Genix';
         _paintUserAvatar(document.getElementById('sidebarIdentityAvatar'), user);
         document.getElementById('sidebarIdentityName').textContent = name;
-        roleEl.textContent = _sidebarRoleLine(user);
+        // Without a position in the employee card the access level stands in for it.
+        roleEl.textContent = _readPosition()?.position || _sidebarRoleLine(user);
         roleEl.dataset.role = roleKey;
         card.dataset.role = roleKey;
-        card.setAttribute('aria-label', `${name}, ${_sidebarRoleLine(user)}. Меню профілю`);
+        card.setAttribute('aria-label', `${name}, ${roleEl.textContent}. Меню профілю`);
         _syncSidebarBusinessSwitcher(user);
     }
 
@@ -3493,11 +3536,31 @@ const Sidebar = (() => {
         return shortLabel || firstWord || fullLabel || keyLabel;
     }
 
+    function _showIdentityBusiness(label) {
+        const business = document.getElementById('sidebarIdentityBusiness');
+        const card = document.getElementById('sidebarIdentityCard');
+        if (!business || !card) return;
+        business.textContent = label;
+        business.hidden = !label;
+        const words = ['sidebarIdentityName', 'sidebarIdentityRole', 'sidebarIdentityBusiness']
+            .map(id => document.getElementById(id)?.textContent)
+            .filter(Boolean);
+        card.setAttribute('aria-label', `${words.join(', ')}. Меню профілю`);
+    }
+
+    function _businessControlSelector(control) {
+        if (control?.id === 'sidebarBusinessContextSelect') return '#sidebarBusinessContextSelect';
+        const mode = control?.dataset?.businessScopeMode;
+        if (mode) return `[data-business-scope-mode="${mode}"]`;
+        return control?.matches?.('.sidebar-business-multi-check') ? `.sidebar-business-multi-check[value="${control.value}"]` : '';
+    }
+
+    // The choice of business lives in the profile menu; the caption under the name shows the result.
     function _syncSidebarBusinessSwitcher(user = _getCurrentSidebarUser()) {
+        _ensureProfileMenu();
         const host = document.getElementById('sidebarBusinessContextHost');
         const api = window.CrmBusinessContext;
         if (!host || !api?.options || !api?.current) return;
-        _bindSidebarBusinessSettingsDismiss();
         const businessState = api.state?.(user) || null;
         const options = businessState?.availableBusinesses?.length
             ? businessState.availableBusinesses.map(ctx => ({
@@ -3511,10 +3574,10 @@ const Sidebar = (() => {
         if (!options.length) {
             host.innerHTML = '';
             host.hidden = true;
-            _state.businessSettingsOpen = false;
+            _showIdentityBusiness('');
             return;
         }
-        host.hidden = false;
+        host.hidden = options.length <= 1;
         host.setAttribute('role', 'group');
         host.setAttribute('aria-label', 'Бізнес CRM');
         host.dataset.switching = _state.businessSwitching ? 'true' : 'false';
@@ -3531,9 +3594,9 @@ const Sidebar = (() => {
         const businessFullLabelFor = (ctx) => _sidebarBusinessFullLabel(ctx) || businessLabelFor(ctx);
         host.dataset.activeBusiness = currentContext.key || current;
         if (options.length <= 1) {
-            _state.businessSettingsOpen = false;
-            host.classList.remove('has-menu');
-            host.innerHTML = `${_glyph('building')}<span class="sbn-business-name" title="${_escAttr(businessFullLabelFor(currentContext))}">${_escHtml(businessFullLabelFor(currentContext))}</span>`;
+            // Nothing to choose: the caption under the name says it all.
+            host.innerHTML = '';
+            _showIdentityBusiness(businessFullLabelFor(currentContext));
             return;
         }
         const tabPinned = Boolean(api.isTabPinned?.(user));
@@ -3554,12 +3617,9 @@ const Sidebar = (() => {
             multi: 'Кілька',
             all: 'Усі'
         };
-        const hasSettings = showTabPin || aggregateAllowed;
-        if (!hasSettings) _state.businessSettingsOpen = false;
-        const settingsOpen = Boolean(_state.businessSettingsOpen);
         const disabled = _state.businessSwitching ? ' disabled' : '';
         const modeControls = aggregateAllowed ? `
-            <div class="sbn-pop-title">Що показувати</div>
+            <div class="sbn-pop-title">Які бізнеси показувати</div>
             <div role="group" aria-label="Режим бізнес-огляду" data-sidebar-business-scope="true">
                 ${['single', 'multi', 'all'].map(mode => `<button type="button" class="sbn-menu-item" data-business-scope-mode="${mode}" aria-pressed="${mode === activeMode ? 'true' : 'false'}"${disabled}><span>${scopeLabels[mode]}</span>${mode === activeMode ? '<span class="sbn-menu-value" aria-hidden="true">✓</span>' : ''}</button>`).join('')}
             </div>
@@ -3568,19 +3628,16 @@ const Sidebar = (() => {
         const rowLabel = activeMode === 'all'
             ? 'Усі бізнеси'
             : (activeMode === 'multi' ? `Бізнесів: ${selectedContexts.length}` : businessFullLabelFor(currentContext));
-        host.classList.toggle('has-menu', hasSettings);
-        host.innerHTML = `${_glyph('building')}<span class="sbn-business-name" aria-hidden="true">${_escHtml(rowLabel)}</span>
+        host.innerHTML = `<div class="sbn-menu-line" role="separator"></div>
+            <div class="sbn-pop-title">Бізнес</div>
+            <div class="sbn-business-row">${_glyph('building')}<span class="sbn-business-name" aria-hidden="true">${_escHtml(rowLabel)}</span>
             <select class="sbn-business-select" id="sidebarBusinessContextSelect" data-sidebar-stop-profile="true"${disabled}>
                 ${options.map(ctx => `<option value="${_escAttr(ctx.key)}"${ctx.key === current ? ' selected' : ''} data-full-label="${_escAttr(businessFullLabelFor(ctx))}">${_escHtml(businessFullLabelFor(ctx))}</option>`).join('')}
-            </select>${_glyph('chevron', 'sbn-icon sbn-chevron')}
-            ${hasSettings ? `<button type="button" class="sbn-icon-button" data-sidebar-business-settings-toggle aria-expanded="${settingsOpen ? 'true' : 'false'}" aria-controls="sidebarBusinessSettingsPanel" aria-label="Налаштування бізнесу" title="Налаштування бізнесу"${disabled}>${_glyph(tabPinned ? 'pin' : 'sliders')}</button>
-            <div class="sbn-pop" id="sidebarBusinessSettingsPanel" role="group" aria-label="Налаштування бізнесу" hidden>
-                ${showTabPin ? `<button type="button" class="sbn-menu-item" data-sidebar-business-tab-pin aria-pressed="${tabPinned}"${disabled}>${_glyph('pin')}<span>Закріпити бізнес у вкладці</span>${tabPinned ? '<span class="sbn-menu-value" aria-hidden="true">✓</span>' : ''}</button>` : ''}
-                ${modeControls}
-            </div>` : ''}`;
-        if (settingsOpen) {
-            _placePop(host.querySelector('#sidebarBusinessSettingsPanel'), host.querySelector('[data-sidebar-business-settings-toggle]'));
-        }
+            </select>${_glyph('chevron', 'sbn-icon sbn-chevron')}</div>
+            ${showTabPin ? `<button type="button" class="sbn-menu-item" data-sidebar-business-tab-pin aria-pressed="${tabPinned}"${disabled}>${_glyph('pin')}<span>Закріпити бізнес у вкладці</span>${tabPinned ? '<span class="sbn-menu-value" aria-hidden="true">✓</span>' : ''}</button>` : ''}
+            ${modeControls}`;
+        _showIdentityBusiness(rowLabel);
+        if (openPop?.pop.contains(host)) _placePop(openPop.pop, document.getElementById(openPop.anchorId) || openPop.anchor);
         const select = host.querySelector('#sidebarBusinessContextSelect');
         if (!select) return;
         host.querySelector('[data-sidebar-business-tab-pin]')?.addEventListener('click', event => {
@@ -3601,9 +3658,14 @@ const Sidebar = (() => {
             setTimeout(() => window.location.reload(), 50);
             return true;
         };
+        // The page may ask about unsaved changes, and an open menu would cover that question.
+        const closeBusinessMenu = () => {
+            if (openPop?.pop.contains(host)) _closePop({ restoreFocus: true });
+        };
         const runBusinessSwitch = async (handler, resetValue = null) => {
             if (_state.businessSwitching) return;
             _state.businessSwitching = true;
+            const focused = _businessControlSelector(document.activeElement);
             host.dataset.switching = 'true';
             host.setAttribute('aria-busy', 'true');
             host.querySelectorAll('select, button, input').forEach(control => { control.disabled = true; });
@@ -3621,40 +3683,11 @@ const Sidebar = (() => {
                 if (!window.__crmBusinessNavigationPending && !reloadPending) {
                     _state.businessSwitching = false;
                     _syncSidebarBusinessSwitcher(user);
+                    // The controls were drawn again: a keyboard user stays where they were.
+                    if (focused && openPop?.pop.contains(host)) host.querySelector(focused)?.focus();
                 }
             }
         };
-        const settingsToggle = host.querySelector('[data-sidebar-business-settings-toggle]');
-        if (settingsToggle) {
-            settingsToggle.addEventListener('click', event => {
-                event.preventDefault();
-                event.stopPropagation();
-                if (_state.businessSwitching) return;
-                _state.businessSettingsOpen = !_state.businessSettingsOpen;
-                _syncSidebarBusinessSwitcher(user);
-                requestAnimationFrame(() => host.querySelector('[data-sidebar-business-settings-toggle]')?.focus());
-            });
-            settingsToggle.addEventListener('keydown', event => {
-                event.stopPropagation();
-                if (event.key !== 'Escape' || !_state.businessSettingsOpen) return;
-                event.preventDefault();
-                _state.businessSettingsOpen = false;
-                _syncSidebarBusinessSwitcher(user);
-                requestAnimationFrame(() => host.querySelector('[data-sidebar-business-settings-toggle]')?.focus());
-            });
-        }
-        const settingsPanel = host.querySelector('#sidebarBusinessSettingsPanel');
-        if (settingsPanel) {
-            settingsPanel.addEventListener('click', event => event.stopPropagation());
-            settingsPanel.addEventListener('keydown', event => {
-                event.stopPropagation();
-                if (event.key === 'Escape') {
-                    _state.businessSettingsOpen = false;
-                    _syncSidebarBusinessSwitcher(user);
-                    requestAnimationFrame(() => host.querySelector('[data-sidebar-business-settings-toggle]')?.focus());
-                }
-            });
-        }
         select.addEventListener('click', event => event.stopPropagation());
         select.addEventListener('keydown', event => event.stopPropagation());
         select.addEventListener('change', async event => {
@@ -3669,6 +3702,7 @@ const Sidebar = (() => {
             if (nameText) nameText.textContent = selectedName;
             select.title = selectedName;
             select.setAttribute('aria-label', `Поточний бізнес CRM: ${selectedName}`);
+            closeBusinessMenu();
             await runBusinessSwitch(async () => {
                 await api.switchTo(event.target.value, { user, updateUrl: true, allowAggregate: true });
             }, previous);
@@ -3690,6 +3724,8 @@ const Sidebar = (() => {
                     : (mode === 'multi'
                         ? { mode: 'multi', activeContext: multiContexts[0] || currentKey, selectedContexts: multiContexts }
                         : { mode: 'single', activeContext: currentKey, selectedContexts: [currentKey] });
+                // "Several" stays open: the boxes to tick appear right there.
+                if (mode !== 'multi') closeBusinessMenu();
                 await runBusinessSwitch(() => api.switchScope(nextScope, {
                     user,
                     updateUrl: true,
@@ -3723,24 +3759,6 @@ const Sidebar = (() => {
                     navigate: false
                 }));
             });
-        });
-    }
-
-    function _bindSidebarBusinessSettingsDismiss() {
-        if (_state.businessSettingsDocumentBound || typeof document === 'undefined') return;
-        _state.businessSettingsDocumentBound = true;
-        document.addEventListener('click', event => {
-            if (!_state.businessSettingsOpen) return;
-            const host = document.getElementById('sidebarBusinessContextHost');
-            if (host?.contains(event.target)) return;
-            _state.businessSettingsOpen = false;
-            _syncSidebarBusinessSwitcher();
-        }, true);
-        document.addEventListener('keydown', event => {
-            if (event.key !== 'Escape' || !_state.businessSettingsOpen) return;
-            _state.businessSettingsOpen = false;
-            _syncSidebarBusinessSwitcher();
-            requestAnimationFrame(() => document.querySelector('#sidebarBusinessContextHost [data-sidebar-business-settings-toggle]')?.focus());
         });
     }
 
@@ -4218,31 +4236,6 @@ const Sidebar = (() => {
         } catch {}
     }
 
-    function _ensureDashboardShortcut(role, currentPath, user) {
-        const item = NAV_ITEMS.find(entry => entry.href === '/dashboard'
-            && (!role || hasAccess(entry, role))
-            && _businessAllowsSidebarItem(entry, user, window.CrmBusinessContext?.current?.(user))
-            && _isNavItemVisible(entry, user, role));
-        const header = document.querySelector('.header .header-content');
-        let shortcut = document.getElementById('crmDashboardShortcut');
-        if (!user || !role || !item || !header) {
-            shortcut?.remove();
-            return;
-        }
-        if (!shortcut) {
-            shortcut = document.createElement('a');
-            shortcut.id = 'crmDashboardShortcut';
-            shortcut.className = 'crm-dashboard-shortcut';
-            shortcut.setAttribute('aria-label', 'Відкрити дашборд');
-            shortcut.title = 'Відкрити дашборд';
-            shortcut.innerHTML = `${_renderIcon(item.icon)}<span>Дашборд</span>`;
-        }
-        if (shortcut.parentElement !== header) header.appendChild(shortcut);
-        shortcut.href = _sidebarNavigationHrefForBusinessItem(item, user);
-        if (currentPath === '/dashboard') shortcut.setAttribute('aria-current', 'page');
-        else shortcut.removeAttribute('aria-current');
-    }
-
     // ═══ TOGGLE SIDEBAR (mobile/desktop) ══════════════════════════
     function initToggle() {
         const toggle = document.getElementById('sidebarToggle');
@@ -4464,11 +4457,13 @@ const Sidebar = (() => {
         _scrollMenuBy(sidebar, top, smooth);
     }
 
-    // The part of the menu that is not covered by the profile row.
+    // The part of the menu that is not covered by the search on top and the row at the bottom.
     function _menuView(sidebar) {
         const view = sidebar.getBoundingClientRect();
         const footer = sidebar.querySelector('.sbn-footer')?.getBoundingClientRect();
-        return { top: view.top, bottom: footer?.height ? Math.min(view.bottom, footer.top) : view.bottom };
+        const tools = sidebar.querySelector('.sbn-tools');
+        const pinned = tools && window.getComputedStyle?.(tools).position === 'sticky' ? tools.getBoundingClientRect().height : 0;
+        return { top: view.top + pinned, bottom: footer?.height ? Math.min(view.bottom, footer.top) : view.bottom };
     }
 
     function _scrollMenuBy(sidebar, top, smooth = true) {

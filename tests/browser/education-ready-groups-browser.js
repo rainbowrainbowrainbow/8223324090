@@ -7,6 +7,7 @@ const { chromium } = require(process.env.EDU_QA_PLAYWRIGHT);
 const viewport = process.env.EDU_READY_PHONE === 'true' ? { width: 390, height: 844 } : { width: 1440, height: 1000 };
 const { DATABASES, assertLocalTarget, seedDataset, preflight } = require('../../scripts/lib/education-ready-dataset');
 const { createResults } = require('../helpers/education-ready-results');
+const { chooseSidebarBusiness } = require('../helpers/sidebar-shell');
 assertLocalTarget('fixed');
 const base = process.env.TEST_URL;
 assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -275,7 +276,7 @@ async function main() {
             });
             try {
                 await page.locator('#educationGroupForm button[type="submit"]').click(); await deadline(gate.entered); assert.equal(committed, 200);
-                await page.locator('#sidebarBusinessContextSelect').selectOption('maysternya_doli');
+                await chooseSidebarBusiness(page, 'maysternya_doli');
                 await page.waitForFunction(() => window.CrmBusinessContext?.current?.() === 'maysternya_doli' && document.getElementById('sidebarBusinessContextSelect')?.disabled === false);
                 gate.release(); await paint(page);
                 assert.equal(await page.locator('#educationGroupName').inputValue(), '');

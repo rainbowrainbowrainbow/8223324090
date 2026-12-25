@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { MAX_FAVORITES, getFavorites, normalizeHrefs, saveFavorites } = require('../services/sidebarFavorites');
+const { getPosition } = require('../services/sidebarPosition');
 const { getTiles, normalizeTiles, saveTiles } = require('../services/sidebarTiles');
 
 const source = fs.readFileSync(path.join(__dirname, '../js/components/sidebar.js'), 'utf8');
@@ -96,7 +97,7 @@ function browser(pool, { legacy = null, online = true, access = SELECTABLE } = {
     const storage = new Map([['pzp_token', 'synthetic']]);
     const requests = [];
     const timers = [];
-    const page = { online, preview: false, business: 'event_genix', renders: 0, tileChanges: 0, requests, timers, storage };
+    const page = { online, preview: false, business: 'event_genix', renders: 0, tileChanges: 0, captions: 0, position: undefined, requests, timers, storage };
     const context = vm.createContext({
         console, URL, Set, Map, JSON, Date, Number, Boolean, Array, encodeURIComponent,
         localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, String(value)) },
@@ -106,6 +107,7 @@ function browser(pool, { legacy = null, online = true, access = SELECTABLE } = {
         document: { getElementById: () => ({ id: 'sidebarLinks' }), querySelector: () => null },
         setTimeout: callback => timers.push(callback), clearTimeout: () => { timers.length = 0; },
         _state: { favoritesEditing: false },
+        POSITION_STORAGE_PREFIX: 'eg_sidebar_position_v1', _hydrateCommandDeckUser: () => { page.captions += 1; },
         FAVORITES_STORAGE_PREFIX: 'eg_sidebar_favorites_v4', FAVORITES_PUSH_DELAY_MS: 400, FAVORITES_SYNC_INTERVAL_MS: 60000,
         _getCurrentSidebarUser: () => ({ id: 7 }), _getSidebarActiveRole: () => 'manager', _sidebarAuthHeaders: () => ({}),
         _useRoleQuickAccessDefaults: () => page.preview,
@@ -124,7 +126,7 @@ function browser(pool, { legacy = null, online = true, access = SELECTABLE } = {
             const favorites = options.method === 'PUT'
                 ? await saveFavorites(pool, 7, business, JSON.parse(options.body))
                 : await getFavorites(pool, 7, business);
-            return reply(options.method === 'PUT' ? { favorites } : { favorites, tiles: await getTiles(pool, 7) });
+            return reply(options.method === 'PUT' ? { favorites } : { favorites, tiles: await getTiles(pool, 7), position: page.position });
         }
     });
     vm.runInContext(source.slice(start, end), context);
@@ -133,11 +135,39 @@ function browser(pool, { legacy = null, online = true, access = SELECTABLE } = {
     page.saveTile = (key, enabled) => context.saveTile(key, enabled);
     page.toggle = href => context._toggleFavorite(href);
     page.shown = () => [...context._getExtraMenuModel('manager').items].map(item => item.href);
+    page.position = undefined;
+    page.caption = () => context._readPosition()?.position;
     page.record = () => JSON.parse(storage.get(`eg_sidebar_favorites_v4:7:${page.business}`) || 'null');
     page.expire = () => storage.set(`eg_sidebar_favorites_v4:7:${page.business}`, JSON.stringify({ ...page.record(), checkedAt: 0 }));
     page.flush = async () => { const due = timers.splice(0); for (const run of due) run(); await new Promise(resolve => setImmediate(resolve)); };
     return page;
 }
+
+test('the position from the employee card comes with the menu and survives an answer without it', async () => {
+    const page = browser(fakePool());
+    page.position = 'Керівник парку';
+    await page.sync();
+    assert.equal(page.caption(), 'Керівник парку');
+    assert.equal(page.captions, 1, 'the caption under the name is drawn again once');
+    page.position = undefined;
+    page.expire();
+    page.storage.set('eg_sidebar_position_v1:7', JSON.stringify({ position: 'Керівник парку', checkedAt: 0 }));
+    await page.sync();
+    assert.equal(page.caption(), 'Керівник парку', 'the server could not read it: the known caption stays');
+    page.position = '';
+    page.expire();
+    await page.sync();
+    assert.equal(page.caption(), '', 'no position in the card any more');
+});
+
+test('the position is read from the active employee card of the person', async () => {
+    const queries = [];
+    const answer = rows => ({ query: async (sql, params) => { queries.push({ sql, params }); return { rows }; } });
+    assert.equal(await getPosition(answer([{ position: ' Аніматор ' }]), 7), 'Аніматор');
+    assert.equal(await getPosition(answer([]), 7), null);
+    assert.deepEqual(queries[0].params, [7]);
+    assert.match(queries[0].sql, /employee_profiles[\s\S]*staff/);
+});
 
 test('menu counters are off for everyone until the person switches one on', async () => {
     const pool = fakePool();

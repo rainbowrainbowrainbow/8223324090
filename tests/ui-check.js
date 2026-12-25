@@ -6418,7 +6418,7 @@ check('Safe new-tab helper isolates opener for simple navigation popups', uiCode
 check('Shared iPhone download helpers cover async file exports', uiCode.includes('function openTouchDownloadWindow') && uiCode.includes('function finishBlobDownload') && uiCode.includes('function openAsyncNavigationWindow') && uiCode.includes('function finishAsyncNavigationWindow') && uiCode.includes('window.finishBlobDownload = finishBlobDownload'));
 check('Blob exports use shared iPhone-safe download helper', iphoneSafeDownloadFiles.every(file => fileText(file).includes('finishBlobDownload')) && iphoneSafeDownloadFiles.every(file => fileText(file).includes('openTouchDownloadWindow')) && iphoneSafeDownloadFiles.every(file => fileText(file).includes('closeTouchDownloadWindow') || file === 'js/afisha-page.js' || file === 'js/staff-page.js' || file === 'js/settings-history.js'));
 check('Demo page opens packages without launching a scenario player', demoPageCode.includes('loadPackages()') && !demoPageCode.includes('/demo/sessions') && !demoPageCode.includes('openDemoTarget'));
-check('Simple navigation new tabs use safe opener contract', bookingCode.includes('openSafeNewTab(chatUrl)') && chatPageCode.includes('openSafeNewTab(tasksUrl)') && graduationCode.includes('openSafeNewTab(url)') && htmlContains('designs.html', 'openSafeNewTab(gradUrl)'));
+check('Simple navigation new tabs use safe opener contract', bookingCode.includes('openSafeNewTab(chatUrl)') && chatPageCode.includes("openCrmPage('/tasks?assignee='") && uiCode.includes('else openSafeNewTab(url);') && graduationCode.includes('openSafeNewTab(url)') && htmlContains('designs.html', 'openSafeNewTab(gradUrl)'));
 check('Design file downloads use authenticated Blob transport', designsPageCode.includes('async function fetchDesignBlob') && designsPageCode.includes("headers: authHeaders(false)") && designsPageCode.includes('openTouchDownloadWindow') && designsPageCode.includes('finishBlobDownload') && !designsPageCode.includes('openSafeNewTab(href)'));
 check('Booking chat pre-opens mobile navigation before async channel fetch', bookingCode.includes('openAsyncNavigationWindow') && bookingCode.includes('finishAsyncNavigationWindow(asyncWindow, chatUrl)') && bookingCode.indexOf('openAsyncNavigationWindow') < bookingCode.indexOf("fetch('/api/chat/booking-channel'"));
 check('Design catalog full edit add-item uses DOM listener instead of fragile inline HTML injection', designsHtml.includes('function addFullEditItemRow') && designsHtml.includes('data-fe-add-item') && designsHtml.includes('addFullEditItemRow(itemsContainer)') && !designsHtml.includes("_feItems\\').insertAdjacentHTML") && !designsHtml.includes('border:1px+solid+var(--gray-200)'));
@@ -6903,7 +6903,7 @@ check('HR Today row menu opens target profile and focused schedule',
     && staffCssForUiPolish.includes('.schedule-table tbody tr.is-schedule-focus td')
     && !hrCode.includes('staffAccountBadge(item.staff_id')
     && !hrCode.includes('>📅</a>')
-    && uiCode.includes("openSafeNewTab('/profile?id='")
+    && uiCode.includes("openCrmPage('/profile?id='")
     && !uiCode.includes("openSafeNewTab('/profile?user='")
     && uiCode.includes('function staffAccountBadgeIconSvg')
     && baseCss.includes('.staff-crm-badge svg')

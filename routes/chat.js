@@ -45,6 +45,7 @@ const {
 } = require('../services/chatScheduledAccess');
 const { listChatDepartments } = require('../services/chatDepartments');
 const { requireParkWorkModule, loadParkWorkParticipantIds, loadParkWorkParticipants } = require('../services/parkWorkModuleAccess');
+const { loadChatShiftStatus } = require('../services/chatShiftStatus');
 const { deliverChatReadEvent } = require('../services/chatReadEvents');
 const { listOpenChatReminders } = require('../services/chatReminders');
 const { loadCompanyWorkingHours, weekReminderAt } = require('../services/companyWorkingHours');
@@ -2490,6 +2491,18 @@ router.get('/online', async (req, res) => {
         res.json({ onlineUserIds: getOnlineUserIds().filter(id => eligible.has(Number(id))) });
     } catch (err) {
         res.json({ onlineUserIds: [] });
+    }
+});
+
+// GET /api/chat/on-shift — who is on shift now by the schedule: yes or no, never the hours
+router.get('/on-shift', async (req, res) => {
+    try {
+        const { pool } = require('../db');
+        const participants = await loadParkWorkParticipants(pool, 'chat');
+        res.json({ onShift: await loadChatShiftStatus(pool, participants) });
+    } catch (err) {
+        log.error('Error loading the shift status for the chat', err);
+        res.json({ onShift: {} });
     }
 });
 

@@ -104,11 +104,14 @@ async function getChannelMessages(channelId, hoursBack) {
 }
 
 /**
- * Get all active channels
+ * Get active channels out of the given ids
  */
-async function getActiveChannels() {
+async function getActiveChannels(channelIds) {
+    const ids = [...(channelIds || [])];
+    if (!ids.length) return [];
     const { rows } = await pool.query(
-        `SELECT id, name FROM chat_channels WHERE archived_at IS NULL ORDER BY id`
+        `SELECT id, name FROM chat_channels WHERE archived_at IS NULL AND id = ANY($1::int[]) ORDER BY id`,
+        [ids]
     );
     return rows;
 }
@@ -169,10 +172,10 @@ async function summarizeChannel(channelId, hoursBack, requestedBy) {
 }
 
 /**
- * Generate summary for ALL channels
+ * Generate summaries for the given channels (the caller passes only readable ones)
  */
-async function summarizeAll(hoursBack, requestedBy) {
-    const channels = await getActiveChannels();
+async function summarizeAll(hoursBack, requestedBy, channelIds) {
+    const channels = await getActiveChannels(channelIds);
     const results = [];
 
     for (const ch of channels) {
@@ -233,16 +236,19 @@ async function getUsageStats(days) {
 }
 
 /**
- * Get recent summaries
+ * Get recent summaries of the given channels
  */
-async function getRecentSummaries(limit) {
+async function getRecentSummaries(limit, channelIds) {
+    const ids = [...(channelIds || [])];
+    if (!ids.length) return [];
     const { rows } = await pool.query(
         `SELECT s.*, c.name as channel_name
          FROM chat_summaries s
-         LEFT JOIN chat_channels c ON c.id = s.channel_id
+         JOIN chat_channels c ON c.id = s.channel_id
+         WHERE s.channel_id = ANY($2::int[])
          ORDER BY s.created_at DESC
          LIMIT $1`,
-        [limit || 20]
+        [limit || 20, ids]
     );
     return rows;
 }

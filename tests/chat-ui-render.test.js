@@ -92,11 +92,12 @@ describe('chat UI render fixes', () => {
         }
     });
 
-    it('keeps the chat header split by kind and drops statistics and AI entries from the markup', () => {
+    it('keeps the chat header split by kind and keeps the summary hidden until the right is confirmed', () => {
         assert.match(chatHtml, /id="chatProfileBtn"[^>]*data-kind-only="dm"/);
         assert.match(chatHtml, /id="chatInfoBtn"[^>]*data-kind-only="channel"/);
         assert.doesNotMatch(chatHtml, /id="chatSummaryBtn"/);
         assert.doesNotMatch(chatHtml, /id="chatStatsBtn"/);
+        assert.match(chatHtml, /id="chatMoreSummary"[^>]* hidden>/);
         assert.match(chatHtml, /id="chatMoreBtn"[^>]*aria-haspopup="menu"/);
         assert.match(chatHtml, /data-action="readers"/);
     });

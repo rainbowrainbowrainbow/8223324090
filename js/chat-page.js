@@ -1468,6 +1468,8 @@
         }
         function isOpen() { return !moreMenu.hasAttribute('hidden'); }
         function openMenu(focusIndex) {
+            var summaryItem = document.getElementById('chatMoreSummary');
+            if (summaryItem) summaryItem.hidden = !_canGenerateSummary();
             moreMenu.removeAttribute('hidden');
             _keepPopupInView(moreMenu, { shrink: true });
             moreBtn.setAttribute('aria-expanded', 'true');
@@ -1529,6 +1531,10 @@
             }
             if (btn.dataset.chatMoreAction === 'saved') {
                 _openSavedPanel();
+                return;
+            }
+            if (btn.dataset.chatMoreAction === 'summary') {
+                _generateChatSummary();
                 return;
             }
             if (target) target.click();
@@ -3150,6 +3156,14 @@
         return true;
     }
 
+    // In the chat app the buttons that lead to CRM pages exist only in its CRM mode.
+    function _syncCrmPageButtons() {
+        document.querySelectorAll('#chatInfoPanelBody [data-crm-page]').forEach(function (btn) {
+            btn.hidden = !canOpenCrmPage();
+        });
+    }
+    window.addEventListener('crm:chat-app-mode', _syncCrmPageButtons);
+
     async function _showUserProfile(userId) {
         if (!_infoPanel) return;
         var epoch = _panelEpoch;
@@ -3169,6 +3183,7 @@
             var roleLabel = isProfileGuardian ? 'Модерація' : isProfileBot ? 'Помічник' : _roleLabel(profile.role);
             var isOwnProfile = String(profile.id) === _currentUserId;
             var profileStatus = _chatUserStatusLabel(profile.id);
+            var hasWorkProfile = !isOwnProfile && !isProfileBot && !isProfileGuardian;
 
             var fields = '';
             if (profile.department) {
@@ -3207,12 +3222,14 @@
                     '</div>' +
                     '<div class="chat-profile-name">' + _esc(profile.displayName) + '</div>' +
                     presenceHtml +
+                    '<div class="chat-shift-mark" data-shift-user="' + _esc(String(profile.id)) + '" hidden></div>' +
                     (profileStatus ? '<div class="chat-peer-status chat-profile-status" data-user-id="' + _esc(String(profile.id)) + '">' + _esc(profileStatus) + '</div>' : '') +
                     '<div class="chat-profile-role-badge">' + _esc(roleLabel) + '</div>' +
                     '<div class="chat-profile-fields">' + fields + '</div>' +
                     '<div class="chat-profile-actions">' +
                         '<button class="chat-profile-action-btn" data-dm-user="' + _esc(String(profile.id)) + '"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> Написати</button>' +
-                        '<button class="chat-profile-action-btn" data-tasks-user="' + _esc(profile.username) + '"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg> Задачі</button>' +
+                        '<button class="chat-profile-action-btn" data-crm-page data-tasks-user="' + _esc(profile.username) + '"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg> Задачі</button>' +
+                        (hasWorkProfile ? '<button class="chat-profile-action-btn" data-crm-page data-profile-user="' + _esc(String(profile.id)) + '"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="7" r="4"/></svg> Профіль</button>' : '') +
                     '</div>' +
                 '</div>';
 
@@ -3228,11 +3245,15 @@
             var tasksBtn = body.querySelector('[data-tasks-user]');
             if (tasksBtn) {
                 tasksBtn.addEventListener('click', function () {
-                    var tasksUrl = '/tasks?assignee=' + encodeURIComponent(tasksBtn.dataset.tasksUser);
-                    if (typeof openSafeNewTab === 'function') openSafeNewTab(tasksUrl);
-                    else window.open(tasksUrl, '_blank', 'noopener,noreferrer');
+                    openCrmPage('/tasks?assignee=' + encodeURIComponent(tasksBtn.dataset.tasksUser));
                 });
             }
+            var profileBtn = body.querySelector('[data-profile-user]');
+            if (profileBtn) {
+                profileBtn.addEventListener('click', function () { openStaffProfile(profileBtn.dataset.profileUser); });
+            }
+            _syncCrmPageButtons();
+            _renderShiftMarks();
 
             _activateChatPanel('profile');
         } catch (err) {
@@ -5057,6 +5078,7 @@
                 '<div class="chat-info-member-avatar ' + colorClass + '"' + (avatarStyle ? ' style="' + avatarStyle + '"' : '') + '>' + memberAvatar + '</div>' +
                 '<div style="flex:1">' +
                     '<div class="chat-info-member-name">' + _esc(u.displayName || u.username) + badgeHtml + '</div>' +
+                    '<div class="chat-shift-mark" data-shift-user="' + (u.id || u.userId) + '" hidden></div>' +
                     '<div class="chat-info-member-role">' + _esc(u.position || _roleLabel(u.role)) + '</div>' +
                     '<div class="chat-peer-status chat-info-member-status">' + _esc(_chatUserStatusLabel(u.id || u.userId)) + '</div>' +
                 '</div>' +
@@ -5073,6 +5095,7 @@
         }
 
         body.innerHTML = html;
+        _renderShiftMarks();
 
         // ─── Event listeners ───
         // Save channel
@@ -5481,6 +5504,7 @@
     // ==========================================
 
     async function _init() {
+        _startShiftRefresh();
         try {
             _setChatActionError('Чат ще завантажується. Дочекайтеся завершення.');
             _showDialogLoadingState();
@@ -5746,7 +5770,8 @@
     function _setHeaderDescText(text, title) {
         var desc = document.getElementById('chatHeaderDesc');
         if (!desc) return;
-        desc.textContent = text || '';
+        desc.dataset.text = text || '';
+        desc.textContent = _withHeaderShift(text || '');
         if (title) desc.title = title; else desc.removeAttribute('title');
     }
 
@@ -10228,38 +10253,46 @@
         });
     }
 
-    var _summaryBtn = document.getElementById('chatSummaryBtn');
-    if (_summaryBtn) {
-        _summaryBtn.addEventListener('click', async function () {
-            if (!_currentChannel) return;
-            _summaryBtn.disabled = true;
-            _summaryBtn.style.opacity = '0.5';
-            _appendSystemMessage('Готую резюме розмови за 24 години…');
+    // AI summary: the menu item is shown only with the chat.summary.generate right.
+    var _summaryRunning = false;
 
-            try {
-                var token = localStorage.getItem('pzp_token');
-                var r = await fetch('/api/summary/channel/' + _currentChannel.id + '?hours=24', {
-                    method: 'POST',
-                    headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' }
-                });
-                if (!r.ok) throw new Error('HTTP ' + r.status);
-                var resp = await r.json();
-                if (resp.summary) {
-                    var countText = resp.messagesCount ? ' (' + resp.messagesCount + ' ' + _pluralize(resp.messagesCount, 'повідомлення', 'повідомлення', 'повідомлень') + ')' : '';
-                    _appendSystemMessage('Резюме розмови' + countText + ':\n\n' + resp.summary);
-                    if (resp.needsDecision) {
-                        _appendSystemMessage('Є питання, які потребують рішення керівника.');
-                    }
-                } else {
-                    _appendSystemMessage('Не вдалося підготувати резюме.');
-                }
-            } catch (err) {
-                _appendSystemMessage('Не вдалося підготувати резюме. Спробуйте пізніше.');
+    function _canGenerateSummary() {
+        return typeof canAccess === 'function' && canAccess('chat.summary.generate') === true;
+    }
+
+    async function _generateChatSummary() {
+        if (!_currentChannel || _summaryRunning || !_canGenerateSummary()) return;
+        var channelId = _currentChannel.id;
+        // The answer takes a while: never print it into another chat opened meanwhile.
+        function report(text) {
+            if (_currentChannel && _currentChannel.id === channelId) _appendSystemMessage(text);
+        }
+        _summaryRunning = true;
+        report('Готую резюме розмови за 24 години…');
+        try {
+            var token = localStorage.getItem('pzp_token');
+            var r = await fetch('/api/summary/channel/' + channelId + '?hours=24', {
+                method: 'POST',
+                headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' }
+            });
+            if (r.status === 403) {
+                report('Немає доступу до резюме цього чату.');
+                return;
             }
-
-            _summaryBtn.disabled = false;
-            _summaryBtn.style.opacity = '';
-        });
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            var resp = await r.json();
+            if (resp.summary) {
+                var countText = resp.messagesCount ? ' (' + resp.messagesCount + ' ' + _pluralize(resp.messagesCount, 'повідомлення', 'повідомлення', 'повідомлень') + ')' : '';
+                report('Резюме розмови' + countText + ':\n\n' + resp.summary);
+                if (resp.needsDecision) report('Є питання, які потребують рішення керівника.');
+            } else {
+                report('Не вдалося підготувати резюме.');
+            }
+        } catch (err) {
+            report('Не вдалося підготувати резюме. Спробуйте пізніше.');
+        } finally {
+            _summaryRunning = false;
+        }
     }
 
     // ==========================================
@@ -10294,6 +10327,53 @@
             }
         } catch (e) { /* ignore */ }
     })();
+
+    // On shift or not, by the staff schedule. People without a staff card have no mark.
+    var SHIFT_REFRESH_MS = 5 * 60 * 1000;
+    var _shiftByUser = {};
+    var _shiftLoadedAt = 0;
+
+    function _shiftText(userId) {
+        var onShift = _shiftByUser[String(userId)];
+        return typeof onShift === 'boolean' ? (onShift ? 'на зміні' : 'не на зміні') : '';
+    }
+
+    function _withHeaderShift(text) {
+        var shift = _currentChannel && _currentChannel.isDm ? _shiftText(_currentChannel.dmOtherUserId) : '';
+        return [text, shift].filter(Boolean).join(' · ');
+    }
+
+    function _renderShiftMarks() {
+        document.querySelectorAll('[data-shift-user]').forEach(function (mark) {
+            var text = _shiftText(mark.dataset.shiftUser);
+            mark.textContent = text;
+            mark.hidden = !text;
+            mark.classList.toggle('on-shift', _shiftByUser[mark.dataset.shiftUser] === true);
+        });
+        var desc = document.getElementById('chatHeaderDesc');
+        if (desc && _currentChannel && _currentChannel.isDm) desc.textContent = _withHeaderShift(desc.dataset.text || '');
+    }
+
+    async function _refreshShifts() {
+        if (document.visibilityState === 'hidden' || Date.now() - _shiftLoadedAt < SHIFT_REFRESH_MS) return;
+        _shiftLoadedAt = Date.now();
+        try {
+            var resp = await _api('GET', '/on-shift');
+            _shiftByUser = (resp && resp.onShift) || {};
+        } catch (e) {
+            _shiftByUser = {}; // an old mark could already be wrong
+            _shiftLoadedAt = 0;
+        }
+        _renderShiftMarks();
+    }
+    document.addEventListener('visibilitychange', _refreshShifts);
+
+    var _shiftTimer = null;
+    /** "Retry" after a failed start runs _init again, so the timer is set only once. */
+    function _startShiftRefresh() {
+        _refreshShifts();
+        if (!_shiftTimer) _shiftTimer = setInterval(_refreshShifts, 60 * 1000);
+    }
 
     function _updateOnlineDots() {
         document.querySelectorAll('.chat-online-dot').forEach(function (dot) {

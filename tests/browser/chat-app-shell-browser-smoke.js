@@ -6,6 +6,7 @@
 // Run: npm run test:browser:chat-app-shell (CHAT_APP_SHOT_DIR saves screenshots).
 
 const assert = require('node:assert/strict');
+const { buildCapabilitySnapshot } = require('../../services/accountAccessPolicy');
 const { UA, USER, createStaticServer, openContext, requirePlaywright, roleLinks, shot } = require('./chat-app-install-browser-smoke.js');
 
 const SIZES = [
@@ -277,6 +278,106 @@ async function checkCrmMode(browser, baseUrl, size) {
     await context.close();
 }
 
+const CARD_SIZES = [SIZES[0], SIZES[2], SIZES[5]];
+const COLLEAGUE = {
+    id: 777, username: 'olena.qa', displayName: 'Олена Тестова-Довгопрізвищенко', role: 'animator',
+    department: 'Аніматори', position: 'Старша аніматорка', joinedAt: '2026-01-01T00:00:00Z'
+};
+const DIRECT_CHAT = { id: 5, name: COLLEAGUE.displayName, type: 'direct', isDm: true, dmOtherUserId: 777, unreadCount: 0, memberCount: 2 };
+
+/** The colleague's card: shift mark, buttons that fit, and CRM pages only where CRM is allowed. */
+async function checkColleague(browser, baseUrl, size, inApp) {
+    const label = `colleague ${inApp ? 'app' : 'CRM'} ${size.name}`;
+    const { context, page, state } = await openContext(browser, baseUrl, phone(size));
+    const reply = (payload) => (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(payload) });
+    await context.route('**/api/mobile-navigation', reply({ userId: USER.id, enabled: true, manage: false }));
+    await context.route('**/api/chat/channels', reply([DIRECT_CHAT]));
+    await context.route('**/api/chat/users/777/profile', reply(COLLEAGUE));
+    await context.route('**/api/chat/on-shift', reply({ onShift: { 777: true } }));
+    await context.route(/\/api\/auth\/profile(\?|$)/, reply({ user: USER, staffProfile: { id: 41, name: USER.name } }));
+    await context.route('**/api/auth/profile/777', reply({
+        user: { ...COLLEAGUE, name: COLLEAGUE.displayName }, staffProfile: { id: 77, name: COLLEAGUE.displayName }
+    }));
+    const openCard = async () => {
+        await page.click('#chatProfileBtn');
+        await page.waitForSelector('#chatInfoPanel.open .chat-profile-actions');
+        await page.waitForTimeout(400);
+    };
+    const buttons = () => page.$$eval('.chat-profile-actions button', (els) => els
+        .filter((el) => el.getClientRects().length).map((el) => el.textContent.trim()));
+    const assertCard = async (expected, note) => {
+        assert.deepEqual(await buttons(), expected, `${label}: ${note}`);
+        const fits = await page.$eval('.chat-profile-actions', (el) => [...el.children].filter((item) => item.getClientRects().length)
+            .every((item) => item.scrollWidth <= item.clientWidth + 1 && item.getBoundingClientRect().right <= window.innerWidth));
+        assert.ok(fits, `${label}: ${note}: buttons fit`);
+        assert.ok(await noSideScroll(page), `${label}: ${note}: no sideways scroll`);
+        await shot(page, `shell-colleague-${inApp ? 'app' : 'crm'}-${size.name}-${expected.length}`);
+    };
+
+    await openChat(page, baseUrl + (inApp ? APP_URL : '/chat'));
+    await page.waitForFunction(() => /(^|· )на зміні$/.test(document.getElementById('chatHeaderDesc').textContent), null, { polling: 50 });
+    await openCard();
+    assert.equal(await page.locator('.chat-profile-card .chat-shift-mark').innerText(), 'на зміні', label);
+    if (!inApp) {
+        await assertCard(['Написати', 'Задачі', 'Профіль'], 'the CRM offers everything');
+        const [opened] = await Promise.all([context.waitForEvent('page'), page.click('[data-profile-user]')]);
+        assert.match(opened.url(), /\/profile\?id=777|about:blank/, `${label}: a new tab, as before`);
+        assert.equal(new URL(page.url()).pathname, '/chat', label);
+        await context.close();
+        return;
+    }
+    await assertCard(['Написати'], 'the simplified app stays in the chat');
+    const crm = page.locator('#chatAppNav .mobile-launch');
+    await crm.click();
+    await page.waitForFunction(() => window.CrmChatApp.crmMode === true, null, { polling: 50 });
+    if (!(await page.locator('.chat-profile-actions').isVisible())) await openCard();
+    await assertCard(['Написати', 'Задачі', 'Профіль'], 'CRM mode');
+    await page.click('[data-profile-user]');
+    await page.waitForURL(/\/profile\?/);
+    await page.waitForSelector('.profile-secondary-tabs');
+    assert.equal(new URL(page.url()).searchParams.get('id'), '777', `${label}: the colleague's page`);
+    assert.equal(context.pages().length, 1, `${label}: the app keeps one window`);
+    assert.equal(await page.locator('#chatAppNav').count(), 1, `${label}: still the app`);
+    await page.waitForTimeout(500);
+    await shot(page, `shell-colleague-app-${size.name}-profile`);
+    await crm.click();
+    await page.waitForFunction(() => !document.querySelector('.profile-secondary-tabs'), null, { polling: 50 });
+    const own = new URL(page.url()).searchParams;
+    assert.deepEqual([own.get('id'), own.get('tab')], [null, 'myday'], `${label}: without CRM mode only the own My Day`);
+    await page.goto(`${baseUrl}/profile?id=777`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#tabContent > *');
+    assert.equal(await page.locator('.profile-secondary-tabs').count(), 0, `${label}: the address is no way around`);
+    assert.equal((await page.locator('body').innerText()).includes(COLLEAGUE.displayName), false, `${label}: nothing of the colleague`);
+    assert.deepEqual(state.errors, [], `${label}: no script errors`);
+    await context.close();
+}
+
+/** «Резюме за 24 години» is in the menu only for a person with the permission. */
+async function checkSummaryItem(browser, baseUrl, role, expected) {
+    const { context, page } = await openContext(browser, baseUrl, phone(SIZES[0]));
+    const snapshot = buildCapabilitySnapshot({ ...USER, role });
+    const user = {
+        ...USER, role,
+        permissions: { role, roles: [role], pageAllowlist: USER.pageAllowlist, actionAllowlist: [], actionDenylist: [], pages: snapshot.pages, actions: snapshot.actions, capabilities: snapshot.decisions, capabilityCatalog: snapshot.catalog }
+    };
+    const reply = (payload) => (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(payload) });
+    await context.addInitScript((value) => localStorage.setItem('pzp_current_user', JSON.stringify(value)), user);
+    await context.route('**/api/auth/verify', reply({ user }));
+    await context.route('**/api/auth/permissions', reply(user.permissions));
+    await context.route('**/api/summary/channel/1?hours=24', reply({ summary: 'Обговорили план на вечір.', messagesCount: 5 }));
+    await openChat(page, `${baseUrl}/chat`);
+    await page.click('#chatMoreBtn');
+    await page.waitForSelector('#chatMoreMenu:not([hidden])');
+    assert.equal(await page.locator('#chatMoreSummary').isVisible(), expected, `summary item for ${role}`);
+    if (expected) {
+        await shot(page, 'shell-summary-menu');
+        await page.click('#chatMoreSummary');
+        await page.locator('#chatMessages', { hasText: 'Обговорили план на вечір.' }).waitFor();
+        await shot(page, 'shell-summary-answer');
+    }
+    await context.close();
+}
+
 async function checkSignOut(browser, baseUrl) {
     const { context, page } = await openContext(browser, baseUrl, phone(SIZES[2]));
     await openChat(page, baseUrl + APP_URL);
@@ -329,6 +430,12 @@ async function main() {
         }
         await checkOwnProfileOnly(browser, baseUrl);
         for (const size of SIZES) await checkCrmMode(browser, baseUrl, size);
+        for (const size of CARD_SIZES) {
+            await checkColleague(browser, baseUrl, size, true);
+            await checkColleague(browser, baseUrl, size, false);
+        }
+        await checkSummaryItem(browser, baseUrl, 'director', true);
+        await checkSummaryItem(browser, baseUrl, 'admin', false);
         await checkSignOut(browser, baseUrl);
         await checkAnnouncement(browser, baseUrl);
         console.log('Chat app shell smoke passed.');

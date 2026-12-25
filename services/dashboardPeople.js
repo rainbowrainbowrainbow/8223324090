@@ -583,6 +583,7 @@ async function loadAfishaForDay({ db, businessScope, date, nowMinutes, limit = 3
 module.exports = {
     DEPARTMENT_LABELS,
     PROFESSION_LABELS,
+    SEGMENTS_SQL,
     TEAM_ONLINE_REFRESH_MS,
     addCalendarDays,
     bookingStartMinutesSql,

@@ -632,6 +632,11 @@
           "after": false
         },
         {
+          "action": "chat.summary.generate",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -1616,6 +1621,11 @@
           "after": false
         },
         {
+          "action": "chat.summary.generate",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -2576,6 +2586,11 @@
         },
         {
           "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.summary.generate",
           "before": false,
           "after": false
         },
@@ -3544,6 +3559,11 @@
           "after": false
         },
         {
+          "action": "chat.summary.generate",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -4504,6 +4524,11 @@
         },
         {
           "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.summary.generate",
           "before": false,
           "after": false
         },
@@ -5472,6 +5497,11 @@
           "after": false
         },
         {
+          "action": "chat.summary.generate",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -6432,6 +6462,11 @@
         },
         {
           "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.summary.generate",
           "before": false,
           "after": false
         },
@@ -7411,6 +7446,11 @@
         },
         {
           "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.summary.generate",
           "before": false,
           "after": false
         },
@@ -8409,6 +8449,11 @@
           "after": false
         },
         {
+          "action": "chat.summary.generate",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -9383,6 +9428,11 @@
           "after": false
         },
         {
+          "action": "chat.summary.generate",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -10343,6 +10393,11 @@
         },
         {
           "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.summary.generate",
           "before": false,
           "after": false
         },
@@ -11331,6 +11386,11 @@
           "after": false
         },
         {
+          "action": "chat.summary.generate",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -12296,6 +12356,11 @@
         },
         {
           "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.summary.generate",
           "before": false,
           "after": false
         },
@@ -13294,6 +13359,11 @@
           "after": false
         },
         {
+          "action": "chat.summary.generate",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -14279,6 +14349,11 @@
         },
         {
           "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.summary.generate",
           "before": false,
           "after": false
         },
@@ -15285,6 +15360,11 @@
           "action": "chat.announcements.post",
           "before": false,
           "after": true
+        },
+        {
+          "action": "chat.summary.generate",
+          "before": false,
+          "after": false
         },
         {
           "action": "products.manage",
@@ -16396,6 +16476,11 @@
           "after": false
         },
         {
+          "action": "chat.summary.generate",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -17485,6 +17570,11 @@
           "after": false
         },
         {
+          "action": "chat.summary.generate",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -18530,6 +18620,11 @@
         },
         {
           "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.summary.generate",
           "before": false,
           "after": false
         },
@@ -19594,6 +19689,11 @@
         },
         {
           "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.summary.generate",
           "before": false,
           "after": false
         },
@@ -20707,6 +20807,11 @@
           "after": false
         },
         {
+          "action": "chat.summary.generate",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -21792,6 +21897,11 @@
         },
         {
           "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.summary.generate",
           "before": false,
           "after": false
         },
@@ -22958,6 +23068,11 @@
           "action": "chat.announcements.post",
           "before": false,
           "after": true
+        },
+        {
+          "action": "chat.summary.generate",
+          "before": false,
+          "after": false
         },
         {
           "action": "products.manage",
@@ -24130,6 +24245,11 @@
         },
         {
           "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.summary.generate",
           "before": false,
           "after": false
         },
@@ -25353,6 +25473,11 @@
           "after": true
         },
         {
+          "action": "chat.summary.generate",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": true
@@ -25751,6 +25876,11 @@
         },
         {
           "capability": "action:chat.announcements.post",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.summary.generate",
           "before": false,
           "after": true
         },
@@ -26667,6 +26797,11 @@
           "after": true
         },
         {
+          "action": "chat.summary.generate",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": true
@@ -27075,6 +27210,11 @@
         },
         {
           "capability": "action:chat.announcements.post",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.summary.generate",
           "before": false,
           "after": true
         },

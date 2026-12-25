@@ -104,10 +104,9 @@ function readAsset(source, relativePath) {
         if (source.kind === 'future-sw') {
             const current = currentBlob(relativePath);
             if (!current || relativePath !== 'sw.js') return current;
-            return Buffer.concat([
-                Buffer.from(current),
-                Buffer.from(`\n/* r11-future-update-fixture ${source.label} ${source.revision} */\n`)
-            ]);
+            // A real release always changes the worker version, and the prompt depends on it.
+            return Buffer.from(current.toString('utf8')
+                .replace(/'(event-genix(?:-api)?-v[^']+)'/g, `'$1-future-${source.revision}'`));
         }
         return gitBlob(source.sha, relativePath);
     } catch {

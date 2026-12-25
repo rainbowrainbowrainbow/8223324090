@@ -1096,7 +1096,8 @@ const ACTION_PERMISSIONS = Object.freeze([
         ],
         frontendConsumers: [source('js/tasks-page.js', "taskCapabilityDecision('delete'", { enforces: true })],
         apiConsumers: [
-            api('routes/tasks.js', 'DELETE /api/tasks/:id and POST /api/tasks/dedup-cleanup', null, 'Enforced by requireTaskRouteCapability(delete), owned by tasks.delete.')
+            api('routes/tasks.js', 'DELETE /api/tasks/:id and POST /api/tasks/dedup-cleanup', null, 'Enforced by requireTaskRouteCapability(delete), owned by tasks.delete.'),
+            api('routes/task-templates.js', 'PUT and DELETE /api/task-templates/:id for templates of another author', null, 'canManageTemplate lets the author through; everyone else needs tasks.delete.')
         ],
         notes: 'Canonical owner for destructive task actions. Default roles intentionally mirror the former requireRole(admin) expansion.'
     }),

@@ -4327,11 +4327,11 @@ function renderTemplates(templates) {
                 ${t.assignedTo ? `<span>${escapeHtml(t.assignedTo)}</span>` : ''}
                 <span class="badge ${t.isActive ? 'badge-done' : 'badge-normal'}">${t.isActive ? 'Активний' : 'Пауза'}</span>
             </div>
-            <div class="task-card-actions">
+            ${t.canManage === false ? '<div class="task-card-meta"><span>Змінює автор або керівник</span></div>' : `<div class="task-card-actions">
                 <button type="button" class="btn-secondary" data-template-action="edit" data-id="${t.id}">Редагувати</button>
                 <button type="button" class="btn-secondary" data-template-action="toggle" data-id="${t.id}">${t.isActive ? 'Призупинити' : 'Увімкнути'}</button>
                 <button type="button" class="btn-delete" data-template-action="delete" data-id="${t.id}">Видалити</button>
-            </div>
+            </div>`}
         </div>`;
     }).join('');
 }
@@ -4362,7 +4362,7 @@ async function handleTemplateAction(event) {
         if (button.dataset.templateAction === 'delete') return await deleteTemplate(template.id);
         const result = await apiSaveTemplate({ ...template, isActive: !template.isActive }, template.id);
         if (!result?.success) {
-            showNotification('Не вдалося змінити стан шаблону', 'error');
+            showNotification(result?.error || 'Не вдалося змінити стан шаблону', 'error');
             return;
         }
         if (editingTemplate?.id === template.id) editingTemplate = result.template;

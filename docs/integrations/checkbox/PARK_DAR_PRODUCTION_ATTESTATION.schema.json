@@ -28,7 +28,7 @@
     "schemaVersion": { "const": 2 },
     "source": { "const": "eventgenix_production_https_readonly_preflight" },
     "audience": { "const": "park_dar_production_config_planner" },
-    "origin": { "const": "https://8223324090-production.up.railway.app" },
+    "origin": { "const": "https://eventgenix.app" },
     "blockId": { "type": "string", "minLength": 1 },
     "nonce": { "type": "string", "format": "uuid" },
     "manifestSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },

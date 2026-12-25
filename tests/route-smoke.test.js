@@ -4775,7 +4775,7 @@ describe('route-level API safety smoke', () => {
                 RAILWAY_ENVIRONMENT_NAME: 'production',
                 RAILWAY_SERVICE_ID: '3fb62d4c-2dc2-4701-8e2b-09ce16e188ee',
                 RAILWAY_SERVICE_NAME: '8223324090',
-                RAILWAY_PUBLIC_DOMAIN: '8223324090-production.up.railway.app',
+                RAILWAY_PUBLIC_DOMAIN: 'eventgenix.app',
                 RAILWAY_GIT_COMMIT_SHA: 'abcdef0123456789abcdef0123456789abcdef01',
                 RAILWAY_GIT_BRANCH: 'codex/eventgenix-production',
                 CHECKBOX_INTEGRATION_ENABLED: 'false',

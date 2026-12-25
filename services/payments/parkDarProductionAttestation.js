@@ -4,8 +4,11 @@ const crypto = require('node:crypto');
 
 const { getReleaseMetadata } = require('../release');
 
-const PRODUCTION_ORIGIN = 'https://8223324090-production.up.railway.app';
+const PRODUCTION_ORIGIN = 'https://eventgenix.app';
 const PRODUCTION_HOSTNAME = new URL(PRODUCTION_ORIGIN).hostname;
+// Railway may report either domain while both are attached to the production service.
+// Drop the generated host once it is detached; the ID checks still pin the exact service.
+const RUNTIME_PUBLIC_DOMAINS = Object.freeze([PRODUCTION_HOSTNAME, '8223324090-production.up.railway.app']);
 const PRODUCTION_ATTESTATION_PATH = '/api/version';
 const PRODUCTION_ATTESTATION_MARKER_PARAM = 'parkDarProductionAttestation';
 const PRODUCTION_ATTESTATION_SOURCE = 'eventgenix_production_https_readonly_preflight';
@@ -125,7 +128,7 @@ function assertRuntimeIdentity(env, release) {
         || text(env.RAILWAY_ENVIRONMENT_ID).toLowerCase() !== RAILWAY_TARGET.environmentId
         || text(env.RAILWAY_SERVICE_ID).toLowerCase() !== RAILWAY_TARGET.serviceId
         || text(env.RAILWAY_SERVICE_NAME) !== RAILWAY_TARGET.serviceName
-        || text(env.RAILWAY_PUBLIC_DOMAIN).toLowerCase() !== PRODUCTION_HOSTNAME) {
+        || !RUNTIME_PUBLIC_DOMAINS.includes(text(env.RAILWAY_PUBLIC_DOMAIN).toLowerCase())) {
         throw new ParkDarProductionAttestationError('park_dar_attestation_runtime_identity_mismatch', 404);
     }
     const rawTestMode = text(env.TEST_MODE).toLowerCase();

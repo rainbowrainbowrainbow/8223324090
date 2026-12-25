@@ -242,3 +242,91 @@ test('standalone coordinator persists route progress and delivers a Telegram fix
     const newActor = { message: { from: { id: 701002 }, chat: { id: -701003 }, text: '/pult' } };
     assert.equal(typeof button(await telegram(newActor)), 'string');
 });
+
+test('the ParkRozvag console works on the new domain and keeps logins made on the Railway host', async t => {
+    const http = require('node:http');
+    const express = require('express');
+    const { useLocationConsoleAuth } = require('../middleware/locationConsoleAuth');
+    const { createPgLoginState } = require('../services/locationConsoleLoginState');
+    const { readParkRozvagPilot } = require('../services/locationConsoleParkRozvagPilot');
+    const current = 'eventgenix.app';
+    const legacy = '8223324090-production.up.railway.app';
+    const stateKey = Buffer.alloc(32, 1).toString('base64url');
+
+    const rows = new Map();
+    const pool = {
+        async query(sql, params = []) {
+            if (/^INSERT INTO location_console_login_state/.test(sql)) {
+                const [scope, kind, id, , record] = params;
+                rows.set([scope, kind, id].join('|'), record);
+            }
+            if (/^SELECT encrypted_record/.test(sql)) {
+                const record = rows.get(params.slice(0, 3).join('|'));
+                return { rows: record ? [{ encrypted_record: record }] : [] };
+            }
+            return { rows: [{ total: 0 }], rowCount: 1 };
+        },
+        async connect() { return { query: pool.query, release() {} }; },
+    };
+    const env = {
+        NODE_ENV: 'production',
+        EVENT_GENIX_PARKROZVAG_AUDIO_PILOT: JSON.stringify({
+            chatId: '-701003', senderId: '701001', operatorId: '42', stateKey,
+            primaryTokenSha256: 'a'.repeat(64), reserveTokenSha256: 'b'.repeat(64),
+        }),
+    };
+    const app = express();
+    app.set('trust proxy', 1);
+    app.use(express.json());
+    useLocationConsoleAuth(app, {
+        env, parkRozvagPilot: readParkRozvagPilot(env), loginStateDb: pool,
+        // Reaching this stub proves that the host, origin and stored-session checks passed.
+        authenticateToken: (req, res) => res.status(418).json({ authorization: req.get('authorization') || null }),
+        canReadCertificates: () => true,
+    });
+    const server = app.listen(0, '127.0.0.1');
+    t.after(() => { server.closeAllConnections(); server.close(); });
+    await new Promise(resolve => { server.once('listening', resolve); });
+
+    const call = (host, { method = 'GET', url = '/authorize', proto = 'https', headers = {}, body } = {}) =>
+        new Promise((resolve, reject) => {
+            const request = http.request({
+                host: '127.0.0.1', port: server.address().port, method, path: '/api/location-console/session' + url,
+                headers: { host, 'x-forwarded-proto': proto, 'content-type': 'application/json', ...headers },
+            }, response => {
+                let text = '';
+                response.on('data', chunk => { text += chunk; });
+                response.on('end', () => resolve({ status: response.statusCode, text }));
+            });
+            request.on('error', reject);
+            request.end(body);
+        });
+    const confirm = (host, origin) => call(host, { method: 'POST', headers: { origin }, body: '{}' });
+
+    for (const host of [current, legacy]) {
+        assert.equal((await call(host)).status, 400, host + ' reaches login validation');
+        assert.equal((await call(host, { proto: 'http' })).status, 404, host + ' requires HTTPS');
+        assert.equal((await confirm(host, 'https://' + host)).status, 418);
+        assert.equal((await confirm(host, 'https://' + (host === current ? legacy : current))).status, 403);
+        assert.equal((await confirm(host, 'https://attacker.example')).status, 403);
+    }
+    for (const host of ['www.eventgenix.app', 'other.up.railway.app', 'eventgenix.app.attacker.example']) {
+        assert.equal((await call(host)).status, 404, host + ' stays closed');
+    }
+
+    // The exact scope used before the domain move.
+    const before = createPgLoginState(pool, JSON.stringify([
+        'parkrozvag-console', 'parkrozvag-audio-pilot', 'https://' + legacy,
+    ]), stateKey);
+    const token = 'egwin_' + 'T'.repeat(43);
+    await before.save('session', token, {
+        authorization: 'Bearer stored-crm', operatorId: '42', expiresAt: Date.now() + 60_000,
+    }, Date.now());
+    for (const host of [current, legacy]) {
+        const response = await call(host, { url: '/audio/telegram-binding', headers: { authorization: 'Bearer ' + token } });
+        assert.equal(response.status, 418, response.text);
+        assert.equal(JSON.parse(response.text).authorization, 'Bearer stored-crm');
+    }
+    const unknown = await call(current, { url: '/audio/telegram-binding', headers: { authorization: 'Bearer egwin_' + 'X'.repeat(43) } });
+    assert.equal(unknown.status, 401);
+});

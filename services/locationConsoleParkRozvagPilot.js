@@ -1,6 +1,9 @@
 'use strict';
 
-const origin = 'https://8223324090-production.up.railway.app/';
+const origin = 'https://eventgenix.app/';
+// Consoles configured before the domain move still call the Railway host.
+// Remove it from acceptedHosts once every console uses the new address.
+const legacyOrigin = 'https://8223324090-production.up.railway.app';
 const locationId = 'parkrozvag-audio-pilot';
 const primaryId = 'parkrozvag-console';
 const reserveId = 'parkrozvag-reserve';
@@ -25,7 +28,11 @@ function readParkRozvagPilot(env) {
 
     const { chatId, senderId, operatorId, stateKey, primaryTokenSha256, reserveTokenSha256 } = config;
     return {
-        origin: new URL(origin), chatId, senderId, operatorId, stateKey,
+        origin: new URL(origin),
+        acceptedHosts: [new URL(origin).host, new URL(legacyOrigin).host],
+        // Stored logins are encrypted under this scope. Changing it signs every console out.
+        loginScopeOrigin: legacyOrigin,
+        chatId, senderId, operatorId, stateKey,
         login: { deviceId: primaryId, locationId, locationName: 'ParkRozvag', operatorIds: new Set([operatorId]) },
         audio: JSON.stringify({ primaryId, reserveId, primaryTokenSha256, reserveTokenSha256 }),
     };

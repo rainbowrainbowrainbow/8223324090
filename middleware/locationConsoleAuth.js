@@ -74,8 +74,9 @@ function useLocationConsoleAuth(app, {
     const config = parkRozvagPilot?.login ?? readPilotConfig(env);
     if (!config) return;
     const stagingOrigin = parkRozvagPilot?.origin ?? readStagingOrigin(env);
+    const acceptedHosts = new Set(parkRozvagPilot?.acceptedHosts ?? [stagingOrigin?.host]);
     const acceptsRequest = stagingOrigin
-        ? req => req.secure && req.get('host')?.toLowerCase() === stagingOrigin.host
+        ? req => req.secure && acceptedHosts.has(req.get('host')?.toLowerCase())
         : isLocalRequest;
 
     const audit = !stagingOrigin && env.NODE_ENV === 'test' && env.EVENT_GENIX_WINDOWS_AUTH_AUDIT_DIRECTORY
@@ -87,7 +88,7 @@ function useLocationConsoleAuth(app, {
         : null;
     const stateKey = parkRozvagPilot?.stateKey ?? (env.NODE_ENV === 'test' ? env.EVENT_GENIX_WINDOWS_AUTH_STATE_KEY : undefined);
     const scope = [config.deviceId, config.locationId];
-    if (stagingOrigin) scope.push(stagingOrigin.origin);
+    if (stagingOrigin) scope.push(parkRozvagPilot?.loginScopeOrigin ?? stagingOrigin.origin);
     const loginState = stateKey === undefined ? createMemoryLoginState()
         : createPgLoginState(loginStateDb, JSON.stringify(scope), stateKey);
     const telegramWebhookChatId = parkRozvagPilot?.chatId ?? env.EVENT_GENIX_WINDOWS_TELEGRAM_WEBHOOK_CHAT_ID;
@@ -211,7 +212,8 @@ function useLocationConsoleAuth(app, {
 
     pilot.post('/authorize', (req, res, next) => {
         const origin = req.get('origin');
-        const expectedOrigin = stagingOrigin?.origin ?? `${req.protocol}://${req.get('host')}`;
+        // acceptsRequest already limited staging requests to HTTPS on an accepted host.
+        const expectedOrigin = stagingOrigin ? `https://${req.get('host').toLowerCase()}` : `${req.protocol}://${req.get('host')}`;
         if (origin !== expectedOrigin || !req.is('application/json')) return fail(res, 403, 'invalid_origin');
         next();
     }, applyBusinessContext, authenticateToken, requirePilotOperator, requireConsoleAccess, asyncRoute(async (req, res) => {

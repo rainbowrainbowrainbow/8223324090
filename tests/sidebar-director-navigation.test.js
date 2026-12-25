@@ -185,6 +185,23 @@ test('the kitchen starts with cakes in the favourites when it may open products'
     assert.equal(cakes('cook'), null, 'the page access itself is not changed');
 });
 
+test('the kitchen queue takes no favourite place from the creator and can still be added by hand', t => {
+    const favorite = '#sidebarDesignExtras a[href="/kitchen-queue"]';
+    const inGroup = '[data-group-key="product"] a[href="/kitchen-queue"]';
+    for (const savedExtras of [undefined, [{ href: '/chat', label: 'Чат' }]]) {
+        const { document } = renderSidebar(t, 'creator', { withShell: true, savedExtras });
+        assert.equal(document.querySelector(favorite), null);
+        assert.ok(document.querySelector(inGroup), 'the page stays in its group');
+        assert.ok(document.querySelector('#sidebarDesignExtras a[href="/afisha"]'), 'no usual page is pushed out');
+    }
+    const { document } = renderSidebar(t, 'creator', { withShell: true, savedExtras: [{ href: '/chat', label: 'Чат' }] });
+    document.querySelector('[data-group-key="product"] [data-sidebar-favorite-star="/kitchen-queue"]').click();
+    assert.ok(document.querySelector(favorite), 'an own choice is kept');
+    for (const role of ['manager', 'cook', 'head_chef']) {
+        assert.ok(renderSidebar(t, role, { withShell: true }).document.querySelector(favorite), role);
+    }
+});
+
 test('team money reports sit right under finance with their own name', t => {
     const { document } = renderSidebar(t, 'creator');
     const rows = [...document.querySelectorAll('[data-group-key="money"] a.sbn-row')];

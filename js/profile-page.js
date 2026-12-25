@@ -761,7 +761,14 @@ async function apiGetScopedJson(path, options = {}) {
         });
         if (handleAuthError(response)) return null;
         rememberProfileServerClock(response);
-        const payload = await response.json().catch(() => ({}));
+        const payload = await response.json().catch(error => {
+            if (!response.ok) return {};
+            // A cut-off success answer is a failure: an empty object would read as «0 задач».
+            if (error?.name === 'AbortError') throw error;
+            const cutError = new Error('Відповідь сервера надійшла не повністю. Перевірте зʼєднання і повторіть спробу.');
+            cutError.code = 'PROFILE_RESPONSE_INCOMPLETE';
+            throw cutError;
+        });
         if (!response.ok || payload?.success === false) {
             const error = new Error(payload?.error || `HTTP ${response.status}`);
             error.status = response.status;

@@ -244,3 +244,25 @@ test('Design Board lightbox previews PDF bytes and reports missing files honestl
     assert.equal(missing.dom.window.document.getElementById('lightboxError').hidden, false);
     assert.doesNotMatch(missing.dom.window.document.body.innerHTML, /favicon-512/);
 });
+
+test('a catalog picture address cannot leave its style or its attribute', () => {
+    const { buildAutoPageHtml } = vm.runInNewContext(`
+        const PAGE_THEMES = { gold: {} }, _viewerCatalogType = 'graduation';
+        ${['esc', 'cssUrl', 'buildAutoPageHtml'].map(extractFunction).join('\n')}
+        ({ buildAutoPageHtml });
+    `);
+    const render = page => new JSDOM(buildAutoPageHtml(page)).window.document;
+
+    const plain = render({ page_number: 0, background_url: '/uploads/a b.jpg?x=1&y=2' }).querySelector('.cat-page-cover-bg');
+    assert.equal(plain.getAttribute('style'), "background-image:url('/uploads/a%20b.jpg?x=1&y=2')");
+
+    for (const address of ["x');position:fixed;inset:0;background:url('y", 'x"><img src=z onerror=alert(1)>', "x\\')"]) {
+        const cover = render({ page_number: 0, background_url: address });
+        assert.equal(cover.querySelectorAll('img').length, 0, address);
+        assert.match(cover.querySelector('.cat-page-cover-bg').getAttribute('style'), /^background-image:url\('[^'"()\\\s]*'\)$/, address);
+    }
+
+    const hero = render({ page_number: 1, image_url: 'x" onload="alert(1)' }).querySelector('.cat-hero-img');
+    assert.equal(hero.getAttribute('src'), 'x" onload="alert(1)');
+    assert.equal(hero.hasAttribute('onload'), false);
+});

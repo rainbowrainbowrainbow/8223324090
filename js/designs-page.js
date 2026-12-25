@@ -428,6 +428,12 @@ function esc(str) {
     return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+/** An address for url('…') in a style attribute: a quote or a bracket in it must not end the url. */
+function cssUrl(url) {
+    const safe = String(url || '').replace(/[\x00-\x20"'()\\]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`);
+    return esc(`url('${safe}')`);
+}
+
 function designFileKind(design = {}) {
     const mime = String(design.mimeType || design.mime_type || '').toLowerCase();
     const name = String(design.originalName || design.filename || design.title || '').toLowerCase();
@@ -2048,7 +2054,7 @@ function buildAutoPageHtml(page) {
         return `
         <div class="cat-page" style="--cat-bg1:${theme.bg1};--cat-bg2:${theme.bg2};--cat-bg3:${theme.bg3};--cat-accent:${theme.accent};--cat-price:${theme.priceColor}">
             <div class="cat-page-cover">
-                ${bgUrl ? `<div class="cat-page-cover-bg" style="background-image:url('${bgUrl}')"></div>` : ''}
+                ${bgUrl ? `<div class="cat-page-cover-bg" style="background-image:${cssUrl(bgUrl)}"></div>` : ''}
                 <div class="cat-page-cover-content">
                     <div style="font-size:48px;margin-bottom:16px;opacity:0.8">🏰</div>
                     <h1>${esc(title)}</h1>
@@ -2066,7 +2072,7 @@ function buildAutoPageHtml(page) {
     return `
         <div class="cat-page${layoutStyle}" style="--cat-bg1:${theme.bg1};--cat-bg2:${theme.bg2};--cat-bg3:${theme.bg3};--cat-accent:${theme.accent};--cat-price:${theme.priceColor}">
             <div class="cat-hero">
-                ${imageUrl ? `<img class="cat-hero-img" src="${imageUrl}" alt="${esc(title)}" onerror="this.style.display='none'">` : ''}
+                ${imageUrl ? `<img class="cat-hero-img" src="${esc(imageUrl)}" alt="${esc(title)}" onerror="this.style.display='none'">` : ''}
                 <div class="cat-hero-content">
                     <h1 class="cat-title">${esc(title).toUpperCase()}</h1>
                     ${subtitle ? `<p class="cat-subtitle">${esc(subtitle)}</p>` : ''}

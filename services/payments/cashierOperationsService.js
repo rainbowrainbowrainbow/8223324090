@@ -3597,7 +3597,8 @@ async function recordOpeningCash({ user, shiftId, body = {} }) {
 }
 
 function cashierOperationsErrorResponse(error) {
-    if (error instanceof TestDrainError || error instanceof ShiftCashError || error instanceof CashierOperationsError || error instanceof FiscalAccessError || error instanceof FiscalApprovalError) {
+    if (error instanceof TestDrainError || error instanceof ShiftCashError || error instanceof CashierOperationsError || error instanceof FiscalAccessError || error instanceof FiscalApprovalError
+        || error?.name === 'FiscalSaleRouteError') {
         return {
             status: error.status || 400,
             body: { success: false, error: error.code, message: error.message, details: error.details || {} }

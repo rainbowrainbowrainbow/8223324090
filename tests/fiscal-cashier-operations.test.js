@@ -535,3 +535,42 @@ test('service and return receipt durable submit/lookup stages are constrained in
   assert.match(worker, /service_receipt_lookup_pending/);
   assert.match(worker, /return_lookup_required_before_retry/);
 });
+
+test('GET /service-out answers 409 for a register that is not set up and keeps 500 for unknown failures', async t => {
+  const { pool } = require('../db');
+  const router = require('../routes/payments');
+  const layer = router.stack.find(item => item.route?.path === '/service-out' && item.route.methods.get);
+  const handler = layer.route.stack.at(-1).handle;
+  const user = { id: 50, role: 'creator', business_contexts: ['event_genix'] };
+  const statements = [];
+  let failure = null;
+  t.mock.method(pool, 'connect', async () => ({
+    async query(sql) {
+      statements.push(String(sql).trim());
+      if (failure && /fiscal_sale_routes/.test(sql)) throw failure;
+      return { rows: [] };
+    },
+    release() {}
+  }));
+  const call = async () => {
+    const reply = {};
+    await handler(
+      { user, query: { businessContext: 'event_genix', routeOptionId: 'park_production' }, body: {}, headers: {}, get: () => undefined },
+      { status(code) { reply.status = code; return this; }, json(body) { reply.body = body; return this; } }
+    );
+    return reply;
+  };
+
+  const notSetUp = await call();
+  assert.equal(notSetUp.status, 409);
+  assert.equal(notSetUp.body.success, false);
+  assert.equal(notSetUp.body.error, 'fiscal_route_mapping_missing');
+  assert.deepEqual(notSetUp.body.details, { routeOptionId: 'park_production' });
+  assert.equal(statements.at(-1), 'ROLLBACK');
+
+  failure = new Error('relation secret_table does not exist');
+  const unknown = await call();
+  assert.equal(unknown.status, 500);
+  assert.equal(unknown.body.error, 'cashier_operations_failed');
+  assert.doesNotMatch(JSON.stringify(unknown.body), /secret_table/);
+});

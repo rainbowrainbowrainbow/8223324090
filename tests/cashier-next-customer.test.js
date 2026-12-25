@@ -1370,6 +1370,22 @@ test('service-out binding 403 becomes scoped unavailable state without enabling 
     assert.equal(f.window.__notifications.at(-1).type, 'info');
 });
 
+test('service-out list for a register that is not set up says so instead of a generic failure', async t => {
+    const f = fixture(); t.after(() => f.dom.window.close());
+    f.window.canAccess = action => action === 'fiscal.service_out.request';
+    f.window.fetch = async () => jsonResponse(409, {
+        success: false,
+        error: 'fiscal_route_mapping_missing',
+        message: 'Fiscal register route is not configured',
+        details: { routeOptionId: 'park_production' }
+    });
+
+    await f.page.loadServiceOutRequests({ silent: true });
+
+    assert.equal(f.el('serviceOutNotice').textContent, 'Обрана каса ще не налаштована.');
+    assert.equal(f.el('createServiceOutBtn').disabled, true);
+});
+
 test('Z report stays disabled during route and readiness loading even with stale close context', async t => {
     const f = fixture(); t.after(() => f.dom.window.close());
     f.window.canAccess = action => action === 'fiscal.shift.close';

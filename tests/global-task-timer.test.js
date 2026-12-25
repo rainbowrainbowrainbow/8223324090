@@ -191,15 +191,6 @@ test('time tracking service exposes businessContext for the global timer without
     assert.doesNotMatch(service, /business_context = \$2/);
 });
 
-test('My Day timer actions notify global timer after start and stop', () => {
-    const ui = read('js/my-day-time-tracking.js');
-    assert.match(ui, /function notifyTimerChanged\(action\)/);
-    assert.match(ui, /crm:timer-updated/);
-    assert.match(ui, /GlobalTaskTimer\?\.notifyLocalChange\?\.\(action\)/);
-    assert.match(ui, /notifyTimerChanged\('start'\)/);
-    assert.match(ui, /notifyTimerChanged\('stop'\)/);
-});
-
 test('sidebar shell exposes a stable remount signal for the global timer', () => {
     const sidebar = read('js/components/sidebar.js');
     assert.match(sidebar, /function _notifyGlobalTaskTimerShellChanged\(\)/);

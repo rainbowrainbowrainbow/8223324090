@@ -142,6 +142,14 @@ test('phone-only «Ще» items stay hidden while the toolbar shows the same but
     assert.match(css, /body\.staff-schedule-compact\[data-page-group="hr"\] \.schedule-more-menu [^\n]*\.schedule-more-compact\):not\(\[hidden\]\) \{ display: flex; \}/);
 });
 
+test('the phone «Ще» menu fits a low screen and scrolls inside', () => {
+    const css = fs.readFileSync(path.join(__dirname, '..', 'css', 'staff-schedule-toolbar.css'), 'utf8').replace(/\r\n/g, '\n');
+    const [, rule] = css.match(/\nbody\.staff-schedule-compact \.schedule-more-menu \{\n([^}]*)\}/) || [];
+    assert.ok(rule, 'the compact shell limits the menu');
+    assert.match(rule, /max-height: calc\(100dvh - 67px/);
+    assert.match(rule, /overflow-y: auto;/);
+});
+
 test('report quality and row actions are labelled in Ukrainian', () => {
     const reports = read('reports-page.js');
     for (const name of ['PAYROLL_RECONCILIATION_LABELS', 'PAYROLL_ISSUE_LABELS', 'REPORT_QUALITY_STATUS_LABELS', 'REPORT_QUALITY_ISSUE_LABELS']) {

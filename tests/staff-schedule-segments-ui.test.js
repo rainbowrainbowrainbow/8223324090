@@ -72,7 +72,7 @@ test('client validation blocks invalid and overlapping paid plans before save', 
     assert.match(page, /applySchedulePlanFieldErrors/);
     assert.match(page, /qualifiedStaff\.some\(staff => !staffHasProfession\(staff, role\)\)/);
     assert.match(page, /Основна роль дня має бути основною професією одного з блоків/);
-    assert.match(page, /saveButton\.disabled = pending \|\| readOnly \|\| !validation\.valid/);
+    assert.match(page, /saveButton\.disabled = pending \|\| readOnly \|\| !valid/);
     assert.match(page, /Фізичний час/);
     assert.match(page, /Оплачувані роль-години/);
     assert.match(page, /paidRoleMinutes/);
@@ -423,4 +423,10 @@ test('shift time is short only when both ends are whole hours (Г12)', () => {
     assert.equal(sandbox.scheduleShortTimeRange('11:00', '20:00'), '11–20');
     assert.equal(sandbox.scheduleShortTimeRange('16:00', '20:30'), '16:00–20:30');
     assert.equal(sandbox.scheduleShortTimeRange('15:30', '20:00'), '15:30–20:00');
+});
+
+test('typing a time keeps the form still and only follows Save (staff-time-fields)', () => {
+    assert.match(page, /function updateSchedulePlanSaveButton\(scope, valid, updateVisibility = true\)/);
+    assert.match(page, /event\.target\.hasAttribute\('data-plan-time'\)\) \{[\s\S]{0,400}updateSchedulePlanSaveButton\(scope, valid, valid\);\s*return;/);
+    assert.match(css, /label:has\(\[data-start-date\], \[data-end-date\]\)[\s\S]{0,120}white-space: nowrap/);
 });

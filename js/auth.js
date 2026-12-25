@@ -263,13 +263,13 @@ function installRedirectDiagnosticsRuntime(global = window) {
         }
     }
 
-    function refreshServiceWorkerVersion(timeoutMs = 800) {
+    // Resolves to '' when the worker cannot be asked and to 'unknown' when it gives no usable answer.
+    function readServiceWorkerVersion(worker, timeoutMs = 800) {
         return new Promise(resolve => {
             try {
-                const controller = global.navigator?.serviceWorker?.controller;
                 const Channel = global.MessageChannel || (typeof MessageChannel === 'function' ? MessageChannel : null);
-                if (!controller || typeof controller.postMessage !== 'function' || !Channel) {
-                    resolve(serviceWorkerVersion());
+                if (!worker || typeof worker.postMessage !== 'function' || !Channel) {
+                    resolve('');
                     return;
                 }
                 const channel = new Channel();
@@ -277,7 +277,7 @@ function installRedirectDiagnosticsRuntime(global = window) {
                 const finish = value => {
                     if (settled) return;
                     settled = true;
-                    resolve(rememberServiceWorkerVersion(value));
+                    resolve(sanitizeServiceWorkerVersion(value));
                 };
                 const setTimer = global.setTimeout || (typeof setTimeout === 'function' ? setTimeout : null);
                 const clearTimer = global.clearTimeout || (typeof clearTimeout === 'function' ? clearTimeout : null);
@@ -287,11 +287,16 @@ function installRedirectDiagnosticsRuntime(global = window) {
                     if (event?.data?.type === 'redirect-diagnostics:version') finish(event.data.swVersion);
                     else finish('unknown');
                 };
-                controller.postMessage({ type: 'redirect-diagnostics:get-version' }, [channel.port2]);
+                worker.postMessage({ type: 'redirect-diagnostics:get-version' }, [channel.port2]);
             } catch {
-                resolve(serviceWorkerVersion());
+                resolve('');
             }
         });
+    }
+
+    async function refreshServiceWorkerVersion(timeoutMs = 800) {
+        const version = await readServiceWorkerVersion(global.navigator?.serviceWorker?.controller, timeoutMs);
+        return version ? rememberServiceWorkerVersion(version) : serviceWorkerVersion();
     }
 
     function safeRouteSegment(segment) {
@@ -527,6 +532,8 @@ function installRedirectDiagnosticsRuntime(global = window) {
         copy,
         clear,
         normalizeRoute,
+        buildVersion,
+        readServiceWorkerVersion,
         refreshServiceWorkerVersion,
         storageKey: STORAGE_KEY,
         limits: Object.freeze({
@@ -2127,6 +2134,19 @@ function renderAuthenticatedServiceWorkerUpdatePrompt(reason = 'controllerchange
     return true;
 }
 
+// Right after a release the page is already new (HTML is network-first) while the previous worker
+// still controls it, so a changed worker alone does not mean that this tab runs old code.
+async function promptForServiceWorkerUpdate(worker, reason) {
+    let pageVersion = '';
+    let workerVersion = '';
+    try {
+        pageVersion = window.RedirectDiagnostics.buildVersion();
+        workerVersion = await window.RedirectDiagnostics.readServiceWorkerVersion(worker, 5000);
+    } catch {}
+    if (pageVersion && workerVersion === `event-genix-v${pageVersion}`) return false;
+    return renderAuthenticatedServiceWorkerUpdatePrompt(reason);
+}
+
 function bindAuthenticatedServiceWorkerUpdatePrompt(registration) {
     try {
         if (!registration || registration.__eventGenixUpdatePromptBound) return;
@@ -2137,15 +2157,15 @@ function bindAuthenticatedServiceWorkerUpdatePrompt(registration) {
             if (!worker) return;
             worker.addEventListener?.('statechange', () => {
                 if (hadController && (worker.state === 'installed' || worker.state === 'activated')) {
-                    renderAuthenticatedServiceWorkerUpdatePrompt('updatefound');
+                    void promptForServiceWorkerUpdate(worker, 'updatefound');
                 }
             });
         });
         navigator.serviceWorker?.addEventListener?.('controllerchange', () => {
-            if (hadController) renderAuthenticatedServiceWorkerUpdatePrompt('controllerchange');
+            if (hadController) void promptForServiceWorkerUpdate(navigator.serviceWorker.controller, 'controllerchange');
         });
         if (hadController && registration.waiting) {
-            renderAuthenticatedServiceWorkerUpdatePrompt('waiting');
+            void promptForServiceWorkerUpdate(registration.waiting, 'waiting');
         }
     } catch {}
 }

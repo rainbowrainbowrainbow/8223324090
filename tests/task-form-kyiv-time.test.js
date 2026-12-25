@@ -55,3 +55,20 @@ test('a collaboration task keeps the Kyiv time picked in the lead form', async (
     assert.equal(asStoredUtc(await collaborationDeadline('2026-12-30', '18:00')), '2026-12-30T16:00:00.000Z');
     assert.equal(asStoredUtc(await collaborationDeadline('2027-07-01', '18:00')), '2027-07-01T15:00:00.000Z');
 });
+
+function assistantDraft(now, text) {
+    class FixedDate extends Date {
+        constructor(...args) { super(...(args.length ? args : [now])); }
+    }
+    const source = read('assistant-foundation.js');
+    const context = vm.createContext({ Date: FixedDate, Intl, text });
+    vm.runInContext(['assistantToday', 'parseTaskDeadline'].map(name => pick(source, name, '    ')).join('\n'), context);
+    return vm.runInContext('parseTaskDeadline(text)', context);
+}
+
+test('the assistant counts today and tomorrow from the Kyiv day, also just after midnight', () => {
+    assert.equal(assistantDraft('2026-12-25T10:00:00Z', 'подзвонити завтра о 12:00').deadline, '2026-12-26T12:00:00');
+    assert.equal(assistantDraft('2026-12-25T22:30:00Z', 'подзвонити сьогодні').date, '2026-12-26');
+    assert.equal(assistantDraft('2026-12-25T22:30:00Z', 'подзвонити завтра').date, '2026-12-27');
+    assert.equal(assistantDraft('2027-03-27T22:30:00Z', 'подзвонити завтра').date, '2027-03-29');
+});

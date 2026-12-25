@@ -52,6 +52,19 @@ main.timeline-settings-page .std-actions button:disabled {
 main.timeline-settings-page.page-std .timeline-settings-tabs { flex: 0 0 auto; margin: 0; }
 main.timeline-settings-page.page-std .std-tab { min-height: 44px; border-radius: 0; }
 
+/* The education cabinet tints the bare page, so its muted colour is too faint without the header card. */
+body[data-education-settings="true"] main.timeline-settings-page.page-std .timeline-settings-hero .std-sub { color: var(--edu-text); }
+
+/* Phones: four tabs wrap instead of scrolling past the screen edge. */
+@media (max-width: 640px) {
+    main.timeline-settings-page.page-std .timeline-settings-tabs {
+        flex-wrap: wrap;
+        -webkit-mask-image: none;
+        mask-image: none;
+    }
+    main.timeline-settings-page.page-std .timeline-settings-tabs::after { display: none; }
+}
+
 .timeline-settings-alert {
     border: 1px solid var(--std-line);
     border-radius: 8px;

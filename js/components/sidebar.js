@@ -66,6 +66,8 @@ const Sidebar = (() => {
     ]);
     // A longer list stops being a shortcut. Lists that were longer before keep their pages.
     const FAVORITES_LIMIT = 7;
+    // Outside the kitchen only these start with the queue; a default layout, not access.
+    const QUEUE_STARTING_ROLES = ['manager'];
     const KITCHEN_ROLES = ['head_chef', 'cook', 'head_pastry', 'pastry_chef'];
     const MAYSTERNYA_QUICK_ACCESS_HREFS = ['/maysternya-doli', '/sales-funnel', '/customers', '/omni#accounts', '/tasks', '/chat'];
     const MAYSTERNYA_SIDEBAR_HREFS = new Set([
@@ -782,9 +784,8 @@ const Sidebar = (() => {
 
     // Cakes are a tab of the products page; the kitchen still opens them in one tap.
     function _kitchenFavoriteHrefs(role) {
-        // The creator may read the queue, but it does not take one of their starting places.
-        if (role === 'creator') return [];
-        return KITCHEN_ROLES.includes(role) ? ['/kitchen-queue', '/programs#kitchen-cakes'] : ['/kitchen-queue'];
+        if (KITCHEN_ROLES.includes(role)) return ['/kitchen-queue', '/programs#kitchen-cakes'];
+        return QUEUE_STARTING_ROLES.includes(role) ? ['/kitchen-queue'] : [];
     }
 
     // Daily pages, then the pages of the role; the rest only fills the free places.

@@ -10,6 +10,7 @@ const {
     applyPaymentAcceptanceGate,
     buildFiscalConfigurationSnapshot,
     canProbeProviderReadiness,
+    describeCheckboxConnection,
     finalizeFreshReadiness,
     freshShiftContextMatches,
     loadCheckboxSalesReport,
@@ -23,6 +24,7 @@ const {
     sanitizePersistedReadinessDetails,
     __readinessProbeTest
 } = require('../services/payments/paymentReadinessService');
+const { parseCloseCashCount, projectCashCount, resolveCloseCashCount } = require('../services/payments/shiftCash');
 const { assertCheckboxIntegrationReady } = require('../services/payments/paymentService');
 const {
     isCashierProEnabled,
@@ -218,6 +220,101 @@ test('Phase-1 close blocker audit survives EventBus publish failure', async () =
         'ROLLBACK TO SAVEPOINT payment_readiness_event_publish',
         'RELEASE SAVEPOINT payment_readiness_event_publish'
     ]);
+});
+
+const CONNECTION_MAPPING = Object.freeze({
+    provider_organization_id: 'org-1',
+    provider_register_id: 'register-1',
+    provider_license_ref: 'connection_register',
+    register_expected_is_test: true,
+    feature_enabled: true,
+    acceptance_enabled: true
+});
+const CONNECTION_BINDING = Object.freeze({ provider_cashier_id: 'cashier-1', provider_cashier_login_ref: 'connection_cashier' });
+const CONNECTION_SECRET = 'never-print-this-value';
+const CONNECTION_ENV = Object.freeze({
+    CHECKBOX_INTEGRATION_ENABLED: 'true',
+    CHECKBOX_ACCEPT_PAYMENTS_ENABLED: 'true',
+    CHECKBOX_EXPECT_IS_TEST: 'true',
+    CHECKBOX_CONNECTION_REGISTER_BASE_URL: 'https://api.checkbox.in.ua',
+    CHECKBOX_CONNECTION_REGISTER_LICENSE_KEY: CONNECTION_SECRET,
+    CHECKBOX_CONNECTION_CASHIER_LOGIN: CONNECTION_SECRET,
+    CHECKBOX_CONNECTION_CASHIER_PASSWORD: CONNECTION_SECRET
+});
+
+function connectionOf(overrides = {}) {
+    return describeCheckboxConnection({
+        env: CONNECTION_ENV,
+        mapping: CONNECTION_MAPPING,
+        matches: 1,
+        binding: CONNECTION_BINDING,
+        tax: { ready: true },
+        readiness: { providerReady: true, integrationReady: true, readinessCode: 'ready' },
+        ...overrides
+    });
+}
+
+test('Checkbox connection stays honest without keys and tells everything that is missing', () => {
+    const connection = connectionOf({ env: {}, readiness: {} });
+    assert.equal(connection.status, 'not_connected');
+    assert.equal(connection.acceptsPayments, false);
+    assert.deepEqual(connection.missing.map(item => item.code), [
+        'env_base_url_missing', 'env_license_missing', 'env_cashier_sign_in_missing',
+        'integration_disabled', 'acceptance_disabled'
+    ]);
+    assert.deepEqual(describeCheckboxConnection({ env: {} }).missing, [{ code: 'register_mapping' }]);
+    assert.deepEqual(
+        describeCheckboxConnection({ env: {}, mapping: {}, matches: 1, binding: {} }).missing.slice(0, 3).map(item => item.code),
+        ['organization_link', 'register_link', 'cashier_link']
+    );
+});
+
+test('Checkbox connection never returns a key value', () => {
+    const { CHECKBOX_CONNECTION_CASHIER_PASSWORD: _password, ...partial } = CONNECTION_ENV;
+    for (const env of [
+        CONNECTION_ENV,
+        partial,
+        { ...CONNECTION_ENV, CHECKBOX_CONNECTION_REGISTER_BASE_URL: `http://${CONNECTION_SECRET}.example` },
+        { ...CONNECTION_ENV, CHECKBOX_CONNECTION_CASHIER_AUTH_MODE: CONNECTION_SECRET }
+    ]) assert.doesNotMatch(JSON.stringify(connectionOf({ env })), new RegExp(CONNECTION_SECRET));
+});
+
+test('Checkbox connection is reported only after a fresh provider confirmation', () => {
+    assert.deepEqual(connectionOf(), { status: 'connected', acceptsPayments: true, missing: [] });
+    const code = readiness => {
+        const connection = connectionOf({ readiness });
+        assert.equal(connection.acceptsPayments, false);
+        return [connection.status, connection.missing[0].code];
+    };
+    assert.deepEqual(code({ providerReady: false, readinessCode: 'readiness_missing' }), ['needs_check', 'checkbox_not_checked']);
+    assert.deepEqual(code({ providerReady: false, readinessCode: 'readiness_stale' }), ['needs_check', 'checkbox_not_checked']);
+    assert.deepEqual(code({ providerReady: false, readinessCode: 'cashier_permissions_missing' }), ['not_connected', 'checkbox_check_failed']);
+    assert.deepEqual(code({ providerReady: false, readinessCode: 'paid_sale_closed_shift_reconciliation_required' }), ['needs_check', 'paid_sale_needs_review']);
+});
+
+test('Checkbox connection keeps payments off when only the acceptance gate is off', () => {
+    const connection = connectionOf({
+        env: { ...CONNECTION_ENV, CHECKBOX_ACCEPT_PAYMENTS_ENABLED: 'false' },
+        readiness: { providerReady: true, integrationReady: false, readinessCode: 'payment_acceptance_disabled' }
+    });
+    assert.equal(connection.status, 'connected');
+    assert.equal(connection.acceptsPayments, false);
+    assert.deepEqual(connection.missing.map(item => item.code), ['acceptance_disabled']);
+});
+
+test('Checkbox connection asks for a cashier before judging the cashier keys', () => {
+    const connection = connectionOf({ binding: null, readiness: {} });
+    assert.equal(connection.status, 'needs_check');
+    assert.deepEqual(connection.missing, [{ code: 'cashier_not_selected' }]);
+});
+
+test('Checkbox connection sends codes without variable names or key set names to every viewer', () => {
+    const readiness = { connection: connectionOf({ env: {}, readiness: {} }) };
+    for (const user of [{ id: 3, role: 'cashier', extra_roles: [] }, { id: 1, role: 'creator', extra_roles: [] }]) {
+        const { connection } = cashierProjection.projectPilotRegisterStateForViewer(user, {}, readiness, null);
+        assert.equal(connection.status, 'not_connected');
+        assert.doesNotMatch(JSON.stringify(connection), /CHECKBOX_|connection_register|connection_cashier/);
+    }
 });
 
 test('ordinary cashier payment read routes redact configuration diagnostics even for a creator with only a thin binding', () => {
@@ -1322,7 +1419,7 @@ test('worker treats failed payment jobs as incidents and allows only thin MVP sh
     assert.doesNotMatch(shiftJobBlock, /attempts\s*\|\|\s*0/, 'Shift recovery must not infer provider mutation from attempts count');
     assert.match(provider, /checkbox_shift_explicit_sync_required/);
     assert.match(provider, /expectedShiftId: expected\.expectedShiftId \|\| expected\.providerOperationId/);
-    assert.match(provider, /notFound: true/);
+    assert.doesNotMatch(provider, /notFound: true/, 'A shift Checkbox does not return must never be reported as a closed one');
     assert.match(provider, /beforeExternalMutation\?\.\(\{ operation: 'shift_close' \}\)/);
     assert.doesNotMatch(provider, /id: expected\.expectedShiftId \|\| null, status: CLOSED_SHIFT_STATUS/);
     assert.match(client, /async closeShift\(\)[\s\S]*body: \{\}/);
@@ -1579,6 +1676,7 @@ test('cashier thin UI exposes Phase-1 shift close without loading Cashier PRO co
     assert.match(js, /phase1CloseSafetyRefreshInFlight/);
     assert.match(js, /await loadUnresolvedOrders\(\{ silent: true \}\);[\s\S]*await loadPilotRegisterState\(\{ silent: true \}\);/);
     assert.match(js, /phase1_close_requires_payment_drain:[\s\S]*адміністратор не вимкне приймання нових оплат/);
+    assert.match(js, /'phase1_close_requires_payment_drain'\s*&& state\.registerState\?\.shift\?\.fromPreviousDay === true\) \{\s*return 'Вчорашню зміну можна буде закрити після 00:30/);
     assert.doesNotMatch(js, /window\.confirm\(/);
     assert.match(js, /getOperationIdempotencyKey\('phase1-close', shiftId\)/);
     assert.match(js, /\/api\/payments\/shifts\/\$\{encodeURIComponent\(shiftId\)\}\/phase1-close/);
@@ -1640,7 +1738,9 @@ test('Checkbox sales report is filterable, paginated, and totals are not limited
     assert.equal((service.match(/\$9::boolean = TRUE AND COALESCE\(po\.created_by_user_id, po\.cashier_user_id\) = \$6::bigint/g) || []).length, 2);
     assert.equal((service.match(/\$9::boolean = FALSE AND po\.cashier_user_id = \$6::bigint/g) || []).length, 2);
     assert.match(service, /COALESCE\(po\.business_context, \$8::text\) = \$7::text/);
-    assert.equal((service.match(/COALESCE\(po\.business_context, \$8::text\) = \$7::text/g) || []).length, 2);
+    assert.equal((service.match(/COALESCE\(po\.business_context, \$8::text\) = \$7::text/g) || []).length, 3, 'rows, totals and refunds share the business filter');
+    assert.match(service, /refund\.money_refund_status IN \('pending', 'refunded', 'unknown'\)/);
+    assert.match(service, /netTotalMinor: net\(totalsRow\.payment_total_minor, refundsRow\.refund_total_minor\)/);
     assert.match(service, /WHEN outbox_status = 'failed'[\s\S]*WHEN max_attempts > 0 AND attempts >= max_attempts THEN 'failed_terminal'/);
     assert.match(service, /WHEN outbox_status = 'queued' AND fiscal_status = 'failed' THEN 'failed_retryable'/);
     assert.doesNotMatch(service, /outbox_status IN \('failed', 'claimed', 'running'\)/, 'In-flight jobs must remain pending rather than appear retryable-failed');
@@ -1959,4 +2059,46 @@ test('confirmed payment idempotent replay re-authorizes but does not require new
         confirmFunction.indexOf('if (existingAttempt)') < confirmFunction.indexOf('await assertFreshPaymentReadiness({'),
         'idempotent replay must be evaluated before global integration-disabled checks'
     );
+});
+
+test('a close without a count stays valid, any other field is refused', () => {
+    assert.equal(parseCloseCashCount(undefined), null);
+    assert.equal(parseCloseCashCount({}), null);
+    for (const body of [[1], 'text', { force: true }, { reason: 'x' }, { cashActualMinor: '1', shiftId: 2 }]) {
+        assert.throws(() => parseCloseCashCount(body), { code: 'phase1_close_body_unsupported', status: 422 });
+    }
+    for (const cashActualMinor of ['-1', '1.5', 'abc', '100000001']) {
+        assert.throws(() => parseCloseCashCount({ cashActualMinor }), { code: 'cash_count_invalid', status: 422 });
+    }
+    assert.throws(() => parseCloseCashCount({ cashActualMinor: '0', openingCashMinor: '-5' }), { code: 'opening_cash_invalid' });
+});
+
+test('the drawer count is compared with the shift and a difference needs a reason', () => {
+    const shift = { provider_snapshot: { opening_cash: { amount_minor: '50000' } } };
+    // The checklist already contains the recorded 500,00 of change money.
+    const checklist = { cashExpectedMinor: '170000' };
+    const now = new Date('2026-12-24T18:00:00Z');
+    const resolve = body => resolveCloseCashCount({ count: parseCloseCashCount(body), shift, checklist, user: { id: 7 }, now });
+
+    const exact = resolve({ cashActualMinor: '170000', reason: 'not needed' });
+    assert.deepEqual(exact, {
+        opening_minor: '50000', expected_minor: '170000', actual_minor: '170000', difference_minor: '0',
+        reason: null, counted_by_user_id: 7, counted_at: '2026-12-24T18:00:00.000Z'
+    });
+
+    assert.throws(() => resolve({ cashActualMinor: '165000' }), error => {
+        const response = readinessErrorResponse(error);
+        assert.equal(response.status, 422);
+        assert.equal(response.body.code, 'cash_count_reason_required');
+        assert.deepEqual(response.body.details, { expectedMinor: '170000', actualMinor: '165000', differenceMinor: '-5000' });
+        return true;
+    });
+    const short = resolve({ cashActualMinor: '165000', reason: '  дали зайву решту ' });
+    assert.equal(short.difference_minor, '-5000');
+    assert.equal(short.reason, 'дали зайву решту');
+
+    // Opening cash corrected in the close form replaces the recorded amount instead of adding to it.
+    assert.equal(resolve({ cashActualMinor: '150000', openingCashMinor: '30000' }).difference_minor, '0');
+    assert.equal(projectCashCount({ provider_snapshot: { cash_count: short } }).differenceMinor, '-5000');
+    assert.equal(projectCashCount({ provider_snapshot: null }), null);
 });

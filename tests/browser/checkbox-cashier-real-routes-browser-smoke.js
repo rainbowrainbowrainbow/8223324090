@@ -489,6 +489,12 @@ async function loginViaApi(page, cashier) {
     }, payload.token);
 }
 
+// The page shows one tab at a time, so the receipt queue and the sale are opened as a cashier does.
+async function openCashierTab(page, tab) {
+    await page.click(`[data-cashier-tab="${tab}"]`);
+    await page.waitForSelector(`[data-cashier-tab="${tab}"][aria-pressed="true"]`);
+}
+
 async function run() {
     requireIsolatedInputs();
     const cashier = await seedCashier();
@@ -589,6 +595,7 @@ async function run() {
             `);
             throw new Error(`Cash confirmation did not enter pending state. Browser=${JSON.stringify(browserState)} DB=${JSON.stringify(dbState.rows)}`, { cause: error });
         }
+        await openCashierTab(page, 'shift');
         await page.waitForSelector('#unresolvedOrdersBody [data-order-id]');
         const pendingOrderId = await page.evaluate(() => window.CashierPaymentsPage.state.orderDetails.order.id);
         const unresolvedApi = await page.evaluate(async () => {
@@ -638,9 +645,12 @@ async function run() {
         assert.equal(reportApi.ok, true, JSON.stringify(reportApi));
         assert.ok(Number(reportApi.body.totalCount || 0) >= 1, 'sales report route must return PostgreSQL totals');
         assert.equal(await page.isDisabled('#confirmCashBtn'), true);
+        await openCashierTab(page, 'sale');
         await page.click('#startNextOrderBtn');
         await page.waitForSelector('#createPaymentOrderBtn:not([disabled])');
         assert.match(await page.textContent('#unresolvedOrdersBody'), new RegExp(`RCP-${pendingOrderId}`), 'unresolved receipt remains visible after next customer');
+        await openCashierTab(page, 'shift');
+        assert.equal(await page.isVisible(`#unresolvedOrdersBody [data-order-id="${pendingOrderId}"]`), true, 'the shift tab still shows the unresolved receipt');
         await page.goto(`${BASE_URL}/cashier-payments?businessContext=${CRM_PROFILE_KEY}&routeOptionId=${ROUTE_OPTION_ID}&saleMode=admission&orderId=${pendingOrderId}`, { waitUntil: 'domcontentloaded' });
         await page.waitForSelector('#pendingReceiptNotice:not(.hidden)');
 
@@ -701,6 +711,7 @@ async function run() {
 
         await page.waitForSelector('#cancelDraftOrderBtn:not(.hidden)');
         await page.click('#cancelDraftOrderBtn');
+        await page.click('.confirm-overlay[data-confirm-kind="confirm"] .confirm-ok');
         await page.waitForSelector('#startNextOrderBtn:not(.hidden)');
         const cancelled = await pool.query('SELECT status, payment_status, fiscal_status FROM payment_orders ORDER BY id DESC LIMIT 1');
         assert.deepEqual(cancelled.rows[0], { status: 'cancelled', payment_status: 'unpaid', fiscal_status: 'not_required' });

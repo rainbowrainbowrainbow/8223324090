@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const { TestDrainError, loadActiveTestDrain } = require('./testDrainGate');
+const { ShiftCashError, parseCloseCashCount, resolveCloseCashCount } = require('./shiftCash');
 const { pool } = require('../../db');
 const {
     assertFiscalCashierBindingCapability,
@@ -11,6 +12,7 @@ const {
     FiscalAccessError
 } = require('./fiscalAccess');
 const {
+    describeCheckboxRuntimeEnvGaps,
     isCheckboxIntegrationEnabled,
     isCheckboxPaymentAcceptanceEnabled,
     loadCheckboxRuntimeConfig
@@ -28,6 +30,8 @@ const {
 } = require('../checkbox/provider');
 const { requestPaymentOutboxWakeup } = require('./paymentOutboxWakeup');
 const { countFiscalShiftCloseBlockers } = require('./shiftCloseBlockers');
+const { requeueStoppedShiftClose } = require('./shiftCloseRetry');
+const { hasShiftStoppedTakingSales, isShiftFromPreviousDay } = require('./shiftDay');
 const {
     CLOSED_SHIFT_PRE_SUBMIT_ERROR_CODE,
     guardPaidPreSubmitSalesForClosedShift
@@ -986,6 +990,59 @@ function baseReadiness({
     };
 }
 
+const CONNECTION_RECHECK_CODES = new Set([
+    'checkbox_shift_status_unknown',
+    'readiness_context_changed',
+    'readiness_missing',
+    'readiness_stale',
+    'shift_opening',
+    'shift_closing',
+    'local_shift_requires_reconciliation'
+]);
+
+// Read-only answer to "is this register connected and what is still missing?".
+// Works with every gate off, and carries codes only: no variable names, no values.
+function describeCheckboxConnection({ env = process.env, mapping = null, matches = 0, binding = null, tax = null, readiness = {} } = {}) {
+    if (!mapping || matches !== 1) {
+        return { status: 'not_connected', acceptsPayments: false, missing: [{ code: 'register_mapping' }] };
+    }
+    const missing = [];
+    const refs = fiscalCredentialRefs(mapping, binding || {});
+    const context = missingLocalFiscalContext(mapping, binding || {})
+        .filter(code => binding || !['provider_cashier_id', 'cashier_credential_ref'].includes(code));
+    missing.push(...context.map(code => ({ code: code.replace(/^provider_(\w+)_id$/, '$1_link') })));
+    // Without a chosen cashier the login variables are unknown, so only complete refs are checked.
+    if (binding && !refs.missing.length) {
+        missing.push(...describeCheckboxRuntimeEnvGaps({
+            env,
+            credentialRef: refs.cashierCredentialRef,
+            licenseRef: refs.registerCredentialRef,
+            expectedIsTest: mapping.register_expected_is_test
+        }).map(code => ({ code })));
+    }
+    if (tax?.ready !== true) missing.push({ code: 'tax_mapping' });
+    if (mapping.feature_enabled !== true) missing.push({ code: 'register_disabled' });
+    if (!isCheckboxIntegrationEnabled(env)) missing.push({ code: 'integration_disabled' });
+
+    let status = missing.length ? 'not_connected' : 'connected';
+    if (!binding) {
+        missing.push({ code: 'cashier_not_selected' });
+        if (status === 'connected') status = 'needs_check';
+    } else if (status === 'connected' && readiness.readinessCode === 'paid_sale_closed_shift_reconciliation_required') {
+        status = 'needs_check';
+        missing.push({ code: 'paid_sale_needs_review' });
+    } else if (status === 'connected' && readiness.providerReady !== true) {
+        const recheck = readiness.providerUnavailable === true || CONNECTION_RECHECK_CODES.has(readiness.readinessCode);
+        status = recheck ? 'needs_check' : 'not_connected';
+        missing.push({ code: recheck ? 'checkbox_not_checked' : 'checkbox_check_failed' });
+    }
+    const acceptsPayments = status === 'connected' && readiness.integrationReady === true;
+    if (!isCheckboxPaymentAcceptanceEnabled(env)) {
+        missing.push({ code: 'acceptance_disabled' });
+    } else if (mapping.acceptance_enabled !== true) missing.push({ code: 'register_acceptance_disabled' });
+    return { status, acceptsPayments, missing };
+}
+
 function assertRuntimeConfigMatchesMapping(mapping = {}, runtimeConfig = {}) {
     const mappingExpected = normalizeBoolean(mapping.register_expected_is_test);
     if (mappingExpected != null && mappingExpected !== runtimeConfig.expectedIsTest) {
@@ -1921,20 +1978,31 @@ async function loadReadinessState({
             runtimeConfig,
             runtimeConfigError
         });
+        const withConnection = readiness => ({
+            ...readiness,
+            connection: describeCheckboxConnection({
+                env,
+                mapping: scope.mapping,
+                matches: scope.matches,
+                binding: scope.binding,
+                tax: scope.tax,
+                readiness
+            })
+        });
         if (!scope.mapping || !runtimeConfig || !canProbeProviderReadiness(local)) {
-            return {
+            return withConnection({
                 ...local,
                 requiredTender: normalizedTender,
                 fiscalProfileId: scope.mapping ? Number(scope.mapping.fiscal_profile_id) : null,
                 fiscalLocationId: scope.mapping ? Number(scope.mapping.fiscal_location_id) : null,
                 fiscalRegisterId: scope.mapping ? Number(scope.mapping.fiscal_register_id) : null,
                 readinessSnapshot: null
-            };
+            });
         }
         const latest = await loadLatestReadinessSnapshot(client, scope);
         const serialized = serializeReadinessSnapshot(latest);
         if (!serialized) {
-            return {
+            return withConnection({
                 ...local,
                 readinessCode: 'readiness_missing',
                 requiredTender: normalizedTender,
@@ -1942,7 +2010,7 @@ async function loadReadinessState({
                 fiscalLocationId: Number(scope.mapping.fiscal_location_id),
                 fiscalRegisterId: Number(scope.mapping.fiscal_register_id),
                 readinessSnapshot: null
-            };
+            });
         }
         const staleReadiness = serialized.staleReadiness === true;
         const cachedShift = reconcileCachedShiftReadiness(latest, scope.shift);
@@ -1986,12 +2054,12 @@ async function loadReadinessState({
             fiscalRegisterId: Number(scope.mapping.fiscal_register_id),
             readinessSnapshot: serialized
         };
-        return applyPaymentAcceptanceGate(merged, {
+        return withConnection(applyPaymentAcceptanceGate(merged, {
             providerReady: !testModeMismatch
                 && cachedShift.matches
                 && !permissionBlocked
                 && deriveIntegrationReady(merged)
-        });
+        }));
     });
 }
 
@@ -2505,6 +2573,13 @@ async function assertPaymentReadiness({
         }
         const providerReady = state.integrationReady === true;
         if (!providerReady) throwPaymentReadinessError(state);
+        if (action === 'payments.create' && isShiftFromPreviousDay(scope.shift)) {
+            throw new PaymentReadinessError(
+                'shift_from_previous_day',
+                'The open fiscal shift belongs to a previous day; close it before a new sale',
+                { status: 409, details: { fiscalShiftId: Number(scope.shift.id) } }
+            );
+        }
         if (!requirePaymentAcceptance) {
             return {
                 ...state,
@@ -2659,9 +2734,15 @@ async function listUnresolvedPaymentOrders({
                  candidate.attempts,
                  candidate.max_attempts,
                  candidate.last_error_code,
-                 candidate.next_run_at
+                 candidate.next_run_at,
+                 stuck.details->>'error_code' AS stuck_reason
                 FROM queue_meta meta
                 LEFT JOIN page_candidates candidate ON TRUE
+                LEFT JOIN fiscal_operational_incidents stuck
+                  ON stuck.payment_order_id = candidate.id
+                 AND stuck.fiscal_profile_id = $1
+                 AND stuck.incident_type = 'fiscal.receipt_stuck'
+                 AND stuck.status <> 'resolved'
                ORDER BY candidate.id DESC NULLS LAST`,
             [
                 scope.mapping.fiscal_profile_id,
@@ -2733,10 +2814,51 @@ async function listUnresolvedPaymentOrders({
                 maxAttempts: row.max_attempts == null ? null : Number(row.max_attempts),
                 lastErrorCode: row.last_error_code || null,
                 nextRunAt: row.next_run_at || null,
-                incidentReason: row.last_error_code || null
+                incidentReason: row.stuck_reason || row.last_error_code || null
             }))
         };
     });
+}
+
+// Names for the history filters, so the cashier picks a shift or a person instead of typing an id.
+async function loadSalesReportFilterOptions(client, mapping) {
+    const params = [mapping.fiscal_profile_id, mapping.fiscal_register_id];
+    const shifts = await client.query(
+        `SELECT id, status, COALESCE(provider_opened_at, opened_at, created_at) AS opened_at
+           FROM fiscal_shifts
+          WHERE fiscal_profile_id = $1
+            AND fiscal_register_id = $2
+          ORDER BY id DESC
+          LIMIT 30`,
+        params
+    );
+    const cashiers = await client.query(
+        `SELECT users.id AS user_id,
+                COALESCE(MAX(binding.cashier_name), users.name, users.username) AS name
+           FROM (
+                 SELECT DISTINCT cashier_user_id
+                   FROM payment_orders
+                  WHERE fiscal_profile_id = $1
+                    AND fiscal_register_id = $2
+                    AND cashier_user_id IS NOT NULL
+                ) seller
+           JOIN users ON users.id = seller.cashier_user_id
+           LEFT JOIN fiscal_cashier_bindings binding
+             ON binding.user_id = users.id
+            AND binding.fiscal_profile_id = $1
+            AND binding.fiscal_register_id = $2
+          GROUP BY users.id, users.name, users.username
+          ORDER BY name, user_id`,
+        params
+    );
+    return {
+        shifts: shifts.rows.map(row => ({
+            id: Number(row.id),
+            status: row.status || null,
+            openedAt: row.opened_at || null
+        })),
+        cashiers: cashiers.rows.map(row => ({ userId: Number(row.user_id), name: String(row.name || '') }))
+    };
 }
 
 async function loadCheckboxSalesReport({
@@ -3013,6 +3135,31 @@ async function loadCheckboxSalesReport({
             params
         );
         const totalsRow = totalsResult.rows[0] || {};
+        // Refunds count in the period and shift where the money went back, the same
+        // way the shift checklist counts them, so both screens show one number.
+        const refundsResult = await client.query(
+            `SELECT
+                 COALESCE(SUM(refund.amount_minor), 0)::text AS refund_total_minor,
+                 COALESCE(SUM(refund.amount_minor) FILTER (WHERE refund.refund_method = 'cash'), 0)::text AS cash_refund_minor,
+                 COALESCE(SUM(refund.amount_minor) FILTER (WHERE refund.refund_method = 'card_terminal'), 0)::text AS card_terminal_refund_minor
+               FROM payment_refunds refund
+               JOIN payment_orders po
+                 ON po.id = refund.payment_order_id
+                AND po.fiscal_profile_id = refund.fiscal_profile_id
+              WHERE refund.fiscal_profile_id = $1
+                AND refund.fiscal_register_id = $2
+                AND refund.money_refund_status IN ('pending', 'refunded', 'unknown')
+                AND ($3::date IS NULL OR (COALESCE(refund.approved_at, refund.requested_at) AT TIME ZONE 'Europe/Kyiv')::date >= $3::date)
+                AND ($4::date IS NULL OR (COALESCE(refund.approved_at, refund.requested_at) AT TIME ZONE 'Europe/Kyiv')::date <= $4::date)
+                AND ($5::bigint IS NULL OR refund.fiscal_shift_id = $5::bigint)
+                AND ($6::bigint IS NULL OR refund.requested_by_user_id = $6::bigint)
+                AND ($7::text IS NULL OR COALESCE(po.business_context, $8::text) = $7::text)`,
+            params.slice(0, 8)
+        );
+        const refundsRow = refundsResult.rows[0] || {};
+        const filterOptions = await loadSalesReportFilterOptions(client, scope.mapping);
+        const minor = value => BigInt(value || 0);
+        const net = (sold, refunded) => (minor(sold) - minor(refunded)).toString();
         return {
             fiscalProfileId: Number(scope.mapping.fiscal_profile_id),
             fiscalLocationId: Number(scope.mapping.fiscal_location_id),
@@ -3032,9 +3179,16 @@ async function loadCheckboxSalesReport({
                 paymentTotalMinor: String(totalsRow.payment_total_minor || '0'),
                 cashTotalMinor: String(totalsRow.cash_total_minor || '0'),
                 cardTerminalTotalMinor: String(totalsRow.card_terminal_total_minor || '0'),
+                refundTotalMinor: String(refundsRow.refund_total_minor || '0'),
+                cashRefundMinor: String(refundsRow.cash_refund_minor || '0'),
+                cardTerminalRefundMinor: String(refundsRow.card_terminal_refund_minor || '0'),
+                netTotalMinor: net(totalsRow.payment_total_minor, refundsRow.refund_total_minor),
+                netCashMinor: net(totalsRow.cash_total_minor, refundsRow.cash_refund_minor),
+                netCardTerminalMinor: net(totalsRow.card_terminal_total_minor, refundsRow.card_terminal_refund_minor),
                 statusCounts: totalsRow.status_counts || {}
             },
-            orders: rows
+            orders: rows,
+            filterOptions
         };
     });
 }
@@ -3393,6 +3547,7 @@ function phase1CloseBlockedError(blockerCount) {
 
 async function assertPhase1ClosePaymentDrain(env = process.env, client, shift, user, routeOptionId) {
     if (isCheckboxPaymentAcceptanceEnabled(env)) {
+        if (hasShiftStoppedTakingSales(shift)) return;
         const drain = await loadActiveTestDrain(client, shift.fiscal_profile_id, shift.fiscal_register_id);
         if (drain && String(drain.fiscal_shift_id) === String(shift.id)) {
             const scope = await require('./sharedTestDayService').authorizeScope(client, { user, shiftId: shift.id, routeOptionId });
@@ -3613,6 +3768,15 @@ async function loadPhase1CloseReplay(client, {
     };
 }
 
+/** The drawer count for this close, or null when the request carries none (older page, retry). */
+async function evaluatePhase1CashCount(client, { count, shift, user }) {
+    if (!count) return null;
+    // Loaded lazily: the operations service itself depends on this module.
+    const { buildCloseChecklist } = require('./cashierOperationsService');
+    const checklist = await buildCloseChecklist(client, shift);
+    return resolveCloseCashCount({ count, shift, checklist, user });
+}
+
 async function requestPhase1ShiftClose({
     dbPool = pool,
     user,
@@ -3625,14 +3789,7 @@ async function requestPhase1ShiftClose({
 } = {}) {
     const key = String(idempotencyKey || '').trim();
     if (!key) throw new PaymentReadinessError('idempotency_key_required', 'Idempotency-Key is required', { status: 400 });
-    const hasMutableBody = Array.isArray(body)
-        ? body.length > 0
-        : body && typeof body === 'object'
-            ? Object.keys(body).length > 0
-            : body != null && String(body).trim() !== '';
-    if (hasMutableBody) {
-        throw new PaymentReadinessError('phase1_close_body_unsupported', 'Phase-1 close does not accept mutable request fields', { status: 422 });
-    }
+    const count = parseCloseCashCount(body);
     const numericShiftId = Number(shiftId);
     if (!Number.isSafeInteger(numericShiftId) || numericShiftId <= 0) {
         throw new PaymentReadinessError('shift_id_invalid', 'Fiscal shift id is invalid', { status: 422 });
@@ -3644,6 +3801,9 @@ async function requestPhase1ShiftClose({
             shiftId: numericShiftId
         });
         await assertPhase1ClosePaymentDrain(env, client, shift, user, routeOptionId);
+        // A stopped close is itself a close blocker, so its retry goes before the blocker check.
+        const retry = await requeueStoppedShiftClose(client, { shift, user });
+        if (retry) return { shift, replay: retry };
         const replay = await loadPhase1CloseReplay(client, { operationIdempotencyKey, shift });
         if (replay) return { shift, replay };
         if (shift.status !== 'open' || shift.lifecycle_stage !== 'OPENED' || !shift.provider_shift_id) {
@@ -3660,8 +3820,12 @@ async function requestPhase1ShiftClose({
             });
             return { shift, replay: null, blocked: { blockerCount: blockers } };
         }
+        await evaluatePhase1CashCount(client, { count, shift, user });
         return { shift, replay: null };
     });
+    if (preflight.replay?.retried) {
+        requestPaymentOutboxWakeup({ batchSize: 1, reason: 'shift_close_retry_requested' });
+    }
     if (preflight.replay) return preflight.replay;
     if (preflight.blocked) throw phase1CloseBlockedError(preflight.blocked.blockerCount);
     const preauthorizedShift = preflight.shift;
@@ -3703,6 +3867,7 @@ async function requestPhase1ShiftClose({
             });
             return { blocked: { blockerCount: blockers } };
         }
+        const cashCount = await evaluatePhase1CashCount(client, { count, shift, user });
         await assertPaymentReadiness({
             client,
             user,
@@ -3760,7 +3925,8 @@ async function requestPhase1ShiftClose({
                     provider_shift_id: shift.provider_shift_id,
                     fiscal_configuration_hash: fiscalConfig.hash,
                     provider_context: fiscalConfig.snapshot,
-                    external_stage: 'auth'
+                    external_stage: 'auth',
+                    ...(cashCount ? { cash_count: cashCount } : {})
                 }),
                 user?.id || null,
                 fiscalConfig.snapshot.provider_organization_id,
@@ -3793,7 +3959,18 @@ async function requestPhase1ShiftClose({
                 shift.id,
                 closeOperation.id,
                 user?.id || null,
-                JSON.stringify({ phase: 'thin_mvp_shift_close', provider_shift_id: shift.provider_shift_id })
+                JSON.stringify({
+                    phase: 'thin_mvp_shift_close',
+                    provider_shift_id: shift.provider_shift_id,
+                    ...(cashCount ? { cash_count: cashCount } : {}),
+                    ...(cashCount && count.opening != null ? {
+                        opening_cash: {
+                            amount_minor: cashCount.opening_minor,
+                            recorded_by_user_id: cashCount.counted_by_user_id,
+                            recorded_at: cashCount.counted_at
+                        }
+                    } : {})
+                })
             ]
         );
         const job = await client.query(
@@ -3828,7 +4005,8 @@ async function requestPhase1ShiftClose({
                     fiscal_shift_id: Number(shift.id),
                     fiscal_operation_id: Number(closeOperation.id),
                     outbox_job_id: Number(job.rows[0].id),
-                    status: 'closing'
+                    status: 'closing',
+                    ...(cashCount ? { cash_count: cashCount } : {})
                 }),
                 JSON.stringify({
                     fiscal_register_id: Number(shift.fiscal_register_id),
@@ -4032,6 +4210,7 @@ async function runCheckboxReadinessProbeScheduler(options = {}) {
 function readinessErrorResponse(error) {
     if (error instanceof PaymentReadinessError
         || error instanceof TestDrainError
+        || error instanceof ShiftCashError
         || error instanceof FiscalAccessError
         || error instanceof CheckboxClientError
         || error?.name === 'FiscalSaleRouteError') {
@@ -4066,6 +4245,7 @@ module.exports = {
     assertFreshPaymentReadiness,
     assertPaymentReadiness,
     buildFiscalConfigurationSnapshot,
+    describeCheckboxConnection,
     loadOperationalHealth,
     loadCheckboxSalesReport,
     loadReadinessState,

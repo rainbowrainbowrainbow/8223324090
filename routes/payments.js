@@ -34,6 +34,7 @@ const {
     getZReportText,
     listServiceOutRequests,
     loadPilotRegisterState,
+    recordOpeningCash,
     recoverServiceOutRequest,
     applyPhase1CloseReadiness,
     verifyOwnFiscalActionPin
@@ -257,7 +258,8 @@ function projectPilotRegisterStateForViewer(user, localState = {}, readiness = {
         requiredTender: readiness.requiredTender || null,
         readiness: projectReadinessForViewer(user, readiness),
         readinessCode: readiness.readinessCode || 'unknown',
-        integrationReady: readiness.integrationReady === true
+        integrationReady: readiness.integrationReady === true,
+        connection: readiness.connection || null
     };
 }
 
@@ -364,7 +366,10 @@ function projectReadinessErrorForViewer(_user, response = {}) {
                 : (Array.isArray(details.denied_payment_permissions) ? details.denied_payment_permissions : undefined),
             contextMismatchReasons: Array.isArray(details.contextMismatchReasons)
                 ? details.contextMismatchReasons
-                : (Array.isArray(details.context_mismatch_reasons) ? details.context_mismatch_reasons : undefined)
+                : (Array.isArray(details.context_mismatch_reasons) ? details.context_mismatch_reasons : undefined),
+            expectedMinor: details.expectedMinor,
+            actualMinor: details.actualMinor,
+            differenceMinor: details.differenceMinor
         }
         : null;
     if (safeDetails) {
@@ -1390,6 +1395,20 @@ router.post('/shifts/:shiftId/auto-close', requireCashierProEnabled, requireActi
             shiftId: req.params.shiftId,
             body: req.body || {},
             idempotencyKey: idempotencyKeyFromRequest(req)
+        });
+        return res.status(200).json({ success: true, ...result });
+    } catch (error) {
+        const response = cashierOperationsErrorResponse(error);
+        return res.status(response.status).json(response.body);
+    }
+});
+
+router.post('/shifts/:shiftId/opening-cash', requireAction('fiscal.shift.close'), async (req, res) => {
+    try {
+        const result = await recordOpeningCash({
+            user: req.user,
+            shiftId: req.params.shiftId,
+            body: req.body || {}
         });
         return res.status(200).json({ success: true, ...result });
     } catch (error) {

@@ -7321,7 +7321,7 @@ const cashierCanonicalButtonIds = [
     'refreshReadinessBtn', 'createPaymentOrderBtn', 'startNextOrderBtn', 'cancelDraftOrderBtn',
     'confirmCashBtn', 'confirmCardBtn', 'providerTaxUrl', 'providerPdfUrl', 'providerQrUrl',
     'refreshUnresolvedOrdersBtn', 'loadMoreUnresolvedOrdersBtn', 'phase1CloseShiftBtn',
-    'createServiceOutBtn', 'refreshServiceOutBtn', 'saveActionPinBtn', 'loadCheckboxSalesReportBtn'
+    'createServiceOutBtn', 'refreshServiceOutBtn', 'actionPinSetSubmit', 'loadCheckboxSalesReportBtn'
 ];
 const cashierButtonUsesCanonicalClass = id => {
     const tag = cashierPaymentsHtml.match(new RegExp(`<[^>]+id=["']${id}["'][^>]*>`, 'i'))?.[0] || '';

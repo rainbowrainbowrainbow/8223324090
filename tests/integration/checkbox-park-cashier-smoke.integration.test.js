@@ -30,8 +30,13 @@ const {
     createReconciliationRevision,
     createServiceIn,
     createServiceOutRequest,
+    createXReport,
     ensureOpenShiftForSale,
-    getOperationalReport
+    getOperationalReport,
+    getXReportText,
+    getZReportText,
+    reconcileDueXReports,
+    recordOpeningCash
 } = require('../../services/payments/cashierOperationsService');
 const {
     createActionPinHash,
@@ -45,8 +50,11 @@ const {
     processOnePaymentOutboxJob,
     processPaymentOutboxJobs
 } = require('../../services/payments/paymentOutboxWorker');
+const { reportStuckReceipts } = require('../../services/payments/stuckReceiptWatchdog');
+const { reconcileMissingZReports } = require('../../services/payments/zReportRecovery');
 const { verifyCheckboxWebhookSignature } = require('../../services/checkbox/webhookAuth');
 const { countFiscalShiftCloseBlockers } = require('../../services/payments/shiftCloseBlockers');
+const { loadStoppedShiftClose } = require('../../services/payments/shiftCloseRetry');
 const { assertRecoveryActorAuthorized } = require('../../scripts/checkbox-outbox-recovery');
 const {
     listUnresolvedPaymentOrders: listUnresolvedPaymentOrdersBase,
@@ -430,6 +438,8 @@ async function listenMockCheckbox() {
         shiftId: 'mock-shift-1',
         calls: [],
         receipts: new Map(),
+        reports: new Map(),
+        loseNextReportResponse: false,
         modes: new Map(),
         unavailablePaths: new Set(),
         permissions: { sales: true, cash_payment: true, card_payment: true },
@@ -455,6 +465,18 @@ async function listenMockCheckbox() {
                 if (res.destroyed || res.writableEnded) return;
                 res.writeHead(status, { 'content-type': 'application/json' });
                 res.end(JSON.stringify(payload));
+            };
+            const addReport = ({ isZReport }) => {
+                const report = {
+                    id: crypto.randomUUID(),
+                    shift_id: state.shiftId,
+                    fiscal_code: `${isZReport ? 'Z' : 'X'}-${state.reports.size + 1}`,
+                    serial: state.reports.size + 1,
+                    is_z_report: isZReport,
+                    created_at: new Date().toISOString()
+                };
+                state.reports.set(report.id, report);
+                return report;
             };
 
             try {
@@ -533,11 +555,42 @@ async function listenMockCheckbox() {
                         cash_register: { id: state.registerId, fiscal_number: '4000000000' },
                         cashier: { id: state.cashierId }
                     };
+                    const zReport = [...state.reports.values()]
+                        .find(report => report.is_z_report && report.shift_id === state.shiftId);
+                    if (status === 'CLOSED' && zReport) payload.z_report = zReport;
                     if (status === 'CLOSING') {
                         state.shiftStatus = 'CLOSED';
                         state.shiftOpened = false;
+                        addReport({ isZReport: true });
                     }
                     return send(200, payload);
+                }
+                if (req.url === '/api/v1/reports' && req.method === 'POST') {
+                    if (!state.shiftOpened || state.shiftStatus !== 'OPENED') {
+                        return send(409, { error: 'shift_not_opened' });
+                    }
+                    const report = addReport({ isZReport: false });
+                    if (state.loseNextReportResponse) {
+                        state.loseNextReportResponse = false;
+                        return res.destroy();
+                    }
+                    return send(201, report);
+                }
+                if (req.url.startsWith('/api/v1/reports/search') && req.method === 'GET') {
+                    const query = new URL(req.url, 'http://mock.local').searchParams;
+                    const results = [...state.reports.values()]
+                        .filter(report => query.getAll('shift_id[]').includes(report.shift_id))
+                        .filter(report => String(report.is_z_report) === query.get('is_z_report'))
+                        .reverse()
+                        .slice(0, Number(query.get('limit') || 25));
+                    return send(200, { meta: { limit: 25, offset: 0 }, results });
+                }
+                const reportText = req.url.match(/^\/api\/v1\/reports\/([^/?]+)\/text(?:\?|$)/);
+                if (reportText && req.method === 'GET') {
+                    const report = state.reports.get(decodeURIComponent(reportText[1]));
+                    if (!report) return send(404, { error: 'not found' });
+                    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+                    return res.end(`${report.is_z_report ? 'Z-ЗВІТ' : 'X-ЗВІТ'} ${report.fiscal_code}`);
                 }
                 if (req.url === '/api/v1/shifts' && req.method === 'POST') {
                     state.shiftOpened = true;
@@ -652,6 +705,217 @@ function createOfficialHostMockFetch(mock) {
         const rewritten = input instanceof Request ? new Request(url, input) : url;
         return nativeFetch(rewritten, init);
     };
+}
+
+function reportPosts(mock) {
+    return mock.state.calls.filter(call => call.method === 'POST' && call.path === '/api/v1/reports').length;
+}
+
+async function loadXReportRow(idempotencyKey) {
+    const result = await pool.query(
+        'SELECT * FROM fiscal_x_report_requests WHERE idempotency_key = $1',
+        [idempotencyKey]
+    );
+    assert.equal(result.rowCount, 1);
+    return result.rows[0];
+}
+
+// Backdates one request so the background pass sees it as due without waiting.
+async function backdateXReport(id, { minutes, submitted = true }) {
+    await pool.query(
+        `UPDATE fiscal_x_report_requests
+            SET attempted_at = NOW() - ($2::int * INTERVAL '1 minute'),
+                submitted_at = CASE WHEN $3::boolean THEN NOW() - ($2::int * INTERVAL '1 minute') END,
+                next_reconcile_at = NOW() - INTERVAL '1 second'
+          WHERE id = $1`,
+        [id, minutes, submitted]
+    );
+}
+
+async function assertXReportQueueRecovers({ mock, user, shiftId }) {
+    const providerFactory = () => createHttpProvider(mock);
+    const submit = key => createXReport({ user, shiftId, idempotencyKey: key, providerFactory });
+    const reconcile = (env = process.env) => reconcileDueXReports({ env, limit: 10, providerFactory });
+    const key = name => `x-queue-${name}-${process.pid}`;
+    const makeDue = id => pool.query(
+        "UPDATE fiscal_x_report_requests SET next_reconcile_at = NOW() - INTERVAL '1 second' WHERE id = $1",
+        [id]
+    );
+
+    // Checkbox created the report, but the answer never reached the CRM.
+    let postsBefore = reportPosts(mock);
+    mock.state.loseNextReportResponse = true;
+    const lost = await submit(key('lost'));
+    assert.equal(lost.xReport.status, 'unknown', JSON.stringify(lost));
+    assert.equal(reportPosts(mock), postsBefore + 1);
+    const replay = await submit(key('lost'));
+    assert.equal(replay.replayed, true);
+    assert.equal(reportPosts(mock), postsBefore + 1, 'A repeated click must not create a second X-report');
+
+    await makeDue(lost.xReport.requestId);
+    const callsBeforeDisabled = mock.state.calls.length;
+    assert.deepEqual(
+        await reconcile({ ...process.env, CHECKBOX_INTEGRATION_ENABLED: 'false' }),
+        { checked: 0, confirmed: 0, waiting: 0, returned: 0 }
+    );
+    assert.equal(mock.state.calls.length, callsBeforeDisabled, 'Disabled integration must stay silent');
+
+    assert.deepEqual(await reconcile(), { checked: 1, confirmed: 1, waiting: 0, returned: 0 });
+    const confirmed = await loadXReportRow(key('lost'));
+    const createdXReports = [...mock.state.reports.values()].filter(report => !report.is_z_report);
+    assert.equal(confirmed.status, 'succeeded');
+    assert.equal(confirmed.provider_report_id, createdXReports.at(-1).id);
+    assert.equal(reportPosts(mock), postsBefore + 1, 'Background recovery must only look the report up');
+    assert.equal((await reconcile()).checked, 0, 'A finished request must leave the queue');
+    const opened = await withOfficialHostMockFetch(mock, () => getXReportText({ user, shiftId }));
+    assert.equal(opened.reportId, confirmed.provider_report_id);
+    assert.match(opened.body, /X-ЗВІТ/);
+
+    // Two parallel requests with one key: only one of them may reach Checkbox.
+    postsBefore = reportPosts(mock);
+    await Promise.all([submit(key('parallel')), submit(key('parallel'))]);
+    assert.equal(reportPosts(mock), postsBefore + 1);
+    assert.equal((await loadXReportRow(key('parallel'))).status, 'succeeded');
+
+    // The process stopped before the POST: the request goes back and the same key sends it once.
+    postsBefore = reportPosts(mock);
+    mock.state.unavailablePaths.add('/api/v1/cashier/me');
+    try {
+        await submit(key('unsent'));
+    } finally {
+        mock.state.unavailablePaths.delete('/api/v1/cashier/me');
+    }
+    const unsent = await loadXReportRow(key('unsent'));
+    assert.equal(unsent.submitted_at, null);
+    assert.equal(reportPosts(mock), postsBefore);
+    await pool.query("UPDATE fiscal_x_report_requests SET status = 'submitting' WHERE id = $1", [unsent.id]);
+    await backdateXReport(unsent.id, { minutes: 30, submitted: false });
+    assert.deepEqual(await reconcile(), { checked: 1, confirmed: 0, waiting: 0, returned: 1 });
+    assert.equal(reportPosts(mock), postsBefore, 'The background pass must never send an X-report itself');
+    assert.equal((await submit(key('unsent'))).xReport.status, 'succeeded');
+    assert.equal(reportPosts(mock), postsBefore + 1);
+
+    // Sent, but Checkbox knows no unowned report from that time: wait, then stop after a day.
+    mock.state.loseNextReportResponse = true;
+    const missing = await submit(key('missing'));
+    mock.state.reports.delete([...mock.state.reports.keys()].at(-1));
+    postsBefore = reportPosts(mock);
+    await makeDue(missing.xReport.requestId);
+    assert.deepEqual(await reconcile(), { checked: 1, confirmed: 0, waiting: 1, returned: 0 });
+    let waiting = await loadXReportRow(key('missing'));
+    assert.equal(waiting.status, 'unknown');
+    assert.equal(waiting.external_stage, 'report_search_no_match');
+    assert.ok(waiting.next_reconcile_at > new Date());
+    await backdateXReport(waiting.id, { minutes: 25 * 60 });
+    assert.equal((await reconcile()).waiting, 1);
+    waiting = await loadXReportRow(key('missing'));
+    assert.equal(waiting.status, 'unknown', 'An unproven X-report must never be shown as done');
+    assert.equal(waiting.external_stage, 'report_search_exhausted');
+    assert.equal(waiting.next_reconcile_at, null);
+    assert.equal((await reconcile()).checked, 0);
+    assert.equal(reportPosts(mock), postsBefore);
+}
+
+async function withReportViewBinding({ userId, registerId }, callback) {
+    const where = 'user_id = $1 AND fiscal_register_id = $2';
+    const { rows: [binding] } = await pool.query(
+        `SELECT id, capability_scope FROM fiscal_cashier_bindings WHERE ${where}`,
+        [userId, registerId]
+    );
+    const setScope = scope => pool.query(
+        'UPDATE fiscal_cashier_bindings SET capability_scope = $2::text[] WHERE id = $1',
+        [binding.id, scope]
+    );
+    await setScope([...new Set([...binding.capability_scope, 'fiscal.audit.view'])]);
+    try {
+        return await callback();
+    } finally {
+        await setScope(binding.capability_scope);
+    }
+}
+
+async function withOfficialHostMockFetch(mock, callback) {
+    const previousFetch = globalThis.fetch;
+    globalThis.fetch = createOfficialHostMockFetch(mock);
+    try {
+        return await callback();
+    } finally {
+        globalThis.fetch = previousFetch;
+    }
+}
+
+async function giveOpenShiftToCashier(scope, userId) {
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        await client.query('SET LOCAL session_replication_role = replica');
+        const updated = await client.query(
+            `UPDATE fiscal_operations operation
+                SET cashier_credential_ref = binding.provider_cashier_login_ref,
+                    provider_cashier_id = binding.provider_cashier_id,
+                    request_snapshot = operation.request_snapshot || jsonb_build_object('cashier_binding_id', binding.id)
+               FROM fiscal_shifts shift, fiscal_cashier_bindings binding
+              WHERE shift.open_operation_id = operation.id
+                AND shift.status = 'open'
+                AND operation.fiscal_profile_id = $1
+                AND operation.fiscal_register_id = $2
+                AND binding.fiscal_profile_id = $1
+                AND binding.fiscal_register_id = $2
+                AND binding.user_id = $3`,
+            [scope.fiscalProfileId, scope.fiscalRegisterId, userId]
+        );
+        assert.equal(updated.rowCount, 1);
+        await client.query('COMMIT');
+    } finally {
+        await client.query('ROLLBACK').catch(() => {});
+        client.release();
+    }
+}
+
+async function assertZReportReadable({ mock, user, shiftId, providerShiftId }) {
+    const zReports = [...mock.state.reports.values()]
+        .filter(report => report.is_z_report && report.shift_id === providerShiftId);
+    assert.equal(zReports.length, 1, 'One shift close must produce exactly one Z-report');
+    const [zReport] = zReports;
+    const closePosts = () => mock.state.calls
+        .filter(call => call.method === 'POST' && call.path === '/api/v1/shifts/close').length;
+    const closePostsBefore = closePosts();
+    await withOfficialHostMockFetch(mock, async () => {
+        const report = await getOperationalReport({ user, shiftId });
+        assert.equal(report.officialZReport, true);
+        assert.equal(report.zReport?.id, zReport.id);
+        const textPath = `/api/v1/reports/${zReport.id}/text?width=42`;
+        mock.state.unavailablePaths.add(textPath);
+        try {
+            await assert.rejects(getZReportText({ user, shiftId }));
+        } finally {
+            mock.state.unavailablePaths.delete(textPath);
+        }
+        const opened = await getZReportText({ user, shiftId });
+        assert.equal(opened.reportId, zReport.id);
+        assert.match(opened.body, new RegExp(zReport.fiscal_code));
+
+        // Checkbox closed the shift, but its answer had no Z-report.
+        await pool.query(
+            "UPDATE fiscal_shifts SET provider_snapshot = provider_snapshot #- '{close_result,zReport}' WHERE id = $1",
+            [shiftId]
+        );
+        assert.equal((await getOperationalReport({ user, shiftId })).officialZReport, false);
+        const search = () => reconcileMissingZReports({ dbPool: pool });
+        const hidden = mock.state.reports.get(zReport.id);
+        mock.state.reports.delete(zReport.id);
+        assert.deepEqual(await search(), { checked: 1, found: 0, failed: 0 });
+        mock.state.reports.set(zReport.id, hidden);
+        assert.equal((await search()).checked, 0, 'The next search must wait for its turn');
+        await pool.query(
+            "UPDATE fiscal_shifts SET provider_snapshot = provider_snapshot - 'z_report_search' WHERE id = $1",
+            [shiftId]
+        );
+        assert.deepEqual(await search(), { checked: 1, found: 1, failed: 0 });
+        assert.equal((await search()).checked, 0, 'A found report must end the search');
+        assert.equal((await getOperationalReport({ user, shiftId })).zReport?.id, zReport.id);
+    });
+    assert.equal(closePosts(), closePostsBefore, 'Reading the Z-report must never close a shift again');
 }
 
 async function runWorkerUntilIdle(provider = null, maxRounds = 80) {
@@ -2604,11 +2868,67 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
                 error => error?.code === 'phase1_close_owner_denied'
             );
             assert.equal(mock.state.calls.length, callsBeforeWrongOwner, 'Non-owner close must fail before provider HTTP');
+            const reportViewer = {
+                ...cashier,
+                action_allowlist: [...CONFIG_ACTOR_ACTIONS, 'fiscal.audit.view'],
+                actionAllowlist: [...CONFIG_ACTOR_ACTIONS, 'fiscal.audit.view']
+            };
+            const reportViewBinding = { userId: cashier.id, registerId: scope.fiscalRegisterId };
+            await withReportViewBinding(reportViewBinding, async () => {
+                await assertXReportQueueRecovers({ mock, user: reportViewer, shiftId: shift.fiscal_shift_id });
+                await expectErrorCode(
+                    getZReportText({ user: reportViewer, shiftId: shift.fiscal_shift_id }),
+                    'z_report_document_unavailable'
+                );
+            });
+            const readDrawerReport = async () => {
+                let report;
+                await withReportViewBinding(reportViewBinding, async () => {
+                    report = await getOperationalReport({ user: reportViewer, shiftId: shift.fiscal_shift_id });
+                });
+                return report;
+            };
+            const drawerBefore = await readDrawerReport();
+            assert.equal(drawerBefore.cashCount, null);
+            await recordOpeningCash({ user: cashier, shiftId: shift.fiscal_shift_id, body: { amountMinor: '30000' } });
+            await recordOpeningCash({ user: cashier, shiftId: shift.fiscal_shift_id, body: { amountMinor: '50000' } });
+            await recordOpeningCash({ user: cashier, shiftId: shift.fiscal_shift_id, body: { amountMinor: '50000' } });
+            await expectErrorCode(
+                recordOpeningCash({ user: secondCashier, shiftId: shift.fiscal_shift_id, body: { amountMinor: '1' } }),
+                'fiscal_test_route_denied'
+            );
+            assert.equal(
+                await countRows(
+                    `SELECT COUNT(*)::integer AS count FROM fiscal_audit_events
+                      WHERE entity_table = 'fiscal_shifts' AND entity_id = $1 AND event_type = 'shift_opening_cash_recorded'`,
+                    [shift.fiscal_shift_id]
+                ),
+                2,
+                'Every change of the opening cash is audited, an equal repeat is not'
+            );
+            const drawer = await readDrawerReport();
+            const expectedCash = BigInt(drawer.checklist.cashExpectedMinor);
+            assert.equal(expectedCash - BigInt(drawerBefore.checklist.cashExpectedMinor), 50000n);
+            const closeCountBody = { cashActualMinor: (expectedCash - 5000n).toString() };
+            await assert.rejects(
+                requestPhase1ShiftClose({
+                    dbPool: pool,
+                    user: cashier,
+                    shiftId: shift.fiscal_shift_id,
+                    idempotencyKey: `phase1-close-recovery-${process.pid}`,
+                    body: closeCountBody,
+                    fetchImpl: createOfficialHostMockFetch(mock)
+                }),
+                error => error?.code === 'cash_count_reason_required' && error.details.differenceMinor === '-5000'
+            );
+            assert.deepEqual(await closeMutationCounts(), beforeUnsafeClose, 'A shortage without a reason must not start the close');
+            closeCountBody.reason = 'Дали зайву решту';
             const closeRequest = await requestPhase1ShiftClose({
                 dbPool: pool,
                 user: cashier,
                 shiftId: shift.fiscal_shift_id,
                 idempotencyKey: `phase1-close-recovery-${process.pid}`,
+                body: closeCountBody,
                 fetchImpl: createOfficialHostMockFetch(mock)
             });
             assert.equal(closeRequest.replayed, false);
@@ -2626,11 +2946,20 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
                 'Phase-1 close request must have one explicit append-only operator audit event'
             );
             const callsBeforeReplay = mock.state.calls.length;
+            const counted = (await readDrawerReport()).cashCount;
+            assert.equal(counted.expectedMinor, expectedCash.toString());
+            assert.equal(counted.differenceMinor, '-5000');
+            assert.equal(counted.reason, 'Дали зайву решту');
+            await expectErrorCode(
+                recordOpeningCash({ user: cashier, shiftId: shift.fiscal_shift_id, body: { amountMinor: '1' } }),
+                'opening_cash_shift_not_open'
+            );
             const closeReplay = await requestPhase1ShiftClose({
                 dbPool: pool,
                 user: cashier,
                 shiftId: shift.fiscal_shift_id,
                 idempotencyKey: `phase1-close-recovery-${process.pid}`,
+                body: closeCountBody,
                 fetchImpl: createOfficialHostMockFetch(mock)
             });
             assert.equal(closeReplay.replayed, true);
@@ -2665,7 +2994,38 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
             assert.equal(closeLookupPending.results[0].error.code, 'checkbox_shift_close_pending');
             assert.equal(mock.state.calls.filter(call => call.path === '/api/v1/shifts/close' && call.method === 'POST').length, 1);
 
-            await forceRetryNow(closeRequest.fiscalOperationId);
+            // The worker gives up before Checkbox confirms: the same close must stay recoverable.
+            await pool.query(
+                `UPDATE payment_outbox_jobs
+                    SET status = 'dead', max_attempts = attempts, last_error_code = 'checkbox_shift_close_pending'
+                  WHERE id = $1`,
+                [closeRequest.outboxJobId]
+            );
+            const stoppedShift = (await pool.query('SELECT * FROM fiscal_shifts WHERE id = $1', [shift.fiscal_shift_id])).rows[0];
+            assert.deepEqual(await loadStoppedShiftClose(pool, stoppedShift), {
+                outboxJobId: closeRequest.outboxJobId,
+                errorCode: 'checkbox_shift_close_pending'
+            });
+            const callsBeforeRetry = mock.state.calls.length;
+            const closeRetry = await requestPhase1ShiftClose({
+                dbPool: pool,
+                user: cashier,
+                shiftId: shift.fiscal_shift_id,
+                idempotencyKey: `phase1-close-retry-${process.pid}`,
+                fetchImpl: createOfficialHostMockFetch(mock)
+            });
+            assert.equal(closeRetry.retried, true);
+            assert.equal(closeRetry.outboxJobId, closeRequest.outboxJobId);
+            assert.equal(closeRetry.fiscalOperationId, closeRequest.fiscalOperationId);
+            assert.equal(closeRetry.providerRequestUuid, closeRequest.providerRequestUuid);
+            assert.equal(mock.state.calls.length, callsBeforeRetry, 'A close retry must not call Checkbox from the request');
+            assert.equal(await loadStoppedShiftClose(pool, stoppedShift), null);
+            const requeuedClose = (await pool.query(
+                'SELECT status, external_stage, attempts < max_attempts AS claimable FROM payment_outbox_jobs WHERE id = $1',
+                [closeRequest.outboxJobId]
+            )).rows[0];
+            assert.deepEqual(requeuedClose, { status: 'queued', external_stage: 'shift_close_lookup', claimable: true });
+
             const closeFinal = await processPaymentOutboxJobs({
                 dbPool: pool,
                 provider: createHttpProvider(mock),
@@ -2684,6 +3044,12 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
                 lifecycle_stage: 'CLOSED',
                 provider_shift_id: durableUuid
             });
+            await withReportViewBinding(reportViewBinding, () => assertZReportReadable({
+                mock,
+                user: reportViewer,
+                shiftId: shift.fiscal_shift_id,
+                providerShiftId: durableUuid
+            }));
         } finally {
             if (previousAcceptance === undefined) delete process.env.CHECKBOX_ACCEPT_PAYMENTS_ENABLED;
             else process.env.CHECKBOX_ACCEPT_PAYMENTS_ENABLED = previousAcceptance;
@@ -3002,6 +3368,48 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
             mutationsBeforeAcceptanceGate,
             'acceptance-enabled close must not create a close operation or outbox job'
         );
+
+        // Yesterday's shift takes no more sales, so it passes the acceptance gate and reaches the drawer count.
+        // Provider context is immutable by trigger, so the test-only rewrite bypasses it on the disposable database.
+        const shiftOpenedAt = (await pool.query(
+            'SELECT opened_at, provider_opened_at FROM fiscal_shifts WHERE id = $1',
+            [openShift.id]
+        )).rows[0];
+        const rewriteShiftOpening = async (openedAt, providerOpenedAt) => {
+            const client = await pool.connect();
+            try {
+                await client.query('BEGIN');
+                await client.query('SET LOCAL session_replication_role = replica');
+                await client.query(
+                    'UPDATE fiscal_shifts SET opened_at = $2, provider_opened_at = $3 WHERE id = $1',
+                    [openShift.id, openedAt, providerOpenedAt]
+                );
+                await client.query('COMMIT');
+            } finally {
+                await client.query('ROLLBACK').catch(() => {});
+                client.release();
+            }
+        };
+        const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+        await rewriteShiftOpening(twoDaysAgo, twoDaysAgo);
+        try {
+            await assert.rejects(
+                requestPhase1ShiftClose({
+                    dbPool: pool,
+                    user: cashier,
+                    shiftId: openShift.id,
+                    idempotencyKey: `phase1-close-previous-day-${process.pid}`,
+                    body: { cashActualMinor: '99999999' },
+                    env: { ...process.env, CHECKBOX_ACCEPT_PAYMENTS_ENABLED: 'true' },
+                    fetchImpl: createOfficialHostMockFetch(mock)
+                }),
+                error => error?.code === 'cash_count_reason_required'
+            );
+        } finally {
+            await rewriteShiftOpening(shiftOpenedAt.opened_at, shiftOpenedAt.provider_opened_at);
+        }
+        assert.equal(mock.state.calls.length, callsBeforeAcceptanceGate, 'a wrong drawer count sends nothing to the provider');
+        assert.deepEqual(await closeMutationCounts(), mutationsBeforeAcceptanceGate);
 
         const raceOrder = await createOrder({
             user: cashier,
@@ -4144,6 +4552,32 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
             [dedupeJob.rows[0].id]
         );
 
+        // A paid order whose receipt job disappeared must raise one visible incident.
+        const stuckIncidents = () => pool.query(
+            `SELECT status, details
+               FROM fiscal_operational_incidents
+              WHERE fiscal_profile_id = $1
+                AND idempotency_key = $2`,
+            [scope.fiscalProfileId, `fiscal.receipt_stuck:${second.order.id}`]
+        );
+        await reportStuckReceipts({ dbPool: pool, graceMinutes: 0 });
+        await reportStuckReceipts({ dbPool: pool, graceMinutes: 0 });
+        assert.equal((await stuckIncidents()).rowCount, 1, 'repeated runs keep one incident per order');
+        const queueWithReason = await listUnresolvedPaymentOrders({
+            dbPool: pool,
+            user: secondCashier,
+            crmProfileKey: CRM_PROFILE_KEY,
+            registerAlias: REGISTER_ALIAS
+        });
+        assert.equal(
+            queueWithReason.orders.find(order => order.id === second.order.id).incidentReason,
+            'receipt_stuck_job_missing'
+        );
+        await pool.query("UPDATE payment_orders SET fiscal_status = 'fiscalized' WHERE id = $1", [second.order.id]);
+        await reportStuckReceipts({ dbPool: pool, graceMinutes: 0 });
+        assert.equal((await stuckIncidents()).rows[0].status, 'resolved');
+        await pool.query("UPDATE payment_orders SET fiscal_status = 'pending' WHERE id = $1", [second.order.id]);
+
         const report = await loadCheckboxSalesReport({
             dbPool: pool,
             user: secondCashier,
@@ -4155,6 +4589,10 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
         assert.equal(report.orders.length, 1, 'report rows respect pagination');
         assert.ok(report.totalCount >= 2, 'report totals count the full filter scope, not only current page');
         assert.ok(BigInt(report.totals.paymentTotalMinor) >= 20000n);
+        assert.ok(report.filterOptions.shifts.length >= 1, 'history filter offers the shifts of this register');
+        assert.ok(report.filterOptions.shifts.every(shift => shift.id && shift.openedAt));
+        assert.ok(report.filterOptions.cashiers.length >= 2, 'history filter offers every cashier of this register');
+        assert.ok(report.filterOptions.cashiers.every(cashier => cashier.userId && cashier.name));
 
         const mineReport = await loadCheckboxSalesReport({
             dbPool: pool,
@@ -4672,6 +5110,43 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
                 finalConfirmation: 'Готівку внесено — створити службове внесення'
             }
         });
+        const serviceInBody = {
+            fiscalProfileId: scope.fiscalProfileId,
+            fiscalLocationId: scope.fiscalLocationId,
+            fiscalRegisterId: scope.fiscalRegisterId,
+            crmProfileKey: CRM_PROFILE_KEY,
+            amountMinor: '100',
+            finalConfirmation: 'Готівку внесено — створити службове внесення'
+        };
+        const serviceInReplay = await createServiceIn({
+            user: requester,
+            idempotencyKey: `phase2-service-in-${process.pid}`,
+            body: serviceInBody
+        });
+        assert.equal(serviceInReplay.replayed, true);
+        assert.equal(serviceInReplay.operationId, Number(serviceIn.operationId));
+        await assert.rejects(
+            createServiceIn({
+                user: requester,
+                idempotencyKey: `phase2-service-in-${process.pid}`,
+                body: { ...serviceInBody, amountMinor: '999' }
+            }),
+            error => error?.code === 'service_in_idempotency_conflict' && error?.status === 409
+        );
+        await assert.rejects(
+            createServiceOutRequest({
+                user: requester,
+                idempotencyKey: `phase2-service-out-too-much-${process.pid}`,
+                body: {
+                    ...serviceInBody,
+                    businessContext: CRM_PROFILE_KEY,
+                    routeOptionId: 'park_test',
+                    amountMinor: '999999999',
+                    reason: 'More than the till holds'
+                }
+            }),
+            error => error?.code === 'service_out_exceeds_cash_balance' && /^\d+$/.test(error?.details?.availableMinor || '')
+        );
         const serviceOut = await createServiceOutRequest({
             user: requester,
             idempotencyKey: `phase2-service-out-${process.pid}`,
@@ -4823,7 +5298,7 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
             [scope.fiscalProfileId, scope.fiscalRegisterId, requester.id]
         );
         assert.equal(refundableOrder.rowCount, 1, 'a fiscalized sale by the original cashier is required');
-        const refund = await createFullRefund({
+        const refundRequest = {
             user: approver,
             orderId: Number(refundableOrder.rows[0].id),
             idempotencyKey: `phase2-refund-different-actor-${process.pid}`,
@@ -4831,7 +5306,62 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
                 reason: 'Different authorized actor binding regression',
                 pin: ephemeralPin
             }
-        });
+        };
+        await assert.rejects(
+            createFullRefund(refundRequest),
+            error => error?.code === 'open_shift_cashier_binding_mismatch' && error?.status === 409,
+            'Checkbox would look for the shift of another cashier, so no refund may be recorded'
+        );
+        // Provider context is immutable by trigger, so test-only rewrites bypass it on the disposable database.
+        const rewriteClient = await pool.connect();
+        try {
+            const openShift = await rewriteClient.query(
+                `SELECT id FROM fiscal_shifts
+                  WHERE fiscal_profile_id = $1 AND fiscal_register_id = $2 AND status = 'open'`,
+                [scope.fiscalProfileId, scope.fiscalRegisterId]
+            );
+            assert.equal(openShift.rowCount, 1);
+            const saleOrder = (await rewriteClient.query(
+                `SELECT payment.*, profile.crm_profile_key, register.fiscal_location_id,
+                        COALESCE(register.metadata->>'expected_is_test', register.metadata->>'expectedIsTest') AS register_expected_is_test
+                   FROM payment_orders payment
+                   JOIN fiscal_profiles profile ON profile.id = payment.fiscal_profile_id
+                   JOIN fiscal_registers register ON register.id = payment.fiscal_register_id
+                  WHERE payment.id = $1`,
+                [refundRequest.orderId]
+            )).rows[0];
+
+            await rewriteClient.query('BEGIN');
+            await rewriteClient.query('SET LOCAL session_replication_role = replica');
+            const current = await ensureOpenShiftForSale(rewriteClient, { order: saleOrder, user: requester });
+            assert.equal(Number(current.id), Number(openShift.rows[0].id));
+            await rewriteClient.query(
+                `UPDATE fiscal_shifts
+                    SET opened_at = NOW() - INTERVAL '2 days', provider_opened_at = NOW() - INTERVAL '2 days'
+                  WHERE id = $1`,
+                [openShift.rows[0].id]
+            );
+            await assert.rejects(
+                ensureOpenShiftForSale(rewriteClient, { order: saleOrder, user: requester }),
+                error => error?.code === 'shift_from_previous_day' && error?.status === 409,
+                'a sale must not join a shift from a previous day'
+            );
+            await rewriteClient.query('ROLLBACK');
+
+        } finally {
+            await rewriteClient.query('ROLLBACK').catch(() => {});
+            rewriteClient.release();
+        }
+        // The rest of the scenario needs the shift to belong to the refunding cashier.
+        await giveOpenShiftToCashier(scope, approver.id);
+        const refund = await createFullRefund(refundRequest);
+        const refundReplay = await createFullRefund(refundRequest);
+        assert.equal(refundReplay.replayed, true);
+        assert.equal(refundReplay.refundId, refund.refundId);
+        await assert.rejects(
+            createFullRefund({ ...refundRequest, body: { ...refundRequest.body, reason: 'Another reason' } }),
+            error => error?.code === 'refund_idempotency_conflict'
+        );
         const refundOperation = await pool.query(
             `SELECT initiated_by_user_id, register_credential_ref, cashier_credential_ref
                FROM fiscal_operations
@@ -5328,6 +5858,7 @@ describe('Checkbox park thin MVP on fresh PostgreSQL and local HTTP mock', {
             [scope.fiscalProfileId, scope.fiscalRegisterId]
         );
         assert.equal(openedShift.rowCount, 1, 'the preceding sale scenarios must leave one exact provider OPENED shift');
+        await giveOpenShiftToCashier(scope, cashier.id);
 
         const paidOrder = await createOrder({
             user: cashier,

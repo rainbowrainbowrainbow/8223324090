@@ -6,19 +6,20 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
 
-function fixture(business = 'event_genix', routeOptionId = '') {
+function fixture(business = 'event_genix', routeOptionId = '', timing = null) {
     const root = path.join(__dirname, '..');
     const routeParam = routeOptionId ? `&routeOptionId=${encodeURIComponent(routeOptionId)}` : '';
     const dom = new JSDOM(fs.readFileSync(path.join(root, 'cashier-payments.html'), 'utf8'), {
         url: `http://localhost/cashier-payments?saleMode=catalog&businessContext=${business}${routeParam}`, runScripts: 'outside-only'
     });
     const { window } = dom;
+    if (timing) window.__EVENTGENIX_TEST_CASHIER_QUEUE_TIMING__ = timing;
     Object.defineProperty(window.navigator, 'locks', { value: { request: (_key, callback) => callback() } });
     // Exercise the actual page functions without authentication/bootstrap or external IO.
     window.eval(fs.readFileSync(path.join(root, 'js/catalog-discount-calculator.js'), 'utf8'));
     const source = fs.readFileSync(path.join(root, 'js/cashier-payments-page.js'), 'utf8')
         .replace("document.addEventListener('DOMContentLoaded', () => { void initCashierPaymentsPage(); });", '')
-        .replace('window.CashierPaymentsPage = {', 'window.CashierPaymentsPage = { loadCatalogData, loadCheckboxSalesReport, renderCheckboxSalesReport, applyReceiptHistoryPeriod, handleReceiptHistoryFilterChange, loadReceiptHistoryOnOpen, changeReceiptHistoryPage, receiptHistorySnapshot, loadUnresolvedOrders, renderReadinessState, renderSharedTestDay, renderOrder, syncCreateAvailability, syncConfirmationAvailability, syncOrderPolling, scheduleUnresolvedRefresh, refreshCatalogSelects, startNextOrder, addCatalogLine, confirmPayment, bindEvents, clearCreateIdempotencyKey, cancelDraftOrder, renderRouteSelectors,');
+        .replace('window.CashierPaymentsPage = {', 'window.CashierPaymentsPage = { refreshPageDay, setWorkspaceTab, syncWorkspaceTabs, openFiscalReportText, closeFiscalReportText, loadFiscalReportState, renderPhase1ShiftState, loadCatalogData, loadCheckboxSalesReport, renderCheckboxSalesReport, applyReceiptHistoryPeriod, handleReceiptHistoryFilterChange, loadReceiptHistoryOnOpen, changeReceiptHistoryPage, receiptHistorySnapshot, loadUnresolvedOrders, renderReadinessState, renderSharedTestDay, renderOrder, syncCreateAvailability, syncConfirmationAvailability, syncOrderPolling, scheduleUnresolvedRefresh, refreshCatalogSelects, startNextOrder, addCatalogLine, confirmPayment, bindEvents, clearCreateIdempotencyKey, cancelDraftOrder, renderRouteSelectors, createPaymentOrder, createDraft, updateCashChange, refreshTerminalSession, loadSelectedRouteWorkspace, retryFailedLoads,');
     window.fetch = async () => { throw new Error('offline fixture'); };
     window.showNotification = (message, type) => { window.__notifications.push({ message, type }); };
     window.__notifications = [];
@@ -641,6 +642,10 @@ function historyReport({ page = 1, pageSize = 50, totalCount = 1, orders, status
             paymentTotalMinor: '10000',
             cashTotalMinor: '7000',
             cardTerminalTotalMinor: '3000',
+            refundTotalMinor: '2500',
+            netTotalMinor: '7500',
+            netCashMinor: '4500',
+            netCardTerminalMinor: '3000',
             statusCounts: statusCounts || { fiscalized: totalCount }
         },
         orders: orders || [{
@@ -1140,7 +1145,9 @@ test('canonical queue, not receipt history, owns the pending recovery cache', t 
 });
 
 test('first history open sends one GET and repeated toggles do not duplicate or reload it', async t => {
-    const f = fixture(); t.after(() => f.dom.window.close());
+    const f = fixture('event_genix', 'test-route'); t.after(() => f.dom.window.close());
+    f.window.canAccess = () => true;
+    f.page.state.routeOptions = [TEST_ROUTE];
     const response = deferred();
     const requests = [];
     f.window.fetch = async (path, options = {}) => {
@@ -1228,7 +1235,11 @@ test('history renders filter-wide totals, separate blocker groups, safe links an
             providerQrUrl: 'https://api.checkbox.in.ua/receipts/91/qr'
         }]
     }), f.page.receiptHistorySnapshot({ page: 2 }));
-    assert.equal(f.window.document.querySelectorAll('.cashier-history-totals > div').length, 7);
+    assert.equal(f.window.document.querySelectorAll('.cashier-history-totals > div').length, 9);
+    const totalsText = f.window.document.querySelector('.cashier-history-totals').textContent.replace(/\s+/g, ' ');
+    assert.match(totalsText, /Продано ?100,00/);
+    assert.match(totalsText, /Повернено ?25,00/);
+    assert.match(totalsText, /Разом ?75,00/);
     assert.match(f.el('checkboxSalesReportBody').textContent, /В обробці\s*3/);
     assert.match(f.el('checkboxSalesReportBody').textContent, /Невідомо\s*1/);
     assert.match(f.el('checkboxSalesReportBody').textContent, /Зупинено\s*2/);
@@ -1283,9 +1294,54 @@ test('Z report affordance reuses guarded phase1 close instead of a separate repo
     assert.equal(f.el('closeZReportBtn').disabled, false);
     f.page.requestZReportClose();
     await new Promise(resolve => setImmediate(resolve));
+    assert.equal(confirmCalls, 0, 'the drawer is counted before the shift can close');
+    f.el('shiftActualCash').value = '0';
+    f.page.requestZReportClose();
+    await new Promise(resolve => setImmediate(resolve));
     assert.equal(confirmCalls, 1);
     assert.equal(fetchCalls, 0);
     assert.doesNotMatch(f.el('fiscalReportsNotice').textContent, /окремий report endpoint/i);
+});
+
+test('a stopped shift close offers a safe retry with a plain reason', t => {
+    const f = fixture(); t.after(() => f.dom.window.close());
+    f.window.canAccess = action => action === 'fiscal.shift.close';
+    Object.assign(f.page.state, {
+        unresolvedQueueState: 'available',
+        unresolvedRegisterCount: 0,
+        unresolvedLastRefreshAt: Date.now(),
+        registerState: {
+            integrationReady: true,
+            shift: { id: 77, status: 'closing' },
+            phase1Close: {
+                visible: true, allowed: false, retryAvailable: true, shiftId: 77, status: 'closing',
+                reasonCode: 'shift_close_failed', closeErrorCode: 'checkbox_network_unknown'
+            }
+        }
+    });
+    f.page.renderPhase1ShiftState();
+    const text = f.dom.window.document.body.textContent;
+    assert.match(text, /Повторити закриття/);
+    assert.match(text, /Не було відповіді від Checkbox/);
+    assert.match(text, /другого закриття не буде/);
+});
+
+test('a shift from a previous day stops new sales and says what to do', t => {
+    const f = fixture(); t.after(() => f.dom.window.close());
+    f.page.state.registerState = {
+        integrationReady: true,
+        readinessCode: 'ready',
+        shift: { id: 77, status: 'open', fromPreviousDay: true, closeReminderDue: false }
+    };
+    f.page.renderReadinessState();
+    f.page.syncCreateAvailability();
+    assert.match(f.el('cashierReadinessSummary').textContent, /з попереднього дня\. Закрийте її/);
+    assert.equal(f.el('createPaymentOrderBtn').disabled, true);
+
+    f.page.state.registerState.shift = { id: 77, status: 'open', fromPreviousDay: false, closeReminderDue: true };
+    f.page.renderReadinessState();
+    assert.match(f.el('cashierReadinessSummary').textContent, /Не забудьте закрити зміну сьогодні/);
+    assert.doesNotMatch(f.el('cashierReadinessSummary').textContent, /з попереднього дня/);
 });
 
 test('service-out binding 403 becomes scoped unavailable state without enabling request', async t => {
@@ -1309,8 +1365,8 @@ test('service-out binding 403 becomes scoped unavailable state without enabling 
     assert.equal(f.page.state.serviceOutCapabilityDenied, true);
     assert.equal(f.page.state.serviceOutLastError, null);
     assert.equal(f.el('createServiceOutBtn').disabled, true);
-    assert.match(f.el('serviceOutNotice').textContent, /прив’язка касира не дозволяє service-out/);
-    assert.match(f.el('serviceOutList').textContent, /недоступний для поточної прив’язки/);
+    assert.match(f.el('serviceOutNotice').textContent, /не має права на службову видачу/);
+    assert.match(f.el('serviceOutList').textContent, /недоступна для цього касира/);
     assert.equal(f.window.__notifications.at(-1).type, 'info');
 });
 
@@ -1470,4 +1526,439 @@ test('visibility return performs one coordinated CRM refresh and applies a compl
     assert.equal(calls.queue, 1);
     assert.equal(f.page.state.orderDetails.order.fiscalStatus, 'fiscalized');
     assert.equal(f.page.state.pollingOrderId, null);
+});
+
+function openShiftFixture(t, shift = {}) {
+    const f = fixture(); t.after(() => f.dom.window.close());
+    f.window.canAccess = action => action === 'fiscal.shift.close';
+    f.window.confirmModal = async () => true;
+    const registerState = {
+        integrationReady: true,
+        shift: { id: 77, status: 'open', openingCashMinor: null, suggestedOpeningCashMinor: '50000', cashCount: null, ...shift },
+        phase1Close: { visible: true, allowed: true, shiftId: 77, status: shift.status || 'opened' }
+    };
+    Object.assign(f.page.state, { unresolvedQueueState: 'available', unresolvedRegisterCount: 0, unresolvedLastRefreshAt: Date.now(), registerState });
+    f.posts = [];
+    f.reply = () => jsonResponse(202, { success: true, fiscalShiftId: 77 });
+    f.window.fetch = async (url, options = {}) => {
+        if (options.method === 'POST') {
+            f.posts.push({ url, body: JSON.parse(options.body), key: options.headers['Idempotency-Key'] });
+            return f.reply(url);
+        }
+        if (String(url).includes('pilot')) return jsonResponse(200, { success: true, ...registerState });
+        return jsonResponse(200, { success: true, orders: [], pagination: { total: 0 }, registerUnresolvedCount: 0 });
+    };
+    f.page.renderPhase1ShiftState();
+    return f;
+}
+
+test('a shift is not closed until the drawer is counted', async t => {
+    const f = openShiftFixture(t);
+    assert.equal(f.el('shiftCashForm').classList.contains('hidden'), false);
+    assert.match(f.el('shiftOpeningCashNotice').textContent, /Минулу зміну закрили з 500,00/);
+    await f.page.closePhase1Shift();
+    assert.equal(f.posts.length, 0);
+    assert.match(f.window.__notifications.at(-1).message, /Порахуйте готівку/);
+    assert.equal(f.window.document.activeElement.id, 'shiftActualCash');
+});
+
+test('opening cash is saved as kopiykas and typing survives a refresh', async t => {
+    const f = openShiftFixture(t);
+    f.reply = () => jsonResponse(200, { success: true, fiscalShiftId: 77, openingCashMinor: '50050' });
+    f.el('shiftOpeningCash').value = '500,50';
+    f.el('shiftActualCash').value = '12';
+    await f.page.saveOpeningCash();
+    assert.deepEqual(f.posts.map(post => [post.url, post.body]), [['/api/payments/shifts/77/opening-cash', { amountMinor: '50050' }]]);
+    assert.match(f.el('shiftOpeningCashNotice').textContent, /Записано: 500,50/);
+    f.page.renderPhase1ShiftState();
+    assert.equal(f.el('shiftActualCash').value, '12');
+});
+
+test('a closed shift shows the recorded count instead of the form', t => {
+    const f = openShiftFixture(t, {
+        status: 'closed',
+        cashCount: { expectedMinor: '50000', actualMinor: '45000', differenceMinor: '-5000', reason: 'Дали зайву решту' }
+    });
+    assert.equal(f.el('shiftCashForm').classList.contains('hidden'), true);
+    assert.match(f.el('shiftCashSummary').textContent, /не вистачає 50,00.*Причина: Дали зайву решту/);
+});
+
+function typeQuantity(f, value, event) {
+    const input = f.window.document.querySelector('[data-catalog-quantity]');
+    input.value = value;
+    input.dispatchEvent(new f.window.Event(event, { bubbles: true }));
+    return input;
+}
+
+test('clearing the quantity to type a new one does not put the minimum back', t => {
+    const f = fixture(); t.after(() => f.dom.window.close());
+    f.page.addCatalogLine('same');
+    assert.equal(typeQuantity(f, '', 'input').value, '');
+    assert.equal(typeQuantity(f, '5', 'input').value, '5');
+    assert.equal(typeQuantity(f, '5', 'change').value, '5');
+    typeQuantity(f, '', 'input');
+    assert.equal(typeQuantity(f, '', 'change').value, '1');
+});
+
+test('cash below the total shows what is missing instead of zero change', t => {
+    const f = fixture(); t.after(() => f.dom.window.close());
+    f.page.state.orderDetails = { order: { ...draftOrder(10), totalAmountMinor: '50000' }, items: [] };
+    const shown = value => {
+        f.el('cashReceivedAmount').value = value;
+        f.page.updateCashChange();
+        return [f.el('cashChangeLabel').textContent, f.el('cashChangeAmount').textContent.replace(/\s/g, ' ')];
+    };
+    assert.deepEqual(shown('300').map(text => text.replace(/ ₴/, '')), ['Не вистачає:', '200,00']);
+    assert.equal(f.window.document.querySelector('.cashier-change').classList.contains('is-short'), true);
+    assert.deepEqual(shown('700').map(text => text.replace(/ ₴/, '')), ['Решта:', '200,00']);
+    assert.deepEqual(shown('').map(text => text.replace(/ ₴/, '')), ['Решта:', '0,00']);
+    assert.equal(f.window.document.querySelector('.cashier-change').classList.contains('is-short'), false);
+});
+
+test('a draft is cancelled only after a yes and never while payment is being confirmed', async t => {
+    const f = fixture(); t.after(() => f.dom.window.close());
+    f.page.state.orderDetails = { order: draftOrder(10), items: [] };
+    const posts = [];
+    f.window.fetch = async (path, options = {}) => {
+        if (options.method === 'POST') posts.push(String(path));
+        return jsonResponse(200, { success: true, order: { ...draftOrder(10), status: 'cancelled' }, items: [], receipts: [], artifacts: {} });
+    };
+    let answer = false;
+    let asked = 0;
+    f.window.confirmModal = async () => { asked += 1; if (answer === 'paying') f.page.state.confirmInFlight = true; return Boolean(answer); };
+    await f.page.cancelDraftOrder();
+    assert.deepEqual([asked, posts.length], [1, 0]);
+    answer = 'paying';
+    await f.page.cancelDraftOrder();
+    assert.deepEqual([asked, posts.length], [2, 0]);
+    f.page.syncConfirmationAvailability();
+    assert.equal(f.el('cancelDraftOrderBtn').disabled, true);
+    await f.page.cancelDraftOrder();
+    assert.equal(asked, 2);
+    f.page.state.confirmInFlight = false;
+    answer = true;
+    await f.page.cancelDraftOrder();
+    assert.equal(posts.length, 1);
+    assert.match(posts[0], /\/orders\/10\/cancel$/);
+});
+
+for (const [status, code] of [[423, 'terminal_screen_locked'], [401, 'terminal_session_expired'], [409, 'terminal_session_version_stale']]) {
+    test(`confirmation refused with ${code} says no payment was made and unlocks the draft`, async t => {
+        const f = fixture(); t.after(() => f.dom.window.close());
+        f.page.state.orderDetails = { order: draftOrder(10), items: [] };
+        f.el('cashReceivedAmount').value = '10';
+        const calls = installPaymentFetch(f, () => jsonResponse(status, { success: false, code, error: code }));
+        await f.page.confirmPayment();
+        assert.equal(calls.confirm, 1);
+        assert.equal(f.page.state.confirmOutcomePending, false);
+        assert.match(f.el('cashierGlobalStatus').textContent, /Оплати не було/);
+    });
+}
+
+function hangUntilAborted(options) {
+    return new Promise((resolve, reject) => options.signal.addEventListener('abort', () => {
+        const error = new Error('aborted');
+        error.name = 'AbortError';
+        reject(error);
+    }));
+}
+
+test('a confirmation without an answer is checked by status and never paid twice', async t => {
+    const f = fixture('event_genix', '', { paymentRequestTimeoutMs: 100 }); t.after(() => f.dom.window.close());
+    f.page.state.orderDetails = { order: draftOrder(10), items: [] };
+    f.el('cashReceivedAmount').value = '10';
+    const calls = installPaymentFetch(f, () => null);
+    const answer = f.window.fetch;
+    let confirms = 0;
+    f.window.fetch = (path, options = {}) => {
+        if (!String(path).endsWith('/confirm')) return answer(path, options);
+        confirms += 1;
+        return hangUntilAborted(options);
+    };
+    await f.page.confirmPayment();
+    assert.equal(confirms, 1);
+    assert.ok(calls.orderRead >= 1);
+    assert.equal(f.page.state.confirmOutcomePending, true);
+    assert.equal(f.el('confirmCashBtn').disabled, true);
+    await f.page.confirmPayment();
+    assert.equal(confirms, 1);
+});
+
+const TEST_ROUTE = { id: 'test-route', businessContext: 'event_genix', routeKey: 'test-route', mode: 'test', configured: true };
+
+function saleFixture(t, respond, timing) {
+    const f = fixture('event_genix', 'test-route', timing); t.after(() => f.dom.window.close());
+    f.page.state.routeOptions = [TEST_ROUTE];
+    f.page.addCatalogLine('same');
+    f.el('paymentCashierBinding').value = '3';
+    f.page.syncCreateAvailability();
+    f.posts = [];
+    f.window.fetch = async (path, options = {}) => {
+        if (options.method !== 'POST') throw new Error('offline fixture');
+        f.posts.push({ key: JSON.stringify(options.headers), body: options.body });
+        return respond(options);
+    };
+    return f;
+}
+
+test('an item that can no longer be sold is named and the cart is released', async t => {
+    const f = saleFixture(t, () => jsonResponse(409, { success: false, code: 'catalog_item_unavailable', error: 'unavailable', details: { itemCodes: ['same'] } }));
+    await f.page.createPaymentOrder();
+    assert.equal(f.posts.length, 1);
+    assert.match(f.window.__notifications.at(-1).message, /Зараз не можна продати: Long catalog service name\. Приберіть/);
+    assert.equal(Boolean(f.page.createDraft()?.payload), false);
+    assert.equal(f.window.document.querySelector('[data-catalog-remove]').disabled, false);
+});
+
+test('creation without an answer keeps the draft so a repeat sends the same request', async t => {
+    const f = saleFixture(t, hangUntilAborted, { paymentRequestTimeoutMs: 100 });
+    await f.page.createPaymentOrder();
+    assert.match(f.window.__notifications.at(-1).message, /Сервер не відповів вчасно/);
+    assert.equal(Boolean(f.page.createDraft()?.payload), true);
+    await f.page.createPaymentOrder();
+    assert.equal(f.posts.length, 2);
+    assert.deepEqual(f.posts[1], f.posts[0]);
+});
+
+test('a locked terminal releases only a draft that was never sent before', async t => {
+    const locked = () => jsonResponse(423, { success: false, code: 'terminal_screen_locked', error: 'locked' });
+    const first = saleFixture(t, locked);
+    await first.page.createPaymentOrder();
+    assert.equal(Boolean(first.page.createDraft()?.payload), false);
+    let respond = hangUntilAborted;
+    const second = saleFixture(t, options => respond(options), { paymentRequestTimeoutMs: 100 });
+    await second.page.createPaymentOrder();
+    respond = locked;
+    await second.page.createPaymentOrder();
+    assert.equal(Boolean(second.page.createDraft()?.payload), true);
+});
+
+function terminalFixture(t) {
+    const f = fixture('event_genix', 'test-route'); t.after(() => f.dom.window.close());
+    f.page.state.routeOptions = [{ ...TEST_ROUTE, sharedTestRegister: true }];
+    f.window.eval('window.canAccess = () => true;');
+    f.page.state.terminal.session = { id: 7, version: 1, status: 'active' };
+    f.page.state.terminal.activeCashier = { bindingId: 3 };
+    return f;
+}
+
+test('a network error keeps the terminal session and only an ended one is cleared', async t => {
+    const f = terminalFixture(t);
+    await f.page.refreshTerminalSession({ silent: true });
+    assert.equal(f.page.state.terminal.session.id, 7);
+    assert.equal(f.page.state.terminal.activeCashier.bindingId, 3);
+    assert.equal(f.el('cashierLoadFailure').classList.contains('hidden'), false);
+    assert.match(f.el('cashierLoadFailureText').textContent, /дані термінала/);
+    f.window.fetch = async () => jsonResponse(401, { success: false, code: 'terminal_session_expired', error: 'expired' });
+    await f.page.refreshTerminalSession({ silent: true });
+    assert.equal(f.page.state.terminal.session, null);
+    assert.equal(f.page.state.terminal.activeCashier, null);
+    assert.equal(f.el('cashierLoadFailure').classList.contains('hidden'), true);
+});
+
+test('a page part that did not load is named, retried alone and does not erase the saved cart', async t => {
+    const f = fixture('event_genix', 'test-route'); t.after(() => f.dom.window.close());
+    f.page.state.routeOptions = [TEST_ROUTE];
+    f.page.addCatalogLine('same');
+    const savedCart = () => Object.entries(f.window.localStorage).filter(([key]) => /cart/i.test(key));
+    const before = savedCart();
+    assert.ok(before.length);
+    f.page.state.catalogItems = [];
+    f.page.state.catalogReady = false;
+    f.el('catalogSaleLines').replaceChildren();
+    await f.page.loadSelectedRouteWorkspace();
+    assert.match(f.el('cashierLoadFailureText').textContent, /список касирів, товари й послуги/);
+    assert.equal(f.el('paymentCashierBinding').textContent, 'Касирів не завантажено');
+    assert.deepEqual(savedCart(), before);
+    const reads = [];
+    f.window.fetch = async path => {
+        reads.push(String(path).split('?')[0]);
+        if (/catalog\/items/.test(path)) return jsonResponse(200, { success: true, items: [{ itemCode: 'same', name: 'Long catalog service name', category: 'Services', priceMinor: '1000' }] });
+        if (/catalog\/discounts/.test(path)) return jsonResponse(200, { success: true, discounts: [] });
+        if (/catalog\/cashiers/.test(path)) return jsonResponse(200, { success: true, cashiers: [{ id: 3, cashierName: 'Cashier', mode: 'test' }] });
+        if (/pilot-register-state/.test(path)) return jsonResponse(200, { success: true, fiscalProfileId: 1, fiscalRegisterId: 2 });
+        return jsonResponse(404, { success: false, error: 'not found' });
+    };
+    await f.page.retryFailedLoads();
+    for (const path of ['cashiers', 'discounts', 'items']) assert.equal(reads.filter(read => read === `/api/payments/catalog/${path}`).length, 1);
+    assert.equal(f.el('cashierLoadFailure').classList.contains('hidden'), true);
+    assert.equal(f.el('cashierLoadRetryBtn').disabled, false);
+    assert.equal(f.window.document.querySelector('[data-catalog-item]').value, 'same');
+});
+
+function reportFixture(t) {
+    const f = fixture('event_genix', 'test-route'); t.after(() => f.dom.window.close());
+    f.window.canAccess = () => true;
+    f.page.state.routeOptions = [TEST_ROUTE];
+    Object.assign(f.page.state, {
+        unresolvedRegisterCount: 0,
+        registerState: {
+            integrationReady: true,
+            shift: { id: 77, status: 'open' },
+            phase1Close: { visible: true, allowed: true, shiftId: 77, status: 'opened' }
+        }
+    });
+    f.page.renderFiscalReportsPanel();
+    return f;
+}
+
+test('an unconfirmed X report repeats the same request and a refused one starts a new request', async t => {
+    const f = reportFixture(t);
+    const keys = [];
+    let settled = 'unknown';
+    f.window.fetch = async (path, options = {}) => {
+        const url = String(path);
+        if (options.method === 'POST') {
+            keys.push(options.headers['Idempotency-Key']);
+            return jsonResponse(202, { success: true, xReport: { requestId: 5, status: 'unknown' } });
+        }
+        if (url.includes('/x-report?refresh=true')) return jsonResponse(200, { success: true, xReport: { requestId: 5, status: settled } });
+        return jsonResponse(200, { success: true, xReport: { requestId: 5, status: settled }, zReport: null });
+    };
+    assert.equal(f.el('createXReportBtn').disabled, false);
+    await f.page.createXReportFromPanel();
+    assert.match(f.window.__notifications.at(-1).message, /ще не підтвердив X-звіт/);
+    assert.match(f.el('fiscalReportsDetails').textContent, /Checkbox ще не підтвердив/);
+    settled = 'failed';
+    await f.page.createXReportFromPanel();
+    assert.equal(keys[1], keys[0], 'an unknown outcome must not ask Checkbox for a second report');
+    assert.equal(f.window.__notifications.at(-1).type, 'error');
+    assert.match(f.el('fiscalReportsDetails').textContent, /Checkbox відмовив/);
+    settled = 'succeeded';
+    await f.page.createXReportFromPanel();
+    assert.notEqual(keys[2], keys[1]);
+    assert.match(f.el('fiscalReportsDetails').textContent, /готовий/);
+});
+
+test('report text opens on the page and a failed load can be repeated', async t => {
+    const f = reportFixture(t);
+    const reads = [];
+    let fail = true;
+    f.window.fetch = async path => {
+        reads.push(String(path));
+        if (String(path).endsWith('/x-report/text')) {
+            if (fail) return jsonResponse(503, { success: false, code: 'checkbox_timeout', error: 'raw provider text' });
+            return { ok: true, status: 200, headers: { get: () => 'text/plain' }, text: async () => 'X-ЗВІТ\n100.00' };
+        }
+        return jsonResponse(200, { success: true, xReport: { requestId: 5, status: 'succeeded', documentAvailable: true }, zReport: null });
+    };
+    await f.page.loadFiscalReportState();
+    f.window.document.querySelector('[data-fiscal-report-text="x"]').click();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(f.el('fiscalReportTextModal').classList.contains('hidden'), false);
+    assert.match(f.el('fiscalReportTextBody').textContent, /Не вдалося показати звіт/);
+    fail = false;
+    f.el('fiscalReportTextRetry').click();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(f.el('fiscalReportTextBody').textContent, 'X-ЗВІТ\n100.00');
+    assert.ok(reads.every(path => !path.includes('refresh=true')));
+    f.page.closeFiscalReportText();
+    assert.equal(f.el('fiscalReportTextModal').classList.contains('hidden'), true);
+});
+
+test('failed report state is named with a retry instead of looking like no report', async t => {
+    const f = reportFixture(t);
+    f.window.fetch = async () => jsonResponse(500, { success: false, error: 'boom' });
+    await f.page.loadFiscalReportState();
+    assert.match(f.el('fiscalReportsDetails').textContent, /Не вдалося завантажити звіти/);
+    assert.doesNotMatch(f.el('fiscalReportsDetails').textContent, /ще не створювався/);
+    assert.ok(f.window.document.querySelector('[data-fiscal-report-retry]'));
+});
+
+test('a page left open overnight moves its dates to the new day but keeps a started sale', t => {
+    const f = fixture(); t.after(() => f.dom.window.close());
+    const today = f.el('paymentDate').value;
+    assert.match(today, /^\d{4}-\d{2}-\d{2}$/);
+    const yesterday = '2020-01-01';
+    const pretendYesterday = () => {
+        f.el('paymentDate').value = yesterday;
+        f.page.state.paymentDateDefault = yesterday;
+        f.page.state.historyDay = yesterday;
+        f.el('checkboxReportDateFrom').value = yesterday;
+        f.el('checkboxReportDateTo').value = yesterday;
+    };
+    pretendYesterday();
+    f.page.refreshPageDay();
+    assert.equal(f.el('paymentDate').value, today);
+    assert.equal(f.el('checkboxReportDateFrom').value, today);
+    assert.equal(f.el('checkboxReportDateTo').value, today);
+
+    pretendYesterday();
+    f.page.state.orderDetails = { order: { id: 10 }, items: [] };
+    f.page.state.reportPeriod = 'custom';
+    f.page.refreshPageDay();
+    assert.equal(f.el('paymentDate').value, yesterday, 'a started sale keeps its date');
+    assert.equal(f.el('checkboxReportDateFrom').value, yesterday, 'chosen dates stay');
+
+    f.page.state.orderDetails = null;
+    f.el('paymentDate').value = '2030-05-05';
+    f.page.refreshPageDay();
+    assert.equal(f.el('paymentDate').value, '2030-05-05', 'a date picked by the cashier stays');
+});
+
+test('a register without settings shows one clear state and names the usable register', async t => {
+    const f = fixture('event_genix', 'park_production'); t.after(() => f.dom.window.close());
+    f.window.canAccess = () => true;
+    let calls = 0;
+    f.window.fetch = async () => { calls += 1; throw new Error('no request expected'); };
+    f.page.state.routeOptions = [
+        { id: 'park_production', businessContext: 'event_genix', configured: false, mode: 'production', registerLabel: 'Каса парку' },
+        { ...TEST_ROUTE, registerLabel: 'Test' }
+    ];
+    f.el('checkboxSalesReportPanel').open = true;
+    f.page.renderRouteSelectors();
+    await f.page.loadSelectedRouteWorkspace();
+    const nextStep = /Цю касу ще не налаштовано\. Оберіть іншу касу: Тестова каса\./;
+    assert.equal(calls, 0);
+    assert.equal(f.el('paymentRegisterRoute').value, 'park_production', 'the register is not switched by itself');
+    assert.equal(f.el('paymentRegisterRoute').options[0].value, 'test-route');
+    assert.match(f.el('cashierReadinessSummary').textContent, nextStep);
+    assert.match(f.el('checkboxSalesReportBody').textContent, nextStep);
+    assert.match(f.el('unresolvedOrdersBody').textContent, nextStep);
+    assert.equal(f.el('cashierScopeMode').textContent, 'НЕ НАЛАШТОВАНО');
+    assert.equal(f.el('unresolvedOrdersSummaryBadge').textContent, 'каса не налаштована');
+    assert.equal(f.el('cashierFlowOverview').classList.contains('cashier-tab-hidden'), true);
+    assert.doesNotMatch(f.window.document.querySelector('main, body').textContent, /перевіряємо/i);
+
+    f.page.state.routeOptions = [f.page.state.routeOptions[0]];
+    f.page.renderReadinessState();
+    assert.match(f.el('cashierReadinessSummary').textContent, /Покличте відповідального за касу/);
+});
+
+test('a production register uses the same three tabs as the test register', t => {
+    const f = fixture('event_genix', 'park_production'); t.after(() => f.dom.window.close());
+    f.window.canAccess = () => true;
+    f.page.state.routeOptions = [{ id: 'park_production', businessContext: 'event_genix', configured: true, mode: 'production', registerLabel: 'Каса парку' }];
+    f.window.fetch = async () => jsonResponse(200, historyReport());
+    const hidden = id => f.el(id).classList.contains(id === 'cashierWorkspaceTabs' || id === 'cashierLoginGate' ? 'hidden' : 'cashier-tab-hidden');
+    f.page.syncWorkspaceTabs();
+    assert.equal(hidden('cashierWorkspaceTabs'), false);
+    assert.equal(hidden('cashierLoginGate'), true);
+    assert.equal(hidden('cashierFlowOverview'), false);
+    assert.equal(hidden('unresolvedOrdersPanel'), true);
+    f.page.setWorkspaceTab('shift');
+    assert.equal(hidden('unresolvedOrdersPanel'), false);
+    assert.equal(hidden('cashierFlowOverview'), true);
+    f.page.setWorkspaceTab('history');
+    assert.equal(hidden('checkboxSalesReportPanel'), false);
+});
+
+test('history filters list shifts and cashiers by name and start empty for another register', t => {
+    const f = fixture(); t.after(() => f.dom.window.close());
+    const report = {
+        ...historyReport(),
+        filterOptions: {
+            shifts: [{ id: 77, status: 'closed', openedAt: '2026-09-11T06:00:00.000Z' }],
+            cashiers: [{ userId: 9, name: 'Олена <b>' }]
+        }
+    };
+    f.page.renderCheckboxSalesReport(report);
+    const cashier = f.el('checkboxReportCashierUserId');
+    assert.deepEqual([...cashier.options].map(option => option.textContent), ['Усі касири', 'Олена <b>']);
+    assert.match(f.el('checkboxReportShiftId').options[1].textContent, /11\.09\.26.*закрита/);
+    cashier.value = '9';
+    f.page.handleReceiptHistoryFilterChange({ load: false });
+    assert.match(f.el('checkboxReportAppliedFilter').textContent, /касир: Олена/);
+    f.page.renderCheckboxSalesReport({ ...report, filterOptions: { shifts: [], cashiers: [] } });
+    assert.equal(cashier.value, '9', 'a refresh keeps the selected cashier');
 });

@@ -41,6 +41,10 @@ function loadIsolatedWorker(clock = { now: Date.now() }, { providerFactory } = {
             isCashierProEnabled: () => false,
             isParkDarTestServiceOutEnabled: () => false
         },
+        '../../utils/logger': { createLogger: () => ({ warn() {} }) },
+        './cashierOperationsService': { reconcileDueXReports: async () => ({ checked: 0 }) },
+        './zReportRecovery': { reconcileMissingZReports: async () => ({ checked: 0, found: 0, failed: 0 }) },
+        './stuckReceiptWatchdog': { reportStuckReceipts: async () => ({ stuck: 0, resolved: 0 }) },
         './paymentPendingWait': policy,
         './paymentOutboxWakeup': { requestPaymentOutboxWakeup: value => wakeups.push(value) },
         './closedShiftSaleGuard': {

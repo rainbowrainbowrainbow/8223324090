@@ -10,6 +10,7 @@ const {
     PaymentServiceError,
     authorizeOrderReplay,
     assertCheckboxIntegrationReady,
+    assertPositiveReceiptLines,
     findOrderByIdempotency,
     fingerprint,
     loadFiscalItemMappings,
@@ -334,6 +335,11 @@ async function createCatalogSalePaymentOrder({
         const catalog = await loadCatalog(client, route.businessContext, lines);
         const discounts = await loadDiscounts(client, route.businessContext, discountCodes);
         const quote = quoteLines(lines, catalog, discounts);
+        assertPositiveReceiptLines(quote.map(line => ({
+            code: line.product.id,
+            name: line.product.name,
+            price: line.totalMinor > 0n ? line.finalUnitMinor : 0
+        })));
         const fiscalMappings = await loadFiscalItemMappings(client, {
             fiscalProfileId: mapping.fiscal_profile_id,
             fiscalRegisterId: mapping.fiscal_register_id,

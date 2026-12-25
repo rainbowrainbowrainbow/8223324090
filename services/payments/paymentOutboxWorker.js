@@ -6,12 +6,14 @@ const { publishInTransaction } = require('../eventBus');
 const { CheckboxClientError } = require('../checkbox/errors');
 const { createCheckboxProviderFactory } = require('../checkbox/provider');
 const { isCashierProEnabled, isParkDarTestServiceOutEnabled } = require('../checkbox/config');
+const { createLogger } = require('../../utils/logger');
 const { PENDING_WAIT_KEY, PENDING_WAIT_MAX_DELAY_MS, nextPendingWait, pendingWaitStopCode } = require('./paymentPendingWait');
 const {
     CLOSED_SHIFT_PRE_SUBMIT_ERROR_CODE,
     guardPaidPreSubmitSalesForClosedShift
 } = require('./closedShiftSaleGuard');
 
+const log = createLogger('PaymentOutboxWorker');
 const WORKER_NAME = 'payment-outbox-worker';
 const DEFAULT_BATCH_SIZE = 1;
 const DEFAULT_LOCK_EXPIRY_MS = 5 * 60 * 1000;
@@ -25,6 +27,12 @@ const RETRYABLE_JOB_TYPES = Object.freeze([
     'service_receipt',
     'shift_open',
     'shift_close'
+]);
+const PROVIDER_CONTEXT_ERROR_CODES = new Set([
+    'fiscal_provider_context_snapshot_incomplete',
+    'fiscal_configuration_hash_mismatch',
+    'fiscal_provider_context_snapshot_mismatch',
+    'fiscal_provider_context_drift'
 ]);
 const PRE_SELL_STAGES = new Set([
     'auth',
@@ -659,12 +667,6 @@ function failedOperationLacksPreMutationEvidence(contextJob, preMutationStages) 
     const currentStages = observedExternalStages(contextJob).current;
     return currentStages.length === 0
         || currentStages.some(stage => !preMutationStages.has(stage));
-}
-
-function shouldLookupBeforeSale(contextJob) {
-    return contextJob?.job_type === 'receipt_status_lookup'
-        || saleStageRequiresLookup(externalStage(contextJob))
-        || failedOperationLacksPreMutationEvidence(contextJob, PRE_SELL_STAGES);
 }
 
 function createExternalMutationBoundary(context, stage) {
@@ -1535,7 +1537,24 @@ async function markJobAwaitingProvider(client, context, pending) {
     );
 }
 
-async function markJobFailed(client, context, errorInfo) {
+function isPostSubmitStage(contextJob) {
+    const stage = externalStage(contextJob);
+    return POST_SELL_STAGES.has(stage)
+        || RETURN_POST_SUBMIT_STAGES.has(stage)
+        || SERVICE_POST_SUBMIT_STAGES.has(stage)
+        || SHIFT_OPEN_LOOKUP_STAGES.has(stage)
+        || SHIFT_CLOSE_LOOKUP_STAGES.has(stage);
+}
+
+// A local settings change says nothing about a request Checkbox may already hold: the job
+// still stops for a person, but its outcome stays "unknown" instead of becoming a refusal.
+function keepUnknownAfterContextDrift(contextJob, errorInfo) {
+    if (!PROVIDER_CONTEXT_ERROR_CODES.has(errorInfo.code) || !isPostSubmitStage(contextJob)) return errorInfo;
+    return { ...errorInfo, unknown: true };
+}
+
+async function markJobFailed(client, context, originalErrorInfo) {
+    const errorInfo = keepUnknownAfterContextDrift(context.job, originalErrorInfo);
     const dead = Number(context.job.attempts || 0) >= Number(context.job.max_attempts || 1) || errorInfo.retryable === false;
     const retryDelayMs = computeBackoffMs(context.job.attempts, {
         ...errorInfo,
@@ -2689,7 +2708,7 @@ async function processOnePaymentOutboxJob({ dbPool, provider, job, lockExpiryMs 
         } catch (error) {
             const errorInfo = classifyWorkerError(error);
             context.processingErrorCode = errorInfo.code || null;
-            return finalizeJobFailure(dbPool, context, errorInfo);
+            return await finalizeJobFailure(dbPool, context, errorInfo);
         }
     } catch (error) {
         const errorInfo = classifyWorkerError(error);
@@ -2697,7 +2716,68 @@ async function processOnePaymentOutboxJob({ dbPool, provider, job, lockExpiryMs 
     }
 }
 
+// Finishes X-reports whose answer was lost. It only looks reports up, so receipts never
+// wait for it and its failure never marks the receipt queue as degraded.
+async function runXReportReconciliation(reconcile) {
+    try {
+        const run = reconcile || require('./cashierOperationsService').reconcileDueXReports;
+        return await run();
+    } catch (error) {
+        const { code } = sanitizeError(error);
+        log.warn('X-report reconciliation failed', { code });
+        return { checked: 0, error: code };
+    }
+}
+
+// Finds Z-reports Checkbox did not return with the closed shift. Search only, never a new close.
+async function runMissingZReportSearch(reconcile) {
+    try {
+        const run = reconcile || require('./zReportRecovery').reconcileMissingZReports;
+        return await run();
+    } catch (error) {
+        const { code } = sanitizeError(error);
+        log.warn('Missing Z-report search failed', { code });
+        return { checked: 0, error: code };
+    }
+}
+
+// Shows paid sales whose receipt nothing will pick up. Like the X-report pass, it never
+// stops the receipt queue.
+async function runStuckReceiptWatchdog(report) {
+    try {
+        const run = report || require('./stuckReceiptWatchdog').reportStuckReceipts;
+        return await run();
+    } catch (error) {
+        const { code } = sanitizeError(error);
+        log.warn('Stuck receipt watchdog failed', { code });
+        return { stuck: 0, error: code };
+    }
+}
+
 async function processPaymentOutboxJobs({
+    reconcileXReports = null,
+    reconcileZReports = null,
+    reportStuckReceipts = null,
+    ...options
+} = {}) {
+    const usesRuntimeProvider = options.provider == null;
+    const runFollowUps = async () => ({
+        xReports: await runXReportReconciliation(reconcileXReports),
+        zReports: await runMissingZReportSearch(reconcileZReports),
+        stuckReceipts: await runStuckReceiptWatchdog(reportStuckReceipts)
+    });
+    let summary;
+    try {
+        summary = await drainPaymentOutboxJobs(options);
+    } catch (error) {
+        if (usesRuntimeProvider && error?.code === 'payment_outbox_degraded') await runFollowUps();
+        throw error;
+    }
+    if (!usesRuntimeProvider || summary.reason === 'checkbox_integration_disabled') return summary;
+    return { ...summary, ...(await runFollowUps()) };
+}
+
+async function drainPaymentOutboxJobs({
     dbPool = pool,
     provider = null,
     batchSize = DEFAULT_BATCH_SIZE,
@@ -2792,6 +2872,5 @@ module.exports = {
     runServiceReceiptJob,
     runShiftJob,
     safePublishFiscalEvent,
-    sanitizeError,
-    shouldLookupBeforeSale
+    sanitizeError
 };

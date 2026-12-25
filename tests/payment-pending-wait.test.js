@@ -345,3 +345,71 @@ test('actual batch treats known pending as waiting, not degraded, and schedules 
         assert.equal(isolated.wakeups[0].batchSize, 1);
     }
 });
+
+test('the stuck receipt watchdog runs next to the receipt queue and can never break it', async () => {
+    const runtime = (overrides = {}) => loadIsolatedWorker({ now: Date.now() }, {
+        providerFactory: () => ({ isEnabled: () => true, getEligibleFiscalProfileIds: async () => [], ...overrides })
+    }).worker;
+    let passes = 0;
+    const reportStuckReceipts = async () => { passes += 1; return { stuck: 2, resolved: 0 }; };
+
+    const idle = await runtime().processPaymentOutboxJobs({ reportStuckReceipts });
+    assert.deepEqual(idle.stuckReceipts, { stuck: 2, resolved: 0 });
+
+    const disabled = await runtime({ isEnabled: () => false }).processPaymentOutboxJobs({ reportStuckReceipts });
+    assert.equal(disabled.stuckReceipts, undefined);
+    assert.equal(passes, 1, 'silent while the integration is off');
+
+    const failing = await runtime().processPaymentOutboxJobs({
+        throwOnDegraded: true,
+        reportStuckReceipts: async () => { throw Object.assign(new Error('boom'), { code: 'watchdog_boom' }); }
+    });
+    assert.deepEqual(failing.stuckReceipts, { stuck: 0, error: 'watchdog_boom' });
+    assert.equal(failing.claimed, 0);
+});
+
+test('the X-report pass runs next to the receipt queue and can never break it', async () => {
+    const runtime = (overrides = {}) => loadIsolatedWorker({ now: Date.now() }, {
+        providerFactory: () => ({ isEnabled: () => true, getEligibleFiscalProfileIds: async () => [], ...overrides })
+    }).worker;
+    let passes = 0;
+    const reconcileXReports = async () => { passes += 1; return { checked: 1, confirmed: 1 }; };
+
+    const idle = await runtime().processPaymentOutboxJobs({ reconcileXReports });
+    assert.equal(idle.claimed, 0);
+    assert.deepEqual(idle.xReports, { checked: 1, confirmed: 1 });
+    assert.equal(passes, 1);
+
+    const disabled = await runtime({ isEnabled: () => false }).processPaymentOutboxJobs({ reconcileXReports });
+    assert.equal(disabled.reason, 'checkbox_integration_disabled');
+    assert.equal(disabled.xReports, undefined);
+    assert.equal(passes, 1, 'silent while the integration is off');
+
+    const failing = await runtime().processPaymentOutboxJobs({
+        throwOnDegraded: true,
+        reconcileXReports: async () => { throw Object.assign(new Error('boom'), { code: 'x_report_boom' }); }
+    });
+    assert.deepEqual(failing.xReports, { checked: 0, error: 'x_report_boom' });
+    assert.equal(failing.claimed, 0);
+});
+
+test('the missing Z-report search runs next to the receipt queue and can never break it', async () => {
+    const runtime = (overrides = {}) => loadIsolatedWorker({ now: Date.now() }, {
+        providerFactory: () => ({ isEnabled: () => true, getEligibleFiscalProfileIds: async () => [], ...overrides })
+    }).worker;
+    let passes = 0;
+    const reconcileZReports = async () => { passes += 1; return { checked: 1, found: 1, failed: 0 }; };
+
+    const idle = await runtime().processPaymentOutboxJobs({ reconcileZReports });
+    assert.deepEqual(idle.zReports, { checked: 1, found: 1, failed: 0 });
+
+    const disabled = await runtime({ isEnabled: () => false }).processPaymentOutboxJobs({ reconcileZReports });
+    assert.equal(disabled.zReports, undefined);
+    assert.equal(passes, 1, 'silent while the integration is off');
+
+    const failing = await runtime().processPaymentOutboxJobs({
+        throwOnDegraded: true,
+        reconcileZReports: async () => { throw Object.assign(new Error('boom'), { code: 'z_report_boom' }); }
+    });
+    assert.deepEqual(failing.zReports, { checked: 0, error: 'z_report_boom' });
+});

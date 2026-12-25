@@ -30,6 +30,14 @@ const {
 } = require('../checkbox/config');
 const { createProviderFromConfig, safeCheckboxArtifactUrl } = require('../checkbox/provider');
 const { countFiscalShiftCloseBlockers } = require('./shiftCloseBlockers');
+const { loadStoppedShiftClose, requeueStoppedShiftClose } = require('./shiftCloseRetry');
+const {
+    hasShiftStoppedTakingSales,
+    isShiftCloseReminderDue,
+    isShiftFromPreviousDay,
+    saleMayFinishInPreviousDayShift
+} = require('./shiftDay');
+const { ShiftCashError, cashMinor, projectCashCount, recordedOpeningCashMinor } = require('./shiftCash');
 const { buildFiscalConfigurationSnapshot } = require('./paymentReadinessService');
 const { resolveFiscalSaleRoute } = require('./fiscalSaleRouteService');
 
@@ -533,6 +541,7 @@ function resolvePhase1CloseAvailability({
     binding,
     registerMetadata = {},
     shift = null,
+    stoppedClose = null,
     blockerCount = 0,
     checkboxIntegrationEnabled = false,
     registerFeatureEnabled = false,
@@ -555,6 +564,7 @@ function resolvePhase1CloseAvailability({
     else if (!runtimeConfigResolvable) reasonCode = 'credentials_missing';
     else if (!shift) reasonCode = 'no_open_shift';
     else if (shift.status === 'opening' || ['CREATED', 'OPENING'].includes(shift.lifecycle_stage)) reasonCode = 'shift_opening';
+    else if (stoppedClose) reasonCode = 'shift_close_failed';
     else if (shift.status === 'closing' || shift.lifecycle_stage === 'CLOSING') reasonCode = 'shift_closing';
     else if (shift.status !== 'open' || shift.lifecycle_stage !== 'OPENED' || !shift.provider_shift_id) reasonCode = 'shift_not_provider_open';
     else if (Number(blockerCount || 0) > 0) reasonCode = 'unresolved_operations';
@@ -563,6 +573,8 @@ function resolvePhase1CloseAvailability({
     return {
         visible,
         allowed: visible && reasonCode === 'ready',
+        retryAvailable: visible && reasonCode === 'shift_close_failed',
+        closeErrorCode: stoppedClose?.errorCode || null,
         reasonCode,
         shiftId,
         status: ['CREATED', 'OPENING', 'OPENED', 'CLOSING', 'CLOSED'].includes(lifecycleStatus)
@@ -575,6 +587,8 @@ function applyPhase1CloseReadiness(phase1Close = {}, readiness = {}) {
     const state = {
         visible: phase1Close.visible === true,
         allowed: phase1Close.allowed === true,
+        retryAvailable: phase1Close.retryAvailable === true,
+        closeErrorCode: phase1Close.closeErrorCode ? String(phase1Close.closeErrorCode).slice(0, 120) : null,
         reasonCode: String(phase1Close.reasonCode || 'not_available'),
         shiftId: Number.isSafeInteger(Number(phase1Close.shiftId)) && Number(phase1Close.shiftId) > 0
             ? Number(phase1Close.shiftId)
@@ -583,11 +597,17 @@ function applyPhase1CloseReadiness(phase1Close = {}, readiness = {}) {
             ? String(phase1Close.status).trim().toUpperCase()
             : null
     };
+    const requiresPaymentDrain = readiness.paymentAcceptanceEnabled === true
+        && phase1Close.testDrainActive !== true
+        && phase1Close.salesStopped !== true;
+    if (state.retryAvailable && requiresPaymentDrain) {
+        return { ...state, retryAvailable: false, reasonCode: 'phase1_close_requires_payment_drain' };
+    }
     if (!state.visible || !state.allowed) return state;
     if (readiness.checkboxIntegrationEnabled !== true) {
         return { ...state, allowed: false, reasonCode: 'global_integration_disabled' };
     }
-    if (readiness.paymentAcceptanceEnabled === true && phase1Close.testDrainActive !== true) {
+    if (requiresPaymentDrain) {
         return { ...state, allowed: false, reasonCode: 'phase1_close_requires_payment_drain' };
     }
     if (readiness.providerReady !== true) {
@@ -680,6 +700,40 @@ async function assertOpenShift(client, { fiscalProfileId, fiscalRegisterId }) {
         throw new CashierOperationsError('shift_not_open', 'Fiscal shift must be open for this operation', { status: 409 });
     }
     return shift;
+}
+
+function assertOpenShiftCashierBinding(shift, binding) {
+    const openSnapshot = shift.open_operation_request_snapshot || {};
+    const openBindingId = Number(openSnapshot.cashier_binding_id);
+    const expectedCredentialRef = String(binding.provider_cashier_login_ref || '').trim();
+    const openCredentialRef = String(shift.open_cashier_credential_ref || '').trim();
+    const expectedProviderCashierId = String(binding.provider_cashier_id || '').trim();
+    const openProviderCashierId = String(shift.open_provider_cashier_id || '').trim();
+    const bindingIdMismatch = Number.isSafeInteger(openBindingId)
+        && openBindingId > 0
+        && openBindingId !== Number(binding.id);
+    const providerCashierMismatch = (expectedProviderCashierId || openProviderCashierId)
+        && expectedProviderCashierId !== openProviderCashierId;
+    if (!openCredentialRef
+        || openCredentialRef !== expectedCredentialRef
+        || providerCashierMismatch
+        || bindingIdMismatch) {
+        throw new CashierOperationsError(
+            'open_shift_cashier_binding_mismatch',
+            'Open fiscal shift belongs to a different cashier binding',
+            { status: 409 }
+        );
+    }
+}
+
+async function assertCashAvailableForServiceOut(client, shift, amount) {
+    const available = BigInt((await buildCloseChecklist(client, shift)).cashExpectedMinor);
+    if (BigInt(amount) > available) {
+        throw new CashierOperationsError('service_out_exceeds_cash_balance', 'Service-out amount exceeds the cash balance of the open shift', {
+            status: 409,
+            details: { availableMinor: (available > 0n ? available : 0n).toString(), requestedMinor: String(amount) }
+        });
+    }
 }
 
 async function insertAudit(client, {
@@ -967,31 +1021,18 @@ async function ensureOpenShiftForSale(client, { order, user, fiscalConfig = null
                 { status: 409 }
             );
         }
-        const openSnapshot = existing.open_operation_request_snapshot || {};
-        const openBindingId = Number(openSnapshot.cashier_binding_id);
-        const expectedCredentialRef = String(binding.provider_cashier_login_ref || '').trim();
-        const openCredentialRef = String(existing.open_cashier_credential_ref || '').trim();
-        const expectedProviderCashierId = String(binding.provider_cashier_id || '').trim();
-        const openProviderCashierId = String(existing.open_provider_cashier_id || '').trim();
-        const bindingIdMismatch = Number.isSafeInteger(openBindingId)
-            && openBindingId > 0
-            && openBindingId !== Number(binding.id);
-        const providerCashierMismatch = (expectedProviderCashierId || openProviderCashierId)
-            && expectedProviderCashierId !== openProviderCashierId;
-        if (!openCredentialRef
-            || openCredentialRef !== expectedCredentialRef
-            || providerCashierMismatch
-            || bindingIdMismatch) {
-            throw new CashierOperationsError(
-                'open_shift_cashier_binding_mismatch',
-                'Open fiscal shift belongs to a different cashier binding',
-                { status: 409 }
-            );
-        }
+        assertOpenShiftCashierBinding(existing, binding);
         const lifecycleStage = String(existing.lifecycle_stage || '').trim().toUpperCase();
         const shiftStatus = String(existing.status || '').trim().toLowerCase();
         const openJobStatus = String(existing.open_job_status || '').trim().toLowerCase();
         if (lifecycleStage === 'OPENED' && shiftStatus === 'open' && existing.provider_shift_id) {
+            if (isShiftFromPreviousDay(existing) && !saleMayFinishInPreviousDayShift(existing, order.created_at)) {
+                throw new CashierOperationsError(
+                    'shift_from_previous_day',
+                    'The open fiscal shift belongs to a previous day; close it before a new sale',
+                    { status: 409, details: { fiscalShiftId: Number(existing.id) } }
+                );
+            }
             return existing;
         }
         if (['CREATED', 'OPENING'].includes(lifecycleStage)
@@ -1330,6 +1371,7 @@ async function loadPilotRegisterState({
             [row.fiscal_profile_id, row.fiscal_register_id]
         );
         const shift = shiftResult.rows[0] || null;
+        const suggestedOpeningCashMinor = await loadSuggestedOpeningCash(client, shift);
         let phase1CloseBinding = binding;
         let phase1CloseRuntimeConfigResolvable = runtimeConfigResolvable;
         if (shift?.open_operation_id) {
@@ -1385,6 +1427,7 @@ async function loadPilotRegisterState({
             binding: phase1CloseBinding,
             registerMetadata: row.register_metadata,
             shift,
+            stoppedClose: await loadStoppedShiftClose(client, shift),
             blockerCount: closeBlockerCount,
             checkboxIntegrationEnabled,
             registerFeatureEnabled: Boolean(row.feature_enabled),
@@ -1394,6 +1437,7 @@ async function loadPilotRegisterState({
             user, shift, routeOptionId, profileId: row.fiscal_profile_id, registerId: row.fiscal_register_id
         });
         phase1Close.testDrainActive = sharedTestDay.visible && sharedTestDay.localDrainBlocked;
+        phase1Close.salesStopped = hasShiftStoppedTakingSales(shift);
         return {
             sharedTestDay,
             checkboxIntegrationEnabled,
@@ -1418,7 +1462,12 @@ async function loadPilotRegisterState({
                 status: shift.status,
                 lifecycleStage: shift.lifecycle_stage || null,
                 openedAt: shift.opened_at || null,
-                closedAt: shift.closed_at || null
+                closedAt: shift.closed_at || null,
+                fromPreviousDay: isShiftFromPreviousDay(shift),
+                closeReminderDue: isShiftCloseReminderDue(shift),
+                openingCashMinor: recordedOpeningCashMinor(shift)?.toString() ?? null,
+                suggestedOpeningCashMinor,
+                cashCount: projectCashCount(shift)
             } : null,
             phase1Close,
             checklist
@@ -1453,6 +1502,7 @@ async function createServiceIn({ user, body = {}, idempotencyKey }) {
             crmProfileKey
         });
         const providerRequestUuid = crypto.randomUUID();
+        const reason = body.reason || null;
         const operation = await client.query(
             `INSERT INTO fiscal_operations (
                  fiscal_profile_id, fiscal_register_id, fiscal_shift_id, operation_type, status,
@@ -1474,7 +1524,7 @@ async function createServiceIn({ user, body = {}, idempotencyKey }) {
                 providerRequestUuid,
                 toPostgresBigint(minor, { allowZero: false }),
                 JSON.stringify({
-                    reason: body.reason || null,
+                    reason,
                     provider_request_uuid: providerRequestUuid,
                     external_stage: 'auth',
                     fiscal_configuration_hash: fiscalConfig.hash,
@@ -1493,7 +1543,27 @@ async function createServiceIn({ user, body = {}, idempotencyKey }) {
             ]
         );
         if (!operation.rows.length) {
-            return { replayed: true };
+            const previous = (await client.query(
+                `SELECT id, fiscal_profile_id, fiscal_register_id, fiscal_shift_id, amount_minor,
+                        provider_operation_id, request_snapshot, initiated_by_user_id
+                   FROM fiscal_operations
+                  WHERE idempotency_key = $1`,
+                [`fiscal_operation:service_in:${key}`]
+            )).rows[0];
+            if (!previous
+                || Number(previous.fiscal_profile_id) !== fiscalProfileId
+                || Number(previous.fiscal_register_id) !== fiscalRegisterId
+                || BigInt(previous.amount_minor) !== BigInt(minor)
+                || (safeJsonObject(previous.request_snapshot).reason || null) !== reason
+                || Number(previous.initiated_by_user_id) !== Number(user?.id)) {
+                throw new CashierOperationsError('service_in_idempotency_conflict', 'Same service-in idempotency key was used with different request data', { status: 409 });
+            }
+            return {
+                replayed: true,
+                operationId: Number(previous.id),
+                fiscalShiftId: previous.fiscal_shift_id == null ? null : Number(previous.fiscal_shift_id),
+                providerRequestUuid: previous.provider_operation_id || null
+            };
         }
         await insertOutboxJob(client, {
             fiscalProfileId,
@@ -1568,6 +1638,7 @@ async function createServiceOutRequest({
             };
         }
         const shift = await assertOpenShift(client, { fiscalProfileId, fiscalRegisterId });
+        await assertCashAvailableForServiceOut(client, shift, minor);
         const { fiscalConfig } = await loadImmutableProviderConfiguration(client, {
             user,
             fiscalProfileId,
@@ -1699,6 +1770,16 @@ async function approveServiceOut({
             forUpdate: true
         });
         assertBindingAllowsAction(binding, 'fiscal.service_out.approve');
+        const approvalShift = (await client.query(
+            // The register row locked above already serializes approvals; locking the
+            // shift here as well would invert the lock order used by new requests.
+            'SELECT * FROM fiscal_shifts WHERE id = $1 AND fiscal_profile_id = $2',
+            [operation.fiscal_shift_id, operation.fiscal_profile_id]
+        )).rows[0];
+        if (!approvalShift) {
+            throw new CashierOperationsError('shift_not_open', 'Fiscal shift must be open for this operation', { status: 409 });
+        }
+        await assertCashAvailableForServiceOut(client, approvalShift, operation.amount_minor);
         const approvalResult = await approveFiscalAction({
             actor: user,
             binding,
@@ -2123,9 +2204,11 @@ async function buildCloseChecklist(client, shift) {
     const serviceOut = BigInt(service.rows[0]?.service_out_minor || 0);
     const cashRefunds = BigInt(refunds.rows[0]?.cash_refunds_minor || 0);
     const terminalRefunds = BigInt(refunds.rows[0]?.terminal_refunds_minor || 0);
+    const openingCash = recordedOpeningCashMinor(shift) ?? 0n;
     return {
         pendingUnknownOperations: blockers.rows.map(row => ({ id: Number(row.id), type: row.operation_type, status: row.status })),
-        cashExpectedMinor: String(saleCash + serviceIn - serviceOut - cashRefunds),
+        cashExpectedMinor: String(openingCash + saleCash + serviceIn - serviceOut - cashRefunds),
+        openingCashMinor: openingCash.toString(),
         terminalExpectedMinor: String(saleTerminal - terminalRefunds),
         salesCashMinor: String(saleCash),
         salesTerminalMinor: String(saleTerminal),
@@ -2142,9 +2225,22 @@ function computeDifference({ checklist, body }) {
     if (actualCash === null || actualTerminal === null) {
         throw new CashierOperationsError('close_actual_totals_required', 'Cash actual and terminal report totals are required');
     }
-    const expected = BigInt(checklist.cashExpectedMinor) + BigInt(checklist.terminalExpectedMinor);
-    const actual = actualCash + actualTerminal;
-    return { actualCash, actualTerminal, difference: actual - expected };
+    // Cash and terminal are compared separately: 300 missing in the drawer and
+    // 300 extra on the terminal are two differences, not a balanced shift.
+    const cashDifference = actualCash - BigInt(checklist.cashExpectedMinor);
+    const terminalDifference = actualTerminal - BigInt(checklist.terminalExpectedMinor);
+    const difference = cashDifference + terminalDifference;
+    return {
+        actualCash,
+        actualTerminal,
+        difference,
+        hasDifference: cashDifference !== 0n || terminalDifference !== 0n,
+        differenceSnapshot: {
+            difference_minor: difference.toString(),
+            cash_difference_minor: cashDifference.toString(),
+            terminal_difference_minor: terminalDifference.toString()
+        }
+    };
 }
 
 async function createReconciliationRevision({ user, shiftId, body = {}, idempotencyKey }) {
@@ -2155,11 +2251,11 @@ async function createReconciliationRevision({ user, shiftId, body = {}, idempote
         const shift = await loadShiftForUserAction(client, { user, shiftId, action: 'fiscal.reconcile' });
         await assertRegisterAccepting(client, shift.fiscal_profile_id, shift.fiscal_register_id);
         const checklist = await buildCloseChecklist(client, shift);
-        const { actualCash, actualTerminal, difference } = computeDifference({ checklist, body });
+        const { actualCash, actualTerminal, difference, hasDifference, differenceSnapshot } = computeDifference({ checklist, body });
         let approval = null;
         let approvalOperation = null;
-        const reason = difference !== 0n ? requireReason(body.reason, 'reconciliation_difference_reason_required') : (body.reason || null);
-        if (difference !== 0n) {
+        const reason = hasDifference ? requireReason(body.reason, 'reconciliation_difference_reason_required') : (body.reason || null);
+        if (hasDifference) {
             const binding = await loadFiscalCashierBinding(client, {
                 userId: user?.id,
                 fiscalProfileId: shift.fiscal_profile_id,
@@ -2182,7 +2278,7 @@ async function createReconciliationRevision({ user, shiftId, body = {}, idempote
                     shift.fiscal_register_id,
                     shift.id,
                     `fiscal_operation:reconciliation_difference:${shift.id}:${key}`,
-                    JSON.stringify({ difference_minor: difference.toString(), reason }),
+                    JSON.stringify({ ...differenceSnapshot, reason }),
                     user?.id || null
                 ]
             );
@@ -2196,7 +2292,7 @@ async function createReconciliationRevision({ user, shiftId, body = {}, idempote
                 operation: approvalOperation,
                 actionType: 'fiscal.reconcile',
                 providedPin: body.pin || body.actionPin || body.action_pin,
-                context: { fiscal_shift_id: Number(shift.id), idempotency_key: key, difference_minor: difference.toString() }
+                context: { fiscal_shift_id: Number(shift.id), idempotency_key: key, ...differenceSnapshot }
             });
             if (!approvalResult.ok) {
                 await client.query('ROLLBACK TO SAVEPOINT fiscal_reconciliation_before_approval');
@@ -2253,20 +2349,20 @@ async function createReconciliationRevision({ user, shiftId, body = {}, idempote
                 reason,
                 approval ? user?.id || null : null,
                 user?.id || null,
-                JSON.stringify({ checklist, approval_operation_id: approvalOperation ? Number(approvalOperation.id) : null, approval_id: approval ? Number(approval.id) : null })
+                JSON.stringify({ checklist, ...differenceSnapshot, approval_operation_id: approvalOperation ? Number(approvalOperation.id) : null, approval_id: approval ? Number(approval.id) : null })
             ]
         );
-        if (difference !== 0n) {
+        if (hasDifference) {
             await safePublishFiscalEvent(
                 client,
                 'reconciliation.difference',
-                { fiscalProfileId: Number(shift.fiscal_profile_id), fiscalShiftId: Number(shift.id), differenceMinor: difference.toString() },
+                { fiscalProfileId: Number(shift.fiscal_profile_id), fiscalShiftId: Number(shift.id), differenceMinor: difference.toString(), cashDifferenceMinor: differenceSnapshot.cash_difference_minor, terminalDifferenceMinor: differenceSnapshot.terminal_difference_minor },
                 'fiscal_shift',
                 String(shift.id),
                 `reconciliation.difference:${row.rows[0].id}`
             );
         }
-        return { revisionId: Number(row.rows[0].id), fiscalShiftId: Number(shift.id), differenceMinor: difference.toString(), checklist };
+        return { revisionId: Number(row.rows[0].id), fiscalShiftId: Number(shift.id), differenceMinor: difference.toString(), cashDifferenceMinor: differenceSnapshot.cash_difference_minor, terminalDifferenceMinor: differenceSnapshot.terminal_difference_minor, checklist };
     });
     if (transactionResult.pinFailureCode) {
         throw new FiscalApprovalError(transactionResult.pinFailureCode, transactionResult.pinFailureCode);
@@ -2279,6 +2375,8 @@ async function closeShift({ user, shiftId, body = {}, idempotencyKey }) {
     if (!key) throw new CashierOperationsError('idempotency_key_required', 'Idempotency-Key is required');
     const result = await withTransaction(async client => {
         const shift = await loadShiftForUserAction(client, { user, shiftId, action: 'fiscal.shift.close' });
+        const retry = await requeueStoppedShiftClose(client, { shift, user });
+        if (retry) return retry;
         if (shift.status !== 'open') {
             throw new CashierOperationsError('shift_not_open', 'Only open shift can be closed', { status: 409 });
         }
@@ -2328,10 +2426,10 @@ async function closeShift({ user, shiftId, body = {}, idempotencyKey }) {
             }
             return { blocked: true, checklist, blockerCount: registerBlockerCount };
         }
-        const { actualCash, actualTerminal, difference } = computeDifference({ checklist, body });
-        const reason = difference !== 0n ? requireReason(body.reason, 'shift_close_difference_reason_required') : (body.reason || null);
+        const { actualCash, actualTerminal, difference, hasDifference, differenceSnapshot } = computeDifference({ checklist, body });
+        const reason = hasDifference ? requireReason(body.reason, 'shift_close_difference_reason_required') : (body.reason || null);
         let binding = null;
-        if (difference !== 0n) {
+        if (hasDifference) {
             binding = await loadFiscalCashierBinding(client, {
                 userId: user?.id,
                 fiscalProfileId: shift.fiscal_profile_id,
@@ -2348,7 +2446,7 @@ async function closeShift({ user, shiftId, body = {}, idempotencyKey }) {
             crmProfileKey: shift.crm_profile_key
         });
         const providerRequestUuid = crypto.randomUUID();
-        if (difference !== 0n) {
+        if (hasDifference) {
             await client.query('SAVEPOINT fiscal_shift_close_before_approval');
         }
         const operation = await client.query(
@@ -2368,16 +2466,16 @@ async function closeShift({ user, shiftId, body = {}, idempotencyKey }) {
                 shift.fiscal_profile_id,
                 shift.fiscal_register_id,
                 shift.id,
-                difference !== 0n ? 'blocked' : 'pending',
-                difference !== 0n,
-                difference !== 0n ? 'required' : 'not_required',
+                hasDifference ? 'blocked' : 'pending',
+                hasDifference,
+                hasDifference ? 'required' : 'not_required',
                 `fiscal_operation:shift_close:${shift.id}:${key}`,
                 providerRequestUuid,
                 JSON.stringify({
                     close_checklist: checklist,
                     cash_actual_minor: actualCash.toString(),
                     terminal_report_total_minor: actualTerminal.toString(),
-                    difference_minor: difference.toString(),
+                    ...differenceSnapshot,
                     reason,
                     provider_request_uuid: providerRequestUuid,
                     provider_shift_id: shift.provider_shift_id,
@@ -2402,14 +2500,14 @@ async function closeShift({ user, shiftId, body = {}, idempotencyKey }) {
             throw new CashierOperationsError('shift_close_already_requested', 'Shift close was already requested for this idempotency key', { status: 409 });
         }
         let approval = null;
-        if (difference !== 0n) {
+        if (hasDifference) {
             const approvalResult = await approveFiscalAction({
                 actor: user,
                 binding,
                 operation: closeOperation,
                 actionType: 'fiscal.shift.close',
                 providedPin: body.pin || body.actionPin || body.action_pin,
-                context: { fiscal_shift_id: Number(shift.id), idempotency_key: key, difference_minor: difference.toString() }
+                context: { fiscal_shift_id: Number(shift.id), idempotency_key: key, ...differenceSnapshot }
             });
             if (!approvalResult.ok) {
                 await client.query('ROLLBACK TO SAVEPOINT fiscal_shift_close_before_approval');
@@ -2451,7 +2549,7 @@ async function closeShift({ user, shiftId, body = {}, idempotencyKey }) {
                 shift.id,
                 user?.id || null,
                 closeOperation.id,
-                JSON.stringify({ close_checklist: checklist, cash_actual_minor: actualCash.toString(), terminal_report_total_minor: actualTerminal.toString(), difference_minor: difference.toString(), reason, approval_id: approval ? Number(approval.id) : null })
+                JSON.stringify({ close_checklist: checklist, cash_actual_minor: actualCash.toString(), terminal_report_total_minor: actualTerminal.toString(), ...differenceSnapshot, reason, approval_id: approval ? Number(approval.id) : null })
             ]
         );
         await insertOutboxJob(client, {
@@ -2461,7 +2559,7 @@ async function closeShift({ user, shiftId, body = {}, idempotencyKey }) {
             idempotencyKey: `payment_outbox:shift_close:${closeOperation.id}`,
             payload: { provider: 'checkbox', provider_request_uuid: providerRequestUuid, fiscal_shift_id: Number(shift.id), external_stage: 'auth' }
         });
-        return { fiscalShiftId: Number(shift.id), fiscalOperationId: Number(closeOperation.id), status: 'closing', providerRequestUuid, checklist, differenceMinor: difference.toString() };
+        return { fiscalShiftId: Number(shift.id), fiscalOperationId: Number(closeOperation.id), status: 'closing', providerRequestUuid, checklist, differenceMinor: difference.toString(), cashDifferenceMinor: differenceSnapshot.cash_difference_minor, terminalDifferenceMinor: differenceSnapshot.terminal_difference_minor };
     });
     if (result?.pinFailureCode) {
         throw new FiscalApprovalError(result.pinFailureCode, result.pinFailureCode);
@@ -2474,6 +2572,14 @@ async function closeShift({ user, shiftId, body = {}, idempotencyKey }) {
     }
     return result;
 }
+
+const X_REPORT_RECONCILE_BATCH = 2;
+// Longer than every provider call of one X-report attempt; also the lease of a claimed row.
+const X_REPORT_STALE_SUBMIT_MS = 5 * 60 * 1000;
+const X_REPORT_CLOCK_TOLERANCE_MS = 2 * 60 * 1000;
+const X_REPORT_MATCH_WINDOW_MS = 10 * 60 * 1000;
+// After a day the shift is over: stop asking, keep the honest "unknown" and allow a manual check.
+const X_REPORT_LOOKUP_LIMIT_MS = 24 * 60 * 60 * 1000;
 
 function sanitizeProviderError(error) {
     const code = String(error?.code || error?.name || 'checkbox_provider_error').slice(0, 120);
@@ -2565,7 +2671,7 @@ function officialZReportFromShift(shift = {}) {
     };
 }
 
-async function loadLatestXReportRequest(client, { user, shiftId, forUpdate = false } = {}) {
+async function loadLatestXReportRequest(client, { user, shiftId } = {}) {
     const shift = await loadShiftForUserAction(client, { user, shiftId, action: 'fiscal.audit.view' });
     const result = await client.query(
         `SELECT *
@@ -2573,87 +2679,201 @@ async function loadLatestXReportRequest(client, { user, shiftId, forUpdate = fal
           WHERE fiscal_profile_id = $1
             AND fiscal_shift_id = $2
           ORDER BY id DESC
-          LIMIT 1
-          ${forUpdate ? 'FOR UPDATE' : ''}`,
+          LIMIT 1`,
         [shift.fiscal_profile_id, shift.id]
     );
     return { shift, row: result.rows[0] || null };
 }
 
-async function reconcileXReportRow(client, { row, env = process.env } = {}) {
-    if (!row || !['submitting', 'unknown'].includes(String(row.status || '').trim())) return row;
-    let updated = row;
-    try {
-        const provider = createXReportProvider(row, env);
-        let report = null;
-        if (row.provider_report_id) {
-            const lookup = await provider.lookupReport({
-                ...xReportProviderInput(row),
-                reportId: row.provider_report_id,
-                expectedIsZReport: false
-            });
-            report = lookup.found ? lookup.report : null;
-        } else {
-            const search = await provider.searchReports({
-                ...xReportProviderInput(row),
-                expectedIsZReport: false,
-                query: {
-                    'shift_id[]': [row.provider_shift_id],
-                    is_z_report: false,
-                    desc: true,
-                    limit: 20
-                }
-            });
-            report = search.reports.find(item => item.shiftId === row.provider_shift_id && item.isZReport === false) || null;
-        }
-        if (report?.id) {
-            const result = await client.query(
-                `UPDATE fiscal_x_report_requests
-                    SET status = 'succeeded',
-                        provider_report_id = $2,
-                        provider_snapshot = $3::jsonb,
-                        last_error_code = NULL,
-                        last_error_message = NULL,
-                        external_stage = 'report_confirmed',
-                        submitted_at = COALESCE(submitted_at, NOW()),
-                        completed_at = COALESCE(completed_at, NOW()),
-                        next_reconcile_at = NULL
-                  WHERE id = $1
-                  RETURNING *`,
-                [row.id, report.id, JSON.stringify({ report })]
-            );
-            updated = result.rows[0] || updated;
-        } else {
-            const result = await client.query(
-                `UPDATE fiscal_x_report_requests
-                    SET status = 'unknown',
-                        external_stage = 'report_search_no_match',
-                        next_reconcile_at = NOW() + INTERVAL '2 minutes'
-                  WHERE id = $1
-                  RETURNING *`,
-                [row.id]
-            );
-            updated = result.rows[0] || updated;
-        }
-    } catch (error) {
-        const info = sanitizeProviderError(error);
-        const result = await client.query(
-            `UPDATE fiscal_x_report_requests
-                SET status = 'unknown',
-                    last_error_code = $2,
-                    last_error_message = $3,
-                    external_stage = 'report_reconcile_failed',
-                    next_reconcile_at = NOW() + INTERVAL '5 minutes'
-              WHERE id = $1
-              RETURNING *`,
-            [row.id, info.code, info.message]
-        );
-        updated = result.rows[0] || updated;
-    }
-    return updated;
+function isUnresolvedXReport(row = {}) {
+    return ['submitting', 'unknown'].includes(String(row?.status || '').trim());
 }
 
-async function createXReport({ user, shiftId, idempotencyKey, env = process.env } = {}) {
+function timestampMs(value) {
+    if (!value) return null;
+    const ms = value instanceof Date ? value.getTime() : Date.parse(value);
+    return Number.isFinite(ms) ? ms : null;
+}
+
+// Checkbox gives no request reference on a report, so the match has to be proven by the
+// shift, the report type, the time of our POST and the reports other requests already own.
+function matchXReportForRequest(row, reports = [], { knownReportIds = [] } = {}) {
+    const submittedAt = timestampMs(row.submitted_at);
+    if (submittedAt == null) return null;
+    const known = new Set(knownReportIds.map(String));
+    const candidates = reports
+        .filter(report => report?.id
+            && report.shiftId === row.provider_shift_id
+            && report.isZReport === false
+            && !known.has(String(report.id)))
+        .map(report => ({ report, createdAt: timestampMs(report.createdAt) }))
+        .filter(({ createdAt }) => createdAt != null
+            && createdAt >= submittedAt - X_REPORT_CLOCK_TOLERANCE_MS
+            && createdAt <= submittedAt + X_REPORT_MATCH_WINDOW_MS)
+        .sort((left, right) => left.createdAt - right.createdAt);
+    return candidates[0]?.report || null;
+}
+
+function xReportRetryDelayMs(row, { now = Date.now(), failed = false } = {}) {
+    const age = now - (timestampMs(row.submitted_at) ?? now);
+    if (age >= 2 * 60 * 60 * 1000) return 60 * 60 * 1000;
+    if (age >= 15 * 60 * 1000) return 10 * 60 * 1000;
+    return (failed ? 5 : 2) * 60 * 1000;
+}
+
+async function findXReportAtProvider(row, { env, providerFactory }) {
+    const provider = providerFactory(row, env);
+    if (row.provider_report_id) {
+        const lookup = await provider.lookupReport({
+            ...xReportProviderInput(row),
+            reportId: row.provider_report_id,
+            expectedIsZReport: false
+        });
+        return lookup.found ? lookup.report : null;
+    }
+    const known = await withTransaction(client => client.query(
+        `SELECT provider_report_id
+           FROM fiscal_x_report_requests
+          WHERE provider = 'checkbox'
+            AND provider_shift_id = $1
+            AND id <> $2
+            AND provider_report_id IS NOT NULL`,
+        [row.provider_shift_id, row.id]
+    ));
+    const search = await provider.searchReports({
+        ...xReportProviderInput(row),
+        expectedIsZReport: false,
+        query: {
+            'shift_id[]': [row.provider_shift_id],
+            is_z_report: false,
+            desc: true,
+            limit: 20
+        }
+    });
+    return matchXReportForRequest(row, search.reports, {
+        knownReportIds: known.rows.map(item => item.provider_report_id)
+    });
+}
+
+async function updateUnresolvedXReport(row, assignments, params = []) {
+    return withTransaction(async client => {
+        const result = await client.query(
+            `UPDATE fiscal_x_report_requests
+                SET ${assignments}
+              WHERE id = $1
+                AND status IN ('submitting', 'unknown')
+              RETURNING *`,
+            [row.id, ...params]
+        );
+        if (result.rows[0]) return result.rows[0];
+        const current = await client.query('SELECT * FROM fiscal_x_report_requests WHERE id = $1', [row.id]);
+        return current.rows[0] || row;
+    });
+}
+
+// Lookup only: this path never sends a new X-report to Checkbox.
+async function reconcileXReportRow({ row, env = process.env, now = Date.now(), providerFactory = createXReportProvider } = {}) {
+    if (!isUnresolvedXReport(row)) return row;
+    if (!row.submitted_at) {
+        // submitted_at is committed before the provider POST, so nothing reached Checkbox.
+        // Hand the request back: the cashier's next click with the same key sends it once.
+        const attemptedAt = timestampMs(row.attempted_at);
+        if (row.status === 'submitting' && attemptedAt != null && now - attemptedAt < X_REPORT_STALE_SUBMIT_MS) return row;
+        return updateUnresolvedXReport(row, `status = 'pending',
+                    external_stage = 'created',
+                    attempted_at = NULL,
+                    next_reconcile_at = NULL`);
+    }
+    try {
+        const report = await findXReportAtProvider(row, { env, providerFactory });
+        if (report?.id) {
+            return await updateUnresolvedXReport(row, `status = 'succeeded',
+                    provider_report_id = $2,
+                    provider_snapshot = $3::jsonb,
+                    last_error_code = NULL,
+                    last_error_message = NULL,
+                    external_stage = 'report_confirmed',
+                    completed_at = COALESCE(completed_at, NOW()),
+                    next_reconcile_at = NULL`, [report.id, JSON.stringify({ report })]);
+        }
+        const exhausted = now - timestampMs(row.submitted_at) >= X_REPORT_LOOKUP_LIMIT_MS;
+        return await updateUnresolvedXReport(row, `status = 'unknown',
+                    external_stage = $2,
+                    next_reconcile_at = $3`, [
+            exhausted ? 'report_search_exhausted' : 'report_search_no_match',
+            exhausted ? null : new Date(now + xReportRetryDelayMs(row, { now }))
+        ]);
+    } catch (error) {
+        const info = sanitizeProviderError(error);
+        const exhausted = now - timestampMs(row.submitted_at) >= X_REPORT_LOOKUP_LIMIT_MS;
+        return updateUnresolvedXReport(row, `status = 'unknown',
+                    last_error_code = $2,
+                    last_error_message = $3,
+                    external_stage = $4,
+                    next_reconcile_at = $5`, [
+            info.code,
+            info.message,
+            exhausted ? 'report_search_exhausted' : 'report_reconcile_failed',
+            exhausted ? null : new Date(now + xReportRetryDelayMs(row, { now, failed: true }))
+        ]);
+    }
+}
+
+async function claimDueXReportRequests({ limit = X_REPORT_RECONCILE_BATCH } = {}) {
+    return withTransaction(async client => {
+        const result = await client.query(
+            `WITH due AS (
+                 SELECT request.id
+                   FROM fiscal_x_report_requests request
+                   JOIN fiscal_registers register
+                     ON register.id = request.fiscal_register_id
+                    AND register.fiscal_profile_id = request.fiscal_profile_id
+                  WHERE request.provider = 'checkbox'
+                    AND register.status = 'active'
+                    AND register.feature_enabled = TRUE
+                    AND request.status IN ('submitting', 'unknown')
+                    AND (
+                        request.next_reconcile_at <= NOW()
+                        OR (
+                            request.status = 'submitting'
+                            AND request.next_reconcile_at IS NULL
+                            AND request.updated_at <= NOW() - ($2::int * INTERVAL '1 millisecond')
+                        )
+                    )
+                  ORDER BY COALESCE(request.submitted_at, request.created_at), request.id
+                  LIMIT $1
+                  FOR UPDATE OF request SKIP LOCKED
+             )
+             UPDATE fiscal_x_report_requests request
+                SET next_reconcile_at = NOW() + ($2::int * INTERVAL '1 millisecond')
+               FROM due
+              WHERE request.id = due.id
+              RETURNING request.*`,
+            [limit, X_REPORT_STALE_SUBMIT_MS]
+        );
+        return result.rows;
+    });
+}
+
+async function reconcileDueXReports({
+    env = process.env,
+    limit = X_REPORT_RECONCILE_BATCH,
+    providerFactory = createXReportProvider
+} = {}) {
+    const summary = { checked: 0, confirmed: 0, waiting: 0, returned: 0 };
+    if (!isCheckboxIntegrationEnabled(env)) return summary;
+    const rows = await claimDueXReportRequests({ limit });
+    for (const row of rows) {
+        const updated = await reconcileXReportRow({ row, env, providerFactory });
+        summary.checked += 1;
+        if (updated.status === 'succeeded') summary.confirmed += 1;
+        else if (updated.status === 'pending') summary.returned += 1;
+        else summary.waiting += 1;
+    }
+    return summary;
+}
+
+async function createXReport({ user, shiftId, idempotencyKey, env = process.env, providerFactory = createXReportProvider } = {}) {
     const key = String(idempotencyKey || '').trim();
     if (!key) throw new CashierOperationsError('idempotency_key_required', 'Idempotency-Key is required');
 
@@ -2690,6 +2910,10 @@ async function createXReport({ user, shiftId, idempotencyKey, env = process.env 
         );
         if (existing.rows[0]) {
             const row = existing.rows[0];
+            if (Number(row.fiscal_shift_id) !== Number(shift.id)
+                || Number(row.requested_by_user_id) !== Number(user?.id)) {
+                throw new CashierOperationsError('x_report_idempotency_conflict', 'Same X-report idempotency key was used for a different shift or cashier', { status: 409 });
+            }
             return {
                 row,
                 replayed: true,
@@ -2761,20 +2985,29 @@ async function createXReport({ user, shiftId, idempotencyKey, env = process.env 
     });
 
     let finalRow = submitting;
+    let report = null;
+    let postClaimed = false;
     try {
-        const provider = createXReportProvider(submitting, env);
-        const report = await provider.createXReport({
+        const provider = providerFactory(submitting, env);
+        report = await provider.createXReport({
             ...xReportProviderInput(submitting),
             beforeExternalMutation: async () => {
-                await withTransaction(async client => {
-                    await client.query(
-                        `UPDATE fiscal_x_report_requests
-                            SET external_stage = 'provider_post_started',
-                                submitted_at = COALESCE(submitted_at, NOW())
-                          WHERE id = $1`,
-                        [submitting.id]
-                    );
-                });
+                // The provider repeats this hook after a 401 on the same attempt.
+                if (postClaimed) return;
+                const claimed = await withTransaction(client => client.query(
+                    `UPDATE fiscal_x_report_requests
+                        SET external_stage = 'provider_post_started',
+                            submitted_at = NOW()
+                      WHERE id = $1
+                        AND status = 'submitting'
+                        AND submitted_at IS NULL
+                      RETURNING id`,
+                    [submitting.id]
+                ));
+                if (!claimed.rows[0]) {
+                    throw new CashierOperationsError('x_report_submit_superseded', 'X-report is already being submitted by another request', { status: 409 });
+                }
+                postClaimed = true;
             }
         });
         finalRow = await withTransaction(async client => {
@@ -2798,14 +3031,19 @@ async function createXReport({ user, shiftId, idempotencyKey, env = process.env 
     } catch (error) {
         const info = sanitizeProviderError(error);
         finalRow = await withTransaction(async client => {
-            const status = info.unknown || info.retryable ? 'unknown' : 'failed';
+            if (info.code === 'x_report_submit_superseded') {
+                const current = await client.query('SELECT * FROM fiscal_x_report_requests WHERE id = $1', [submitting.id]);
+                return current.rows[0] || submitting;
+            }
+            // A received report that could not be saved exists in Checkbox: look it up, never call it failed.
+            const status = report || info.unknown || info.retryable ? 'unknown' : 'failed';
             const result = await client.query(
                 `UPDATE fiscal_x_report_requests
-                    SET status = $2,
+                    SET status = $2::text,
                         last_error_code = $3,
                         last_error_message = $4,
                         external_stage = $5,
-                        next_reconcile_at = CASE WHEN $2 = 'unknown' THEN NOW() + INTERVAL '2 minutes' ELSE NULL END
+                        next_reconcile_at = CASE WHEN $2::text = 'unknown' THEN NOW() + INTERVAL '2 minutes' ELSE NULL END
                   WHERE id = $1
                   RETURNING *`,
                 [
@@ -2825,21 +3063,19 @@ async function createXReport({ user, shiftId, idempotencyKey, env = process.env 
 
 async function getXReportStatus({ user, shiftId, refresh = false, env = process.env } = {}) {
     const { row } = await withTransaction(async client => {
-        return loadLatestXReportRequest(client, { user, shiftId, forUpdate: refresh });
+        return loadLatestXReportRequest(client, { user, shiftId });
     });
     if (!row) return { xReport: null };
     if (!refresh || !['submitting', 'unknown'].includes(String(row.status || '').trim())) {
         return { xReport: projectXReportRequest(row) };
     }
-    const reconciled = await withTransaction(async client => {
-        return reconcileXReportRow(client, { row, env });
-    });
+    const reconciled = await reconcileXReportRow({ row, env });
     return { xReport: projectXReportRequest(reconciled) };
 }
 
 async function getXReportText({ user, shiftId, env = process.env } = {}) {
     const { row } = await withTransaction(async client => {
-        return loadLatestXReportRequest(client, { user, shiftId, forUpdate: false });
+        return loadLatestXReportRequest(client, { user, shiftId });
     });
     if (!row || !row.provider_report_id || row.status !== 'succeeded') {
         throw new CashierOperationsError('x_report_document_unavailable', 'X-report document is not available yet', { status: 409 });
@@ -2947,6 +3183,7 @@ async function createFullRefund({ user, orderId, body = {}, idempotencyKey }) {
             forUpdate: true
         });
         assertBindingAllowsAction(refundBinding, 'fiscal.refund');
+        assertOpenShiftCashierBinding(shift, refundBinding);
         const { fiscalConfig } = await loadImmutableProviderConfiguration(client, {
             user,
             fiscalProfileId: order.fiscal_profile_id,
@@ -2998,7 +3235,28 @@ async function createFullRefund({ user, orderId, body = {}, idempotencyKey }) {
             ]
         );
         if (!refund.rows.length) {
-            return { replayed: true };
+            const previous = (await client.query(
+                `SELECT id, payment_order_id, refund_type, refund_method, reason, requested_by_user_id,
+                        fiscal_operation_id, money_refund_status, fiscal_refund_status, refund_snapshot
+                   FROM payment_refunds
+                  WHERE idempotency_key = $1`,
+                [`payment_refund:full:${key}`]
+            )).rows[0];
+            if (!previous
+                || Number(previous.payment_order_id) !== Number(order.id)
+                || previous.refund_method !== refundMethod
+                || previous.reason !== reason
+                || Number(previous.requested_by_user_id) !== Number(user?.id)) {
+                throw new CashierOperationsError('refund_idempotency_conflict', 'Same refund idempotency key was used with different request data', { status: 409 });
+            }
+            return {
+                replayed: true,
+                refundId: Number(previous.id),
+                fiscalOperationId: previous.fiscal_operation_id == null ? null : Number(previous.fiscal_operation_id),
+                moneyRefundStatus: previous.money_refund_status,
+                fiscalRefundStatus: previous.fiscal_refund_status,
+                providerRequestUuid: safeJsonObject(previous.refund_snapshot).provider_request_uuid || null
+            };
         }
         const operation = await client.query(
             `INSERT INTO fiscal_operations (
@@ -3280,13 +3538,66 @@ async function getOperationalReport({ user, shiftId }) {
             xReport: latestX.rows[0] ? projectXReportRequest(latestX.rows[0]) : null,
             checkboxZDocumentUrl: safeCheckboxArtifactUrl('https://api.checkbox.ua', shift.provider_snapshot?.z_report_url || shift.provider_snapshot?.document_url || null),
             checklist,
+            cashCount: projectCashCount(shift),
             lastReconciliation: lastReconciliation.rows[0] || null
         };
     });
 }
 
+/** What the drawer held when the previous shift was counted: a hint for the cashier, never applied by itself. */
+async function loadSuggestedOpeningCash(client, shift) {
+    if (!shift || !OPEN_SHIFT_STATUSES.includes(shift.status) || recordedOpeningCashMinor(shift) != null) return null;
+    const previous = await client.query(
+        `SELECT provider_snapshot->'cash_count'->>'actual_minor' AS amount_minor
+           FROM fiscal_shifts
+          WHERE fiscal_profile_id = $1
+            AND fiscal_register_id = $2
+            AND id < $3
+            AND status = 'closed'
+          ORDER BY id DESC
+          LIMIT 1`,
+        [shift.fiscal_profile_id, shift.fiscal_register_id, shift.id]
+    );
+    return previous.rows[0]?.amount_minor ?? null;
+}
+
+/** Records the change money left in the drawer. It is a CRM note: nothing is sent to Checkbox. */
+async function recordOpeningCash({ user, shiftId, body = {} }) {
+    const amount = cashMinor(body?.amountMinor, 'opening_cash_invalid').toString();
+    return withTransaction(async client => {
+        const shift = await loadShiftForUserAction(client, { user, shiftId, action: 'fiscal.shift.close' });
+        if (!OPEN_SHIFT_STATUSES.includes(shift.status)) {
+            throw new CashierOperationsError('opening_cash_shift_not_open', 'Opening cash can be recorded only while the shift is open', { status: 409 });
+        }
+        const before = recordedOpeningCashMinor(shift)?.toString() ?? null;
+        if (before !== amount) {
+            const recordedAt = new Date().toISOString();
+            await client.query(
+                `UPDATE fiscal_shifts
+                    SET provider_snapshot = provider_snapshot || $2::jsonb,
+                        updated_at = NOW()
+                  WHERE id = $1`,
+                [shift.id, JSON.stringify({
+                    opening_cash: { amount_minor: amount, recorded_by_user_id: user?.id || null, recorded_at: recordedAt }
+                })]
+            );
+            await insertAudit(client, {
+                fiscalProfileId: shift.fiscal_profile_id,
+                actorUserId: user?.id || null,
+                eventType: 'shift_opening_cash_recorded',
+                entityTable: 'fiscal_shifts',
+                entityId: shift.id,
+                idempotencyKey: `shift_opening_cash:${shift.id}:${crypto.randomUUID()}`,
+                beforeSnapshot: { opening_cash_minor: before },
+                afterSnapshot: { opening_cash_minor: amount }
+            });
+        }
+        return { fiscalShiftId: Number(shift.id), openingCashMinor: amount };
+    });
+}
+
 function cashierOperationsErrorResponse(error) {
-    if (error instanceof TestDrainError || error instanceof CashierOperationsError || error instanceof FiscalAccessError || error instanceof FiscalApprovalError) {
+    if (error instanceof TestDrainError || error instanceof ShiftCashError || error instanceof CashierOperationsError || error instanceof FiscalAccessError || error instanceof FiscalApprovalError) {
         return {
             status: error.status || 400,
             body: { success: false, error: error.code, message: error.message, details: error.details || {} }
@@ -3315,6 +3626,8 @@ module.exports = {
     createReconciliationRevision,
     closeShift,
     createXReport,
+    matchXReportForRequest,
+    reconcileDueXReports,
     getXReportStatus,
     getXReportText,
     getZReportText,
@@ -3323,5 +3636,7 @@ module.exports = {
     enrollFiscalActionPin,
     verifyOwnFiscalActionPin,
     getOperationalReport,
+    buildCloseChecklist,
+    recordOpeningCash,
     cashierOperationsErrorResponse
 };

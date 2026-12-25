@@ -101,6 +101,14 @@
     overflow-wrap: anywhere;
 }
 
+.cashier-load-failure:not(.hidden) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+}
+
 .cashier-alert-danger {
     border-color: rgba(239,68,68,.30);
     background: rgba(239,68,68,.10);
@@ -862,6 +870,12 @@
     font-size: 18px;
 }
 
+.cashier-change.is-short,
+.cashier-change.is-short strong {
+    color: #991b1b;
+    font-weight: 800;
+}
+
 .cashier-checkbox-row {
     padding: 12px;
 }
@@ -1424,6 +1438,11 @@ body.dark-mode .cashier-exact-amount strong {
     color: #f8fafc;
 }
 
+body.dark-mode .cashier-change.is-short,
+body.dark-mode .cashier-change.is-short strong {
+    color: #fecaca;
+}
+
 body.dark-mode .cashier-muted,
 body.dark-mode .cashier-help,
 body.dark-mode .cashier-flow-node small,
@@ -1539,7 +1558,7 @@ body.dark-mode .cashier-cart-summary {
     }
 
     .cashier-items-table th {
-        font-size: 10px;
+        font-size: 12px;
         letter-spacing: .02em;
     }
 }
@@ -1638,7 +1657,7 @@ body.dark-mode .cashier-cart-summary {
 
 .cashier-scope-card dt {
     color: var(--gray-500);
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 800;
     text-transform: uppercase;
 }
@@ -1653,7 +1672,7 @@ body.dark-mode .cashier-cart-summary {
 
 .cashier-route-card {
     display: grid;
-    grid-template-columns: minmax(160px, .34fr) minmax(0, 1fr);
+    grid-template-columns: minmax(200px, .34fr) minmax(0, 1fr);
     gap: 6px 16px;
     align-items: end;
     padding: 10px 14px;
@@ -1661,6 +1680,7 @@ body.dark-mode .cashier-cart-summary {
 
 .cashier-route-heading {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
@@ -1684,7 +1704,7 @@ body.dark-mode .cashier-cart-summary {
 }
 
 .cashier-route-card .cashier-field > span {
-    font-size: 11px;
+    font-size: 12px;
 }
 
 .cashier-route-card .cashier-help {
@@ -1984,6 +2004,10 @@ body.dark-mode .cashier-cart-summary {
     display: flex;
     flex-direction: column;
     gap: 10px;
+}
+
+#shiftCashForm {
+    margin-block: 14px;
 }
 
 .cashier-pin-grid {
@@ -2288,9 +2312,39 @@ body.dark-mode .cashier-service-out-item small {
     color: var(--gray-900);
 }
 
-.cashier-fiscal-report-row a {
-    font-weight: 800;
-    color: var(--primary);
+.cashier-fiscal-report-row.is-danger {
+    border-color: rgba(239,68,68,.45);
+}
+
+.cashier-fiscal-report-row.is-danger strong {
+    color: var(--danger, #b91c1c);
+}
+
+.cashier-fiscal-report-error {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.cashier-fiscal-report-text {
+    max-height: 58vh;
+    margin: 0 0 14px;
+    padding: 12px;
+    overflow: auto;
+    border: 1px solid var(--gray-200);
+    border-radius: 8px;
+    background: var(--gray-50);
+    color: var(--gray-900);
+    font: 13px/1.45 ui-monospace, Consolas, monospace;
+    white-space: pre;
+}
+
+.cashier-fiscal-report-text.is-error {
+    color: var(--danger, #b91c1c);
+    font-family: inherit;
+    white-space: normal;
 }
 
 .cashier-history-toolbar {
@@ -2310,7 +2364,7 @@ body.dark-mode .cashier-service-out-item small {
 }
 
 .cashier-history-period {
-    min-height: 36px;
+    min-height: 44px;
     padding: 7px 12px;
     border: 0;
     border-radius: 6px;
@@ -2525,6 +2579,17 @@ body.dark-mode .cashier-fiscal-report-row {
 }
 
 body.dark-mode .cashier-fiscal-report-row strong {
+    color: #f8fafc;
+}
+
+body.dark-mode .cashier-fiscal-report-row.is-danger strong,
+body.dark-mode .cashier-fiscal-report-text.is-error {
+    color: #fca5a5;
+}
+
+body.dark-mode .cashier-fiscal-report-text {
+    border-color: rgba(255,255,255,.14);
+    background: rgba(255,255,255,.05);
     color: #f8fafc;
 }
 
@@ -2848,10 +2913,6 @@ body.dark-mode .cashier-report-body.is-error:not(.is-stale) {
     background: var(--gray-50);
 }
 
-.cashier-terminal-fallback-login {
-    display: none !important;
-}
-
 .cashier-modal {
     position: fixed;
     inset: 0;
@@ -2901,6 +2962,7 @@ body.dark-mode .cashier-report-body.is-error:not(.is-stale) {
 .cashier-modal-close {
     width: 38px;
     height: 38px;
+    flex-shrink: 0;
     border: 1px solid var(--gray-100);
     border-radius: 999px;
     background: var(--gray-50);
@@ -3012,10 +3074,21 @@ body.dark-mode .cashier-pin-error {
 @media (max-width: 560px) {
     .cashier-terminal-topbar-main,
     .cashier-terminal-topbar-actions,
-    .cashier-workspace-tabs,
     .cashier-modal-actions {
         display: grid;
         grid-template-columns: minmax(0, 1fr);
+    }
+
+    .cashier-workspace-tabs {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+        padding: 6px;
+    }
+
+    .cashier-workspace-tab {
+        min-height: 44px;
+        padding-inline: 6px;
     }
 
     .cashier-login-gate {
@@ -3168,6 +3241,35 @@ body.dark-mode .cashier-pin-error {
     max-width: 240px;
     margin: 0;
     text-align: right;
+}
+
+.cashier-connection-missing {
+    grid-column: 1 / -1;
+    color: var(--gray-700);
+    font-size: 14px;
+    line-height: 1.45;
+}
+
+.cashier-connection-missing ul {
+    display: grid;
+    gap: 6px;
+    margin: 6px 0 0;
+    padding-left: 18px;
+}
+
+.cashier-connection-env {
+    display: block;
+    color: var(--gray-500);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+body.dark-mode .cashier-connection-missing {
+    color: #e2e8f0;
+}
+
+body.dark-mode .cashier-connection-env {
+    color: #94a3b8;
 }
 
 body.dark-mode .cashier-route-actions,

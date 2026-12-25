@@ -707,9 +707,23 @@ async function loadFiscalItemMappings(client, { fiscalProfileId, fiscalRegisterI
     return byCode;
 }
 
+// Checkbox rejects a goods line whose price is not above zero, so a free line would leave
+// money taken without a receipt. Refuse it before any payment is recorded.
+function assertPositiveReceiptLines(lines) {
+    const zeroPriced = lines.filter(line => !(Number(line.price) > 0));
+    if (!zeroPriced.length) return;
+    throw new PaymentServiceError('payment_order_zero_price_line', 'A receipt cannot contain a zero-priced line; remove it before payment', {
+        status: 422,
+        details: {
+            itemCodes: zeroPriced.map(line => String(line.code || '')),
+            itemNames: zeroPriced.map(line => String(line.name || line.code || ''))
+        }
+    });
+}
+
 async function assertOrderItemsFiscalReady(client, { fiscalProfileId, paymentOrderId }) {
     const result = await client.query(
-        `SELECT line_number, item_code, item_name, tax_reference, provider_tax_id, COALESCE(tax_mode, 'taxed') AS tax_mode
+        `SELECT line_number, item_code, item_name, unit_price_minor, tax_reference, provider_tax_id, COALESCE(tax_mode, 'taxed') AS tax_mode
            FROM payment_order_items
           WHERE fiscal_profile_id = $1
             AND payment_order_id = $2
@@ -719,6 +733,11 @@ async function assertOrderItemsFiscalReady(client, { fiscalProfileId, paymentOrd
     if (!result.rows.length) {
         throw new PaymentServiceError('payment_order_items_missing', 'Payment order has no immutable items', { status: 409 });
     }
+    assertPositiveReceiptLines(result.rows.map(row => ({
+        code: row.item_code,
+        name: row.item_name,
+        price: row.unit_price_minor
+    })));
     const invalid = result.rows.filter(row => {
         const providerTaxId = String(row.provider_tax_id || '').trim();
         const taxMode = String(row.tax_mode || 'taxed').trim();
@@ -925,6 +944,9 @@ async function createAdmissionTicketPaymentOrder({
         if (totalAmountMinor <= 0n) {
             throw new PaymentServiceError('admission_snapshot_empty', 'Admission ticket payment amount must be greater than zero', { status: 422 });
         }
+        assertPositiveReceiptLines(quote.ticketLines
+            .filter(line => Number(line.quantity) > 0)
+            .map(line => ({ code: line.ticketTypeCode, name: line.ticketTypeName, price: line.unitPriceUah })));
 
         const mappingByItemCode = await loadFiscalItemMappings(client, {
             fiscalProfileId: mapping.fiscal_profile_id,
@@ -1918,6 +1940,7 @@ module.exports = {
     authorizeOrderReplay,
     assertNoClientFiscalOverride,
     assertCheckboxIntegrationReady,
+    assertPositiveReceiptLines,
     cancelDraftPaymentOrder,
     confirmPaymentOrder,
     createAdmissionTicketPaymentOrder,

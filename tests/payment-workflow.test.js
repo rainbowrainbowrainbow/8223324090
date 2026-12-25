@@ -378,6 +378,7 @@ class FakePaymentClient {
                 line_number: item.line_number,
                 item_code: item.item_code,
                 item_name: item.item_name,
+                unit_price_minor: item.unit_price_minor,
                 tax_reference: item.tax_reference,
                 provider_tax_id: item.provider_tax_id,
                 tax_mode: item.tax_mode || 'taxed'
@@ -864,6 +865,27 @@ test('missing cashier credential ref blocks confirmation before monetary or outb
     assert.equal(db.attempts.length, 0);
     assert.equal(db.allocations.length, 0);
     assert.equal(db.fiscalOperations.length, 0);
+    assert.equal(db.outboxJobs.length, 0);
+});
+
+test('a zero-priced line is refused before any payment or fiscal job is recorded', async () => {
+    const db = new FakePaymentDb();
+    const order = db.seedOrder({ payment_method: 'cash', total_amount_minor: '50000' });
+    db.items.push({ ...db.items[0], line_number: 2, item_code: 'free_gift', item_name: 'Подарунок', unit_price_minor: '0', total_amount_minor: '0' });
+    await assert.rejects(
+        () => confirmPaymentOrder({
+            dbPool: db,
+            user: baseUser(),
+            orderId: order.id,
+            body: { tender: 'cash', confirmedAmountMinor: '50000' },
+            idempotencyKey: 'confirm-zero-line',
+            authorizer: allowAuthorizer
+        }),
+        error => error.code === 'payment_order_zero_price_line'
+            && error.status === 422
+            && error.details.itemCodes.join() === 'free_gift'
+    );
+    assert.equal(db.attempts.length, 0);
     assert.equal(db.outboxJobs.length, 0);
 });
 

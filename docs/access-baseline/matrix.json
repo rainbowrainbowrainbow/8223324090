@@ -26222,7 +26222,7 @@
         {
           "page": "/kitchen-queue",
           "before": false,
-          "after": false
+          "after": true
         },
         {
           "page": "/",
@@ -27113,6 +27113,11 @@
         }
       ],
       "changes": [
+        {
+          "capability": "page:/kitchen-queue",
+          "before": false,
+          "after": true
+        },
         {
           "capability": "page:/maysternya-doli",
           "before": false,

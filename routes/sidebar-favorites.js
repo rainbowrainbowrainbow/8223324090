@@ -10,6 +10,7 @@ const { authenticateToken } = require('../middleware/auth');
 const { businessContextFromRequest, requireBusinessContext } = require('../services/businessContext');
 const favorites = require('../services/sidebarFavorites');
 const tiles = require('../services/sidebarTiles');
+const { getPosition } = require('../services/sidebarPosition');
 const { createLogger } = require('../utils/logger');
 
 const log = createLogger('SidebarFavorites');
@@ -40,11 +41,16 @@ function handle(work) {
 
 // favorites = null: nothing stored yet, the browser shows its own or the default list.
 router.get('/', handle(async (req, userId, businessContext) => {
-    const [own, shown] = await Promise.all([
+    const [own, shown, position] = await Promise.all([
         favorites.getFavorites(pool, userId, businessContext),
-        tiles.getTiles(pool, userId)
+        tiles.getTiles(pool, userId),
+        // The caption under the name must never take the menu itself away.
+        getPosition(pool, userId).catch(error => {
+            log.error('Sidebar position request failed', { code: error.code || 'unknown', message: error.message });
+            return undefined;
+        })
     ]);
-    return { favorites: own, tiles: shown };
+    return { favorites: own, tiles: shown, position };
 }));
 
 router.put('/', handle(async (req, userId, businessContext) => ({

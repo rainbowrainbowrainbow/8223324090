@@ -187,7 +187,7 @@ body .sidebar-nav.sidebar-nav {
 }
 
 .sidebar-nav :is(.sbn-row, .sbn-search, .sbn-bell, .sbn-group-head, .sbn-profile, .sbn-counter, .sbn-foot-button, .sbn-text-button, .sbn-done, .sbn-add, .sbn-icon-button, .sbn-menu-item):focus-visible,
-.sidebar-nav .sbn-business:focus-within,
+.sidebar-nav .sbn-business-row:focus-within,
 .crm-tabbar :focus-visible {
     outline: 2px solid var(--sbn-accent);
     outline-offset: -2px;
@@ -231,7 +231,7 @@ body .sidebar-nav.sidebar-nav {
     stroke-width: 1.8;
 }
 
-/* ---- Business, search, profile, counters ---- */
+/* ---- Search, profile, counters; the business is chosen in the profile menu ---- */
 .sidebar-nav .sidebar-command-deck {
     display: flex;
     flex-direction: column;
@@ -248,7 +248,7 @@ body .sidebar-nav.sidebar-nav {
     display: none;
 }
 
-.sidebar-nav .sbn-business {
+.sidebar-nav .sbn-business-row {
     position: relative;
     display: flex;
     align-items: center;
@@ -257,7 +257,7 @@ body .sidebar-nav.sidebar-nav {
     background: var(--sbn-fill);
 }
 
-.sidebar-nav .sbn-business > .sbn-icon {
+.sidebar-nav .sbn-business-row > .sbn-icon {
     margin-left: 10px;
 }
 
@@ -291,17 +291,9 @@ body .sidebar-nav.sidebar-nav {
     color: var(--sbn-text);
 }
 
-.sidebar-nav .sbn-business.has-menu .sbn-business-select {
-    width: calc(100% - 36px);
-}
-
-.sidebar-nav .sbn-business > .sbn-chevron {
+.sidebar-nav .sbn-business-row > .sbn-chevron {
     margin-right: 10px;
     transform: rotate(90deg);
-}
-
-.sidebar-nav .sbn-business.has-menu > .sbn-chevron {
-    margin-right: 2px;
 }
 
 .sidebar-nav .sbn-icon-button {
@@ -313,11 +305,6 @@ body .sidebar-nav.sidebar-nav {
     padding: 0;
     border-radius: 8px;
     color: var(--sbn-muted);
-}
-
-.sidebar-nav .sbn-business .sbn-icon-button {
-    z-index: 1;
-    margin-right: 2px;
 }
 
 .sidebar-nav .sbn-tools {
@@ -423,7 +410,7 @@ body .sidebar-nav.sidebar-nav {
     white-space: nowrap;
 }
 
-.sidebar-nav .sbn-profile-role {
+.sidebar-nav :is(.sbn-profile-role, .sbn-profile-business) {
     display: block;
     overflow: hidden;
     color: var(--sbn-muted);
@@ -1112,7 +1099,7 @@ body.dark-mode .sidebar-nav .sbn-pop {
         background: var(--sbn-accent-soft);
     }
 
-    .sidebar-nav :is(.sbn-menu-item, .sbn-check, .sbn-icon-button, .sbn-business):hover {
+    .sidebar-nav :is(.sbn-menu-item, .sbn-check, .sbn-icon-button, .sbn-business-row):hover {
         background: var(--sbn-fill-2);
     }
 
@@ -1152,12 +1139,52 @@ body.dark-mode .sidebar-nav .sbn-pop {
     }
 
     html[data-crm-sidebar="rail"] .sidebar-nav .sidebar-header.sidebar-header { order: 0; }
-    html[data-crm-sidebar="rail"] .sidebar-nav .sbn-business { order: 1; }
     html[data-crm-sidebar="rail"] .sidebar-nav :is(.sbn-search, .sbn-bell) { order: 2; }
     html[data-crm-sidebar="rail"] .sidebar-nav .sbn-favorites { order: 3; }
     html[data-crm-sidebar="rail"] .sidebar-nav .sidebar-links.sidebar-links { order: 4; }
     html[data-crm-sidebar="rail"] .sidebar-nav .sbn-footer { order: 5; }
     html[data-crm-sidebar="rail"] .sidebar-nav .sbn-profile { order: 6; }
+
+    /* A running timer has no strip chip to fall back on, so its time and stop fit the icon column. */
+    html[data-crm-sidebar="rail"] .sidebar-nav .global-task-timer--sidebar {
+        flex: 0 0 auto;
+        order: 1;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        justify-items: center;
+        gap: 4px;
+        width: 44px;
+        margin: 0 auto;
+        padding: 5px 0;
+        border-radius: 10px;
+        background: none;
+    }
+
+    html[data-crm-sidebar="rail"] .sidebar-nav .global-task-timer--sidebar :is(.global-task-timer__dot, .global-task-timer__label, .global-task-timer__title, .global-task-timer__business, .global-task-timer__warning) {
+        display: none;
+    }
+
+    html[data-crm-sidebar="rail"] .sidebar-nav .global-task-timer__elapsed {
+        font-size: 10px;
+    }
+
+    html[data-crm-sidebar="rail"] .sidebar-nav .global-task-timer__stop {
+        min-height: 28px;
+        padding: 0 4px;
+        border-radius: 8px;
+        background: none;
+        color: var(--sbn-red);
+        font-size: 11px;
+    }
+
+    /* The name opens the business choice, so it stays in reach when the icons do not fit. */
+    html[data-crm-sidebar="rail"] .sidebar-nav .sbn-profile.sbn-profile {
+        position: sticky;
+        z-index: 2;
+        bottom: 0;
+        flex: 0 0 auto;
+        background: var(--sbn-bg);
+    }
 
     html[data-crm-sidebar="rail"] .sidebar-nav .sidebar-brand.sidebar-brand {
         justify-content: center;
@@ -1171,15 +1198,19 @@ body.dark-mode .sidebar-nav .sbn-pop {
 
     html[data-crm-sidebar="rail"] .sidebar-nav :is(
         .em-logo, .sbn-counters, .sbn-section-head, .sbn-kbd, .sbn-star, .sbn-modes,
-        .sbn-group-items, .sbn-group-line, .sbn-chevron, .sbn-business .sbn-icon-button,
+        .sbn-group-items, .sbn-group-line, .sbn-chevron,
         .sbn-foot-theme, .sbn-add
     ) {
         display: none;
     }
 
+    html[data-crm-sidebar="rail"] .sidebar-nav .sbn-business-row .sbn-chevron {
+        display: inline-grid;
+    }
+
     /* Only the picture is seen, but the words stay as the name for screen readers. */
     html[data-crm-sidebar="rail"] .sidebar-nav :is(
-        .sbn-row-label, .sbn-group-label, .sbn-group-count, .sbn-business-name,
+        .sbn-row-label, .sbn-group-label, .sbn-group-count,
         .sbn-profile-copy, .sbn-foot-label, .sbn-search-label
     ):not(.sbn-pop *) {
         position: absolute;
@@ -1194,7 +1225,11 @@ body.dark-mode .sidebar-nav .sbn-pop {
         white-space: nowrap;
     }
 
-    html[data-crm-sidebar="rail"] .sidebar-nav :is(.sbn-row, .sbn-search, .sbn-bell, .sbn-group-head, .sbn-business, .sbn-foot-button, .sbn-profile) {
+    html[data-crm-sidebar="rail"] .sidebar-nav :is(.sbn-search, .sbn-bell) {
+        flex: 0 0 auto;
+    }
+
+    html[data-crm-sidebar="rail"] .sidebar-nav :is(.sbn-row, .sbn-search, .sbn-bell, .sbn-group-head, .sbn-foot-button, .sbn-profile) {
         position: relative;
         justify-content: center;
         gap: 0;
@@ -1213,14 +1248,6 @@ body.dark-mode .sidebar-nav .sbn-pop {
 
     html[data-crm-sidebar="rail"] .sidebar-nav .sbn-row.is-active::before {
         content: none;
-    }
-
-    html[data-crm-sidebar="rail"] .sidebar-nav .sbn-business > .sbn-icon {
-        margin: 0;
-    }
-
-    html[data-crm-sidebar="rail"] .sidebar-nav .sbn-business .sbn-business-select {
-        width: 100%;
     }
 
     html[data-crm-sidebar="rail"] .sidebar-nav .sbn-group-head > .sbn-icon:not(.sbn-chevron) {
@@ -1275,6 +1302,7 @@ body.dark-mode .sidebar-nav .sbn-pop {
     }
 
     html[data-crm-sidebar="rail"] .sidebar-nav .sbn-footer {
+        bottom: 40px;
         flex-direction: column;
         gap: 4px;
         padding-bottom: 8px;
@@ -1348,7 +1376,7 @@ body.dark-mode .sidebar-nav .sbn-pop {
     .sidebar-nav .sbn-search,
     .sidebar-nav .sbn-bell,
     .sidebar-nav .sbn-group-head,
-    .sidebar-nav .sbn-business,
+    .sidebar-nav .sbn-business-row,
     .sidebar-nav .sbn-menu-item,
     .sidebar-nav .sbn-edit-row,
     .sidebar-nav .sbn-add,
@@ -1582,53 +1610,83 @@ body.dark-mode .sidebar-nav .sbn-pop {
     }
 }
 
-/* ---- «Дашборд» link in the page header ---- */
-.crm-dashboard-shortcut {
-    position: relative;
-    order: 99;
-    display: inline-flex;
-    flex-shrink: 0;
-    align-items: center;
-    gap: 8px;
-    min-height: 44px;
-    margin-inline-start: 0;
-    padding: 10px 14px;
-    border: 1px solid var(--border-color);
-    border-radius: 14px;
-    background: var(--bg-card);
-    box-shadow: var(--shadow-md);
-    color: var(--text-primary);
-    font-size: 13px;
-    font-weight: 700;
-    text-decoration: none;
+/* ---- No strip above the page on a computer ----
+   Its «Пошук» and «Дашборд» repeated the menu. The element stays in the document: phones
+   keep it as the menu bar, and the sidebar-to-content selectors go through it. */
+@media (min-width: 769px) {
+    :root {
+        --crm-page-top: 8px;
+    }
+
+    html:not(.chat-app) body:not(.timeline-phone-layout):not(.staff-schedule-compact) .sidebar-nav ~ .header:not(:has(.assistant-rail-mounted)) {
+        display: none;
+    }
+
+    /* The only search stays in view while the menu is scrolled. The deck gives up its box,
+       so the row can stick to the whole column and not only to the deck. */
+    html:not([data-crm-sidebar="rail"]) .sidebar-nav .sidebar-command-deck {
+        display: contents;
+    }
+
+    html:not([data-crm-sidebar="rail"]) .sidebar-nav .sidebar-command-deck > * {
+        flex: 0 0 auto;
+    }
+
+    html:not([data-crm-sidebar="rail"]) .sidebar-nav .sbn-tools {
+        position: sticky;
+        z-index: 3;
+        /* Sticks to the very edge: the menu's own top padding counts for sticky rows. */
+        top: -12px;
+        padding: 8px 0;
+        background: var(--sbn-bg);
+    }
+
+    html:not([data-crm-sidebar="rail"]) .sidebar-nav .sidebar-command-deck > .sbn-counters {
+        margin-top: 8px;
+    }
+
+    /* The search takes the whole column, so the bell stands beside the brand. */
+
+    html:not([data-crm-sidebar="rail"]) .sidebar-nav .sbn-search {
+        flex: 1 1 100%;
+    }
+
+    html:not([data-crm-sidebar="rail"]) .sidebar-nav .sbn-bell {
+        position: absolute;
+        top: -36px;
+        right: 0;
+        width: 36px;
+        height: 36px;
+    }
+
+    html:not([data-crm-sidebar="rail"]) .sidebar-nav .sidebar-brand.sidebar-brand {
+        padding-right: 48px;
+    }
 }
 
-.crm-dashboard-shortcut svg {
-    width: 20px;
-    height: 20px;
-}
-
-.crm-dashboard-shortcut:hover,
-.crm-dashboard-shortcut[aria-current="page"] {
-    border-color: var(--primary);
-}
-
-.crm-dashboard-shortcut:focus-visible {
-    outline: 3px solid var(--primary);
-    outline-offset: 2px;
-}
-
-body.auth-screen .crm-dashboard-shortcut,
-body:not(.authenticated-shell):not(.shell-ready) .crm-dashboard-shortcut {
+/* ---- The connection dot of the schedule and team pages, without the strip ---- */
+.ws-status-dot.is-page-corner {
     display: none;
 }
 
-@media (max-width: 768px) {
-    .crm-dashboard-shortcut {
-        padding: 12px;
+@media (min-width: 769px) {
+    body:not(.staff-schedule-compact) .ws-status-dot.is-page-corner {
+        position: absolute;
+        z-index: 1;
+        top: 7px;
+        right: 26px;
+        display: block;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: var(--gray-400);
     }
 
-    .crm-dashboard-shortcut > span:last-child {
-        display: none;
+    .ws-status-dot.is-page-corner[data-ws-state="connected"] {
+        background: var(--success);
+    }
+
+    .ws-status-dot.is-page-corner[data-ws-state="reconnecting"] {
+        background: var(--warning);
     }
 }

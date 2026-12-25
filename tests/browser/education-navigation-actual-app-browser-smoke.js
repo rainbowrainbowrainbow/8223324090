@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require(process.env.EDU_QA_PLAYWRIGHT);
+const { chooseSidebarBusiness } = require('../helpers/sidebar-shell');
 
 assert.equal(process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER, 'true');
 const base = process.env.TEST_URL;
@@ -84,12 +85,12 @@ async function api(method, route, token, body) {
         await expectDarTab('reports');
         // Actual sidebar selection navigates. api.js removes educationSchedule in Park;
         // returning to Dar therefore starts at Today, not the in-memory Reports state.
-        await page.locator('#sidebarBusinessContextSelect').selectOption('event_genix');
+        await chooseSidebarBusiness(page, 'event_genix');
         await page.waitForFunction(() => window.CrmBusinessContext?.current?.() === 'event_genix'
             && document.getElementById('sidebarBusinessContextSelect')?.disabled === false);
         await page.locator('#sidebarDesignExtras a[href*="educationSchedule"]').waitFor({ state: 'detached' });
         assert.equal(new URL(page.url()).searchParams.has('educationSchedule'), false, 'Park navigation removes education-only route state');
-        await page.locator('#sidebarBusinessContextSelect').selectOption('dar');
+        await chooseSidebarBusiness(page, 'dar');
         await page.waitForFunction(() => window.CrmBusinessContext?.current?.() === 'dar'
             && window.EducationScheduleWorkspace?.state.activeView === 'today'
             && document.getElementById('sidebarBusinessContextSelect')?.disabled === false);

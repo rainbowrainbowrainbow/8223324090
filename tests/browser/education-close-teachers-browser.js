@@ -10,6 +10,7 @@ const { DATABASES, assertLocalTarget, seedDataset, preflight } = require('../../
 const { trackRequests } = require('../helpers/browser-smoke-sync');
 const { createResults } = require('../helpers/education-ready-results');
 const { isCancelledWebkitLifecycleFetch } = require('../helpers/education-navigation-errors');
+const { chooseSidebarBusiness } = require('../helpers/sidebar-shell');
 assertLocalTarget('fixed');
 const base = process.env.TEST_URL;
 assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -493,7 +494,7 @@ async function closeChecks(){
         assert.equal(assignment.data.alreadyAssigned, false);
 
         await waitTeacherRuntimeReads(page);
-        await Promise.all([page.waitForURL(url=>url.pathname==='/'&&(url.searchParams.get('businessContext')||'event_genix')==='event_genix'&&!url.searchParams.has('educationSchedule'),{waitUntil:'domcontentloaded'}),page.locator('#sidebarBusinessContextSelect').selectOption('event_genix')]);await page.waitForFunction(()=>window.CrmBusinessContext?.current?.()==='event_genix'&&window.TimelineBusinessContext?.current?.().apiValue==='event_genix'&&!document.getElementById('sidebarBusinessContextSelect')?.disabled&&window.__crmBusinessNavigationPending!==true);await waitTeacherRuntimeReads(page);
+        await Promise.all([page.waitForURL(url=>url.pathname==='/'&&(url.searchParams.get('businessContext')||'event_genix')==='event_genix'&&!url.searchParams.has('educationSchedule'),{waitUntil:'domcontentloaded'}),chooseSidebarBusiness(page, 'event_genix')]);await page.waitForFunction(()=>window.CrmBusinessContext?.current?.()==='event_genix'&&window.TimelineBusinessContext?.current?.().apiValue==='event_genix'&&!document.getElementById('sidebarBusinessContextSelect')?.disabled&&window.__crmBusinessNavigationPending!==true);await waitTeacherRuntimeReads(page);
         const educationRequests = [];
         page.on('request', request => {
             const pathname = new URL(request.url()).pathname;
@@ -602,7 +603,7 @@ async function closeChecks(){
         await page.waitForURL(url=>url.pathname==='/',{waitUntil:'domcontentloaded'});
         await page.locator('#mainApp').waitFor({state:'visible'});
         await waitTeacherRuntimeReads(page);
-        await page.locator('#sidebarBusinessContextSelect').selectOption('dar');
+        await chooseSidebarBusiness(page, 'dar');
         await page.locator('#educationScheduleWorkspace').waitFor({state:'visible'});
         await page.waitForFunction(()=>window.CrmBusinessContext?.current?.()==='dar'&&window.TimelineBusinessContext?.current?.().apiValue==='dar'&&!window.EducationScheduleWorkspace?.state.loading&&!document.getElementById('sidebarBusinessContextSelect')?.disabled);
         await waitTeacherRuntimeReads(page);

@@ -1,5 +1,5 @@
 'use strict';
-const { signOut } = require('../helpers/sidebar-shell');
+const { chooseSidebarBusiness, openProfileMenu, signOut } = require('../helpers/sidebar-shell');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { requirePlaywright } = require('./timeline-room-summary-browser-smoke');
@@ -42,8 +42,7 @@ async function verifyPinnedTaskTabs({ origin, session }, context, engine) {
     const pin = async page => {
         await page.waitForFunction(() => AppState.currentUser?.accessContext?.status === 'ready'
             && document.body.dataset.crmBusinessContext === AppState.currentUser.activeBusinessContext);
-        const settings = page.locator('[data-sidebar-business-settings-toggle]');
-        await settings.click();
+        await openProfileMenu(page);
         await page.locator('[data-sidebar-business-tab-pin][aria-pressed="false"]').click();
         await page.locator('[data-sidebar-business-tab-pin][aria-pressed="true"]').waitFor();
         // The sidebar may rebuild this button under the pointer and swallow the click; Escape cannot be lost.
@@ -80,7 +79,7 @@ async function verifyPinnedTaskTabs({ origin, session }, context, engine) {
 
         await open(dar, '/tasks?businessContext=event_genix');
         await pin(dar);
-        await dar.locator('#sidebarBusinessContextSelect').selectOption('dar');
+        await chooseSidebarBusiness(dar, 'dar');
         await expectContext(dar, 'dar');
         const row = dar.locator('.task-team-row[data-task-id="' + darId + '"]');
         await row.getByRole('button', { name: darTitle, exact: true }).click();

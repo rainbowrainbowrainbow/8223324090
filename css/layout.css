@@ -4220,8 +4220,11 @@ body.embed-mode {
 body.training-shell-ready:not(.auth-screen) .sidebar-nav {
     display: flex !important;
 }
-body.training-shell-ready:not(.auth-screen) .header {
-    display: block !important;
+/* A computer has no strip above the page (sidebar-column.css); phones keep it as the menu bar. */
+@media (max-width: 768px) {
+    body.training-shell-ready:not(.auth-screen) .header {
+        display: block !important;
+    }
 }
 body.training-shell-ready:not(.auth-screen) #logoutBtn {
     display: inline-flex !important;

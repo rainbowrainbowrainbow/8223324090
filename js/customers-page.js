@@ -3516,6 +3516,8 @@ function getCustomerEditState() {
 }
 
 function isCustomerEditDirty() {
+    // A form that is not on the screen has nothing to lose.
+    if (document.getElementById('customerEditModal')?.classList.contains('hidden')) return false;
     return getCustomerEditState() !== _customerEditInitialState;
 }
 

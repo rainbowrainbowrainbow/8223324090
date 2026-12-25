@@ -217,7 +217,7 @@ async function openMenuLinks(page) {
     await page.waitForFunction(() => document.querySelector('#sidebarLinks a[href]'), null, { polling: 100 });
     await page.click('#sidebarToggle');
     await page.waitForTimeout(600);
-    return page.$$eval('#sidebarNav a[href], .sidebar-rail-float a[href], .crm-dashboard-shortcut', (els) => els
+    return page.$$eval('#sidebarNav a[href], .sidebar-rail-float a[href]', (els) => els
         .filter((el) => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden')
         .map((el) => el.getAttribute('href')));
 }

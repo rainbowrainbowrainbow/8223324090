@@ -880,9 +880,8 @@ describe('staff schedule safety guards', () => {
         ].forEach(code => assert.match(staffPage, new RegExp(code)));
         assert.doesNotMatch(staffPage, /code:s*'missing_readiness'/);
         assert.match(readinessBadgeBlock, /!readiness\.hasData \|\| !readiness\.total/);
-        assert.match(readinessBadgeBlock, /staff-card-badge neutral/);
-        assert.match(readinessBadgeBlock, /data-staff-readiness-state="unknown"/);
-        assert.match(readinessBadgeBlock, /Немає даних/);
+        assert.match(readinessBadgeBlock, /!readiness\.total\) return '';/, 'no training data, no badge');
+        assert.doesNotMatch(readinessBadgeBlock, /Немає даних/);
         assert.match(buildHealthBlock, /readiness\.hasData && readiness\.total > 0 && readiness\.percent < 45/);
         assert.match(shiftProfessionBlock, /entry\.profession_key \|\| entry\.professionKey/);
         assert.match(shiftProfessionBlock, /staff\.role_type \|\| staff\.roleType/);

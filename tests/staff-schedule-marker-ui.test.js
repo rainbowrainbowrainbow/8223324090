@@ -93,7 +93,7 @@ function loadMarker(options = {}) {
         renderSchedule: () => {}
     };
     const api = vm.runInNewContext(`${markerSource}\n({ ScheduleMarkerState, scheduleMarkerProtection, applyScheduleMarkerToCell, undoScheduleMarker, scheduleMarkerRestoreEntry,
-        scheduleMarkerConfig, scheduleBrushSecondTap })`, context);
+        scheduleMarkerConfig, scheduleBrushSecondTap, setScheduleMarkerMessage })`, context);
     const cell = (staffId, date) => ({
         dataset: { staff: String(staffId), date, scheduleProfession: 'admin' },
         classList: { add() {}, remove() {}, contains: () => false },
@@ -252,10 +252,21 @@ const brushTemplates = {
 };
 const brushBody = { classList: { contains: name => name === 'staff-schedule-brush' } };
 
-test('brush markup: phone pencil, bottom strip and a disabled «Відкрити період»', () => {
+test('a past day refused by a marker is remembered for «Відкрити період», any other message forgets it', async () => {
+    const { api, cell } = loadMarker();
+    api.ScheduleMarkerState.marker = 'dayoff';
+    await api.applyScheduleMarkerToCell(cell(1, '2026-12-13'));
+    assert.equal(api.ScheduleMarkerState.lockedDate, '2026-12-13');
+    api.setScheduleMarkerMessage('Готово');
+    assert.equal(api.ScheduleMarkerState.lockedDate, '');
+    assert.match(markerSource, /\[data-marker-unlock\][\s\S]{0,160}requestScheduleDayUnlock\(ScheduleMarkerState\.lockedDate, event\.currentTarget\)/);
+});
+
+test('brush markup: phone pencil, bottom strip and a working «Відкрити період»', () => {
     assert.match(shell, /id="scheduleBrushBtn"[^>]*aria-pressed="false"[^>]*hidden>/);
     assert.match(shell, /class="schedule-brush-strip" data-brush-strip role="group"[^>]*hidden><\/div>/);
-    assert.match(shell, /data-marker-unlock disabled aria-disabled="true"[^>]*hidden>/);
+    assert.match(shell, /data-marker-unlock title="[^"]*24 години"[^>]*hidden>/);
+    assert.doesNotMatch(shell, /data-marker-unlock[^>]*disabled/);
     const toolbarCss = fs.readFileSync(path.join(root, 'css', 'staff-schedule-toolbar.css'), 'utf8');
     assert.match(toolbarCss, /\.schedule-toolbar-row > \.schedule-brush-toggle \{ display: none; \}/, 'the desktop never shows the pencil');
     assert.match(toolbarCss, /body\.staff-schedule-brush #scheduleWrapper \{ padding-bottom: calc\(var\(--schedule-brush-h/);

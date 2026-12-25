@@ -64,7 +64,7 @@
                     <div id="schedulePeriodPopover" class="schedule-popover schedule-period-popover" role="dialog" aria-label="Вибір періоду графіка" hidden>
                         <p class="schedule-popover-title">Швидкий вибір</p>
                         <div class="staff-schedule-range-presets" role="group" aria-label="Швидкі періоди графіка">
-                            <button type="button" class="staff-schedule-range-preset" data-schedule-range-preset="week" title="Вчора, сьогодні і найближчі дні" aria-label="Показати тиждень від учора">Тиждень</button>
+                            <button type="button" class="staff-schedule-range-preset" data-schedule-range-preset="week" title="Вчора, сьогодні і найближчі дні" aria-label="Показати найближчі дні від учора">Найближчі дні</button>
                             <button type="button" class="staff-schedule-range-preset" data-schedule-range-preset="first-half" title="Показати 1–15 число місяця" aria-label="Показати 1–15 число місяця">1–15</button>
                             <button type="button" class="staff-schedule-range-preset" data-schedule-range-preset="second-half" title="Показати 16–31 число місяця" aria-label="Показати 16–31 число місяця">16–31</button>
                             <button type="button" class="staff-schedule-range-preset" data-schedule-range-preset="month" title="Показати весь місяць" aria-label="Показати весь місяць">Місяць</button>
@@ -126,7 +126,7 @@
                 <div class="schedule-brush-strip" data-brush-strip role="group" aria-label="Пензлик: оберіть зміну й торкайтеся клітинок" hidden></div>
                 <div class="schedule-marker-status" data-marker-status role="status" aria-live="polite" hidden>
                     <span data-marker-message></span>
-                    <button type="button" class="btn-page-secondary" data-marker-unlock disabled aria-disabled="true" title="Запит на відкриття періоду з'явиться згодом" hidden>🔒 Відкрити період</button>
+                    <button type="button" class="btn-page-secondary" data-marker-unlock title="Надіслати погоджувачам запит відкрити цей день на 24 години" hidden>🔒 Відкрити період</button>
                     <button type="button" class="btn-page-secondary" data-marker-undo hidden>Скасувати</button>
                     <button type="button" class="btn-page-secondary" data-marker-exit>Готово</button>
                 </div>
@@ -432,16 +432,16 @@
             </div>
 
             <div id="linkModalOverlay" class="sch-modal-overlay">
-                <div class="sch-modal">
-                    <h3 id="linkModalTitle">Зв'язати акаунт</h3>
+                <div class="sch-modal" role="dialog" aria-modal="true" aria-labelledby="linkModalTitle">
+                    <h3 id="linkModalTitle">Прив’язати акаунт</h3>
                     <p id="linkModalSubtitle"></p>
                     <div class="form-group">
-                        <label>Пошук акаунту</label>
-                        <input type="text" id="linkSearchInput" placeholder="Пошук по імені або логіну...">
+                        <label for="linkSearchInput">Пошук акаунта</label>
+                        <input type="text" id="linkSearchInput" placeholder="Ім’я або логін">
                     </div>
                     <div id="linkUsersList"></div>
                     <div class="modal-actions">
-                        <button type="button" id="linkConfirmBtn" class="btn-page-primary" disabled>Зв'язати</button>
+                        <button type="button" id="linkConfirmBtn" class="btn-page-primary" disabled>Прив’язати</button>
                         <button type="button" id="linkCreateAccountBtn" class="btn-page-secondary">Створити акаунт</button>
                         <button type="button" id="linkCancelBtn" class="btn-page-secondary">Скасувати</button>
                     </div>

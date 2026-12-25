@@ -49,6 +49,8 @@ async function setupReportsDom(setupOptions = {}) {
     window.fetch = async (url, fetchOptions = {}) => {
         const target = String(url);
         requests.push({ url: target, options: fetchOptions });
+        const override = await setupOptions.respond?.(target, fetchOptions);
+        if (override) return override;
         if (setupOptions.deniedSummary && target.startsWith('/api/reports/summary')) {
             return jsonResponse({ error: 'Synthetic revenue permission denied', code: 'action_denied' }, 403);
         }
@@ -213,7 +215,7 @@ async function setupReportsDom(setupOptions = {}) {
             return window.fetch(...args);
         };
     }
-    window.eval(js);
+    window.eval(js + '\nwindow.ReportsPage = ReportsPage;');
     window.document.dispatchEvent(new window.Event('DOMContentLoaded', { bubbles: true }));
     await waitFor(() => window.document.querySelectorAll('.rpt-sheet-input').length > 0, 'reports workspace init');
     return { window, requests };
@@ -237,8 +239,81 @@ test('reports permission denial preserves the session and uses the shared authen
         assert.equal(window.localStorage.getItem('pzp_token'), 'test-token');
         assert.equal(window.location.pathname, '/reports');
         assert.ok(window.__sharedAuthCalls > 0);
-        assert.match(window.document.querySelector('#summaryCards [role="alert"]').textContent, /Synthetic revenue permission denied/);
+        assert.match(window.document.querySelector('#summaryError[role="alert"]').textContent, /Synthetic revenue permission denied/);
+        assert.equal(window.document.getElementById('sumIncome').textContent, '—');
+        assert.equal(window.document.getElementById('sumPending').textContent, '—');
     } finally { window.close(); }
+});
+
+test('a failed summary keeps the cards, a later success restores them, a late failure changes nothing', async () => {
+    let mode = 'fail';
+    let releaseLate;
+    const { window } = await setupReportsDom({
+        summary: { today: { newReports: 2, income: 123 } },
+        respond: async target => {
+            if (!target.startsWith('/api/reports/summary') || mode === 'ok') return null;
+            if (mode === 'late') await new Promise(resolve => { releaseLate = resolve; });
+            return jsonResponse({ error: 'Synthetic summary failure' }, 500);
+        }
+    });
+    const document = window.document;
+    const reload = () => { void window.ReportsPage.applyFilters(); };
+    try {
+        await waitFor(() => document.getElementById('summaryError'), 'summary error line');
+        assert.equal(document.getElementById('sumIncome').textContent, '—');
+        assert.ok(document.querySelectorAll('#summaryCards > *').length >= 4, 'the cards stay on the page');
+
+        mode = 'late';
+        reload();
+        await waitFor(() => releaseLate, 'late summary request');
+        mode = 'ok';
+        reload();
+        await waitFor(() => document.getElementById('sumIncome').textContent.includes('123'), 'restored sums');
+        assert.equal(document.getElementById('summaryError'), null);
+        releaseLate();
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert.equal(document.getElementById('summaryError'), null, 'the older failure does not cover the newer sums');
+        assert.match(document.getElementById('sumIncome').textContent, /123/);
+    } finally { window.close(); }
+});
+
+test('the report form sends one request while the server is answering and unlocks after a failure', async () => {
+    const answers = [];
+    const { window } = await setupReportsDom({
+        respond: (target, options) => (target === '/api/reports' && options.method === 'POST'
+            ? new Promise(resolve => answers.push(resolve))
+            : null)
+    });
+    const document = window.document;
+    const form = document.getElementById('reportForm');
+    const button = form.querySelector('button[type="submit"]');
+    const submit = () => { void window.ReportsPage.submitReport({ preventDefault() {} }); };
+    try {
+        document.getElementById('addReportBtn').click();
+        document.getElementById('reportAmount').value = '100';
+        document.getElementById('reportDescription').value = 'Тест';
+        submit();
+        submit();
+        await waitFor(() => answers.length === 1, 'first report request');
+        assert.equal(button.disabled, true);
+        assert.equal(button.getAttribute('aria-busy'), 'true');
+        submit();
+        assert.equal(answers.length, 1, 'repeat taps send nothing');
+
+        answers[0](jsonResponse({ error: 'Synthetic save failure' }, 500));
+        await waitFor(() => !button.disabled, 'button unlocked after the failure');
+        assert.equal(button.hasAttribute('aria-busy'), false);
+        submit();
+        await waitFor(() => answers.length === 2, 'second attempt');
+        answers[1](jsonResponse({ id: 9002 }, 201));
+        await waitFor(() => !button.disabled, 'button unlocked after the success');
+    } finally { window.close(); }
+});
+
+test('the finance record check looks for the exact report number', () => {
+    const route = fs.readFileSync(path.join(ROOT, 'routes', 'reports.js'), 'utf8');
+    assert.match(route, /\[`%\(звіт #\$\{reportId\}\)%`, businessContext\]/);
+    assert.match(route, /\(звіт #\$\{(?:report\.id|reportId)\}\)/);
 });
 
 test('reports workspace protects dirty table state and manages rows/columns', async () => {

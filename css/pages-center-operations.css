@@ -518,35 +518,31 @@
 .dark-mode .ticket-matrix,
 .dark-mode .ticket-tariff-dialog { color: #e2e8f0; }
 .dark-mode .ticket-tariff-unavailable { color: #fca5a5; }
-#ticketCatalogRefresh { min-height: 44px; padding: 0 16px; border: 1px solid var(--border-color, #cbd5e1); border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
+#ticketCatalogRefresh { flex: 0 0 auto; white-space: nowrap; min-height: 44px; padding: 0 16px; border: 1px solid var(--border-color, #cbd5e1); border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
 .center-task-title:hover, .center-task-title:focus-visible { text-decoration: underline; }
 .center-task-state { font-size: 11px; color: var(--gray-500); white-space: nowrap; }
 .center-task-more { display: block; padding: 12px 4px; font-size: 13px; font-weight: 700; color: inherit; }
 .center-block-note { margin: 0 0 10px; font-size: 12px; color: var(--gray-500); }
 .goals-form label { display: grid; gap: 4px; font-size: 12px; font-weight: 600; }
-.center-page .center-truth-card,
-.center-page .center-truth-card.is-warning { background-color: rgba(15, 23, 42, 0.86); }
-.center-page .center-truth-card span,
-.center-page .center-truth-card small { color: #cbd5e1; }
 .ticket-tariff-dialog { margin: auto; }
 .ticket-dialog-actions button { min-height: 44px; padding: 0 16px; border: 1px solid var(--border-color, #cbd5e1); border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
 .ticket-dialog-actions button[type="submit"] { border-color: transparent; background: #047857; color: #fff; }
 .center-page .price-add-row button { min-height: 44px; background: #047857; color: #fff; }
 .dark-mode .ticket-tariff-dialog select,
-/* Room and animator load: the Center surface is dark in both themes. */
+/* Room and animator load: theme colors come from the page standard. */
 .center-load-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px; margin-bottom: 12px; }
-.center-load-card.chart-card { min-height: 0; background: #131c30; color: #f1f5f9; }
+.center-load-card.chart-card { min-height: 0; background: var(--std-field); color: var(--std-text); }
 .center-load-card h3 { margin: 0 0 2px; font-size: 15px; }
-.center-load-card .center-block-note { color: #b6c2d2; }
-#weekLoadContent > .center-block-note { color: #f1f5f9; }
+.center-load-card .center-block-note { color: var(--std-muted); }
+#weekLoadContent > .center-block-note { color: var(--std-text); }
 .center-load-bars { display: grid; gap: 10px; margin: 0; }
 .center-load-bars > div { display: grid; grid-template-columns: 130px minmax(0, 1fr); align-items: center; gap: 10px; font-size: 13px; }
 .center-load-bars dt { overflow-wrap: anywhere; }
 .center-load-bars dd { display: grid; grid-template-columns: minmax(0, 1fr) 46px 104px; align-items: center; gap: 8px; margin: 0; font-variant-numeric: tabular-nums; }
 .center-load-bars b,
 .center-load-bars small { text-align: right; white-space: nowrap; }
-.center-load-bars small { color: #b6c2d2; font-size: 12px; }
-.center-load-track { height: 14px; border-left: 1px solid #2c384e; }
+.center-load-bars small { color: var(--std-muted); font-size: 12px; }
+.center-load-track { height: 14px; border-left: 1px solid var(--std-line); }
 .center-load-track i { display: block; height: 100%; border-radius: 0 4px 4px 0; background: #3987e5; }
 @media (max-width: 700px) {
     .center-load-grid { grid-template-columns: 1fr; }
@@ -554,16 +550,16 @@
 }
 .dark-mode .ticket-tariff-dialog input,
 .dark-mode .ticket-tariff-dialog textarea { background-color: #0f172a; color: #e2e8f0; color-scheme: dark; }
-/* Money block: the Center surface is dark in both themes, so one set of inks serves both. */
+/* Money block: inks follow the theme. */
 .center-money-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
 #moneySection,
 #leadPathSection {
-    --money-surface: #131c30;
-    --money-ink: #f1f5f9;
-    --money-muted: #b6c2d2;
+    --money-surface: var(--std-field);
+    --money-ink: var(--std-text);
+    --money-muted: var(--std-muted);
     --money-current: #3987e5;
     --money-previous: #94a3b8;
-    --money-grid: #2c384e;
+    --money-grid: var(--std-line);
 }
 :is(#moneySection, #leadPathSection) .kpi-card,
 :is(#moneySection, #leadPathSection) .chart-card { min-height: 0; background: var(--money-surface); color: var(--money-ink); }
@@ -577,8 +573,10 @@
 #moneySummary .center-block-note,
 #leadPathContent > .center-block-note { color: var(--money-ink); }
 .center-money-delta { margin-top: 4px; font-size: 14px; font-weight: 700; color: var(--money-muted); }
-.center-money-delta.is-up { color: #4ade80; }
-.center-money-delta.is-down { color: #fca5a5; }
+.center-money-delta.is-up { color: #15803d; }
+.center-money-delta.is-down { color: #b91c1c; }
+.dark-mode .center-money-delta.is-up { color: #4ade80; }
+.dark-mode .center-money-delta.is-down { color: #fca5a5; }
 .center-money-chart h3 { margin: 0 0 2px; font-size: 15px; }
 .center-money-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-bottom: 10px; font-size: 13px; }
 .center-money-legend i { display: inline-block; width: 14px; height: 3px; margin-right: 7px; border-radius: 2px; vertical-align: middle; }

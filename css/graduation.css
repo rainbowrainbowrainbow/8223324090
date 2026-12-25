@@ -9,16 +9,6 @@
     box-sizing: border-box;
 }
 
-.grad-page h1 {
-    font-size: 24px;
-    font-weight: 900;
-    margin-bottom: 20px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    color: var(--gray-900);
-}
-
 /* The shared page container already supplies the outer content spacing. */
 .page-container > .grad-page { padding: 0; }
 
@@ -26,51 +16,8 @@
 body:not(.dark-mode) .grad-page { --grad-accent: #8a641c; }
 
 /* === TABS === */
-.grad-tabs {
-    display: flex;
-    gap: 4px;
-    margin-bottom: 20px;
-    background: var(--gray-100);
-    border-radius: 12px;
-    padding: 4px;
-    border: 1px solid var(--gray-200);
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-}
-.grad-tabs::-webkit-scrollbar { display: none; }
-
-/* #45: Tab scroll indicators */
-.grad-tabs {
-    mask-image: linear-gradient(to right, transparent, black 8px, black calc(100% - 8px), transparent);
-    -webkit-mask-image: linear-gradient(to right, transparent, black 8px, black calc(100% - 8px), transparent);
-}
-
-.grad-tab {
-    flex: 1;
-    padding: 10px 16px;
-    border: none;
-    background: none;
-    color: var(--gray-500);
-    font-size: 14px;
-    font-weight: 600;
-    cursor: pointer;
-    border-radius: 8px;
-    transition: all 0.2s;
-    font-family: inherit;
-    min-height: 44px;
-    white-space: nowrap;
-}
-
-.grad-tab:hover {
-    color: var(--gray-800);
-    background: var(--gray-200);
-}
-
-.grad-tab.active {
-    color: var(--grad-accent, #C9A84C);
-    background: rgba(201, 168, 76, 0.12);
-}
+/* The look comes from .std-tabs in page-standard.css. */
+main.page-std .grad-tabs { margin-bottom: 16px; }
 
 /* === CONTROLS === */
 .grad-controls {
@@ -1080,12 +1027,7 @@ body:not(.dark-mode) .grad-page { --grad-accent: #8a641c; }
 /* === RESPONSIVE === */
 @media (max-width: 768px) {
     .grad-page { padding: 12px; }
-    .grad-page h1 { font-size: 20px; }
 
-    .grad-tab {
-        font-size: 12px;
-        padding: 8px 10px;
-    }
 
     .grad-control-row { flex-direction: column; }
     .grad-field { width: 100%; }

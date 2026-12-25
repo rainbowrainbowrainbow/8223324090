@@ -30,6 +30,7 @@
     <link rel="stylesheet" href="css/modals.css?v=0.86.43">
     <link rel="stylesheet" href="css/dark-mode.css?v=0.86.43">
     <link rel="stylesheet" href="css/responsive.css?v=0.86.43">
+    <link rel="stylesheet" href="css/page-standard.css?v=0.86.43">
     <link rel="stylesheet" href="css/graduation.css?v=0.86.43">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -85,17 +86,22 @@
             </div>
         </header>
 
-        <main id="main-content" class="page-container">
+        <main id="main-content" class="page-container page-std">
             <div class="grad-page">
-                <h1>Конструктор випускного</h1>
+                <header class="std-head">
+                    <div>
+                        <h1 class="std-title">Випускний</h1>
+                        <p class="std-sub">Конструктор випускного: пакети, кошики й дипломи</p>
+                    </div>
+                </header>
 
-                <div class="grad-tabs">
-                    <button type="button" class="grad-tab active" data-tab="constructor">Конструктор</button>
-                    <button type="button" class="grad-tab" data-tab="packages">Пакети</button>
-                    <button type="button" class="grad-tab" data-tab="quotes">Кошики</button>
-                    <button type="button" class="grad-tab" data-tab="diplomas">Дипломи</button>
-                    <button type="button" class="grad-tab" data-tab="analytics">Аналітика</button>
-                    <button type="button" class="grad-tab" data-tab="settings">Налаштування</button>
+                <div class="grad-tabs std-tabs">
+                    <button type="button" class="grad-tab std-tab active" data-tab="constructor">Конструктор</button>
+                    <button type="button" class="grad-tab std-tab" data-tab="packages">Пакети</button>
+                    <button type="button" class="grad-tab std-tab" data-tab="quotes">Кошики</button>
+                    <button type="button" class="grad-tab std-tab" data-tab="diplomas">Дипломи</button>
+                    <button type="button" class="grad-tab std-tab" data-tab="analytics">Аналітика</button>
+                    <button type="button" class="grad-tab std-tab" data-tab="settings">Налаштування</button>
                 </div>
 
                 <div id="gradContent"></div>

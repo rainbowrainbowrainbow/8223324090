@@ -40,11 +40,8 @@
         if (target) target.classList.add('active');
 
         // Update header
-        const titles = { library: '🎵 Бібліотека звуків', announcements: '📢 Оголошення', projects: '🎬 Звукові проєкти', log: '📊 Лог подій' };
         const subtitles = { library: 'Звукові файли за категоріями', announcements: 'Тексти оголошень для відвідувачів', projects: 'Звукові проєкти для програм та квестів', log: 'Історія всіх звукових подій' };
-        const h1 = document.getElementById('soundPageTitle');
         const sub = document.getElementById('soundPageSubtitle');
-        if (h1) h1.textContent = titles[tabName] || titles.library;
         if (sub) sub.textContent = subtitles[tabName] || subtitles.library;
 
         // Lazy load data

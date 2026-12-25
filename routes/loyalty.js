@@ -8,7 +8,7 @@
 const router = require('express').Router();
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
-const { authenticateToken, canUseAction } = require('../middleware/auth');
+const { authenticateToken, canUseAction, requirePageCapability, userHasAnyRole } = require('../middleware/auth');
 const { redactRevenueFieldKeys } = require('../services/revenueAccessPolicy');
 
 const log = createLogger('Loyalty');
@@ -28,6 +28,14 @@ function requireRevenueForExplicitFields(...fields) {
 function requireLoyaltyRevenue(req, res, next) {
     if (canUseAction(req.user, 'view_revenue')) return next();
     return res.status(403).json({ error: 'Insufficient permissions' });
+}
+
+// Owner decision 2026-12-24 (Т9-09): only leaders delete tiers and discounts.
+const LOYALTY_DELETE_ROLES = ['creator', 'director', 'vice_director', 'senior_manager'];
+
+function requireLoyaltyDelete(req, res, next) {
+    if (userHasAnyRole(req.user, LOYALTY_DELETE_ROLES)) return next();
+    return res.status(403).json({ error: 'Видаляти рівні лояльності та знижки можуть лише керівники' });
 }
 
 function redactLoyaltyRevenueFields(value) {
@@ -126,7 +134,7 @@ router.post('/tiers', requireRevenueForExplicitFields('min_spent', 'discount_per
 });
 
 // DELETE /api/loyalty/tiers/:id — Delete a tier (only if no customers use it)
-router.delete('/tiers/:id', async (req, res) => {
+router.delete('/tiers/:id', requireLoyaltyDelete, async (req, res) => {
     try {
         const { id } = req.params;
 
@@ -160,7 +168,8 @@ router.delete('/tiers/:id', async (req, res) => {
 // ─── CUSTOMERS WITH LOYALTY ─────────────────────────────────────────────────
 
 // GET /api/loyalty/customers — Get customers with loyalty info, paginated + segment filter
-router.get('/customers', async (req, res) => {
+// Customer cards carry contacts, so they need the same access as the Clients page (Т10-06).
+router.get('/customers', requirePageCapability('/customers'), async (req, res) => {
     try {
         const page = Math.max(1, parseInt(req.query.page) || 1);
         const limit = Math.min(Math.max(1, parseInt(req.query.limit) || 20), 100);
@@ -390,7 +399,7 @@ router.put('/discounts/:id', requireLoyaltyRevenue, async (req, res) => {
 });
 
 // DELETE /api/loyalty/discounts/:id — Soft delete (set is_active=false)
-router.delete('/discounts/:id', requireLoyaltyRevenue, async (req, res) => {
+router.delete('/discounts/:id', requireLoyaltyRevenue, requireLoyaltyDelete, async (req, res) => {
     try {
         const { id } = req.params;
 

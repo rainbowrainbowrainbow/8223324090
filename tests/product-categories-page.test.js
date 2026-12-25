@@ -38,6 +38,7 @@ function harness(products, { hash = '#programs', confirm = true } = {}) {
     w.apiGetWarehouse = async () => w.warehouse;
     w.reply = { success: true, categories: SERVER_CATEGORIES };
     w.apiCall = async (method, url, body) => { calls.push([method, url, body]); return w.reply; };
+    for (const file of ['js/category-look.js', 'js/category-look-picker.js']) w.eval(fs.readFileSync(path.join(root, file), 'utf8'));
     vm.runInContext(fs.readFileSync(path.join(root, 'js/programs-page.js'), 'utf8').replace("document.addEventListener('DOMContentLoaded', initPage);", ''), dom.getInternalVMContext());
     w.fixture = products;
     w.eval("allProducts=fixture; activeProductTab='programs'; productsLoadState='ready';");
@@ -105,6 +106,52 @@ test('a failed category save is shown and the list stays', async () => {
         assert.equal(h.$('productCategoriesStatus').textContent, 'Категорія «Шоу» вже є');
         assert.equal(h.w.document.querySelectorAll('#productCategoriesList [data-category-key]').length, 3);
         assert.equal(h.w.document.querySelector('[data-category-key="paperove"] [data-category-action="toggle"]').disabled, false);
+    } finally { h.close(); }
+});
+
+test('an icon and a colour are previewed first and saved together', async () => {
+    const h = harness([]);
+    try {
+        await h.w.loadProductCategories();
+        h.w.renderProductCategoryManager();
+        const row = () => h.w.document.querySelector('[data-category-key="paperove"]');
+        const act = action => h.w.handleProductCategoryAction(row().querySelector(`[data-category-action="${action}"]`));
+        const pick = (type, value) => {
+            const input = row().querySelector(`[name="category-look-${type}"][value="${value}"]`);
+            input.checked = true;
+            input.dispatchEvent(new h.w.Event('change', { bubbles: true }));
+        };
+        h.calls.length = 0;
+        await act('look');
+        assert.equal(row().querySelector('[data-category-action="look"]').getAttribute('aria-expanded'), 'true');
+        assert.equal(h.w.document.querySelectorAll('[name="category-look-icon"]').length, 43);
+        assert.equal(row().querySelector('[name="category-look-color"]:checked').value, 'gray', 'the default look is marked');
+        row().querySelector('[data-look-group="Їжа"]').click();
+        const shown = [...row().querySelectorAll('.category-look-icon')].filter(label => !label.hidden);
+        assert.ok(shown.length > 0 && shown.length < 43);
+        pick('icon', 'rocket');
+        pick('color', 'red');
+        assert.ok(row().querySelector('.category-look-editor').classList.contains('category-look--red'), 'the preview follows the choice');
+        assert.deepEqual(h.calls, [], 'nothing is saved before the button');
+
+        h.w.reply = { success: false, error: 'Немає зв’язку' };
+        assert.equal(await act('look-save'), false);
+        assert.equal(row().querySelector('[name="category-look-icon"]:checked').value, 'rocket', 'a failed save keeps the choice');
+
+        h.w.reply = { success: true, categories: SERVER_CATEGORIES.map(item => (item.key === 'paperove' ? { ...item, icon: 'rocket', color: 'red' } : item)) };
+        h.calls.length = 0;
+        assert.equal(await act('look-save'), true);
+        assert.equal(h.calls[0][0], 'PUT');
+        assert.match(h.calls[0][1], /\/products\/categories\/paperove/);
+        assert.deepEqual({ ...h.calls[0][2] }, { icon: 'rocket', color: 'red' });
+        assert.equal(h.w.document.querySelector('.category-look-editor'), null);
+        assert.ok(row().querySelector('.product-category-look .category-look--red'));
+
+        await act('look');
+        row().querySelector('[data-look-default]').click();
+        assert.equal(row().querySelector('[name="category-look-color"]:checked').value, 'gray');
+        await act('look-cancel');
+        assert.equal(h.calls.length, 1, 'cancel saves nothing');
     } finally { h.close(); }
 });
 

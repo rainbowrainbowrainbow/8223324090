@@ -1,45 +1,56 @@
 /**
- * Colour and icon chip of a product category (decision 38), by category key.
- * Icons and names: js/category-look.js.
+ * Colour and icon chip of a product category (decision 38).
+ * Which colour and icon a category has: js/category-look.js.
  */
 :root {
-    --category-quest: #7c5cf0;
-    --category-animation: #2f7fe8;
-    --category-show: #ea6a1f;
-    --category-photo: #0d9bb5;
-    --category-masterclass: #6aa31a;
-    --category-pinata: #e0428f;
-    --category-custom: #64748b;
-    --category-greeting: #8f6df2;
-    --category-event: #a87900;
+    --category-violet: #7c5cf0;
+    --category-blue: #2f7fe8;
+    --category-cyan: #0d9bb5;
+    --category-mint: #0d9c79;
+    --category-green: #6aa31a;
+    --category-yellow: #a87900;
+    --category-orange: #ea6a1f;
+    --category-red: #dc3f45;
+    --category-pink: #e0428f;
+    --category-lilac: #8f6df2;
+    --category-gray: #64748b;
+    /* Two colours read better on a card fill of their own than on the plain tint. */
+    --category-orange-fill: #ffdcc3;
+    --category-green-fill: #d9efc5;
     --category-on-solid: #ffffff;
     /* White text on a solid tile needs a slightly deeper shade than the card tint. */
     --category-solid-shade: 82%;
 }
 html[data-theme="dark"],
 body.dark-mode {
-    --category-quest: #9b7bff;
-    --category-animation: #4f9dff;
-    --category-show: #ff8f4a;
-    --category-photo: #22c7e0;
-    --category-masterclass: #8fce3e;
-    --category-pinata: #ff6fb5;
-    --category-custom: #94a3b8;
-    --category-greeting: #b79bff;
-    --category-event: #ecc94b;
+    --category-violet: #9b7bff;
+    --category-blue: #4f9dff;
+    --category-cyan: #22c7e0;
+    --category-mint: #2fd3a6;
+    --category-green: #8fce3e;
+    --category-yellow: #ecc94b;
+    --category-orange: #ff8f4a;
+    --category-red: #ff6f6f;
+    --category-pink: #ff6fb5;
+    --category-lilac: #b79bff;
+    --category-gray: #94a3b8;
+    --category-orange-fill: #8a4820;
+    --category-green-fill: #2f6b3b;
     --category-on-solid: #1a0d18;
     --category-solid-shade: 100%;
 }
 
-.category-look--quest { --category-color: var(--category-quest); }
-.category-look--animation { --category-color: var(--category-animation); }
-.category-look--show { --category-color: var(--category-show); }
-.category-look--photo { --category-color: var(--category-photo); }
-.category-look--masterclass { --category-color: var(--category-masterclass); }
-.category-look--pinata { --category-color: var(--category-pinata); }
-.category-look--custom { --category-color: var(--category-custom); }
-.category-look--greeting { --category-color: var(--category-greeting); }
-.category-look--event { --category-color: var(--category-event); }
+.category-look--violet { --category-color: var(--category-violet); }
+.category-look--blue { --category-color: var(--category-blue); }
+.category-look--cyan { --category-color: var(--category-cyan); }
+.category-look--mint { --category-color: var(--category-mint); }
+.category-look--green { --category-color: var(--category-green); }
+.category-look--yellow { --category-color: var(--category-yellow); }
+.category-look--orange { --category-color: var(--category-orange); }
+.category-look--red { --category-color: var(--category-red); }
+.category-look--pink { --category-color: var(--category-pink); }
+.category-look--lilac { --category-color: var(--category-lilac); }
+.category-look--gray { --category-color: var(--category-gray); }
 
 [class*="category-look--"] {
     --category-solid: color-mix(in srgb, var(--category-color) var(--category-solid-shade), #000000);

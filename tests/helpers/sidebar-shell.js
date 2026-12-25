@@ -33,4 +33,14 @@ async function setTheme(page, theme) {
     await page.waitForFunction(expected => document.documentElement.dataset.theme === expected, theme);
 }
 
-module.exports = { openProfileMenu, setTheme, signOut };
+/** Finds a menu link the way a person does: one group is open at a time, so its closed group is pressed first. */
+async function revealMenuLink(page, selector) {
+    const link = page.locator(`#sidebarNav ${selector}`).first();
+    await link.waitFor({ state: 'attached' });
+    const head = page.locator('#sidebarNav .sbn-group').filter({ has: page.locator(selector) }).locator('.sbn-group-head');
+    if (await head.count() && await head.getAttribute('aria-expanded') !== 'true') await head.click();
+    await link.waitFor({ state: 'visible' });
+    return link;
+}
+
+module.exports = { openProfileMenu, revealMenuLink, setTheme, signOut };

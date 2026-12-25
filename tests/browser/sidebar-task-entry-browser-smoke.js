@@ -42,6 +42,8 @@ async function main() {
             for (const url of ['/__task-entry', '/profile?tab=myday', '/tasks?view=my']) {
                 await page.route(`${baseUrl}${url}`, route => route.fulfill({ contentType: 'text/html', body: fixture(user, buildCapabilitySnapshot(user)) }));
             }
+            // Counters are off by default; this person switched the task one on.
+            await page.addInitScript(() => localStorage.setItem('eg_sidebar_tiles_v1:801', '["tasks"]'));
             await page.goto(`${baseUrl}/__task-entry`);
             await page.locator('#sidebarToggle').click();
             const widget = page.locator('#focusChipTasks');

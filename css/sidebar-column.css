@@ -186,14 +186,14 @@ body .sidebar-nav.sidebar-nav {
     display: none;
 }
 
-.sidebar-nav :is(.sbn-row, .sbn-search, .sbn-group-head, .sbn-profile, .sbn-counter, .sbn-foot-button, .sbn-text-button, .sbn-done, .sbn-add, .sbn-icon-button, .sbn-menu-item):focus-visible,
+.sidebar-nav :is(.sbn-row, .sbn-search, .sbn-bell, .sbn-group-head, .sbn-profile, .sbn-counter, .sbn-foot-button, .sbn-text-button, .sbn-done, .sbn-add, .sbn-icon-button, .sbn-menu-item):focus-visible,
 .sidebar-nav .sbn-business:focus-within,
 .crm-tabbar :focus-visible {
     outline: 2px solid var(--sbn-accent);
     outline-offset: -2px;
 }
 
-.sidebar-nav :is(.sbn-row, .sbn-search, .sbn-group-head, .sbn-profile, .sbn-counter, .sbn-foot-button, .sbn-text-button, .sbn-done, .sbn-add, .sbn-icon-button, .sbn-menu-item) {
+.sidebar-nav :is(.sbn-row, .sbn-search, .sbn-bell, .sbn-group-head, .sbn-profile, .sbn-counter, .sbn-foot-button, .sbn-text-button, .sbn-done, .sbn-add, .sbn-icon-button, .sbn-menu-item) {
     box-sizing: border-box;
     margin: 0;
     border: 0;
@@ -320,8 +320,46 @@ body .sidebar-nav.sidebar-nav {
     margin-right: 2px;
 }
 
+.sidebar-nav .sbn-tools {
+    display: flex;
+    gap: 6px;
+}
+
+.sidebar-nav .sbn-bell {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    margin-left: auto;
+    padding: 0;
+    border-radius: 10px;
+    background: var(--sbn-fill);
+    color: var(--sbn-muted);
+}
+
+.sidebar-nav .sbn-bell .sbn-badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 18px;
+    padding: 0 4px;
+    box-sizing: border-box;
+    font-size: 11px;
+    line-height: 18px;
+}
+
+/* The number lies on the bell, so its soft colour needs an opaque base. */
+.sidebar-nav .sbn-bell .sbn-badge.is-red {
+    background: linear-gradient(var(--sbn-red-soft), var(--sbn-red-soft)), var(--sbn-bg);
+}
+
 .sidebar-nav .sbn-search {
     display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
     align-items: center;
     gap: 12px;
     height: 40px;
@@ -400,34 +438,56 @@ body .sidebar-nav.sidebar-nav {
     transition: transform .16s ease;
 }
 
+/* Two by two: a large number with whose it is beside it, the name below. */
 .sidebar-nav .sbn-counters {
-    display: flex;
-    gap: 5px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
     margin: 0;
     padding: 0;
 }
 
+.sidebar-nav .sbn-counters[data-visible-count="1"] {
+    grid-template-columns: minmax(0, 1fr);
+}
+
 .sidebar-nav .sbn-counter {
-    display: flex;
-    flex-direction: column;
-    flex: 1 1 auto;
-    align-items: center;
+    display: grid;
+    grid-template-areas: "value scope" "label label";
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    column-gap: 6px;
     min-width: 0;
-    padding: 6px 4px 7px;
+    padding: 6px 10px 8px;
     border-radius: 10px;
     background: var(--sbn-fill);
     color: var(--sbn-muted);
-    font-size: 11.5px;
+    font-size: 12.5px;
     line-height: 1.3;
-    text-align: center;
+    text-align: left;
 }
 
 .sidebar-nav .sbn-counter-value {
+    grid-area: value;
     color: var(--sbn-text);
-    font-size: 17px;
+    font-size: 22px;
     font-variant-numeric: tabular-nums;
-    font-weight: 800;
-    line-height: 1.3;
+    font-weight: 700;
+    line-height: 28px;
+}
+
+.sidebar-nav .sbn-counter-label {
+    display: block;
+    grid-area: label;
+}
+
+/* «уся команда» is too long to stand beside the number. */
+.sidebar-nav .sbn-counter[data-metric-kind="leads"] {
+    grid-template-areas: "value value" "label scope";
+}
+
+.sidebar-nav .sbn-counter-label::first-letter {
+    text-transform: uppercase;
 }
 
 /* Until the first answers come every counter shows a dash, then all numbers appear together. */
@@ -437,14 +497,20 @@ body:not(.sbn-counts-ready) .sidebar-nav .sbn-counter-value {
 
 body:not(.sbn-counts-ready) .sidebar-nav .sbn-counter-value::after {
     content: "–";
-    font-size: 17px;
+    font-size: 22px;
 }
 
 body:not(.sbn-counts-ready) :is(.sidebar-nav .sbn-badge, .sidebar-nav .sbn-group-signal, .crm-tabbar-badge) {
     visibility: hidden;
 }
 
-.sidebar-nav .sbn-counter-label {
+.sidebar-nav .sbn-counter-scope {
+    grid-area: scope;
+    font-size: 10.5px;
+    text-align: right;
+}
+
+.sidebar-nav :is(.sbn-counter-label, .sbn-counter-scope) {
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -469,16 +535,17 @@ body:not(.sbn-counts-ready) :is(.sidebar-nav .sbn-badge, .sidebar-nav .sbn-group
     background: var(--sbn-amber-soft);
 }
 
-/* The 232px column of small laptops: four captions fit only when set tighter. */
+/* The 232px column of small laptops. */
 @media (min-width: 769px) and (max-width: 1500px) {
-    .sidebar-nav .sbn-counters {
-        gap: 3px;
+    .sidebar-nav .sbn-counter {
+        column-gap: 4px;
+        padding-inline: 8px;
+        font-size: 12px;
     }
 
-    .sidebar-nav .sbn-counter {
-        padding-inline: 2px;
-        font-size: 10.5px;
-        letter-spacing: -.01em;
+    .sidebar-nav .sbn-counter-scope {
+        font-size: 10px;
+        letter-spacing: -.02em;
     }
 }
 
@@ -934,6 +1001,17 @@ body.dark-mode .sidebar-nav .sbn-pop {
     font-size: 13px;
 }
 
+.sidebar-nav .sbn-pop-note.is-limit {
+    color: var(--sbn-text);
+    font-weight: 700;
+}
+
+.sidebar-nav .sbn-restore {
+    justify-content: center;
+    margin-top: 6px;
+    color: var(--sbn-accent);
+}
+
 .sidebar-nav .sbn-check {
     display: flex;
     align-items: center;
@@ -1039,6 +1117,7 @@ body.dark-mode .sidebar-nav .sbn-pop {
     }
 
     .sidebar-nav .sbn-search:hover,
+    .sidebar-nav .sbn-bell:hover,
     .sidebar-nav .sbn-counter:hover {
         filter: brightness(1.05);
     }
@@ -1068,13 +1147,13 @@ body.dark-mode .sidebar-nav .sbn-pop {
         scrollbar-width: none;
     }
 
-    html[data-crm-sidebar="rail"] .sidebar-nav .sidebar-command-deck {
+    html[data-crm-sidebar="rail"] .sidebar-nav :is(.sidebar-command-deck, .sbn-tools) {
         display: contents;
     }
 
     html[data-crm-sidebar="rail"] .sidebar-nav .sidebar-header.sidebar-header { order: 0; }
     html[data-crm-sidebar="rail"] .sidebar-nav .sbn-business { order: 1; }
-    html[data-crm-sidebar="rail"] .sidebar-nav .sbn-search { order: 2; }
+    html[data-crm-sidebar="rail"] .sidebar-nav :is(.sbn-search, .sbn-bell) { order: 2; }
     html[data-crm-sidebar="rail"] .sidebar-nav .sbn-favorites { order: 3; }
     html[data-crm-sidebar="rail"] .sidebar-nav .sidebar-links.sidebar-links { order: 4; }
     html[data-crm-sidebar="rail"] .sidebar-nav .sbn-footer { order: 5; }
@@ -1115,7 +1194,7 @@ body.dark-mode .sidebar-nav .sbn-pop {
         white-space: nowrap;
     }
 
-    html[data-crm-sidebar="rail"] .sidebar-nav :is(.sbn-row, .sbn-search, .sbn-group-head, .sbn-business, .sbn-foot-button, .sbn-profile) {
+    html[data-crm-sidebar="rail"] .sidebar-nav :is(.sbn-row, .sbn-search, .sbn-bell, .sbn-group-head, .sbn-business, .sbn-foot-button, .sbn-profile) {
         position: relative;
         justify-content: center;
         gap: 0;
@@ -1170,6 +1249,11 @@ body.dark-mode .sidebar-nav .sbn-pop {
         color: transparent;
         font-size: 0;
         line-height: 0;
+    }
+
+    html[data-crm-sidebar="rail"] .sidebar-nav .sbn-bell .sbn-badge {
+        top: 5px;
+        right: 5px;
     }
 
     html[data-crm-sidebar="rail"] .sidebar-nav .sbn-badge.is-red,
@@ -1262,6 +1346,7 @@ body.dark-mode .sidebar-nav .sbn-pop {
 
     .sidebar-nav .sbn-row,
     .sidebar-nav .sbn-search,
+    .sidebar-nav .sbn-bell,
     .sidebar-nav .sbn-group-head,
     .sidebar-nav .sbn-business,
     .sidebar-nav .sbn-menu-item,
@@ -1269,6 +1354,10 @@ body.dark-mode .sidebar-nav .sbn-pop {
     .sidebar-nav .sbn-add,
     .sidebar-nav .sbn-find {
         height: 44px;
+    }
+
+    .sidebar-nav .sbn-bell {
+        width: 44px;
     }
 
     .sidebar-nav .sbn-row {

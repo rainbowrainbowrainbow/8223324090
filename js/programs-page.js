@@ -380,6 +380,8 @@ let currentCategory = readInitialCategory();
 let allProducts = [];
 let productCategories = null;
 let productCategorySaving = false;
+// The look being chosen in «Категорії»: { key, icon, color, group } or null.
+let productCategoryLookDraft = null;
 let showInactiveProducts = false;
 let productSearchQuery = '';
 let productSearchTimer = null;
@@ -1039,6 +1041,7 @@ function renderProductCategoryManager() {
         const name = escapeHtml(category.name);
         return `
             <li class="product-category-row${category.isActive ? '' : ' inactive'}" data-category-key="${escapeHtml(category.key)}">
+                <button type="button" class="product-category-look" data-category-action="look" aria-expanded="false" aria-label="Змінити значок і колір «${name}»" title="Змінити значок і колір" ${locked ? 'disabled' : ''}>${window.CategoryLook?.chipOf(category.key, category) || ''}</button>
                 <div class="product-category-main">
                     <input type="text" class="product-category-name" maxlength="60" value="${name}" aria-label="Назва категорії «${name}»" ${locked ? 'disabled' : ''}>
                     <span class="product-category-meta">Продуктів: ${count}${category.isActive ? '' : ' · вимкнена'}${category.isBuiltIn ? '' : ' · своя'}</span>
@@ -1054,9 +1057,34 @@ function renderProductCategoryManager() {
     }).join('');
     const add = document.getElementById('productCategoryAddBtn');
     if (add) add.disabled = locked;
+    syncProductCategoryLookEditor();
 }
 
-async function saveProductCategoryChange(method, path, body, successMessage, focusKey = '') {
+// Puts the look editor under the row being changed, without touching the other rows.
+function syncProductCategoryLookEditor() {
+    const list = document.getElementById('productCategoriesList');
+    if (!list) return;
+    list.querySelector('.category-look-editor')?.remove();
+    const category = getProductCategories().find(item => item.key === productCategoryLookDraft?.key);
+    list.querySelectorAll('[data-category-key]').forEach(row => {
+        const isOpen = Boolean(category) && row.dataset.categoryKey === category.key;
+        row.querySelector('[data-category-action="look"]').setAttribute('aria-expanded', String(isOpen));
+        if (isOpen) row.append(window.CategoryLookPicker.create(category, productCategoryLookDraft, { locked: productCategorySaving }));
+    });
+}
+
+function closeProductCategoryLook(key) {
+    productCategoryLookDraft = null;
+    syncProductCategoryLookEditor();
+    focusProductCategoryRow(key, '[data-category-action="look"]');
+}
+
+function focusProductCategoryRow(key, selector) {
+    const row = [...document.querySelectorAll('#productCategoriesList [data-category-key]')].find(item => item.dataset.categoryKey === key);
+    row?.querySelector(selector)?.focus();
+}
+
+async function saveProductCategoryChange(method, path, body, successMessage, focusKey = '', focusSelector = '.product-category-name') {
     if (productCategorySaving || !guardProductWrite('змінювати категорії')) return false;
     productCategorySaving = true;
     const businessContext = getProductApiBusinessContext();
@@ -1081,8 +1109,7 @@ async function saveProductCategoryChange(method, path, body, successMessage, foc
     } finally {
         productCategorySaving = false;
         renderProductCategoryManager();
-        const row = [...document.querySelectorAll('#productCategoriesList [data-category-key]')].find(item => item.dataset.categoryKey === focusKey);
-        row?.querySelector('.product-category-name')?.focus();
+        focusProductCategoryRow(focusKey, focusSelector);
     }
 }
 
@@ -1098,6 +1125,20 @@ async function handleProductCategoryAction(button) {
         const name = button.closest('[data-category-key]').querySelector('.product-category-name').value.trim();
         if (!name) { setProductCategoryStatus('Введіть назву категорії.', true); return false; }
         return saveProductCategoryChange('PUT', path, { name }, 'Назву збережено.', key);
+    }
+    if (action === 'look') {
+        if (productCategoryLookDraft?.key === key) { closeProductCategoryLook(key); return true; }
+        productCategoryLookDraft = { key, icon: category.icon || null, color: category.color || null, group: '' };
+        syncProductCategoryLookEditor();
+        document.querySelector('#productCategoriesList .category-look-editor').scrollIntoView({ block: 'nearest' });
+        return true;
+    }
+    if (action === 'look-cancel') { closeProductCategoryLook(key); return true; }
+    if (action === 'look-save') {
+        const { icon, color } = productCategoryLookDraft;
+        const saved = await saveProductCategoryChange('PUT', path, { icon, color }, 'Вигляд збережено. Таймлайн покаже його після оновлення сторінки.', key, '[data-category-action="look"]');
+        if (saved) closeProductCategoryLook(key);
+        return saved;
     }
     if (action === 'toggle') {
         return saveProductCategoryChange('PUT', path, { isActive: !category.isActive },
@@ -1135,6 +1176,7 @@ async function openProductCategoryManager(trigger = document.activeElement) {
     if (!canManageProducts()) return false;
     const modal = document.getElementById('productCategoriesModal');
     if (!modal) return false;
+    productCategoryLookDraft = null;
     setProductCategoryStatus('');
     renderProductCategoryManager();
     if (typeof openModal === 'function') openModal(modal, trigger, { initialFocus: '#productCategoryNewName', onRequestClose: () => closeProductCategoryManager() });

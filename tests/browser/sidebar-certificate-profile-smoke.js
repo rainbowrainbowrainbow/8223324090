@@ -76,14 +76,14 @@ async function main() {
             assert.equal(visible.deck, true, `${route}: shared profile remains visible`);
             assert.equal(visible.name, 'Тестовий працівник');
             if (route.startsWith('/certificates')) {
-                const link = page.locator('[data-group-key="product"] a.sbn-row[data-page-access="/certificates"]');
-                assert.equal(await link.count(), 1, `${route}: one Product entry`);
+                const link = page.locator('#sidebarNav a.sbn-row:is([data-page-access="/certificates"], [data-sidebar-favorite="/certificates"])');
+                assert.equal(await link.count(), 1, `${route}: one menu entry`);
                 assert.equal(await link.getAttribute('aria-current'), 'page');
             }
         }
 
         await page.goto(fixture.base + '/certificates/check?checkOnly=1');
-        const entry = page.locator('[data-group-key="product"] a.sbn-row[data-page-access="/certificates"]');
+        const entry = page.locator('#sidebarNav a.sbn-row:is([data-page-access="/certificates"], [data-sidebar-favorite="/certificates"])');
         assert.equal(await entry.getAttribute('href'), '/certificates/check', 'check-only user gets an allowed destination');
         await page.locator('#sidebarIdentityCard').focus();
         assert.equal(await page.evaluate(() => document.activeElement?.id), 'sidebarIdentityCard');

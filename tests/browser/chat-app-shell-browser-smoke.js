@@ -21,7 +21,7 @@ const SIZES = [
 const isPhone = ({ width, height }) => width <= 768 || (width <= 1100 && height <= 500);
 const APP_URL = '/chat?source=chat-app';
 // What the CRM menu and the shared CRM panels load on every page.
-const CRM_MENU_API = /\/api\/(dashboard\/(widgets|alerts)|business\/live-counters|tasks\/my-cabinet|bookings\/|hr\/)/;
+const CRM_MENU_API = /\/api\/(dashboard\/(widgets|alerts)|business\/live-counters|tasks\/my-(cabinet|counters)|bookings\/|hr\/)/;
 
 const phone = (size) => ({
     viewport: { width: size.width, height: size.height },
@@ -216,7 +216,7 @@ async function checkCrmMode(browser, baseUrl, size) {
     // The bell is in the CRM menu. On a phone the menu is a drawer, so only the counter is checked there.
     await page.waitForFunction(() => document.querySelector('#focusChipAlertsValue')?.textContent.trim() === '1', null, { polling: 50 });
     const bells = ['#mobileBar .mobile-bar-icon:has(#alertBadge)'];
-    if (size.width > 768) bells.push('#focusChipAlerts');
+    if (size.width > 768) bells.push('#sidebarAlertsButton');
     for (const bell of bells) {
         await page.locator(bell).click();
         await page.locator('#alertsPanel.open .ap-item-title', { hasText: 'Перевірка' }).waitFor();

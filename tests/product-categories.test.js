@@ -39,10 +39,12 @@ function fakeDb({ rows = [], products = {} } = {}) {
                 return { rows: [] };
             }
             if (sql.includes('INSERT INTO product_categories')) {
-                const [, key, name, order, active] = params;
                 const isUpsert = sql.includes('ON CONFLICT');
+                const [, key, name, order] = params;
+                const active = params[4];
+                const [icon, color] = params.slice(-2);
                 assert.ok(isUpsert || !table.has(key), 'create must never overwrite a row');
-                table.set(key, { key, name, sort_order: table.get(key)?.sort_order ?? order, is_active: isUpsert ? active : true });
+                table.set(key, { key, name, sort_order: table.get(key)?.sort_order ?? order, is_active: isUpsert ? active : true, icon, color });
                 return { rows: [] };
             }
             if (sql.startsWith('DELETE FROM product_categories')) { table.delete(params[1]); return { rows: [] }; }
@@ -76,9 +78,29 @@ test('names are required, limited and unique without regard to case', async () =
 test('switching off keeps the name and the place; a non-boolean flag is refused', async () => {
     const db = fakeDb({ rows: [{ key: 'show', name: 'Шоу', sort_order: 30 }], products: { show: 4 } });
     await categories.updateProductCategory(db, CONTEXT, 'show', { isActive: false });
-    assert.deepEqual(db.table.get('show'), { key: 'show', name: 'Шоу', sort_order: 30, is_active: false });
+    assert.deepEqual(db.table.get('show'), { key: 'show', name: 'Шоу', sort_order: 30, is_active: false, icon: null, color: null });
     await rejects(categories.updateProductCategory(db, CONTEXT, 'show', { isActive: 'false' }), 400, 'category_active_invalid');
     await rejects(categories.updateProductCategory(db, CONTEXT, 'absent', { isActive: false }), 404, 'category_not_found');
+});
+
+test('an icon and a colour are chosen from the set, kept by other edits and returned to the default by null', async () => {
+    const db = fakeDb({ rows: [{ key: 'show', name: 'Шоу' }] });
+    const look = () => [db.table.get('show').icon, db.table.get('show').color];
+    await categories.updateProductCategory(db, CONTEXT, 'show', { icon: 'rocket', color: 'red' });
+    assert.deepEqual(look(), ['rocket', 'red']);
+    await categories.updateProductCategory(db, CONTEXT, 'show', { name: 'Шоу-програми' });
+    await categories.updateProductCategory(db, CONTEXT, 'show', { isActive: false });
+    assert.deepEqual(look(), ['rocket', 'red']);
+    const listed = (await categories.listProductCategories(db, CONTEXT)).find(item => item.key === 'show');
+    assert.deepEqual([listed.icon, listed.color], ['rocket', 'red']);
+    for (const icon of ['no-such-icon', 'constructor', '<svg>', '', 7, ['rocket']]) {
+        await rejects(categories.updateProductCategory(db, CONTEXT, 'show', { icon }), 400, 'category_icon_invalid');
+    }
+    await rejects(categories.updateProductCategory(db, CONTEXT, 'show', { color: '#ff0000' }), 400, 'category_color_invalid');
+    await rejects(categories.createProductCategory(db, CONTEXT, { name: 'Нова', color: 'black' }), 400, 'category_color_invalid');
+    assert.deepEqual(look(), ['rocket', 'red']);
+    await categories.updateProductCategory(db, CONTEXT, 'show', { icon: null });
+    assert.deepEqual(look(), [null, 'red']);
 });
 
 test('a key that only products know is listed, can be named and can be moved', async () => {
@@ -118,6 +140,13 @@ test('migration 491 is governed, additive, repeatable and seeds exactly the buil
     assert.doesNotMatch(body, /\bproducts\b|\bUPDATE\b|\bDELETE\b|\bDROP\b|\bALTER\b/i);
     const seeded = [...body.matchAll(/\('event_genix', '([a-z]+)'/g)].map(match => match[1]);
     assert.deepEqual(new Set(seeded), categories.BUILT_IN_CATEGORY_KEYS);
+});
+
+test('migration 493 is governed and only adds the two optional look columns', () => {
+    const sql = fs.readFileSync(path.join(__dirname, '..', 'db', 'migrations', '493_product_category_look.sql'), 'utf8');
+    for (const header of ['MIGRATION_KIND: schema', 'SAFETY:', 'ROLLBACK:']) assert.ok(sql.includes(`-- ${header}`));
+    const body = sql.split(/\r?\n/).filter(line => !line.startsWith('--')).join('\n').trim();
+    assert.match(body, /^ALTER TABLE product_categories\s+ADD COLUMN IF NOT EXISTS icon VARCHAR\(40\),\s+ADD COLUMN IF NOT EXISTS color VARCHAR\(40\);$/);
 });
 
 function route(method, url) {

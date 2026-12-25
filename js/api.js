@@ -717,7 +717,7 @@ const CRM_BUSINESS_SWITCH_ROLES = Object.freeze([
 const CRM_BUSINESS_SCOPED_PAGES = Object.freeze({
     dashboard: { id: 'dashboard', label: 'Dashboard', paths: ['/dashboard'] },
     timeline: { id: 'timeline', label: 'Timeline', paths: ['/', '/maysternya-doli'] },
-    products: { id: 'products', label: 'Products', paths: ['/programs'] },
+    products: { id: 'products', label: 'Продукти', paths: ['/programs'] },
     leads: { id: 'leads', label: 'Leads', paths: ['/sales-funnel', '/leads'] },
     customers: { id: 'customers', label: 'Customers', paths: ['/customers'] },
     warehouse: { id: 'warehouse', label: 'Warehouse', paths: ['/warehouse'] },

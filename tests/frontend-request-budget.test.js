@@ -96,7 +96,8 @@ function instrumentSidebarSource() {
         fetchLiveBadges: _fetchLiveBadges,
         fetchBusinessLiveCounters: _fetchBusinessLiveCounters,
         refreshTaskMiniWidget: _refreshTaskMiniWidget,
-        refreshOperationalWidgets: _refreshSidebarOperationalWidgets
+        refreshOperationalWidgets: _refreshSidebarOperationalWidgets,
+        refreshTimelineSummary: _refreshSidebarTimelineSummary
     };
 
     return {
@@ -157,6 +158,9 @@ function loadSidebarHarness() {
         requests.push(value);
         if (value.includes('/api/dashboard/alerts')) {
             return { ok: true, json: async () => ({ success: true, count: 0, alerts: [] }) };
+        }
+        if (value.includes('/api/tasks/my-counters')) {
+            return { ok: true, json: async () => ({ success: true, counters: { open: 4, overdue: 1 } }) };
         }
         if (value.includes('/api/tasks/my-cabinet')) {
             return {
@@ -282,19 +286,19 @@ test('sidebar shared GETs coalesce in flight, reuse a short fulfilled result, an
 
     const count = fragment => requests.filter(url => url.includes(fragment)).length;
     assert.equal(count('/api/dashboard/alerts'), 1, 'alerts initial budget');
-    assert.equal(count('/api/tasks/my-cabinet'), 1, 'task cabinet initial budget');
+    assert.equal(count('/api/tasks/my-counters'), 1, 'task counters initial budget');
     assert.equal(count('/api/business/live-counters'), 1, 'live counters initial budget');
 
     harness.setRole('director');
     await Promise.all([api.fetchLiveBadges(), api.refreshTaskMiniWidget(), api.fetchBusinessLiveCounters()]);
     assert.equal(count('/api/dashboard/alerts'), 2, 'role scope must get fresh alerts');
-    assert.equal(count('/api/tasks/my-cabinet'), 2, 'role scope must get fresh tasks');
+    assert.equal(count('/api/tasks/my-counters'), 2, 'role scope must get fresh tasks');
     assert.equal(count('/api/business/live-counters'), 2, 'role scope must get fresh counters');
 
     harness.setBusiness('maysternya_doli');
     await Promise.all([api.fetchLiveBadges(), api.refreshTaskMiniWidget(), api.fetchBusinessLiveCounters()]);
     assert.equal(count('/api/dashboard/alerts'), 3, 'business scope must get fresh alerts');
-    assert.equal(count('/api/tasks/my-cabinet'), 3, 'business scope must get fresh tasks');
+    assert.equal(count('/api/tasks/my-counters'), 3, 'business scope must get fresh tasks');
     assert.equal(count('/api/business/live-counters'), 3, 'business scope must get fresh counters');
 
     await Promise.all([
@@ -303,9 +307,52 @@ test('sidebar shared GETs coalesce in flight, reuse a short fulfilled result, an
         api.fetchBusinessLiveCounters(null, { force: true })
     ]);
     assert.equal(count('/api/dashboard/alerts'), 4, 'manual alerts refresh bypasses fulfilled TTL');
-    assert.equal(count('/api/tasks/my-cabinet'), 4, 'manual task refresh bypasses fulfilled TTL');
+    assert.equal(count('/api/tasks/my-counters'), 4, 'manual task refresh bypasses fulfilled TTL');
     assert.equal(count('/api/business/live-counters'), 4, 'manual counters refresh bypasses fulfilled TTL');
+    assert.equal(count('/api/tasks/my-cabinet'), 0, 'the menu does not load the whole cabinet for two numbers');
+    api.refreshTimelineSummary({ clearCache: true, force: true });
+    assert.equal(count('/api/bookings/'), 0, 'the menu counters do not download the bookings of the day');
     harness.dom.window.close();
+});
+
+test('the communications number counts waiting conversations, never critical alerts', async t => {
+    const h = loadSidebarHarness();
+    t.after(() => h.dom.window.close());
+    const { window } = h.dom;
+    window.document.body.insertAdjacentHTML('beforeend', '<span id="omniStatus" data-sidebar-status-key="omni"></span>');
+    const badge = window.document.getElementById('omniStatus');
+    let answer = 0;
+    let requests = 0;
+    window.fetch = async url => {
+        if (url.includes('/api/omni/stats')) {
+            requests += 1;
+            if (answer === null) return { ok: false, status: 503 };
+            return { ok: true, json: async () => ({ success: true, data: { needsReply: answer } }) };
+        }
+        if (url.includes('/api/dashboard/alerts')) {
+            return { ok: true, json: async () => ({ success: true, count: 1, alerts: [{ id: 'a1', severity: 'critical', title: 'Прострочена задача' }] }) };
+        }
+        return { ok: true, json: async () => ({ success: true, data: {} }) };
+    };
+    await h.api.fetchLiveBadges({ force: true });
+    assert.equal(badge.hidden, true, 'a critical alert is not a waiting conversation');
+
+    answer = 3;
+    await h.api.fetchLiveBadges({ force: true });
+    assert.equal(badge.textContent, '3');
+    assert.match(badge.getAttribute('aria-label'), /чекають відповіді: 3 \(уся команда\)/);
+
+    answer = null;
+    await h.api.fetchLiveBadges({ force: true });
+    assert.equal(badge.textContent, '3', 'a failed read keeps the last number');
+
+    window.dispatchEvent(new window.CustomEvent('omni:needs-reply', { detail: { count: 0 } }));
+    assert.equal(badge.hidden, true, 'the page reports its own number at once');
+
+    const before = requests;
+    window.canAccessPage = path => path !== '/omni';
+    await h.api.fetchLiveBadges({ force: true });
+    assert.equal(requests, before, 'no request without access to the page');
 });
 
 test('initial alert sharing keeps personal 403 fallback and skips stale session results', async t => {
@@ -339,34 +386,34 @@ test('sidebar defers overdue polls in a hidden tab and refreshes once when visib
     const { api, dom, requests } = harness;
     try {
         await api.refreshOperationalWidgets();
-        assert.equal(requests.length, 3, 'initial requests are coalesced by endpoint');
+        assert.equal(requests.length, 4, 'initial requests are coalesced by endpoint');
         assert.equal(harness.permissionRequests.length, 1, 'task entry scope is read once per user and role');
         await harness.advancePoll();
-        assert.equal(requests.length, 6, 'visible polling keeps its cadence');
+        assert.equal(requests.length, 8, 'visible polling keeps its cadence');
 
         harness.setVisibility('hidden');
         for (let tick = 0; tick < 6; tick++) await harness.advancePoll();
-        assert.equal(requests.length, 6, 'no scheduled GETs during 30 hidden minutes');
+        assert.equal(requests.length, 8, 'no scheduled GETs during 30 hidden minutes');
         assert.equal(harness.favoriteRequests.length, 1, 'polls never read the favorites');
 
         harness.setBusiness('maysternya_doli');
         harness.setVisibility('visible');
         dom.window.dispatchEvent(new dom.window.Event('pageshow'));
         await new Promise(resolve => setImmediate(resolve));
-        assert.equal(requests.length, 9, 'resume makes one coalesced refresh');
+        assert.equal(requests.length, 12, 'resume makes one coalesced refresh');
         assert.equal(harness.favoriteRequests.length, 2, 'resume reads the favorites of the current business once');
-        assert.ok(requests.slice(6).every(url => url.endsWith('businessContext=maysternya_doli')));
+        assert.ok(requests.slice(8).every(url => url.endsWith('businessContext=maysternya_doli')));
         await harness.advancePoll();
-        assert.equal(requests.length, 12, 'normal polling resumes');
+        assert.equal(requests.length, 16, 'normal polling resumes');
 
         harness.setVisibility('hidden');
         await harness.advancePoll();
         dom.window.dispatchEvent(new dom.window.Event('crm:tasks-updated'));
         await new Promise(resolve => setImmediate(resolve));
-        assert.equal(requests.length, 13, 'explicit task invalidation still refreshes while hidden');
+        assert.equal(requests.length, 17, 'explicit task invalidation still refreshes while hidden');
         harness.setVisibility('visible');
         await new Promise(resolve => setImmediate(resolve));
-        assert.equal(requests.length, 15, 'resume does not repeat the explicit task refresh');
+        assert.equal(requests.length, 20, 'resume does not repeat the explicit task refresh');
     } finally {
         dom.window.close();
     }

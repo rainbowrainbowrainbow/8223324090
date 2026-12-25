@@ -10338,9 +10338,10 @@
         return typeof onShift === 'boolean' ? (onShift ? 'на зміні' : 'не на зміні') : '';
     }
 
+    // The shift goes first: a phone cuts the end of this line.
     function _withHeaderShift(text) {
         var shift = _currentChannel && _currentChannel.isDm ? _shiftText(_currentChannel.dmOtherUserId) : '';
-        return [text, shift].filter(Boolean).join(' · ');
+        return [shift, text].filter(Boolean).join(' · ');
     }
 
     function _renderShiftMarks() {

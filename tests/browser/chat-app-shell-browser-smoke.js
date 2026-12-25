@@ -322,7 +322,7 @@ async function checkColleague(browser, baseUrl, size, inApp) {
     };
 
     await openChat(page, baseUrl + (inApp ? APP_URL : '/chat'));
-    await page.waitForFunction(() => /(^|· )на зміні$/.test(document.getElementById('chatHeaderDesc').textContent), null, { polling: 50 });
+    await page.waitForFunction(() => /^на зміні( ·|$)/.test(document.getElementById('chatHeaderDesc').textContent), null, { polling: 50 });
     await openCard();
     assert.equal(await page.locator('.chat-profile-card .chat-shift-mark').innerText(), 'на зміні', label);
     if (!inApp) {

@@ -21,6 +21,8 @@
     <link rel="stylesheet" href="css/modals.css?v=0.86.44">
     <link rel="stylesheet" href="css/dark-mode.css?v=0.86.44">
     <link rel="stylesheet" href="css/responsive.css?v=0.86.44">
+    <link rel="stylesheet" href="css/page-standard.css?v=0.86.44">
+    <link rel="stylesheet" href="css/warehouse-standard.css?v=0.86.44">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -453,35 +455,6 @@
         }
 
         /* v17.0: Top-level tabs */
-        .wh-page-tabs {
-            display: flex;
-            gap: 4px;
-            margin-bottom: 20px;
-            background: var(--gray-50);
-            border-radius: var(--radius-sm);
-            padding: 4px;
-        }
-        .wh-page-tab {
-            flex: 1;
-            padding: 12px 16px;
-            border: none;
-            background: transparent;
-            border-radius: var(--radius-xs);
-            font-size: var(--font-sm);
-            font-weight: 700;
-            font-family: inherit;
-            cursor: pointer;
-            color: var(--gray-500);
-            transition: all var(--speed-fast);
-            min-height: 44px;
-        }
-        .wh-page-tab.active {
-            background: var(--white);
-            color: var(--primary-dark);
-            box-shadow: var(--shadow-xs);
-        }
-        body.dark-mode .wh-page-tab.active { background: var(--bg-tertiary); color: var(--primary-light); }
-
         /* Procurement */
         .proc-filters { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; }
         .proc-filter-select {
@@ -877,7 +850,6 @@
             background: var(--white);
         }
         .wh-costume-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
-        .wh-costume-title { margin: 0; color: var(--gray-800); }
         .wh-costume-subtitle,
         .wh-costume-meta,
         .wh-costume-note,
@@ -939,9 +911,7 @@
         @media (max-width: 768px) {
             .wh-table-wrap { display: none; }
             .wh-cards { display: flex; }
-            .wh-filters { flex-direction: column; align-items: stretch; }
             .wh-history-item { flex-wrap: wrap; }
-            .proc-filters { flex-direction: column; }
             .warehouse-location-cards { grid-template-columns: 1fr; }
             .warehouse-location-toolbar { align-items: stretch; flex-direction: column; }
             .warehouse-location-form-grid { grid-template-columns: 1fr; }
@@ -994,14 +964,31 @@
         </header>
         <div class="alerts-panel-v4" id="alertsPanel"></div>
 
-        <main id="main-content" class="page-container">
-            <!-- v17.0: Page-level tabs -->
-            <div class="wh-page-tabs">
-                <button type="button" class="wh-page-tab active" data-page-tab="stock" onclick="switchPageTab('stock')">Склад</button>
-                <button type="button" class="wh-page-tab" data-page-tab="procurement" onclick="switchPageTab('procurement')">Закупки</button>
-                <button type="button" class="wh-page-tab" data-page-tab="contractors" onclick="switchPageTab('contractors')">Підрядники</button>
-                <button type="button" class="wh-page-tab" data-page-tab="costumes" onclick="switchPageTab('costumes')">Костюми</button>
-                <button type="button" class="wh-page-tab" data-page-tab="pinata" onclick="switchPageTab('pinata');loadPinataTab()">🪅 Піньяти</button>
+        <main id="main-content" class="page-container page-std wh-std">
+            <div class="page-header std-head">
+                <h2 class="std-title">Склад</h2>
+                <div class="std-actions" data-tab-actions="stock">
+                    <button type="button" onclick="window.print()" class="btn-page-secondary">PDF</button>
+                    <button type="button" id="addItemBtn" class="btn-page-primary" style="display:none;">+ Додати позицію</button>
+                </div>
+                <div class="std-actions" data-tab-actions="procurement">
+                    <button type="button" id="procurementExportXlsxBtn" onclick="exportProcXlsx()" class="btn-page-secondary">Excel</button>
+                    <button type="button" onclick="openProcForm()" class="btn-page-primary" data-warehouse-legacy-action disabled>+ Новий список</button>
+                </div>
+                <div class="std-actions" data-tab-actions="contractors">
+                    <button type="button" onclick="openContractorForm()" class="btn-page-primary" data-warehouse-legacy-action disabled>+ Підрядник</button>
+                </div>
+                <div class="std-actions" data-tab-actions="costumes">
+                    <button type="button" id="addCostumeBtn" class="btn-page-primary" hidden>+ Додати костюм</button>
+                </div>
+            </div>
+
+            <div class="wh-page-tabs std-tabs">
+                <button type="button" class="wh-page-tab std-tab active" data-page-tab="stock" onclick="switchPageTab('stock')">Склад</button>
+                <button type="button" class="wh-page-tab std-tab" data-page-tab="procurement" onclick="switchPageTab('procurement')">Закупки</button>
+                <button type="button" class="wh-page-tab std-tab" data-page-tab="contractors" onclick="switchPageTab('contractors')">Підрядники</button>
+                <button type="button" class="wh-page-tab std-tab" data-page-tab="costumes" onclick="switchPageTab('costumes')">Костюми</button>
+                <button type="button" class="wh-page-tab std-tab" data-page-tab="pinata" onclick="switchPageTab('pinata');loadPinataTab()">Піньяти</button>
             </div>
 
             <!-- ============ STOCK TAB ============ -->
@@ -1025,14 +1012,6 @@
                     <div class="wh-intake-loading">Завантажуємо чергу фото...</div>
                 </div>
             </section>
-
-            <div class="page-header">
-                <h2>Склад</h2>
-                <div style="display:flex;gap:8px;">
-                    <button type="button" onclick="window.print()" class="btn-page-secondary">PDF</button>
-                    <button type="button" id="addItemBtn" class="btn-page-primary" style="display:none;">+ Додати позицію</button>
-                </div>
-            </div>
 
             <div class="wh-stock-mode-switcher" id="stockModeSwitcher">
                 <button type="button" class="wh-stock-mode-btn active" data-stock-mode="locations" onclick="switchStockMode('locations')">Склади</button>
@@ -1084,10 +1063,10 @@
 
             <!-- Filters -->
             <div class="wh-filters">
-                <select id="locationFilter" class="proc-filter-select" onchange="onLocationFilterChange(this.value)">
+                <input type="text" id="searchInput" class="wh-search" aria-label="Пошук за назвою, SKU, складом або підрядником" placeholder="Пошук: назва, SKU, склад, підрядник">
+                <select id="locationFilter" class="proc-filter-select" aria-label="Склад" onchange="onLocationFilterChange(this.value)">
                     <option value="">Всі склади</option>
                 </select>
-                <input type="text" id="searchInput" class="wh-search" aria-label="Пошук за назвою, SKU, складом або підрядником" placeholder="Пошук: назва, SKU, склад, підрядник">
                 <button type="button" id="lowStockToggle" class="wh-toggle">Мало на складі</button>
             </div>
             <div id="activeLocationHint" class="wh-active-location-hint" style="display:none;"></div>
@@ -1181,8 +1160,8 @@
             </div>
 
             <!-- Desktop: table -->
-            <div class="wh-table-wrap">
-                <table class="wh-table">
+            <div class="wh-table-wrap std-card">
+                <table class="wh-table std-table">
                     <thead>
                         <tr>
                             <th>Назва</th>
@@ -1218,14 +1197,6 @@
 
             <!-- ============ PROCUREMENT TAB ============ -->
             <div id="procurementTab" style="display:none;">
-                <div class="page-header">
-                    <h2>Закупки</h2>
-                    <div style="display:flex;gap:8px;">
-                        <button type="button" id="procurementExportXlsxBtn" onclick="exportProcXlsx()" class="btn-page-secondary">Excel</button>
-                        <button type="button" onclick="openProcForm()" class="btn-page-primary" data-warehouse-legacy-action disabled>+ Новий список</button>
-                    </div>
-                </div>
-
                 <div class="proc-filters">
                     <select id="procDeptFilter" class="proc-filter-select" onchange="loadProcLists()">
                         <option value="">Всі відділи</option>
@@ -1256,15 +1227,9 @@
 
             <!-- ============ CONTRACTORS TAB ============ -->
             <div id="contractorsTab" style="display:none;">
-                <div class="page-header">
-                    <h2>Підрядники</h2>
-                    <div style="display:flex;gap:8px;">
-                        <button type="button" onclick="openContractorForm()" class="btn-page-primary" data-warehouse-legacy-action disabled>+ Підрядник</button>
-                    </div>
-                </div>
-
                 <div class="proc-filters">
-                    <select id="contractorCategoryFilter" class="proc-filter-select" onchange="loadWarehouseContractors()">
+                    <input type="text" id="contractorSearchInput" class="wh-search" aria-label="Пошук підрядника" placeholder="Пошук підрядника...">
+                    <select id="contractorCategoryFilter" class="proc-filter-select" aria-label="Категорія підрядника" onchange="loadWarehouseContractors()">
                         <option value="">Всі категорії</option>
                         <option value="pinata">Піньяти</option>
                         <option value="decor">Декор</option>
@@ -1273,7 +1238,6 @@
                         <option value="tech">Техніка</option>
                         <option value="general">Загальні</option>
                     </select>
-                    <input type="text" id="contractorSearchInput" class="wh-search" placeholder="Пошук підрядника...">
                 </div>
 
                 <div id="contractorCards" class="contractor-grid"></div>
@@ -1282,6 +1246,37 @@
                     <div class="empty-state-text">Підрядників поки немає. Додайте першого.</div>
                 </div>
             </div><!-- /contractorsTab -->
+
+            <!-- ============ COSTUMES TAB ============ -->
+            <div id="costumesTab" hidden>
+                <div class="wh-costume-head">
+                    <p class="wh-costume-subtitle">Складський облік костюмів, розмірів, стану і призначення. Це актуальна поверхня костюмерної без переходу в HR або Art.</p>
+                </div>
+                <div id="warehouseCostumesList" class="wh-costume-grid">
+                    <div class="wh-costume-empty">Завантаження костюмів...</div>
+                </div>
+            </div>
+
+            <!-- ============ PINATA TAB (v33.5) ============ -->
+            <div id="pinataTab" style="display:none">
+              <div id="pinataAlertBanner" style="display:none; padding:12px 16px; border-radius:10px; margin-bottom:16px; background:rgba(239,68,68,0.1); border:1px solid #ef4444; color:#ef4444; font-weight:600;"></div>
+              <h4 style="margin:0 0 12px">📦 Матеріали</h4>
+              <div id="pinataStockGrid" style="display:flex; gap:16px; flex-wrap:wrap; margin-bottom:24px;"></div>
+              <h4 style="margin:0 0 12px">📅 Замовлення (14 днів)</h4>
+              <div id="pinataUpcomingList" style="margin-bottom:24px;"></div>
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px">
+                <h4 style="margin:0">🖼️ Дизайни картинок</h4>
+                <button type="button" class="btn-page-primary" onclick="openAddDesignForm()">+ Дизайн</button>
+              </div>
+              <div id="pinataDesignsList"></div>
+              <div id="addDesignForm" style="display:none; background:var(--glass-bg); border:1px solid var(--border-color); border-radius:12px; padding:16px; margin-top:12px;">
+                <input type="text" id="newDesignName" placeholder="Назва дизайну" style="margin-bottom:8px; width:100%; padding:10px; border:1px solid var(--border-color); border-radius:8px; font-size:16px;">
+                <div style="display:flex; gap:8px;">
+                  <button type="button" class="btn-page-primary" onclick="saveNewDesign()">💾 Зберегти</button>
+                  <button type="button" class="btn-page-secondary" onclick="document.getElementById('addDesignForm').style.display='none'">Скасувати</button>
+                </div>
+              </div>
+            </div>
         </main>
     </div>
 
@@ -1501,41 +1496,6 @@
                 <button type="button" class="btn-page-secondary" onclick="closeContractorContactModal()">Закрити</button>
             </div>
         </div>
-    </div>
-
-    <!-- ============ COSTUMES TAB ============ -->
-    <div id="costumesTab" hidden>
-        <div class="wh-costume-head">
-            <div>
-                <h2 class="wh-costume-title">Костюми</h2>
-                <p class="wh-costume-subtitle">Складський облік костюмів, розмірів, стану і призначення. Це актуальна поверхня костюмерної без переходу в HR або Art.</p>
-            </div>
-            <button type="button" id="addCostumeBtn" class="btn-page-primary" hidden>+ Додати костюм</button>
-        </div>
-        <div id="warehouseCostumesList" class="wh-costume-grid">
-            <div class="wh-costume-empty">Завантаження костюмів...</div>
-        </div>
-    </div>
-
-    <!-- ============ PINATA TAB (v33.5) ============ -->
-    <div id="pinataTab" style="display:none">
-      <div id="pinataAlertBanner" style="display:none; padding:12px 16px; border-radius:10px; margin-bottom:16px; background:rgba(239,68,68,0.1); border:1px solid #ef4444; color:#ef4444; font-weight:600;"></div>
-      <h4 style="margin:0 0 12px">📦 Матеріали</h4>
-      <div id="pinataStockGrid" style="display:flex; gap:16px; flex-wrap:wrap; margin-bottom:24px;"></div>
-      <h4 style="margin:0 0 12px">📅 Замовлення (14 днів)</h4>
-      <div id="pinataUpcomingList" style="margin-bottom:24px;"></div>
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px">
-        <h4 style="margin:0">🖼️ Дизайни картинок</h4>
-        <button type="button" class="btn-page-primary" onclick="openAddDesignForm()">+ Дизайн</button>
-      </div>
-      <div id="pinataDesignsList"></div>
-      <div id="addDesignForm" style="display:none; background:var(--glass-bg); border:1px solid var(--border-color); border-radius:12px; padding:16px; margin-top:12px;">
-        <input type="text" id="newDesignName" placeholder="Назва дизайну" style="margin-bottom:8px; width:100%; padding:10px; border:1px solid var(--border-color); border-radius:8px; font-size:16px;">
-        <div style="display:flex; gap:8px;">
-          <button type="button" class="btn-page-primary" onclick="saveNewDesign()">💾 Зберегти</button>
-          <button type="button" class="btn-page-secondary" onclick="document.getElementById('addDesignForm').style.display='none'">Скасувати</button>
-        </div>
-      </div>
     </div>
 
     <div id="notification" class="notification hidden">

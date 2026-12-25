@@ -103,16 +103,16 @@ test('headings and tab titles repeat the menu label', t => {
         '/hr': ['hr.html', '<h3 id="todayTitle">%</h3>'],
         '/customers': ['customers.html', '<h2 class="std-title">%</h2>'],
         '/afisha': ['afisha.html', '<h1>%</h1>'],
-        '/graduation': ['graduation.html', '<h1>%</h1>'],
+        '/graduation': ['graduation.html', '<h1 class="std-title">%</h1>'],
         '/demo': ['demo.html', '<h1>%</h1>'],
-        '/center': ['center.html', '<h1 id="centerPageTitle">%</h1>'],
+        '/center': ['center.html', '<h1 id="centerPageTitle" class="std-title">%</h1>'],
         '/tasks': ['tasks.html', '| %</title>'],
         '/chat': ['chat.html', '| %</title>'],
         '/game': ['game.html', '| %</title>'],
         '/guardian-ops': ['guardian-ops.html', '| %</title>'],
         '/center?tab=tickets': ['center.html', "'tickets' ? '%'"],
         '/hr#team': ['js/hr-page.js', "'Event Genix | %'"],
-        '/sound#projects': ['js/sound-page.js', "projects: '🔊 %'"]
+        '/sound#projects': ['js/sound-page.js', "projects: '%'"]
     };
     for (const [href, [file, template]] of Object.entries(heading)) {
         const expected = template.replace('%', labels.get(href));

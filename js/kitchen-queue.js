@@ -76,9 +76,11 @@
             canEdit = data.canEdit;
             list.replaceChildren(...data.servings.map(servingRow));
             status.textContent = data.servings.length ? '' : 'На цю дату видач немає.';
+            status.classList.toggle('queue-status--empty', !data.servings.length);
         } catch (error) {
             if (sequence !== requestNumber) return;
             list.replaceChildren();
+            status.classList.remove('queue-status--empty');
             status.textContent = error.message;
         }
     }

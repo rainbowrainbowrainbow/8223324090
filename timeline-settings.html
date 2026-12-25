@@ -21,6 +21,7 @@
     <link rel="stylesheet" href="css/dark-mode.css?v=0.86.44">
     <link rel="stylesheet" href="css/responsive.css?v=0.86.44">
     <link rel="stylesheet" href="css/education-schedule.css?v=0.86.44">
+    <link rel="stylesheet" href="css/page-standard.css?v=0.86.44">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -58,19 +59,25 @@
             </div>
         </header>
 
-        <main class="main-content timeline-settings-page" id="main-content">
-            <section class="timeline-settings-hero" aria-labelledby="timelineSettingsTitle">
+        <main class="main-content timeline-settings-page page-std" id="main-content">
+            <section class="timeline-settings-hero page-header std-head" aria-labelledby="timelineSettingsTitle">
                 <div class="timeline-settings-hero-copy">
-                    <div class="timeline-settings-eyebrow" data-education-copy="НАВЧАЛЬНИЙ ЦЕНТР">Status On Timeline Settings Center</div>
-                    <h1 id="timelineSettingsTitle" data-education-copy="Налаштування занять">Налаштування таймлайну</h1>
-                    <p data-education-copy="Налаштуйте блоки, вигляд і режим розкладу для навчального центру.">Окрема сторінка для блоків, пресетів, візуалу й системних режимів без перекриття робочого таймлайну.</p>
+                    <h1 id="timelineSettingsTitle" class="std-title" data-education-copy="Налаштування занять">Налаштування таймлайну</h1>
+                    <p class="std-sub" data-education-copy="Налаштуйте блоки, вигляд і режим розкладу для навчального центру.">Блоки, вигляд, пресети й режими таймлайну — окремо від робочого розкладу.</p>
                 </div>
-                <div class="timeline-settings-hero-actions">
-                    <a id="timelineSettingsBackLink" class="timeline-settings-back" href="/">Повернутись до таймлайну</a>
-                    <button id="timelineSettingsResetBtn" type="button" class="timeline-settings-secondary">Скинути</button>
-                    <button id="timelineSettingsSaveBtn" type="button" class="timeline-settings-primary">Зберегти</button>
+                <div class="std-actions">
+                    <a id="timelineSettingsBackLink" class="timeline-settings-back btn-page-secondary" href="/">До таймлайну</a>
+                    <button id="timelineSettingsResetBtn" type="button" class="timeline-settings-secondary btn-page-secondary">Скинути</button>
+                    <button id="timelineSettingsSaveBtn" type="button" class="timeline-settings-primary btn-page-primary">Зберегти</button>
                 </div>
             </section>
+
+            <div class="timeline-settings-tabs std-tabs" role="tablist" aria-label="Розділи налаштувань">
+                <button type="button" class="std-tab active" role="tab" aria-selected="true" data-timeline-settings-tab="blocks">Блоки</button>
+                <button type="button" class="std-tab" role="tab" aria-selected="false" data-timeline-settings-tab="visual">Візуал</button>
+                <button type="button" class="std-tab" role="tab" aria-selected="false" data-timeline-settings-tab="presets">Пресети</button>
+                <button type="button" class="std-tab" role="tab" aria-selected="false" data-timeline-settings-tab="system">Системні режими</button>
+            </div>
 
             <div class="timeline-settings-alert" id="timelineSettingsAlert" hidden></div>
 
@@ -78,26 +85,19 @@
                 <aside class="timeline-settings-rail" aria-labelledby="timelineSettingsContextTitle">
                     <div class="timeline-settings-panel-head">
                         <div>
-                            <h2 id="timelineSettingsContextTitle" data-education-copy="Бізнес">Timeline context</h2>
+                            <h2 id="timelineSettingsContextTitle" data-education-copy="Бізнес">Бізнес</h2>
                             <p>Налаштування зберігаються окремо для кожного бізнес-таймлайну.</p>
                         </div>
                     </div>
                     <div id="timelineSettingsContextList" class="timeline-settings-context-list"></div>
                     <div class="timeline-settings-meta-card">
-                        <span data-education-copy="Активний розклад">Активний timeline</span>
+                        <span data-education-copy="Активний розклад">Активний таймлайн</span>
                         <strong id="timelineSettingsTimelineId">timeline:event_genix</strong>
                         <small id="timelineSettingsContextHint" data-education-copy="Зміни стосуються лише вибраного бізнесу.">Використовуються існуючі API налаштувань.</small>
                     </div>
                 </aside>
 
                 <section class="timeline-settings-workspace">
-                    <div class="timeline-settings-tabs" role="tablist" aria-label="Розділи налаштувань">
-                        <button type="button" class="active" role="tab" aria-selected="true" data-timeline-settings-tab="blocks">Блоки</button>
-                        <button type="button" role="tab" aria-selected="false" data-timeline-settings-tab="visual">Візуал</button>
-                        <button type="button" role="tab" aria-selected="false" data-timeline-settings-tab="presets">Пресети</button>
-                        <button type="button" role="tab" aria-selected="false" data-timeline-settings-tab="system">Системні режими</button>
-                    </div>
-
                     <div id="timelineSettingsBlocksPanel" class="timeline-settings-tab-panel active" data-timeline-settings-panel="blocks">
                         <div class="timeline-settings-toolbar">
                             <label class="timeline-settings-search">
@@ -116,7 +116,7 @@
                     <div id="timelineSettingsVisualPanel" class="timeline-settings-tab-panel" data-timeline-settings-panel="visual">
                         <div class="timeline-settings-editor-head">
                             <h2>Візуал вибраного блоку</h2>
-                            <p data-education-copy="Змініть видимість, порядок, відступи й акцент вибраного блоку.">Visible, order, density, emphasis, customLabel і adminNote змінюють тільки відображення цього timeline.</p>
+                            <p data-education-copy="Змініть видимість, порядок, відступи й акцент вибраного блоку.">Видимість, порядок, щільність, акцент, назва й нотатка змінюють тільки вигляд цього таймлайну.</p>
                         </div>
                         <div id="timelineSettingsVisualEditor" class="timeline-settings-editor"></div>
                     </div>
@@ -124,7 +124,7 @@
                     <div id="timelineSettingsPresetsPanel" class="timeline-settings-tab-panel" data-timeline-settings-panel="presets">
                         <div class="timeline-settings-editor-head">
                             <h2>Пресети</h2>
-                            <p data-education-copy="Оберіть готовий набір блоків для розкладу.">Пресет формує frontend payload для timeline-visibility. Бронювання, ролі й API права не змінюються.</p>
+                            <p data-education-copy="Оберіть готовий набір блоків для розкладу.">Готовий набір блоків для таймлайну. Бронювання, ролі й права не змінюються.</p>
                         </div>
                         <div id="timelineSettingsPresets" class="timeline-settings-preset-grid"></div>
                     </div>
@@ -132,7 +132,7 @@
                     <div id="timelineSettingsSystemPanel" class="timeline-settings-tab-panel" data-timeline-settings-panel="system">
                         <div class="timeline-settings-editor-head">
                             <h2>Системні режими</h2>
-                            <p data-education-copy="Оберіть режим роботи, стартову сторінку, кабінети та доступні розділи.">Це existing timeline-display settings: режим, стартова сторінка, ресурсна модель і базові модулі.</p>
+                            <p data-education-copy="Оберіть режим роботи, стартову сторінку, кабінети та доступні розділи.">Режим, стартова сторінка, ресурсна модель і базові модулі таймлайну.</p>
                         </div>
                         <div id="timelineSettingsSystemEditor" class="timeline-settings-system-grid"></div>
                     </div>
@@ -147,7 +147,7 @@
                     </div>
                     <div id="timelineSettingsInspector" class="timeline-settings-inspector-body"></div>
                     <div class="timeline-settings-preview" aria-label="Схема зон таймлайну">
-                        <div class="timeline-settings-preview-title" data-education-copy="Схема розкладу">Preview зон</div>
+                        <div class="timeline-settings-preview-title" data-education-copy="Схема розкладу">Схема зон</div>
                         <div id="timelineSettingsPreview" class="timeline-settings-preview-body"></div>
                     </div>
                 </aside>

@@ -17,28 +17,31 @@
     <link rel="stylesheet" href="/css/modals.css?v=0.86.44">
     <link rel="stylesheet" href="/css/dark-mode.css?v=0.86.44">
     <link rel="stylesheet" href="/css/responsive.css?v=0.86.44">
+    <link rel="stylesheet" href="/css/page-standard.css?v=0.86.44">
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
     <style>
-        .queue-shell { width: min(100% - 32px, 740px); margin: 0 auto; }
-        .queue-header { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-block: 20px; }
-        .queue-header h1 { margin: 0; }
-        .queue-controls, .queue-edit { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
-        .queue-controls label, .queue-edit label { display: grid; gap: 4px; }
-        .queue-shell input, .queue-shell button {
-            padding: 7px 10px; border: 1px solid var(--border);
-            background: var(--surface); color: inherit; border-radius: 8px; font: inherit;
+        main.queue-shell input, main.queue-shell .queue-edit button {
+            box-sizing: border-box; min-height: 40px; padding: 7px 12px; border: 1px solid var(--std-line);
+            background: var(--std-field); color: var(--std-text); border-radius: 10px; font: inherit;
         }
-        .queue-shell button { cursor: pointer; }
-        .queue-list { list-style: none; padding: 0; display: grid; gap: 10px; }
+        main.queue-shell .queue-controls label { display: inline-flex; align-items: center; gap: 8px; margin: 0; color: var(--std-muted); font-size: 14px; }
+        .queue-edit { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; grid-column: 2; }
+        .queue-edit label { display: grid; gap: 4px; color: var(--std-muted); font-size: 13px; }
+        .queue-edit button { cursor: pointer; font-weight: 700; }
+        #queueStatus { margin: 16px 0 0; color: var(--std-muted); }
+        #queueStatus:empty { display: none; }
+        #queueStatus.queue-status--empty { padding: 48px 16px; text-align: center; color: var(--std-text); font-size: 16px; font-weight: 700; }
+        #queueStatus.queue-status--empty::before { content: "\1F4CB"; display: block; margin-bottom: 8px; font-size: 36px; font-weight: 400; line-height: 1.2; }
+        .queue-list { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 10px; max-width: 740px; }
         .queue-serving {
-            display: grid; grid-template-columns: auto 1fr; gap: 8px 18px;
-            border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 14px;
+            display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; color: var(--std-text);
+            border: 1px solid var(--std-line); border-radius: 14px; background: var(--std-card); padding: 16px;
         }
         .queue-time { font-size: 1.2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
         .queue-items { grid-column: 2; padding-inline-start: 18px; margin-block: 0; }
-        .queue-edit { grid-column: 2; }
+        @media (max-width: 768px) { main.queue-shell input, main.queue-shell .queue-edit button { min-height: 44px; } }
     </style>
     <link rel="manifest" href="/manifest.json">
 </head>
@@ -68,19 +71,20 @@
             </div>
         </header>
 
-        <div class="page-container">
-            <main id="main-content" class="queue-shell">
-                <header class="queue-header">
-                    <h1>Черга видачі</h1>
-                    <div class="queue-controls">
-                        <label>Дата <input id="queueDate" type="date" required></label>
-                        <button id="queueRefresh" type="button">Оновити</button>
-                    </div>
-                </header>
-                <p id="queueStatus" role="status">Завантаження черги…</p>
-                <ul id="queueList" class="queue-list" aria-label="Заплановані видачі"></ul>
-            </main>
-        </div>
+        <main id="main-content" class="page-container page-std queue-shell">
+            <header class="std-head">
+                <div>
+                    <h1 class="std-title">Черга видачі</h1>
+                    <p class="std-sub">Коли і в яку кімнату видати замовлення</p>
+                </div>
+                <div class="std-actions queue-controls">
+                    <label>Дата <input id="queueDate" type="date" required></label>
+                    <button id="queueRefresh" class="btn-page-secondary" type="button">Оновити</button>
+                </div>
+            </header>
+            <p id="queueStatus" role="status">Завантаження черги…</p>
+            <ul id="queueList" class="queue-list" aria-label="Заплановані видачі"></ul>
+        </main>
     </div>
 
     <div id="notification" class="notification hidden">

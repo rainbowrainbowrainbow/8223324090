@@ -1,0 +1,71 @@
+/* Unified page standard (M37): rules specific to the warehouse page */
+main.wh-std [data-tab-actions] { display: none; }
+main.wh-std:has(.wh-page-tab.active[data-page-tab="stock"]) [data-tab-actions="stock"],
+main.wh-std:has(.wh-page-tab.active[data-page-tab="procurement"]) [data-tab-actions="procurement"],
+main.wh-std:has(.wh-page-tab.active[data-page-tab="contractors"]) [data-tab-actions="contractors"],
+main.wh-std:has(.wh-page-tab.active[data-page-tab="costumes"]) [data-tab-actions="costumes"] { display: flex; }
+main.wh-std #stockTab,
+main.wh-std #procurementTab,
+main.wh-std #contractorsTab,
+main.wh-std #costumesTab,
+main.wh-std #pinataTab { margin-top: 16px; }
+
+main.page-std.wh-std .wh-stock-mode-switcher {
+    border-color: var(--std-line);
+    border-radius: 10px;
+    background: var(--std-card);
+}
+main.page-std.wh-std .wh-stock-mode-btn {
+    min-height: 32px;
+    border-radius: 8px;
+    color: var(--std-muted);
+    font-size: 14px;
+}
+main.page-std.wh-std .wh-stock-mode-btn.active {
+    background: var(--std-on);
+    color: var(--std-text);
+    box-shadow: none;
+}
+
+main.page-std.wh-std .wh-filters,
+main.page-std.wh-std .proc-filters { gap: 8px; margin-bottom: 16px; }
+main.page-std.wh-std .wh-search,
+main.page-std.wh-std .proc-filter-select,
+main.page-std.wh-std .wh-toggle {
+    box-sizing: border-box;
+    min-height: 40px;
+    height: 40px;
+    padding-top: 0;
+    padding-bottom: 0;
+    border: 1px solid var(--std-line);
+    border-radius: 10px;
+    background-color: var(--std-field);
+    color: var(--std-text);
+    font-size: 14px;
+}
+main.page-std.wh-std .wh-search { flex: 1 1 240px; max-width: 340px; }
+main.page-std.wh-std .wh-toggle.active {
+    border-color: var(--std-accent);
+    background-color: var(--std-on);
+}
+
+main.page-std.wh-std .wh-table-wrap { margin-top: 0; margin-bottom: 20px; }
+main.page-std.wh-std .wh-table {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+main.page-std.wh-std .wh-card,
+main.page-std.wh-std .proc-card {
+    border-color: var(--std-line);
+    border-radius: 14px;
+    background: var(--std-card);
+    box-shadow: none;
+}
+
+@media (max-width: 768px) {
+    main.page-std.wh-std .wh-search { flex-basis: 100%; max-width: none; height: 44px; font-size: 16px; }
+    main.page-std.wh-std .proc-filter-select { flex: 1 1 150px; min-width: 0; height: 44px; font-size: 16px; }
+    main.page-std.wh-std .wh-toggle { height: 44px; }
+}

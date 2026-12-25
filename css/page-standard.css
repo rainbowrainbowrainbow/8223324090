@@ -36,6 +36,11 @@ body.dark-mode .page-std {
     --std-accent: #10b981;
 }
 
+/* Button and tab display rules below must not reveal elements a page has hidden. */
+main.page-std [hidden] {
+    display: none !important;
+}
+
 /* ---------- Head ---------- */
 
 main.page-std .std-head {
@@ -196,7 +201,8 @@ main.page-std .std-tab:focus-visible {
 
 main.page-std .std-tab[aria-current="page"],
 main.page-std .std-tab[aria-selected="true"],
-main.page-std .std-tab[aria-pressed="true"] {
+main.page-std .std-tab[aria-pressed="true"],
+main.page-std .std-tab.active {
     border-bottom-color: var(--std-accent);
     color: var(--std-text);
     font-weight: 700;

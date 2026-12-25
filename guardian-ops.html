@@ -20,167 +20,55 @@
     <link rel="stylesheet" href="css/modals.css?v=0.86.44">
     <link rel="stylesheet" href="css/dark-mode.css?v=0.86.44">
     <link rel="stylesheet" href="css/responsive.css?v=0.86.44">
+    <link rel="stylesheet" href="css/page-standard.css?v=0.86.44">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
-        .guardian-ops-page {
-            color: var(--gray-800);
-        }
+        /* Head, tabs and buttons come from css/page-standard.css (M37). */
+        .guardian-ops-page { color: var(--std-text); }
 
-        .guardian-ops-header {
-            display: flex;
-            align-items: flex-start;
-            justify-content: space-between;
-            gap: 16px;
-            margin-bottom: 18px;
-        }
-
-        .guardian-ops-eyebrow {
-            color: var(--gray-500);
+        .ops-section-meta {
+            color: var(--std-muted);
             font-size: 12px;
-            font-weight: 800;
-            letter-spacing: 0;
-            text-transform: uppercase;
+            font-weight: 600;
         }
 
-        .guardian-ops-header h2 {
-            margin: 4px 0 6px;
-            font-size: 28px;
-            font-weight: 900;
-            color: var(--gray-900);
-        }
-
-        .guardian-ops-header p {
-            max-width: 780px;
-            color: var(--gray-600);
-            font-size: 14px;
-            line-height: 1.5;
-        }
-
-        .ops-toolbar {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            justify-content: space-between;
-            gap: 12px;
-            margin-bottom: 16px;
-        }
-
-        .ops-filter-group {
-            display: inline-flex;
-            border: 1px solid var(--gray-200);
-            border-radius: 8px;
-            overflow: hidden;
-            background: var(--white);
-        }
-
-        .ops-filter-btn {
-            min-height: 36px;
-            border: 0;
-            border-right: 1px solid var(--gray-200);
-            padding: 0 12px;
-            background: transparent;
-            color: var(--gray-600);
-            font-weight: 800;
-            cursor: pointer;
-        }
-
-        .ops-filter-btn:last-child {
-            border-right: 0;
-        }
-
-        .ops-filter-btn.active,
-        .ops-filter-btn:focus-visible {
-            background: var(--primary-50);
-            color: var(--primary-700);
-            outline: 2px solid transparent;
-        }
-
-        .ops-refresh-btn,
-        .ops-requeue-btn {
-            min-height: 36px;
-            border: 0;
-            border-radius: 8px;
-            padding: 0 14px;
-            background: var(--primary);
-            color: var(--white);
-            font-weight: 900;
-            cursor: pointer;
-        }
-
-        .ops-refresh-btn:disabled,
-        .ops-requeue-btn:disabled {
-            cursor: not-allowed;
-            opacity: 0.55;
-        }
-
-        .ops-requeue-btn {
-            min-width: 88px;
-            background: var(--gray-800);
-        }
+        #guardianOpsGeneratedAt { margin: 0 0 12px; }
 
         .ops-banner {
-            min-height: 42px;
             margin-bottom: 16px;
-            border: 1px solid var(--gray-200);
-            border-radius: 8px;
-            padding: 12px 14px;
-            background: var(--white);
-            color: var(--gray-600);
+            border: 1px solid var(--std-line);
+            border-radius: 14px;
+            padding: 12px 16px;
+            background: var(--std-card);
+            color: var(--std-muted);
             font-size: 13px;
-            font-weight: 700;
+            font-weight: 600;
         }
 
-        .ops-banner.error {
-            border-color: rgba(239,68,68,0.35);
-            background: rgba(239,68,68,0.08);
-            color: #B91C1C;
-        }
-
-        .ops-banner.success {
-            border-color: rgba(16,185,129,0.35);
-            background: rgba(16,185,129,0.08);
-            color: var(--primary-700);
-        }
+        .ops-banner.error { border-color: rgba(239,68,68,0.35); background: rgba(239,68,68,0.08); color: #B91C1C; }
+        .ops-banner.success { border-color: rgba(16,185,129,0.35); background: rgba(16,185,129,0.08); color: var(--std-accent); }
 
         .ops-kpi-grid {
             display: grid;
             grid-template-columns: repeat(5, minmax(0, 1fr));
             gap: 12px;
-            margin-bottom: 18px;
+            margin-bottom: 16px;
         }
 
-        .ops-kpi {
-            min-height: 104px;
-            border: 1px solid var(--gray-200);
-            border-radius: 8px;
-            padding: 14px;
-            background: var(--white);
-            box-shadow: var(--shadow-sm);
+        .ops-kpi,
+        .ops-section {
+            min-width: 0;
+            border: 1px solid var(--std-line);
+            border-radius: 14px;
+            background: var(--std-card);
         }
 
-        .ops-kpi-label {
-            color: var(--gray-500);
-            font-size: 12px;
-            font-weight: 800;
-            text-transform: uppercase;
-        }
-
-        .ops-kpi-value {
-            margin-top: 8px;
-            color: var(--gray-900);
-            font-size: 30px;
-            font-weight: 900;
-            line-height: 1;
-        }
-
-        .ops-kpi-sub {
-            margin-top: 8px;
-            color: var(--gray-500);
-            font-size: 12px;
-            font-weight: 700;
-        }
+        .ops-kpi { padding: 14px 16px; }
+        .ops-kpi-label { color: var(--std-muted); font-size: 12px; font-weight: 700; }
+        .ops-kpi-value { margin-top: 8px; color: var(--std-text); font-size: 28px; font-weight: 800; line-height: 1; }
+        .ops-kpi-sub { margin-top: 8px; color: var(--std-muted); font-size: 12px; }
 
         .ops-section-grid {
             display: grid;
@@ -188,78 +76,49 @@
             gap: 16px;
         }
 
-        .ops-section {
-            border: 1px solid var(--gray-200);
-            border-radius: 8px;
-            background: var(--white);
-            box-shadow: var(--shadow-sm);
-            overflow: hidden;
-        }
-
-        .ops-section.full {
-            grid-column: 1 / -1;
-        }
+        .ops-section { overflow: hidden; }
+        .ops-section.full { grid-column: 1 / -1; }
 
         .ops-section-header {
             display: flex;
+            flex-wrap: wrap;
             align-items: center;
             justify-content: space-between;
-            gap: 12px;
-            border-bottom: 1px solid var(--gray-200);
+            gap: 4px 12px;
+            border-bottom: 1px solid var(--std-line);
             padding: 14px 16px;
         }
 
-        .ops-section-title {
-            margin: 0;
-            color: var(--gray-900);
-            font-size: 16px;
-            font-weight: 900;
-        }
+        .ops-section-title { margin: 0; color: var(--std-text); font-size: 16px; font-weight: 800; }
 
-        .ops-section-meta {
-            color: var(--gray-500);
-            font-size: 12px;
-            font-weight: 800;
-        }
-
-        .ops-list {
-            display: grid;
-            gap: 0;
-        }
+        .ops-list { display: grid; }
 
         .ops-row {
             display: grid;
             grid-template-columns: minmax(0, 1fr) auto;
             gap: 12px;
-            border-bottom: 1px solid var(--gray-100);
+            border-bottom: 1px solid var(--std-line);
             padding: 14px 16px;
-        }
-
-        .ops-row:last-child {
-            border-bottom: 0;
-        }
-
-        .ops-row-title {
-            color: var(--gray-900);
-            font-size: 14px;
-            font-weight: 900;
-        }
-
-        .ops-row-meta,
-        .ops-row-error {
-            margin-top: 5px;
-            color: var(--gray-500);
-            font-size: 12px;
-            line-height: 1.45;
         }
 
         .ops-row {
             overflow-wrap: anywhere;
         }
 
+        .ops-row:last-child { border-bottom: 0; }
+        .ops-row-title { color: var(--std-text); font-size: 14px; font-weight: 800; }
+
+        .ops-row-meta,
         .ops-row-error {
-            color: #B91C1C;
+            margin-top: 5px;
+            color: var(--std-muted);
+            font-size: 12px;
+            line-height: 1.45;
         }
+
+        .ops-row-error { color: #B91C1C; }
+        .dark-mode .ops-row-error,
+        .dark-mode .ops-banner.error { color: #FCA5A5; }
 
         .ops-badge {
             display: inline-flex;
@@ -267,14 +126,14 @@
             min-height: 24px;
             border-radius: 999px;
             padding: 0 9px;
-            background: var(--gray-100);
-            color: var(--gray-700);
+            background: rgba(100,116,139,0.14);
+            color: var(--std-text);
             font-size: 12px;
-            font-weight: 900;
+            font-weight: 700;
             white-space: nowrap;
         }
 
-        .ops-badge.pending { background: rgba(59,130,246,0.12); color: #1D4ED8; }
+        .ops-badge.pending { background: rgba(59,130,246,0.14); color: #1D4ED8; }
         .ops-badge.failed,
         .ops-badge.terminal_failed,
         .ops-badge.dead_letter,
@@ -282,73 +141,63 @@
         .ops-badge.retry_needed { background: rgba(239,68,68,0.12); color: #B91C1C; }
         .ops-badge.replayed,
         .ops-badge.published,
-        .ops-badge.processed { background: rgba(16,185,129,0.12); color: var(--primary-700); }
+        .ops-badge.processed { background: rgba(16,185,129,0.14); color: var(--std-accent); }
 
-        .ops-empty {
-            padding: 22px 16px;
-            color: var(--gray-500);
-            font-size: 13px;
-            font-weight: 700;
-        }
+        .dark-mode .ops-badge.pending { color: #93C5FD; }
+        .dark-mode .ops-badge.failed,
+        .dark-mode .ops-badge.terminal_failed,
+        .dark-mode .ops-badge.dead_letter,
+        .dark-mode .ops-badge.blocked,
+        .dark-mode .ops-badge.retry_needed { color: #FCA5A5; }
 
-        .ops-action-cell {
-            display: flex;
-            align-items: flex-start;
-            gap: 8px;
-        }
-
-        .ops-muted {
-            color: var(--gray-500);
-        }
+        .ops-empty { padding: 22px 16px; color: var(--std-muted); font-size: 13px; }
+        .ops-action-cell { display: flex; align-items: flex-start; gap: 8px; }
+        .ops-muted { color: var(--std-muted); font-size: 12px; }
 
         .ops-repair-form {
             display: flex;
             flex-wrap: wrap;
             gap: 10px;
             padding: 14px 16px;
-            border-bottom: 1px solid var(--gray-100);
+            border-bottom: 1px solid var(--std-line);
         }
 
         .ops-repair-input {
-            min-height: 36px;
+            min-height: 40px;
             width: min(220px, 100%);
-            border: 1px solid var(--gray-200);
-            border-radius: 8px;
+            border: 1px solid var(--std-line);
+            border-radius: 10px;
             padding: 0 12px;
-            color: var(--gray-800);
-            font-weight: 800;
+            background: var(--std-field);
+            color: var(--std-text);
+            font: inherit;
         }
 
-        @media (max-width: 980px) {
-            .ops-kpi-grid,
-            .ops-section-grid {
-                grid-template-columns: 1fr;
-            }
+        .ops-requeue-btn {
+            min-height: 40px;
+            border: 1px solid var(--std-line);
+            border-radius: 10px;
+            padding: 0 14px;
+            background: var(--std-field);
+            color: var(--std-text);
+            font: inherit;
+            font-weight: 700;
+            cursor: pointer;
+        }
 
-            .ops-section.full {
-                grid-column: auto;
-            }
+        .ops-requeue-btn:hover:not(:disabled) { border-color: var(--std-accent); }
+        .ops-requeue-btn:disabled { cursor: not-allowed; opacity: 0.55; }
+
+        @media (max-width: 980px) {
+            .ops-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .ops-section-grid { grid-template-columns: minmax(0, 1fr); }
+            .ops-section.full { grid-column: auto; }
         }
 
         @media (max-width: 640px) {
-            .guardian-ops-header,
-            .ops-toolbar,
-            .ops-row {
-                display: block;
-            }
-
-            .ops-refresh-btn,
-            .ops-filter-group {
-                width: 100%;
-            }
-
-            .ops-filter-btn {
-                flex: 1;
-            }
-
-            .ops-action-cell {
-                margin-top: 10px;
-            }
+            .ops-row { grid-template-columns: minmax(0, 1fr); }
+            .ops-requeue-btn,
+            .ops-repair-input { min-height: 44px; }
         }
     </style>
     <link rel="manifest" href="/manifest.json">
@@ -357,9 +206,9 @@
     <script>
     (function(){var s=localStorage.getItem('pzp_dark_mode');if(s!=='false'){document.body.classList.add('dark-mode')}})();
     </script>
-    <a href="#main-content" class="skip-link">Skip to Guardian operations</a>
+    <a href="#main-content" class="skip-link">До вмісту сторінки</a>
     <div id="loginOverlay" class="page-login-overlay hidden">
-        <a href="/">Sign in to Event Genix</a>
+        <a href="/">Увійти в Event Genix</a>
     </div>
 
     <div id="mainApp" class="main-app hidden">
@@ -379,122 +228,121 @@
 
         <header class="header">
             <div class="header-content">
-                <button type="button" class="sidebar-toggle" id="sidebarToggle" title="Menu" aria-label="Open or close menu">☰</button>
+                <button type="button" class="sidebar-toggle" id="sidebarToggle" title="Меню" aria-label="Відкрити або закрити меню">☰</button>
                 <div class="user-panel">
                     <span id="currentUser" class="user-name"></span>
-                    <button type="button" id="logoutBtn" class="btn-logout">Logout</button>
+                    <button type="button" id="logoutBtn" class="btn-logout">Вийти</button>
                 </div>
             </div>
         </header>
 
-        <main id="main-content" class="page-container guardian-ops-page">
-            <section class="guardian-ops-header" aria-labelledby="guardianOpsTitle">
+        <main id="main-content" class="page-container guardian-ops-page page-std">
+            <section class="guardian-ops-header page-header std-head" aria-labelledby="guardianOpsTitle">
                 <div>
-                    <div class="guardian-ops-eyebrow">Internal operator surface</div>
-                    <h2 id="guardianOpsTitle">Guardian Ops</h2>
-                    <p>Inspect Guardian delivery queues, active moderation state, recent actions, and requeue one failed delivery item at a time.</p>
+                    <h1 id="guardianOpsTitle" class="std-title">Guardian Ops</h1>
+                    <p class="std-sub">Черги доставки Guardian, чинні обмеження та останні дії. Повторна відправка — по одному елементу.</p>
                 </div>
-                <button type="button" class="ops-refresh-btn" id="guardianOpsRefreshBtn" aria-label="Refresh Guardian ops snapshot">Refresh</button>
+                <div class="std-actions">
+                    <button type="button" class="ops-refresh-btn btn-page-primary" id="guardianOpsRefreshBtn" aria-label="Оновити стан Guardian">Оновити</button>
+                </div>
             </section>
 
-            <div class="ops-toolbar" aria-label="Guardian ops filters">
-                <div class="ops-filter-group" role="group" aria-label="Event status filter">
-                    <button type="button" class="ops-filter-btn active" data-ops-filter="attention">Needs attention</button>
-                    <button type="button" class="ops-filter-btn" data-ops-filter="all">All loaded</button>
-                </div>
-                <div id="guardianOpsGeneratedAt" class="ops-section-meta" aria-live="polite">Not loaded</div>
+            <div class="ops-filter-group std-tabs" role="group" aria-label="Фільтр подій за станом">
+                <button type="button" class="ops-filter-btn std-tab active" aria-pressed="true" data-ops-filter="attention">Потребують уваги</button>
+                <button type="button" class="ops-filter-btn std-tab" aria-pressed="false" data-ops-filter="all">Усі завантажені</button>
             </div>
+            <div id="guardianOpsGeneratedAt" class="ops-section-meta" aria-live="polite">Ще не завантажено</div>
 
-            <div id="guardianOpsStatus" class="ops-banner" role="status" aria-live="polite">Loading Guardian reliability snapshot...</div>
+            <div id="guardianOpsStatus" class="ops-banner" role="status" aria-live="polite">Завантажую стан Guardian…</div>
 
-            <section class="ops-kpi-grid" aria-label="Guardian reliability summary">
+            <section class="ops-kpi-grid" aria-label="Підсумок стану Guardian">
                 <div class="ops-kpi">
-                    <div class="ops-kpi-label">Outbox needs retry</div>
+                    <div class="ops-kpi-label">Вихідні: треба повторити</div>
                     <div class="ops-kpi-value" id="guardianOutboxRetryCount">0</div>
-                    <div class="ops-kpi-sub" id="guardianOutboxTotalCount">0 total loaded</div>
+                    <div class="ops-kpi-sub" id="guardianOutboxTotalCount">Усього вихідних: 0</div>
                 </div>
                 <div class="ops-kpi">
-                    <div class="ops-kpi-label">Event queue failed</div>
+                    <div class="ops-kpi-label">Черга подій: помилки</div>
                     <div class="ops-kpi-value" id="guardianEventFailedCount">0</div>
-                    <div class="ops-kpi-sub" id="guardianEventPendingCount">0 pending</div>
+                    <div class="ops-kpi-sub" id="guardianEventPendingCount">У черзі: 0</div>
                 </div>
                 <div class="ops-kpi">
-                    <div class="ops-kpi-label">Dead letter</div>
+                    <div class="ops-kpi-label">Недоставлені</div>
                     <div class="ops-kpi-value" id="guardianDeadLetterCount">0</div>
-                    <div class="ops-kpi-sub" id="guardianDeadLetterSub">0 terminal</div>
+                    <div class="ops-kpi-sub" id="guardianDeadLetterSub">Остаточні: 0</div>
                 </div>
                 <div class="ops-kpi">
-                    <div class="ops-kpi-label">Active mutes</div>
+                    <div class="ops-kpi-label">Чинні обмеження</div>
                     <div class="ops-kpi-value" id="guardianActiveMuteCount">0</div>
-                    <div class="ops-kpi-sub">Currently enforced</div>
+                    <div class="ops-kpi-sub">Діють зараз</div>
                 </div>
                 <div class="ops-kpi">
-                    <div class="ops-kpi-label">Recent actions</div>
+                    <div class="ops-kpi-label">Останні дії</div>
                     <div class="ops-kpi-value" id="guardianRecentActionCount">0</div>
-                    <div class="ops-kpi-sub">Latest moderation interventions</div>
+                    <div class="ops-kpi-sub">Втручання модерації</div>
                 </div>
             </section>
 
             <section class="ops-section-grid">
                 <article class="ops-section full" aria-labelledby="guardianOutboxTitle">
                     <div class="ops-section-header">
-                        <h3 class="ops-section-title" id="guardianOutboxTitle">Guardian outbox delivery</h3>
-                        <span class="ops-section-meta">Single unpublished event retry</span>
+                        <h3 class="ops-section-title" id="guardianOutboxTitle">Доставка вихідних подій</h3>
+                        <span class="ops-section-meta">Повтор по одній неопублікованій події</span>
                     </div>
                     <div class="ops-list" id="guardianOutboxList"></div>
                 </article>
 
                 <article class="ops-section" aria-labelledby="guardianEventQueueTitle">
                     <div class="ops-section-header">
-                        <h3 class="ops-section-title" id="guardianEventQueueTitle">Event queue</h3>
-                        <span class="ops-section-meta">Failed items can be requeued</span>
+                        <h3 class="ops-section-title" id="guardianEventQueueTitle">Черга подій</h3>
+                        <span class="ops-section-meta">Помилкові можна повторити</span>
                     </div>
                     <div class="ops-list" id="guardianEventQueueList"></div>
                 </article>
 
                 <article class="ops-section" aria-labelledby="guardianDeadLetterTitle">
                     <div class="ops-section-header">
-                        <h3 class="ops-section-title" id="guardianDeadLetterTitle">Dead letter</h3>
-                        <span class="ops-section-meta">Single terminal item replay</span>
+                        <h3 class="ops-section-title" id="guardianDeadLetterTitle">Недоставлені</h3>
+                        <span class="ops-section-meta">Повтор по одному запису</span>
                     </div>
                     <div class="ops-list" id="guardianDeadLetterList"></div>
                 </article>
 
                 <article class="ops-section full" aria-labelledby="guardianRepairTitle">
                     <div class="ops-section-header">
-                        <h3 class="ops-section-title" id="guardianRepairTitle">Moderation state repair</h3>
-                        <span class="ops-section-meta">One-user dry-run before repair</span>
+                        <h3 class="ops-section-title" id="guardianRepairTitle">Виправлення стану модерації</h3>
+                        <span class="ops-section-meta">Спочатку перевірка одного користувача</span>
                     </div>
-                    <div class="ops-repair-form" aria-label="Guardian user moderation repair">
-                        <input class="ops-repair-input" id="guardianRepairUserId" inputmode="numeric" pattern="[0-9]*" placeholder="User ID" aria-label="Guardian repair user id">
-                        <button type="button" class="ops-requeue-btn" id="guardianRepairPreviewBtn">Preview</button>
-                        <button type="button" class="ops-requeue-btn" id="guardianRepairApplyBtn">Apply repair</button>
+                    <div class="ops-repair-form" aria-label="Виправлення модерації користувача">
+                        <input class="ops-repair-input" id="guardianRepairUserId" inputmode="numeric" pattern="[0-9]*" placeholder="ID користувача" aria-label="ID користувача для виправлення модерації">
+                        <button type="button" class="ops-requeue-btn" id="guardianRepairPreviewBtn">Перевірити</button>
+                        <button type="button" class="ops-requeue-btn" id="guardianRepairApplyBtn">Виправити</button>
                     </div>
                     <div class="ops-list" id="guardianRepairResult">
-                        <div class="ops-empty">Enter a user id to preview Guardian moderation-state drift.</div>
+                        <div class="ops-empty">Введіть ID користувача, щоб побачити розбіжності модерації.</div>
                     </div>
                 </article>
 
                 <article class="ops-section" aria-labelledby="guardianMutesTitle">
                     <div class="ops-section-header">
-                        <h3 class="ops-section-title" id="guardianMutesTitle">Active mutes</h3>
-                        <span class="ops-section-meta">Current moderation state</span>
+                        <h3 class="ops-section-title" id="guardianMutesTitle">Чинні обмеження</h3>
+                        <span class="ops-section-meta">Поточний стан модерації</span>
                     </div>
                     <div class="ops-list" id="guardianMutesList"></div>
                 </article>
 
                 <article class="ops-section" aria-labelledby="guardianCountersTitle">
                     <div class="ops-section-header">
-                        <h3 class="ops-section-title" id="guardianCountersTitle">Escalation counters</h3>
-                        <span class="ops-section-meta">Durable state model</span>
+                        <h3 class="ops-section-title" id="guardianCountersTitle">Лічильники порушень</h3>
+                        <span class="ops-section-meta">Збережений стан</span>
                     </div>
                     <div class="ops-list" id="guardianCountersList"></div>
                 </article>
 
                 <article class="ops-section" aria-labelledby="guardianActionsTitle">
                     <div class="ops-section-header">
-                        <h3 class="ops-section-title" id="guardianActionsTitle">Recent actions</h3>
-                        <span class="ops-section-meta">Latest Guardian interventions</span>
+                        <h3 class="ops-section-title" id="guardianActionsTitle">Останні дії</h3>
+                        <span class="ops-section-meta">Останні втручання Guardian</span>
                     </div>
                     <div class="ops-list" id="guardianActionsList"></div>
                 </article>

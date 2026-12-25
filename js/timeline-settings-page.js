@@ -752,10 +752,10 @@
                     <option value="with_kitchen"${display.parkKitchenMode !== 'without_kitchen' ? ' selected' : ''}>З кухнею</option>
                     <option value="without_kitchen"${display.parkKitchenMode === 'without_kitchen' ? ' selected' : ''}>Без кухні</option>
                 </select>
-                <small>Працює тільки для park timeline.</small>
+                <small>Працює тільки для таймлайну парку.</small>
             </label>
             <label class="timeline-settings-field timeline-settings-field--switch" ${display.mode === 'education' ? 'hidden' : ''}>
-                <span>${display.mode === 'education' ? 'Розклад за кабінетами' : 'Room timeline'}</span>
+                <span>${display.mode === 'education' ? 'Розклад за кабінетами' : 'Таймлайн кімнат'}</span>
                 <span class="timeline-settings-switch">
                     <input type="checkbox" data-timeline-settings-display="roomTimelineEnabled" ${display.roomTimelineEnabled === false ? '' : 'checked'}>
                     <span aria-hidden="true"></span>
@@ -763,7 +763,7 @@
                 <small>Дозволяє перемикання кімнати/аніматори, якщо режим це підтримує.</small>
             </label>
             <label class="timeline-settings-field" ${display.mode === 'education' ? 'hidden' : ''}>
-                <span>${display.mode === 'education' ? 'Початковий вигляд' : 'Default view'}</span>
+                <span>${display.mode === 'education' ? 'Початковий вигляд' : 'Вигляд за замовчуванням'}</span>
                 <select data-timeline-settings-display="defaultTimelineView">
                     <option value="animators"${display.defaultTimelineView !== 'rooms' ? ' selected' : ''}>Аніматори</option>
                     <option value="rooms"${display.defaultTimelineView === 'rooms' ? ' selected' : ''}>Кімнати</option>

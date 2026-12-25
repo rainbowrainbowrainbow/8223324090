@@ -20,6 +20,7 @@
     const WIDE_SIZES = [13.5, 12.3, 11.6];
     const NARROW_SIZES = [13, 12, 11];
     const TILE_SIZES = [11, 10, 9];
+    const TILE_SIDE_SPACE = 3;
     const CODE_GAP = 4;
     const canvas = document.createElement('canvas').getContext?.('2d');
 
@@ -54,6 +55,15 @@
     function codeTokens(block) {
         return [...block.querySelectorAll('.timeline-phone-booking-code > span:not(.timeline-booking-code-prefix)')]
             .map(token => token.textContent.trim());
+    }
+
+    // The number keeps off the edges of the tile; in the narrowest tile the smallest size may use
+    // all the width, so the number is not lost. The page draws digits of equal width and the canvas
+    // does not, so every digit counts as an 8.
+    function tileNumberSize(block, width, family) {
+        const smallest = TILE_SIZES.at(-1);
+        return TILE_SIZES.find(size => codeTokens(block).every(token =>
+            textWidth(token.replace(/\d/g, '8'), size, 700, family) <= width - (size === smallest ? 0 : TILE_SIDE_SPACE)));
     }
 
     function cardLook(block, { width, height }, family, maxLines) {
@@ -111,7 +121,7 @@
             const { el, rect } = item;
             if (el.classList.contains('booking-block--tile')) {
                 const free = freeWidth(item, items, gridRight);
-                const size = TILE_SIZES.find(value => codeTokens(el).every(token => textWidth(token, value, 700, family) <= rect.width));
+                const size = tileNumberSize(el, rect.width, family);
                 return () => {
                     el.classList.toggle('booking-block--icon-only', !size);
                     el.style.setProperty('--tb-title-size', `${size || TILE_SIZES.at(-1)}px`);

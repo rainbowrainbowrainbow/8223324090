@@ -2478,6 +2478,102 @@ main.page-std .leads-table tbody td {
     }
 }
 
+/* Tablets and small laptops: the owner and the actions take a second line, so the table never scrolls sideways. */
+@media (min-width: 721px) and (max-width: 1279px) {
+    main.page-std .leads-app .leads-table-wrap {
+        overflow: visible;
+    }
+
+    main.page-std .leads-app .leads-table,
+    main.page-std .leads-app .leads-table thead,
+    main.page-std .leads-app .leads-table tbody,
+    main.page-std .leads-app .leads-table tbody tr:not([data-lead-id]),
+    main.page-std .leads-app .leads-table tbody tr:not([data-lead-id]) > td {
+        display: block;
+    }
+
+    main.page-std .leads-app .leads-table thead tr,
+    main.page-std .leads-app .leads-table tbody tr[data-lead-id] {
+        display: grid;
+        grid-template-columns: 30px minmax(88px, 1fr) minmax(108px, .6fr) 76px 88px 148px 84px 84px;
+        align-items: center;
+    }
+
+    main.page-std .leads-app .leads-table tbody tr[data-lead-id] {
+        padding: 6px 0;
+        border-bottom: 1px solid var(--std-line);
+    }
+
+    main.page-std .leads-app .leads-table tbody tr[data-lead-id]:last-child {
+        border-bottom: 0;
+    }
+
+    main.page-std .leads-app .leads-table thead tr {
+        position: relative;
+    }
+
+    main.page-std .leads-app .leads-table thead th {
+        display: flex;
+        align-items: center;
+        width: auto;
+        min-width: 0;
+    }
+
+    main.page-std .leads-app .leads-table tbody tr[data-lead-id] > td {
+        width: auto;
+        min-width: 0;
+        height: auto;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        border-bottom: 0;
+        overflow-wrap: anywhere;
+    }
+
+    main.page-std .leads-app .leads-table thead th:nth-last-child(-n + 2) {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    main.page-std .leads-app .leads-table .lead-name-btn {
+        font-size: 13px;
+    }
+
+    /* A plain +380 number stays on one line and off the next column. */
+    main.page-std .leads-app .leads-table tbody tr[data-lead-id] > td.lead-col-phone {
+        font-size: 12px;
+    }
+
+    main.page-std .leads-app .leads-table tbody tr[data-lead-id] > td.lead-col-assignee {
+        grid-row: 2;
+        grid-column: 2 / 4;
+    }
+
+    main.page-std .leads-app .leads-table td.lead-col-assignee::before {
+        content: "Відповідальний: ";
+        color: var(--std-muted);
+    }
+
+    main.page-std .leads-app .leads-table tbody tr[data-lead-id] > td.lead-actions {
+        display: block;
+        grid-row: 2;
+        grid-column: 4 / -1;
+        text-align: right;
+    }
+}
+
+/* Below this the open sidebar leaves too little room even for two lines: scroll inside the card. */
+@media (min-width: 721px) and (max-width: 1023px) {
+    main.page-std .leads-app .leads-table-wrap {
+        overflow-x: auto;
+    }
+}
+
 /* Wider screens fit two action buttons on one line, the widest also whole phone numbers. */
 @media (min-width: 1440px) {
     main.page-std .leads-app .leads-table td.lead-actions {

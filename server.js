@@ -1042,22 +1042,11 @@ initializeRuntime().catch(err => {
 
         // v42.3: Marketing agent — auto-publish scheduled posts every 5 min
         try {
-            const { runMarketingScheduledPublish, runMarketingWeeklyPlanScheduler } = require('./lib/marketing-agent');
+            const { runMarketingScheduledPublish } = require('./lib/marketing-agent');
             schedulerIntervals.push(setInterval(async () => {
                 try { await runMarketingScheduledPublish(); } catch (e) { log.warn('Marketing auto-publish error:', e.message); }
             }, 5 * 60 * 1000));
             log.info('Marketing auto-publish scheduler started (5 min interval)');
-
-            // Weekly plan auto-generation: every minute check if Wednesday 08:00 UTC (10:00 Kyiv)
-            schedulerIntervals.push(setInterval(async () => {
-                try {
-                    const result = await runMarketingWeeklyPlanScheduler();
-                    if (!result.skipped) {
-                        log.info(`Weekly plan auto-generated: ${result.count} posts for week ${result.weekNumber}`);
-                    }
-                } catch (e) { log.warn('Weekly plan auto-gen skipped:', e.message); }
-            }, 60 * 1000));
-            log.info('Weekly plan auto-gen scheduler started (Wednesday 10:00 Kyiv)');
         } catch (e) { log.warn('Marketing scheduler init failed:', e.message); }
 
         // WebSocket: attach to HTTP server for live-sync

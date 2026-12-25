@@ -256,14 +256,14 @@ describe('marketing raw scheduler hardening', () => {
         assert.equal((await first).count, 1);
     });
 
-    it('keeps marketing scheduler intervals unchanged in server.js', () => {
+    it('keeps auto-publish and does not start the weekly plan generator in server.js', () => {
         const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
 
         assert.match(server, /runMarketingScheduledPublish/);
         assert.match(server, /await runMarketingScheduledPublish\(\);/);
         assert.match(server, /5 \* 60 \* 1000/);
-        assert.match(server, /await runMarketingWeeklyPlanScheduler\(\);/);
-        assert.match(server, /60 \* 1000/);
+        // Switched off by the owner on 2026-12-25: it created drafts nobody used.
+        assert.doesNotMatch(server, /runMarketingWeeklyPlanScheduler/);
         assert.doesNotMatch(server, /lastWeeklyGenDate/);
     });
 });

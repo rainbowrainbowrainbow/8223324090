@@ -185,7 +185,6 @@ These background jobs are not tracked through `scheduler_executions`.
 | `telegramRetryQueue` | `setInterval` | `processRetryQueue` | `server.js` | telegram | `30000` | Calls `processRetryQueue`. |
 | `eventBusProcessOutbox` | `setInterval` | `processOutbox` | `server.js` | event-bus | `5000` | Calls `processOutbox`; fast transactional outbox relay. |
 | `marketingPublishScheduled` | `setInterval` | `runMarketingScheduledPublish` | `server.js` | marketing | `5 * 60 * 1000` | Calls `publishScheduled`. |
-| `marketingWeeklyPlan` | `setInterval` | `runMarketingWeeklyPlanScheduler` | `server.js` | marketing | `60 * 1000` | Checks for Wednesday 08:00 UTC before `generateWeeklyPlan`. |
 | `taskLifecycleStartup` | `setTimeout` | `guardedTaskLifecycle` | `server.js` | tasks | `30000` | One startup delay before `guardedTaskLifecycle`. |
 
 Raw intervals need extra care before refactoring because they do not have the
@@ -227,16 +226,15 @@ Rule processing is scheduled only after a successful `COMMIT`, so downstream
 side effects are not started for a relay transaction that rolls back or fails
 to commit. It still has no `scheduler_executions` pause/error accounting.
 
-`marketingPublishScheduled` remains a raw 5-minute interval and
-`marketingWeeklyPlan` remains a raw 60-second gate that only generates during
-the Wednesday 08:00-08:05 UTC window. Both call scheduler-facing wrappers in
-`lib/marketing-agent.js` with in-process overlap guards and `finally` reset.
-The weekly wrapper marks the UTC date only after a successful generation, so a
-failed generation can retry during the same window. These wrappers do not add
-durable multi-instance locking and still do not write `scheduler_executions`
-pause/error accounting. The weekly marker is in-memory only, so process restart
-or multiple app instances can still duplicate the attempt unless the underlying
-`content_posts` checks reject it.
+`marketingPublishScheduled` remains a raw 5-minute interval. It calls a
+scheduler-facing wrapper in `lib/marketing-agent.js` with an in-process overlap
+guard and `finally` reset. The wrapper does not add durable multi-instance
+locking and does not write `scheduler_executions` pause/error accounting.
+
+`marketingWeeklyPlan` was switched off by the owner's decision of 2026-12-25: it
+created ten draft posts every Wednesday that nobody used. The server no longer
+starts it. `runMarketingWeeklyPlanScheduler` stays in `lib/marketing-agent.js`,
+and the manual "generate weekly plan" action still works.
 
 `dashboardAlertBroadcaster` was removed in the dashboard audit (D-33): every alert
 source it could broadcast globally was already hard-coded empty for privacy, so it only

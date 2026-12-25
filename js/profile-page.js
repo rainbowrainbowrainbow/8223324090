@@ -5755,9 +5755,11 @@ function syncProfileControlCount() {
     if (!badge) return;
     const state = profileControlBadge();
     badge.hidden = !state;
-    badge.textContent = state?.text || '';
     badge.title = state?.title || '';
-    // The badge widens the row, so the open section may have moved out of sight.
+    const text = state?.text || '';
+    if (badge.textContent === text) return;
+    badge.textContent = text;
+    // The number widens its tab and can push the open section out of the narrow strip.
     revealActiveProfileTab();
 }
 

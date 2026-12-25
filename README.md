@@ -169,7 +169,7 @@ Notes:
 - `npm run smoke:live -- https://<live-crm-host>` is the post-deploy smoke: version, light health, readiness/deep schema diagnostics, and authenticated bookings/lines/leads contracts.
 - `npm run qa:live:authenticated` is the manual authenticated production release gate for HR, Staff, Training, Finance and Check-in. It reads only the dedicated local QA credentials, blocks browser business mutations, and restores the QA role in `finally`; see [docs/LIVE_AUTHENTICATED_SURFACE_QA.md](docs/LIVE_AUTHENTICATED_SURFACE_QA.md).
 - `npm run smoke:my-day -- https://<live-crm-host>` is the read-only browser smoke for `Profile -> Мій день`: compact capsule, two-column today/overdue workspace, collapsed completion history, responsive overflow, and no task mutation requests.
-- `npm run smoke:cake-decorations -- https://8223324090-production.up.railway.app` is the reusable live smoke for cake decoration products and booking catalog behavior; see [docs/CAKE_DECORATIONS_LIVE_SMOKE_RUNBOOK.md](docs/CAKE_DECORATIONS_LIVE_SMOKE_RUNBOOK.md).
+- `npm run smoke:cake-decorations -- https://eventgenix.app` is the reusable live smoke for cake decoration products and booking catalog behavior; see [docs/CAKE_DECORATIONS_LIVE_SMOKE_RUNBOOK.md](docs/CAKE_DECORATIONS_LIVE_SMOKE_RUNBOOK.md).
 - `npm run version:sync` runs the same version tool in fix mode and edits files.
 - There is no current style lint, TypeScript typecheck, or build pipeline.
 
@@ -316,7 +316,7 @@ The current ownership map and intentional exceptions live in [docs/ACCESS_SURFAC
 - [docs/STATIC_SURFACE.md](docs/STATIC_SURFACE.md) - root HTML, landing page, and legacy static route ownership
 - [docs/STORAGE_SURFACE.md](docs/STORAGE_SURFACE.md) - local upload path and Supabase Storage bucket ownership
 - [docs/integrations/binotel/HANDOFF.md](docs/integrations/binotel/HANDOFF.md) - local Binotel telephony contract, capability gaps, and activation checklist
-- [CRM changelog](https://8223324090-production.up.railway.app/changelog) and [historical release notes](CHANGELOG.md)
+- [CRM changelog](https://eventgenix.app/changelog) and [historical release notes](CHANGELOG.md)
 - [docs/archive/README.md](docs/archive/README.md) - archive index for historical, non-authoritative docs
 - [docs/archive/CLAUDE.md](docs/archive/CLAUDE.md) - older Claude/OpenClaw-oriented project guidance
 - [docs/archive/PROJECT_PASSPORT.md](docs/archive/PROJECT_PASSPORT.md) - historical project map and environment notes

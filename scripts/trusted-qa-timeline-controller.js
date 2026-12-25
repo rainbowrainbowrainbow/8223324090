@@ -10,7 +10,7 @@ const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_BLUEPRINT = path.join(ROOT, 'config', 'trusted-qa-timeline-showcase-2026-09-02.json');
 const DEFAULT_SECRET_FILE = path.join(os.homedir(), '.eventgenix', 'codex-crm-secrets.ps1');
 const ALLOWED_BRANCH = 'codex/eventgenix-production';
-const ALLOWED_HOSTS = new Set(['8223324090-production.up.railway.app']);
+const ALLOWED_HOSTS = new Set(['eventgenix.app']);
 const CONTROLLER_SOURCE = 'trusted_timeline_showcase';
 const LEGACY_SOURCE = 'trusted_qa';
 const CLEANUP_CONFIRMATION_PREFIX = 'CLEANUP_EXACT_TIMELINE_QA';
@@ -525,7 +525,7 @@ function parseOptions(argv) {
     const runIdValue = argValue(args, '--run-id');
     const runId = ['preflight', 'run'].includes(action) ? safeRunId(runIdValue, date) : cleanText(runIdValue, 100);
     if (['verify', 'cleanup'].includes(action)) fail(Boolean(runId), `${action} requires --run-id`, 'TIMELINE_CONTROLLER_RUN_ID_REQUIRED');
-    const liveValue = argValue(args, '--live-url', 'https://8223324090-production.up.railway.app');
+    const liveValue = argValue(args, '--live-url', 'https://eventgenix.app');
     const fixtureLimitValue = argValue(args, '--fixture-limit');
     const fixtureLimit = fixtureLimitValue === null ? null : Number(fixtureLimitValue);
     fail(fixtureLimit === null || fixtureLimit === 1,

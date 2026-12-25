@@ -16,7 +16,7 @@ const {
 const DEFAULT_SERVICE = '8223324090';
 const DEFAULT_ENVIRONMENT = 'production';
 const DEFAULT_PROJECT = 'bc28b46c-d4bc-491c-893a-d8401c633668';
-const DEFAULT_LIVE_URL = 'https://8223324090-production.up.railway.app';
+const DEFAULT_LIVE_URL = 'https://eventgenix.app';
 const DEFAULT_POST_DEPLOY_SMOKE_ATTEMPTS = 36;
 const DEFAULT_POST_DEPLOY_SMOKE_DELAY_MS = 5000;
 const FULL_COMMIT_SHA_PATTERN = /^[0-9a-f]{40}$/i;

@@ -10,7 +10,7 @@ const pkg = require('../package.json');
 const BASE_URL = normalizeBase(
     process.env.LIVE_TICKET_QA_URL
     || process.env.LIVE_SMOKE_URL
-    || 'https://8223324090-production.up.railway.app'
+    || 'https://eventgenix.app'
 );
 const BUSINESS_CONTEXT = 'event_genix';
 let BOOKING_ID = '';

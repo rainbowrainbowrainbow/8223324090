@@ -34,7 +34,7 @@ test('the operator plan signs one booking-day rule, one booking and one assignee
     });
     const plan = {
         sourceCommit: 'a'.repeat(40), sourceBranch: 'codex/eventgenix-production',
-        liveUrl: 'https://8223324090-production.up.railway.app', runId: 'booking-task-qa-1234567890abcdef',
+        liveUrl: 'https://eventgenix.app', runId: 'booking-task-qa-1234567890abcdef',
         businessContext: 'event_genix', testAccountId: 7, customerId: 22, programId: 'qa-product',
         roomResourceId: 'qa-room', lineId: 'qa-line', ttlMinutes: 90, maxEntityCount: 3,
         allowedEndpoints: ['POST /api/bookings'], expectedEntityTypes: ['booking_day_task_rule', 'booking', 'booking_day_task'],

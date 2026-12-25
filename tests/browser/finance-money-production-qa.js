@@ -10,7 +10,7 @@ const path = require('node:path');
 const { parseSecretAssignments } = require('../../scripts/live-authenticated-surface-qa');
 
 const ROOT = path.resolve(__dirname, '../..');
-const ORIGIN = 'https://8223324090-production.up.railway.app';
+const ORIGIN = 'https://eventgenix.app';
 const BASE = '/api/finance/manual-money';
 const CONFIRM = 'EXECUTE_EXACT_FINANCE_QA_RUN';
 const SAFE_AUTH = new Set(['/api/auth/login', '/api/auth/refresh']);

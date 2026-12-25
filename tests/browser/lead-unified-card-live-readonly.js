@@ -9,7 +9,7 @@ const path = require('node:path');
 const { parseSecretAssignments } = require('../../scripts/live-omni-smoke');
 const { assertDeploymentMetadata } = require('../../scripts/live-version-smoke');
 
-const TARGET = 'https://8223324090-production.up.railway.app';
+const TARGET = 'https://eventgenix.app';
 const BRANCH = 'codex/eventgenix-production';
 const OUTPUT = path.resolve(__dirname, '../../output/playwright/lead-unified-card-live-readonly');
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);

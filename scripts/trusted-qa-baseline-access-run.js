@@ -10,7 +10,7 @@ const { assertSafeTestDatabaseUrl, assertSafeIsolatedTestUrl } = require('./test
 const { describeBaselineQaPlan, preflightBaselineQaPlan, createBaselineQaRun, finishBaselineQaRun } = require('../services/baselineAccessQa');
 const { createBaselineBookingRun, finishBaselineBookingRun } = require('../services/baselineBookingQa');
 
-const LIVE_URL = 'https://8223324090-production.up.railway.app';
+const LIVE_URL = 'https://eventgenix.app';
 const TARGET_HASH = '6fb86cf6959f026d7c55b6c65edffc3499e5bb581d51840a730f915fef0e9cfd';
 
 function fail(condition, code) { if (!condition) { const error = new Error(code); error.code = code; throw error; } }

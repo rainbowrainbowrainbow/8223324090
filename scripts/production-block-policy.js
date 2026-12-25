@@ -16,7 +16,7 @@ const TARGET = Object.freeze({
     railwayProjectId: 'bc28b46c-d4bc-491c-893a-d8401c633668',
     railwayEnvironment: 'production',
     railwayServiceId: '8223324090',
-    liveUrl: 'https://8223324090-production.up.railway.app'
+    liveUrl: 'https://eventgenix.app'
 });
 const TASK_KPI_CI_BASE = Object.freeze({
     liveSha: '5bb94702ae0a9085a9178cc18075978951e2d0c2',

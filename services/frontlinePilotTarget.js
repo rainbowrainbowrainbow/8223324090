@@ -6,7 +6,7 @@ const path = require('node:path');
 const { assertSafeTestDatabaseUrl } = require('../scripts/test-db-safety');
 const RAILWAY = require('../config/frontlinePilotRailway');
 
-const PRODUCTION_ORIGIN = 'https://8223324090-production.up.railway.app';
+const PRODUCTION_ORIGIN = 'https://eventgenix.app';
 const PRODUCTION_BRANCH = 'codex/eventgenix-production';
 const PROOF_PATH = '/api/frontline-pilot/proof';
 const INSTANCE_SETTING = 'frontline_pilot_instance';

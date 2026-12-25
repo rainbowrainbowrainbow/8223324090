@@ -47,7 +47,7 @@ test('cake live smoke payload carries exact disposable QA marker', () => {
 
 
 test('cake live smoke uses soft cleanup for production and soft-only preflight', () => {
-    assert.equal(cleanupModeForBase('https://8223324090-production.up.railway.app', true), 'soft');
+    assert.equal(cleanupModeForBase('https://eventgenix.app', true), 'soft');
     assert.equal(cleanupModeForBase('https://crm.example.com', true), 'soft');
     assert.doesNotMatch(cleanupPreflightPath(), /permanent=true/);
 });

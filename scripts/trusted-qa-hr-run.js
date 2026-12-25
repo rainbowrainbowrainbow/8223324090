@@ -9,7 +9,7 @@ const { Client } = require('pg');
 const { assertSafeTestDatabaseUrl } = require('./test-db-safety');
 const { preflightHrFixtureQaPlan, createHrFixtureQaRun, finishHrFixtureQaRun } = require('../services/hrFixtureQa');
 
-const LIVE_URL = 'https://8223324090-production.up.railway.app';
+const LIVE_URL = 'https://eventgenix.app';
 const PRODUCTION_TARGET_HASH = '6fb86cf6959f026d7c55b6c65edffc3499e5bb581d51840a730f915fef0e9cfd';
 
 function connectionString(local, mode, env) {

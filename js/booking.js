@@ -8310,6 +8310,7 @@ async function openBookingPanel(time, lineId, options = {}) {
     document.querySelectorAll('.program-icon').forEach(i => {
         i.classList.remove('selected');
         i.setAttribute('aria-pressed', 'false');
+        delete i.dataset.keptForBooking;
     });
     // v5.49: Reset program search
     const programSearch = document.getElementById('programSearch');
@@ -10077,14 +10078,17 @@ const PROGRAM_CATEGORY_FILTERS = [
 
 // Categories people added in the product section that have programs to book.
 let bookingCustomProgramCategories = [];
+// Switched-off categories: their programs are not offered, existing bookings keep them.
+let bookingHiddenProgramCategories = new Set();
 let bookingProductCategoriesRequest = null;
 
 function programCategoryFilters() {
     const added = bookingCustomProgramCategories
-        .filter(category => category.isActive)
         .map(category => ({ id: `category:${category.key}`, label: category.name, categories: [category.key] }));
     const otherIndex = PROGRAM_CATEGORY_FILTERS.findIndex(filter => filter.id === 'other');
-    return [...PROGRAM_CATEGORY_FILTERS.slice(0, otherIndex), ...added, ...PROGRAM_CATEGORY_FILTERS.slice(otherIndex)];
+    return [...PROGRAM_CATEGORY_FILTERS.slice(0, otherIndex), ...added, ...PROGRAM_CATEGORY_FILTERS.slice(otherIndex)]
+        .filter(filter => !filter.categories.length
+            || filter.categories.some(key => !bookingHiddenProgramCategories.has(key)));
 }
 
 function loadBookingProductCategories(businessContext) {
@@ -10102,25 +10106,25 @@ function loadBookingProductCategories(businessContext) {
     return request.promise;
 }
 
-async function resolveBookingCustomProgramCategories(products) {
-    if (!isParkTimelineBookingMode() || isMaysternyaBookingContext()) return [];
+async function resolveBookingProgramCategories(products) {
+    if (!isParkTimelineBookingMode() || isMaysternyaBookingContext()) return { added: [], hidden: [] };
     const keys = new Set(products
         .filter(product => (product.domain || 'program') === 'program' && !product.kitchenType)
         .map(product => String(product.category || ''))
         .filter(key => key && !CATEGORY_ORDER_BOOKING.includes(key)));
-    // The usual catalog needs no extra request.
-    if (!keys.size) return [];
 
+    // Without an answer nothing is hidden: a booking must stay possible.
     const described = await loadBookingProductCategories(getTimelineProductsBusinessContext()) || [];
     const added = described
         .filter(category => keys.has(category.key))
-        .map(category => ({ key: category.key, name: category.name || category.key, isActive: category.isActive !== false }));
+        .map(category => ({ key: category.key, name: category.name || category.key }));
     // Without the server's names the programs are still offered, under their key.
     const named = new Set(added.map(category => category.key));
     keys.forEach(key => {
-        if (!named.has(key)) added.push({ key, name: key, isActive: true });
+        if (!named.has(key)) added.push({ key, name: key });
     });
-    return added;
+    const hidden = described.filter(category => category.isActive === false).map(category => category.key);
+    return { added, hidden };
 }
 
 function renderProgramCategoryChips() {
@@ -11885,12 +11889,20 @@ function alignSelectedActivityScheduleSequentially(options = {}) {
 
 function updateSelectedProgramCards() {
     const selected = new Set(getSelectedActivityProgramIds().map(String));
+    let revealed = false;
     document.querySelectorAll('.program-icon').forEach(icon => {
         const isSelected = selected.has(String(icon.dataset.programId || ''));
         icon.classList.toggle('selected', isSelected);
         icon.classList.toggle('is-primary-activity', isSelected && String(icon.dataset.programId || '') === getSelectedActivityProgramIds()[0]);
         icon.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+        // A program the booking already has stays on offer until the form is opened
+        // again, so a mistaken click on it can be undone.
+        if (isSelected && !icon.dataset.keptForBooking && bookingHiddenProgramCategories.has(icon.dataset.category)) {
+            icon.dataset.keptForBooking = 'true';
+            revealed = true;
+        }
     });
+    if (revealed) filterPrograms();
 }
 
 function setSelectedActivityPrograms(ids = [], options = {}) {
@@ -12333,15 +12345,16 @@ async function renderProgramIcons() {
     // v7.0: Load products from API (with fallback to PROGRAMS)
     // Don't clear DOM until data is ready — prevents blank flash
     const allProducts = await getProducts();
-    const customCategories = await resolveBookingCustomProgramCategories(allProducts);
+    const { added: customCategories, hidden: hiddenCategories } = await resolveBookingProgramCategories(allProducts);
 
     // Cache: skip rebuild if products haven't changed
-    const hash = JSON.stringify(customCategories) + ':' + allProducts.length + ':' + allProducts
+    const hash = JSON.stringify([customCategories, hiddenCategories]) + ':' + allProducts.length + ':' + allProducts
         .map(p => [p.id, p.category, p.label, p.name, p.duration, p.price, p.nextPrice, p.nextPriceFrom, p.effectivePriceDate, p.hosts, p.isActive, p.description || '', p.shortDescription || '', p.promoDescription || '', p.imageUrl || p.image_url || '', p.iconUrl || p.icon_url || '', p.catalogUrl || '', p.catalogId || '', p.updatedAt || ''].join('|'))
         .join(',');
     if (hash === _programIconsHash && container.children.length > 0) return;
     _programIconsHash = hash;
     bookingCustomProgramCategories = customCategories;
+    bookingHiddenProgramCategories = new Set(hiddenCategories);
 
     container.innerHTML = '';
     renderProgramCategoryChips();
@@ -12434,6 +12447,7 @@ async function renderProgramIcons() {
         container.appendChild(grid);
     });
     updateSelectedProgramCards();
+    filterPrograms();
 
     // v5.49: Bind search input with debounce
     const searchInput = document.getElementById('programSearch');
@@ -12456,7 +12470,9 @@ function filterPrograms() {
         const match = !query || icon.dataset.search.includes(query);
         const categoryMatch = !categoryFilter || categoryFilter.id === 'all'
             || categoryFilter.categories.includes(icon.dataset.category || '');
-        const visible = match && categoryMatch;
+        const offered = !bookingHiddenProgramCategories.has(icon.dataset.category || '')
+            || Boolean(icon.dataset.keptForBooking);
+        const visible = match && categoryMatch && offered;
         const shell = icon.closest('.program-card-shell');
         if (shell) shell.style.display = visible ? '' : 'none';
         else icon.style.display = visible ? '' : 'none';
@@ -12597,7 +12613,7 @@ function showAgeRecommendations() {
 
     const recs = AGE_RECOMMENDATIONS[bracket];
     const products = typeof getProductsSync === 'function' ? getProductsSync() : [];
-    const matching = products.filter(p => recs.some(r => (p.label || p.name || '').toLowerCase().includes(r.toLowerCase())));
+    const matching = products.filter(p => !bookingHiddenProgramCategories.has(p.category) && recs.some(r => (p.label || p.name || '').toLowerCase().includes(r.toLowerCase())));
 
     document.getElementById('ageRecoText').textContent = `Вік: ${age} р. → Рекомендовані:`;
     const container = document.getElementById('ageRecoPrograms');

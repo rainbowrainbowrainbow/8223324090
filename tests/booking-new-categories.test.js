@@ -46,7 +46,9 @@ function picker({ products, categories, park = true, maysternya = false }) {
     w.eval(`${block('let _programIconsHash', 'function bookingTimePreflightRole(').split('\nfunction renderProgramCategoryChips()')[0]}
         ${block('function renderProgramCategoryChips()', '\n}\n')}\n}
         ${block('async function renderProgramIcons()', 'function selectProgram(')}
-        Object.assign(window, { renderProgramIcons, filterPrograms, renderProgramCategoryChips });`);
+        ${block('function updateSelectedProgramCards()', 'function setSelectedActivityPrograms(')}
+        window.getSelectedActivityProgramIds = () => window.selectedIds || [];
+        Object.assign(window, { renderProgramIcons, filterPrograms, renderProgramCategoryChips, updateSelectedProgramCards });`);
     const all = selector => [...w.document.querySelectorAll(selector)];
     return {
         w, state,
@@ -74,12 +76,35 @@ test('programs of a new category get a section and a chip before the catch-all o
     assert.deepEqual(h.visible(), ['d']);
 });
 
-test('a switched-off category loses its chip but keeps its programs', async () => {
-    const h = picker({ products: [product('d', 'dyskoteky')], categories: [described('dyskoteky', 'Дискотеки', { isActive: false })] });
+test('a switched-off category, added or built-in, is not offered for a new booking', async () => {
+    const h = picker({
+        products: [product('a', 'animation'), product('d', 'dyskoteky'), product('f', 'photo')],
+        categories: [described('animation', 'Анімація'), described('dyskoteky', 'Дискотеки', { isActive: false }), described('photo', 'Фото', { isActive: false })]
+    });
     await h.w.renderProgramIcons();
-    assert.deepEqual(h.headers(), ['Дискотеки']);
+    assert.deepEqual(h.visible(), ['a']);
     assert.equal(h.chips().includes('Дискотеки'), false);
-    assert.deepEqual(h.visible(), ['d']);
+    assert.equal(h.chips().includes('Фото'), false);
+    assert.equal(h.chips()[0], 'Усі');
+    h.w.document.getElementById('programSearch').value = 'програма d';
+    h.w.filterPrograms();
+    assert.deepEqual(h.visible(), [], 'search does not bring it back');
+});
+
+test('an existing booking still shows its program from a switched-off category', async () => {
+    const h = picker({
+        products: [product('a', 'animation'), product('d', 'dyskoteky'), product('d2', 'dyskoteky')],
+        categories: [described('dyskoteky', 'Дискотеки', { isActive: false })]
+    });
+    await h.w.renderProgramIcons();
+    h.w.selectedIds = ['d'];
+    h.w.updateSelectedProgramCards();
+    assert.deepEqual(h.visible(), ['a', 'd']);
+    h.w.selectedIds = [];
+    h.w.updateSelectedProgramCards();
+    h.w.filterPrograms();
+    assert.deepEqual(h.visible(), ['a', 'd'], 'a mistaken click can be undone');
+    assert.match(block('async function openBookingPanel(', '// v5.49: Reset program search'), /delete i\.dataset\.keptForBooking/);
 });
 
 test('without the category list programs stay visible and the list is asked for again', async () => {
@@ -94,10 +119,11 @@ test('without the category list programs stay visible and the list is asked for 
     assert.equal(h.state.requests, 2);
 });
 
-test('the usual catalog asks for nothing; other businesses keep their picker', async () => {
+test('the usual catalog looks the same; other businesses keep their picker', async () => {
     const usual = picker({ products: [product('a', 'animation')], categories: [] });
     await usual.w.renderProgramIcons();
-    assert.equal(usual.state.requests, 0);
+    assert.deepEqual(usual.visible(), ['a']);
+    assert.deepEqual(usual.chips(), ['Усі', 'Анімація', 'WOW', 'Квести', 'Фото', 'МК', 'Піньяти', 'Інше']);
     for (const mode of [{ park: false }, { maysternya: true }]) {
         const h = picker({ products: [product('a', 'animation'), product('d', 'Гуртки')], categories: [], ...mode });
         await h.w.renderProgramIcons();

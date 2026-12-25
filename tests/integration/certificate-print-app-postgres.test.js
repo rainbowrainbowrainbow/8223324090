@@ -57,7 +57,7 @@ test('certificate routes issue one batch and a bound Windows session receives an
         let deniedPage = null;
         const mocks = {
             '../../db': { pool, generateCertCode: async () => 'FIXTURE-' + randomUUID().toUpperCase() },
-            '../../middleware/auth': { authenticateToken, requireRole: () => next, userHasAnyRole: () => true },
+            '../../middleware/auth': { authenticateToken, requireAction: () => next, canUseAction: () => true },
             '../../services/accountAccessPolicy': { ...require('../../services/accountAccessPolicy'), resolveCapability: (_user, page) => ({ allowed: page !== deniedPage }) },
             '../../services/legacyBusinessSurface': { requireLegacyBusinessSurface: () => next },
             '../../services/historyLog': { insertHistory: async () => {} },

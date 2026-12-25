@@ -2589,3 +2589,28 @@ body.dark-mode .task-ai-created-marker {
 }
 .park-schedule-rule-form .booking-rule-feedback[data-tone="error"] { color: #b91c1c; border-color: #fecaca; background: #fef2f2; }
 .park-schedule-rule-form .booking-rule-feedback[data-tone="success"] { color: #166534; border-color: #bbf7d0; background: #f0fdf4; }
+
+/* Template library: these cards have no checkbox column and no priority, so the
+   task-row grid and the light default priority background do not fit them. */
+#templatesList .task-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    cursor: default;
+}
+
+#templatesList .task-card-title {
+    overflow-wrap: anywhere;
+}
+
+#templatesList .task-card-actions {
+    align-items: stretch;
+    align-self: stretch;
+    justify-content: flex-start;
+    margin-top: 4px;
+}
+
+html[data-theme="dark"] #templatesList .task-card,
+body.dark-mode #templatesList .task-card {
+    background: rgba(15, 23, 42, 0.86);
+}

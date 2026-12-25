@@ -109,3 +109,11 @@ describe('composer', () => {
         assert.match(chatPage, /textarea\.style\.overflowY = wanted > 150 \? 'auto' : 'hidden';/);
     });
 });
+
+describe('CRM menu on a phone on its side', () => {
+    it('keeps the page header, the only place of the ☰ button, in the chat', () => {
+        const hidden = sidebarCss.match(/[^{}]*\.sidebar-nav ~ \.header:not\(:has\(\.assistant-rail-mounted\)\)\s*\{\s*display: none;/);
+        assert.ok(hidden, 'the strip above the page is hidden on a computer');
+        assert.match(hidden[0], /:not\(\.chat-phone-layout\)/);
+    });
+});

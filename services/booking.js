@@ -5,6 +5,7 @@ const { pool } = require('../db');
 const { normalizePinataFields, buildPinataServices } = require('./pinataMode');
 const { normalizeTimelineContext, DEFAULT_TIMELINE_CONTEXT } = require('./timelineContext');
 const { scheduleableStaffWhere } = require('./staffOperationalFilters');
+const { isActivityCategory } = require('../js/timeline-interaction-model');
 
 // --- Validators ---
 
@@ -501,7 +502,7 @@ function bookingRoomConflictRole(booking = {}, explicitRole = '') {
     if (programCode === 'KITCHEN' || scenario === 'kitchen_only' || category === 'kitchen') return 'kitchen';
     if (lineId === BANQUET_SERVICE_LINE_ID) return 'service';
     if (category === 'banquet' && bookingPackageHasOperationalData(extra)) return 'service';
-    if (['animation', 'activity', 'custom', 'quest', 'show', 'masterclass', 'workshop'].includes(category)) return 'activity';
+    if (isActivityCategory(category)) return 'activity';
     return 'generic';
 }
 

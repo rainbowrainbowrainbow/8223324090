@@ -389,3 +389,14 @@ test('resize undo snapshot and payload use persisted saved duration', () => {
     assert.deepEqual(payload.linked, [{ id: 'BK-linked', duration: 60 }]);
     assert.equal(payload.historyAction, 'undo_resize');
 });
+
+test('a category created by people counts as an activity, known ones keep their meaning', () => {
+    for (const category of ['animation', 'custom', 'quest', 'dyskoteky', ' Dyskoteky ', 'дискотеки']) {
+        assert.equal(model.isActivityCategory(category), true, category);
+    }
+    for (const category of ['', null, 'photo', 'pinata', 'graduation', 'banquet', 'kitchen', 'service', 'menu', 'cake', 'education', 'trampoline']) {
+        assert.equal(model.isActivityCategory(category), false, String(category));
+    }
+    assert.equal(model.isCustomProgramCategory('quest'), false);
+    assert.equal(model.isCustomProgramCategory('dyskoteky'), true);
+});

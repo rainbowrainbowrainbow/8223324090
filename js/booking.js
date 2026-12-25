@@ -10075,11 +10075,59 @@ const PROGRAM_CATEGORY_FILTERS = [
     { id: 'other', label: 'Інше', categories: ['custom'] }
 ];
 
+// Categories people added in the product section that have programs to book.
+let bookingCustomProgramCategories = [];
+let bookingProductCategoriesRequest = null;
+
+function programCategoryFilters() {
+    const added = bookingCustomProgramCategories
+        .filter(category => category.isActive)
+        .map(category => ({ id: `category:${category.key}`, label: category.name, categories: [category.key] }));
+    const otherIndex = PROGRAM_CATEGORY_FILTERS.findIndex(filter => filter.id === 'other');
+    return [...PROGRAM_CATEGORY_FILTERS.slice(0, otherIndex), ...added, ...PROGRAM_CATEGORY_FILTERS.slice(otherIndex)];
+}
+
+function loadBookingProductCategories(businessContext) {
+    const cached = bookingProductCategoriesRequest;
+    if (cached?.businessContext === businessContext && Date.now() - cached.startedAt < PRODUCTS_CACHE_TTL) {
+        return cached.promise;
+    }
+    const request = { businessContext, startedAt: Date.now() };
+    request.promise = apiGetProductCategories({ businessContext }).then(categories => {
+        // A failed answer is not remembered: the next opening asks again.
+        if (!categories && bookingProductCategoriesRequest === request) bookingProductCategoriesRequest = null;
+        return categories;
+    });
+    bookingProductCategoriesRequest = request;
+    return request.promise;
+}
+
+async function resolveBookingCustomProgramCategories(products) {
+    if (!isParkTimelineBookingMode() || isMaysternyaBookingContext()) return [];
+    const keys = new Set(products
+        .filter(product => (product.domain || 'program') === 'program' && !product.kitchenType)
+        .map(product => String(product.category || ''))
+        .filter(key => key && !CATEGORY_ORDER_BOOKING.includes(key)));
+    // The usual catalog needs no extra request.
+    if (!keys.size) return [];
+
+    const described = await loadBookingProductCategories(getTimelineProductsBusinessContext()) || [];
+    const added = described
+        .filter(category => keys.has(category.key))
+        .map(category => ({ key: category.key, name: category.name || category.key, isActive: category.isActive !== false }));
+    // Without the server's names the programs are still offered, under their key.
+    const named = new Set(added.map(category => category.key));
+    keys.forEach(key => {
+        if (!named.has(key)) added.push({ key, name: key, isActive: true });
+    });
+    return added;
+}
+
 function renderProgramCategoryChips() {
     const container = document.getElementById('programCategoryChips');
     if (!container) return;
-    container.innerHTML = PROGRAM_CATEGORY_FILTERS.map(filter => `
-        <button type="button" class="program-category-chip${BookingDrawerState.selectedProgramCategory === filter.id ? ' is-active' : ''}" data-program-category="${filter.id}">
+    container.innerHTML = programCategoryFilters().map(filter => `
+        <button type="button" class="program-category-chip${BookingDrawerState.selectedProgramCategory === filter.id ? ' is-active' : ''}" data-program-category="${escapeHtml(filter.id)}">
             ${escapeHtml(filter.label)}
         </button>
     `).join('');
@@ -11225,7 +11273,7 @@ function bookingTimePreflightRole(booking = {}, explicitRole = '') {
     if (programCode === 'KITCHEN' || scenario === 'kitchen_only' || category === 'kitchen') return 'kitchen';
     if (lineId === ROOM_FIRST_BANQUET_SERVICE_LINE_ID) return 'service';
     if (category === 'banquet' && bookingTimePreflightHasOperationalPackage(extra)) return 'service';
-    if (['animation', 'activity', 'custom', 'quest', 'show', 'masterclass', 'workshop'].includes(category)) return 'activity';
+    if (TimelineInteractionModel.isActivityCategory(category)) return 'activity';
     return 'generic';
 }
 
@@ -12285,25 +12333,35 @@ async function renderProgramIcons() {
     // v7.0: Load products from API (with fallback to PROGRAMS)
     // Don't clear DOM until data is ready — prevents blank flash
     const allProducts = await getProducts();
+    const customCategories = await resolveBookingCustomProgramCategories(allProducts);
 
     // Cache: skip rebuild if products haven't changed
-    const hash = allProducts.length + ':' + allProducts
-        .map(p => [p.id, p.label, p.name, p.duration, p.price, p.nextPrice, p.nextPriceFrom, p.effectivePriceDate, p.hosts, p.isActive, p.description || '', p.shortDescription || '', p.promoDescription || '', p.imageUrl || p.image_url || '', p.iconUrl || p.icon_url || '', p.catalogUrl || '', p.catalogId || '', p.updatedAt || ''].join('|'))
+    const hash = JSON.stringify(customCategories) + ':' + allProducts.length + ':' + allProducts
+        .map(p => [p.id, p.category, p.label, p.name, p.duration, p.price, p.nextPrice, p.nextPriceFrom, p.effectivePriceDate, p.hosts, p.isActive, p.description || '', p.shortDescription || '', p.promoDescription || '', p.imageUrl || p.image_url || '', p.iconUrl || p.icon_url || '', p.catalogUrl || '', p.catalogId || '', p.updatedAt || ''].join('|'))
         .join(',');
     if (hash === _programIconsHash && container.children.length > 0) return;
     _programIconsHash = hash;
+    bookingCustomProgramCategories = customCategories;
 
     container.innerHTML = '';
     renderProgramCategoryChips();
 
-    CATEGORY_ORDER_BOOKING.forEach(cat => {
-        const programs = allProducts.filter(p => p.category === cat);
+    // Added categories go before the catch-all "Інше".
+    const customNames = new Map(customCategories.map(category => [category.key, category.name]));
+    const categoryOrder = CATEGORY_ORDER_BOOKING.filter(cat => cat !== 'custom').concat([...customNames.keys()]);
+    if (CATEGORY_ORDER_BOOKING.includes('custom')) {
+        categoryOrder.splice(customNames.size ? categoryOrder.length : CATEGORY_ORDER_BOOKING.indexOf('custom'), 0, 'custom');
+    }
+
+    categoryOrder.forEach(cat => {
+        const programs = allProducts.filter(p => p.category === cat
+            && (!customNames.has(cat) || ((p.domain || 'program') === 'program' && !p.kitchenType)));
         if (programs.length === 0) return;
 
         const header = document.createElement('div');
         header.className = 'category-header';
         header.dataset.category = cat;
-        header.textContent = CATEGORY_NAMES_BOOKING[cat] || cat;
+        header.textContent = customNames.get(cat) || CATEGORY_NAMES_BOOKING[cat] || cat;
         container.appendChild(header);
 
         const grid = document.createElement('div');
@@ -12316,7 +12374,8 @@ async function renderProgramIcons() {
             shell.dataset.category = p.category || '';
             const icon = document.createElement('button');
             icon.type = 'button';
-            icon.className = `program-icon ${p.category}`;
+            // An added key is arbitrary text and must not become a CSS class.
+            icon.className = `program-icon ${customNames.has(cat) ? 'custom' : p.category}`;
             icon.dataset.programId = String(p.id);
             icon.dataset.category = p.category || '';
             icon.dataset.search = [
@@ -12324,6 +12383,7 @@ async function renderProgramIcons() {
                 p.name,
                 p.label,
                 p.category,
+                customNames.get(cat),
                 p.duration,
                 p.price,
                 p.age,
@@ -12387,7 +12447,7 @@ async function renderProgramIcons() {
 function filterPrograms() {
     const query = (document.getElementById('programSearch')?.value || '').toLowerCase().trim();
     const selectedCategory = BookingDrawerState.selectedProgramCategory || 'all';
-    const categoryFilter = PROGRAM_CATEGORY_FILTERS.find(item => item.id === selectedCategory);
+    const categoryFilter = programCategoryFilters().find(item => item.id === selectedCategory);
     const icons = document.querySelectorAll('#programsIcons .program-icon');
     const headers = document.querySelectorAll('#programsIcons .category-header');
     const grids = document.querySelectorAll('#programsIcons .category-grid');
@@ -12410,7 +12470,7 @@ function filterPrograms() {
             .length;
         const hidden = visibleCount === 0;
         grid.style.display = hidden ? 'none' : '';
-        const header = document.querySelector(`.category-header[data-category="${cat}"]`);
+        const header = Array.from(headers).find(item => item.dataset.category === cat);
         if (header) header.style.display = hidden ? 'none' : '';
     });
 }

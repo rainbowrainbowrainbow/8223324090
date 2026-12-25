@@ -4056,9 +4056,19 @@ function profileCurrentKyivHour() {
     return Number(hour) || 0;
 }
 
+// 18:00 in Kyiv with an explicit offset: without one the server reads the time as UTC.
+function profileKyivEveningDeadline(date) {
+    const noonHour = Number(new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Europe/Kyiv',
+        hour: '2-digit',
+        hourCycle: 'h23'
+    }).format(new Date(`${date}T12:00:00Z`)));
+    return `${date}T18:00:00+0${noonHour - 12}:00`;
+}
+
 function profileBuildQuickSchedulePayload(option) {
     const date = option === 'day_after' ? profileKyivDate(2) : profileKyivDate(1);
-    return { deadline: `${date}T18:00:00` };
+    return { deadline: profileKyivEveningDeadline(date) };
 }
 
 function profileCloseRescheduleMenus() {
@@ -4101,7 +4111,7 @@ async function profileQuickReschedule(taskId, option, event) {
                 ? await promptModal('Нова дата для задачі:', { inputType: 'date', defaultValue: profileKyivDate(1) })
                 : null;
             if (!selectedDate) return;
-            payload = { deadline: `${selectedDate}T18:00:00` };
+            payload = { deadline: profileKyivEveningDeadline(selectedDate) };
         } else {
             payload = profileBuildQuickSchedulePayload(option);
         }

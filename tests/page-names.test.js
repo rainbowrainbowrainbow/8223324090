@@ -119,3 +119,7 @@ test('headings and tab titles repeat the menu label', t => {
         assert.ok(read(file).includes(expected), `${file}: ${expected}`);
     }
 });
+
+test('each Sound tab writes its own heading', () => {
+    assert.match(read('js/sound-page.js'), /getElementById\('soundPageTitle'\)[\s\S]*textContent = titles\[tabName\]/);
+});

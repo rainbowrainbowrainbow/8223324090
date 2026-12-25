@@ -53,6 +53,15 @@
     const scaleKey = () => (typeof timelineStorageKey === 'function' ? timelineStorageKey('board_scale') : 'pzp_board_scale');
     const savedScale = () => (localStorage.getItem(scaleKey()) === 'large' ? 'large' : 'fit');
 
+    // A redraw replaces every card, and a dialog returns the focus to the card that opened it.
+    // The card itself holds the focus while its details are still loading.
+    function cardsHoldFocus() {
+        if (document.querySelector('.modal:not(.hidden)')) return true;
+        const panel = byId('bookingPanel');
+        const panelOpen = Boolean(panel) && !panel.classList.contains('hidden');
+        return !panelOpen && Boolean(document.activeElement?.closest('#timelineLines [role="button"]'));
+    }
+
     // Redraws the day only when the width of an hour really changed.
     function refit() {
         if (!isDay() || typeof applyTimelineResponsiveDensity !== 'function') return;
@@ -343,6 +352,7 @@
                 // A redraw shows and hides the board's own scroll bar. Reacting to that would
                 // redraw again without end, so only the outer width counts.
                 if (scroll.offsetWidth === outerWidth) return;
+                if (cardsHoldFocus()) { checkWidthSoon(); return; }
                 outerWidth = scroll.offsetWidth;
                 refit();
             }, REFIT_DELAY_MS);

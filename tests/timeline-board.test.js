@@ -184,6 +184,72 @@ test('a short event shows its name beside it only when the free space is enough'
     } finally { grid.close(); }
 });
 
+test('the number of a tile keeps clear of its edges and is hidden when it cannot', () => {
+    // Without a canvas a character counts as 0.6 of the font size: three digits need 19.8, 18 and 16.2 px.
+    const grid = dayGrid([
+        { left: 0, width: 23, tile: true, code: ['140'] },
+        { left: 100, width: 21, tile: true, code: ['140'] },
+        { left: 200, width: 17, tile: true, code: ['140'] },
+        { left: 300, width: 16, tile: true, code: ['140'] }
+    ]);
+    try {
+        assert.deepEqual(grid.cards.map(card => card.style.getPropertyValue('--tb-title-size')), ['11px', '10px', '9px', '9px']);
+        assert.deepEqual(grid.cards.map(card => card.classList.contains('booking-block--icon-only')), [false, false, false, true]);
+    } finally { grid.close(); }
+});
+
+test('a changed width redraws the day only after the opened card gets its focus back', async () => {
+    const dom = new JSDOM(`<body class="timeline-dashboard-page timeline-mode-park timeline-view-rooms">
+        <div id="periodSelector"><button class="period-btn active" data-period="1"></button></div>
+        <div class="schedule-command-center"></div>
+        <div id="timelineScroll"><div id="timelineLines"><div class="booking-block" role="button" tabindex="0"></div></div></div>
+        <aside id="bookingPanel" class="hidden"></aside>
+        <div class="modal hidden"><button></button></div></body>`, { url: 'https://timeline.test/', runScripts: 'outside-only' });
+    try {
+        const w = dom.window;
+        const { document } = w;
+        const settle = () => new Promise(resolve => setTimeout(resolve, 400));
+        let width = 1158;
+        let redraws = 0;
+        w.matchMedia = query => ({ matches: query.includes('1025'), addEventListener() {} });
+        w.applyTimelineResponsiveDensity = () => true;
+        w.renderTimeline = () => { redraws += 1; };
+        Object.defineProperty(document.getElementById('timelineScroll'), 'offsetWidth', { get: () => width });
+        w.eval(script);
+        await settle();
+        redraws = 0;
+
+        const card = document.querySelector('.booking-block');
+        const modal = document.querySelector('.modal');
+        card.focus();
+        width = 1000;
+        w.dispatchEvent(new w.Event('resize'));
+        await settle();
+        assert.equal(redraws, 0, 'the details of the pressed card are still loading');
+
+        modal.classList.remove('hidden');
+        document.activeElement.blur();
+        await settle();
+        assert.equal(redraws, 0, 'the dialog is open');
+
+        modal.classList.add('hidden');
+        card.focus();
+        await settle();
+        assert.equal(redraws, 0, 'the card has its focus back');
+
+        card.blur();
+        await settle();
+        assert.equal(redraws, 1, 'the postponed redraw is not lost');
+
+        card.focus();
+        document.getElementById('bookingPanel').classList.remove('hidden');
+        width = 700;
+        w.dispatchEvent(new w.Event('resize'));
+        await settle();
+        assert.equal(redraws, 2, 'the opened booking panel narrows the board at once');
+    } finally { dom.window.close(); }
+});
+
 test('a half-hour card puts its code in two lines only when one line is too narrow', () => {
     const grid = dayGrid([
         { left: 0, width: 38, title: 'Анімація 30', code: ['АН', '30'] },

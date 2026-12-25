@@ -123,7 +123,7 @@ for (const [engine, width] of [[chromium, 1440], [chromium, 390], [webkit, 320]]
             const q = new URL(p.url()).searchParams;
             assert.equal(q.get('sort'), 'created_asc');
             assert.equal(q.get('lead_queue'), 'all');
-            assert.match(await p.locator('#leadsSortSelect option[value="event_asc"]').textContent(), /ранньої/);
+            assert.match(await p.locator('#leadsSortSelect option[value="event_asc"]').textContent(), /найближчі/);
             assert.match(await p.locator('.lead-col-event').first().innerText(), /2026/);
             const name = p.locator('#leadsTableBody .lead-name-btn').first();
             await name.focus();
@@ -198,8 +198,16 @@ for (const [engine, width] of [[chromium, 1440], [chromium, 390], [webkit, 320]]
             };
             await open(901);
             for (const [field, action] of [[note, 'saveLeadQuickNote'], [next, 'saveLeadNextAction']]) {
+                const save = p.locator('[onclick^="' + action + '"]');
                 await field.fill('   ');
-                await activate(p.locator('[onclick^="' + action + '"]'));
+                if (field === note) {
+                    // EG-L59: an empty note cannot be saved at all.
+                    assert.equal(await save.isDisabled(), true);
+                    await field.fill(action);
+                    assert.equal(await save.isDisabled(), false);
+                    continue;
+                }
+                await activate(save);
                 assert.ok(await field.evaluate(el => el.required && el.getAttribute('aria-invalid') === 'true'
                     && document.getElementById(el.getAttribute('aria-describedby'))?.innerText && document.activeElement === el));
                 await field.fill(action);

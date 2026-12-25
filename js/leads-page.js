@@ -684,6 +684,15 @@ function setLeadStageMovePending(leadId, pending) {
     syncLeadStageMovePendingUi(id);
 }
 
+// EG-L59: the note can be saved only when it has text.
+function syncLeadQuickNoteButton() {
+    const field = document.getElementById('leadQuickNoteText');
+    const button = document.querySelector('[onclick^="saveLeadQuickNote"]');
+    if (!field || !button || button.dataset.archiveDisabled === 'true') return;
+    button.disabled = isLeadBusinessReadOnly() || !field.value.trim();
+    button.setAttribute('aria-disabled', String(button.disabled));
+}
+
 function syncLeadReadOnlyUi() {
     const readOnly = isLeadBusinessReadOnly();
     if (document.body) document.body.dataset.crmBusinessReadOnly = readOnly ? 'true' : 'false';
@@ -725,6 +734,7 @@ function syncLeadReadOnlyUi() {
         if (readOnly) el.title = leadReadOnlyMessage('редагувати ліди');
         else el.removeAttribute('title');
     });
+    syncLeadQuickNoteButton();
     document.querySelectorAll('.kanban-card[draggable]').forEach(card => {
         card.draggable = !readOnly;
         card.classList.toggle('crm-business-readonly-control', readOnly);
@@ -903,7 +913,7 @@ const LEAD_RETURN_LATER_QUEUE = 'return_later';
 const LEAD_SORT_LABELS = Object.freeze({
     created_desc: 'Спочатку нові',
     created_asc: 'Спочатку давні',
-    event_asc: 'Свято: від ранньої дати',
+    event_asc: 'Свято: найближчі спочатку',
     event_desc: 'Свято: від пізньої дати'
 });
 const DEFAULT_LEAD_SORT = 'created_desc';
@@ -2705,6 +2715,7 @@ function trackLeadDrafts(leadId) {
                 fields[0].removeAttribute('aria-invalid');
                 document.getElementById(ids[0] + 'Error').hidden = true;
             }
+            syncLeadQuickNoteButton();
         };
         fields.forEach((field, index) => {
             if (draft) field.value = draft[index];
@@ -2712,6 +2723,7 @@ function trackLeadDrafts(leadId) {
             field.addEventListener('change', remember);
         });
     }
+    syncLeadQuickNoteButton();
 }
 
 function leadDraftSaved(leadId, kind) {
@@ -4253,7 +4265,7 @@ function renderWorkspaceQuickNote(lead = {}) {
                 <small id="leadQuickNoteTextError" aria-live="polite" hidden>Напишіть текст нотатки.</small>
             </div>
             <div class="workspace-actions">
-                <button type="button" class="workspace-btn primary" data-lead-write-action="true" onclick="saveLeadQuickNote(${Number(lead.id)})">Додати в історію</button>
+                <button type="button" class="workspace-btn primary" data-lead-write-action="true" disabled aria-disabled="true" onclick="saveLeadQuickNote(${Number(lead.id)})">Додати в історію</button>
             </div>
         </div>
     </section>`;
@@ -7493,6 +7505,7 @@ async function saveLeadQuickNote(leadId) {
         if (!res.ok || data.success === false) throw new Error(data.error || 'Не вдалося зберегти нотатку. Текст залишено в полі.');
         clearNote();
         if (textEl && textEl.value.trim() === text) textEl.value = '';
+        syncLeadQuickNoteButton();
         if (typeof showNotification === 'function') showNotification('Додано в історію ліда', 'success');
         if (workspaceLeadId === Number(leadId)) await openLeadWorkspace(Number(leadId), { pushState: false });
         return true;

@@ -228,6 +228,25 @@ describe('lead keeps its first live booking (X-07)', () => {
         assert.equal(update.params[4], 'BK-NEW');
     });
 
+    it('a stage change writes the history but not the last contact date (EG-L02)', async () => {
+        const queries = [];
+        const client = {
+            async query(sql, params = []) {
+                const text = compact(sql);
+                queries.push(text);
+                if (/^SELECT \* FROM leads WHERE id = \$1/.test(text)) {
+                    return { rows: [{ id: 5, pipeline_stage: 'new', status: 'new', last_contact_at: null }], rowCount: 1 };
+                }
+                if (/^UPDATE leads SET/.test(text)) return { rows: [{ id: 5, pipeline_stage: params[2], status: params[3] }], rowCount: 1 };
+                return { rows: [], rowCount: 1 };
+            }
+        };
+        await transitionLeadStage(client, { leadId: 5, businessContext: 'event_genix', targetStage: 'contacted' });
+        assert.ok(queries.some(text => text.startsWith('UPDATE leads SET')));
+        assert.ok(queries.some(text => text.startsWith('INSERT INTO lead_interactions')));
+        assert.equal(queries.some(text => /last_contact_at/.test(text)), false);
+    });
+
     it('leadBookingLink.attach always asks to preserve the live booking', () => {
         const source = read('services/leadBookingLink.js');
         const attach = sliceSource(source, 'async function attachLeadBookingLink(', 'function cleanText(');

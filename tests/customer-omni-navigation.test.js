@@ -167,6 +167,58 @@ test('WhatsApp survives normalization and an empty Telegram row does not borrow 
     assert.equal(reloaded.filter(row => row.channel === 'instagram').length, 1);
 });
 
+test('changing the contact type starts an empty field and keeps the old contact until it is replaced (EG-C31)', t => {
+    const h = ui(t);
+    const doc = h.dom.window.document;
+    const errors = {};
+    h.context.setCustomerEditFieldError = (id, message) => { errors[id] = message; };
+    vm.runInContext(fs.readFileSync(path.join(root, 'js/customer-channel-validation.js'), 'utf8'), h.context);
+    const select = () => doc.querySelector('#editChannelsList select');
+    const input = () => doc.querySelector('#editChannelsList input');
+    const fire = (element, value) => {
+        element.value = value;
+        for (const type of ['input', 'change']) element.dispatchEvent(new h.dom.window.Event(type, { bubbles: true }));
+    };
+    const plain = value => JSON.parse(JSON.stringify(value));
+    const load = saved => {
+        h.context.setCustomerEditingChannels(h.context.customerChannelsForEdit(saved));
+        h.context.renderCustomerEditChannels();
+    };
+    h.context.bindCustomerChannelTools();
+
+    for (const [saved, from, to, value, next] of [
+        [{ instagram: 'family_instagram', socialIdentities: [] }, 'instagram', 'email', '@family_instagram', 'family@example.test'],
+        [{ socialIdentities: [{ channel: 'email', handle: 'family@example.test' }] }, 'email', 'instagram', 'family@example.test', '@family_instagram']
+    ]) {
+        load(saved);
+        assert.equal(input().value, value);
+        fire(select(), to);
+        assert.equal(input().value, '', from + ' value must not move to ' + to);
+        assert.equal(h.context.validateCustomerContacts(), false, 'an unfinished replacement cannot be saved');
+        assert.match(errors.editChannel0, /попередній контакт збережено/);
+
+        fire(select(), from);
+        assert.equal(input().value, value, 'returning the type returns the contact');
+        assert.equal(h.context.validateCustomerContacts(), true);
+
+        fire(select(), to);
+        fire(input(), next);
+        assert.equal(h.context.validateCustomerContacts(), true);
+        const rows = plain(h.context.serializedCustomerEditingChannels());
+        assert.equal(rows.length, 1);
+        assert.equal(rows[0].channel, to);
+        assert.equal(rows[0].handle, next.replace(/^@/, ''));
+
+        load(saved);
+        assert.equal(input().value, value, 'cancel and reopen shows the stored contact');
+    }
+
+    load({ instagram: 'family_instagram', socialIdentities: [] });
+    fire(select(), 'email');
+    fire(input(), 'not-an-email');
+    assert.equal(h.context.validateCustomerContacts(), false);
+});
+
 test('100 customer summaries use one lightweight read, omit messages, and remain separate per customer', async () => {
     const customers = Array.from({ length: 100 }, (_, index) => ({ ...customer, id: 101 + index }));
     const queries = [];

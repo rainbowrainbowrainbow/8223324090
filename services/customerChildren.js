@@ -5,6 +5,7 @@ const {
     DEFAULT_BUSINESS_CONTEXT,
     normalizeBusinessContext
 } = require('./businessContext');
+const { kyivDate } = require('./birthdayDates');
 
 const MAX_CHILDREN_PER_CUSTOMER = 50;
 const CHILD_SOURCE_KIND_MAX = 64;
@@ -213,6 +214,34 @@ function validateChildBirthday(value, field = 'birthday') {
         });
     }
     return text;
+}
+
+/**
+ * NEW-DOB: a new birthday cannot be later than today in Kyiv. A bad date that is
+ * already stored stays until someone corrects it, so it never blocks other edits.
+ */
+async function assertNoNewFutureBirthday(children, { customerId = null, businessContext = DEFAULT_BUSINESS_CONTEXT, client = null } = {}) {
+    const today = kyivDate();
+    const future = (children || []).map(child => dateOnlyFromRow(child?.birthday)).filter(date => date && date > today);
+    if (!future.length) return;
+    const stored = new Set();
+    if (customerId && client) {
+        const ctx = normalizeBusinessContext(businessContext);
+        for (const child of await listCustomerChildren(customerId, ctx, { client })) stored.add(dateOnlyFromRow(child.birthday));
+        const legacy = await client.query(
+            `SELECT child_birthday
+             FROM customers
+             WHERE id = $1
+               AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
+            [customerId, ctx]
+        );
+        stored.add(dateOnlyFromRow(legacy.rows[0]?.child_birthday));
+    }
+    if (future.every(date => stored.has(date))) return;
+    throw new CustomerChildrenError('Дата народження не може бути в майбутньому', {
+        code: 'VALIDATION_BIRTHDAY_FUTURE',
+        details: { field: 'birthday' }
+    });
 }
 
 function normalizeAgeSnapshot(value, field = 'ageSnapshot') {
@@ -694,6 +723,7 @@ module.exports = {
     LEGACY_CHILD_FIELD_POLICY,
     CUSTOMER_CHILD_DISPLAY_POLICY,
     validateChildBirthday,
+    assertNoNewFutureBirthday,
     normalizeChildInput,
     listCustomerChildren,
     replaceCustomerChildren,

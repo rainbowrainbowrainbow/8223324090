@@ -216,6 +216,23 @@ function dateInputValue(value) {
     return /^\d{4}-\d{2}-\d{2}/.test(text) ? text.slice(0, 10) : '';
 }
 
+function customerKyivToday() {
+    return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date());
+}
+
+/** Focuses the birthday that lies in the future; dates in `known` were saved earlier and stay. */
+function rejectFutureChildBirthday(children, fieldPrefix, known = []) {
+    const today = customerKyivToday();
+    const index = children.findIndex(child => child.birthday > today && !known.includes(child.birthday));
+    children.forEach((_, i) => document.getElementById(fieldPrefix + i)?.toggleAttribute('aria-invalid', false));
+    if (index < 0) return false;
+    const field = document.getElementById(fieldPrefix + index);
+    field?.setAttribute('aria-invalid', 'true');
+    field?.focus();
+    showNotification('Дата народження не може бути в майбутньому', 'error');
+    return true;
+}
+
 function formatDateOnly(value) {
     const dateOnly = dateInputValue(value);
     if (!dateOnly) return '—';
@@ -488,7 +505,7 @@ function renderCustomerEditChildren() {
                 </div>
                 <div class="customer-child-field">
                     <label class="customer-child-label" for="editChildBirthday${index}">ДН</label>
-                    <input type="date" id="editChildBirthday${index}" class="customer-child-input" data-child-field="birthday" value="${escapeHtml(child.birthday)}">
+                    <input type="date" id="editChildBirthday${index}" class="customer-child-input" data-child-field="birthday" value="${escapeHtml(child.birthday)}" max="${customerKyivToday()}">
                 </div>
                 <div class="customer-child-field">
                     <label class="customer-child-label" for="editChildAge${index}">Вік</label>
@@ -600,7 +617,7 @@ function renderChildrenReviewEditorRows() {
             </div>
             <div class="customer-child-field">
                 <label for="${id('birthday')}">Дата народження</label>
-                <input type="date" id="${id('birthday')}" data-review-child-field="birthday" value="${escapeHtml(child.birthday)}">
+                <input type="date" id="${id('birthday')}" data-review-child-field="birthday" value="${escapeHtml(child.birthday)}" max="${customerKyivToday()}">
             </div>
             <div class="customer-child-field customer-child-field--age">
                 <label for="${id('age')}">Вік</label>
@@ -763,6 +780,7 @@ async function saveChildrenReviewEditor() {
         showNotification('Вік дитини має бути числом від 0 до 120', 'error');
         return;
     }
+    if (rejectFutureChildBirthday(editor.children.map(normalizeCustomerChildForEdit), 'childrenReview-birthday-')) return;
     const token = localStorage.getItem('pzp_token');
     const saveButton = document.querySelector('[data-review-action="save-review"]');
     editor.saving = true;
@@ -1467,7 +1485,23 @@ function customerChannelsForEdit(customer = {}) {
 }
 
 function setCustomerEditingChannels(rows = []) {
-    customerEditingChannels = rows.map(row => ({ channel: row.channel || 'other', handle: row.handle || '', original: row.original || null }));
+    customerEditingChannels = rows.map(row => ({ channel: row.channel || 'other', handle: row.handle || '', original: row.original || null, savedChannel: row.handle ? row.channel || 'other' : '', drafts: {} }));
+}
+
+// EG-C31: a new contact type starts empty; the replaced value stays in the form until the new one is saved.
+function switchCustomerChannelType(row, channel) {
+    row.drafts = { ...row.drafts, [row.channel]: row.handle };
+    row.channel = channel;
+    row.handle = row.drafts[channel] || '';
+}
+
+function customerUnfinishedChannelReplacement() {
+    const index = customerEditingChannels.findIndex(row => !String(row.handle || '').trim()
+        && row.channel !== row.savedChannel
+        && String(row.drafts?.[row.savedChannel] || '').trim());
+    if (index < 0) return null;
+    const previous = customerChannelType(customerEditingChannels[index].savedChannel).label;
+    return { index, message: `Введіть новий контакт або поверніть тип «${previous}» — попередній контакт збережено.` };
 }
 
 function customerChannelsStateSignature() {
@@ -1531,7 +1565,7 @@ function validateCustomerContacts({ focus = false, checkPhone = true } = {}) {
     const raw = primary?.value.trim() || '';
     const invalid = raw && raw !== customerInitialPhone && !customerPhoneInfo(raw).valid;
     if (checkPhone) setCustomerEditFieldError('editPhone', invalid ? 'Перевірте номер телефону з кодом оператора.' : '');
-    const issue = window.customerChannelIssue(customerEditingChannels, raw);
+    const issue = customerUnfinishedChannelReplacement() || window.customerChannelIssue(customerEditingChannels, raw);
     document.querySelectorAll('#editChannelsList .customer-channel-value').forEach((input, index) => {
         input.id = 'editChannel' + index;
         setCustomerEditFieldError(input.id, issue?.index === index ? issue.message : '');
@@ -1551,14 +1585,19 @@ function bindCustomerChannelTools() {
             if (!field || !row) return;
             const index = Number(row.dataset.channelIndex);
             if (!customerEditingChannels[index]) return;
-            customerEditingChannels[index][field] = event.target.value;
             if (field === 'channel') {
+                // The select fires both input and change: the second event changes nothing.
+                if (customerEditingChannels[index].channel === event.target.value) return;
+                switchCustomerChannelType(customerEditingChannels[index], event.target.value);
                 const type = customerChannelType(event.target.value);
                 const input = row.querySelector('[data-channel-field="handle"]');
                 if (input) {
+                    input.value = customerEditingChannels[index].handle;
                     input.placeholder = type.placeholder;
                     input.setAttribute('aria-label', `Канал ${index + 1}: ${type.label}`);
                 }
+            } else {
+                customerEditingChannels[index][field] = event.target.value;
             }
             if (event.type === 'change' || field === 'channel' || list.querySelector('[aria-invalid]')) {
                 validateCustomerContacts({ checkPhone: false });
@@ -3501,6 +3540,7 @@ function openEditModal(customer, options = {}) {
     hideCustomerPhoneDuplicateHint();
     ['editName', 'editPhone', 'editSource'].forEach(id => setCustomerEditFieldError(id, ''));
     setCustomerEditingChildren(maysternyaMode ? [] : customerChildrenForEdit(customer || {}));
+    CrmState.savedChildBirthdays = CrmState.editingChildren.map(child => child.birthday).filter(Boolean);
     renderCustomerEditChildren();
     setCustomerEditSource(customer?.source);
     refreshCustomerSourceCatalog();
@@ -3616,6 +3656,9 @@ async function handleSave() {
         showNotification('Вік дитини має бути числом від 0 до 120', 'error');
         return;
     }
+    if (childFieldsShown && rejectFutureChildBirthday(
+        (CrmState.editingChildren || []).map(normalizeCustomerChildForEdit), 'editChildBirthday', CrmState.savedChildBirthdays
+    )) return;
     const firstChild = children[0] || null;
 
     const saveBtn = document.getElementById('saveCustomerBtn');

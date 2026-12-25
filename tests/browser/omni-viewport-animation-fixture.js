@@ -21,14 +21,14 @@ module.exports = async function checkViewportAnimation(page, outputDir) {
         const results = [];
         for (let cycle = 0; cycle < 3; cycle++) {
             // Restart the real shared-shell CSS animation, then let the actual
-            // viewport and ResizeObserver handlers measure its overshoot frame.
+            // viewport and ResizeObserver handlers measure a scaled frame.
             main.style.animationName = 'none';
             void main.offsetHeight;
             main.style.removeProperty('animation-name');
-            const entrance = main.getAnimations({ subtree: false }).find(animation => animation.animationName === 'ptBounceIn');
+            const entrance = main.getAnimations({ subtree: false }).find(animation => animation.animationName === 'ptFadeScale');
             if (!entrance) throw new Error('Expected the real system-shell entrance animation');
             entrance.pause();
-            entrance.currentTime = entrance.effect.getComputedTiming().duration * 0.6;
+            entrance.currentTime = entrance.effect.getComputedTiming().duration * 0.1;
             window.dispatchEvent(new Event('resize'));
             await frame();
             const during = snapshot();

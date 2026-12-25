@@ -11,6 +11,8 @@ const ContentPage = (() => {
     // State
     let currentWeekStart = null; // Monday Date
     let currentView = 'week';    // week | month
+    let currentMonth = null;     // first day of the month shown in the month view
+    let calendarRequest = 0;     // drops answers for a period the user already left
     let activePlatform = 'all';
     let posts = [];
     let accounts = [];
@@ -63,7 +65,26 @@ const ContentPage = (() => {
         return new Date(date.setDate(diff));
     }
     function formatDate(d) {
-        return d.toISOString().split('T')[0];
+        const pad = n => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    }
+
+    // The park plans by Kyiv time, whatever zone the device is set to: the schedule field
+    // holds a Kyiv wall-clock time, the API stores the real instant.
+    function toKyivWallClock(value) {
+        return new Intl.DateTimeFormat('sv-SE', {
+            timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit',
+            hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+        }).format(new Date(value)).replace(' ', 'T');
+    }
+    // The second pass settles the offset around the summer/winter switch.
+    function kyivWallClockToIso(value) {
+        const wallClock = Date.parse(`${value}Z`);
+        let instant = wallClock;
+        for (let pass = 0; pass < 2; pass += 1) {
+            instant = wallClock - (Date.parse(`${toKyivWallClock(instant)}Z`) - Math.floor(instant / 60000) * 60000);
+        }
+        return new Date(instant).toISOString();
     }
     function getWeekNumber(d) {
         const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
@@ -80,6 +101,19 @@ const ContentPage = (() => {
             dates.push(d);
         }
         return dates;
+    }
+    function getMonthStart(d) {
+        return new Date(d.getFullYear(), d.getMonth(), 1);
+    }
+    // Mondays of every week that has at least one day in the month
+    function getMonthWeeks(monthStart) {
+        const weeks = [];
+        const monday = getMonday(monthStart);
+        while (monday < monthStart || monday.getMonth() === monthStart.getMonth()) {
+            weeks.push(new Date(monday));
+            monday.setDate(monday.getDate() + 7);
+        }
+        return weeks;
     }
 
     // ── Init ──
@@ -118,22 +152,36 @@ const ContentPage = (() => {
     }
 
     // ── Calendar ──
-    async function loadCalendar() {
-        const week = getWeekNumber(currentWeekStart);
-        const year = currentWeekStart.getFullYear();
-        updateWeekLabel();
-        loadStats(week, year);
-
+    async function loadWeekPosts(monday) {
         try {
-            const data = await api(`/posts?week=${week}&year=${year}`);
-            posts = data.data || [];
+            const data = await api(`/posts?week=${getWeekNumber(monday)}&year=${monday.getFullYear()}`);
+            return data.data || [];
         } catch {
-            posts = [];
+            return [];
         }
+    }
+
+    async function loadCalendar() {
+        const request = ++calendarRequest;
+        const isMonth = currentView === 'month';
+        updateWeekLabel();
+        if (!isMonth) loadStats(getWeekNumber(currentWeekStart), currentWeekStart.getFullYear(), request);
+
+        const weeks = isMonth ? getMonthWeeks(currentMonth) : [currentWeekStart];
+        const loaded = (await Promise.all(weeks.map(loadWeekPosts))).flat();
+        if (request !== calendarRequest) return;
+        posts = loaded;
+        if (isMonth) renderMonthStats();
         renderCalendar();
     }
 
     function updateWeekLabel() {
+        if (currentView === 'month') {
+            const label = document.getElementById('weekLabel');
+            const month = currentMonth.toLocaleDateString('uk-UA', { month: 'long' });
+            if (label) label.textContent = `${month.charAt(0).toUpperCase()}${month.slice(1)} ${currentMonth.getFullYear()}`;
+            return;
+        }
         const week = getWeekNumber(currentWeekStart);
         const dates = getWeekDates(currentWeekStart);
         const from = dates[0].toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit' });
@@ -142,29 +190,51 @@ const ContentPage = (() => {
         if (el) el.textContent = `Тиждень ${week} (${from} — ${to})`;
     }
 
-    async function loadStats(week, year) {
+    function isPostOnDate(post, d) {
+        return post.week_number === getWeekNumber(d) && post.day_of_week === (d.getDay() || 7);
+    }
+
+    async function loadStats(week, year, request) {
         const el = document.getElementById('weekStats');
         if (!el) return;
         try {
             const data = await api(`/stats?week=${week}&year=${year}`);
-            const s = data.data || {};
-            el.innerHTML = [
-                { label: 'Всього', value: s.total || 0, color: 'var(--gray-600)' },
-                { label: 'Чернетки', value: s.drafts || 0, color: 'var(--gray-500)' },
-                { label: 'На затвердженні', value: s.pending || 0, color: '#f59e0b' },
-                { label: 'Затверджено', value: s.approved || 0, color: '#22c55e' },
-                { label: 'Заплановано', value: s.scheduled || 0, color: '#6366f1' },
-                { label: 'Опубліковано', value: s.published || 0, color: 'var(--primary)' },
-            ].map(i => `<div class="content-stat-card"><div class="content-stat-value" style="color:${i.color}">${i.value}</div><div class="content-stat-label">${i.label}</div></div>`).join('');
+            if (request === calendarRequest) renderStats(data.data || {});
         } catch {
-            el.innerHTML = '';
+            if (request === calendarRequest) el.innerHTML = '';
         }
+    }
+
+    // Counts only the days of the month itself, without the neighbouring days of its edge weeks
+    function renderMonthStats() {
+        const days = getMonthWeeks(currentMonth).flatMap(getWeekDates)
+            .filter(d => d.getMonth() === currentMonth.getMonth());
+        const monthPosts = posts.filter(p => days.some(d => isPostOnDate(p, d)));
+        const count = status => monthPosts.filter(p => p.status === status).length;
+        renderStats({
+            total: monthPosts.length, drafts: count('draft'), pending: count('pending_approval'),
+            approved: count('approved'), scheduled: count('scheduled'), published: count('published')
+        });
+    }
+
+    function renderStats(s) {
+        const el = document.getElementById('weekStats');
+        if (!el) return;
+        el.innerHTML = [
+            { label: 'Всього', value: s.total || 0, color: 'var(--gray-600)' },
+            { label: 'Чернетки', value: s.drafts || 0, color: 'var(--gray-500)' },
+            { label: 'На затвердженні', value: s.pending || 0, color: '#f59e0b' },
+            { label: 'Затверджено', value: s.approved || 0, color: '#22c55e' },
+            { label: 'Заплановано', value: s.scheduled || 0, color: '#6366f1' },
+            { label: 'Опубліковано', value: s.published || 0, color: 'var(--primary)' },
+        ].map(i => `<div class="content-stat-card"><div class="content-stat-value" style="color:${i.color}">${i.value}</div><div class="content-stat-label">${i.label}</div></div>`).join('');
     }
 
     function renderCalendar() {
         const grid = document.getElementById('calendarGrid');
         if (!grid) return;
-        const dates = getWeekDates(currentWeekStart);
+        const isMonth = currentView === 'month';
+        const dates = isMonth ? getMonthWeeks(currentMonth).flatMap(getWeekDates) : getWeekDates(currentWeekStart);
         const todayStr = formatDate(new Date());
 
         let filtered = posts;
@@ -172,10 +242,11 @@ const ContentPage = (() => {
             filtered = posts.filter(p => p.platforms && p.platforms.includes(activePlatform));
         }
 
-        grid.innerHTML = dates.map((d, idx) => {
+        grid.innerHTML = dates.map(d => {
             const ds = formatDate(d);
             const isToday = ds === todayStr;
-            const dayPosts = filtered.filter(p => p.day_of_week === idx + 1);
+            const dayPosts = filtered.filter(p => isPostOnDate(p, d));
+            const isOutside = isMonth && d.getMonth() !== currentMonth.getMonth();
 
             const cards = dayPosts.map(p => {
                 const topicIcon = TOPIC_ICONS[p.topic] || '📱';
@@ -189,9 +260,9 @@ const ContentPage = (() => {
                 </div>`;
             }).join('');
 
-            return `<div class="content-day ${isToday ? 'today' : ''}">
+            return `<div class="content-day ${isToday ? 'today' : ''} ${isOutside ? 'outside' : ''}">
                 <div class="content-day-header">
-                    <span>${DAY_NAMES[idx]}</span>
+                    <span>${DAY_NAMES[(d.getDay() || 7) - 1]}</span>
                     <span class="day-num">${d.getDate()}</span>
                 </div>
                 ${cards || '<div class="content-empty" style="padding:8px;font-size:11px">—</div>'}
@@ -199,17 +270,30 @@ const ContentPage = (() => {
         }).join('');
     }
 
+    // Keeps the selected week inside the shown month: today's week when the month has it
+    function showMonth(monthStart) {
+        const today = new Date();
+        currentMonth = monthStart;
+        currentWeekStart = getMonday(formatDate(getMonthStart(today)) === formatDate(monthStart) ? today : monthStart);
+        loadCalendar();
+    }
+    function shiftMonth(step) {
+        showMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + step, 1));
+    }
     function prevWeek() {
+        if (currentView === 'month') return shiftMonth(-1);
         currentWeekStart.setDate(currentWeekStart.getDate() - 7);
         currentWeekStart = new Date(currentWeekStart);
         loadCalendar();
     }
     function nextWeek() {
+        if (currentView === 'month') return shiftMonth(1);
         currentWeekStart.setDate(currentWeekStart.getDate() + 7);
         currentWeekStart = new Date(currentWeekStart);
         loadCalendar();
     }
     function goToday() {
+        if (currentView === 'month') return showMonth(getMonthStart(new Date()));
         currentWeekStart = getMonday(new Date());
         loadCalendar();
     }
@@ -218,7 +302,14 @@ const ContentPage = (() => {
         document.querySelectorAll('.content-view-btn').forEach(b => {
             b.classList.toggle('active', b.dataset.view === view);
         });
-        renderCalendar();
+        if (view === 'month') {
+            // A week on the edge of two months opens today's month, else the one with most of its days
+            const today = new Date();
+            const week = getWeekDates(currentWeekStart);
+            const hasToday = week.some(d => formatDate(d) === formatDate(today));
+            currentMonth = getMonthStart(hasToday ? today : week[3]);
+        }
+        loadCalendar();
     }
     function filterPlatform(platform) {
         activePlatform = platform;
@@ -372,7 +463,7 @@ const ContentPage = (() => {
             document.getElementById('postBody').value = p.body || '';
             document.getElementById('postTopic').value = p.topic || 'general';
             document.getElementById('postHashtags').value = (p.hashtags || []).join(', ');
-            document.getElementById('postSchedule').value = p.scheduled_at ? new Date(p.scheduled_at).toISOString().slice(0, 16) : '';
+            document.getElementById('postSchedule').value = p.scheduled_at ? toKyivWallClock(p.scheduled_at) : '';
             document.getElementById('postNotes').value = p.notes || '';
             document.querySelectorAll('#modalPlatforms input').forEach(cb => {
                 cb.checked = (p.platforms || []).includes(cb.value);
@@ -429,7 +520,7 @@ const ContentPage = (() => {
             platforms,
             topic: document.getElementById('postTopic')?.value || 'general',
             hashtags,
-            scheduled_at: scheduledAt || null,
+            scheduled_at: scheduledAt ? kyivWallClockToIso(scheduledAt) : null,
             notes: document.getElementById('postNotes')?.value || null,
             week_number: getWeekNumber(weekDate),
             year: weekDate.getFullYear(),
@@ -518,7 +609,7 @@ const ContentPage = (() => {
         const scheduledAt = document.getElementById('postSchedule')?.value;
         if (!scheduledAt) { notify('Вкажіть дату публікації', 'error'); return; }
         try {
-            await api('/posts/' + id + '/schedule', { method: 'PUT', body: JSON.stringify({ scheduled_at: scheduledAt }) });
+            await api('/posts/' + id + '/schedule', { method: 'PUT', body: JSON.stringify({ scheduled_at: kyivWallClockToIso(scheduledAt) }) });
             notify('Пост заплановано');
             await closeModal(true);
             loadCalendar();
@@ -608,6 +699,7 @@ const ContentPage = (() => {
             const days = (week - 1) * 7;
             const weekDate = new Date(jan1.getTime() + days * 86400000);
             currentWeekStart = getMonday(weekDate);
+            currentMonth = getMonthStart(getWeekDates(currentWeekStart)[3]);
             loadCalendar();
         } catch (err) {
             notify('Помилка генерації: ' + err.message, 'error');

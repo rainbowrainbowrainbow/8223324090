@@ -5148,7 +5148,7 @@ async function runSidebarIdentityWrapFlow(browser, base, viewport, label, darkMo
         await captureStableScheduleScreenshot(
             page,
             `${label}-sidebar-identity.png`,
-            '#sidebarCommandDeck',
+            '#sidebarIdentityCard',
             async currentPage => currentPage.evaluate(() => {
                 const name = document.querySelector('#sidebarIdentityName');
                 if (name) name.textContent = 'codex_verifier';

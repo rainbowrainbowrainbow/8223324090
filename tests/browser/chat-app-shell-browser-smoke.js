@@ -68,6 +68,31 @@ function assertNoCrmMenuCalls(calls, label) {
     assert.deepEqual([...new Set(calls.filter((path) => CRM_MENU_API.test(path)))], [], `${label}: the CRM menu loads nothing`);
 }
 
+/** The open list starts at the top of the app, or right under the header of the CRM: no empty strip above it. */
+async function assertListFromTop(page, label) {
+    const measure = () => page.evaluate(() => {
+        const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+        const [list, header, chat] = [box('#chatSidebar'), box('.header'), box('#chatSidebar [data-channel-id="1"]')];
+        const covered = document.elementFromPoint(chat.left + 40, chat.top + 10);
+        return {
+            inApp: document.documentElement.classList.contains('chat-app'),
+            list: [list.top, list.bottom], header: [header.top, header.bottom], height: window.innerHeight,
+            names: [...document.querySelectorAll('.chat-app-profile-name, #mobileBar strong')].filter((el) => el.getClientRects().length).length,
+            chatSeen: Boolean(covered?.closest('#chatSidebar'))
+        };
+    });
+    // The offset follows the header through a ResizeObserver.
+    await page.waitForTimeout(400);
+    const seen = await measure();
+    const note = `${label}: ${JSON.stringify(seen)}`;
+    const near = (a, b) => Math.abs(a - b) <= 1;
+    assert.ok(seen.chatSeen, `${note}: the first chat is in sight`);
+    if (!seen.inApp) return assert.ok(near(seen.list[0], seen.header[1]), `${note}: the list starts right under the header`);
+    assert.ok(near(seen.list[0], 0), `${note}: the list starts at the top`);
+    assert.equal(seen.names, 0, `${note}: no account name above or below the list`);
+    assert.ok(near(seen.list[1], seen.header[0]) && seen.header[1] <= seen.height + 1, `${note}: the app bar is under the list`);
+}
+
 async function checkBackToList(page, label, narrow) {
     const back = page.locator('#chatToggleSidebar');
     assert.equal(await back.isVisible(), narrow, `${label}: the back button is shown only where the list is hidden`);
@@ -79,6 +104,54 @@ async function checkBackToList(page, label, narrow) {
     await page.waitForFunction(() => !document.querySelector('#chatSidebar.open'), null, { polling: 50 });
     await back.click();
     await page.waitForSelector('#chatSidebar.open [data-channel-id="1"]', { state: 'visible' });
+    await assertListFromTop(page, label);
+}
+
+/** Over the open list the bar is at the bottom: everything it holds still opens from there. */
+async function checkBarUnderList(browser, baseUrl, size) {
+    const label = `bar under the list ${size.name}`;
+    // A creator has more tabs than fit, so the row ends with «Ще».
+    const user = { ...USER, role: 'creator', pageAllowlist: [] };
+    const snapshot = buildCapabilitySnapshot(user);
+    const permissions = { role: user.role, roles: [user.role], pageAllowlist: [], actionAllowlist: [], actionDenylist: [], pages: snapshot.pages, actions: snapshot.actions, capabilities: snapshot.decisions, capabilityCatalog: snapshot.catalog };
+    const { context, page, state } = await openContext(browser, baseUrl, { ...phone(size), user, permissions });
+    await context.route('**/api/mobile-navigation', (route) => route.fulfill({ json: { userId: USER.id, enabled: true, manage: false } }));
+    await openChat(page, baseUrl + APP_URL);
+    const crm = page.locator('#chatAppNav .mobile-launch');
+    await crm.waitFor();
+    if (!await page.locator('#chatSidebar.open').count()) await page.click('#chatToggleSidebar');
+    await assertListFromTop(page, label);
+    const more = page.locator('#chatAppTabs button').first();
+    await more.click();
+    const box = await page.locator('.chat-app-more').boundingBox();
+    assert.ok(box.y >= 0 && box.y + box.height <= size.height - 56, `${label}: «Ще» opens upwards ${JSON.stringify(box)}`);
+    await page.locator('.chat-app-more a').first().click({ trial: true });
+    await shot(page, `shell-list-${size.name}-more`);
+    await more.click();
+
+    await crm.click();
+    await page.waitForSelector('#mobileBar');
+    await assertListFromTop(page, `${label}, CRM mode`);
+    await shot(page, `shell-list-${size.name}-crm`);
+    const bar = page.locator('#mobileBar button');
+    for (const button of await bar.all()) {
+        const box = await button.boundingBox();
+        assert.ok(box && box.height >= 44 && box.width >= 44, `${label}: bar button ${JSON.stringify(box)}`);
+        await button.click({ trial: true });
+    }
+    await page.locator('#mobileBar button:has(#alertBadge)').click();
+    await page.waitForTimeout(400);
+    await shot(page, `shell-list-${size.name}-alerts`);
+    const alerts = await page.locator('#alertsPanel').boundingBox();
+    assert.ok(alerts && alerts.y >= 0 && alerts.y + alerts.height <= size.height + 1, `${label}: notifications fit ${JSON.stringify(alerts)}`);
+    await page.keyboard.press('Escape');
+    if (await page.locator('#alertsPanel').isVisible()) await page.locator('#mobileBar button:has(#alertBadge)').click();
+    await page.click('#sidebarToggle');
+    await page.waitForTimeout(500);
+    await shot(page, `shell-list-${size.name}-menu`);
+    await page.locator('#sidebarLinks a[href]').filter({ visible: true }).first().click({ trial: true });
+    assert.deepEqual(state.errors, [], `${label}: no script errors`);
+    await context.close();
 }
 
 async function checkApp(browser, baseUrl, size) {
@@ -434,6 +507,7 @@ async function main() {
         for (const size of SIZES) {
             await checkApp(browser, baseUrl, size);
             await checkCrm(browser, baseUrl, size);
+            if (isPhone(size)) await checkBarUnderList(browser, baseUrl, size);
         }
         await checkOwnProfileOnly(browser, baseUrl);
         for (const size of SIZES) await checkCrmMode(browser, baseUrl, size);

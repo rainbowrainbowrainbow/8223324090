@@ -376,3 +376,43 @@ html.chat-app .header:has(> .chat-app-tabs) { height: auto !important; flex-dire
 
 .chat-app-profile:focus-visible,
 .chat-app-tab:focus-visible { outline: 2px solid #FFC640; outline-offset: -2px; }
+
+/* The open chat list takes the top of the phone: the app bar becomes one row at the bottom,
+   so the tabs, the «CRM» button, ☰, search and notifications stay in reach. */
+@media (max-width:768px), (max-width:1100px) and (max-height:500px) {
+    html.chat-app:has(#chatSidebar.open) body {
+        --chat-app-dock-h: calc(57px + max(0px, env(safe-area-inset-bottom, 0px) - var(--crm-tabbar-h, 0px)));
+    }
+    html.chat-app:has(#chatSidebar.open) body .header {
+        position: fixed;
+        inset: auto 0 var(--crm-tabbar-h, 0px);
+        z-index: calc(var(--z-sidebar) + 1);
+        box-sizing: border-box;
+        display: flex;
+        flex-flow: row-reverse nowrap;
+        align-items: center;
+        height: var(--chat-app-dock-h) !important;
+        min-height: 0;
+        padding: 0 0 max(0px, env(safe-area-inset-bottom, 0px) - var(--crm-tabbar-h, 0px));
+    }
+    html.chat-app:has(#chatSidebar.open) body:not(.dark-mode) .header { background: #fffdf8; }
+    html.chat-app:has(#chatSidebar.open) .header > .header-content { flex: 0 0 auto; width: auto; min-width: 0; min-height: 0; padding-block: 0; }
+    html.chat-app:has(#chatSidebar.open) .header > :is(.chat-app-tabs, .mobile-bar) { flex: 1 1 0; width: auto; min-width: 0; }
+    html.chat-app:has(#chatSidebar.open) .header-content > :not(:has(#chatAppNav), #chatAppNav),
+    html.chat-app:has(#chatSidebar.open) .chat-app-profile,
+    html.chat-app.chat-with-menu:has(#chatSidebar.open) .chat-app-tabs { display: none !important; }
+    html.chat-app:has(#chatSidebar.open) .mobile-bar { justify-content: space-between; border-block-start: 0; }
+    html.chat-app:has(#chatSidebar.open) .mobile-bar strong { display: none; }
+    html.chat-app:has(#chatSidebar.open) .chat-app-more {
+        top: auto;
+        bottom: 100%;
+        box-shadow: 0 -16px 32px rgba(0, 0, 0, 0.4);
+    }
+    html.chat-app #chatSidebar.open {
+        top: 0;
+        padding-top: env(safe-area-inset-top, 0px);
+    }
+    html.chat-app:not(.eg-viewport-inset) body #chatSidebar.open {
+        bottom: calc(var(--chat-app-dock-h) + var(--crm-tabbar-h, 0px));
+    }
+}

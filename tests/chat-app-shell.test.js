@@ -370,3 +370,13 @@ test('coming back to the app looks for a new release, at most once in five minut
     assert.equal(await change('visible', 1), 1, 'not again right away');
     assert.equal(await change('visible', 6), 2);
 });
+
+test('on a phone the open chat list starts at the top, with the app bar under it', () => {
+    const read = (file) => fs.readFileSync(path.join(__dirname, '..', 'css', file), 'utf8').replace(/\r\n/g, '\n');
+    const phoneBlocks = (css) => css.split('@media (max-width:768px), (max-width:1100px) and (max-height:500px) {').slice(1).map((part) => part.split('\n}\n')[0]);
+    // A transform left by the page animation would count the top of the fixed list from .main-content.
+    assert.ok(phoneBlocks(read('chat.css')).some((css) => /\.main-content:has\(\.chat-layout\) \{\s*animation: none;/.test(css)), 'no lasting transform around the list');
+    const [app = ''] = phoneBlocks(read('pwa-hints.css'));
+    assert.match(app, /html\.chat-app #chatSidebar\.open \{\s*top: 0;\s*padding-top: env\(safe-area-inset-top, 0px\);/);
+    assert.match(app, /html\.chat-app:has\(#chatSidebar\.open\) body \.header \{\s*position: fixed;\s*inset: auto 0 /);
+});

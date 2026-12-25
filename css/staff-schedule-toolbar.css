@@ -1188,7 +1188,7 @@ body.staff-schedule-compact[data-page-group="hr"] .staff-schedule-command-bar.st
     position: sticky;
     top: 0;
     z-index: 40;
-    margin: 0 0 6px;
+    margin: 0 0 4px;
     padding: 4px;
 }
 

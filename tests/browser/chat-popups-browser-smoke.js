@@ -296,8 +296,12 @@ async function checkComposer(page, device) {
     await page.waitForTimeout(150); // the outside-click listener is attached a moment after opening
     await page.mouse.click(3, 3);
     await page.waitForSelector('.chat-schedule-popup', { state: 'detached' });
-    await open('#chatEmojiToggle', '#chatEmojiPanel', 'emoji');
-    await page.click('#chatEmojiToggle');
+    // A narrow phone keeps the emoji in the «+» menu.
+    const inRow = await page.isVisible('#chatEmojiToggle');
+    if (!inRow) await page.click('#chatPlusBtn');
+    await open(inRow ? '#chatEmojiToggle' : '#chatEmojiMenuBtn', '#chatEmojiPanel', 'emoji');
+    if (inRow) await page.click('#chatEmojiToggle');
+    else await page.keyboard.press('Escape');
     await page.click('#chatPlusBtn');
     await page.click('#chatPlusMenu #chatStickerBtn');
     await assertVisible(page, '.chat-sticker-panel', `${device.name} stickers`);
@@ -322,7 +326,7 @@ async function checkHeader(page, device) {
     await shot(page, `${device.name}-wallpaper`);
     // Every theme paints the feed, in the light and in the dark appearance.
     const ids = await page.$$eval('.chat-wallpaper-option', options => options.map(option => option.dataset.wp));
-    assert.equal(ids.length, 9);
+    assert.equal(ids.length, 15);
     for (const id of ids) {
         await page.click(`.chat-wallpaper-option[data-wp="${id}"]`);
         for (const dark of [false, true]) {

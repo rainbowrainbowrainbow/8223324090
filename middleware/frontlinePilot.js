@@ -14,7 +14,7 @@ const reads = new Set([
     '/api/auth/verify', '/api/auth/permissions', '/api/auth/contexts', BUSINESS_PROFILE,
     '/api/dashboard/config', '/api/dashboard/widgets/my_schedule', '/api/dashboard/today',
     '/api/staff', '/api/staff/display-groups', '/api/staff/departments', '/api/staff/schedule',
-    '/api/tasks', '/api/tasks/permissions', '/api/tasks/my-cabinet', '/api/tasks/my-cabinet/completions',
+    '/api/tasks', '/api/tasks/permissions', '/api/tasks/my-cabinet', '/api/tasks/my-cabinet/completions', '/api/tasks/my-counters',
     '/api/my-day/impacts', '/api/my-day/taxonomy',
     '/api/kitchen-queue', '/api/timeline/resources', '/api/decisions/pending'
 ]);

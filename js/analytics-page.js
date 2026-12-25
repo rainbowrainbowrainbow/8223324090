@@ -101,7 +101,7 @@ function renderKPIs(data) {
             </div>
         </div>
         <div class="an-kpi-card orange">
-            <div class="an-kpi-label">Фін. дохід / витрати</div>
+            <div class="an-kpi-label">Проведено / витрати</div>
             <div class="an-kpi-value an-kpi-value--split">
                 ${fmtMoney(f.income)}
                 <span class="an-inline-divider">/</span>
@@ -109,7 +109,7 @@ function renderKPIs(data) {
             </div>
             <div class="an-kpi-sub">
                 ${growthBadge(f.profitGrowth)}
-                <span class="an-kpi-prev">Прибуток: ${fmtMoney(f.profit)}</span>
+                <span class="an-kpi-prev">Різниця: ${fmtMoney(f.profit)} · отримано ${fmtMoney(f.received || 0)}</span>
             </div>
         </div>
         <div class="an-kpi-card teal">
@@ -156,7 +156,8 @@ function renderCharts(data) {
                 <div class="an-chart-title">Фінансові потоки по днях</div>
                 <div id="dailyFinanceChart" class="an-bar-chart"></div>
                 <div class="an-legend">
-                    <div class="an-legend-item"><div class="an-legend-dot an-legend-dot--success"></div> Доходи</div>
+                    <div class="an-legend-item"><div class="an-legend-dot an-legend-dot--success"></div> Проведено</div>
+                    <div class="an-legend-item"><div class="an-legend-dot an-legend-dot--info"></div> Отримано</div>
                     <div class="an-legend-item"><div class="an-legend-dot an-legend-dot--danger"></div> Витрати</div>
                 </div>
             </div>
@@ -232,13 +233,15 @@ function renderDailyFinanceChart(daily) {
         renderChartReadout(el, 'dailyFinance', []);
         return;
     }
-    const maxVal = Math.max(...daily.map(d => Math.max(d.income, d.expense)), 1);
+    const maxVal = Math.max(...daily.map(d => Math.max(d.income, d.expense, d.received || 0)), 1);
     el.innerHTML = daily.map(d => {
         const incH = Math.max((d.income / maxVal) * 140, 2);
+        const recH = Math.max(((d.received || 0) / maxVal) * 140, 2);
         const expH = Math.max((d.expense / maxVal) * 140, 2);
         return `<div class="an-bar-group">
             <div class="an-bar-pair">
-                <div class="an-bar green" style="height:${incH}px" title="Дохід: ${fmtMoney(d.income)}"></div>
+                <div class="an-bar green" style="height:${incH}px" title="Проведено: ${fmtMoney(d.income)}"></div>
+                <div class="an-bar blue" style="height:${recH}px" title="Отримано: ${fmtMoney(d.received || 0)}"></div>
                 <div class="an-bar red" style="height:${expH}px" title="Витрати: ${fmtMoney(d.expense)}"></div>
             </div>
             <div class="an-bar-label">${d.date.substring(8)}</div>
@@ -246,8 +249,17 @@ function renderDailyFinanceChart(daily) {
     }).join('');
     renderChartReadout(el, 'dailyFinance', daily.map(d => ({
         label: fmtDayMonth(d.date),
-        value: `+${fmtCompactMoney(d.income)} / -${fmtCompactMoney(d.expense)}`
+        value: fmtDayMoney(d)
     })));
+}
+
+// Only the parts that happened that day: a day with just a payment must not read as zero.
+function fmtDayMoney(day, format = fmtCompactMoney) {
+    const parts = [];
+    if (Number(day.income)) parts.push(`проведено ${format(day.income)}`);
+    if (Number(day.received)) parts.push(`отримано ${format(day.received)}`);
+    if (Number(day.expense)) parts.push(`витрати ${format(day.expense)}`);
+    return parts.join(' · ') || format(0);
 }
 
 function renderTopPrograms(programs) {
@@ -286,7 +298,8 @@ function renderWeekdayChart(weekday) {
         const name = String(row?.name || '').trim().toLocaleLowerCase('uk-UA').replace(/[’']/g, '');
         const hasDow = row?.dow !== undefined && row?.dow !== null && row.dow !== '';
         const day = hasDow
-            ? days.find(item => item.dow === Number(row.dow))
+            // The API counts Sunday as 7 (ISO), older data as 0.
+            ? days.find(item => item.dow === (Number(row.dow) === 7 ? 0 : Number(row.dow)))
             : days.find(item => [item.name, item.fullName].some(label => label.toLocaleLowerCase('uk-UA').replace(/[’']/g, '') === name));
         const rawCount = row?.count;
         const count = typeof rawCount === 'number' || (typeof rawCount === 'string' && rawCount.trim() !== '')
@@ -456,7 +469,7 @@ function renderComparison(data) {
                     </thead>
                     <tbody>
                         ${data.metrics.map(m => {
-                            const isMoney = ['bookingRevenue', 'finIncome', 'finExpense'].includes(m.key);
+                            const isMoney = ['bookingRevenue', 'finIncome', 'finReceived', 'finExpense'].includes(m.key);
                             const fmt = isMoney ? fmtMoney : fmtNum;
                             return `<tr>
                                 <td>${m.label}</td>
@@ -485,6 +498,7 @@ window.CrmAnalyticsWidgets = {
     renderComparison,
     growthBadge,
     fmtMoney,
+    fmtDayMoney,
     fmtDate,
     fmtNum,
     safeCssAccent

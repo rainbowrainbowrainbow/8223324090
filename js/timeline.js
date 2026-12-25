@@ -5169,7 +5169,7 @@ function createBookingBlock(booking, startHour, anchor, line = null) {
     phoneSummary.innerHTML = `${categoryChip}<span class="timeline-phone-booking-code" aria-hidden="true" data-max-token-length="${compactLabelMetrics.maxTokenLength}">${compactLabelMetrics.tokens.map((part, index) => `<span${index === 0 && codePrefixRepeatsIcon ? ' class="timeline-booking-code-prefix"' : ''}>${escapeHtml(part)}</span>`).join('')}</span><span class="timeline-phone-booking-title">${escapeHtml(normalizedBookingTitleText)}</span><span class="timeline-phone-booking-meta"><span class="timeline-booking-time">${escapeHtml(renderBooking.time)}<span class="timeline-booking-end">–${escapeHtml(phoneEndTime)}</span></span>${bookingRoomName ? `<span class="timeline-board-booking-room">${escapeHtml(bookingRoomName)}</span>` : ''}<span class="timeline-phone-booking-status">${escapeHtml(phoneStatus)}</span></span>`;
     block.appendChild(phoneSummary);
     if (isStandardActivityBlock && window.CategoryLook) {
-        block.classList.add(window.CategoryLook.className(renderBooking.category));
+        window.CategoryLook.apply(block, renderBooking.category);
         if (effectiveDuration <= TIMELINE_TILE_MAX_MINUTES) {
             // A tile is too short for the name; the board shows it in the free space beside.
             block.classList.add('booking-block--tile');
@@ -5816,7 +5816,7 @@ function createAfishaBlock(event, startHour, anchor) {
             ? (slot.conflict_kind === 'no_available_slot' ? 'Немає вільного часу' : 'Конфлікт часу')
             : (slot.mode === 'auto' && slot.base_time && slot.base_time !== event.time ? `з ${slot.base_time}` : source);
         const status = slot.conflict ? note : `${event.time} · ${note}`;
-        if (window.CategoryLook) block.classList.add(window.CategoryLook.className('greeting'));
+        window.CategoryLook?.apply(block, 'greeting');
         block.classList.add('afisha-birthday--micro', `afisha-birthday--${slot.mode}`);
         if (slot.conflict) block.classList.add('afisha-birthday--conflict');
         block.dataset.birthdaySlot = slot.key;

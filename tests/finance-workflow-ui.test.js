@@ -47,7 +47,7 @@ function fixture(t) {
     window.getCrmBusinessContext = () => business;
     window.getCrmBusinessScope = () => scope;
     window.canAccessPage = () => true;
-    window.canUseAction = action => action === 'finance.manage' && permission;
+    window.canUseAction = action => ['finance.manage', 'finance.accounts.manage'].includes(action) && permission;
     window.getAuthHeaders = () => ({});
     window.handleAuthError = () => false;
     window.confirmModal = (...args) => confirm(...args);
@@ -712,4 +712,282 @@ test('permission lifecycle invalidates pending account reads even when actor and
     await loading;
     assert.doesNotMatch(f.el('accountsList').textContent, /Stale permission snapshot/);
     assert.equal(f.el('addFinanceAccountBtn').hidden, true);
+});
+
+const DEBT = { bookingId: 'SYNTHETIC-1', date: '2026-10-07', label: 'Synthetic debt', price: 1000, paidAmount: 100, debtAmount: 900 };
+const debtPage = (debts, extra = {}) => response({ count: debts.length, totalDebt: 900, hasMore: false, debts, ...extra });
+// The page binds the form and js/ui.js owns the modal; both are outside this fixture.
+const submitPayment = f => f.window.submitDebtPayment({ preventDefault() {} });
+function withModals(f) {
+    f.window.openModal = modal => modal.classList.remove('hidden');
+    f.window.closeModal = modal => modal.classList.add('hidden');
+}
+const settle = () => new Promise(resolve => setImmediate(() => setImmediate(resolve)));
+const posts = f => f.requests.filter(request => request.method === 'POST');
+
+test('a debt payment asks for amount, method and date before anything is sent', async t => {
+    const f = fixture(t);
+
+    withModals(f);    f.transport(async request => (request.method === 'POST' ? response({ success: true }) : debtPage([DEBT])));
+    await f.window.loadDebts();
+    f.el('debtsContent').querySelector('.fin-debt-paid').click();
+    assert.equal(f.el('debtPaymentAmount').value, '900');
+    assert.equal(f.el('debtPaymentMethod').value, '', 'the method is never guessed');
+
+    for (const [amount, method, date, message] of [
+        ['', 'cash', '2026-10-08', /Вкажіть суму/], ['0', 'cash', '2026-10-08', /Вкажіть суму/],
+        ['901', 'cash', '2026-10-08', /більша за борг/], ['400', '', '2026-10-08', /як отримали/],
+        ['400', 'cash', '', /день/], ['400', 'cash', '2999-01-01', /майбутньому/]
+    ]) {
+        f.el('debtPaymentAmount').value = amount;
+        f.el('debtPaymentMethod').value = method;
+        f.el('debtPaymentDate').value = date;
+        submitPayment(f);
+        await settle();
+        assert.match(f.el('debtPaymentError').textContent, message);
+    }
+    assert.equal(posts(f).length, 0);
+
+    f.el('debtPaymentAmount').value = '400';
+    f.el('debtPaymentMethod').value = 'cash';
+    f.el('debtPaymentDate').value = '2026-10-08';
+    submitPayment(f);
+    submitPayment(f);
+    await settle();
+    assert.equal(posts(f).length, 1, 'a double press sends one payment');
+    assert.equal(posts(f)[0].url, '/api/finance/debts/SYNTHETIC-1/mark-paid');
+    assert.deepEqual(posts(f)[0].body, { amount: 400, paymentMethod: 'cash', date: '2026-10-08', expectedDebt: 900 });
+});
+
+test('a changed debt closes the payment form and reloads the list; another failure keeps the form', async t => {
+    const f = fixture(t);
+
+    withModals(f);    let status = 500;
+    let debt = DEBT;
+    f.transport(async request => (request.method === 'POST' ? response({ error: 'Борг змінився' }, status) : debtPage([debt])));
+    await f.window.loadDebts();
+    const pay = async () => {
+        f.el('debtPaymentMethod').value = 'card';
+        submitPayment(f);
+        await settle();
+    };
+    f.el('debtsContent').querySelector('.fin-debt-paid').click();
+    await pay();
+    assert.equal(f.el('debtPaymentModal').classList.contains('hidden'), false);
+    assert.notEqual(f.el('debtPaymentError').textContent, '');
+    assert.equal(f.el('debtPaymentSubmit').disabled, false);
+    status = 409;
+    debt = { ...DEBT, paidAmount: 600, debtAmount: 400 };
+    await pay();
+    assert.equal(f.el('debtPaymentModal').classList.contains('hidden'), true);
+    assert.match(f.el('debtsContent').querySelector('td[data-label="Борг"]').textContent, /400/);
+});
+
+test('people without the finance right see debts but no payment button', async t => {
+    const f = fixture(t);
+    f.permission(false);
+    f.transport(async () => debtPage([DEBT]));
+    await f.window.loadDebts();
+    assert.equal(f.el('debtsContent').querySelectorAll('tbody tr').length, 1);
+    assert.equal(f.el('debtsContent').querySelector('.fin-debt-paid'), null);
+    f.window.openDebtPayment('SYNTHETIC-1');
+    assert.equal(f.el('debtPaymentModal').classList.contains('hidden'), true);
+});
+
+test('«Показати ще» adds the next debts once and disappears at the end', async t => {
+    const f = fixture(t);
+    const second = { ...DEBT, bookingId: 'SYNTHETIC-2', label: 'Second debt' };
+    f.transport(async request => (/offset=1/.test(request.url)
+        ? debtPage([DEBT, second], { count: 2 }) : debtPage([DEBT], { count: 2, hasMore: true })));
+    await f.window.loadDebts();
+    f.el('debtsMoreBtn').click();
+    await settle();
+    assert.equal(f.el('debtsContent').querySelectorAll('tbody tr').length, 2);
+    assert.equal(f.el('debtsMoreBtn'), null);
+});
+
+test('a shift needs a clear amount and a confirmation', async t => {
+    const f = fixture(t);
+    const questions = [];
+    let answer = false;
+    f.confirm(async question => { questions.push(question); return answer; });
+    f.transport(async request => {
+        if (request.method === 'POST') return response({ success: true, summary: { difference: -50 } });
+        return response(request.url.includes('history') ? { shifts: [] } : { isOpen: false });
+    });
+    await f.window.loadShiftData();
+    assert.equal(f.el('openShiftBtn').style.display, '');
+    assert.equal(f.el('closeShiftBtn').style.display, 'none');
+
+    f.el('openingCashInput').value = '';
+    await f.window.openShift();
+    assert.equal(questions.length, 0, 'an empty field is not zero');
+    f.el('openingCashInput').value = '0';
+    await f.window.openShift();
+    assert.equal(posts(f).length, 0, 'a refused question sends nothing');
+    answer = true;
+    await f.window.openShift();
+    assert.deepEqual(posts(f)[0].body, { openingCash: 0 });
+    f.el('closingCashInput').value = '950';
+    await f.window.closeShift();
+    assert.deepEqual(posts(f)[1].body, { closingCash: 950 });
+    assert.match(questions.at(-1), /не можна відкрити знову/);
+});
+
+test('an unreadable shift offers neither opening nor closing', async t => {
+    const f = fixture(t);
+    f.transport(async () => response({ error: 'outage' }, 503));
+    await f.window.loadShiftData();
+    assert.match(f.el('shiftStatus').textContent, /Не вдалося дізнатись/);
+    assert.equal(f.el('openShiftBtn').style.display, 'none');
+    assert.equal(f.el('closeShiftBtn').style.display, 'none');
+});
+
+test('payments in the list are named as payments and cannot be edited; files use the same filters', async t => {
+    const f = fixture(t);
+    f.state.transactions = [{ id: 5, type: 'payment', amount: 400, date: '2026-10-08', description: 'Synthetic', paymentMethod: 'cash' }];
+    f.window.renderTransactionTable();
+    const row = [...f.document.querySelectorAll('tbody tr')].find(item => /Synthetic/.test(item.textContent));
+    assert.match(row.textContent, /Оплата/);
+    assert.doesNotMatch(row.textContent, /Редагувати/);
+    assert.match(row.textContent, /Видалити/);
+
+    f.el('typeFilter').value = 'payment';
+    f.el('paymentFilter').value = 'cash';
+    f.el('searchInput').value = 'Synthetic';
+    f.transport(async () => response({ transactions: [], totalPages: 1 }));
+    await f.window.fetchTransactions();
+    f.window.canUseAction = () => true;
+    await f.window.exportCSV();
+    for (const { url } of f.requests.slice(-2)) {
+        for (const part of ['type=payment', 'paymentMethod=cash', 'search=Synthetic']) assert.ok(url.includes(part), url);
+    }
+    assert.ok(f.requests.at(-1).url.startsWith('/api/finance/export?'));
+});
+
+test('approving a payroll accrual asks first and then posts once', async t => {
+    const f = fixture(t);
+    f.window.canUseAction = () => true;
+    f.transport(async () => response({ success: true }));
+    const button = f.document.createElement('button');
+    button.dataset.payrollAction = 'approve';
+    button.dataset.installmentId = '12';
+    const asked = [];
+    f.confirm(async message => { asked.push(message); return false; });
+    await f.window.handleFinancePayrollAction(button);
+    assert.match(asked[0], /Погодити це нарахування/);
+    assert.equal(f.requests.filter(item => item.method === 'POST').length, 0, 'a refused confirmation writes nothing');
+    f.confirm(async () => true);
+    await f.window.handleFinancePayrollAction(button);
+    const posts = f.requests.filter(item => item.method === 'POST');
+    assert.equal(posts.length, 1);
+    assert.match(posts[0].url, /^\/api\/payroll\/installments\/12\/approve/);
+    assert.equal(button.disabled, false);
+});
+
+const budgetData = () => ({
+    comparison: [
+        { planId: 5, categoryId: 1, categoryName: 'Rent A', categoryIcon: '🏠', categoryType: 'expense', planned: 4000, actual: 100, difference: -3900, percentUsed: 3 },
+        { categoryId: 2, categoryName: 'Supplies B', categoryIcon: '🛒', categoryType: 'expense', planned: 0, actual: 50, difference: 50, percentUsed: null }
+    ],
+    totals: { plannedIncome: 0, actualIncome: 0, plannedExpense: 4000, actualExpense: 150 }
+});
+
+test('a budget plan can be removed after a confirmation; spending without a plan has nothing to remove', async t => {
+    const f = fixture(t);
+    f.budget(async () => budgetData());
+    f.transport(async () => response({ success: true }));
+    await f.window.loadBudgetComparison();
+    const buttons = () => [...f.document.querySelectorAll('[data-remove-budget-plan]')];
+    assert.equal(buttons().length, 1);
+    const wait = async () => { for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+    f.confirm(async () => false);
+    buttons()[0].click(); await wait();
+    assert.equal(f.requests.filter(item => item.method === 'DELETE').length, 0);
+    let question = '';
+    f.confirm(async message => { question = message; return true; });
+    buttons()[0].click(); await wait();
+    assert.match(question, /Rent A.*Доходи й витрати цієї категорії залишаться/s);
+    assert.deepEqual(f.requests.filter(item => item.method === 'DELETE').map(item => item.url), ['/api/finance/budget/5']);
+    f.permission(false);
+    await f.window.loadBudgetComparison();
+    assert.equal(buttons().length, 0, 'a reader sees no remove button');
+});
+
+test('a budget amount is never cut: zero kopecks pass and real kopecks are refused', async t => {
+    const f = fixture(t);
+    f.budget(async () => budgetData());
+    const saved = [];
+    f.window.apiSaveBudget = async data => { saved.push(data.plannedAmount); return { success: true }; };
+    const notes = [];
+    f.window.showNotification = message => notes.push(message);
+    f.el('budgetCategorySelect').value = '1';
+    for (const [typed, expected] of [['4000', 4000], ['4 000,00', 4000], ['4000.0', 4000], ['0', 0]]) {
+        f.el('budgetAmountInput').value = typed;
+        await f.window.saveBudgetPlan();
+        assert.equal(saved.at(-1), expected, typed);
+    }
+    for (const typed of ['100,50', '1.9', '', 'abc', '-5', '1e3', '9999999999']) {
+        f.el('budgetAmountInput').value = typed;
+        await f.window.saveBudgetPlan();
+        assert.equal(saved.length, 4, typed);
+    }
+    assert.ok(notes.some(message => /без копійок/.test(message)));
+});
+
+test('account buttons need the accounts permission the server also asks for', async t => {
+    const f = fixture(t);
+    f.window.canUseAction = action => action === 'finance.manage';
+    f.transport(async () => response({ accounts: [{ id: 1, name: 'Till', type: 'cash' }] }));
+    await f.window.loadAccounts();
+    assert.match(f.el('accountsList').textContent, /Till/);
+    assert.equal(f.el('accountsList').querySelectorAll('button').length, 0);
+});
+
+test('changing the business clears debts, the advanced panel and costing, and drops their late answers', async t => {
+    const f = fixture(t);
+    let resets = 0;
+    f.window.CostingWorkspace = { load() {}, reset() { resets += 1; } };
+    f.window.loadCostingWorkspace();
+    const pending = [];
+    f.transport(() => { const item = deferred(); pending.push(item); return item.promise; });
+    const loading = [f.window.loadDebts(), f.window.loadAdvancedDashboard()];
+    f.window.dispatchEvent(new f.window.Event('permissions:lifecycle'));
+    assert.equal(resets, 0, 'an unchanged business keeps the costing draft');
+    f.business('synthetic-business-b');
+    f.window.dispatchEvent(new f.window.Event('crmBusinessContextChanged'));
+    assert.equal(resets, 1);
+    pending.slice(0, 2).forEach(item => item.resolve(response({ debts: [{ bookingId: 'OLD', label: 'Old business debt' }], metrics: {} })));
+    await Promise.all(loading);
+    for (const id of ['debtsContent', 'advancedContent']) {
+        assert.match(f.el(id).textContent, /Дані потрібно оновити/);
+        assert.doesNotMatch(f.el(id).textContent, /Old business/);
+    }
+});
+
+test('salary report: what is left to pay is the balance, and totals stand under their own headers', async t => {
+    const f = fixture(t);
+    f.window.canUseAction = () => true;
+    f.state.salaryWorkspace = {
+        month: '2026-12',
+        staff: [{ id: 1, name: 'Synthetic', baseAmount: 1000, netAmount: 1000, paidAmount: 400, balanceAmount: 600 }],
+        totals: { base: 1000, net: 1000, paid: 400, balance: 600 }
+    };
+    const digits = node => node.textContent.replace(/\D/g, '');
+    f.window.renderSalaryOverview(f.el('salaryMainPanel'));
+    const cards = Object.fromEntries([...f.el('salaryMainPanel').querySelectorAll('.salary-summary-card')]
+        .map(card => [card.querySelector('span').textContent, digits(card.querySelector('b'))]));
+    assert.deepEqual([cards['Нараховано'], cards['Виплачено'], cards['До виплати']], ['1000', '400', '600']);
+    f.window.renderSalaryReportTable(f.state.salaryWorkspace);
+    const table = f.el('salaryTableFoot').closest('table');
+    const headers = [...table.querySelectorAll('thead th')].map(cell => cell.textContent.trim());
+    const byHeader = row => {
+        const values = {}; let column = 0;
+        for (const cell of row.cells) { values[headers[column]] = digits(cell); column += cell.colSpan; }
+        assert.equal(column, headers.length, 'every row covers exactly the header columns');
+        return values;
+    };
+    const total = byHeader(table.querySelector('tfoot tr'));
+    byHeader(table.querySelector('tbody tr'));
+    assert.deepEqual([total['База'], total['Нараховано'], total['Виплачено'], total['До виплати']], ['1000', '1000', '400', '600']);
 });

@@ -121,7 +121,7 @@ test('pages read names from the dictionary instead of keeping their own copies',
     }
     // Static form options carry the dictionary names, without emoji.
     assert.deepEqual(selectOptions(html, 'leadPipelineStage'), LeadDictionary.STAGES.map(({ key, label }) => ({ key, label })));
-    assert.deepEqual(selectOptions(html, 'leadLeadType'), LeadDictionary.LEAD_TYPES.map(({ key, label }) => ({ key, label })));
+    assert.deepEqual(selectOptions(html, 'leadLeadType'), [LeadDictionary.LEAD_UNRATED, ...LeadDictionary.LEAD_TYPES].map(({ key, label }) => ({ key, label })));
     for (const option of selectOptions(html, 'leadSource')) {
         assert.equal(option.label, LeadDictionary.sourceLabel(option.key), option.key);
     }

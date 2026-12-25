@@ -216,6 +216,30 @@ function loadCheckboxRuntimeConfig({
     };
 }
 
+const RUNTIME_ENV_GAP_CODES = new Map([
+    ['BASE_URL', 'env_base_url_missing'],
+    ['LICENSE_KEY', 'env_license_missing']
+]);
+
+// Tells what is absent or wrong in the variables of one register. Ordinary payment routes
+// must stay free of configuration details, so this returns codes only: no names, no values.
+function describeCheckboxRuntimeEnvGaps({ env = process.env, credentialRef, licenseRef = credentialRef, expectedIsTest = null } = {}) {
+    try {
+        loadCheckboxRuntimeConfig({ env, credentialRef, licenseRef, expectedIsTest });
+        return [];
+    } catch (error) {
+        const code = String(error?.code || '');
+        if (code === 'checkbox_runtime_env_missing') {
+            return [...new Set((error.details?.missing || [])
+                .map(suffix => RUNTIME_ENV_GAP_CODES.get(suffix) || 'env_cashier_sign_in_missing'))];
+        }
+        if (code.startsWith('checkbox_runtime_base_url')) return ['env_base_url_wrong'];
+        if (code.startsWith('checkbox_runtime_auth_mode')) return ['env_auth_mode_wrong'];
+        if (code.startsWith('checkbox_expected_is_test')) return ['env_test_mode_wrong'];
+        return ['env_invalid'];
+    }
+}
+
 function requireEnv(env, name) {
     const value = String(env[name] || '').trim();
     if (!value) {
@@ -368,6 +392,7 @@ module.exports = {
     isCheckboxPaymentAcceptanceEnabled,
     isCheckboxWebhookEnabled,
     loadCheckboxSandboxConfig,
+    describeCheckboxRuntimeEnvGaps,
     loadCheckboxRuntimeConfig,
     normalizeCredentialRef,
     resolveExpectedIsTest,

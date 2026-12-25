@@ -264,13 +264,13 @@ async function run() {
                 clip: { x: 0, y: 0, width, height }
             });
         };
-        const salesMenu = '#sidebarLinks [data-group-key="sales"]';
-        const menuFinanceSelector = `${salesMenu} a[href="/finance"]`;
+        const moneyMenu = '#sidebarLinks [data-group-key="money"]';
+        const menuFinanceSelector = `${moneyMenu} a[href="/finance"]`;
         const menuFinance = page.locator(menuFinanceSelector);
         const revealFinanceMenu = async () => {
-            const salesToggle = page.locator(`${salesMenu} .sbn-group-head`);
-            await salesToggle.waitFor();
-            if (await salesToggle.getAttribute('aria-expanded') !== 'true') await salesToggle.click();
+            const moneyToggle = page.locator(`${moneyMenu} .sbn-group-head`);
+            await moneyToggle.waitFor();
+            if (await moneyToggle.getAttribute('aria-expanded') !== 'true') await moneyToggle.click();
             await page.locator(`${menuFinanceSelector}[aria-current="page"]`).waitFor({ state: 'visible' });
             await page.waitForFunction(selector => {
                 const link = document.querySelector(selector);

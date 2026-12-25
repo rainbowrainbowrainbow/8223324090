@@ -717,7 +717,7 @@ const CRM_BUSINESS_SWITCH_ROLES = Object.freeze([
 const CRM_BUSINESS_SCOPED_PAGES = Object.freeze({
     dashboard: { id: 'dashboard', label: 'Dashboard', paths: ['/dashboard'] },
     timeline: { id: 'timeline', label: 'Timeline', paths: ['/', '/maysternya-doli'] },
-    products: { id: 'products', label: 'Products', paths: ['/programs'] },
+    products: { id: 'products', label: 'Продукти', paths: ['/programs'] },
     leads: { id: 'leads', label: 'Leads', paths: ['/sales-funnel', '/leads'] },
     customers: { id: 'customers', label: 'Customers', paths: ['/customers'] },
     warehouse: { id: 'warehouse', label: 'Warehouse', paths: ['/warehouse'] },
@@ -2792,11 +2792,14 @@ async function apiGetBanquetDepositByGroup(groupId) {
     }
 }
 
+const BANQUET_DEPOSIT_API_ERROR = 'Не вдалося виконати дію із завдатком. Спробуйте ще раз.';
+
 async function apiListBanquetDepositsForAccounting(filters = {}) {
     try {
         const params = new URLSearchParams();
         const status = filters.accountingStatus || filters.accounting_status || filters.status || '';
         if (status) params.set('accountingStatus', status);
+        if (filters.offset) params.set('offset', filters.offset);
         const query = params.toString();
         const response = await apiNetworkFetch(`${API_BASE}${timelineApiUrl(`/banquet-deposits${query ? `?${query}` : ''}`)}`, {
             headers: getTimelineAuthHeaders(false)
@@ -2804,12 +2807,27 @@ async function apiListBanquetDepositsForAccounting(filters = {}) {
         if (handleAuthError(response)) return { success: false };
         if (!response.ok) {
             const body = await response.json().catch(() => ({}));
-            return { success: false, error: body.error || 'API error', status: response.status };
+            return { success: false, error: body.error || BANQUET_DEPOSIT_API_ERROR, status: response.status };
         }
         return await response.json();
     } catch (err) {
         console.error('API listBanquetDepositsForAccounting error:', err);
-        return { success: false, error: err.message, offline: true };
+        return { success: false, error: 'Немає зв’язку з сервером. Перевірте інтернет і спробуйте ще раз.', offline: true };
+    }
+}
+
+async function apiGetBanquetDeposit(depositId) {
+    try {
+        const response = await apiNetworkFetch(`${API_BASE}${timelineApiUrl(`/banquet-deposits/${encodeURIComponent(depositId)}`)}`, {
+            headers: getTimelineAuthHeaders(false)
+        });
+        if (handleAuthError(response)) return { success: false };
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) return { success: false, error: body.error || BANQUET_DEPOSIT_API_ERROR, status: response.status };
+        return body;
+    } catch (err) {
+        console.error('API getBanquetDeposit error:', err);
+        return { success: false, error: 'Немає зв’язку з сервером. Перевірте інтернет і спробуйте ще раз.', offline: true };
     }
 }
 
@@ -2822,11 +2840,11 @@ async function apiStartBanquetDepositReview(depositId) {
         });
         if (handleAuthError(response)) return { success: false };
         const body = await response.json().catch(() => ({}));
-        if (!response.ok) return { success: false, error: body.error || 'API error', status: response.status };
+        if (!response.ok) return { success: false, error: body.error || BANQUET_DEPOSIT_API_ERROR, status: response.status };
         return body;
     } catch (err) {
         console.error('API startBanquetDepositReview error:', err);
-        return { success: false, error: err.message, offline: true };
+        return { success: false, error: 'Немає зв’язку з сервером. Перевірте інтернет і спробуйте ще раз.', offline: true };
     }
 }
 
@@ -2839,11 +2857,11 @@ async function apiUpdateBanquetDepositAccounting(depositId, payload = {}) {
         });
         if (handleAuthError(response)) return { success: false };
         const body = await response.json().catch(() => ({}));
-        if (!response.ok) return { success: false, error: body.error || 'API error', status: response.status };
+        if (!response.ok) return { success: false, error: body.error || BANQUET_DEPOSIT_API_ERROR, status: response.status };
         return body;
     } catch (err) {
         console.error('API updateBanquetDepositAccounting error:', err);
-        return { success: false, error: err.message, offline: true };
+        return { success: false, error: 'Немає зв’язку з сервером. Перевірте інтернет і спробуйте ще раз.', offline: true };
     }
 }
 
@@ -3670,6 +3688,23 @@ async function apiGetProducts(activeOnly = true, filters = {}) {
     } catch (err) {
         console.error('API getProducts error:', err);
         return null; // caller should fallback to PROGRAMS
+    }
+}
+
+// Returns null when the list cannot be loaded, so callers can keep their built-in one.
+async function apiGetProductCategories(options = {}) {
+    try {
+        const params = new URLSearchParams();
+        addProductBusinessContextParam(params, getProductBusinessContextValue(options));
+        const qs = params.toString() ? `?${params.toString()}` : '';
+        const response = await apiNetworkFetch(`${API_BASE}/products/categories${qs}`, { headers: getAuthHeaders(false) });
+        if (handleAuthError(response)) return null;
+        if (!response.ok) throw new Error('API error');
+        const payload = await response.json();
+        return Array.isArray(payload?.categories) ? payload.categories : null;
+    } catch (err) {
+        console.error('API getProductCategories error:', err);
+        return null;
     }
 }
 

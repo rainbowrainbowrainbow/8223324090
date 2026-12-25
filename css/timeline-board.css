@@ -38,8 +38,6 @@ body.timeline-board {
     --tb-card: #ffffff;
     --tb-mix: 20%;
     --tb-edge: 62%;
-    --tb-show-fill: #ffdcc3;
-    --tb-masterclass-fill: #d9efc5;
     --tb-past: rgba(113, 89, 50, 0.055);
     --tb-card-hover: #ffffff;
     --tb-card-border: #bccadb;
@@ -72,8 +70,6 @@ html[data-theme="dark"] body.timeline-board {
     --tb-card: #17233b;
     --tb-mix: 36%;
     --tb-edge: 72%;
-    --tb-show-fill: #8a4820;
-    --tb-masterclass-fill: #2f6b3b;
     --tb-past: rgba(0, 0, 0, 0.2);
     --tb-card-hover: #1d2c4a;
     --tb-card-border: #33435f;
@@ -516,10 +512,12 @@ body.timeline-board-day #mainApp .tboard-now {
 
 /* ---------- Booking cards ---------- */
 
+/* A card without a category look is gray; ":where" lets the look classes win. */
+:where(body.timeline-board-day .booking-block) { --category-color: var(--category-gray); }
+
 /* The whole card takes the colour of its category (css/category-look.css); js/timeline-cards.js
    measures the text and sets the narrow, code, start-only and captioned states. */
-body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .photo, .masterclass, .pinata, .custom, .category-look--custom, .is-room-timeline-activity-card):not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) {
-    --category-color: var(--category-custom);
+body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .photo, .masterclass, .pinata, .custom, [class*="category-look--"], .is-room-timeline-activity-card):not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) {
     --tb-fill: color-mix(in srgb, var(--category-color) var(--tb-mix), var(--tb-card));
     top: 4px !important;
     bottom: 4px !important;
@@ -532,13 +530,10 @@ body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .p
     color: var(--tb-text) !important;
     text-shadow: none !important;
 }
-body.timeline-board-day #mainApp .booking-block.quest:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) { --category-color: var(--category-quest); }
-body.timeline-board-day #mainApp .booking-block.animation:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) { --category-color: var(--category-animation); }
-body.timeline-board-day #mainApp .booking-block.show:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) { --category-color: var(--category-show); --tb-fill: var(--tb-show-fill); }
-body.timeline-board-day #mainApp .booking-block.photo:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) { --category-color: var(--category-photo); }
-body.timeline-board-day #mainApp .booking-block.masterclass:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) { --category-color: var(--category-masterclass); --tb-fill: var(--tb-masterclass-fill); }
-body.timeline-board-day #mainApp .booking-block.pinata:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) { --category-color: var(--category-pinata); }
-body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .photo, .masterclass, .pinata, .custom, .category-look--custom, .is-room-timeline-activity-card):not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block):hover {
+/* Two colours read better on a fill of their own than on the plain tint. */
+body.timeline-board-day #mainApp .booking-block.category-look--orange:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) { --tb-fill: var(--category-orange-fill); }
+body.timeline-board-day #mainApp .booking-block.category-look--green:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) { --tb-fill: var(--category-green-fill); }
+body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .photo, .masterclass, .pinata, .custom, [class*="category-look--"], .is-room-timeline-activity-card):not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block):hover {
     border-color: var(--category-color) !important;
     box-shadow: 0 0 0 1px var(--category-color) !important;
 }
@@ -549,11 +544,11 @@ body.timeline-board-day #mainApp .booking-block.preliminary:not(.slot-closed, .g
 }
 body.timeline-board-day #mainApp .booking-block.booking-block--time-overrun:not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) { border-color: var(--tb-now) !important; }
 body.timeline-board-day #mainApp .booking-block.booking-block--time-overrun .timeline-booking-time { color: var(--tb-now); }
-body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .photo, .masterclass, .pinata, .custom, .category-look--custom, .is-room-timeline-activity-card):not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) > :not(.timeline-phone-booking-summary, .timeline-booking-caption, .resize-handle, .booking-banquet-link-handle) {
+body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .photo, .masterclass, .pinata, .custom, [class*="category-look--"], .is-room-timeline-activity-card):not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) > :not(.timeline-phone-booking-summary, .timeline-booking-caption, .resize-handle, .booking-banquet-link-handle) {
     display: none !important;
 }
 /* First row: icon and time; then the name; then the room. */
-body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .photo, .masterclass, .pinata, .custom, .category-look--custom, .is-room-timeline-activity-card):not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) > .timeline-phone-booking-summary {
+body.timeline-board-day #mainApp .booking-block:is(.quest, .animation, .show, .photo, .masterclass, .pinata, .custom, [class*="category-look--"], .is-room-timeline-activity-card):not(.slot-closed, .graduation-parent, .banquet-block, .education-lesson, .afisha-block) > .timeline-phone-booking-summary {
     display: grid !important;
     grid-template-columns: 20px minmax(0, 1fr);
     align-content: start;
@@ -830,17 +825,17 @@ body.timeline-board-day #mainApp .afisha-timeline-line .line-grid { --afisha-fla
 body.timeline-board-day #mainApp .timeline-line:not(.afisha-timeline-line) .line-grid { --afisha-flag-step: 55px; }
 body.timeline-board-day #mainApp .afisha-timeline-line .booking-block.afisha-type-birthday { height: 50px; }
 body.timeline-board-day #mainApp .afisha-flag {
-    border: 1px solid color-mix(in srgb, var(--category-event) var(--tb-edge), var(--tb-card));
+    border: 1px solid color-mix(in srgb, var(--category-yellow) var(--tb-edge), var(--tb-card));
     border-radius: 10px;
-    background: color-mix(in srgb, var(--category-event) var(--tb-mix), var(--tb-card));
+    background: color-mix(in srgb, var(--category-yellow) var(--tb-mix), var(--tb-card));
     color: var(--tb-text);
 }
 /* A dashed edge means a preliminary booking here, so an event on an animator's row has a plain one. */
 body.timeline-board-day #mainApp .afisha-flag.afisha-on-line {
-    border: 1px solid color-mix(in srgb, var(--category-event) var(--tb-edge), var(--tb-card)) !important;
+    border: 1px solid color-mix(in srgb, var(--category-yellow) var(--tb-edge), var(--tb-card)) !important;
     opacity: 1;
 }
-body.timeline-board-day #mainApp .afisha-flag:hover { border-color: var(--category-event); box-shadow: 0 0 0 1px var(--category-event); }
+body.timeline-board-day #mainApp .afisha-flag:hover { border-color: var(--category-yellow); box-shadow: 0 0 0 1px var(--category-yellow); }
 body.timeline-board-day #mainApp .line-grid .afisha-flag {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

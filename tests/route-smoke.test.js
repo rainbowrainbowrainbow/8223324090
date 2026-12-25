@@ -4057,6 +4057,12 @@ function createFakePool() {
                     }]
                 };
             }
+            // Held bookings, received money and other income of a period (readMoneySummary).
+            if (/^SELECT b\.date::date::text AS date, b\.date::date > .+ AS planned/i.test(text)
+                || /\) received WHERE day >= \$1::date AND day <= \$2::date/i.test(text)
+                || /FROM finance_transactions ft WHERE ft\.type = 'income' AND ft\.booking_id IS NULL AND ft\.certificate_id IS NULL/i.test(text)) {
+                return { rows: [] };
+            }
             if (/FROM finance_transactions WHERE date::date >= \$1::date AND date::date <= \$2::date/i.test(text)) {
                 return {
                     rows: [{
@@ -6323,6 +6329,18 @@ describe('route-level API safety smoke', () => {
         assert.match(listQuery.text, /COALESCE\(NULLIF\(l\.lead_type, ''\), 'quality'\) = \$\d+/i);
     });
 
+    it('filters unrated leads by the marker and keeps them inside quality (EG-L10)', async () => {
+        queries.length = 0;
+        const res = await request('GET', '/api/leads?lead_type=unrated&limit=500&offset=0', undefined, withAuth({}, 'manager'));
+
+        assert.equal(res.status, 200, JSON.stringify(res.data));
+        const listQuery = queries.find(q => /FROM leads l/i.test(q.text) && /ORDER BY l\.created_at DESC/i.test(q.text));
+        assert.ok(listQuery);
+        assert.match(listQuery.text, /COALESCE\(NULLIF\(l\.lead_type, ''\), 'quality'\) = \$\d+ AND l\.lead_type_unrated/i);
+        assert.ok(listQuery.params.includes('quality'));
+        assert.ok(!listQuery.params.includes('unrated'));
+    });
+
     it('searches lead rows through linked customers without duplicating pagination', async () => {
         queries.length = 0;
         const res = await request('GET', '/api/leads?search=LinkedCustomerNeedle&limit=10&offset=0', undefined, withAuth({}, 'manager'));
@@ -6699,6 +6717,26 @@ describe('route-level API safety smoke', () => {
     it('rejects unknown lead_type values instead of storing arbitrary classifications', async () => {
         const res = await request('PATCH', '/api/leads/501', { lead_type: 'maybe_spam' }, withAuth({}, 'manager'));
         assert.equal(res.status, 400, JSON.stringify(res.data));
+    });
+
+    it('rating a lead clears the unrated marker, other edits keep it, and nobody can set it back (EG-L10)', async () => {
+        const patch = async body => {
+            queries.length = 0;
+            const res = await request('PATCH', '/api/leads/501', body, withAuth({}, 'manager'));
+            return { res, update: queries.find(q => /UPDATE leads SET/i.test(q.text)) };
+        };
+        const rated = await patch({ lead_type: 'quality' });
+        assert.equal(rated.res.status, 200, JSON.stringify(rated.res.data));
+        assert.match(rated.update.text, /lead_type_unrated = false/i);
+        const renamed = await patch({ notes: 'Synthetic note' });
+        assert.equal(renamed.res.status, 200, JSON.stringify(renamed.res.data));
+        assert.doesNotMatch(renamed.update.text, /lead_type_unrated/i);
+        const unrated = await patch({ lead_type: 'unrated' });
+        assert.equal(unrated.res.status, 400);
+        assert.equal(unrated.update, undefined);
+
+        const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '../routes/leads.js'), 'utf8');
+        assert.match(source, /SET lead_type = \$1,\s+pipeline_stage = \$2,\s+status = \$3,\s+lead_type_unrated = false/, 'a collaboration handoff rates the lead too');
     });
 
     it('routes spam leads out of the active pipeline without adding them to mailing', async () => {

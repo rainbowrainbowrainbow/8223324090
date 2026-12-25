@@ -28,7 +28,22 @@
 .fm-history time { color:var(--text-secondary, #536176); font-size:13px; }
 .fm-legacy { margin-top:24px; padding:16px; border:1px solid var(--border-color, #dfe5ed); border-radius:12px; }
 .fm-legacy > summary { cursor:pointer; min-height:44px; font-weight:800; }
+.fin-type-badge.payment { background: #EFF6FF; color: #1D4ED8; }
+.fin-amount-payment { color: #1D4ED8; font-weight: 700; }
+.fm-legacy--main > summary, .fm-legacy--main > .fm-legacy-note { display: none; }
+.fin-more { display: block; min-height: 44px; margin: 16px auto 0; }
+.fin-bar.received { background: #3B82F6; }
+body.dark-mode .fin-type-badge.payment { background: #1E3A8A; color: #BFDBFE; }
+body.dark-mode .fin-table td.fin-amount-payment { color: #93C5FD; }
+/* A finance day can name three amounts, more than the default chip width fits. */
+[data-chart="dailyFinance"] .an-chart-readout-item, [data-chart="dailyFinanceLegacy"] .fin-chart-readout-item { max-width: none; }
+.an-money-positive, .an-comp-table td:not(:first-child) { white-space: nowrap; }
+.an-comp-table td:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+#debtPaymentBooking { margin: 0 0 16px; }
+#tabDashboard .fa-scope-note { margin-bottom: 12px; }
 @media(max-width:600px) {
+    .an-comp-table th, .an-comp-table td { padding-inline: 5px; }
+    .an-comp-table th { font-size: 10px; }
     .fm-grid { grid-template-columns:minmax(0,1fr); }
     .fm-card { padding:16px; }
     .fm-category-control { flex-wrap:wrap; }

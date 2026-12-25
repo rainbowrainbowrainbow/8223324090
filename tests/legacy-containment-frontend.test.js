@@ -128,7 +128,7 @@ async function chatActionsSetup() {
     w._headers = () => ({});
     w._esc = value => String(value ?? '');
     for (const name of ['_closeChatTransientPanels', '_renderChannels', '_rememberPendingDialogOpen', '_showDialogLoadingState', '_renderDialogEmptyState', '_chatBootStep',
-        '_syncChannelSubscriptions', '_scheduleHistorySave']) w[name] = () => {};
+        '_syncChannelSubscriptions', '_scheduleHistorySave', '_startShiftRefresh']) w[name] = () => {};
     w._openCachedChat = async () => false;
     w._selectChannel = async () => {};
     w._ensureAssistantDialogChannelFromBridge = async () => null;

@@ -85,6 +85,13 @@ const PAYMENT_LABELS = {
     mixed: 'Змішаний'
 };
 
+// «Проведено» is the value of bookings that already took place; «Отримано» is money that really came in.
+function plannedMoneyNote(money) {
+    return Number(money?.planned) > 0
+        ? `Ще заплановано ${formatMoney(money.planned)} (${Number(money.plannedCount) || 0})`
+        : 'Ціна бронювань, що вже відбулися';
+}
+
 const DEPT_LABELS = {
     animators: 'Аніматори',
     admin: 'Адміністрація',
@@ -281,6 +288,7 @@ async function fetchDashboard() {
         renderStats(res);
         renderDailyChart(res.daily || []);
         renderCategoryBreakdown(res.incomeByCategory || [], res.expenseByCategory || []);
+        renderIncomeCategoryNote(res.totals);
     } catch (err) {
         console.error('Failed to fetch dashboard', err);
     }
@@ -348,23 +356,25 @@ function retryUnifiedSources() {
     return loadUnifiedSources();
 }
 
+// The list and both exports send the same filters.
+function transactionFilterParams() {
+    const params = new URLSearchParams(getFilterDates());
+    const filters = { type: 'typeFilter', categoryId: 'categoryFilter', paymentMethod: 'paymentFilter', search: 'searchInput' };
+    for (const [name, id] of Object.entries(filters)) {
+        const value = document.getElementById(id)?.value;
+        if (value) params.set(name, value);
+    }
+    return params;
+}
+
 let transactionsRequestGeneration = 0;
 async function fetchTransactions() {
     const generation = ++transactionsRequestGeneration;
     const business = financeBusinessKey();
     try {
-        const { from, to } = getFilterDates();
-        const type = document.getElementById('typeFilter')?.value || '';
-        const categoryId = document.getElementById('categoryFilter')?.value || '';
-        const paymentMethod = document.getElementById('paymentFilter')?.value || '';
-        const search = document.getElementById('searchInput')?.value || '';
-
-        const params = new URLSearchParams({ page: FinState.page, limit: 50, from, to });
-        if (type) params.append('type', type);
-        if (categoryId) params.append('categoryId', categoryId);
-        if (paymentMethod) params.append('paymentMethod', paymentMethod);
-        if (search) params.append('search', search);
-
+        const params = transactionFilterParams();
+        params.set('page', FinState.page);
+        params.set('limit', 50);
         const res = await apiRequest('GET', `/api/finance/transactions?${params}`);
         if (generation !== transactionsRequestGeneration || business !== financeBusinessKey()) return;
         FinState.transactions = res.transactions || [];
@@ -512,6 +522,11 @@ async function saveTransaction() {
     }
 }
 
+// The park's calendar day. toISOString() still shows yesterday until 2-3 am in Kyiv.
+function financeToday() {
+    return freelancePayrollDate.format(new Date());
+}
+
 const FINANCE_ERROR_TEXT = {
     finance_amount_invalid: 'Вкажіть додатну цілу суму гривень (до 2 147 483 647)',
     finance_transaction_changed: 'Поки форма була відкрита, цю транзакцію змінили. Оновіть сторінку й перевірте дані.',
@@ -538,7 +553,9 @@ async function deleteTransaction(id) {
         showNotification('Недостатньо прав для керування фінансовими транзакціями', 'error');
         return;
     }
-    if (!await confirmModal('Видалити транзакцію?', { type: 'danger', okText: 'Видалити' })) return;
+    const isPayment = FinState.transactions.find(t => t.id === id)?.type === 'payment';
+    const question = isPayment ? 'Видалити оплату? Борг бронювання знову зросте на цю суму.' : 'Видалити транзакцію?';
+    if (!await confirmModal(question, { type: 'danger', okText: 'Видалити' })) return;
     try {
         await apiRequest('DELETE', `/api/finance/transactions/${id}`);
         showNotification('Транзакцію видалено');
@@ -561,8 +578,12 @@ function renderStats(data) {
     const t = data.totals;
     el.innerHTML = `
         <div class="fin-stat-card fin-stat-income">
-            <div class="fin-stat-value">${formatMoney(t.income)}</div>
-            <div class="fin-stat-label">Доходи (${t.incomeCount})</div>
+            <div class="fin-stat-value">${formatMoney(t.held ?? t.income)}</div>
+            <div class="fin-stat-label">Проведено (${t.incomeCount})</div>
+        </div>
+        <div class="fin-stat-card fin-stat-bookings">
+            <div class="fin-stat-value">${formatMoney(t.received || 0)}</div>
+            <div class="fin-stat-label">Отримано (${t.receivedCount || 0})</div>
         </div>
         <div class="fin-stat-card fin-stat-expense">
             <div class="fin-stat-value">${formatMoney(t.expense)}</div>
@@ -570,11 +591,7 @@ function renderStats(data) {
         </div>
         <div class="fin-stat-card fin-stat-profit">
             <div class="fin-stat-value">${formatMoney(t.profit)}</div>
-            <div class="fin-stat-label">Прибуток</div>
-        </div>
-        <div class="fin-stat-card fin-stat-bookings">
-            <div class="fin-stat-value">${formatMoney(data.bookingRevenue?.revenue || 0)}</div>
-            <div class="fin-stat-label">Бронювання (${data.bookingRevenue?.count || 0})</div>
+            <div class="fin-stat-label">Проведено мінус витрати</div>
         </div>
     `;
 }
@@ -591,25 +608,28 @@ function renderDailyChart(daily) {
         return;
     }
 
-    const maxVal = Math.max(...daily.map(d => Math.max(d.income, d.expense)), 1);
+    const maxVal = Math.max(...daily.map(d => Math.max(d.income, d.expense, d.received || 0)), 1);
 
     el.innerHTML = daily.map(d => {
         const incH = Math.max((d.income / maxVal) * 140, 2);
+        const recH = Math.max(((d.received || 0) / maxVal) * 140, 2);
         const expH = Math.max((d.expense / maxVal) * 140, 2);
         const dayLabel = d.date.substring(8); // DD
         return `
             <div class="fin-bar-group">
                 <div class="fin-bar-pair">
-                    <div class="fin-bar income" style="height:${incH}px" title="Дохід: ${formatMoney(d.income)}"></div>
+                    <div class="fin-bar income" style="height:${incH}px" title="Проведено: ${formatMoney(d.income)}"></div>
+                    <div class="fin-bar received" style="height:${recH}px" title="Отримано: ${formatMoney(d.received || 0)}"></div>
                     <div class="fin-bar expense" style="height:${expH}px" title="Витрати: ${formatMoney(d.expense)}"></div>
                 </div>
                 <div class="fin-bar-label">${dayLabel}</div>
             </div>
         `;
     }).join('');
+    const dayMoney = window.CrmAnalyticsWidgets?.fmtDayMoney;
     renderFinanceChartReadout(el, 'dailyFinanceLegacy', daily.map(d => ({
         label: formatDayMonth(d.date),
-        value: `+${formatCompactMoney(d.income)} / -${formatCompactMoney(d.expense)}`
+        value: dayMoney ? dayMoney(d, formatCompactMoney) : `+${formatCompactMoney(d.income)} / -${formatCompactMoney(d.expense)}`
     })));
 }
 
@@ -620,6 +640,15 @@ function renderDailyChart(daily) {
 function renderCategoryBreakdown(incomeData, expenseData) {
     renderCatSection('incomeCats', incomeData, '#10B981');
     renderCatSection('expenseCats', expenseData, '#EF4444');
+}
+
+// Categories list every booking of the period, so they exceed «Проведено» by the planned part.
+function renderIncomeCategoryNote(totals = {}) {
+    const el = document.getElementById('incomeCatsNote');
+    if (!el) return;
+    const planned = Number(totals.planned) || 0;
+    el.hidden = planned <= 0;
+    el.textContent = planned > 0 ? `Разом із запланованими бронюваннями на ${formatMoney(planned)}, яких немає в «Проведено».` : '';
 }
 
 function renderCatSection(elId, data, color) {
@@ -657,7 +686,8 @@ function financeMetricParts() {
     const expense = Number(finance.expense ?? totals.expense ?? 0);
     const profit = Number(finance.profit ?? totals.profit ?? (income - expense));
     const margin = income > 0 ? Math.round((profit / income) * 100) : 0;
-    return { bookings, finance, customers, hr, income, expense, profit, margin };
+    const received = Number(finance.received ?? totals.received ?? 0);
+    return { bookings, finance, customers, hr, income, received, expense, profit, margin };
 }
 
 function renderExecutiveCards() {
@@ -667,29 +697,28 @@ function renderExecutiveCards() {
         showFinancePanelError(el, retryUnifiedSources);
         return;
     }
-    const { bookings, income, expense, profit, margin } = financeMetricParts();
-    const bookingRevenue = Number(bookings.revenue ?? FinState.dashboard?.bookingRevenue?.revenue ?? 0);
-    const bookingCount = Number(bookings.total ?? FinState.dashboard?.bookingRevenue?.count ?? 0);
+    const { finance, income, received, expense, profit, margin } = financeMetricParts();
+    const otherIncome = Number(finance.otherIncome) || 0;
     el.innerHTML = `
         <article class="fa-exec-card green">
-            <div class="fa-exec-label">Доходи</div>
+            <div class="fa-exec-label">Проведено</div>
             <div class="fa-exec-value">${formatMoney(income)}</div>
-            <div class="fa-exec-meta">Фінансові операції за період</div>
+            <div class="fa-exec-meta">${plannedMoneyNote(finance)}${otherIncome > 0 ? ` · з них інші доходи ${formatMoney(otherIncome)}` : ''}</div>
+        </article>
+        <article class="fa-exec-card blue">
+            <div class="fa-exec-label">Отримано</div>
+            <div class="fa-exec-value">${formatMoney(received)}</div>
+            <div class="fa-exec-meta">Оплати, підтверджені завдатки й каса</div>
         </article>
         <article class="fa-exec-card red">
             <div class="fa-exec-label">Витрати</div>
             <div class="fa-exec-value">${formatMoney(expense)}</div>
             <div class="fa-exec-meta">Фінансові операції за період</div>
         </article>
-        <article class="fa-exec-card ${profit < 0 ? 'red' : 'blue'}">
-            <div class="fa-exec-label">Різниця доходів і витрат</div>
+        <article class="fa-exec-card ${profit < 0 ? 'red' : 'purple'}">
+            <div class="fa-exec-label">Проведено мінус витрати</div>
             <div class="fa-exec-value">${formatMoney(profit)}</div>
             <div class="fa-exec-meta">Маржа ${margin}% за цими даними</div>
-        </article>
-        <article class="fa-exec-card purple">
-            <div class="fa-exec-label">Виручка бронювань</div>
-            <div class="fa-exec-value">${formatMoney(bookingRevenue)}</div>
-            <div class="fa-exec-meta">${bookingCount} бронювань · окрема основа обліку</div>
         </article>
     `;
 }
@@ -705,7 +734,7 @@ function renderActionRail() {
     const needsAttention = profit < 0 || margin < 15;
     el.innerHTML = `<div class="fa-attention ${needsAttention ? 'is-warning' : ''}">
         <div><strong>${needsAttention ? 'Потребує уваги' : 'Показники за період'}</strong>
-        <span>${profit < 0 ? 'Витрати перевищують доходи.' : margin < 15 ? 'Маржа нижча за 15%.' : 'Перегляньте рух коштів і аналітику за потреби.'}</span></div>
+        <span>${profit < 0 ? 'Витрати більші за проведене.' : margin < 15 ? 'Маржа нижча за 15%.' : 'Перегляньте рух коштів і аналітику за потреби.'}</span></div>
         <button type="button" class="btn-page-secondary" data-fa-action="${needsAttention ? 'transactions' : 'insights'}">${needsAttention ? 'Перевірити транзакції' : 'Відкрити аналітику'}</button>
     </div>`;
 }
@@ -719,8 +748,9 @@ function renderOverviewWorkspace() {
                 <h3 class="an-chart-title">Фінансові потоки по днях <span>· інші розрізи у «Результати й аналітика»</span></h3>
                 <div id="dailyFinanceChart" class="an-bar-chart"></div>
                 <div class="an-legend">
-                    <span class="an-legend-item"><span class="an-legend-dot an-legend-dot--success"></span>Дохід</span>
-                    <span class="an-legend-item"><span class="an-legend-dot an-legend-dot--danger"></span>Витрата</span>
+                    <span class="an-legend-item"><span class="an-legend-dot an-legend-dot--success"></span>Проведено</span>
+                    <span class="an-legend-item"><span class="an-legend-dot an-legend-dot--info"></span>Отримано</span>
+                    <span class="an-legend-item"><span class="an-legend-dot an-legend-dot--danger"></span>Витрати</span>
                 </div>
             </section>
         </div>
@@ -749,10 +779,14 @@ function renderInsightsWorkspace() {
             </div>
         </section>
         <div class="fa-panel-grid">
-            <section class="an-chart-container"><h3 class="an-chart-title">Доходи бронювань по днях</h3><div id="dailyBookingsChart" class="an-bar-chart"></div></section>
+            <section class="an-chart-container"><h3 class="an-chart-title">Доходи бронювань по днях</h3><div id="dailyBookingsChart" class="an-bar-chart"></div>
+                <div class="an-legend">
+                    <span class="an-legend-item"><span class="an-legend-dot an-legend-dot--success"></span>Виручка</span>
+                    <span class="an-legend-item"><span class="an-legend-dot an-legend-dot--info"></span>Кількість бронювань</span>
+                </div></section>
             <section class="an-chart-container"><h3 class="an-chart-title">Топ програм за виручкою</h3><div id="topProgramsChart"></div></section>
         </div>
-        <section class="an-chart-container"><h3 class="an-chart-title">Фінансові категорії</h3><div id="finCatsChart"></div></section>
+        <section class="an-chart-container"><h3 class="an-chart-title">Фінансові категорії</h3><p class="fa-scope-note">Доходи тут разом із запланованими бронюваннями, тому можуть бути більші за «Проведено».</p><div id="finCatsChart"></div></section>
         <div id="comparisonContent"></div>
         <div id="dealsLifecycleContent"></div>
         <section class="an-section">
@@ -813,18 +847,25 @@ function renderTransactionTable() {
         return;
     }
 
-    tbody.innerHTML = FinState.transactions.map(t => `
-        <tr${canManageTransactions ? ` onclick="editTransaction(${t.id})" title="Натисніть для редагування"` : ''}>
+    tbody.innerHTML = FinState.transactions.map(t => {
+        // A booking payment follows the booking's debt, so it is removed whole, never edited.
+        const isPayment = t.type === 'payment';
+        const typeLabel = isPayment ? 'Оплата' : (t.type === 'income' ? 'Дохід' : 'Витрата');
+        const action = isPayment
+            ? `<button type="button" class="btn-page-secondary fin-transaction-edit" onclick="confirmDeleteTransaction(${t.id})">Видалити</button>`
+            : `<button type="button" class="btn-page-secondary fin-transaction-edit" onclick="event.stopPropagation(); editTransaction(${t.id}, this)">Редагувати</button>`;
+        return `
+        <tr${canManageTransactions && !isPayment ? ` onclick="editTransaction(${t.id})" title="Натисніть для редагування"` : ''}>
             <td data-label="Дата">${formatDate(t.date)}</td>
-            <td data-label="Тип"><span class="fin-type-badge ${t.type}">${t.type === 'income' ? 'Дохід' : 'Витрата'}</span></td>
+            <td data-label="Тип"><span class="fin-type-badge ${t.type}">${typeLabel}</span></td>
             <td data-label="Категорія">${escapeHtml(t.categoryIcon) || ''} ${escapeHtml(t.categoryName) || '—'}</td>
             <td data-label="Опис" class="fin-cell-description">${escapeHtml(t.description) || '—'}${t.payrollHistoricalClassification ? `<br><small>${escapeHtml(SALARY_STATUS_LABELS[t.payrollHistoricalClassification] || t.payrollHistoricalClassification)} · ${escapeHtml(t.payrollHistoricalMessage || '')}</small>` : ''}</td>
-            <td data-label="Сума" class="fin-amount-${t.type}">${t.type === 'income' ? '+' : '-'}${formatMoney(t.amount)}</td>
+            <td data-label="Сума" class="fin-amount-${t.type}">${t.type === 'expense' ? '-' : '+'}${formatMoney(t.amount)}</td>
             <td data-label="Оплата">${t.paymentMethod ? `<span class="fin-payment-badge">${PAYMENT_LABELS[t.paymentMethod] || escapeHtml(t.paymentMethod)}</span>` : '—'}</td>
             <td data-label="Створив">${escapeHtml(t.createdBy) || '—'}</td>
-            ${canManageTransactions ? `<td class="fin-cell-action"><button type="button" class="btn-page-secondary fin-transaction-edit" onclick="event.stopPropagation(); editTransaction(${t.id}, this)">Редагувати</button></td>` : ''}
-        </tr>
-    `).join('');
+            ${canManageTransactions ? `<td class="fin-cell-action">${action}</td>` : ''}
+        </tr>`;
+    }).join('');
 }
 
 // ==========================================
@@ -995,16 +1036,16 @@ const PAYROLL_INSTALLMENT_STATUS_LABELS = {
 };
 
 const PAYROLL_BLOCKER_MESSAGES = {
-    PAYROLL_LEAVE_POLICY_UNDEFINED: 'Для відпустки, лікарняного, вихідного або неоплачуваного дня потрібно явно вказати payroll policy. Погодження заблоковано без правила оплати.',
-    PAYROLL_LEAVE_POLICY_UNSUPPORTED: 'Вказана payroll policy для відсутності не підтримується canonical payroll calculator. Погодження заблоковано.',
-    PAYROLL_ATTENDANCE_OPEN: 'Є незакритий запис відвідування. Погодження payroll можливе тільки після закриття табеля.',
+    PAYROLL_LEAVE_POLICY_UNDEFINED: 'Для відпустки, лікарняного, вихідного або неоплачуваного дня потрібно вказати правило оплати. Погодження заблоковано без правила оплати.',
+    PAYROLL_LEAVE_POLICY_UNSUPPORTED: 'Обране правило оплати відсутності не підходить для розрахунку зарплати. Погодження заблоковано.',
+    PAYROLL_ATTENDANCE_OPEN: 'Є незакритий запис відвідування. Погодити зарплату можна тільки після закриття табеля.',
     PAYROLL_MONTHLY_NORM_REQUIRED: 'Не визначена місячна норма для розрахунку зарплати. Погодження заблоковано.',
     PAYROLL_ADVANCE_PLANNED_NORM_REQUIRED: 'Не визначена планова норма для авансу. Погодження заблоковано.'
 };
 
 function payrollBlockerMessage(issue = {}) {
     const code = String(issue.code || '').trim();
-    return PAYROLL_BLOCKER_MESSAGES[code] || issue.message || 'Payroll потребує перевірки перед погодженням.';
+    return PAYROLL_BLOCKER_MESSAGES[code] || issue.message || 'Зарплату треба перевірити перед погодженням.';
 }
 
 function payrollDateValue(value) {
@@ -1581,8 +1622,10 @@ function openPayrollDialog({ title, fields, freelance = false, destructive = fal
 }
 
 async function approveFinancePayrollInstallment(installmentId) {
+    const question = 'Погодити це нарахування? Після погодження його можна виплачувати, а змінити дату чи скасувати аванс уже не вийде.';
+    if (!await confirmModal(question, { type: 'warning', okText: 'Погодити' })) return;
     await payrollApiRequest('POST', payrollApiUrl(`/api/payroll/installments/${installmentId}/approve`), {});
-    showNotification('Payroll installment погоджено');
+    showNotification('Нарахування погоджено');
 }
 
 async function cancelFinancePayrollAdvance(installmentId) {
@@ -1596,7 +1639,7 @@ async function cancelFinancePayrollAdvance(installmentId) {
     await payrollApiRequest('POST', `/api/payroll/installments/${installmentId}/cancel`, {
         reason: values.reason
     });
-    showNotification('Аванс скасовано; final перераховано як повний місячний net');
+    showNotification('Аванс скасовано. Фінальну зарплату перераховано на весь місяць');
 }
 
 async function updateFinancePayrollSchedule(installmentId, currentDate) {
@@ -1604,7 +1647,7 @@ async function updateFinancePayrollSchedule(installmentId, currentDate) {
         title: 'Змінити планову дату виплати',
         fields: [
             { name: 'scheduledPaymentDate', label: 'Планова дата', type: 'date', value: payrollDateValue(currentDate), required: true },
-            { name: 'reason', label: 'Причина / аудит', type: 'textarea', value: '' }
+            { name: 'reason', label: 'Причина', type: 'textarea', value: '' }
         ]
     });
     if (!values) return;
@@ -1617,60 +1660,60 @@ async function updateFinancePayrollSchedule(installmentId, currentDate) {
 
 async function confirmFinancePayrollPayment(installmentId, defaultAmount) {
     const options = await fetchPayrollPaymentOptions();
+    const businessContext = options?.businessContext || payrollBusinessContext();
     const expenseCategories = options?.categories?.expense || [];
     const accounts = options?.accounts || [];
     const paymentMethods = options?.paymentMethods || ['cash', 'card', 'transfer', 'mixed'];
     const values = await openPayrollDialog({
-        title: 'Підтвердити payroll виплату',
+        title: 'Підтвердити виплату зарплати',
         fields: [
-            { name: 'actualPaymentDate', label: 'Фактична дата', type: 'date', value: payrollDateValue(new Date()), required: true },
+            { name: 'actualPaymentDate', label: 'Фактична дата', type: 'date', value: financeToday(), required: true },
             { name: 'amount', label: 'Сума', type: 'number', value: defaultAmount || 0, required: true },
             { name: 'accountId', label: 'Рахунок', type: 'select', options: payrollOptionList(accounts), required: true },
             { name: 'paymentMethod', label: 'Спосіб оплати', type: 'select', options: paymentMethods.map(method => `<option value="${escapeHtml(method)}">${escapeHtml(PAYMENT_LABELS[method] || method)}</option>`).join(''), required: true },
             { name: 'categoryId', label: 'Категорія витрати', type: 'select', options: payrollOptionList(expenseCategories), required: true },
-            { name: 'businessContext', label: 'Business context', type: 'text', value: options?.businessContext || payrollBusinessContext(), required: true },
-            { name: 'reason', label: 'Коментар', type: 'textarea', value: 'Payroll payment' }
+            { name: 'reason', label: 'Коментар', type: 'textarea', value: 'Виплата зарплати' }
         ]
     });
     if (!values) return;
-    await payrollApiRequest('POST', payrollApiUrl(`/api/payroll/installments/${installmentId}/payments/confirm`, values.businessContext), {
+    await payrollApiRequest('POST', payrollApiUrl(`/api/payroll/installments/${installmentId}/payments/confirm`, businessContext), {
         amount: values.amount,
         actualPaymentDate: values.actualPaymentDate,
         accountId: values.accountId,
         paymentMethod: values.paymentMethod,
         categoryId: values.categoryId,
-        businessContext: values.businessContext,
-        reason: values.reason || 'Payroll payment',
-        description: values.reason || 'Payroll payment'
+        businessContext,
+        reason: values.reason || 'Виплата зарплати',
+        description: values.reason || 'Виплата зарплати'
     }, { 'Idempotency-Key': payrollIdempotencyKey('payroll-confirm', installmentId) });
     showNotification('Виплату підтверджено');
 }
 
 async function reverseFinancePayrollPayment(movementId, defaultAmount) {
     const options = await fetchPayrollPaymentOptions();
+    const businessContext = options?.businessContext || payrollBusinessContext();
     const incomeCategories = options?.categories?.income || [];
     const accounts = options?.accounts || [];
     const paymentMethods = options?.paymentMethods || ['cash', 'card', 'transfer', 'mixed'];
     const values = await openPayrollDialog({
-        title: 'Сторнувати payroll виплату',
+        title: 'Сторнувати виплату зарплати',
         fields: [
-            { name: 'actualPaymentDate', label: 'Дата сторно', type: 'date', value: payrollDateValue(new Date()), required: true },
+            { name: 'actualPaymentDate', label: 'Дата сторно', type: 'date', value: financeToday(), required: true },
             { name: 'amount', label: 'Сума сторно', type: 'number', value: defaultAmount || 0, required: true },
             { name: 'accountId', label: 'Рахунок', type: 'select', options: payrollOptionList(accounts), required: true },
             { name: 'paymentMethod', label: 'Спосіб оплати', type: 'select', options: paymentMethods.map(method => `<option value="${escapeHtml(method)}">${escapeHtml(PAYMENT_LABELS[method] || method)}</option>`).join(''), required: true },
             { name: 'categoryId', label: 'Категорія повернення', type: 'select', options: payrollOptionList(incomeCategories), required: true },
-            { name: 'businessContext', label: 'Business context', type: 'text', value: options?.businessContext || payrollBusinessContext(), required: true },
             { name: 'reason', label: 'Причина', type: 'textarea', value: '', required: true }
         ]
     });
     if (!values) return;
-    await payrollApiRequest('POST', payrollApiUrl(`/api/payroll/payments/${movementId}/reverse`, values.businessContext), {
+    await payrollApiRequest('POST', payrollApiUrl(`/api/payroll/payments/${movementId}/reverse`, businessContext), {
         amount: values.amount,
         actualPaymentDate: values.actualPaymentDate,
         accountId: values.accountId,
         paymentMethod: values.paymentMethod,
         categoryId: values.categoryId,
-        businessContext: values.businessContext,
+        businessContext,
         reason: values.reason,
         description: values.reason
     }, { 'Idempotency-Key': payrollIdempotencyKey('payroll-reverse', movementId) });
@@ -1693,8 +1736,8 @@ async function handleFinancePayrollAction(button) {
         if (action === 'reverse') await reverseFinancePayrollPayment(movementId, amount);
         await fetchSalaryReport();
     } catch (err) {
-        const suffix = err?.status === 409 ? ' (конфлікт/ідемпотентність)' : '';
-        showNotification(`${err.message || 'Payroll дія не виконана'}${suffix}`, 'error');
+        const suffix = err?.status === 409 ? ' Можливо, цю дію вже виконано: перевірте список виплат.' : '';
+        showNotification(`${err.message || 'Не вдалося виконати дію із зарплатою.'}${suffix}`, 'error');
     } finally {
         button.disabled = false;
     }
@@ -1734,7 +1777,7 @@ function renderFinancePayrollMovements(installment = {}) {
         const recordedAt = movement.createdAt || movement.created_at;
         return `<div class="salary-payroll-movement ${isPayment ? '' : 'is-reversal'}">
             <div><strong>${escapeHtml(isPayment ? 'Оплата' : 'Сторно')} · ${formatMoney(amount)}</strong><span>${payrollDisplayDate(movement.actualPaymentDate || movement.actual_payment_date)} · зафіксовано ${payrollDisplayDateTime(recordedAt)} · ${escapeHtml(actor)}${role ? ` (${escapeHtml(role)})` : ''}</span></div>
-            <small>${escapeHtml(movement.reason || '')}${movement.financeTransactionId || movement.finance_transaction_id ? ` · Finance #${escapeHtml(movement.financeTransactionId || movement.finance_transaction_id)}` : ''}</small>
+            <small>${escapeHtml(movement.reason || '')}${movement.financeTransactionId || movement.finance_transaction_id ? ` · Операція №${escapeHtml(movement.financeTransactionId || movement.finance_transaction_id)}` : ''}</small>
             ${isPayment && financeCanUsePayrollAction('reverse_payroll_payment') ? `<button type="button" class="salary-payroll-action is-danger" data-payroll-action="reverse" data-movement-id="${Number(movement.id)}" data-amount="${amount}">Сторнувати</button>` : ''}
         </div>`;
     }).join('')}</div>`;
@@ -1754,7 +1797,7 @@ function renderFinancePayrollInstallments(row = {}) {
                 : `Історичний статус: ${legacy?.historicalStatus || legacy?.reportStatus || row.status || 'невідомий'}. Факт виплати не підтверджено.`);
         return `<div class="salary-payroll-installments is-legacy"><div class="salary-muted">${escapeHtml(message)}</div></div>`;
     }
-    return `<div class="salary-payroll-installments" aria-label="Payroll installments">
+    return `<div class="salary-payroll-installments" aria-label="Нарахування і виплати">
         ${installments.map(installment => {
             const status = installment.settlementStatus || installment.workflowStatus || installment.workflow_status || 'draft';
             const approvedBy = installment.approvedByUsername || installment.approved_by_username || installment.approvedBy || installment.approved_by || '—';
@@ -1773,19 +1816,19 @@ function renderFinancePayrollInstallments(row = {}) {
             return `<article class="salary-payroll-installment ${payrollInstallmentTone(status)}">
                 <header>
                     <div>
-                        <strong>${escapeHtml(PAYROLL_INSTALLMENT_KIND_LABELS[installment.kind] || installment.kind || 'Installment')}</strong>
+                        <strong>${escapeHtml(PAYROLL_INSTALLMENT_KIND_LABELS[installment.kind] || installment.kind || 'Нарахування')}</strong>
                         <span>${payrollDisplayDate(installment.earningFrom || installment.earning_from)}–${payrollDisplayDate(installment.earningTo || installment.earning_to)}</span>
                     </div>
                     <span class="salary-status ${escapeHtml(status)}">${escapeHtml(PAYROLL_INSTALLMENT_STATUS_LABELS[status] || status)}</span>
                 </header>
                 <div class="salary-payroll-grid">
-                    <div><span>Calculated</span><b>${formatMoney(installment.calculatedAmount ?? installment.calculated_amount ?? installment.lockedAmount ?? installment.locked_amount)}</b></div>
-                    <div><span>Paid</span><b>${formatMoney(installment.paidAmount ?? installment.paid_amount)}</b></div>
-                    <div><span>Balance</span><b>${formatMoney(installment.outstandingAmount ?? installment.outstanding_amount ?? installment.balanceAmount ?? installment.balance_amount)}</b></div>
-                    <div><span>Scheduled</span><b>${payrollDisplayDate(installment.scheduledPaymentDate || installment.scheduled_payment_date)}</b></div>
-                    <div><span>Actual dates</span><b>${(Array.isArray(actualDates) ? actualDates : []).map(payrollDisplayDate).join(', ') || '—'}</b></div>
-                    <div><span>Approved</span><b>${escapeHtml(approvedBy)}</b><small>${payrollDisplayDateTime(approvedAt)}</small></div>
-                    <div><span>Payment confirmed</span><b>${escapeHtml(paymentConfirmers.join(', ') || '—')}</b><small>${payrollDisplayDateTime(lastConfirmation)}</small></div>
+                    <div><span>Нараховано</span><b>${formatMoney(installment.calculatedAmount ?? installment.calculated_amount ?? installment.lockedAmount ?? installment.locked_amount)}</b></div>
+                    <div><span>Виплачено</span><b>${formatMoney(installment.paidAmount ?? installment.paid_amount)}</b></div>
+                    <div><span>Залишок</span><b>${formatMoney(installment.outstandingAmount ?? installment.outstanding_amount ?? installment.balanceAmount ?? installment.balance_amount)}</b></div>
+                    <div><span>Планова дата</span><b>${payrollDisplayDate(installment.scheduledPaymentDate || installment.scheduled_payment_date)}</b></div>
+                    <div><span>Фактичні дати</span><b>${(Array.isArray(actualDates) ? actualDates : []).map(payrollDisplayDate).join(', ') || '—'}</b></div>
+                    <div><span>Погоджено</span><b>${escapeHtml(approvedBy)}</b><small>${payrollDisplayDateTime(approvedAt)}</small></div>
+                    <div><span>Виплату підтверджено</span><b>${escapeHtml(paymentConfirmers.join(', ') || '—')}</b><small>${payrollDisplayDateTime(lastConfirmation)}</small></div>
                 </div>
                 ${renderPayrollInstallmentBlockers(installment)}
                 ${renderFinancePayrollInstallmentActions(installment)}
@@ -1852,7 +1895,7 @@ function renderSalaryStaffList() {
     if (!container) return;
     const rows = getSalaryRows();
     if (!rows.length) {
-        container.innerHTML = '<div class="salary-muted" style="padding:12px">Немає працівників для payroll за цей місяць.</div>';
+        container.innerHTML = '<div class="salary-muted" style="padding:12px">Немає працівників із зарплатою за цей місяць.</div>';
         return;
     }
 
@@ -1867,7 +1910,7 @@ function renderSalaryStaffList() {
                     <span class="salary-staff-name">${escapeHtml(row.name)}</span>
                     <span class="salary-staff-meta">${escapeHtml(DEPT_LABELS[row.department] || row.department || '—')} · ${escapeHtml(row.position || row.roleType || '—')}</span>
                     <span style="display:block;margin-top:6px">${salarySchemePill(row.schemeType)}</span>
-                    <span class="salary-staff-meta">Виплачено: ${formatPayrollFactAmount(paid)} · Залишок: ${formatPayrollFactAmount(balance)}</span>
+                    <span class="salary-staff-meta">Виплачено: ${formatPayrollFactAmount(paid)} · До виплати: ${formatPayrollFactAmount(balance)}</span>
                 </span>
                 <span class="salary-staff-amount">${formatMoney(row.netAmount || row.estimatedSalary || 0)}</span>
             </button>
@@ -1906,12 +1949,11 @@ function renderSalaryOverview(panel) {
         <div class="salary-summary-grid">
             <div class="salary-summary-card"><b>${formatMoney(totals.net || data.totalSalary || 0)}</b><span>Нараховано</span></div>
             <div class="salary-summary-card"><b>${formatPayrollFactAmount(totals.paid)}</b><span>Виплачено</span></div>
-            <div class="salary-summary-card"><b>${formatPayrollFactAmount(totals.balance ?? totals.outstanding)}</b><span>Залишок</span></div>
+            <div class="salary-summary-card"><b>${formatPayrollFactAmount(totals.balance ?? totals.outstanding)}</b><span>До виплати</span></div>
             <div class="salary-summary-card"><b>${formatMoney(totals.base || 0)}</b><span>База</span></div>
             <div class="salary-summary-card"><b>${formatMoney(totals.additional || 0)}</b><span>Одночасна доплата</span></div>
             <div class="salary-summary-card"><b>${formatMoney(totals.bonuses || 0)}</b><span>Бонуси / %</span></div>
             <div class="salary-summary-card"><b>${formatMoney((totals.deductions || 0) + (totals.advances || 0))}</b><span>Утримано</span></div>
-            <div class="salary-summary-card"><b>${formatMoney(totals.net || data.totalSalary || 0)}</b><span>До виплати</span></div>
         </div>
         <div class="salary-blocks">
             <div class="salary-block">
@@ -1936,7 +1978,7 @@ function renderSalaryOverview(panel) {
                     <h4>Факт виплати</h4>
                     <div class="salary-form-grid" style="margin-bottom:0">
                         <div><span class="salary-muted">Виплачено</span><br><b>${formatPayrollFactAmount(payrollRowPaidAmount(selected))}</b></div>
-                        <div><span class="salary-muted">Залишок</span><br><b>${formatPayrollFactAmount(payrollRowBalanceAmount(selected))}</b></div>
+                        <div><span class="salary-muted">До виплати</span><br><b>${formatPayrollFactAmount(payrollRowBalanceAmount(selected))}</b></div>
                     </div>
                     ${renderFinancePayrollInstallments(selected)}
                 </div>
@@ -2385,23 +2427,23 @@ async function generateSalaryReport() {
 async function exportPayrollCSV() {
     const month = document.getElementById('salaryMonth')?.value;
     if (!financeCanExportPayroll()) {
-        showNotification('Payroll export permission required', 'error');
+        showNotification('У вас немає права завантажувати зарплату.', 'error');
         return;
     }
     if (!month) return;
     let touchWindow = null;
     try {
         touchWindow = typeof openTouchDownloadWindow === 'function'
-            ? openTouchDownloadWindow('Payroll CSV')
+            ? openTouchDownloadWindow('Зарплата, CSV')
             : null;
         const response = await apiFetchWithAuthRetry(`/api/payroll/export?month=${encodeURIComponent(month)}`, {
             headers: getAuthHeaders(false)
         });
-        if (!response.ok) throw new Error('Payroll export failed');
+        if (!response.ok) throw new Error('Не вдалося завантажити зарплату');
         const blob = await response.blob();
         const filename = `payroll_${month}.csv`;
         if (typeof finishBlobDownload === 'function') {
-            finishBlobDownload(blob, filename, { touchWindow, successMessage: 'Payroll CSV підготовлено' });
+            finishBlobDownload(blob, filename, { touchWindow, successMessage: 'Файл зарплати CSV готовий' });
         } else {
             const url = URL.createObjectURL(blob);
             const anchor = document.createElement('a');
@@ -2412,29 +2454,29 @@ async function exportPayrollCSV() {
         }
     } catch (err) {
         if (typeof closeTouchDownloadWindow === 'function') closeTouchDownloadWindow(touchWindow);
-        showNotification('Не вдалося експортувати payroll CSV', 'error');
+        showNotification('Не вдалося завантажити зарплату в CSV', 'error');
     }
 }
 
 async function exportPayrollXLSX(month = document.getElementById('salaryMonth')?.value) {
     if (!financeCanExportPayroll()) {
-        showNotification('Payroll export permission required', 'error');
+        showNotification('У вас немає права завантажувати зарплату.', 'error');
         return;
     }
     if (!month) return;
     let touchWindow = null;
     try {
         touchWindow = typeof openTouchDownloadWindow === 'function'
-            ? openTouchDownloadWindow('Payroll Excel')
+            ? openTouchDownloadWindow('Зарплата, Excel')
             : null;
         const response = await apiFetchWithAuthRetry(`/api/payroll/export-xlsx?month=${encodeURIComponent(month)}`, {
             headers: getAuthHeaders(false)
         });
-        if (!response.ok) throw new Error('Payroll Excel export failed');
+        if (!response.ok) throw new Error('Не вдалося завантажити зарплату');
         const blob = await response.blob();
         const filename = `payroll_${month}.xlsx`;
         if (typeof finishBlobDownload === 'function') {
-            finishBlobDownload(blob, filename, { touchWindow, successMessage: 'Payroll Excel підготовлено' });
+            finishBlobDownload(blob, filename, { touchWindow, successMessage: 'Файл зарплати Excel готовий' });
         } else {
             const url = URL.createObjectURL(blob);
             const anchor = document.createElement('a');
@@ -2445,7 +2487,7 @@ async function exportPayrollXLSX(month = document.getElementById('salaryMonth')?
         }
     } catch (err) {
         if (typeof closeTouchDownloadWindow === 'function') closeTouchDownloadWindow(touchWindow);
-        showNotification('Не вдалося експортувати payroll Excel', 'error');
+        showNotification('Не вдалося завантажити зарплату в Excel', 'error');
     }
 }
 
@@ -2526,7 +2568,7 @@ function renderPayrollAdditionalBreakdown(row = {}) {
     });
     if (blockers.length) {
         lines.push(`<div class="salary-additional-warning" role="alert">
-            ${blockers.map(issue => `<code>${escapeHtml(issue.code || 'PAYROLL_BLOCKED')}</code> — ${escapeHtml(issue.message || 'Payroll потребує перевірки')}`).join('<br>')}
+            ${blockers.map(issue => `<code>${escapeHtml(issue.code || 'PAYROLL_BLOCKED')}</code> — ${escapeHtml(issue.message || 'Зарплату треба перевірити')}`).join('<br>')}
         </div>`);
     }
     return lines.join('');
@@ -2590,11 +2632,11 @@ function renderSalaryReportTable(data) {
                         <th>Бонуси / %</th>
                         <th>Утримання</th>
                         <th>ЗРС</th>
-                        <th>До виплати</th>
+                        <th>Нараховано</th>
                         <th>Статус</th>
                         <th>Виплачено</th>
-                        <th>Залишок</th>
-                        <th>Installments / movements</th>
+                        <th>До виплати</th>
+                        <th>Нарахування і виплати</th>
                     </tr>
                 </thead>
                 <tbody id="salaryTableBody">
@@ -2631,7 +2673,6 @@ function renderSalaryReportTable(data) {
                         <td></td>
                         <td class="salary-plus">${formatPayrollFactAmount(totals.paid)}</td>
                         <td class="salary-minus">${formatPayrollFactAmount(totals.balance ?? totals.outstanding)}</td>
-                        <td></td>
                         <td></td>
                     </tr>
                 </tfoot>
@@ -2705,9 +2746,7 @@ function openTransModal(id, trigger = null, type = 'income') {
         document.getElementById('editType').value = type;
         updateCategoryOptions(type);
         document.getElementById('editAmount').value = '';
-        // Default date: today
-        const now = new Date();
-        document.getElementById('editDate').value = now.toISOString().split('T')[0];
+        document.getElementById('editDate').value = financeToday();
         document.getElementById('editPayment').value = '';
         document.getElementById('editDescription').value = '';
     }
@@ -3161,7 +3200,7 @@ function switchTab(tabName, options = {}) {
     if (tabName === 'salary') fetchSalaryReport();
     syncFreelancePayrollPanel();
     if (tabName === 'budget') initBudgetTab();
-    if (tabName === 'costing') window.CostingWorkspace?.load();
+    if (tabName === 'costing') loadCostingWorkspace();
     if (tabName === 'shift') loadShiftData();
     if (tabName === 'forecast') loadForecast();
     if (tabName === 'pnl') loadPnlReport();
@@ -3187,7 +3226,7 @@ async function exportCSV() {
             ? openTouchDownloadWindow('Finance CSV')
             : null;
         const { from, to } = getFilterDates();
-        const res = await apiFetchWithAuthRetry(`/api/finance/export?from=${from}&to=${to}`, {
+        const res = await apiFetchWithAuthRetry(`/api/finance/export?${transactionFilterParams()}`, {
             headers: getAuthHeaders(false)
         });
         if (!res.ok) throw new Error('Export failed');
@@ -3225,7 +3264,7 @@ async function exportXLSX() {
             ? openTouchDownloadWindow('Finance Excel')
             : null;
         const { from, to } = getFilterDates();
-        const res = await apiFetchWithAuthRetry(`/api/finance/export-xlsx?from=${from}&to=${to}`, {
+        const res = await apiFetchWithAuthRetry(`/api/finance/export-xlsx?${transactionFilterParams()}`, {
             headers: getAuthHeaders(false)
         });
         if (!res.ok) throw new Error('Export failed');
@@ -3255,9 +3294,9 @@ async function exportXLSX() {
 let budgetInitialized = false;
 let budgetRequestGeneration = 0;
 
-function showFinancePanelError(container, retry) {
+function showFinancePanelError(container, retry, message = 'Не вдалося завантажити дані. Суми недоступні.') {
     if (!container) return;
-    container.innerHTML = '<div class="fin-load-error" role="alert"><p>Не вдалося завантажити дані. Суми недоступні.</p><button type="button" class="btn-page-secondary">Спробувати ще раз</button></div>';
+    container.innerHTML = `<div class="fin-load-error" role="alert"><p>${escapeHtml(message)}</p><button type="button" class="btn-page-secondary">Спробувати ще раз</button></div>`;
     container.querySelector('button').addEventListener('click', retry);
 }
 
@@ -3332,6 +3371,7 @@ async function loadBudgetComparison() {
     </div>`;
 
     // Render comparison table
+    const canRemovePlan = financeCanManageTransactions();
     html += `<div class="fin-table-wrap"><table class="fin-monthly-table">
         <thead><tr>
             <th style="text-align:left">Категорія</th>
@@ -3339,6 +3379,7 @@ async function loadBudgetComparison() {
             <th>Факт ₴</th>
             <th>Різниця ₴</th>
             <th>%</th>
+            ${canRemovePlan ? '<th aria-label="Дії"></th>' : ''}
         </tr></thead><tbody>`;
 
     for (const c of data.comparison) {
@@ -3355,21 +3396,70 @@ async function loadBudgetComparison() {
             <td>${formatMoney(c.actual)}</td>
             <td style="color:${diffColor};font-weight:700">${c.diff > 0 ? '+' : ''}${formatMoney(c.diff)}</td>
             <td style="color:${pctColor};font-weight:700">${c.percentUsed == null ? '—' : `${Number(c.percentUsed)}%`}</td>
+            ${canRemovePlan ? `<td>${Number.isSafeInteger(Number(c.planId)) && Number(c.planId) > 0
+                ? `<button type="button" class="btn-page-ghost" data-remove-budget-plan="${Number(c.planId)}" aria-label="Прибрати план «${escapeHtml(c.categoryName)}»">Прибрати план</button>` : ''}</td>` : ''}
         </tr>`;
     }
 
     html += '</tbody></table></div>';
     container.innerHTML = html;
+    container.querySelectorAll('[data-remove-budget-plan]').forEach(button => {
+        const plan = data.comparison.find(c => String(c.planId) === button.dataset.removeBudgetPlan);
+        button.addEventListener('click', () => { void removeBudgetPlan(plan, business, button); });
+    });
+}
+
+async function removeBudgetPlan(plan, business, button) {
+    if (!financeCanManageTransactions()) {
+        showNotification('Недостатньо прав для керування бюджетом', 'error');
+        return;
+    }
+    button.disabled = true;
+    try {
+        const confirmed = await confirmModal(
+            `Прибрати план «${plan.categoryName}» на ${formatMoney(plan.planned)}? Доходи й витрати цієї категорії залишаться.`,
+            { type: 'danger', okText: 'Прибрати план' });
+        if (!confirmed) return;
+        if (business !== financeBusinessKey()) {
+            showNotification('Бізнес змінився. Відкрийте бюджет ще раз.', 'error');
+            return;
+        }
+        const result = await apiRequest('DELETE', `/api/finance/budget/${plan.planId}`);
+        if (!result?.success) return;
+        showNotification('План прибрано');
+        await loadBudgetComparison();
+    } catch (err) {
+        if (err?.status === 404) {
+            showNotification('Цей план уже прибрано. Список оновлено.');
+            await loadBudgetComparison();
+        } else showNotification('Не вдалося прибрати план. Оновіть список і спробуйте ще раз.', 'error');
+    } finally {
+        button.disabled = false;
+    }
+}
+
+// Whole hryvnias only; «4000,00» is the same whole sum, while «100,50» must not silently become 100.
+function parseBudgetAmount(value) {
+    const text = String(value || '').replace(/\s/g, '');
+    const match = /^(\d{1,10})(?:[.,](\d{1,2}))?$/.exec(text);
+    if (!match) return { error: 'Вкажіть суму плану цифрами.' };
+    if (Number(match[2] || 0) > 0) return { error: 'План записується в цілих гривнях. Введіть суму без копійок.' };
+    const amount = Number(match[1]);
+    return amount > 2147483647 ? { error: 'Сума завелика.' } : { amount };
 }
 
 async function saveBudgetPlan() {
     const year = parseInt(document.getElementById('budgetYear')?.value);
     const month = parseInt(document.getElementById('budgetMonth')?.value);
     const categoryId = parseInt(document.getElementById('budgetCategorySelect')?.value);
-    const plannedAmount = parseInt(document.getElementById('budgetAmountInput')?.value);
+    const { amount: plannedAmount, error } = parseBudgetAmount(document.getElementById('budgetAmountInput')?.value);
 
-    if (!categoryId || isNaN(plannedAmount) || plannedAmount < 0) {
-        showNotification('Вкажіть категорію та суму', 'error');
+    if (!categoryId) {
+        showNotification('Вкажіть категорію', 'error');
+        return;
+    }
+    if (error) {
+        showNotification(error, 'error');
         return;
     }
 
@@ -3588,6 +3678,7 @@ async function initFinancePage() {
             const modal = btn.closest('.modal');
             if (modal?.id === 'transEditModal') closeTransModal(false);
             else if (modal?.id === 'addAccountModal') closeAddAccountModal(false);
+            else if (modal?.id === 'debtPaymentModal') closeDebtPayment();
             else modal?.classList.add('hidden');
         });
     });
@@ -3599,6 +3690,7 @@ async function initFinancePage() {
             if (modal.id === 'transEditModal') closeTransModal(false);
             else if (modal.id === 'addAccountModal') closeAddAccountModal(false);
             else if (modal.id === 'financeCategoryModal') closeCategoryModal();
+            else if (modal.id === 'debtPaymentModal') closeDebtPayment();
             else modal.classList.add('hidden');
         });
     });
@@ -3707,6 +3799,7 @@ async function initFinancePage() {
     // v30.6: Shift buttons
     document.getElementById('openShiftBtn')?.addEventListener('click', openShift);
     document.getElementById('closeShiftBtn')?.addEventListener('click', closeShift);
+    document.getElementById('debtPaymentForm')?.addEventListener('submit', submitDebtPayment);
 
     document.getElementById('openCurrencyRatesBtn')?.addEventListener('click', () => openCurrencyRatesModal({ updateUrl: true }));
     document.getElementById('refreshCurrencyRatesBtn')?.addEventListener('click', () => loadCurrencyRatesModal({ force: true }));
@@ -3741,6 +3834,13 @@ function refreshManualMoneyWorkspace() {
             && (typeof canWriteCrmBusinessScope !== 'function' || canWriteCrmBusinessScope()),
         getBusinessKey: () => JSON.stringify([AppState.currentUser?.id, financeBusinessKey()]),
         getCategories: () => FinState.categories,
+        // Until manual accounting is switched on, the tab shows only the shift people really use.
+        onAvailability: available => {
+            container.hidden = !available;
+            const legacy = document.querySelector('#tabShift .fm-legacy');
+            if (legacy && !available) legacy.open = true;
+            legacy?.classList.toggle('fm-legacy--main', !available);
+        },
         onCreateAccount: () => openAddAccountModal(),
         onCreateCategory: ({ targetId, type }) => openCategoryModal(targetId, document.activeElement, { type })
     });
@@ -3750,12 +3850,29 @@ for (const eventName of ['crmBusinessContextChanged', 'crmBusinessScopeChanged',
     window.addEventListener(eventName, () => { if (manualMoneyWorkspace) void manualMoneyWorkspace.refresh(); });
 }
 
+function setShiftControls(state) {
+    const show = (id, visible) => {
+        const element = document.getElementById(id);
+        if (element) element.style.display = visible ? '' : 'none';
+    };
+    show('openingCashInput', state === 'closed');
+    show('openShiftBtn', state === 'closed');
+    show('closeShiftBtn', state === 'open');
+    show('closeShiftSection', state === 'open');
+}
+
+let shiftRequestGeneration = 0;
 async function loadShiftData() {
     refreshManualMoneyWorkspace();
+    const generation = ++shiftRequestGeneration;
+    const business = financeBusinessKey();
+    const current = () => generation === shiftRequestGeneration && business === financeBusinessKey();
+    const container = document.getElementById('shiftStatus');
+    if (!container) return;
+    let shiftKnown = false;
     try {
         const data = await apiRequest('GET', '/api/finance/shift/current');
-        const container = document.getElementById('shiftStatus');
-        if (!container) return;
+        if (!current()) return;
 
         if (data.isOpen && data.shift) {
             const s = data.shift;
@@ -3764,15 +3881,13 @@ async function loadShiftData() {
                     <div style="font-weight:800;color:#10B981;margin-bottom:8px">Зміна відкрита</div>
                     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:13px">
                         <div>Каса на початок: <b>${formatMoney(s.openingCash)}</b></div>
-                        <div>Готівка (дохід): <b style="color:#10B981">+${formatMoney(s.cashIncome)}</b></div>
-                        <div>Готівка (витрати): <b style="color:#EF4444">-${formatMoney(s.cashExpense)}</b></div>
-                        <div>Очікувана каса: <b style="color:#6366F1">${formatMoney(s.expectedCash)}</b></div>
+                        <div>Отримано готівкою: <b style="color:#10B981">+${formatMoney(s.cashIncome)}</b></div>
+                        <div>Витрачено готівкою: <b style="color:#EF4444">-${formatMoney(s.cashExpense)}</b></div>
+                        <div>Має бути в касі: <b style="color:#6366F1">${formatMoney(s.expectedCash)}</b></div>
                     </div>
                 </div>
             `;
-            document.getElementById('openShiftBtn').style.display = 'none';
-            document.getElementById('closeShiftBtn').style.display = '';
-            document.getElementById('closeShiftSection').style.display = '';
+            setShiftControls('open');
         } else {
             container.innerHTML = `
                 <div class="fin-stat-card" style="border-left:4px solid #9CA3AF">
@@ -3780,13 +3895,13 @@ async function loadShiftData() {
                     <div style="font-size:13px;margin-top:4px">Відкрийте нову зміну для обліку готівки</div>
                 </div>
             `;
-            document.getElementById('openShiftBtn').style.display = '';
-            document.getElementById('closeShiftBtn').style.display = 'none';
-            document.getElementById('closeShiftSection').style.display = 'none';
+            setShiftControls('closed');
         }
+        shiftKnown = true;
 
         // Load history
         const history = await apiRequest('GET', '/api/finance/shift/history?limit=10');
+        if (!current()) return;
         const tbody = document.getElementById('shiftHistoryBody');
         if (tbody && history.shifts) {
             tbody.innerHTML = history.shifts.map(s => {
@@ -3805,40 +3920,66 @@ async function loadShiftData() {
         }
     } catch (err) {
         console.error('Failed to load shift data', err);
+        if (!current()) return;
+        if (!shiftKnown) {
+            setShiftControls('unknown');
+            showFinancePanelError(container, loadShiftData, 'Не вдалося дізнатись, чи відкрита зміна.');
+        }
+        const tbody = document.getElementById('shiftHistoryBody');
+        if (tbody) tbody.innerHTML = '<tr><td colspan="7" role="alert">Не вдалося дізнатись історію змін.</td></tr>';
     }
 }
 
-async function openShift() {
-    const cashInput = document.getElementById('openingCashInput');
-    const openingCash = parseInt(cashInput?.value) || 0;
-    try {
-        await apiRequest('POST', '/api/finance/shift/open', { openingCash });
-        showNotification('Зміну відкрито');
-        if (cashInput) cashInput.value = '';
-        loadShiftData();
-    } catch (err) {
-        showNotification(err.message || 'Помилка', 'error');
-    }
+// Whole hryvnias only: an empty or unclear field must not silently become 0.
+function shiftCashInput(id) {
+    const text = document.getElementById(id)?.value?.trim() || '';
+    if (/^\d{1,10}$/.test(text) && Number(text) <= 2147483647) return Number(text);
+    showNotification('Вкажіть готівку в касі цілим числом. Якщо каса порожня, напишіть 0', 'error');
+    return null;
 }
 
-async function closeShift() {
-    const cashInput = document.getElementById('closingCashInput');
-    const closingCash = parseInt(cashInput?.value);
-    if (isNaN(closingCash) || closingCash < 0) {
-        showNotification('Вкажіть суму готівки в касі', 'error');
+async function submitShift({ inputId, buttonId, question, okText, path, field, onDone }) {
+    const cash = shiftCashInput(inputId);
+    if (cash === null) return;
+    const business = financeActorBusinessKey();
+    if (!await confirmModal(question(cash), { type: 'warning', okText })) return;
+    if (business !== financeActorBusinessKey()) {
+        showNotification('Бізнес або користувач змінився. Перевірте касу й повторіть.', 'error');
         return;
     }
+    const button = document.getElementById(buttonId);
+    if (button?.disabled) return;
+    if (button) button.disabled = true;
     try {
-        const result = await apiRequest('POST', '/api/finance/shift/close', { closingCash });
-        const s = result.summary;
-        const diffAbs = Math.abs(s.difference);
-        const diffSign = s.difference >= 0 ? '+' : '-';
-        showNotification(`Зміну закрито. Різниця: ${diffSign}${formatMoney(diffAbs)}`);
-        if (cashInput) cashInput.value = '';
-        loadShiftData();
+        const result = await apiRequest('POST', path, { [field]: cash });
+        if (!result) return;
+        onDone(result);
+        const input = document.getElementById(inputId);
+        if (input) input.value = '';
     } catch (err) {
-        showNotification(err.message || 'Помилка', 'error');
+        showNotification(financeErrorText(err, 'Не вдалося підтвердити дію зі зміною. Перевірте стан зміни, перш ніж повторювати.'), 'error');
+    } finally {
+        if (button) button.disabled = false;
     }
+    await loadShiftData();
+}
+
+function openShift() {
+    return submitShift({
+        inputId: 'openingCashInput', buttonId: 'openShiftBtn', okText: 'Відкрити зміну',
+        path: '/api/finance/shift/open', field: 'openingCash',
+        question: cash => `Відкрити зміну? Готівка в касі на початок: ${formatMoney(cash)}.`,
+        onDone: () => showNotification('Зміну відкрито')
+    });
+}
+
+function closeShift() {
+    return submitShift({
+        inputId: 'closingCashInput', buttonId: 'closeShiftBtn', okText: 'Закрити зміну',
+        path: '/api/finance/shift/close', field: 'closingCash',
+        question: cash => `Закрити зміну? Фактична готівка в касі: ${formatMoney(cash)}. Закриту зміну не можна відкрити знову.`,
+        onDone: ({ summary }) => showNotification(`Зміну закрито. Різниця: ${summary.difference >= 0 ? '+' : '-'}${formatMoney(Math.abs(summary.difference))}`)
+    });
 }
 
 // ==========================================
@@ -4017,6 +4158,48 @@ async function loadPnlReport() {
 // ==========================================
 
 let debtsRequestGeneration = 0;
+let debtRows = [];
+
+function renderDebts(container, data) {
+    const canPay = financeCanManageTransactions();
+    let html = `<div class="fin-stats" style="margin-bottom:16px">
+        <div class="fin-stat-card fin-stat-expense">
+            <div class="fin-stat-value">${formatMoney(data.totalDebt)}</div>
+            <div class="fin-stat-label">Загальний борг</div>
+        </div>
+        <div class="fin-stat-card" style="border-left:3px solid #F59E0B">
+            <div class="fin-stat-value" style="color:#F59E0B">${Number(data.count)}</div>
+            <div class="fin-stat-label">Неоплачених бронювань</div>
+        </div>
+    </div><p class="fin-category-note">Підтверджені бронювання з датою заходу до сьогодні включно. Майбутні платежі сюди не входять.</p>`;
+
+    if (data.hasMore) html += `<p role="status">Показано ${debtRows.length} із ${Number(data.count)} бронювань. Загальний борг враховує всі ${Number(data.count)}.</p>`;
+
+    if (debtRows.length > 0) {
+        html += `<div class="fin-table-wrap"><table class="fin-table fin-table--cards">
+            <thead><tr><th>Дата</th><th>Бронювання</th><th>Клієнт</th><th>Ціна</th><th>Сплачено</th><th>Борг</th>${canPay ? '<th>Дія</th>' : ''}</tr></thead>
+            <tbody>${debtRows.map(d => `<tr>
+                <td data-label="Дата">${formatDate(d.date)}</td>
+                <td data-label="Бронювання">${escapeHtml(d.label || d.programName || d.bookingId)}</td>
+                <td data-label="Клієнт"><span>${escapeHtml(d.customerName || '—')}<br><small>${escapeHtml(d.customerPhone || '')}</small></span></td>
+                <td data-label="Ціна">${formatMoney(d.price)}</td>
+                <td data-label="Сплачено">${formatMoney(d.paidAmount || 0)}</td>
+                <td data-label="Борг" class="fin-amount-expense">${formatMoney(d.debtAmount)}</td>
+                ${canPay ? `<td class="fin-cell-action"><button type="button" data-booking-id="${escapeHtml(d.bookingId)}" class="btn-page-primary fin-debt-paid">Додати оплату</button></td>` : ''}
+            </tr>`).join('')}</tbody>
+        </table></div>`;
+        if (data.hasMore) html += '<button type="button" id="debtsMoreBtn" class="btn-page-secondary fin-more">Показати ще</button>';
+    } else {
+        html += '<div style="text-align:center;color:var(--gray-400);padding:40px">Немає боргів</div>';
+    }
+
+    container.innerHTML = html;
+    container.querySelectorAll('.fin-debt-paid').forEach(button => {
+        button.addEventListener('click', () => openDebtPayment(button.dataset.bookingId, button));
+    });
+    container.querySelector('#debtsMoreBtn')?.addEventListener('click', loadMoreDebts);
+}
+
 async function loadDebts() {
     const generation = ++debtsRequestGeneration;
     const business = financeBusinessKey();
@@ -4027,70 +4210,133 @@ async function loadDebts() {
         const data = await apiRequest('GET', '/api/finance/debts');
         if (generation !== debtsRequestGeneration || business !== financeBusinessKey()) return;
         if (!data || !Array.isArray(data.debts)) throw new Error('Invalid debt response');
-
-        let html = `<div class="fin-stats" style="margin-bottom:16px">
-            <div class="fin-stat-card fin-stat-expense">
-                <div class="fin-stat-value">${formatMoney(data.totalDebt)}</div>
-                <div class="fin-stat-label">Загальний борг</div>
-            </div>
-            <div class="fin-stat-card" style="border-left:3px solid #F59E0B">
-                <div class="fin-stat-value" style="color:#F59E0B">${data.count}</div>
-                <div class="fin-stat-label">Неоплачених бронювань</div>
-            </div>
-        </div><p class="fin-category-note">Підтверджені бронювання з датою заходу до сьогодні включно. Майбутні платежі сюди не входять.</p>`;
-
-        if (data.hasMore) html += `<p role="status">Показано ${data.debts.length} із ${Number(data.count)} бронювань. Загальний борг враховує всі ${Number(data.count)}.</p>`;
-
-        if (data.debts.length > 0) {
-            html += `<div class="fin-table-wrap"><table class="fin-table fin-table--cards">
-                <thead><tr><th>Дата</th><th>Бронювання</th><th>Клієнт</th><th>Ціна</th><th>Сплачено</th><th>Борг</th><th>Дія</th></tr></thead>
-                <tbody>${data.debts.map(d => `<tr>
-                    <td data-label="Дата">${formatDate(d.date)}</td>
-                    <td data-label="Бронювання">${escapeHtml(d.label || d.programName || d.bookingId)}</td>
-                    <td data-label="Клієнт"><span>${escapeHtml(d.customerName || '—')}<br><small>${escapeHtml(d.customerPhone || '')}</small></span></td>
-                    <td data-label="Ціна">${formatMoney(d.price)}</td>
-                    <td data-label="Сплачено">${formatMoney(d.paidAmount || 0)}</td>
-                    <td data-label="Борг" class="fin-amount-expense">${formatMoney(d.debtAmount)}</td>
-                    <td class="fin-cell-action"><button onclick="markPaid('${d.bookingId}')" class="btn-page-primary fin-debt-paid">Сплачено</button></td>
-                </tr>`).join('')}</tbody>
-            </table></div>`;
-        } else {
-            html += '<div style="text-align:center;color:var(--gray-400);padding:40px">Немає боргів</div>';
-        }
-
-        container.innerHTML = html;
+        debtRows = data.debts;
+        renderDebts(container, data);
     } catch (err) {
         console.error('Failed to load debts', err);
         if (generation === debtsRequestGeneration && business === financeBusinessKey()) showFinancePanelError(container, loadDebts);
     }
 }
 
-window.markPaid = async function(bookingId) {
+async function loadMoreDebts() {
+    const generation = ++debtsRequestGeneration;
+    const business = financeBusinessKey();
+    const container = document.getElementById('debtsContent');
+    const button = document.getElementById('debtsMoreBtn');
+    if (button) button.disabled = true;
     try {
-        await apiRequest('POST', `/api/finance/debts/${bookingId}/mark-paid`, {});
-        showNotification('Оплату зараховано');
-        loadDebts();
+        const data = await apiRequest('GET', `/api/finance/debts?offset=${debtRows.length}`);
+        if (generation !== debtsRequestGeneration || business !== financeBusinessKey()) return;
+        if (!data || !Array.isArray(data.debts)) throw new Error('Invalid debt response');
+        // The list may move between pages when somebody pays, so no booking is shown twice.
+        const shown = new Set(debtRows.map(d => d.bookingId));
+        debtRows = debtRows.concat(data.debts.filter(d => !shown.has(d.bookingId)));
+        renderDebts(container, data);
     } catch (err) {
-        showNotification(financeErrorText(err, 'Не вдалося зарахувати оплату. Оновіть список боргів, перш ніж повторювати.'), 'error');
+        console.error('Failed to load more debts', err);
+        if (generation !== debtsRequestGeneration || business !== financeBusinessKey()) return;
+        if (button) button.disabled = false;
+        showNotification('Не вдалося завантажити решту боргів. Спробуйте ще раз.', 'error');
     }
-};
+}
+
+let debtPayment = null;
+
+function openDebtPayment(bookingId, trigger = null) {
+    const debt = debtRows.find(d => String(d.bookingId) === String(bookingId));
+    if (!debt || debtPayment?.busy) return;
+    if (!financeCanManageTransactions()) {
+        showNotification('Недостатньо прав для керування фінансовими транзакціями', 'error');
+        return;
+    }
+    debtPayment = { bookingId: debt.bookingId, debtAmount: Number(debt.debtAmount), scope: financeActorBusinessKey(), busy: false };
+    const today = financeToday();
+    document.getElementById('debtPaymentBooking').textContent =
+        `${debt.label || debt.programName || debt.bookingId} · ${formatDate(debt.date)} · борг ${formatMoney(debt.debtAmount)}`;
+    document.getElementById('debtPaymentAmount').value = debt.debtAmount;
+    document.getElementById('debtPaymentAmount').max = debt.debtAmount;
+    document.getElementById('debtPaymentMethod').value = '';
+    document.getElementById('debtPaymentDate').value = today;
+    document.getElementById('debtPaymentDate').max = today;
+    document.getElementById('debtPaymentError').textContent = '';
+    openModal(document.getElementById('debtPaymentModal'), trigger, {
+        initialFocus: '#debtPaymentAmount', onRequestClose: closeDebtPayment
+    });
+}
+
+function closeDebtPayment() {
+    if (debtPayment?.busy) return false;
+    debtPayment = null;
+    closeModal(document.getElementById('debtPaymentModal'), { force: true });
+    return true;
+}
+
+async function submitDebtPayment(event) {
+    event.preventDefault();
+    const payment = debtPayment;
+    if (!payment || payment.busy) return;
+    const showError = text => { document.getElementById('debtPaymentError').textContent = text; };
+    const amountText = document.getElementById('debtPaymentAmount').value.trim();
+    const amount = /^\d{1,10}$/.test(amountText) ? Number(amountText) : 0;
+    const paymentMethod = document.getElementById('debtPaymentMethod').value;
+    const date = document.getElementById('debtPaymentDate').value;
+    if (amount < 1) return showError('Вкажіть суму цілим числом гривень.');
+    if (amount > payment.debtAmount) return showError(`Сума більша за борг (${formatMoney(payment.debtAmount)}).`);
+    if (!paymentMethod) return showError('Виберіть, як отримали гроші.');
+    if (!date || date > financeToday()) return showError('Вкажіть день, коли отримали гроші. Він не може бути в майбутньому.');
+    if (payment.scope !== financeActorBusinessKey()) return showError('Бізнес або користувач змінився. Закрийте вікно й оновіть список.');
+
+    const submit = document.getElementById('debtPaymentSubmit');
+    showError('');
+    payment.busy = true;
+    submit.disabled = true;
+    let finished = false;
+    try {
+        const saved = await apiRequest('POST', `/api/finance/debts/${encodeURIComponent(payment.bookingId)}/mark-paid`,
+            { amount, paymentMethod, date, expectedDebt: payment.debtAmount });
+        if (!saved) return;
+        showNotification(`Оплату ${formatMoney(amount)} записано`);
+        finished = true;
+    } catch (err) {
+        const text = financeErrorText(err, 'Не вдалося підтвердити оплату. Оновіть список боргів, перш ніж повторювати.');
+        // A changed debt makes this form wrong, so the person starts again from a fresh list.
+        if (err?.status === 409) { showNotification(text, 'error'); finished = true; }
+        else showError(text);
+    } finally {
+        payment.busy = false;
+        submit.disabled = false;
+    }
+    if (finished) {
+        closeDebtPayment();
+        await loadDebts();
+    }
+}
 
 // ==========================================
 // v30.6: ADVANCED DASHBOARD
 // ==========================================
 
+let advancedRequestGeneration = 0;
 async function loadAdvancedDashboard() {
     const container = document.getElementById('advancedContent');
     if (!container) return;
+    const generation = ++advancedRequestGeneration;
+    const business = financeActorBusinessKey();
+    const current = () => generation === advancedRequestGeneration && business === financeActorBusinessKey();
     container.innerHTML = '<p role="status">Завантаження фінансової панелі…</p>';
     try {
         const data = await apiRequest('GET', '/api/finance/advanced-dashboard');
+        if (!current()) return;
 
         const m = data.metrics;
         let html = `<div class="fin-stats">
             <div class="fin-stat-card fin-stat-income">
                 <div class="fin-stat-value">${formatMoney(m.monthIncome)}</div>
-                <div class="fin-stat-label">Дохід (цей місяць)</div>
+                <div class="fin-stat-label">Проведено (цей місяць)</div>
+            </div>
+            <div class="fin-stat-card fin-stat-bookings">
+                <div class="fin-stat-value">${formatMoney(m.monthReceived || 0)}</div>
+                <div class="fin-stat-label">Отримано (цей місяць)</div>
             </div>
             <div class="fin-stat-card fin-stat-expense">
                 <div class="fin-stat-value">${formatMoney(m.monthExpense)}</div>
@@ -4098,7 +4344,7 @@ async function loadAdvancedDashboard() {
             </div>
             <div class="fin-stat-card fin-stat-profit">
                 <div class="fin-stat-value">${formatMoney(m.monthProfit)}</div>
-                <div class="fin-stat-label">Прибуток (маржа ${m.margin}%)</div>
+                <div class="fin-stat-label">Проведено мінус витрати (маржа ${m.margin}%)</div>
             </div>
             <div class="fin-stat-card fin-stat-bookings">
                 <div class="fin-stat-value">${formatMoney(m.avgBookingPrice)}</div>
@@ -4117,13 +4363,13 @@ async function loadAdvancedDashboard() {
         // Revenue trend chart
         if (data.revenueTrend && data.revenueTrend.length > 0) {
             const maxTrend = Math.max(...data.revenueTrend.map(r => Math.max(r.income, r.expense)), 1);
-            html += `<div class="fin-chart"><h4>Тренд доходів/витрат (6 місяців)</h4>
+            html += `<div class="fin-chart"><h4>Проведено й витрати (6 місяців)</h4>
                 <div class="fin-bar-chart">${data.revenueTrend.map(r => {
                     const incH = Math.max((r.income / maxTrend) * 140, 2);
                     const expH = Math.max((r.expense / maxTrend) * 140, 2);
                     return `<div class="fin-bar-group">
                         <div class="fin-bar-pair">
-                            <div class="fin-bar income" style="height:${incH}px" title="Дохід: ${formatMoney(r.income)}"></div>
+                            <div class="fin-bar income" style="height:${incH}px" title="Проведено: ${formatMoney(r.income)}"></div>
                             <div class="fin-bar expense" style="height:${expH}px" title="Витрати: ${formatMoney(r.expense)}"></div>
                         </div>
                         <div class="fin-bar-label">${formatMonthShort(r.month)}</div>
@@ -4134,14 +4380,14 @@ async function loadAdvancedDashboard() {
         // Cash flow
         if (data.cashFlow && data.cashFlow.length > 0) {
             const maxFlow = Math.max(...data.cashFlow.map(r => Math.max(r.inflow, r.outflow)), 1);
-            html += `<div class="fin-chart"><h4>Рух коштів (8 тижнів)</h4>
+            html += `<div class="fin-chart"><h4>Отримано й витрачено (8 тижнів, з понеділка)</h4>
                 <div class="fin-bar-chart">${data.cashFlow.map(r => {
                     const inH = Math.max((r.inflow / maxFlow) * 140, 2);
                     const outH = Math.max((r.outflow / maxFlow) * 140, 2);
                     const weekLabel = r.week ? new Date(r.week).toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit' }) : '';
                     return `<div class="fin-bar-group">
                         <div class="fin-bar-pair">
-                            <div class="fin-bar income" style="height:${inH}px" title="Надходження: ${formatMoney(r.inflow)}"></div>
+                            <div class="fin-bar received" style="height:${inH}px" title="Отримано: ${formatMoney(r.inflow)}"></div>
                             <div class="fin-bar expense" style="height:${outH}px" title="Відтік: ${formatMoney(r.outflow)}"></div>
                         </div>
                         <div class="fin-bar-label">${weekLabel}</div>
@@ -4170,8 +4416,8 @@ async function loadAdvancedDashboard() {
         if (data.paymentDistribution && data.paymentDistribution.length > 0) {
             const maxPay = Math.max(...data.paymentDistribution.map(p => p.total), 1);
             html += data.paymentDistribution.map(p => `<div class="fin-cat-row">
-                <span class="fin-cat-name">${PAYMENT_LABELS[p.payment_method] || p.payment_method}</span>
-                <div class="fin-cat-bar"><div class="fin-cat-bar-fill" style="width:${Math.round(p.total / maxPay * 100)}%;background:#6366F1"></div></div>
+                <span class="fin-cat-name">${escapeHtml(PAYMENT_LABELS[p.payment_method] || p.payment_method || 'Спосіб не вказано')}</span>
+                <div class="fin-cat-bar"><div class="fin-cat-bar-fill" style="width:${Math.max(0, Math.round(p.total / maxPay * 100))}%;background:#6366F1"></div></div>
                 <span class="fin-cat-amount" style="color:#6366F1">${formatMoney(p.total)} (${p.count})</span>
             </div>`).join('');
         } else {
@@ -4181,6 +4427,7 @@ async function loadAdvancedDashboard() {
 
         container.innerHTML = html;
     } catch (err) {
+        if (!current()) return;
         console.error('Failed to load advanced dashboard', err);
         container.innerHTML = '<div class="fin-chart fin-load-error" role="alert"><p>Не вдалося завантажити фінансову панель. Дані недоступні.</p><button type="button" class="fin-load-retry">Спробувати ще раз</button></div>';
         container.querySelector('button').addEventListener('click', loadAdvancedDashboard);
@@ -4249,12 +4496,31 @@ async function loadCurrencyRatesModal() {
     }
 }
 
+// The costing forms keep an unfinished draft, so they reset only when the business or the person really changes.
+let costingDataScope = '';
+function loadCostingWorkspace() {
+    costingDataScope = financeActorBusinessKey();
+    window.CostingWorkspace?.load();
+}
+
+function invalidateCostingContext() {
+    if (!costingDataScope || costingDataScope === financeActorBusinessKey()) return;
+    costingDataScope = '';
+    window.CostingWorkspace?.reset();
+    if (FinState.currentTab === 'costing') loadCostingWorkspace();
+}
+
 function invalidateFinanceReportingContext() {
     // A permission lifecycle event can invalidate data without changing actor ID.
     forecastRequestGeneration++;
     pnlRequestGeneration++;
     currencyRatesRequestGeneration++;
-    for (const [id, reload] of [['forecastContent', loadForecast], ['pnlContent', loadPnlReport]]) {
+    debtsRequestGeneration++;
+    debtRows = [];
+    advancedRequestGeneration++;
+    invalidateCostingContext();
+    for (const [id, reload] of [['forecastContent', loadForecast], ['pnlContent', loadPnlReport],
+        ['debtsContent', loadDebts], ['advancedContent', loadAdvancedDashboard]]) {
         const container = document.getElementById(id);
         if (!container) continue;
         container.innerHTML = '<p role="status">Дані потрібно оновити після зміни бізнесу або доступу.</p>'
@@ -4293,6 +4559,7 @@ function openCurrencyRatesModal(options = {}) {
 
 function canEditFinanceAccounts() {
     return financeCanManageTransactions()
+        && financeCanUsePayrollAction('finance.accounts.manage')
         && (typeof canWriteCrmBusinessScope !== 'function' || canWriteCrmBusinessScope());
 }
 

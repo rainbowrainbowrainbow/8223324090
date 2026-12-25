@@ -42,7 +42,8 @@ test('recorded deal events use actual PostgreSQL history without inventing missi
         await client.query(`
             CREATE TEMP TABLE leads (id int PRIMARY KEY, pipeline_stage text, status text,
                 booked_at timestamp, event_date date, created_at timestamp, business_context text,
-                lead_type text, booking_id text, archived_at TIMESTAMPTZ, archived_by INTEGER);
+                lead_type text, booking_id text, archived_at TIMESTAMPTZ, archived_by INTEGER,
+                lead_type_unrated boolean NOT NULL DEFAULT false);
             CREATE TEMP TABLE lead_interactions (lead_id int, type text, details jsonb, created_at timestamp);
             CREATE TEMP TABLE bookings (id text PRIMARY KEY, business_context text);
             CREATE TEMP TABLE trusted_qa_run_entities (run_id bigint, entity_type text, entity_id text, cleanup_state text);

@@ -407,6 +407,35 @@ describe('Communication Send Truth v1', () => {
         }
     });
 
+    it('counts and lists conversations that wait for a reply with one shared condition', async () => {
+        const queries = [];
+        const hub = loadHub({ query: async (sql, params) => {
+            queries.push({ sql, params });
+            if (sql.includes('answer.direction')) return { rows: [{ count: 3, total: 3 }] };
+            return { rows: sql.includes('COUNT(*)') ? [{ total: 0 }] : [] };
+        } });
+        const waiting = sql => (sql.match(/\(c\.status IN \('open', 'pending'\)[\s\S]*?'botEvent'[\s\S]*?\)\)/) || [])[0];
+        const stats = await hub.getStats({ businessContext: 'dar' });
+        assert.equal(stats.needsReply, 3);
+        const counter = queries.find(query => query.sql.includes('answer.direction'));
+        assert.match(counter.sql, /business_context/);
+        assert.equal(counter.params[0], 'dar');
+
+        const condition = waiting(counter.sql);
+        assert.match(condition, /answer\.created_at >= c\.last_inbound_at/);
+        assert.match(condition, /NOT IN \('failed', 'later_failed'\)/, 'a failed send is not an answer');
+        assert.match(condition, /'botEvent', ''\) <> 'true'/, 'an automatic notice is not an answer');
+        assert.match(condition, /c\.channel <> 'binotel'/);
+
+        queries.length = 0;
+        await hub.getConversations({ businessContext: 'dar', needsReply: true });
+        assert.ok(queries.length >= 2, 'list and total are both read');
+        queries.forEach(query => assert.equal(waiting(query.sql), condition));
+        queries.length = 0;
+        await hub.getConversations({ businessContext: 'dar' });
+        queries.forEach(query => assert.equal(query.sql.includes('answer.direction'), false));
+    });
+
     it('reuses a durable send request after an HTTP retry and rejects changed content', async () => {
         const pool = createManualSendPool({ id: 901, channel: 'telegram', external_id: 'fixture', business_context: 'event_genix', meta: {} });
         const connect = pool.connect;

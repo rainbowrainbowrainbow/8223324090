@@ -42,8 +42,9 @@ test('Phase-1 close is visible only to the exact owner and stays eligible when p
     readinessCode: 'payment_acceptance_disabled',
     shiftState: 'open'
   });
-  assert.deepEqual(ready, { visible: true, allowed: true, reasonCode: 'ready', shiftId: 9, status: 'OPENED' });
-  assert.deepEqual(Object.keys(ready).sort(), ['allowed', 'reasonCode', 'shiftId', 'status', 'visible']);
+  const noRetry = { retryAvailable: false, closeErrorCode: null };
+  assert.deepEqual(ready, { visible: true, allowed: true, ...noRetry, reasonCode: 'ready', shiftId: 9, status: 'OPENED' });
+  assert.deepEqual(Object.keys(ready).sort(), ['allowed', 'closeErrorCode', 'reasonCode', 'retryAvailable', 'shiftId', 'status', 'visible']);
   assert.deepEqual(applyPhase1CloseReadiness(local, {
     checkboxIntegrationEnabled: true,
     paymentAcceptanceEnabled: true,
@@ -53,10 +54,17 @@ test('Phase-1 close is visible only to the exact owner and stays eligible when p
   }), {
     visible: true,
     allowed: false,
+    ...noRetry,
     reasonCode: 'phase1_close_requires_payment_drain',
     shiftId: 9,
     status: 'OPENED'
   });
+  const yesterday = { ...local, salesStopped: true };
+  const accepting = { checkboxIntegrationEnabled: true, paymentAcceptanceEnabled: true, providerReady: true, readinessCode: 'ready', shiftState: 'open' };
+  assert.deepEqual(applyPhase1CloseReadiness(yesterday, accepting), ready, 'a shift that takes no more sales closes with acceptance on');
+  assert.equal(applyPhase1CloseReadiness(yesterday, { ...accepting, checkboxIntegrationEnabled: false }).reasonCode, 'global_integration_disabled');
+  assert.equal(applyPhase1CloseReadiness(yesterday, { ...accepting, providerReady: false, readinessCode: 'readiness_stale' }).reasonCode, 'readiness_stale');
+  assert.equal(applyPhase1CloseReadiness({ ...yesterday, allowed: false, reasonCode: 'unresolved_operations' }, accepting).allowed, false);
   const otherUser = resolvePhase1CloseAvailability({
     user: { ...user, id: 3 },
     binding: { capability_scope: ['payments.view', 'fiscal.shift.close'] },
@@ -69,6 +77,37 @@ test('Phase-1 close is visible only to the exact owner and stays eligible when p
   assert.equal(otherUser.visible, false);
   assert.equal(otherUser.allowed, false);
   assert.equal(otherUser.reasonCode, 'integration_owner_only');
+});
+
+test('a stopped shift close offers a retry instead of an endless closing state', () => {
+  const base = {
+    user: { id: 4, role: 'creator', business_contexts: ['event_genix'] },
+    binding: { capability_scope: ['payments.view', 'fiscal.shift.close'] },
+    registerMetadata: { integration_owner: 4 },
+    shift: { id: 9, status: 'closing', lifecycle_stage: 'CLOSING', provider_shift_id: 'provider-shift' },
+    blockerCount: 1,
+    checkboxIntegrationEnabled: true,
+    registerFeatureEnabled: true,
+    runtimeConfigResolvable: true
+  };
+  const closing = resolvePhase1CloseAvailability(base);
+  assert.equal(closing.reasonCode, 'shift_closing');
+  assert.equal(closing.retryAvailable, false);
+
+  const stopped = resolvePhase1CloseAvailability({ ...base, stoppedClose: { errorCode: 'checkbox_network_error' } });
+  assert.equal(stopped.allowed, false);
+  assert.equal(stopped.retryAvailable, true);
+  assert.equal(stopped.reasonCode, 'shift_close_failed');
+  assert.equal(stopped.closeErrorCode, 'checkbox_network_error');
+  assert.equal(applyPhase1CloseReadiness(stopped, { paymentAcceptanceEnabled: false }).retryAvailable, true);
+  const undrained = applyPhase1CloseReadiness(stopped, { paymentAcceptanceEnabled: true });
+  assert.equal(undrained.retryAvailable, false);
+  assert.equal(undrained.reasonCode, 'phase1_close_requires_payment_drain');
+
+  assert.equal(applyPhase1CloseReadiness({ ...stopped, salesStopped: true }, { paymentAcceptanceEnabled: true }).retryAvailable, true);
+
+  const stranger = resolvePhase1CloseAvailability({ ...base, user: { ...base.user, id: 3 }, stoppedClose: { errorCode: null } });
+  assert.equal(stranger.retryAvailable, false);
 });
 
 test('pilot register state sanitizes shift provider identity and reports the just-closed local shift', () => {
@@ -106,9 +145,14 @@ test('auto-open shift is register-locked and linked to sale fiscal operations', 
     autoOpen.indexOf('loadFiscalCashierBinding(client') < autoOpen.indexOf('const existing = await loadOpenShift'),
     'the selected binding must be resolved before reusing an open shift'
   );
-  assert.match(autoOpen, /open_shift_cashier_binding_mismatch/);
-  assert.match(autoOpen, /open_cashier_credential_ref/);
-  assert.match(autoOpen, /open_provider_cashier_id/);
+  assert.match(autoOpen, /assertOpenShiftCashierBinding\(existing, binding\)/);
+  const cashierGuard = service.slice(
+    service.indexOf('function assertOpenShiftCashierBinding'),
+    service.indexOf('async function assertCashAvailableForServiceOut')
+  );
+  assert.match(cashierGuard, /open_shift_cashier_binding_mismatch/);
+  assert.match(cashierGuard, /open_cashier_credential_ref/);
+  assert.match(cashierGuard, /open_provider_cashier_id/);
   assert.match(autoOpen, /cashier_binding_id: Number\(binding\.id\)/);
   assert.ok(
     autoOpen.indexOf('assertCompleteFiscalCredentialRefs') < autoOpen.indexOf('INSERT INTO fiscal_shifts'),
@@ -123,7 +167,7 @@ test('manual shift close blocks pending or unknown operations before approval or
   const closeBody = service.slice(service.indexOf('async function closeShift'), service.indexOf('async function autoCloseShift'));
   assert.match(closeBody, /const registerBlockerCount = await countPhase1CloseBlockers/);
   assert.match(closeBody, /if \(registerBlockerCount > 0\)/);
-  assert.ok(closeBody.indexOf('return { blocked: true, checklist') < closeBody.indexOf("const { actualCash, actualTerminal, difference }"));
+  assert.ok(closeBody.indexOf('return { blocked: true, checklist') < closeBody.indexOf('computeDifference({ checklist, body })'));
   assert.ok(closeBody.indexOf('await safePublishFiscalEvent(') < closeBody.indexOf('return { blocked: true, checklist'));
   assert.ok(closeBody.indexOf("eventType: 'shift_close_blocked'") < closeBody.indexOf('return { blocked: true, checklist'));
   assert.ok(closeBody.indexOf('if (result?.blocked)') > closeBody.indexOf('const result = await withTransaction'));
@@ -321,8 +365,23 @@ test('reconciliation adds actual totals as bigint values before computing the di
   assert.deepEqual(result, {
     actualCash: 140n,
     actualTerminal: 80n,
-    difference: 20n
+    difference: 20n,
+    hasDifference: true,
+    differenceSnapshot: { difference_minor: '20', cash_difference_minor: '15', terminal_difference_minor: '5' }
   });
+
+  const swapped = computeDifference({
+    checklist: { cashExpectedMinor: '50000', terminalExpectedMinor: '50000' },
+    body: { cashActualMinor: '20000', terminalReportTotalMinor: '80000' }
+  });
+  assert.equal(swapped.difference, 0n);
+  assert.equal(swapped.hasDifference, true, 'cash missing and the same terminal surplus must not cancel out');
+
+  const equal = computeDifference({
+    checklist: { cashExpectedMinor: '50000', terminalExpectedMinor: '0' },
+    body: { cashActualMinor: '50000', terminalReportTotalMinor: '0' }
+  });
+  assert.equal(equal.hasDifference, false);
 });
 
 test('worker publishes structured fiscal events without rolling back status on EventBus or Hermes failure', async () => {

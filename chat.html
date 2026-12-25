@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <script type="text/javascript">(function(d){var m=function(e){if(e&&!e.hasAttribute("data-clarity-mask"))e.setAttribute("data-clarity-mask","True")};m(d.documentElement);if(d.body)m(d.body);else d.addEventListener("DOMContentLoaded",function(){m(d.body)})})(document);(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","w841e2emn0");</script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>Event Genix | Командний чат</title>
+    <title>Event Genix | Чат</title>
     <meta name="description" content="Event Genix CRM — командний чат">
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
@@ -13,19 +13,19 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="Genix Чат">
     <meta name="apple-mobile-web-app-status-bar-style" content="black">
-    <link rel="stylesheet" href="css/base.css?v=0.86.43">
-    <link rel="stylesheet" href="css/layout.css?v=0.86.43">
-    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.43">
-    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.43">
-    <link rel="stylesheet" href="css/modals.css?v=0.86.43">
-    <link rel="stylesheet" href="css/chat.css?v=0.86.43">
-    <link rel="stylesheet" href="css/chat-wallpapers.css?v=0.86.43">
-    <link rel="stylesheet" href="css/chat-media.css?v=0.86.43">
-    <link rel="stylesheet" href="css/chat-notes.css?v=0.86.43">
-    <link rel="stylesheet" href="css/chat-polls.css?v=0.86.43">
-    <link rel="stylesheet" href="css/pwa-hints.css?v=0.86.43">
-    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.43">
-    <link rel="stylesheet" href="css/responsive.css?v=0.86.43">
+    <link rel="stylesheet" href="css/base.css?v=0.86.44">
+    <link rel="stylesheet" href="css/layout.css?v=0.86.44">
+    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.44">
+    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.44">
+    <link rel="stylesheet" href="css/modals.css?v=0.86.44">
+    <link rel="stylesheet" href="css/chat.css?v=0.86.44">
+    <link rel="stylesheet" href="css/chat-wallpapers.css?v=0.86.44">
+    <link rel="stylesheet" href="css/chat-media.css?v=0.86.44">
+    <link rel="stylesheet" href="css/chat-notes.css?v=0.86.44">
+    <link rel="stylesheet" href="css/chat-polls.css?v=0.86.44">
+    <link rel="stylesheet" href="css/pwa-hints.css?v=0.86.44">
+    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.44">
+    <link rel="stylesheet" href="css/responsive.css?v=0.86.44">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -33,7 +33,7 @@
         .main-content { padding: 0 !important; max-width: none !important; }
     </style>
     <link rel="manifest" href="/chat-manifest.json">
-    <script src="js/chat-app-mode.js?v=0.86.43"></script>
+    <script src="js/chat-app-mode.js?v=0.86.44"></script>
 </head>
 <body data-page-group="crm">
     <script>
@@ -168,7 +168,6 @@
                             <button type="button" class="chat-header-action-btn chat-header-secondary" id="chatWallpaperBtn" title="Фон чату">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
                             </button>
-                            <!-- Summary (AI) is hidden until it is ready; its server route stays. -->
                             <button type="button" class="chat-header-action-btn" id="chatInfoBtn" data-kind-only="channel" title="Учасники каналу" aria-label="Учасники каналу">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
                             </button>
@@ -181,6 +180,7 @@
                                     <button type="button" role="menuitem" data-chat-more-action="wallpaper">Фон чату</button>
                                     <button type="button" role="menuitem" data-chat-more-action="scheduled">Заплановані</button>
                                     <button type="button" role="menuitem" data-chat-more-action="saved">Збережені</button>
+                                    <button type="button" role="menuitem" data-chat-more-action="summary" id="chatMoreSummary" hidden>Резюме за 24 години</button>
                                 </div>
                             </div>
                         </div>
@@ -254,10 +254,13 @@
                         </div>
                         <div class="chat-input-row">
                             <div class="chat-plus-wrap" id="chatPlusWrap">
-                                <button type="button" class="chat-input-icon-btn chat-plus-btn" id="chatPlusBtn" title="Ще: стікери, GIF, відкласти, опитування" aria-label="Ще: стікери, GIF, відкласти, опитування" aria-haspopup="menu" aria-expanded="false" aria-controls="chatPlusMenu">
+                                <button type="button" class="chat-input-icon-btn chat-plus-btn" id="chatPlusBtn" title="Ще для повідомлення" aria-label="Ще для повідомлення" aria-haspopup="menu" aria-expanded="false" aria-controls="chatPlusMenu">
                                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                                 </button>
                                 <div class="chat-plus-menu" id="chatPlusMenu" role="menu" aria-label="Ще для повідомлення" hidden>
+                                    <!-- Shown only on a narrow phone, where the row has no room for these two buttons -->
+                                    <button type="button" role="menuitem" tabindex="-1" class="chat-input-icon-btn chat-plus-narrow" id="chatFileMenuBtn"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" aria-hidden="true"><path d="M20 11.5l-8 8a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L15 7.1"/></svg><span class="chat-plus-label">Прикріпити файл</span></button>
+                                    <button type="button" role="menuitem" tabindex="-1" class="chat-input-icon-btn chat-plus-narrow" id="chatEmojiMenuBtn"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg><span class="chat-plus-label">Емоджі</span></button>
                                     <button type="button" role="menuitem" tabindex="-1" class="chat-input-icon-btn" id="chatStickerBtn" title="Стікери" aria-label="Стікери"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" aria-hidden="true"><path d="M4 5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v9l-6 6H5a1 1 0 0 1-1-1z"/><path d="M20 14h-5a1 1 0 0 0-1 1v5"/><circle cx="9.5" cy="9" r="1.1" fill="currentColor" stroke="none"/><circle cx="14.5" cy="9" r="1.1" fill="currentColor" stroke="none"/><path d="M9 12.5c1.2 1.3 3 1.5 4.3.6"/></svg><span class="chat-plus-label">Стікери</span></button>
                                     <button type="button" role="menuitem" tabindex="-1" class="chat-input-icon-btn chat-input-gif-btn" id="chatGifBtn" title="GIF-анімація" aria-label="GIF-анімація"><span class="chat-gif-label" aria-hidden="true">GIF</span><span class="chat-plus-label">GIF-анімація</span></button>
                                     <button type="button" role="menuitem" tabindex="-1" class="chat-schedule-btn" id="chatScheduleBtn" title="Відкласти відправку"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg><span class="chat-plus-label">Відкласти відправку</span></button>
@@ -515,34 +518,34 @@
         <span id="notificationText"></span>
     </div>
 
-    <script src="js/config.js?v=0.86.43"></script>
-    <script src="js/notification.js?v=0.86.43"></script>
-    <script src="js/api.js?v=0.86.43"></script>
-    <script src="js/auth.js?v=0.86.43"></script>
-    <script src="js/viewport-frame.js?v=0.86.43"></script>
-    <script src="js/push-client.js?v=0.86.43" defer></script>
-    <script src="js/install-hint.js?v=0.86.43" defer></script>
-    <script src="js/components/sidebar.js?v=0.86.43"></script>
+    <script src="js/config.js?v=0.86.44"></script>
+    <script src="js/notification.js?v=0.86.44"></script>
+    <script src="js/api.js?v=0.86.44"></script>
+    <script src="js/auth.js?v=0.86.44"></script>
+    <script src="js/viewport-frame.js?v=0.86.44"></script>
+    <script src="js/push-client.js?v=0.86.44" defer></script>
+    <script src="js/install-hint.js?v=0.86.44" defer></script>
+    <script src="js/components/sidebar.js?v=0.86.44"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
-    <script src="js/ws.js?v=0.86.43"></script>
-    <script src="js/sound-engine.js?v=0.86.43"></script>
-    <script src="js/chat-private-uploads.js?v=0.86.43" defer></script>
-    <script src="js/chat-outbox.js?v=0.86.43" defer></script>
-    <script src="js/chat-composer.js?v=0.86.43" defer></script>
-    <script src="js/chat-history-cache.js?v=0.86.43" defer></script>
-    <script src="js/chat-ui-helpers.js?v=0.86.43" defer></script>
-    <script src="js/chat-popup-position.js?v=0.86.43" defer></script>
-    <script src="js/chat-layers.js?v=0.86.43" defer></script>
-    <script src="js/chat-media-search.js?v=0.86.43" defer></script>
-    <script src="js/chat-media-picker.js?v=0.86.43" defer></script>
-    <script src="js/chat-voice-player.js?v=0.86.43" defer></script>
-    <script src="js/chat-video.js?v=0.86.43" defer></script>
-    <script src="js/chat-lightbox.js?v=0.86.43" defer></script>
-    <script src="js/chat-notes.js?v=0.86.43" defer></script>
-    <script src="js/chat-archive.js?v=0.86.43" defer></script>
-    <script src="js/chat-polls.js?v=0.86.43" defer></script>
-    <script src="js/chat-page.js?v=0.86.43" defer></script>
-    <script src="js/ui.js?v=0.86.43"></script>
-    <script src="js/alerts.js?v=0.86.43"></script>
+    <script src="js/ws.js?v=0.86.44"></script>
+    <script src="js/sound-engine.js?v=0.86.44"></script>
+    <script src="js/chat-private-uploads.js?v=0.86.44" defer></script>
+    <script src="js/chat-outbox.js?v=0.86.44" defer></script>
+    <script src="js/chat-composer.js?v=0.86.44" defer></script>
+    <script src="js/chat-history-cache.js?v=0.86.44" defer></script>
+    <script src="js/chat-ui-helpers.js?v=0.86.44" defer></script>
+    <script src="js/chat-popup-position.js?v=0.86.44" defer></script>
+    <script src="js/chat-layers.js?v=0.86.44" defer></script>
+    <script src="js/chat-media-search.js?v=0.86.44" defer></script>
+    <script src="js/chat-media-picker.js?v=0.86.44" defer></script>
+    <script src="js/chat-voice-player.js?v=0.86.44" defer></script>
+    <script src="js/chat-video.js?v=0.86.44" defer></script>
+    <script src="js/chat-lightbox.js?v=0.86.44" defer></script>
+    <script src="js/chat-notes.js?v=0.86.44" defer></script>
+    <script src="js/chat-archive.js?v=0.86.44" defer></script>
+    <script src="js/chat-polls.js?v=0.86.44" defer></script>
+    <script src="js/chat-page.js?v=0.86.44" defer></script>
+    <script src="js/ui.js?v=0.86.44"></script>
+    <script src="js/alerts.js?v=0.86.44"></script>
 </body>
 </html>

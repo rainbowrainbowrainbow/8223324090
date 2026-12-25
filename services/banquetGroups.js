@@ -20,6 +20,7 @@ const {
     validateBookingWithinWorkingHours
 } = require('./booking');
 const { DEFAULT_TIMELINE_CONTEXT } = require('./timelineContext');
+const { isCustomProgramCategory } = require('../js/timeline-interaction-model');
 const { canEditBooking } = require('./bookingVisibility');
 const { insertHistory } = require('./historyLog');
 const { applyBookingPackageEntryCharge } = require('./bookingPackage');
@@ -597,7 +598,8 @@ function normalizedBookingCategory(row = {}) {
 
 function hasActivityCategory(row = {}) {
     return ['activity', 'animation', 'show', 'quest', 'masterclass', 'pinata', 'photo', 'graduation']
-        .includes(normalizedBookingCategory(row));
+        .includes(normalizedBookingCategory(row))
+        || isCustomProgramCategory(normalizedBookingCategory(row));
 }
 
 function hasActivityProgramSignal(row = {}) {
@@ -3956,9 +3958,15 @@ async function updateBanquetBookingSet({
                 .map(row => [cleanId(row.id), row])
                 .filter(([bookingId]) => bookingId)
         );
-        for (const row of financeRowsById.values()) {
+        const previousFinanceRowsById = new Map(
+            [primaryRow, packageOwner.row, ...existingActivityRows.values()]
+                .filter(Boolean)
+                .map(row => [cleanId(row.id), row])
+        );
+        for (const [bookingId, row] of financeRowsById) {
             await syncBookingFinanceInTransaction(client, row, {
                 businessContext: context,
+                previousBooking: previousFinanceRowsById.get(bookingId) || null,
                 createdBy: actorName(user),
                 optional: false,
                 label: 'Atomic banquet booking finance synchronization'

@@ -655,7 +655,7 @@ const CSS_SURFACE = [
         owner: 'timeline',
         category: 'shell',
         status: 'active',
-        reason: 'Shared colour and icon chip of a product category, by category key.'
+        reason: 'Shared colours and icon chip of a product category, by its chosen or default colour.'
     },
     {
         file: 'css/timeline-board.css',

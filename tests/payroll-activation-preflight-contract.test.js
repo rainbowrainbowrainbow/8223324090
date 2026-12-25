@@ -459,8 +459,8 @@ test('HR Finance and exports expose the same historical settlement labels', () =
     assert.match(financeRoute, /classifyLegacyManualSalaryFinance/);
     assert.match(financeRoute, /payrollHistoricalClassification/);
     assert.match(financeRoute, /payrollHistoricalMessage/);
-    assert.match(financeRoute, /Payroll historical classification/);
-    assert.match(financeRoute, /Payroll historical note/);
+    assert.match(financeRoute, /Стара виплата зарплати: код/);
+    assert.match(financeRoute, /Стара виплата зарплати: пояснення/);
     assert.match(financePage, /legacy_manual_salary_finance/);
     assert.match(financePage, /Історична ручна зарплатна операція/);
     assert.match(financePage, /payrollHistoricalMessage/);

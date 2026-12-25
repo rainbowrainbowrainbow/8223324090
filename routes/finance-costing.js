@@ -15,6 +15,13 @@ function business(req, res) {
     return requireBusinessContext(req, res, context) ? context : null;
 }
 
+const PLAN_PAGE_SIZE = 100;
+
+function planOffset(req) {
+    const offset = Number(req.query?.offset || 0);
+    return Number.isSafeInteger(offset) && offset > 0 && offset <= 1000000 ? offset : 0;
+}
+
 function isoDate(value, field) {
     const text = String(value || '');
     const parsed = new Date(`${text}T00:00:00Z`);
@@ -234,6 +241,7 @@ router.get('/plans', async (req, res) => {
     try {
         const context = business(req, res);
         if (!context) return;
+        const offset = planOffset(req);
         const result = await pool.query(
             `SELECT p.id, p.execution_kind, p.execution_label, p.execution_date::text AS execution_date,
                     p.revenue_minor::text, p.direct_cost_minor::text, p.contribution_minor::text,
@@ -242,9 +250,9 @@ router.get('/plans', async (req, res) => {
                JOIN costing_template_versions v ON v.id = p.template_version_id AND v.business_context = p.business_context
                JOIN costing_templates t ON t.id = v.template_id AND t.business_context = p.business_context
               WHERE p.business_context = $1
-              ORDER BY p.execution_date DESC, p.id DESC LIMIT 100`, [context]
+              ORDER BY p.execution_date DESC, p.id DESC LIMIT ${PLAN_PAGE_SIZE + 1} OFFSET $2`, [context, offset]
         );
-        res.json({ success: true, plans: result.rows });
+        res.json({ success: true, plans: result.rows.slice(0, PLAN_PAGE_SIZE), hasMore: result.rows.length > PLAN_PAGE_SIZE });
     } catch (error) { fail(res, error, 'GET /costing/plans'); }
 });
 

@@ -27,7 +27,7 @@ function delayedSaleFixture({ submit, lookup, wait } = {}) {
         getShiftById: async () => openedShift(),
         createSaleReceipt: async payload => {
             calls.push('sell');
-            assert.equal(payload.providerRequestUuid, id);
+            assert.equal(payload.id, id);
             return submit ? submit(id) : checkboxReceipt(id, { status: 'CREATED' });
         },
         lookupReceipt: async ({ receiptId }) => {
@@ -59,6 +59,33 @@ test('pending SELL waits two seconds before one lookup of the same durable UUID'
     releaseWait();
     assert.equal((await result).verified, true);
     assert.deepEqual(f.calls, ['boundary', 'sell', 'wait', 'lookup']);
+});
+
+test('a sale that cannot be composed fails before the possibly-submitted boundary', async () => {
+    const { provider, calls, input } = delayedSaleFixture();
+    const broken = { ...input, items: input.items.map(item => ({ ...item, unit_price_minor: 0, total_amount_minor: 0 })) };
+    await assert.rejects(() => provider.submitSaleReceipt(broken), error => /checkbox_good_price_required/.test(`${error.code} ${error.message}`));
+    assert.equal(calls.includes('boundary'), false);
+    assert.equal(calls.includes('sell'), false);
+});
+
+test('an unreadable success body is an unknown outcome while a broken refusal stays a refusal', async () => {
+    const { CheckboxClient } = require('../services/checkbox/client');
+    const respond = (status, body, type = 'application/json') => {
+        const client = new CheckboxClient({
+            baseUrl: 'https://checkbox.invalid',
+            fetchImpl: async () => new Response(body, { status, headers: { 'content-type': type } })
+        });
+        client.setAccessToken('token-1');
+        return client;
+    };
+    for (const client of [respond(201, '{"id":"abc'), respond(200, '<html></html>', 'text/html'), respond(200, '')]) {
+        await assert.rejects(() => client.closeShift(), error => error.code === 'checkbox_response_unreadable'
+            && error.unknown === true && error.retryable === true);
+    }
+    await assert.rejects(() => respond(400, '{"message":').closeShift(), error => error.code === 'checkbox_validation_error'
+        && error.unknown === false && error.retryable === false);
+    assert.equal(await respond(200, 'text receipt', 'text/plain').request('/text'), 'text receipt');
 });
 
 test('immediate DONE has no delay or extra lookup; invalid submit does not get a grace retry', async () => {
@@ -113,6 +140,7 @@ test('delayed cash receipt retains exact tender, received amount and change chec
 });
 const { loadCheckboxRuntimeConfig } = require('../services/checkbox/config');
 const { classifyWorkerError, processPaymentOutboxJobs, runShiftJob } = require('../services/payments/paymentOutboxWorker');
+const { matchXReportForRequest } = require('../services/payments/cashierOperationsService');
 
 test('runtime shift classifier accepts exactly the pinned official ShiftStatus enum', () => {
     assert.deepEqual(CHECKBOX_OPENAPI_CONTRACT.enums.ShiftStatus, ['CREATED', 'OPENING', 'OPENED', 'CLOSING', 'CLOSED']);
@@ -167,6 +195,30 @@ test('report normalization validates X/Z type and shift identity', () => {
         () => normalizeReportResponse(checkboxReport('bad-type', { is_z_report: true }), { expectedShiftId: PROVIDER_SHIFT_ID }, { expectedIsZReport: false }),
         /report type/
     );
+});
+
+test('a lost X-report is matched only by its shift, type, POST time and free report id', () => {
+    const submittedAt = '2026-09-12T10:15:00.000Z';
+    const row = { submitted_at: submittedAt, provider_shift_id: PROVIDER_SHIFT_ID };
+    const report = (id, overrides = {}) => normalizeReportResponse(checkboxReport(id, overrides));
+    const created = time => ({ created_at: time });
+    const match = (reports, options) => matchXReportForRequest(row, reports, options)?.id || null;
+
+    const own = report('own', created('2026-09-12T10:15:04.000Z'));
+    const impostors = {
+        'made before our POST': report('older', created('2026-09-12T10:12:59.000Z')),
+        'made long after our POST': report('later', created('2026-09-12T10:25:01.000Z')),
+        'a Z-report': report('z', { is_z_report: true, ...created('2026-09-12T10:15:03.000Z') }),
+        'from another shift': report('other-shift', { shift_id: SECOND_PROVIDER_SHIFT_ID, ...created('2026-09-12T10:15:03.000Z') }),
+        'without a creation time': report('undated', created(null))
+    };
+    for (const [reason, impostor] of Object.entries(impostors)) {
+        assert.equal(match([impostor]), null, reason);
+        assert.equal(match([impostor, own]), 'own', reason);
+    }
+    assert.equal(match([own], { knownReportIds: ['own'] }), null, 'already owned by another request');
+    assert.equal(match([report('second', created('2026-09-12T10:17:00.000Z')), own]), 'own', 'the earliest one is ours');
+    assert.equal(matchXReportForRequest({ provider_shift_id: PROVIDER_SHIFT_ID }, [own]), null, 'nothing was sent');
 });
 
 test('createXReport verifies exact opened shift before one provider report POST', async () => {
@@ -774,7 +826,7 @@ test('opened current shift cannot fall back to its sparse response when detailed
     try {
         const provider = createProviderFromConfig(providerConfig(baseUrl));
         await assert.rejects(
-            () => provider.getCurrentShiftStatus({
+            () => provider.ensureShiftOpened({
                 providerOperationId: crypto.randomUUID(),
                 fiscalOperation: {
                     provider_shift_id: PROVIDER_SHIFT_ID,
@@ -813,21 +865,18 @@ test('null current shift proves absence only when official register has_shift is
 
     const absent = await run(false);
     try {
-        const current = await absent.provider.getCurrentShiftStatus(absent.input);
-        assert.equal(current.status, 'CLOSED');
-        assert.equal(current.notFound, true);
+        await assert.rejects(
+            () => absent.provider.ensureShiftOpened(absent.input),
+            error => error instanceof CheckboxClientError
+                && error.code === 'checkbox_shift_not_opened'
+                && error.details.providerStatus === null
+        );
     } finally {
         await close(absent.server);
     }
 
     const ambiguous = await run(true);
     try {
-        await assert.rejects(
-            () => ambiguous.provider.getCurrentShiftStatus(ambiguous.input),
-            error => error instanceof CheckboxClientError
-                && error.code === 'checkbox_current_shift_unknown'
-                && error.unknown === true
-        );
         await assert.rejects(
             () => ambiguous.provider.ensureShiftOpened(ambiguous.input),
             error => error instanceof CheckboxClientError
@@ -863,9 +912,12 @@ test('current shift 422 means absent only when official register has_shift is fa
 
     const absent = await run(false);
     try {
-        const current = await absent.provider.getCurrentShiftStatus(absent.input);
-        assert.equal(current.status, 'CLOSED');
-        assert.equal(current.notFound, true);
+        await assert.rejects(
+            () => absent.provider.ensureShiftOpened(absent.input),
+            error => error instanceof CheckboxClientError
+                && error.code === 'checkbox_shift_not_opened'
+                && error.details.providerStatus === null
+        );
     } finally {
         await close(absent.server);
     }
@@ -873,7 +925,7 @@ test('current shift 422 means absent only when official register has_shift is fa
     const ambiguous = await run(true);
     try {
         await assert.rejects(
-            () => ambiguous.provider.getCurrentShiftStatus(ambiguous.input),
+            () => ambiguous.provider.ensureShiftOpened(ambiguous.input),
             error => error instanceof CheckboxClientError
                 && error.code === 'checkbox_current_shift_unknown'
                 && error.unknown === true
@@ -2086,10 +2138,6 @@ test('shift-close timeout recovery looks up the exact immutable shift instead of
                 cashierId: PROVIDER_CASHIER_ID
             };
         },
-        async getCurrentShiftStatus() {
-            calls.push({ method: 'getCurrentShiftStatus' });
-            return { id: crypto.randomUUID(), status: 'OPENED' };
-        },
         async closeShift() {
             calls.push({ method: 'closeShift' });
             throw new Error('close must not be repeated during lookup-only recovery');
@@ -2116,7 +2164,6 @@ test('shift-close timeout recovery looks up the exact immutable shift instead of
     assert.deepEqual(stages, ['shift_close_lookup']);
     assert.equal(calls.filter(call => call.method === 'lookupShift').length, 1);
     assert.deepEqual(calls[0].options, { requireOpened: false });
-    assert.equal(calls.some(call => call.method === 'getCurrentShiftStatus'), false);
     assert.equal(calls.some(call => call.method === 'closeShift'), false);
 });
 

@@ -13,13 +13,13 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/base.css?v=0.86.43">
-    <link rel="stylesheet" href="css/layout.css?v=0.86.43">
-    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.43">
-    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.43">
-    <link rel="stylesheet" href="css/modals.css?v=0.86.43">
-    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.43">
-    <link rel="stylesheet" href="css/responsive.css?v=0.86.43">
+    <link rel="stylesheet" href="css/base.css?v=0.86.44">
+    <link rel="stylesheet" href="css/layout.css?v=0.86.44">
+    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.44">
+    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.44">
+    <link rel="stylesheet" href="css/modals.css?v=0.86.44">
+    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.44">
+    <link rel="stylesheet" href="css/responsive.css?v=0.86.44">
     <style>
         .deposit-review-page { display: grid; gap: 16px; }
         .deposit-review-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
@@ -30,13 +30,14 @@
         .deposit-review-form input,
         .deposit-review-form select,
         .deposit-review-form textarea {
-            min-height: 42px;
+            min-height: 44px;
             border: 1px solid var(--gray-200);
             border-radius: var(--radius-sm);
             padding: 8px 10px;
             background: var(--white);
             color: var(--gray-900);
             font: inherit;
+            font-size: 16px;
             box-sizing: border-box;
         }
         .deposit-review-layout { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(320px, 0.8fr); gap: 16px; align-items: start; }
@@ -84,7 +85,7 @@
         .deposit-review-form label { display: grid; gap: 6px; font-weight: 700; }
         .deposit-review-actions { display: flex; justify-content: flex-end; gap: 10px; }
         .deposit-review-btn {
-            min-height: 42px;
+            min-height: 44px;
             border: 0;
             border-radius: var(--radius-sm);
             padding: 9px 14px;
@@ -136,6 +137,8 @@
                     <div class="deposit-review-toolbar">
                         <label for="depositStatusFilter">Статус</label>
                         <select id="depositStatusFilter">
+                            <option value="pending" selected>Чекають рішення</option>
+                            <option value="no_amount">Без суми</option>
                             <option value="Не перевірено">Не перевірено</option>
                             <option value="На перевірці">На перевірці</option>
                             <option value="Підтверджено">Підтверджено</option>
@@ -173,15 +176,15 @@
         <span id="notificationText"></span>
     </div>
 
-    <script src="js/ui.js?v=0.86.43"></script>
-    <script src="js/config.js?v=0.86.43"></script>
-    <script src="js/notification.js?v=0.86.43"></script>
-    <script src="js/api.js?v=0.86.43"></script>
-    <script src="js/auth.js?v=0.86.43"></script>
-    <script src="js/push-client.js?v=0.86.43" defer></script>
-    <script src="js/components/sidebar.js?v=0.86.43"></script>
+    <script src="js/ui.js?v=0.86.44"></script>
+    <script src="js/config.js?v=0.86.44"></script>
+    <script src="js/notification.js?v=0.86.44"></script>
+    <script src="js/api.js?v=0.86.44"></script>
+    <script src="js/auth.js?v=0.86.44"></script>
+    <script src="js/push-client.js?v=0.86.44" defer></script>
+    <script src="js/components/sidebar.js?v=0.86.44"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
-    <script src="js/accounting-deposits.js?v=0.86.43"></script>
-    <script src="js/alerts.js?v=0.86.43"></script>
+    <script src="js/accounting-deposits.js?v=0.86.44"></script>
+    <script src="js/alerts.js?v=0.86.44"></script>
 </body>
 </html>

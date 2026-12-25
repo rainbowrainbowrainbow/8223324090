@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { finalizeJobSuccess } = require('../services/payments/paymentOutboxWorker');
+const { finalizeJobFailure, finalizeJobSuccess } = require('../services/payments/paymentOutboxWorker');
 
 function createMismatchFixture({ ownershipGranted = true } = {}) {
     const calls = [];
@@ -166,6 +166,28 @@ test('incident audit failure rolls back sale finalization instead of losing the 
     await assert.rejects(finalizeJobSuccess(fixture.dbPool, { job: fixture.job }, { receipt: fixture.providerReceipt, source: 'lookup' }), /synthetic incident audit failure/);
     assert.ok(fixture.calls.some(call => call.sql.trim() === 'ROLLBACK'));
     assert.ok(!fixture.calls.some(call => call.sql.trim() === 'COMMIT'));
+});
+
+function fiscalStatusAfterFailure(fixture) {
+    const update = fixture.calls.find(call => /UPDATE fiscal_operations[\s\S]*SET status = \$3::text/.test(call.sql));
+    return update && { status: update.params[2], nextCheckAt: update.params[5] };
+}
+
+test('a settings change after submission keeps the sale outcome unknown and stops the job for a person', async () => {
+    for (const [code, stage, expected] of [
+        ['fiscal_provider_context_drift', 'receipt_lookup', 'unknown'],
+        ['fiscal_configuration_hash_mismatch', 'receipt_lookup', 'unknown'],
+        ['fiscal_provider_context_drift', 'receipt_validation', 'blocked'],
+        ['checkbox_receipt_rejected', 'receipt_lookup', 'blocked']
+    ]) {
+        const fixture = createMismatchFixture();
+        const job = { ...fixture.job, external_stage: stage, payload: { external_stage: stage }, fiscal_operation_external_stage: stage };
+        await finalizeJobFailure(fixture.dbPool, { job }, { code, message: 'stopped', retryable: false, unknown: false });
+        assert.deepEqual(fiscalStatusAfterFailure(fixture), { status: expected, nextCheckAt: null }, `${code} at ${stage}`);
+        assert.ok(fixture.calls.some(call => /UPDATE payment_outbox_jobs[\s\S]*SET status = \$3::text/.test(call.sql)
+            && call.params[2] === 'dead'));
+        assert.ok(fixture.calls.some(call => /INSERT INTO fiscal_operational_incidents/.test(call.sql)));
+    }
 });
 
 test('stale finalize owner cannot record receipt mismatch evidence', async () => {

@@ -21,7 +21,7 @@
     let head = null;
     let tools = null;
     let syncQueued = false;
-    let namesRequested = false;
+    let namesRequestedFor = null;
 
     const body = () => document.body;
     const byId = id => document.getElementById(id);
@@ -300,8 +300,9 @@
         syncNowLabel();
         if (syncRowHeight() || dayChanged) fitCards();
         if (!active) return;
-        if (!namesRequested) {
-            namesRequested = true;
+        const business = window.TimelineBusinessContext?.current?.()?.key || 'event_genix';
+        if (namesRequestedFor !== business) {
+            namesRequestedFor = business;
             window.CategoryLook?.load().then(changed => { if (changed) syncLegend(isBoard()); });
         }
         syncCounts();

@@ -76,6 +76,8 @@ function summarizeTarget(plan, activeSources = [], completionEvents = [], eviden
             estimateMinor: estimates.length ? bounded(sum(estimates), category) : null,
             confirmedSources: confirmed.length,
             estimateSources: estimates.length,
+            // An explicit «not complete» event: somebody (or a composition change) asked for a new check.
+            reopened: latest.get(category)?.is_complete === false,
             completionReason: complete ? latest.get(category).reason : null
         };
     }
@@ -107,7 +109,9 @@ function aggregateGroup(members, groupSummary) {
     const plannedContribution = plannedRevenue - plannedCost;
     function actual(category, selected) {
         const own = groupSummary[category === 'revenue' ? 'revenue' : 'directCost'];
-        const allComplete = own.status === 'complete' && selected.every(member =>
+        // A group without evidence of its own has nothing extra to confirm: its verified members are the fact.
+        const nothingOfItsOwn = own.status === 'missing' && !own.reopened && selected.length > 0;
+        const allComplete = (own.status === 'complete' || nothingOfItsOwn) && selected.every(member =>
             member.summary[category === 'revenue' ? 'revenue' : 'directCost'].status === 'complete');
         const confirmedTotal = selected.reduce((total, member) => {
             const part = member.summary[category === 'revenue' ? 'revenue' : 'directCost'].confirmedMinor;

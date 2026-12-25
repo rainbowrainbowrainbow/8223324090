@@ -74,7 +74,7 @@ const PAGE_PERMISSION_TEST_CONTRACTS = Object.freeze({
     '/demo': pageContract('/demo'),
     '/programs': pageContract('/programs'),
     '/kitchen-queue': pageContract('/kitchen-queue', {
-        frontendScenario: 'Park navigation and serving editor visible only to the manager',
+        frontendScenario: 'Park navigation; serving editor visible only to the manager',
         backendScenario: 'Park-scoped GET /api/kitchen-queue and manager-only PATCH',
         allowExpectation: 'park_membership_and_kitchen_queue_role_preset'
     }),
@@ -366,6 +366,7 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
     'chat.channels.manage': actionContract('chat.channels.manage', { backendScenario: 'POST /api/chat/channels, POST/DELETE /api/chat/channels/:id/members, PATCH/DELETE /api/chat/channels/:id, POST /api/chat/room-channels/init', sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js', 'tests/chat-channel-manage-authz.test.js'] }),
     'chat.announcements.post': actionContract('chat.announcements.post', { backendScenario: 'POST /api/chat/channels/:id/messages in announce channels', sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js'] }),
     'chat.messages.moderate': actionContract('chat.messages.moderate', { backendScenario: "DELETE /api/chat/messages/:id (others' messages), PATCH /api/chat/messages/:id/important", sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js', 'tests/chat-channel-manage-authz.test.js', 'tests/chat-touch-mute.test.js'] }),
+    'chat.summary.generate': actionContract('chat.summary.generate', { backendScenario: 'POST /api/summary/channel/:id, POST /api/summary/all, GET /api/summary/history, GET /api/summary/usage', sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js', 'tests/chat-summary-access.test.js'] }),
     // access-fix:S6a
     ...s6aActionContracts([
         ['products.manage', 'product create/update/delete, AI drafts, menu images, tech cards', true],

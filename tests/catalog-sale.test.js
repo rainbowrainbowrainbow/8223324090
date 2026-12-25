@@ -183,6 +183,7 @@ class CatalogFakeDb {
         this.orderInsertCount = 0;
         this.bindingQueryCount = 0;
         this.bindingAvailable = true;
+        this.priceUah = 20;
         this.mappingProviderTaxId = null;
         this.mappingTaxCode = null;
         this.mappingTaxRateBps = null;
@@ -199,7 +200,7 @@ class CatalogFakeDb {
             return { rows: this.bindingAvailable ? [{ id: 7, fiscal_profile_id: 20, fiscal_register_id: 40, user_id: 77, provider_cashier_id: 'cashier-test', provider_cashier_login_ref: 'cashier-ref', cashier_name: 'Selected cashier', status: 'active' }] : [] };
         }
         if (normalized.includes('FROM payment_orders') && normalized.includes('WHERE idempotency_key = $1')) return { rows: this.orders.filter(row => row.idempotency_key === params[0]).slice(0, 1) };
-        if (normalized.includes('FROM products p') && normalized.includes('JOIN price_rules pr')) return { rows: [{ id: 'park_token', name: 'Жетон', category: 'Парк', serving_unit: 'шт', sale_config: {}, price_rule_id: 90, price_rule_code: 'park_token_price', price_uah: 20 }] };
+        if (normalized.includes('FROM products p') && normalized.includes('JOIN price_rules pr')) return { rows: [{ id: 'park_token', name: 'Жетон', category: 'Парк', serving_unit: 'шт', sale_config: {}, price_rule_id: 90, price_rule_code: 'park_token_price', price_uah: this.priceUah }] };
         if (normalized.includes('FROM sales_discount_rules')) return { rows: [] };
         if (normalized.includes('FROM fiscal_item_mappings')) return { rows: [{ id: 700, item_code: 'park_token', fiscal_item_name: 'Жетон', tax_mode: 'untaxed', provider_tax_id: this.mappingProviderTaxId, tax_code: this.mappingTaxCode, tax_rate_bps: this.mappingTaxRateBps }] };
         if (normalized.startsWith('INSERT INTO payment_orders')) {
@@ -232,6 +233,22 @@ test('catalog idempotency replays one order and keeps operator separate from sel
     assert.equal(dbPool.orders[0].selected_fiscal_cashier_binding_id, 7);
     assert.equal(dbPool.orders[0].created_by_user_id, 50);
     assert.equal(dbPool.orders[0].fiscal_register_id, 40);
+});
+
+test('catalog sale refuses a free line and names it before creating an order', async () => {
+    const dbPool = new CatalogFakeDb();
+    dbPool.priceUah = 0;
+    await assert.rejects(
+        () => createCatalogSalePaymentOrder({
+            dbPool,
+            user: { id: 50, role: 'creator', businessContexts: ['event_genix'] },
+            body: { businessContext: 'event_genix', routeOptionId: 'park_production', cashierBindingId: 7, tender: 'cash', items: [{ itemCode: 'park_token', quantityMillis: 1000 }] },
+            idempotencyKey: 'catalog-free-line',
+            authorizer: async () => ({ ok: true })
+        }),
+        error => error.code === 'payment_order_zero_price_line' && error.details.itemNames.join() === 'Жетон'
+    );
+    assert.equal(dbPool.orderInsertCount, 0);
 });
 
 test('catalog sale rejects untaxed mappings with residual tax metadata', async () => {

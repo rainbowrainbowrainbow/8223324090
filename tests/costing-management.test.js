@@ -32,12 +32,25 @@ test('hourly rounding is half-up in integer minor units and rejects overflow', (
     assert.throws(() => hourlyAmount('9223372036854775807', 1440), /range/);
 });
 
-test('a finance transaction claimed twice is withheld from the management subtotal', () => {
+test('several works of one booking may share its income, but never exceed it', () => {
+    const share = (sourceId, amount) => ({ ...earned(sourceId, 9), amount_minor: amount });
+    const both = projectManagementPnl([share(1, '6000'), share(2, '4000')],
+        { finance: { count: 0 }, costingSourceCount: 0 }, '2026-10-01', '2026-10-31');
+    assert.equal(both.summary.earnedRevenueMinor, '10000');
+    assert.equal(both.unresolved.length, 0);
+
     const report = projectManagementPnl([earned(1, 9), earned(2, 9)],
         { finance: { count: 0 }, costingSourceCount: 0 }, '2026-10-01', '2026-10-31');
     assert.equal(report.summary.earnedRevenueMinor, '0');
     assert.equal(report.lines.length, 0);
     assert.equal(report.unresolved.length, 2);
+});
+
+test('an income shared with an operation of another kind is withheld', () => {
+    const report = projectManagementPnl([{ ...earned(1, 9), amount_minor: '4000' }, { ...earned(2, 9), kind: 'direct_cost', amount_minor: '4000' }],
+        { finance: { count: 0 }, costingSourceCount: 0 }, '2026-10-01', '2026-10-31');
+    assert.equal(report.summary.earnedRevenueMinor, '0');
+    assert.ok(report.unresolved.some(item => item.issues.includes('Finance transaction is claimed by multiple economic operations')));
 });
 
 test('a corrected or voided execution fact cannot remain recognized', () => {

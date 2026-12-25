@@ -1677,6 +1677,21 @@ async function sendToChannel(channel, externalId, text, meta) {
 // 7. getConversations
 // ---------------------------------------------------------------------------
 
+// The customer wrote last and nobody has answered yet. A failed send and an automatic
+// bot notice are not answers; phone calls cannot be answered in the conversation.
+// The list filter and the counter share this condition, so their numbers always match.
+const NEEDS_REPLY_SQL = `(c.status IN ('open', 'pending')
+      AND c.channel <> 'binotel'
+      AND c.last_inbound_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM conversation_messages answer
+         WHERE answer.conversation_id = c.id
+           AND answer.direction = 'outbound'
+           AND answer.created_at >= c.last_inbound_at
+           AND COALESCE(answer.delivery_status, '') NOT IN ('failed', 'later_failed')
+           AND COALESCE(answer.meta->>'botEvent', '') <> 'true'
+      ))`;
+
 async function getConversations(filters = {}) {
   let { status, channel, search, limit = 50, offset = 0 } = filters;
   const businessContext = filters.businessContext ? omniBusinessContext(filters) : null;
@@ -1715,6 +1730,7 @@ async function getConversations(filters = {}) {
     conditions.push(`c.assigned_to = $${idx++}`);
     params.push(String(filters.assignedTo));
   }
+  if (filters.needsReply === true) conditions.push(NEEDS_REPLY_SQL);
   const where = conditions.length ? 'WHERE ' + conditions.join(' AND ') : '';
 
   params.push(limit);
@@ -2193,6 +2209,11 @@ async function getStats(options = {}) {
     params
   );
 
+  const needsReply = await pool.query(
+    `SELECT COUNT(*)::int AS count FROM conversations c ${where ? `${where} AND` : 'WHERE'} ${NEEDS_REPLY_SQL}`,
+    params
+  );
+
   const channelMap = {};
   for (const row of channelCounts.rows) {
     channelMap[row.channel] = row.count;
@@ -2206,6 +2227,7 @@ async function getStats(options = {}) {
   return {
     byChannel: channelMap,
     byStatus: statusMap,
+    needsReply: needsReply.rows[0]?.count || 0,
     total: Object.values(statusMap).reduce((a, b) => a + b, 0),
   };
 }

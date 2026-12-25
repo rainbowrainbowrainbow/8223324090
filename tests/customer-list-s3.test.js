@@ -41,7 +41,7 @@ function page(t, url = 'https://crm.test/customers?businessContext=dar') {
     return { dom, context, doc: dom.window.document, state: context.__state(), notices };
 }
 
-test('EG-C31/32/33 switching channels keeps the input and points at the invalid row', t => {
+test('EG-C31/32/33 switching channels starts an empty field, restores the draft and points at the invalid row', t => {
     const { context, doc, dom } = page(t);
     context.setCustomerEditingChannels([{channel: 'instagram', handle: '@trial'}]);
     context.renderCustomerEditChannels();
@@ -50,7 +50,10 @@ test('EG-C31/32/33 switching channels keeps the input and points at the invalid 
     type.value = 'email';
     type.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
     const input = doc.querySelector('.customer-channel-value');
-    assert.equal(input.value, '@trial');
+    assert.equal(input.value, '');
+    input.value = '@trial';
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    assert.equal(context.validateCustomerContacts({ focus: true }), false);
     assert.equal(input.getAttribute('aria-invalid'), 'true');
     assert.ok(doc.getElementById(input.getAttribute('aria-describedby')).textContent);
     input.value = 'qa@example.com';
@@ -273,4 +276,28 @@ test('C-21: dead analytics code and inline styles are gone', () => {
     for (const dead of ['.crm-stats', '.stat-card', '.rfm-', 'nps-explainer', 'id="crmStats"', 'customerExplainability']) {
         assert.equal(html.includes(dead), false, dead);
     }
+});
+
+test('NEW-DOB: a saved future birthday is marked «Потрібно уточнити» in the list and the card, today is not', t => {
+    const { context, doc, state } = page(t);
+    const kyivToday = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date());
+    const next = new Date(`${kyivToday}T12:00:00Z`);
+    next.setUTCDate(next.getUTCDate() + 1);
+    const tomorrow = next.toISOString().slice(0, 10);
+    const customer = {
+        id: 7, name: 'Test family', businessContext: 'dar',
+        children: [{ name: 'Child A', birthday: tomorrow }, { name: 'Child B', birthday: kyivToday }, { name: 'Child C', birthday: '2020-02-29' }]
+    };
+    state.customers = [customer];
+    context.renderCustomerTable();
+    const chips = [...doc.querySelectorAll('.customer-child-chip')];
+    assert.deepEqual(chips.map(chip => /потрібно уточнити/i.test(chip.textContent)), [true, false, false]);
+    assert.doesNotMatch(chips[0].textContent, /🎂/, 'a date that needs checking is not announced as a birthday');
+    assert.ok(chips[0].classList.contains('customer-child-chip--birthday'), 'the mark stays visible on phones');
+
+    const card = doc.createElement('div');
+    card.innerHTML = context.renderCustomerChildrenValue(customer);
+    const marks = [...card.querySelectorAll('.customer-child-card')].map(item => item.querySelector('.customer-child-review')?.textContent || '');
+    assert.deepEqual(marks, ['Потрібно уточнити', '', '']);
+    assert.match(card.textContent, new RegExp(tomorrow.split('-').reverse().join('\\.')), 'the saved date is shown unchanged');
 });

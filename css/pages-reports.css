@@ -57,6 +57,18 @@
 .rpt-card.profit .rpt-card-value { color: #6366F1; }
 .rpt-card.pending .rpt-card-value { color: #F59E0B; }
 
+.rpt-summary-error {
+    margin: -8px 0 20px;
+    padding: 10px 12px;
+    border: 1px solid #FCA5A5;
+    border-radius: var(--radius-sm);
+    font-size: 13px;
+    font-weight: 700;
+    color: #B91C1C;
+}
+body.dark-mode .rpt-summary-error,
+[data-theme="dark"] .rpt-summary-error { color: #FCA5A5; border-color: rgba(252, 165, 165, 0.4); }
+
 /* Filters */
 .rpt-filters {
     display: flex;

@@ -264,7 +264,7 @@ const PAGE_PERMISSIONS = Object.freeze([
     }),
     page({
         key: '/kitchen-queue', label: 'Черга видачі', group: 'today', canonicalPath: '/kitchen-queue',
-        defaultRoles: ['manager', 'cook', 'head_chef'], explicitAllow: false, risk: 'high',
+        defaultRoles: ['creator', 'manager', 'cook', 'head_chef'], explicitAllow: false, risk: 'high',
         sidebarLinks: ['/kitchen-queue'], frontendConsumers: [source('kitchen-queue.html', 'js/auth.js')],
         apiConsumers: [api('routes/kitchen-queue.js', '/api/kitchen-queue', null)]
     }),
@@ -383,7 +383,7 @@ const PAGE_PERMISSIONS = Object.freeze([
         aliases: ['/booking-summary'], defaultRoles: ALL_STAFF, risk: 'high',
         frontendConsumers: [source('booking-summary.html', 'js/auth.js')],
         backendConsumers: [source('server.js', "app.get('/booking-summary.html'")],
-        apiConsumers: [api('routes/bookings.js', '/api/bookings', null), api('routes/summary.js', '/api/summary', null)],
+        apiConsumers: [api('routes/bookings.js', '/api/bookings', null)],
         notes: 'The canonical permission key matches the served /booking-summary.html route; /booking-summary remains a compatibility alias.'
     }),
     page({
@@ -1096,7 +1096,8 @@ const ACTION_PERMISSIONS = Object.freeze([
         ],
         frontendConsumers: [source('js/tasks-page.js', "taskCapabilityDecision('delete'", { enforces: true })],
         apiConsumers: [
-            api('routes/tasks.js', 'DELETE /api/tasks/:id and POST /api/tasks/dedup-cleanup', null, 'Enforced by requireTaskRouteCapability(delete), owned by tasks.delete.')
+            api('routes/tasks.js', 'DELETE /api/tasks/:id and POST /api/tasks/dedup-cleanup', null, 'Enforced by requireTaskRouteCapability(delete), owned by tasks.delete.'),
+            api('routes/task-templates.js', 'PUT and DELETE /api/task-templates/:id for templates of another author', null, 'canManageTemplate lets the author through; everyone else needs tasks.delete.')
         ],
         notes: 'Canonical owner for destructive task actions. Default roles intentionally mirror the former requireRole(admin) expansion.'
     }),
@@ -1328,6 +1329,15 @@ const ACTION_PERMISSIONS = Object.freeze([
         backendConsumers: [source('services/chatAnnounceAccess.js', 'function canPostChatAnnouncements', { enforces: true })],
         apiConsumers: [api('routes/chat.js', 'POST /api/chat/channels/:id/messages, /upload, /schedule, /ephemeral and /poll, POST /api/chat/messages/:id/forward and /thread in announce channels', null, 'Enforced by canPostChatAnnouncements, again when a scheduled message is delivered; holders of chat.messages.moderate may also post.')],
         notes: 'AC-20/AC-37. Replaces the senior_manager role literal; defaults keep who could post before (moderation holders plus senior_manager).'
+    }),
+    action({
+        key: 'chat.summary.generate', label: 'Резюме чату', group: 'chat',
+        defaultRoles: ['creator', 'director'], risk: 'high',
+        accessFixStream: 'S5',
+        backendConsumers: [source('routes/summary.js', "requireAction('chat.summary.generate')", { enforces: true })],
+        frontendConsumers: [source('js/chat-page.js', "canAccess('chat.summary.generate')", { enforces: true })],
+        apiConsumers: [api('routes/summary.js', '/api/summary', 'chat.summary.generate')],
+        notes: 'Covers only chats the user is a member of. Every new summary is a paid AI request, so the trial default is creator and director.'
     }),
     // access-fix:S5 — end
     // access-fix:S6a — begin

@@ -64,6 +64,33 @@ test('an answer for a business that is no longer open is replaced by a fresh loa
     assert.equal(vm.runInContext('myCabinetData.planning.today[0].id', ctx), 2);
 });
 
+test('a success answer cut off while its body is read is an error with a retry, not a day with zero tasks', async () => {
+    const abort = () => Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' });
+    const cases = [
+        [() => Promise.reject(abort()), /Час очікування задач вичерпано/],
+        [() => Promise.reject(new TypeError('network error')), /надійшла не повністю/],
+        [async () => JSON.parse('{"planning":{"today":[{"id":1'), /надійшла не повністю/]
+    ];
+    for (const [readBody, message] of cases) {
+        const ctx = loadProfile();
+        ctx.fetch = async () => ({ ok: true, status: 200, headers: { get: () => null }, json: readBody });
+        vm.runInContext("isOwnProfile = true; activeTab = 'myday';", ctx);
+        assert.equal(await vm.runInContext('loadMyCabinetProjection()', ctx), null);
+        assert.equal(vm.runInContext('myCabinetLoadState', ctx), 'error');
+        const notice = vm.runInContext('renderCabinetLoadNotice()', ctx);
+        assert.match(notice, message);
+        assert.match(notice, /Спробувати знову/);
+    }
+});
+
+test('a failed answer without a readable body still reports its status', async () => {
+    const ctx = loadProfile();
+    ctx.fetch = async () => ({
+        ok: false, status: 502, headers: { get: () => null }, json: async () => JSON.parse('<html>')
+    });
+    await assert.rejects(vm.runInContext("apiGetScopedJson('/tasks/1')", ctx), { message: 'HTTP 502', status: 502 });
+});
+
 test('without data and without an error My Day shows loading instead of an empty list', () => {
     const ctx = loadProfile();
     const html = vm.runInContext(`

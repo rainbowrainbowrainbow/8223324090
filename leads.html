@@ -13,16 +13,16 @@
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
-    <link rel="stylesheet" href="css/base.css?v=0.86.43">
-    <link rel="stylesheet" href="css/layout.css?v=0.86.43">
-    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.43">
-    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.43">
-    <link rel="stylesheet" href="css/pages-leads.css?v=0.86.43">
-    <link rel="stylesheet" href="css/modals.css?v=0.86.43">
-    <link rel="stylesheet" href="css/entity-card.css?v=0.86.43">
-    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.43">
-    <link rel="stylesheet" href="css/responsive.css?v=0.86.43">
-    <link rel="stylesheet" href="css/page-standard.css?v=0.86.43">
+    <link rel="stylesheet" href="css/base.css?v=0.86.44">
+    <link rel="stylesheet" href="css/layout.css?v=0.86.44">
+    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.44">
+    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.44">
+    <link rel="stylesheet" href="css/pages-leads.css?v=0.86.44">
+    <link rel="stylesheet" href="css/modals.css?v=0.86.44">
+    <link rel="stylesheet" href="css/entity-card.css?v=0.86.44">
+    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.44">
+    <link rel="stylesheet" href="css/responsive.css?v=0.86.44">
+    <link rel="stylesheet" href="css/page-standard.css?v=0.86.44">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -44,6 +44,7 @@
         /* Table */
         /* Lead type badge */
         .lead-type-badge { display: inline-flex; align-items: center; flex: 0 0 auto; padding: 3px 10px; border-radius: 16px; font-size: 11px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
+        .lead-type-badge.type-unrated { background: #FEF3C7; color: #92400E; }
         .lead-type-badge.type-quality { background: #D1FAE5; color: #065F46; }
         .lead-type-badge.type-spam { background: #FEE2E2; color: #991B1B; }
         .lead-type-badge.type-collab { background: #EDE9FE; color: #5B21B6; }
@@ -903,6 +904,21 @@
                                 <input type="date" id="leadEventDate" aria-controls="leadEventDetails">
                             </div>
                         </div>
+                        <div id="leadWishGroup" hidden>
+                            <div class="form-row">
+                                <div class="form-group" id="leadProgramGroup">
+                                    <label for="leadProgram">Бажана програма</label>
+                                    <select id="leadProgram" aria-describedby="leadWishHint">
+                                        <option value="">— не обрано —</option>
+                                    </select>
+                                </div>
+                                <div class="form-group" id="leadBudgetGroup">
+                                    <label for="leadBudget">Орієнтовний бюджет, ₴</label>
+                                    <input type="number" id="leadBudget" min="0" step="1" inputmode="numeric" placeholder="Не вказано" aria-describedby="leadWishHint">
+                                </div>
+                            </div>
+                            <p class="lead-contact-hint" id="leadWishHint" aria-live="polite"></p>
+                        </div>
                         <div class="lead-event-details" id="leadEventDetails" hidden>
                             <div class="lead-event-details-head">
                                 <span id="leadEventDetailsTitle">Деталі бажаної дати</span>
@@ -967,6 +983,7 @@
                             <div class="form-group" id="leadTypeGroup">
                                 <label for="leadLeadType">Тип ліда</label>
                                 <select id="leadLeadType">
+                                    <option value="unrated">Не оцінено</option>
                                     <option value="quality">Якісний</option>
                                     <option value="spam">Спам</option>
                                     <option value="collaboration">Співпраця</option>
@@ -1084,17 +1101,17 @@
         });
     }
     </script>
-    <script src="js/config.js?v=0.86.43"></script>
-    <script src="js/notification.js?v=0.86.43"></script>
-    <script src="js/api.js?v=0.86.43"></script>
-    <script src="js/auth.js?v=0.86.43"></script>
-    <script src="js/push-client.js?v=0.86.43" defer></script>
-    <script src="js/components/sidebar.js?v=0.86.43"></script>
+    <script src="js/config.js?v=0.86.44"></script>
+    <script src="js/notification.js?v=0.86.44"></script>
+    <script src="js/api.js?v=0.86.44"></script>
+    <script src="js/auth.js?v=0.86.44"></script>
+    <script src="js/push-client.js?v=0.86.44" defer></script>
+    <script src="js/components/sidebar.js?v=0.86.44"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
-    <script src="js/crm-create-handoff.js?v=0.86.43"></script>
-    <script src="js/lead-dictionary.js?v=0.86.43"></script>
-    <script src="js/leads-page.js?v=0.86.43"></script>
-    <script src="js/ui.js?v=0.86.43"></script>
-    <script src="js/alerts.js?v=0.86.43"></script>
+    <script src="js/crm-create-handoff.js?v=0.86.44"></script>
+    <script src="js/lead-dictionary.js?v=0.86.44"></script>
+    <script src="js/leads-page.js?v=0.86.44"></script>
+    <script src="js/ui.js?v=0.86.44"></script>
+    <script src="js/alerts.js?v=0.86.44"></script>
 </body>
 </html>

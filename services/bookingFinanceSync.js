@@ -120,6 +120,15 @@ function bookingFinanceEligibility(booking = {}, options = {}) {
     };
 }
 
+function bookingFinanceDescription(booking, bookingId) {
+    const bookingName = firstCleanText(
+        booking,
+        ['programName', 'program_name', 'label', 'programCode', 'program_code'],
+        300
+    ) || BOOKING_FINANCE_CATEGORY;
+    return `${bookingName} (${bookingId})`;
+}
+
 function buildBookingFinanceRecord(booking = {}, options = {}, eligibility = bookingFinanceEligibility(booking, options)) {
     if (!eligibility.eligible) return null;
     if (!eligibility.bookingId) {
@@ -145,11 +154,6 @@ function buildBookingFinanceRecord(booking = {}, options = {}, eligibility = boo
         );
     }
 
-    const bookingName = firstCleanText(
-        booking,
-        ['programName', 'program_name', 'label', 'programCode', 'program_code'],
-        300
-    ) || BOOKING_FINANCE_CATEGORY;
     const paymentMethod = firstCleanText(booking, ['paymentMethod', 'payment_method'], 30);
     const createdBy = firstCleanText(options, ['createdBy', 'created_by'], 50)
         || firstCleanText(booking, ['createdBy', 'created_by'], 50);
@@ -158,7 +162,7 @@ function buildBookingFinanceRecord(booking = {}, options = {}, eligibility = boo
         bookingId: eligibility.bookingId,
         businessContext: eligibility.businessContext,
         amount: eligibility.amount,
-        description: `${bookingName} (${eligibility.bookingId})`,
+        description: bookingFinanceDescription(booking, eligibility.bookingId),
         date,
         paymentMethod,
         createdBy
@@ -184,7 +188,7 @@ async function lockBookingFinanceIdentity(client, record) {
 
 async function findBookingFinanceRows(client, record) {
     const result = await client.query(
-        `SELECT id
+        `SELECT id, amount, description, date, payment_method
            FROM finance_transactions
           WHERE booking_id = $1
             AND type = 'income'
@@ -260,6 +264,27 @@ async function removeBookingFinanceInTransaction(client, eligibility) {
         businessContext: record.businessContext,
         financeTransactionId: rows[0].id,
         amount: 0
+    };
+}
+
+/**
+ * A field still holding what the previous booking state produced is automatic
+ * and follows the booking. A field that differs was corrected by the accountant
+ * and stays as entered. Without a previous state every field follows the booking.
+ */
+function keepManualFinanceFields(existing, record, previousBooking) {
+    if (!previousBooking) return record;
+    const text = value => String(value ?? '').trim();
+    const previousAmount = Number(firstValue(previousBooking, 'price', 'amount') || 0);
+    const isManual = (stored, automatic) => text(stored) !== text(automatic);
+    return {
+        ...record,
+        amount: Number(existing.amount) !== previousAmount ? Number(existing.amount) : record.amount,
+        date: isManual(existing.date, firstCleanText(previousBooking, ['date'], 20)) ? existing.date : record.date,
+        paymentMethod: isManual(existing.payment_method, firstCleanText(previousBooking, ['paymentMethod', 'payment_method'], 30))
+            ? existing.payment_method : record.paymentMethod,
+        description: isManual(existing.description, bookingFinanceDescription(previousBooking, record.bookingId))
+            ? existing.description : record.description
     };
 }
 
@@ -371,7 +396,8 @@ async function upsertBookingFinanceInTransaction(client, booking = {}, options =
     assertSingleBookingFinanceRow(existingRows, record);
     const existing = existingRows[0] || null;
     if (existing) {
-        const updated = await updateBookingFinanceRow(client, existing.id, record);
+        const next = keepManualFinanceFields(existing, record, options.previousBooking);
+        const updated = await updateBookingFinanceRow(client, existing.id, next);
         return {
             applied: true,
             action: 'updated',
@@ -379,7 +405,7 @@ async function upsertBookingFinanceInTransaction(client, booking = {}, options =
             bookingId: record.bookingId,
             businessContext: record.businessContext,
             financeTransactionId: updated.id,
-            amount: record.amount
+            amount: next.amount
         };
     }
 
@@ -470,6 +496,16 @@ async function syncBookingFinanceInTransaction(client, booking = {}, options = {
     );
 }
 
+/** Removes the automatic income of bookings that were cancelled in bulk. */
+async function syncCancelledBookingsFinanceInTransaction(client, cancelledRows = [], options = {}) {
+    for (const row of cancelledRows) {
+        await syncBookingFinanceInTransaction(client, { ...row, status: 'cancelled' }, {
+            ...options,
+            label: options.label || 'Bulk booking cancellation finance synchronization'
+        });
+    }
+}
+
 async function createBookingFinanceInTransaction(client, booking = {}, options = {}) {
     return syncBookingFinanceInTransaction(client, booking, {
         ...options,
@@ -487,5 +523,6 @@ module.exports = {
     runOptionalBookingFinanceStep,
     removeBookingFinanceInTransaction,
     syncBookingFinanceInTransaction,
+    syncCancelledBookingsFinanceInTransaction,
     upsertBookingFinanceInTransaction
 };

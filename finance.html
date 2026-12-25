@@ -14,15 +14,15 @@
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
-    <link rel="stylesheet" href="css/base.css?v=0.86.43">
-    <link rel="stylesheet" href="css/layout.css?v=0.86.43">
-    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.43">
-    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.43">
-    <link rel="stylesheet" href="css/pages-analytics-vacancy.css?v=0.86.43">
-    <link rel="stylesheet" href="css/pages-finance.css?v=0.86.43">
-    <link rel="stylesheet" href="css/modals.css?v=0.86.43">
-    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.43">
-    <link rel="stylesheet" href="css/responsive.css?v=0.86.43">
+    <link rel="stylesheet" href="css/base.css?v=0.86.44">
+    <link rel="stylesheet" href="css/layout.css?v=0.86.44">
+    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.44">
+    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.44">
+    <link rel="stylesheet" href="css/pages-analytics-vacancy.css?v=0.86.44">
+    <link rel="stylesheet" href="css/pages-finance.css?v=0.86.44">
+    <link rel="stylesheet" href="css/modals.css?v=0.86.44">
+    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.44">
+    <link rel="stylesheet" href="css/responsive.css?v=0.86.44">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -1203,8 +1203,8 @@
             .an-segments { grid-template-columns: repeat(2, 1fr); }
         }
     </style>
-    <link rel="stylesheet" href="css/finance-redesign.css?v=0.86.43">
-    <link rel="stylesheet" href="css/finance-money.css?v=0.86.43">
+    <link rel="stylesheet" href="css/finance-redesign.css?v=0.86.44">
+    <link rel="stylesheet" href="css/finance-money.css?v=0.86.44">
 
     <link rel="manifest" href="/manifest.json">
 </head>
@@ -1326,15 +1326,21 @@
             <div id="tabDashboard">
                 <!-- Daily chart -->
                 <div class="fin-chart">
-                    <h4>Рух коштів за датою оплати</h4>
-                    <p class="fa-scope-note">Дати оплати можуть відрізнятися від дат визнання доходів і витрат у підсумкових показниках.</p>
+                    <h4>Гроші по днях</h4>
+                    <p class="fa-scope-note">«Проведено» стоїть у день свята, «Отримано» — у день оплати, витрати — у день витрати.</p>
                     <div id="dailyChart" class="fin-bar-chart"></div>
+                    <div class="an-legend">
+                        <span class="an-legend-item"><span class="an-legend-dot an-legend-dot--success"></span>Проведено</span>
+                        <span class="an-legend-item"><span class="an-legend-dot an-legend-dot--info"></span>Отримано</span>
+                        <span class="an-legend-item"><span class="an-legend-dot an-legend-dot--danger"></span>Витрати</span>
+                    </div>
                 </div>
 
                 <!-- Category breakdown -->
                 <div class="fin-categories">
                     <div class="fin-cat-section">
                         <h4 style="color:#10B981">Доходи по категоріях</h4>
+                        <p id="incomeCatsNote" class="fa-scope-note" hidden></p>
                         <div id="incomeCats"></div>
                     </div>
                     <div class="fin-cat-section">
@@ -1353,6 +1359,7 @@
                         <option value="">Всі типи</option>
                         <option value="income">Доходи</option>
                         <option value="expense">Витрати</option>
+                        <option value="payment">Оплати бронювань</option>
                     </select>
                     <select id="categoryFilter" class="fin-filter-select">
                         <option value="">Всі категорії</option>
@@ -1447,7 +1454,7 @@
                 </div>
 
                 <div class="salary-workspace">
-                    <aside class="salary-staff-list" id="salaryStaffList" aria-label="Працівники payroll"></aside>
+                    <aside class="salary-staff-list" id="salaryStaffList" aria-label="Працівники із зарплатою"></aside>
                     <section class="salary-main-panel" id="salaryMainPanel" aria-live="polite"></section>
                     <aside class="salary-preview-panel" id="salaryPreviewPanel" aria-live="polite"></aside>
                 </div>
@@ -1458,7 +1465,7 @@
                 <div id="financeMoneyWorkspace"></div>
                 <details class="fm-legacy">
                 <summary>Попередній облік змін</summary>
-                <p>Ці зміни не розподілені між ручними рахунками. Їхні суми не входять до нового обліку вище.</p>
+                <p class="fm-legacy-note">Ці зміни не розподілені між ручними рахунками. Їхні суми не входять до нового обліку вище.</p>
                 <div id="shiftStatus" style="margin-bottom:16px"></div>
                 <div class="fin-filters" style="gap:8px;margin-bottom:16px">
                     <input type="number" id="openingCashInput" min="0" placeholder="Готівка в касі, ₴" style="width:200px;padding:10px;border:1px solid var(--gray-200);border-radius:var(--radius-sm);font-size:16px;font-family:inherit;min-height:44px">
@@ -1561,7 +1568,7 @@
                     <div class="fin-filters" style="gap:8px">
                         <select id="budgetCategorySelect" class="fin-filter-select" aria-label="Категорія бюджету"></select>
                         <button type="button" class="btn-page-secondary" data-finance-categories="budgetCategorySelect" hidden>+ Категорія</button>
-                        <input type="number" id="budgetAmountInput" aria-label="Сума ₴" placeholder="Сума ₴" min="0" style="width:120px;padding:10px;border:1px solid var(--gray-200);border-radius:var(--radius-sm);font-size:16px;font-family:inherit;min-height:44px;">
+                        <input type="text" inputmode="decimal" id="budgetAmountInput" aria-label="Сума ₴" placeholder="Сума ₴" maxlength="13" style="width:120px;padding:10px;border:1px solid var(--gray-200);border-radius:var(--radius-sm);font-size:16px;font-family:inherit;min-height:44px;">
                         <button type="button" onclick="saveBudgetPlan()" class="btn-page-primary">Зберегти план</button>
                     </div>
                 </div>
@@ -1620,7 +1627,7 @@
                         <details id="costSourceTools" class="cost-tool-disclosure"><summary>Додати факт або оцінку</summary>
                         <h4>Додати джерело</h4>
                         <div class="cost-grid">
-                            <label>ID джерела<input id="costSourceExternalId" maxlength="120" placeholder="Номер чека або акта"></label>
+                            <label>Номер чека або акта<input id="costSourceExternalId" maxlength="120" placeholder="Напр. № 15/2"></label>
                             <label>Код економічної ролі<input id="costSourceRole" maxlength="80" pattern="[a-z0-9_]+" placeholder="service_cost" aria-describedby="costSourceRoleHelp" autocapitalize="off" spellcheck="false"><small id="costSourceRoleHelp" class="cost-field-help">Малі латинські літери, цифри й _. Наприклад: service_cost або service_revenue.</small></label>
                             <label>Категорія<select id="costSourceCategory"><option value="direct_cost">Пряма витрата</option><option value="revenue">Виручка</option></select></label>
                             <label>Сума, ₴<input id="costSourceAmount" inputmode="decimal" placeholder="0.00"></label>
@@ -1676,11 +1683,17 @@
                         <div class="cost-actions"><button type="button" id="costCreateGroup" class="btn-page-secondary">Зберегти склад групи</button></div>
                         <div class="cost-grid"><label>Збережена група<select id="costGroupSelect"></select></label></div>
                         <div id="costGroupSummary" class="cost-actual-summary" role="status">Груп ще немає.</div>
+                        <div id="costGroupCompletion" hidden>
+                            <h4>Підтвердити факт групи</h4>
+                            <p>Факт усіх виконань уже звірено. Підтвердьте, що в групі немає інших доходів чи витрат.</p>
+                            <div class="cost-grid"><label class="cost-wide">Що перевірено<input id="costGroupCompletionReason" maxlength="300" placeholder="Напр. звірено чеки всіх занять"></label></div>
+                            <div class="cost-actions"><button type="button" id="costCompleteGroup" class="btn-page-secondary">Підтвердити факт групи</button></div>
+                        </div>
                         <h4>Виправити склад групи</h4>
                         <p>Оберіть збережену групу, змініть склад і вкажіть причину. Попередні ревізії залишаться в історії.</p>
                         <div id="costGroupEditMembers" class="cost-group-members"></div>
                         <div class="cost-grid"><label class="cost-wide">Причина виправлення<input id="costGroupRevisionReason" maxlength="240" placeholder="Що змінилося у складі"></label></div>
-                        <div class="cost-actions"><button type="button" id="costSaveGroupRevision" class="btn-page-secondary">Зберегти нову ревізію</button></div>
+                        <div class="cost-actions"><button type="button" id="costSaveGroupRevision" class="btn-page-secondary">Зберегти новий склад</button></div>
                         <details class="cost-tool-disclosure"><summary>Історія змін складу</summary><div id="costGroupHistory" class="cost-actual-history"></div></details>
                         <div id="costGroupStatus" class="cost-status" role="status" hidden></div>
                     </section>
@@ -1842,6 +1855,38 @@
         </div>
     </div>
 
+    <div id="debtPaymentModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="debtPaymentTitle">
+        <div class="modal-content modal-medium">
+            <button type="button" class="modal-close" aria-label="Закрити">&times;</button>
+            <h3 id="debtPaymentTitle">Записати оплату</h3>
+            <p id="debtPaymentBooking" class="fin-category-note"></p>
+            <form id="debtPaymentForm" novalidate>
+                <div class="form-group">
+                    <label for="debtPaymentAmount">Скільки отримали, ₴ *</label>
+                    <input type="number" id="debtPaymentAmount" min="1" step="1" inputmode="numeric" required>
+                </div>
+                <div class="form-group">
+                    <label for="debtPaymentMethod">Як отримали *</label>
+                    <select id="debtPaymentMethod" required>
+                        <option value="">Виберіть спосіб</option>
+                        <option value="cash">Готівка</option>
+                        <option value="card">Картка</option>
+                        <option value="transfer">Переказ</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="debtPaymentDate">Коли отримали *</label>
+                    <input type="date" id="debtPaymentDate" required>
+                </div>
+                <p id="debtPaymentError" class="fin-amount-expense" role="alert"></p>
+                <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
+                    <button type="button" class="btn-page-secondary" onclick="closeDebtPayment()">Скасувати</button>
+                    <button type="submit" id="debtPaymentSubmit" class="btn-page-primary">Записати оплату</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <div id="financeCategoryModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="financeCategoryTitle">
         <div class="modal-content modal-medium">
             <h3 id="financeCategoryTitle">Категорії доходів і витрат</h3>
@@ -1914,18 +1959,18 @@
         document.body.classList.add('embed-mode');
     }
     </script>
-    <script src="js/ui.js?v=0.86.43"></script>
-    <script src="js/config.js?v=0.86.43"></script>
-    <script src="js/notification.js?v=0.86.43"></script>
-    <script src="js/api.js?v=0.86.43"></script>
-    <script src="js/auth.js?v=0.86.43"></script>
-    <script src="js/push-client.js?v=0.86.43" defer></script>
-    <script src="js/components/sidebar.js?v=0.86.43"></script>
+    <script src="js/ui.js?v=0.86.44"></script>
+    <script src="js/config.js?v=0.86.44"></script>
+    <script src="js/notification.js?v=0.86.44"></script>
+    <script src="js/api.js?v=0.86.44"></script>
+    <script src="js/auth.js?v=0.86.44"></script>
+    <script src="js/push-client.js?v=0.86.44" defer></script>
+    <script src="js/components/sidebar.js?v=0.86.44"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
-    <script src="js/analytics-page.js?v=0.86.43"></script>
-    <script src="js/finance-money.js?v=0.86.43"></script>
-    <script src="js/finance-page.js?v=0.86.43"></script>
-    <script src="js/finance-costing.js?v=0.86.43"></script>
-<script src="js/alerts.js?v=0.86.43"></script>
+    <script src="js/analytics-page.js?v=0.86.44"></script>
+    <script src="js/finance-money.js?v=0.86.44"></script>
+    <script src="js/finance-page.js?v=0.86.44"></script>
+    <script src="js/finance-costing.js?v=0.86.44"></script>
+<script src="js/alerts.js?v=0.86.44"></script>
 </body>
 </html>

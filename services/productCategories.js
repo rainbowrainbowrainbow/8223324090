@@ -1,15 +1,18 @@
 'use strict';
 
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
+const { OTHER_KNOWN_CATEGORIES } = require('../js/timeline-interaction-model');
 
 // Keys that code outside the product section refers to. They can be renamed or
 // switched off, but their row must stay so bookings keep resolving them.
 const BUILT_IN_CATEGORY_KEYS = new Set(['quest', 'animation', 'show', 'photo', 'masterclass', 'pinata', 'custom']);
 
-// Page addresses (/programs#kitchen) and kitchen types share the same namespace.
+// Page addresses (/programs#kitchen), kitchen types and booking categories with their
+// own meaning (a "banquet" is not a program) share the same namespace.
 const RESERVED_CATEGORY_KEYS = new Set([
     'all', 'programs', 'animations', 'catalogs', 'kitchen', 'kitchen-cakes', 'kitchen-menu',
-    'cake', 'menu', 'maysternya', 'business-maysternya'
+    'cake', 'menu', 'maysternya', 'business-maysternya', 'activity', 'workshop',
+    ...OTHER_KNOWN_CATEGORIES
 ]);
 
 const NAME_MAX_LENGTH = 80;
@@ -50,12 +53,32 @@ function categoryKeyFromName(name) {
     return slug || 'category';
 }
 
+// The allowed icons and colours have one source, shared with the pages.
+const { CATEGORY_ICONS, CATEGORY_COLORS } = require('../js/category-look');
+
+// A field that is not sent stays as it is; null returns the default of the category.
+function chosenLook(body, current = {}) {
+    const choose = (field, allowed, message) => {
+        const value = body[field];
+        if (value === undefined) return current[field] ?? null;
+        if (value !== null && !allowed.includes(value)) throw new ProductCategoryError(400, `category_${field}_invalid`, message);
+        return value;
+    };
+    return {
+        icon: choose('icon', CATEGORY_ICONS, 'Такого значка немає в наборі'),
+        color: choose('color', CATEGORY_COLORS, 'Такого кольору немає в наборі')
+    };
+}
+
 function mapCategory(row) {
     return {
         key: row.key,
         name: row.name || row.key,
         sortOrder: Number(row.sort_order || 0),
         isActive: row.is_active !== false,
+        // The chosen look; null keeps the default of the key (js/category-look.js).
+        icon: row.icon || null,
+        color: row.color || null,
         isBuiltIn: BUILT_IN_CATEGORY_KEYS.has(row.key),
         // A key that products use but nobody has described yet: shown, never hidden.
         isKnown: row.is_known !== false,
@@ -75,12 +98,13 @@ async function listProductCategories(db, businessContext) {
                AND COALESCE(domain, 'program') = 'program'
              GROUP BY category
          ), described AS (
-            SELECT key, name, sort_order, is_active
+            SELECT key, name, sort_order, is_active, icon, color
               FROM product_categories
              WHERE business_context = $1
          )
          SELECT COALESCE(d.key, u.key) AS key,
                 d.name, d.sort_order, COALESCE(d.is_active, true) AS is_active,
+                d.icon, d.color,
                 d.key IS NOT NULL AS is_known,
                 COALESCE(u.product_count, 0) AS product_count,
                 COALESCE(u.active_product_count, 0) AS active_product_count
@@ -116,6 +140,7 @@ function nextSortOrder(categories) {
 
 async function createProductCategory(client, businessContext, body = {}, username = null) {
     const name = cleanCategoryName(body.name);
+    const look = chosenLook(body);
     await lockCategories(client, businessContext);
     const categories = await listProductCategories(client, businessContext);
     assertNameIsFree(categories, name);
@@ -127,9 +152,9 @@ async function createProductCategory(client, businessContext, body = {}, usernam
         key = `${base}-${suffix}`;
     }
     await client.query(
-        `INSERT INTO product_categories (business_context, key, name, sort_order, updated_by)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [businessContext, key, name, nextSortOrder(categories), username]
+        `INSERT INTO product_categories (business_context, key, name, sort_order, updated_by, icon, color)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [businessContext, key, name, nextSortOrder(categories), username, look.icon, look.color]
     );
     return key;
 }
@@ -144,16 +169,19 @@ async function updateProductCategory(client, businessContext, key, body = {}, us
     }
     const isActive = body.isActive === undefined ? current.isActive : body.isActive;
     if (body.name !== undefined) assertNameIsFree(categories, name, key);
+    const look = chosenLook(body, current);
     // An undescribed key gets its row on the first edit.
     await client.query(
-        `INSERT INTO product_categories (business_context, key, name, sort_order, is_active, updated_by)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        `INSERT INTO product_categories (business_context, key, name, sort_order, is_active, updated_by, icon, color)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          ON CONFLICT (business_context, key) DO UPDATE
             SET name = EXCLUDED.name,
                 is_active = EXCLUDED.is_active,
+                icon = EXCLUDED.icon,
+                color = EXCLUDED.color,
                 updated_at = NOW(),
                 updated_by = EXCLUDED.updated_by`,
-        [businessContext, key, name, current.isKnown ? current.sortOrder : nextSortOrder(categories), isActive, username]
+        [businessContext, key, name, current.isKnown ? current.sortOrder : nextSortOrder(categories), isActive, username, look.icon, look.color]
     );
 }
 

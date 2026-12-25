@@ -1512,13 +1512,13 @@ function updateHrPageTitle(target) {
     if (header) header.hidden = pulseMode || peopleMode;
     if (pulseMode || peopleMode) {
         title.textContent = '';
-        document.title = pulseMode ? 'Event Genix | Пульс компанії' : 'Event Genix | Команда';
+        document.title = pulseMode ? 'Event Genix | Пульс компанії' : 'Event Genix | Працівники';
         return;
     }
     if (isHrStructureWorkspaceTab(target)) title.textContent = 'Структура';
     else if (isHrPayrollWorkspaceTab(target)) title.textContent = 'ЗП та KPI';
     else if (isHrOtherWorkspaceTab(target)) title.textContent = 'Вакансії';
-    else if (target === 'team') title.textContent = 'Команда';
+    else if (target === 'team') title.textContent = 'Працівники';
     else title.textContent = 'HR';
     document.title = `Event Genix | ${title.textContent}`;
 }
@@ -3086,7 +3086,7 @@ function renderToday(data) {
     const viewDate = todayListDate(data);
     updateTodayHeaderDate(new Date(`${viewDate}T12:00:00Z`));
     const yesterday = todayAddDays(hrTodayKyivDate(), -1);
-    setTodayHeaderMetricText('todayTitle', !historical ? 'Сьогодні' : viewDate === yesterday ? 'Учора' : 'Інший день');
+    setTodayHeaderMetricText('todayTitle', !historical ? 'Пульс компанії' : viewDate === yesterday ? 'Пульс компанії: учора' : 'Пульс компанії: інший день');
     setTodayHeaderMetricText('todayDescription', historical
         ? 'Перегляд дня: хто працював і які зміни треба звірити.'
         : 'Хто чекаємо, хто на зміні і хто пішов — у живому режимі.');

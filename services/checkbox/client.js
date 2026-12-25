@@ -5,6 +5,18 @@ const { mapFullReturnReceipt, mapSaleReceipt, mapServiceReceipt } = require('./m
 
 const JSON_CONTENT_TYPE = 'application/json';
 
+const UNREADABLE_BODY = Symbol('checkbox-unreadable-body');
+
+async function readResponseBody(response, contentType) {
+    if (!contentType.includes('application/json')) return response.text();
+    try {
+        return await response.json();
+    } catch (error) {
+        if (error instanceof SyntaxError) return UNREADABLE_BODY;
+        throw error;
+    }
+}
+
 function normalizeBaseUrl(baseUrl) {
     return String(baseUrl || '').replace(/\/+$/, '');
 }
@@ -89,9 +101,18 @@ class CheckboxClient {
                 await response.arrayBuffer();
                 payload = null;
             } else {
-                payload = contentType.includes('application/json')
-                    ? await response.json()
-                    : await response.text();
+                payload = await readResponseBody(response, contentType);
+                // The request reached Checkbox, so an unreadable success is an unknown
+                // outcome: the operation may exist and must be looked up, not refused.
+                if (response.ok && (payload === UNREADABLE_BODY
+                    || (method !== 'GET' && (!payload || typeof payload !== 'object')))) {
+                    throw new CheckboxClientError(
+                        'checkbox_response_unreadable',
+                        'Checkbox accepted the request but its response could not be read',
+                        { status: 503, retryable: true, unknown: true }
+                    );
+                }
+                if (payload === UNREADABLE_BODY) payload = null;
             }
             if (!response.ok) {
                 const status = response.status || 500;
@@ -164,16 +185,6 @@ class CheckboxClient {
             auth: false,
             license: true
         });
-    }
-
-    async listShifts(query = {}) {
-        const params = new URLSearchParams();
-        for (const [key, value] of Object.entries(query || {})) {
-            if (value == null || value === '') continue;
-            if (Array.isArray(value)) value.forEach(item => params.append(key, String(item)));
-            else params.set(key, String(value));
-        }
-        return this.request(`/api/v1/shifts${params.toString() ? `?${params}` : ''}`);
     }
 
     async getShiftById({ shiftId }) {

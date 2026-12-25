@@ -25,11 +25,11 @@ function fixture(kind, { timelineAccess = true } = {}) {
         _sidebarTimelineSummaryCacheKey:()=> scope,SIDEBAR_TIMELINE_SUMMARY_CACHE_TTL:60000,SIDEBAR_OPERATIONAL_POLL_MS:300000,
         _setSidebarTimelineSummary:record=>{writes.push(record);return record;},_sidebarTimelineSummaryModeUrl:()=>'/api/bookings/2026-10-03',_sidebarAuthHeaders:()=>({}),_sidebarTimelineCountBookings:rows=>rows.length,
         _canSeeSidebarTaskSurface:()=>true,_ensureTaskEntryScope:()=>{},_syncTaskEntryAnchors:()=>{},_taskEntryHref:href=>href,_taskEntryScope:()=>'manager',getAuthHeaders:()=>({}),_coalesceSidebarRequest:(_kind,_url,request)=>request(),
-        _getCurrentSidebarUser:()=>({id:1,username:'synthetic'}),_sidebarTaskQuickCountsFromCabinet:()=>({completed:1,open:2,overdue:0}),
-        _sidebarKyivToday:()=> '2026-10-03',_isSidebarTaskOpen:()=>true,_isSidebarTaskCompletedToday:()=>false,_formatTaskWidgetCount:String,
+        _getCurrentSidebarUser:()=>({id:1,username:'synthetic'}),_sidebarTaskQuickCountsFromCabinet:cabinet=>({open:cabinet.open,overdue:0}),
+        _sidebarKyivToday:()=> '2026-10-03',_isSidebarTaskOpen:()=>true,_sidebarScopedApiUrl:url=>url,_toSidebarCounterValue:Number,_formatTaskWidgetCount:String,
         _setCommandDescription:()=>writes.push('description'),_setFocusChipOperationalState:()=>writes.push('operational'),_syncFocusDeckAccess:()=>{},
         setTimeout:()=>{timers.push('timer');return 1;},clearTimeout:()=>{},console:{warn:(...args)=>warnings.push(args)},Date,Map,Number,Set,Promise});
-    const start=source.indexOf(kind==='summary'?'    async function _fetchSidebarTimelineSummaryMode(':'    async function _refreshTaskMiniWidget(');
+    const start=source.indexOf(kind==='summary'?'    async function _fetchSidebarTimelineSummaryMode(':'    async function _readSidebarTaskCounts(');
     const end=source.indexOf(kind==='summary'?'    async function _fetchSidebarTimelineSummary(':'    async function _refreshFunnelWidget(',start);
     assert.ok(start>=0&&end>start);
     if(kind==='tasks'){
@@ -45,9 +45,10 @@ function fixture(kind, { timelineAccess = true } = {}) {
 }
 async function reachFallback(f) {
     const pending=f.start();assert.equal(f.reads[0].options.keepalive,true);
+    assert.equal(f.reads[0].url,'/api/tasks/my-counters');
     f.answer(0,null);
     for(let i=0;i<8&&!f.reads[1];i++)await Promise.resolve();
-    assert.ok(f.reads[1],'Actual task fallback reached');assert.equal(f.reads[1].options.keepalive,true);
+    assert.ok(f.reads[1],'Actual task fallback reached');assert.equal(f.reads[1].url,'/api/tasks/my-cabinet');assert.equal(f.reads[1].options.keepalive,true);
     return {pending};
 }
 test('sidebar does not request timeline summaries without timeline access', async () => {
@@ -94,7 +95,7 @@ for(const transition of ['business','operator','session','unload']){
     test(`sidebar task fallback ignores ${transition} completion and does not restart timer`,async()=>{
         const f=fixture('tasks'),{pending}=await reachFallback(f);
         if(transition==='hidden')f.document.hidden=true;else if(transition==='unload')f.exit();else f.setScope(transition);
-        f.answer(1,[{owner_user_id:1}]);await pending;assert.equal(f.writes.length,0);assert.equal(f.timers.length,0);
+        f.answer(1,{success:true,open:1});await pending;assert.equal(f.writes.length,0);assert.equal(f.timers.length,0);
     });
 }
 test('sidebar ignores a summary response when the page has been torn down', async () => {
@@ -160,15 +161,27 @@ test('sidebar refreshes timeline counts once for each turn of authenticated busi
     assert.deepEqual(refreshes.slice(2), [{ scope: 'event_genix' }]);
 });
 test('sidebar current task fallback retains normal counts and refresh timer',async()=>{
-    const f=fixture('tasks'),{pending}=await reachFallback(f);f.answer(1,[{owner_user_id:1}]);await pending;
+    const f=fixture('tasks'),{pending}=await reachFallback(f);f.answer(1,{success:true,open:1});await pending;
     assert.ok(f.writes.length>0);assert.equal(f.context._commandState.tasksActive,1);assert.equal(f.timers.length,1);
+});
+
+test('the light counters answer alone, without the cabinet or the task list',async()=>{
+    const f=fixture('tasks'),pending=f.start();f.answer(0,{success:true,counters:{open:7,overdue:2}});await pending;
+    assert.equal(f.reads.length,1);
+    assert.equal(f.context._commandState.tasksActive,7);assert.equal(f.context._commandState.tasksOverdue,2);
+    assert.deepEqual(f.writes.filter(item=>item.id).map(item=>[item.id,item.value]),[['focusChipTasksValue','7'],['focusChipOverdueValue','2']]);
+    assert.equal(f.timers.length,1);
+});
+test('no false zero is painted when both task sources fail',async()=>{
+    const f=fixture('tasks'),{pending}=await reachFallback(f);f.answer(1,null);await pending;
+    assert.equal(f.reads.length,2);assert.equal(f.writes.length,0);assert.equal(f.timers.length,1);
 });
 
 test('current summary completes in a background tab without retaining loading',async()=>{
  const f=fixture('summary'),pending=f.start();f.document.hidden=true;f.answer(0,[{}]);await pending;assert.equal(f.writes.at(-1).status,'ready');
 });
 test('current task counts complete in a background tab and retain polling',async()=>{
- const f=fixture('tasks'),{pending}=await reachFallback(f);f.document.hidden=true;f.answer(1,[{owner_user_id:1}]);await pending;assert.equal(f.context._commandState.tasksActive,1);assert.equal(f.timers.length,1);
+ const f=fixture('tasks'),{pending}=await reachFallback(f);f.document.hidden=true;f.answer(1,{success:true,open:1});await pending;assert.equal(f.context._commandState.tasksActive,1);assert.equal(f.timers.length,1);
 });
 test('failed optional task read after unload does not restart its timer',async()=>{
  const f=fixture('tasks'),pending=f.start();f.exit();f.reads[0].reject(new Error('controlled late failure'));await pending;assert.equal(f.writes.length,0);assert.equal(f.timers.length,0);

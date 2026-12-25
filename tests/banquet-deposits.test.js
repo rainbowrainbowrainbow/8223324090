@@ -9,8 +9,12 @@ const {
     confirmDeposit,
     createOrLoadDepositHandoff,
     getDepositProjectionById,
-    getDepositProjectionForBooking
+    getDepositProjectionForBooking,
+    verifyDepositAccounting,
+    listDepositsForAccounting
 } = require('../services/banquetDeposits');
+const { depositMoneyState } = require('../services/depositMoneyState');
+const { collectedMinorSql } = require('../services/leadBookingPayment');
 
 const ROOT = path.resolve(__dirname, '..');
 
@@ -457,6 +461,24 @@ for (const change of [{ amount: 1500 }, { paymentMethod: 'card' }, { note: 'Actu
     });
 }
 
+test('confirmDeposit records the moment of confirmation, not the midnight of the received day', async () => {
+    let update;
+    const fixture = fakeDb(async (text, params) => {
+        if (/FROM banquet_deposits/i.test(text) && /FOR UPDATE/i.test(text)) return { rows: [depositRow({ status: 'manager_reported', verified_at: null, verified_by: null })] };
+        if (/UPDATE banquet_deposits/i.test(text)) {
+            update = { text, params };
+            return { rows: [depositRow({ paid_amount: params[0], status: params[2] })] };
+        }
+        throw new Error('Unexpected query');
+    });
+    const started = Date.now();
+    await confirmDeposit({ depositId: 10, businessContext: 'event_genix', amount: 1000, paymentMethod: 'cash',
+        receivedDate: '2026-06-01', actor: { id: 12 } }, { pool: fixture.pool });
+    assert.ok(Date.parse(update.params[7]) >= started);
+    assert.match(update.text, /verified_at = CASE WHEN accounting_status = 'Підтверджено'\s+THEN COALESCE\(verified_at, \$8\) ELSE \$8 END/);
+    assert.equal(JSON.parse(update.params[9]).accountantConfirmation.receivedDate, '2026-06-01');
+});
+
 test('confirmDeposit validates an already verified replay before accepting it', async () => {
     const fixture = fakeDb(async text => {
         if (/FROM banquet_deposits/i.test(text) && /FOR UPDATE/i.test(text)) return { rows: [confirmedRetryRow()] };
@@ -516,4 +538,117 @@ test('getDepositProjectionById reads canonical deposit by id and business contex
     assert.equal(projection.deposit.id, 10);
     assert.equal(projection.status, 'needs_booking_link');
     assert.equal(projection.needsBookingLink, true);
+});
+
+function accountingFixture(row = {}) {
+    let params = null;
+    const fixture = fakeDb(async (text, values) => {
+        if (/FROM banquet_deposits/i.test(text) && /FOR UPDATE/i.test(text)) return { rows: [depositRow(row)] };
+        if (/UPDATE banquet_deposits/i.test(text)) {
+            params = values;
+            assert.doesNotMatch(text, /COALESCE\(\$1, expected_amount/, 'the expected amount is not received money');
+            assert.match(text, /verified_at = CASE WHEN accounting_status = 'Підтверджено' AND \$4::varchar = 'Підтверджено'\s+THEN COALESCE\(verified_at, \$7\) ELSE \$7 END/,
+                'saving a confirmed deposit again keeps its day');
+            return { rows: [depositRow({ ...row, paid_amount: values[0], amount: values[0] ?? row.amount, status: values[2], accounting_status: values[3] })] };
+        }
+        throw new Error(`Unexpected query: ${text}`);
+    });
+    return { fixture, params: () => params };
+}
+
+for (const accountingStatus of ['Оплату не знайдено', 'Сума не збігається']) {
+    for (const previous of ['manager_reported', 'accountant_verified', 'corrected']) {
+        test(`"${accountingStatus}" after ${previous} is not collected money`, async () => {
+            const { fixture, params } = accountingFixture({ status: previous, amount: 4000, expected_amount: 4000 });
+            const result = await verifyDepositAccounting(
+                { depositId: 10, businessContext: 'event_genix', accountingStatus, actor: { id: 9 } },
+                { pool: fixture.pool }
+            );
+            assert.equal(params()[0], null);
+            assert.equal(params()[2], 'manager_reported');
+            assert.equal(result.projection.state, 'problem');
+            assert.equal(result.projection.display.isVerified, false);
+        });
+    }
+}
+
+test('a problem decision keeps the missing booking link visible', async () => {
+    const { fixture, params } = accountingFixture({ status: 'needs_booking_link', amount: 4000 });
+    await verifyDepositAccounting(
+        { depositId: 10, businessContext: 'event_genix', accountingStatus: 'Оплату не знайдено' },
+        { pool: fixture.pool }
+    );
+    assert.equal(params()[2], 'needs_booking_link');
+});
+
+test('one rule decides whether a deposit is collected money', () => {
+    const cases = [
+        [{ status: 'accountant_verified', accountingStatus: 'Підтверджено' }, 'verified'],
+        [{ status: 'corrected', accountingStatus: 'Підтверджено' }, 'verified'],
+        [{ status: 'corrected', accountingStatus: 'Оплату не знайдено' }, 'problem'],
+        [{ status: 'corrected', accountingStatus: 'Сума не збігається' }, 'problem'],
+        [{ status: 'manager_reported', accountingStatus: 'На перевірці' }, 'pending'],
+        [{ status: 'cancelled', accountingStatus: 'Підтверджено' }, 'cancelled'],
+        [{ status: 'accountant_verified' }, 'verified'],
+        [{ status: 'manager_reported' }, 'pending'],
+        [{}, 'missing']
+    ];
+    for (const [input, expected] of cases) assert.equal(depositMoneyState(input), expected, JSON.stringify(input));
+    assert.match(collectedMinorSql, /d\.accounting_status = 'Підтверджено' AND d\.status <> 'cancelled' AND d\.paid_amount > 0/);
+    assert.doesNotMatch(collectedMinorSql, /d\.amount/);
+    assert.match(collectedMinorSql, /ft\.type = 'payment'[\s\S]*\* 100 \+ COALESCE\(/, 'recorded payments are added to the deposit');
+});
+
+test('confirmed money needs a payment method, whole hryvnias and a decision', async () => {
+    const save = async (input, row = {}) => {
+        const { fixture, params } = accountingFixture({ amount: 4000, expected_amount: 4000, payment_method: null, ...row });
+        await verifyDepositAccounting(
+            { depositId: 10, businessContext: 'event_genix', accountingStatus: 'Підтверджено', paidAmount: 4000, ...input },
+            { pool: fixture.pool }
+        );
+        return params();
+    };
+    await assert.rejects(save({}), { message: 'Вкажіть, як оплатили: готівкою чи карткою' });
+    await assert.rejects(save({ paymentMethod: 'cash', paidAmount: '4000.50' }), { message: /цілих гривнях/ });
+    await assert.rejects(save({ paymentMethod: 'cash', paidAmount: null }), { message: 'Вкажіть суму завдатку' });
+    await assert.rejects(save({ paymentMethod: 'cash', accountingStatus: '' }), { message: 'Оберіть рішення за завдатком' });
+    assert.deepEqual((await save({ paymentMethod: 'cash' })).slice(0, 4), [4000, 'cash', 'accountant_verified', 'Підтверджено']);
+    assert.equal((await save({}, { payment_method: 'card' }))[0], 4000, 'the stored method is enough');
+    assert.equal((await save({ accountingStatus: 'Оплату не знайдено', paidAmount: null }))[0], null);
+});
+
+test('the queue lists what waits for a decision and counts every status', async () => {
+    const calls = [];
+    const fixture = fakeDb(async (text, params) => {
+        calls.push({ text, params });
+        if (/GROUP BY accounting_status/.test(text)) {
+            return { rows: [
+                { accounting_status: 'На перевірці', count: 39, without_amount: 20 },
+                { accounting_status: 'Не перевірено', count: 1, without_amount: 0 },
+                { accounting_status: 'Підтверджено', count: 5, without_amount: 1 }
+            ] };
+        }
+        return { rows: [depositRow({ accounting_status: 'На перевірці' })] };
+    });
+    const list = async (accountingStatus, offset) => {
+        const result = await listDepositsForAccounting({ businessContext: 'event_genix', accountingStatus, offset }, { db: fixture.db });
+        return { result, params: calls.at(-1).params, text: calls.at(-1).text };
+    };
+    const pending = await list('pending', '200');
+    assert.deepEqual(pending.params.slice(2), [['Не перевірено', 'На перевірці'], false, 200]);
+    assert.equal(pending.result.count, 40);
+    assert.deepEqual(pending.result.counts, {
+        all: 45, pending: 40, noAmount: 20,
+        byStatus: { 'На перевірці': 39, 'Не перевірено': 1, 'Підтверджено': 5 }
+    });
+    assert.equal(pending.result.hasMore, false);
+    assert.doesNotMatch(pending.text, /UPDATE/);
+    const empty = await list('no_amount');
+    assert.deepEqual(empty.params.slice(2), [['Не перевірено', 'На перевірці'], true, 0]);
+    assert.equal(empty.result.count, 20);
+    assert.deepEqual((await list('Підтверджено')).params.slice(2), [['Підтверджено'], false, 0]);
+    const all = await list('all', 'oops');
+    assert.deepEqual(all.params.slice(2), [null, false, 0]);
+    assert.equal(all.result.count, 45);
+    await assert.rejects(list('щось'), { message: 'Невідомий стан перевірки завдатку' });
 });

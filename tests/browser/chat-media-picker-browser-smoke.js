@@ -265,7 +265,12 @@ async function runViewport(chromium, fixture, device) {
         const hint = page.locator('#pwaHintSlot .pwa-hint');
         const hintHidden = () => hint.isHidden();
         assert.equal(await hintHidden(), false);
-        await page.click('#chatEmojiToggle');
+        // A narrow phone keeps the emoji in the «+» menu.
+        if (await page.isVisible('#chatEmojiToggle')) await page.click('#chatEmojiToggle');
+        else {
+            await page.click('#chatPlusBtn');
+            await page.click('#chatEmojiMenuBtn');
+        }
         assert.equal(await hintHidden(), true, 'The install hint must not cover emoji');
         await page.waitForFunction(() => [0, 1, 2, 3, 4, 5].every(i => document.documentElement.style.getPropertyValue('--chat-sheet-' + i)));
         assert.equal(await page.locator('.chat-emoji-panel-tab .chat-emoji-art').count(), 7);

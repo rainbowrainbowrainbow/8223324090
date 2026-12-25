@@ -182,7 +182,19 @@ class FakeWebhookClient {
             return { rows: [] };
         }
 
+        if (normalized.startsWith('UPDATE payment_outbox_jobs') && normalized.includes('LEAST(next_run_at, NOW())')) {
+            const row = this.db.jobs.find(job => job.fiscal_profile_id === params[0]
+                && job.fiscal_operation_id === params[1] && job.job_type === params[2]);
+            if (!row) return { rows: [] };
+            row.nudged = (row.nudged || 0) + 1;
+            return { rows: [{ id: row.id, status: row.status }] };
+        }
+
         if (normalized.startsWith('INSERT INTO payment_outbox_jobs')) {
+            if (this.db.jobs.some(job => job.fiscal_operation_id === params[1] && job.job_type === params[3]
+                && job.idempotency_key !== params[4])) {
+                throw Object.assign(new Error('duplicate key'), { code: '23505' });
+            }
             const [fiscalProfileId, operationId, paymentOrderId, jobType, idempotencyKey, payload] = params;
             let row = this.db.jobs.find(job => job.idempotency_key === idempotencyKey);
             if (!row) {
@@ -247,6 +259,22 @@ describe('Checkbox webhook event handling', () => {
         assert.equal(dbPool.events.length, 1);
         assert.equal(dbPool.jobs.length, 1);
         assert.equal(dbPool.events[0].payload_sha256, payloadHash(body));
+    });
+
+    it('reuses the single lookup job when a second notification has another payload', async () => {
+        const dbPool = new FakeWebhookDb();
+        const send = status => handleCheckboxWebhook({
+            dbPool,
+            rawBody: Buffer.from(JSON.stringify({ event_id: `evt-${status}`, provider_operation_id: 'op-1', status })),
+            headers: {}
+        });
+        const first = await send('created');
+        const second = await send('done');
+        assert.equal(second.replayed, false);
+        assert.equal(second.outboxJobId, first.outboxJobId);
+        assert.equal(dbPool.events.length, 2);
+        assert.equal(dbPool.jobs.length, 1);
+        assert.equal(dbPool.jobs[0].nudged, 1);
     });
 
     it('rejects same provider event id with a different payload', async () => {

@@ -5,18 +5,25 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { MAX_FAVORITES, getFavorites, normalizeHrefs, saveFavorites } = require('../services/sidebarFavorites');
+const { getTiles, normalizeTiles, saveTiles } = require('../services/sidebarTiles');
 
 const source = fs.readFileSync(path.join(__dirname, '../js/components/sidebar.js'), 'utf8');
 
-// Minimal in-memory stand-in for the user_sidebar_favorites table.
+// Minimal in-memory stand-in for the user_sidebar_favorites and user_sidebar_tiles tables.
 function fakePool() {
     const rows = new Map();
+    const tiles = new Map();
     const statements = [];
     const db = {
         rows,
+        tiles,
         statements,
         async query(sql, params = []) {
             const text = sql.trim();
+            if (text.includes('user_sidebar_tiles')) {
+                if (text.startsWith('INSERT')) tiles.set(params[0], JSON.parse(params[1]));
+                return { rows: tiles.has(params[0]) ? [{ tiles: tiles.get(params[0]) }] : [] };
+            }
             statements.push(text.split(/\s+/)[0]);
             const key = `${params[0]}:${params[1]}`;
             const row = rows.get(key);
@@ -89,11 +96,13 @@ function browser(pool, { legacy = null, online = true, access = SELECTABLE } = {
     const storage = new Map([['pzp_token', 'synthetic']]);
     const requests = [];
     const timers = [];
-    const page = { online, preview: false, business: 'event_genix', renders: 0, requests, timers, storage };
+    const page = { online, preview: false, business: 'event_genix', renders: 0, tileChanges: 0, requests, timers, storage };
     const context = vm.createContext({
         console, URL, Set, Map, JSON, Date, Number, Boolean, Array, encodeURIComponent,
         localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, String(value)) },
-        window: { CrmBusinessContext: { current: () => page.business } },
+        window: { CrmBusinessContext: { current: () => page.business }, dispatchEvent: () => { page.tileChanges += 1; } },
+        CustomEvent: class {}, _syncFocusDeckAccess: () => {},
+        TILES_STORAGE_PREFIX: 'eg_sidebar_tiles_v1', SIDEBAR_TILES: ['tasks', 'overdue', 'alerts', 'leads'].map(key => ({ key })),
         document: { getElementById: () => ({ id: 'sidebarLinks' }), querySelector: () => null },
         setTimeout: callback => timers.push(callback), clearTimeout: () => { timers.length = 0; },
         _state: { favoritesEditing: false },
@@ -102,21 +111,26 @@ function browser(pool, { legacy = null, online = true, access = SELECTABLE } = {
         _useRoleQuickAccessDefaults: () => page.preview,
         _isAuthenticatedSidebarRuntimeReady: () => true,
         _getSelectableExtraMenuItems: () => access.map(href => ({ href })),
-        _getSelectedExtraMenuHrefs: () => (legacy || ['/tasks', '/chat']).filter(href => access.includes(href)),
+        FAVORITES_LIMIT: 7,
+        _getStartingFavorites: () => (legacy || ['/tasks', '/chat']).filter(href => access.includes(href)).map(href => ({ href })),
         _hasSavedExtraMenuSelection: () => legacy !== null, _getSavedExtraMenuHrefs: () => legacy || [],
         _isSidebarTimelineItem: item => item.href === '/', render: () => { page.renders += 1; },
         fetch: async (url, options = {}) => {
             if (!page.online) throw new Error('offline');
             const business = new URLSearchParams(url.split('?')[1]).get('businessContext');
             requests.push({ method: options.method || 'GET', business });
+            const reply = body => ({ ok: true, status: 200, json: async () => JSON.parse(JSON.stringify({ success: true, ...body })) });
+            if (url.includes('/tiles?')) return reply({ tiles: await saveTiles(pool, 7, JSON.parse(options.body).tiles) });
             const favorites = options.method === 'PUT'
                 ? await saveFavorites(pool, 7, business, JSON.parse(options.body))
                 : await getFavorites(pool, 7, business);
-            return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify({ success: true, favorites })) };
+            return reply(options.method === 'PUT' ? { favorites } : { favorites, tiles: await getTiles(pool, 7) });
         }
     });
     vm.runInContext(source.slice(start, end), context);
     page.sync = () => context._syncFavorites();
+    page.tiles = () => [...context._readTiles()];
+    page.saveTile = (key, enabled) => context.saveTile(key, enabled);
     page.toggle = href => context._toggleFavorite(href);
     page.shown = () => [...context._getExtraMenuModel('manager').items].map(item => item.href);
     page.record = () => JSON.parse(storage.get(`eg_sidebar_favorites_v4:7:${page.business}`) || 'null');
@@ -124,6 +138,45 @@ function browser(pool, { legacy = null, online = true, access = SELECTABLE } = {
     page.flush = async () => { const due = timers.splice(0); for (const run of due) run(); await new Promise(resolve => setImmediate(resolve)); };
     return page;
 }
+
+test('menu counters are off for everyone until the person switches one on', async () => {
+    const pool = fakePool();
+    assert.deepEqual(await getTiles(pool, 7), []);
+    assert.deepEqual(await saveTiles(pool, 7, ['leads', 'overdue', 'leads']), ['overdue', 'leads']);
+    assert.deepEqual(await getTiles(pool, 7), ['overdue', 'leads']);
+    assert.deepEqual(await getTiles(pool, 8), [], 'another person has their own choice');
+    for (const bad of [null, 'tasks', ['salary'], [{ key: 'tasks' }]]) {
+        assert.throws(() => normalizeTiles(bad), { statusCode: 400, code: 'SIDEBAR_TILES_INVALID' });
+    }
+    const deck = source.slice(source.indexOf('id="sidebarFocusDeck"'), source.indexOf('id="focusChipFunnelLabel"'));
+    assert.equal((deck.match(/class="sbn-counter"[^>]* hidden>/g) || []).length, 4, 'no counter flashes before the choice is known');
+});
+
+test('a counter switched on here is switched on on the other device', async () => {
+    const pool = fakePool();
+    const computer = browser(pool);
+    await computer.sync();
+    assert.deepEqual(computer.tiles(), []);
+    await computer.saveTile('overdue', true);
+    assert.deepEqual(computer.tiles(), ['overdue']);
+
+    const phone = browser(pool);
+    await phone.sync();
+    assert.deepEqual(phone.tiles(), ['overdue']);
+    assert.equal(phone.tileChanges, 1, 'an open profile page is told to redraw its switches');
+});
+
+test('a counter that could not be saved goes back and the page hears about it', async () => {
+    const pool = fakePool();
+    const computer = browser(pool);
+    await computer.saveTile('tasks', true);
+    computer.online = false;
+    await assert.rejects(computer.saveTile('leads', true), /offline/);
+    assert.deepEqual(computer.tiles(), ['tasks']);
+    computer.online = true;
+    await computer.saveTile('tasks', false);
+    assert.deepEqual(await getTiles(pool, 7), []);
+});
 
 test('the first open moves the browser list to the server, including closed pages and own links', async () => {
     const pool = fakePool();

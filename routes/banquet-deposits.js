@@ -12,10 +12,10 @@ const {
     getDepositProjectionById,
     listDepositsForAccounting,
     markDepositReviewStarted,
-    patchDeposit,
     verifyDepositAccounting
 } = require('../services/banquetDeposits');
 const { createLogger } = require('../utils/logger');
+const { refreshAnalyticsAfterWrite } = require('../services/analyticsCache');
 
 const log = createLogger('BanquetDeposits');
 // AC-22: registry rights only, no role lists. Reads need view_revenue; the
@@ -25,6 +25,7 @@ const requireDepositReview = requireAction('finance.deposits.review');
 const requireDepositConfirm = requireAction('finance.deposits.confirm');
 
 router.use(authenticateToken);
+router.use(refreshAnalyticsAfterWrite);
 
 function parseDepositId(value) {
     const id = Number(value);
@@ -44,10 +45,19 @@ function firstValue(source, ...keys) {
     return undefined;
 }
 
+const CONFIRMATION_LABELS = {
+    clientName: 'клієнт',
+    receivedDate: 'дата отримання',
+    eventDate: 'дата події',
+    banquetNumber: 'номер банкету',
+    amount: 'сума',
+    paymentMethod: 'спосіб оплати'
+};
+
 function requireField(body, keys, field) {
     const value = firstValue(body, ...keys);
     if (value === undefined || value === null || String(value).trim() === '') {
-        return { error: `${field} is required`, field };
+        return { error: `Заповніть поле «${CONFIRMATION_LABELS[field]}»`, field };
     }
     return { value };
 }
@@ -82,27 +92,6 @@ function confirmationPayload(body = {}) {
     };
 }
 
-function patchPayload(body = {}) {
-    return {
-        clientNameSnapshot: firstValue(body, 'clientNameSnapshot', 'client_name_snapshot', 'clientName', 'client_name'),
-        eventDate: firstValue(body, 'eventDate', 'event_date'),
-        banquetNumberSnapshot: firstValue(body, 'banquetNumberSnapshot', 'banquet_number_snapshot', 'banquetNumber', 'banquet_number'),
-        amount: firstValue(body, 'amount'),
-        paymentMethod: firstValue(body, 'paymentMethod', 'payment_method'),
-        status: firstValue(body, 'status'),
-        accountantTaskId: firstValue(body, 'accountantTaskId', 'accountant_task_id'),
-        note: body.note || body.comment || null,
-        sourcePayload: {
-            source: 'routes/banquet-deposits.patch',
-            requestPayload: body.sourcePayload || body.source_payload || null
-        },
-        meta: {
-            ...((body.meta && typeof body.meta === 'object' && !Array.isArray(body.meta)) ? body.meta : {}),
-            route: 'PATCH /api/banquet-deposits/:id'
-        }
-    };
-}
-
 function sendDepositError(res, err) {
     if (err instanceof BanquetDepositError) {
         return res.status(err.status || 400).json({
@@ -112,7 +101,7 @@ function sendDepositError(res, err) {
             details: err.details || undefined
         });
     }
-    return res.status(500).json({ success: false, error: 'Internal server error' });
+    return res.status(500).json({ success: false, error: 'Не вдалося виконати дію із завдатком. Спробуйте ще раз' });
 }
 
 router.get('/', requireRevenueView, async (req, res) => {
@@ -121,7 +110,8 @@ router.get('/', requireRevenueView, async (req, res) => {
         if (!requireBusinessContext(req, res, businessContext)) return;
         const result = await listDepositsForAccounting({
             businessContext,
-            accountingStatus: req.query?.accountingStatus || req.query?.accounting_status || req.query?.status || null
+            accountingStatus: req.query?.accountingStatus || req.query?.accounting_status || req.query?.status || null,
+            offset: req.query?.offset
         });
         return res.json({ success: true, ...result });
     } catch (err) {
@@ -134,7 +124,7 @@ router.get('/:id', requireRevenueView, async (req, res) => {
     try {
         const depositId = parseDepositId(req.params.id);
         if (!depositId) {
-            return res.status(400).json({ success: false, error: 'Invalid deposit ID', code: 'INVALID_DEPOSIT_ID' });
+            return res.status(400).json({ success: false, error: 'Неправильний номер завдатку', code: 'INVALID_DEPOSIT_ID' });
         }
         const businessContext = businessContextFromRequest(req);
         if (!requireBusinessContext(req, res, businessContext)) return;
@@ -150,7 +140,7 @@ router.post('/:id/review-start', requireRevenueView, requireDepositReview, async
     try {
         const depositId = parseDepositId(req.params.id);
         if (!depositId) {
-            return res.status(400).json({ success: false, error: 'Invalid deposit ID', code: 'INVALID_DEPOSIT_ID' });
+            return res.status(400).json({ success: false, error: 'Неправильний номер завдатку', code: 'INVALID_DEPOSIT_ID' });
         }
         const businessContext = businessContextFromRequest(req);
         if (!requireBusinessContext(req, res, businessContext)) return;
@@ -171,7 +161,7 @@ router.post('/:id/confirm', requireRevenueView, requireDepositConfirm, async (re
     try {
         const depositId = parseDepositId(req.params.id);
         if (!depositId) {
-            return res.status(400).json({ success: false, error: 'Invalid deposit ID', code: 'INVALID_DEPOSIT_ID' });
+            return res.status(400).json({ success: false, error: 'Неправильний номер завдатку', code: 'INVALID_DEPOSIT_ID' });
         }
         const businessContext = businessContextFromRequest(req);
         if (!requireBusinessContext(req, res, businessContext)) return;
@@ -202,7 +192,7 @@ router.patch('/:id/accounting', requireRevenueView, requireDepositReview, async 
     try {
         const depositId = parseDepositId(req.params.id);
         if (!depositId) {
-            return res.status(400).json({ success: false, error: 'Invalid deposit ID', code: 'INVALID_DEPOSIT_ID' });
+            return res.status(400).json({ success: false, error: 'Неправильний номер завдатку', code: 'INVALID_DEPOSIT_ID' });
         }
         const businessContext = businessContextFromRequest(req);
         if (!requireBusinessContext(req, res, businessContext)) return;
@@ -226,28 +216,6 @@ router.patch('/:id/accounting', requireRevenueView, requireDepositReview, async 
         return res.json({ success: true, ...result.projection });
     } catch (err) {
         if (!(err instanceof BanquetDepositError)) log.error('PATCH /banquet-deposits/:id/accounting error', err);
-        return sendDepositError(res, err);
-    }
-});
-
-router.patch('/:id', requireRevenueView, requireDepositConfirm, async (req, res) => {
-    try {
-        const depositId = parseDepositId(req.params.id);
-        if (!depositId) {
-            return res.status(400).json({ success: false, error: 'Invalid deposit ID', code: 'INVALID_DEPOSIT_ID' });
-        }
-        const businessContext = businessContextFromRequest(req);
-        if (!requireBusinessContext(req, res, businessContext)) return;
-        const result = await patchDeposit({
-            ...patchPayload(req.body || {}),
-            depositId,
-            businessContext,
-            actor: req.user,
-            correctedBy: req.user?.id || null
-        });
-        return res.json({ success: true, ...result.projection });
-    } catch (err) {
-        if (!(err instanceof BanquetDepositError)) log.error('PATCH /banquet-deposits/:id error', err);
         return sendDepositError(res, err);
     }
 });

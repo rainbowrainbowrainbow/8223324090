@@ -75,8 +75,9 @@ test('customer and lead domains enforce business membership and related-record o
                 business_context TEXT, source_snapshot JSONB, payment_status TEXT, total_amount_minor BIGINT);
             CREATE TABLE payment_refunds (payment_order_id BIGINT, amount_minor BIGINT, money_refund_status TEXT);
             CREATE TABLE banquet_deposits (id BIGINT, primary_booking_id TEXT, business_context TEXT,
-                status TEXT, paid_amount NUMERIC, amount NUMERIC, updated_at TIMESTAMPTZ);
-            CREATE TABLE leads (id SERIAL PRIMARY KEY, business_context TEXT NOT NULL DEFAULT 'event_genix',
+                status TEXT, accounting_status TEXT, paid_amount NUMERIC, amount NUMERIC, updated_at TIMESTAMPTZ);
+            CREATE TABLE finance_transactions (id BIGINT, booking_id TEXT, business_context TEXT, type TEXT, amount INT);
+            CREATE TABLE leads (id SERIAL PRIMARY KEY, lead_type_unrated BOOLEAN NOT NULL DEFAULT true, business_context TEXT NOT NULL DEFAULT 'event_genix',
                 client_name TEXT, phone TEXT, telegram_id TEXT, instagram TEXT, source TEXT, source_channel TEXT, raw_payload JSONB,
                 program_id TEXT, booking_id TEXT REFERENCES bookings(id), event_date DATE, children_count INT, child_age INT,
                 notes TEXT, assigned_to INT REFERENCES users(id), celebrants JSONB DEFAULT '[]', status TEXT DEFAULT 'new',

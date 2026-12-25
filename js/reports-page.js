@@ -10,6 +10,8 @@
 const ReportsPage = (() => {
     let _reports = [];
     let _summary = null;
+    let _summaryRequest = 0;
+    let _reportSaving = false;
     let _hashtagStats = [];
     let _total = 0;
     let _page = 1;
@@ -1362,7 +1364,30 @@ const ReportsPage = (() => {
         }
     }
 
+    // The cards stay on screen when the summary fails: «—» instead of a sum, the reason on its own line.
+    function renderSummaryError(message) {
+        const cards = document.getElementById('summaryCards');
+        let notice = document.getElementById('summaryError');
+        if (!message) {
+            notice?.remove();
+            return;
+        }
+        for (const id of ['sumIncome', 'sumExpense', 'sumProfit', 'sumPending']) {
+            const value = document.getElementById(id);
+            if (value) value.textContent = '—';
+        }
+        if (!notice && cards) {
+            notice = document.createElement('div');
+            notice.id = 'summaryError';
+            notice.className = 'rpt-summary-error';
+            notice.setAttribute('role', 'alert');
+            cards.after(notice);
+        }
+        if (notice) notice.textContent = message;
+    }
+
     async function loadSummary() {
+        const request = ++_summaryRequest;
         try {
             const period = document.getElementById('periodFilter')?.value || 'month';
             const range = getDateRange();
@@ -1370,19 +1395,16 @@ const ReportsPage = (() => {
             if (range.dateFrom) url += `&dateFrom=${range.dateFrom}`;
             if (range.dateTo) url += `&dateTo=${range.dateTo}`;
 
-            _summary = await apiRequest('GET', url);
+            const summary = await apiRequest('GET', url);
+            if (request !== _summaryRequest) return;
+            _summary = summary;
+            renderSummaryError('');
             renderSummaryCards();
         } catch (err) {
             console.error('Load summary error:', err);
+            if (request !== _summaryRequest) return;
             _summary = null;
-            const cards = document.getElementById('summaryCards');
-            if (cards) {
-                cards.innerHTML = '';
-                const notice = document.createElement('div');
-                notice.setAttribute('role', 'alert');
-                notice.textContent = err.message || 'Не вдалося завантажити підсумок звітів.';
-                cards.appendChild(notice);
-            }
+            renderSummaryError(err.message || 'Не вдалося завантажити підсумок звітів.');
         }
     }
 
@@ -3359,8 +3381,19 @@ const ReportsPage = (() => {
         renderModalHashtags();
     }
 
+    function setReportSaving(saving) {
+        _reportSaving = saving;
+        const button = document.querySelector('#reportForm button[type="submit"]');
+        if (!button) return;
+        button.disabled = saving;
+        if (saving) button.setAttribute('aria-busy', 'true');
+        else button.removeAttribute('aria-busy');
+    }
+
     async function submitReport(event) {
         event.preventDefault();
+        // A second tap while the first answer is on its way would create the same report twice.
+        if (_reportSaving) return;
         if (!guardReportsWrite(_editingId ? 'редагувати звіти' : 'створювати звіти')) return;
 
         const type = document.getElementById('reportType')?.value;
@@ -3373,6 +3406,7 @@ const ReportsPage = (() => {
             return;
         }
 
+        setReportSaving(true);
         try {
             if (_editingId) {
                 await apiRequest('PUT', `/api/reports/${_editingId}`, {
@@ -3394,10 +3428,13 @@ const ReportsPage = (() => {
                 });
                 showNotification('Звіт створено');
             }
+            setReportSaving(false);
             closeModal();
             await Promise.all([loadReports(), loadSummary(), loadHashtags()]);
         } catch (err) {
             showNotification('Помилка: ' + err.message, 'error');
+        } finally {
+            setReportSaving(false);
         }
     }
 

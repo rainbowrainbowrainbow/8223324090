@@ -1273,7 +1273,7 @@ function renderPriceItem(product) {
 
     return `<article class="price-item-card">
         <div class="price-item-main">
-            <span class="price-item-icon" aria-hidden="true">${product.icon || '•'}</span>
+            <span class="price-item-icon" aria-hidden="true">${esc(product.icon || '•')}</span>
             <div>
                 <h4>${esc(product.name || product.label || 'Позиція прайсу')}</h4>
                 <div class="price-item-details">${details.map(esc).join('<span>•</span>') || 'Умови уточнюються менеджером'}</div>
@@ -2025,7 +2025,7 @@ function buildAutoPageHtml(page) {
     if (items.length > 0) {
         itemsHtml = items.map(item => `
             <div class="csvc-card">
-                <span class="csvc-icon">${item.icon || '🎯'}</span>
+                <span class="csvc-icon">${esc(item.icon || '🎯')}</span>
                 <span class="csvc-name">${esc(item.name || '')}</span>
                 ${item.detail ? `<span class="csvc-dur">${esc(item.detail)}</span>` : ''}
             </div>`).join('');
@@ -2042,8 +2042,8 @@ function buildAutoPageHtml(page) {
         statsHtml = statParts.map((s, i) => {
             const divider = i < statParts.length - 1 ? '<div class="cat-stat-divider"></div>' : '';
             return `<div class="cat-stat${s.isPrice ? ' cat-stat-price' : ''}">
-                <span class="${s.isPrice ? 'cat-price-val' : 'cat-stat-val'}">${s.val}</span>
-                <span class="cat-stat-lbl">${s.lbl}</span>
+                <span class="${s.isPrice ? 'cat-price-val' : 'cat-stat-val'}">${esc(s.val)}</span>
+                <span class="cat-stat-lbl">${esc(s.lbl)}</span>
             </div>${divider}`;
         }).join('');
     }

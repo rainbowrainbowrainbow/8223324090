@@ -266,3 +266,29 @@ test('a catalog picture address cannot leave its style or its attribute', () => 
     assert.equal(hero.getAttribute('src'), 'x" onload="alert(1)');
     assert.equal(hero.hasAttribute('onload'), false);
 });
+
+test('catalog icons and numbers from the database are shown as text', () => {
+    const { buildAutoPageHtml, renderPriceItem } = vm.runInNewContext(`
+        const PAGE_THEMES = { gold: {} }, _viewerCatalogType = 'graduation';
+        const formatPrice = String, renderPriceSourceBadge = () => '', renderPriceReference = () => '';
+        ${['esc', 'cssUrl', 'buildAutoPageHtml', 'renderPriceItem'].map(extractFunction).join('\n')}
+        ({ buildAutoPageHtml, renderPriceItem });
+    `);
+    const bad = '<img src=z onerror=alert(1)>';
+    const render = html => new JSDOM(html).window.document;
+    const texts = (root, selector) => [...root.querySelectorAll(selector)].map(node => node.textContent);
+
+    const page = render(buildAutoPageHtml({
+        page_number: 1, items: [{ icon: bad, name: 'a' }, { icon: '🎈', name: 'b' }, { name: 'c' }],
+        details: { duration: bad, kids: 12, age: bad, price_note: bad }, price_label: bad
+    }));
+    assert.equal(page.querySelectorAll('img[src="z"]').length, 0);
+    assert.deepEqual(texts(page, '.csvc-icon'), [bad, '🎈', '🎯']);
+    assert.deepEqual(texts(page, '.cat-stat-val, .cat-price-val'), [bad, '12', bad, bad]);
+    assert.equal(texts(page, '.cat-stat-lbl').at(-1), bad);
+
+    const icon = product => texts(render(renderPriceItem(product)), '.price-item-icon')[0];
+    assert.equal(icon({ name: 'a', price: 1, icon: bad }), bad);
+    assert.equal(icon({ name: 'a', price: 1, icon: '🎈' }), '🎈');
+    assert.equal(icon({ name: 'a', price: 1 }), '•');
+});

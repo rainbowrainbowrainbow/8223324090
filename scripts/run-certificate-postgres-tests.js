@@ -9,7 +9,9 @@ if (!database) throw new Error('Certificate PostgreSQL tests require CERTIFICATE
 const env = { ...process.env, REQUIRE_CERTIFICATE_POSTGRES_TESTS: '1' };
 const files = [
     'tests/integration/certificate-redemption-postgres.test.js',
-    'tests/integration/certificate-booking-app-postgres.test.js'
+    'tests/integration/certificate-booking-app-postgres.test.js',
+    'tests/integration/certificate-print-orders-postgres.test.js',
+    'tests/integration/certificate-print-app-postgres.test.js'
 ];
 const result = spawnSync(process.execPath, ['--test', '--test-concurrency=1', ...files], {
     cwd: process.cwd(),
